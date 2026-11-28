@@ -43,6 +43,20 @@ class ArrivalPlaceIdsNotifier extends AsyncNotifier<Set<String>> {
     return Set<String>.unmodifiable(stored);
   }
 
+  /// The ids the phone would not let go of.
+  ///
+  /// A Place that is gone and whose id the phone refuses to forget is left
+  /// out of the next write, so the record does not keep a Place that no
+  /// longer exists.
+  final Set<String> _pendingForgets = <String>{};
+
+  /// The write in line.
+  ///
+  /// Each write starts after the one before it ends, so a write that fails
+  /// puts back the record the phone last accepted, and the next write builds
+  /// on that record rather than on one the phone refused.
+  Future<void> _queue = Future<void>.value();
+
   /// Turns the arrival switch on for [placeId].
   Future<void> turnOn(String placeId) =>
       _write((ids) => <String>{...ids, placeId});
@@ -53,7 +67,19 @@ class ArrivalPlaceIdsNotifier extends AsyncNotifier<Set<String>> {
 
   /// Forgets [placeId] for good: the Place is gone, so its id must not come
   /// back with the next write.
-  Future<void> forget(String placeId) => _remove(placeId);
+  ///
+  /// A phone that refuses the write keeps the id for now. The refusal is
+  /// remembered, and the next write that succeeds leaves the id out, so the
+  /// record stops naming a Place that is gone.
+  Future<void> forget(String placeId) async {
+    try {
+      await _remove(placeId);
+      _pendingForgets.remove(placeId);
+    } on ArrivalPreferenceWriteFailed {
+      _pendingForgets.add(placeId);
+      rethrow;
+    }
+  }
 
   /// Writes the record, keeping the stored ids and the ones Jeeves is
   /// changing in step.
@@ -63,20 +89,38 @@ class ArrivalPlaceIdsNotifier extends AsyncNotifier<Set<String>> {
   /// back and the failure is raised: a switch that shows what the phone does
   /// not hold would be a switch that lies, and the change would come back on
   /// the next start.
-  Future<void> _write(Set<String> Function(Set<String> ids) change) async {
+  Future<void> _write(Set<String> Function(Set<String> ids) change) {
+    final write = _queue.then((_) => _persist(change));
+    // The queue moves on even when this write failed, so the next write
+    // starts from the record the phone last accepted. The failure still
+    // reaches the one that asked for this write.
+    _queue = write.catchError((Object error, StackTrace stack) {
+      // The failure belongs to the caller of this write.
+    });
+    return write;
+  }
+
+  /// The write itself, once its turn has come.
+  Future<void> _persist(Set<String> Function(Set<String> ids) change) async {
     // Read the state after the load, not before: a change that started
     // earlier may have resumed first, and this one must build on its result.
     await future;
     final previous = state.value ?? const <String>{};
     final next = change(previous);
-    final published = Set<String>.unmodifiable(next);
+    // The ids the phone would not let go of last time are left out, so a
+    // write that succeeds also finishes the cleanup that failed.
+    final ids = next.where((id) => !_pendingForgets.contains(id)).toSet();
+    final published = Set<String>.unmodifiable(ids);
     state = AsyncData(published);
     final prefs = await SharedPreferences.getInstance();
     final kept = await prefs.setStringList(
       arrivalNotificationPlaceIdsKey,
-      next.toList(growable: false),
+      ids.toList(growable: false),
     );
-    if (kept) return;
+    if (kept) {
+      _pendingForgets.clear();
+      return;
+    }
     // Another change may have published its own record while this one was
     // being written; that one is newer, and it stays.
     if (identical(state.asData?.value, published)) state = AsyncData(previous);

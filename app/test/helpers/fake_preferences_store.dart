@@ -20,9 +20,15 @@ class RefusingPreferencesStore extends InMemorySharedPreferencesStore {
   /// The tail of the key whose write is refused.
   final String refusedKeySuffix;
 
+  /// Whether the refused key is still refused.
+  ///
+  /// A phone that refused once may take the next write, so a test turns
+  /// this off to let the phone agree again.
+  bool refusing = true;
+
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
-    if (key.endsWith(refusedKeySuffix)) return false;
+    if (refusing && key.endsWith(refusedKeySuffix)) return false;
     return super.setValue(valueType, key, value);
   }
 }

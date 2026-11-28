@@ -5,6 +5,8 @@
 /// the time", and the switch shows off unless the phone says yes.
 library;
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -435,6 +437,85 @@ void main() {
     expect(find.byKey(const Key('place_arrival_settings_line')), findsOneWidget);
     expect(find.textContaining('precise location'), findsOneWidget);
     expect(find.textContaining('All the time'), findsNothing);
+  });
+
+  testWidgets('an editor closed while the phone answers reads nothing '
+      'afterwards', (tester) async {
+    location.permissionState = LocationPermission.whileInUse;
+    await openManagePlaces(tester);
+    final placeId = await savePlace(
+      tester,
+      name: 'Hardware store',
+      coordinates: '52.3702, 4.8952',
+    );
+
+    // The phone takes its time to answer.
+    final answer = Completer<void>();
+    location.requestGate = answer;
+
+    await openPlaceEditor(tester, placeId);
+    await tapSwitch(tester);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('arrival_permission_continue')));
+    await _settle(tester);
+
+    // The user closes the editor while the phone is still answering.
+    final sheet =
+        tester.element(find.byKey(const Key('place_arrival_switch')));
+    Navigator.of(sheet).pop();
+    await _settle(tester);
+    expect(find.byKey(const Key('place_arrival_switch')), findsNothing);
+
+    // The phone answers now. The editor is gone, so it reads nothing.
+    answer.complete();
+    await _settle(tester);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a phone that would not keep the record still closes the '
+      'editor when the Place is deleted', (tester) async {
+    final store = RefusingPreferencesStore(
+      refusedKeySuffix: arrivalNotificationPlaceIdsKey,
+    );
+    SharedPreferencesStorePlatform.instance = store;
+
+    location.permissionState = LocationPermission.whileInUse;
+    await openManagePlaces(tester);
+    final placeId = await savePlace(
+      tester,
+      name: 'Hardware store',
+      coordinates: '52.3702, 4.8952',
+    );
+
+    // The phone keeps the record for now.
+    store.refusing = false;
+    await openPlaceEditor(tester, placeId);
+    await tapSwitch(tester);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('arrival_permission_continue')));
+    await _settle(tester);
+    expect(switchedOn(), contains(placeId));
+    await tester.ensureVisible(find.byKey(const Key('place_editor_save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('place_editor_save')));
+    await _settle(tester);
+
+    // From here on the phone refuses to keep the record.
+    store.refusing = true;
+
+    await openPlaceEditor(tester, placeId);
+    await tester.ensureVisible(find.byKey(const Key('place_editor_delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('place_editor_delete')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    // The Place is gone, so the editor is closed: it does not stay open
+    // editing a Place that is not there.
+    expect(find.byKey(const Key('place_arrival_switch')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the list stops saying it tells you when the app comes back and '

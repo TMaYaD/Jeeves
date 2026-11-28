@@ -550,6 +550,17 @@ void main() {
       expect(registrar.watched[homeId]!.radiusMeters, 150);
     });
 
+    test('a refused registration is tried again in the same run', () async {
+      // The phone refuses the first ask and takes the second.
+      registrar.registerRefusals = 1;
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+
+      // The Place is watched in the same run: a Place left unwatched sends
+      // no arrival until the user does something else in the app.
+      await waitUntil(() => registrar.watched.containsKey(homeId), 'registered');
+    });
+
     test('a refused registration is tried again on the next run', () async {
       registrar.registerError = StateError('permission missing');
       final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);

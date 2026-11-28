@@ -307,6 +307,9 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
 
   /// Reads what the OS says about the location, afresh.
   Future<void> _readPermission() async {
+    // The editor may be closed while the OS is asked; reading the provider
+    // then would be reading a widget that is gone.
+    if (!mounted) return;
     final source = ref.read(locationSourceProvider);
     final permission = await source.permission();
     if (!mounted) return;
@@ -330,6 +333,8 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
     }
     // The user turned it on: the phone is asked, behind the explanation.
     await _turnArrivalOn(place.id);
+    // The editor may have closed while the phone was answering.
+    if (!mounted) return;
     await _readPermission();
   }
 
@@ -524,8 +529,14 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
     final db = ref.read(databaseProvider);
     final arrivalIds = ref.read(arrivalPlaceIdsProvider.notifier);
     await db.placeDao.deletePlace(place.id);
-    // The Place is gone: its id must not come back with the next write.
-    await arrivalIds.forget(place.id);
+    // The Place is gone: its id must not come back with the next write. A
+    // phone that would not keep the record is said in the log; the editor
+    // closes all the same, because the Place it edits is gone.
+    try {
+      await arrivalIds.forget(place.id);
+    } on ArrivalPreferenceWriteFailed catch (error) {
+      debugPrint('The arrival record still names the deleted Place: $error');
+    }
     if (!mounted) return;
     // A deleted Place is not a saved Place: the editor answers nothing.
     Navigator.pop(context);
