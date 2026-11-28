@@ -16,6 +16,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// The device-local key holding the ids of the switched-on Places.
 const String arrivalNotificationPlaceIdsKey = 'arrival_notification_place_ids';
 
+/// Thrown when the phone would not keep the record of the switched-on Places.
+///
+/// The phone's preferences say so when the write fails for good, and a
+/// switch that shows what the phone does not hold is a switch that lies.
+class ArrivalPreferenceWriteFailed implements Exception {
+  const ArrivalPreferenceWriteFailed();
+
+  @override
+  String toString() => 'The phone would not keep the arrival switch record.';
+}
+
 /// The ids of the Places whose arrival switch is on, on this device.
 final arrivalPlaceIdsProvider =
     AsyncNotifierProvider<ArrivalPlaceIdsNotifier, Set<String>>(
@@ -46,17 +57,30 @@ class ArrivalPlaceIdsNotifier extends AsyncNotifier<Set<String>> {
 
   /// Writes the record, keeping the stored ids and the ones Jeeves is
   /// changing in step.
+  ///
+  /// The record is published before it is written, so the switch answers at
+  /// once. When the phone refuses the write, the published record is put
+  /// back and the failure is raised: a switch that shows what the phone does
+  /// not hold would be a switch that lies, and the change would come back on
+  /// the next start.
   Future<void> _write(Set<String> Function(Set<String> ids) change) async {
     // Read the state after the load, not before: a change that started
     // earlier may have resumed first, and this one must build on its result.
     await future;
-    final next = change(state.value ?? const <String>{});
-    state = AsyncData(Set<String>.unmodifiable(next));
+    final previous = state.value ?? const <String>{};
+    final next = change(previous);
+    final published = Set<String>.unmodifiable(next);
+    state = AsyncData(published);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
+    final kept = await prefs.setStringList(
       arrivalNotificationPlaceIdsKey,
       next.toList(growable: false),
     );
+    if (kept) return;
+    // Another change may have published its own record while this one was
+    // being written; that one is newer, and it stays.
+    if (identical(state.asData?.value, published)) state = AsyncData(previous);
+    throw const ArrivalPreferenceWriteFailed();
   }
 
   /// Takes [placeId] out of the record.

@@ -126,6 +126,11 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
   /// give it. The line that says how to allow it is shown then.
   bool _arrivalAskDidNotTake = false;
 
+  /// Whether the phone refused to keep the record of the switched-on Places.
+  ///
+  /// The line that says so is shown while it is true.
+  bool _arrivalWriteFailed = false;
+
   @override
   void initState() {
     super.initState();
@@ -244,7 +249,7 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
     final place = widget.place;
     if (place == null) return false;
     if (!_arrivalPlaceIds.contains(place.id)) return false;
-    return _permission == LocationPermission.always;
+    return _permission?.isAlwaysAndPrecise ?? false;
   }
 
   /// Whether the arrival switch belongs on this Place at all.
@@ -272,6 +277,27 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
     return _arrivalAskDidNotTake;
   }
 
+  /// The line that says how to allow the location, and the phone's own words
+  /// in the middle of it.
+  ///
+  /// Two things can be missing, and the phone's settings say both: the
+  /// background permission, and the precise location an arrival needs. A
+  /// phone that allows "all the time" but only to the approximate location
+  /// is told to choose the precise location — not to allow a permission it
+  /// already has.
+  ({String lead, String bold, String tail}) get _arrivalHint =>
+      _permission == LocationPermission.alwaysApproximate
+          ? (
+              lead: 'To hear from me on arrival, choose the ',
+              bold: 'precise location',
+              tail: ' for Jeeves in the phone\'s settings.',
+            )
+          : (
+              lead: 'To hear from me on arrival, allow location ',
+              bold: 'All the time',
+              tail: ' for Jeeves in the phone\'s settings.',
+            );
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // The user may have allowed the location in the phone's settings and come
@@ -295,16 +321,60 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
     if (place == null) return;
     if (!on) {
       // The user turned it off: the Place stays, the switch goes.
-      await ref.read(arrivalPlaceIdsProvider.notifier).turnOff(place.id);
+      final kept = await _writeArrivalRecord(
+        () => ref.read(arrivalPlaceIdsProvider.notifier).turnOff(place.id),
+      );
       if (!mounted) return;
-      setState(() => _arrivalAskDidNotTake = false);
+      if (kept) setState(() => _arrivalAskDidNotTake = false);
       return;
     }
     // The user turned it on: the phone is asked, behind the explanation.
-    final turnedOn = await turnOnArrivalNotification(context, ref, place.id);
-    if (!mounted) return;
-    setState(() => _arrivalAskDidNotTake = !turnedOn);
+    await _turnArrivalOn(place.id);
     await _readPermission();
+  }
+
+  /// Asks the phone for the location and turns the switch on.
+  ///
+  /// A phone that refuses leaves the switch off, and the line that says how
+  /// to allow the location. A phone that allows the location but will not
+  /// keep the record leaves the switch off too, and the line that says the
+  /// change did not take.
+  Future<void> _turnArrivalOn(String placeId) async {
+    bool turnedOn;
+    try {
+      turnedOn = await turnOnArrivalNotification(context, ref, placeId);
+    } on ArrivalPreferenceWriteFailed {
+      if (!mounted) return;
+      setState(() {
+        _arrivalWriteFailed = true;
+        _arrivalAskDidNotTake = false;
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _arrivalWriteFailed = false;
+      _arrivalAskDidNotTake = !turnedOn;
+    });
+  }
+
+  /// Writes the record of the switched-on Places, and says so when the phone
+  /// refuses it.
+  ///
+  /// A phone that would not keep the record must not show the switch as if
+  /// it had: the record is put back, and the line says the change did not
+  /// take.
+  Future<bool> _writeArrivalRecord(Future<void> Function() write) async {
+    try {
+      await write();
+      if (!mounted) return true;
+      setState(() => _arrivalWriteFailed = false);
+      return true;
+    } on ArrivalPreferenceWriteFailed {
+      if (!mounted) return false;
+      setState(() => _arrivalWriteFailed = true);
+      return false;
+    }
   }
 
   /// Opens the app's own settings page, where the phone allows the location
@@ -662,21 +732,30 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Tell me when I arrive'),
                 ),
+                if (_arrivalWriteFailed) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'The phone would not keep this, sir. Try again.',
+                    key: const Key('place_arrival_write_failed'),
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF6B7280)),
+                  ),
+                ],
                 if (_showArrivalHint) ...[
                   const SizedBox(height: 8),
                   Text.rich(
-                    const TextSpan(
-                      style:
-                          TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                    TextSpan(
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF6B7280),
+                      ),
                       children: [
+                        TextSpan(text: _arrivalHint.lead),
                         TextSpan(
-                            text: 'To hear from me on arrival, allow location '),
-                        TextSpan(
-                          text: 'All the time',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                          text: _arrivalHint.bold,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        TextSpan(
-                            text: ' for Jeeves in the phone\'s settings.'),
+                        TextSpan(text: _arrivalHint.tail),
                       ],
                     ),
                     key: const Key('place_arrival_settings_line'),
