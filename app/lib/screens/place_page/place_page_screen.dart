@@ -90,6 +90,33 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
     return null;
   }
 
+  /// Whether the Place with [placeId] comes before the one the page opens at.
+  ///
+  /// The sections above the centre are laid out in the opposite direction, so
+  /// their rows are counted from the end: the page keeps the order it lists
+  /// them in. Nothing is above the centre when the page does not open at a
+  /// Place, or at a Place that is not on the page.
+  bool _isAboveTheCentre(List<PlacePageGroup> groups, String placeId) {
+    final focusPlaceId = widget.focusPlaceId;
+    if (focusPlaceId == null) return false;
+    for (final group in groups) {
+      for (final place in group.places) {
+        // The centre itself is not above it, and nothing after it is.
+        if (place.placeId == focusPlaceId) return false;
+        if (place.placeId == placeId) return true;
+      }
+    }
+    return false;
+  }
+
+  /// The row the page draws at [index] of a list of [count] rows.
+  ///
+  /// The sections above the centre are laid out in the opposite direction, so
+  /// their rows are counted from the end: the page keeps the order it lists
+  /// them in.
+  static int _rowIndex(int count, int index, {required bool aboveCentre}) =>
+      aboveCentre ? count - 1 - index : index;
+
   @override
   Widget build(BuildContext context) {
     final groups = ref.watch(placePageGroupsProvider);
@@ -169,7 +196,13 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                           SliverList(
                             delegate: SliverChildBuilderDelegate(
                               (_, i) {
-                                final row = place.rows[i];
+                                final row = place.rows[_rowIndex(
+                                  place.rows.length, i,
+                                  aboveCentre: _isAboveTheCentre(
+                                    entries,
+                                    place.placeId,
+                                  ),
+                                )];
                                 return selectableOutcomeRow(
                                   key: Key('place_page_row_${row.todo.id}'),
                                   todo: row.todo,
@@ -189,7 +222,13 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                             SliverList(
                               delegate: SliverChildBuilderDelegate(
                                 (_, i) {
-                                  final row = place.habits[i];
+                                  final row = place.habits[_rowIndex(
+                                    place.habits.length, i,
+                                    aboveCentre: _isAboveTheCentre(
+                                      entries,
+                                      place.placeId,
+                                    ),
+                                  )];
                                   final paused =
                                       row.state == HabitState.paused;
                                   return OutcomeRow(

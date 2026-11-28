@@ -644,6 +644,67 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 120)));
 
+  testWidgets('the rows of a Place above the focused one keep their order',
+      (tester) async {
+    final placeIds = await _seedPlaces(db);
+    // Alpha gets a second Outcome, so its section has more than one row.
+    final secondActionId = await _insertOutcome(db, 'outcome-alpha-second');
+    await db.actionDao.setNamedPlace(secondActionId, placeIds['Alpha']!);
+
+    container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      locationSourceProvider.overrideWithValue(location),
+      notificationServiceProvider.overrideWithValue(StubNotificationService()),
+    ]);
+
+    final router = GoRouter(
+      // The page opens at Echo, so Alpha is above the centre.
+      initialLocation: '/places?place=${placeIds['Echo']}',
+      routes: [
+        GoRoute(path: '/places', builder: PlacePageScreen.buildRoute),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container!,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // The order the page lists Alpha's rows in.
+      final listed = await groups(
+        ready: (groups) => groups.any((group) => group.places
+            .any((place) => place.label == 'Alpha' && place.rows.length > 1)),
+      );
+      final alpha = listed
+          .expand((group) => group.places)
+          .firstWhere((place) => place.label == 'Alpha');
+      final listedOrder = [for (final row in alpha.rows) row.todo.id];
+      expect(listedOrder, hasLength(2));
+
+      // Alpha is above the Place the page opened at, so its rows are laid out
+      // in the opposite direction: they must still read in the order the page
+      // lists them in.
+      await _scrollUpTo(tester, find.text('Alpha'));
+      final drawn = <String, double>{};
+      for (final id in listedOrder) {
+        final row = find.byKey(Key('place_page_row_$id'));
+        expect(row, findsOneWidget, reason: 'the row "$id" is drawn');
+        drawn[id] = tester.getTopLeft(row).dy;
+      }
+      final drawnOrder = listedOrder.toList()
+        ..sort((a, b) => drawn[a]!.compareTo(drawn[b]!));
+      expect(drawnOrder, listedOrder);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      container?.dispose();
+      container = null;
+      await tester.pumpAndSettle();
+    }
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
   testWidgets('a Place that is not on the page opens the first group',
       (tester) async {
     await _seedPlaces(db);
