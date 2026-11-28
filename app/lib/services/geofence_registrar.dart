@@ -46,6 +46,12 @@ String arrivalAreaSignature(ArrivalPlace place) =>
 /// only, so a Place whose area was edited is told apart by its signature.
 /// Returns the areas now registered.
 ///
+/// [renew] makes every wanted Place again, even one whose area has not
+/// changed. The OS can drop a geofence of its own accord — Android says so
+/// with `GEOFENCE_NOT_AVAILABLE`, and the plugin logs it and stops, without
+/// telling the app — so a Place whose registration was lost is only noticed
+/// when it is made again.
+///
 /// Without "all the time" the OS refuses to register anything, so nothing is
 /// added then; a Place that is no longer wanted is still removed. A single
 /// failure is logged and the Place tried again on the next run — it must not
@@ -55,6 +61,7 @@ Future<Map<String, String>> reconcileGeofences({
   required ArrivalSnapshot snapshot,
   required Map<String, String> areas,
   required LocationPermission permission,
+  bool renew = false,
 }) async {
   final kept = <String, String>{};
   final Set<String> registered;
@@ -76,7 +83,7 @@ Future<Map<String, String>> reconcileGeofences({
     }
   }
 
-  if (permission != LocationPermission.always) {
+  if (!permission.isAlwaysAndPrecise) {
     if (wanted.isNotEmpty) {
       debugPrint('Arrival geofences skipped: location is not "all the time".');
     }
@@ -91,12 +98,22 @@ Future<Map<String, String>> reconcileGeofences({
   for (final place in wanted.values) {
     final signature = arrivalAreaSignature(place);
     final isWatched = registered.contains(place.id);
-    if (isWatched && areas[place.id] == signature) {
+    if (!renew && isWatched && areas[place.id] == signature) {
       kept[place.id] = signature;
       continue;
     }
     try {
-      if (isWatched) await registrar.remove(place.id);
+      if (isWatched) {
+        // The old geofence goes first, so the new one is certain. A geofence
+        // the OS has already forgotten cannot be removed, and that is no
+        // reason not to make it again.
+        try {
+          await registrar.remove(place.id);
+        } on Object catch (error) {
+          debugPrint(
+              'Arrival geofence ${place.id} could not be removed: $error');
+        }
+      }
       await registrar.register(place);
       kept[place.id] = signature;
     } on Object catch (error) {

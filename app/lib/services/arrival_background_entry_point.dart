@@ -8,6 +8,7 @@ library;
 
 import 'package:native_geofence/native_geofence.dart';
 
+import 'arrival_event_batch.dart';
 import 'arrival_notifications.dart';
 import 'arrival_snapshot.dart';
 
@@ -20,13 +21,16 @@ Future<void> handleArrivalGeofenceEvent(GeofenceCallbackParams params) async {
   // The OS can start this callback after the event happened; the event's own
   // time is the one the 30-minute rule must use. Absent on some platforms.
   final eventTimeUtc = (params.triggeredAt ?? DateTime.now()).toUtc();
-  for (final geofence in params.geofences) {
-    await handleArrivalEvent(
+  // One event can name several Places. Each is handled on its own: a Place
+  // that fails must not silence the Places beside it.
+  await handleEachItem(
+    params.geofences,
+    (geofence) => handleArrivalEvent(
       geofenceId: geofence.id,
       isEnter: isEnter,
       nowUtc: eventTimeUtc,
       files: files,
       sink: LocalArrivalNotificationSink(),
-    );
-  }
+    ),
+  );
 }

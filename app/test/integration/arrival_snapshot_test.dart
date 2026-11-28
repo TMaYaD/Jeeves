@@ -531,6 +531,25 @@ void main() {
       expect(registrar.registrations, hasLength(2));
     });
 
+    test('coming back to the app makes the geofence again, even when the OS '
+        'still lists it', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+      await waitUntil(() => registrar.registrations.length == 1, 'first');
+
+      // The OS can lose a geofence of its own accord — Android says so with
+      // GEOFENCE_NOT_AVAILABLE, and the plugin logs it and stops without
+      // telling the app — so the plugin's list still holds the Place and the
+      // app would not know the geofence is gone. The geofences are made again
+      // when the app comes back.
+      TestWidgetsFlutterBinding.instance
+          .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      await waitUntil(() => registrar.registrations.length == 2, 'again');
+      expect(registrar.removals, [homeId]);
+      expect(registrar.watched[homeId]!.radiusMeters, 150);
+    });
+
     test('a refused registration is tried again on the next run', () async {
       registrar.registerError = StateError('permission missing');
       final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
