@@ -166,9 +166,18 @@ class FocusModeNotifier extends Notifier<FocusModeState> {
   /// Clears the focused task and resets the timer, closing the open TimeLog
   /// (through the session when one is open; directly for ad-hoc engagement).
   ///
+  /// [expectedTodoId] makes the end conditional: the engagement is closed only
+  /// while it still belongs to that Outcome. A Done that is still running can
+  /// find that another Outcome has taken the engagement over by then; ending
+  /// it then would close the *new* engagement's TimeLog and clear its Focus.
+  ///
   /// The caller is responsible for any prior DB side-effects (e.g. marking
   /// the task done) before calling this.
-  Future<void> endFocus() async {
+  Future<void> endFocus({String? expectedTodoId}) async {
+    if (expectedTodoId != null && state.activeTodoId != expectedTodoId) {
+      // Another Outcome owns the engagement now — leave it alone.
+      return;
+    }
     final db = ref.read(databaseProvider);
     final session = await db.focusSessionDao.getActiveSession();
     if (session != null) {

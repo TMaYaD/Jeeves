@@ -254,5 +254,39 @@ void main() {
       final session = await db.focusSessionDao.getActiveSession();
       expect(session?.currentTaskId, isNull);
     });
+
+    test(
+        'endFocus ends the engagement while the Outcome still owns it',
+        () async {
+      final todo = await _insertTask(db);
+      final notifier = container.read(focusModeProvider.notifier);
+      await notifier.startFocus(todo.id);
+
+      await notifier.endFocus(expectedTodoId: todo.id);
+
+      expect(container.read(focusModeProvider).activeTodoId, isNull);
+      final log = await db.timeLogDao.watchActiveLog().first;
+      expect(log, isNull, reason: 'the stint of the ended engagement closes');
+    });
+
+    test(
+        'endFocus leaves an engagement another Outcome owns alone', () async {
+      final first = await _insertTask(db);
+      final second = await _insertTask(db);
+      final notifier = container.read(focusModeProvider.notifier);
+
+      await notifier.startFocus(first.id);
+      // Another Outcome takes the engagement over while the first Outcome's
+      // Done is still running.
+      await notifier.advanceTo(second.id);
+
+      await notifier.endFocus(expectedTodoId: first.id);
+
+      expect(container.read(focusModeProvider).activeTodoId, second.id,
+          reason: 'the engagement another Outcome owns must not be ended');
+      final log = await db.timeLogDao.watchActiveLog().first;
+      expect(log!.taskId, second.id,
+          reason: "the new engagement's stint stays open");
+    });
   });
 }

@@ -339,7 +339,10 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
         // The screen is on its way out: the rebuild that follows endFocus()
         // must not redirect to the focus list over the way back.
         _leaving = true;
-        await focusNotifier.endFocus();
+        // Only while this Outcome still holds the engagement: a Done that is
+        // still running can find that another Outcome has taken it over by
+        // then, and ending that would close the new engagement's TimeLog.
+        await focusNotifier.endFocus(expectedTodoId: todoId);
       }
     }
     if (!mounted) return;
@@ -362,7 +365,8 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
     NotificationService.instance.cancelFocusNotification();
     await sprintNotifier.stopSprint();
     _leaving = true;
-    await focusNotifier.endFocus();
+    // Only while this Outcome still holds the engagement — see the Done flow.
+    await focusNotifier.endFocus(expectedTodoId: todoId);
     if (!mounted) return;
     _leave();
   }
