@@ -82,6 +82,8 @@ void main() {
       clockProvider.overrideWith((ref) => () => DateTime(2026, 11, 14, 12)),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
     ]);
+    // Registered before any awaited work so a failing read still disposes it.
+    addTearDown(container.dispose);
     await container.read(syncedPreferencesProvider.future);
   });
 
