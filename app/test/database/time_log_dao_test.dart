@@ -123,6 +123,30 @@ void main() {
     });
 
     // -------------------------------------------------------------------------
+    // getActiveLog
+    // -------------------------------------------------------------------------
+
+    test('getActiveLog returns null when no log is open', () async {
+      expect(await db.timeLogDao.getActiveLog(), isNull);
+    });
+
+    test('getActiveLog returns the open log, and null once it is closed',
+        () async {
+      await _insertTodo(db, id: 'task1', title: 'Task 1');
+      await db.timeLogDao
+          .openLog(taskId: 'task1', userId: _userId, now: DateTime.now());
+
+      final open = await db.timeLogDao.getActiveLog();
+      expect(open, isNotNull);
+      expect(open!.taskId, 'task1');
+      expect(open.focusSessionId, isNull,
+          reason: 'no session open → the stint is ad hoc');
+
+      await db.timeLogDao.closeLog(taskId: 'task1', now: DateTime.now());
+      expect(await db.timeLogDao.getActiveLog(), isNull);
+    });
+
+    // -------------------------------------------------------------------------
     // totalMinutesForTask
     // -------------------------------------------------------------------------
 

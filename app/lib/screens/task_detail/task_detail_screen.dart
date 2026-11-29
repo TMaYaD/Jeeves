@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../database/daos/action_dao.dart' show TerminatedAction;
 import '../../database/gtd_database.dart';
 import '../../models/timeboxed.dart';
+import '../../providers/database_provider.dart';
 import '../../providers/focus_session_provider.dart';
 import '../../providers/sprint_timer_provider.dart' show sprintTimerProvider;
 import '../../providers/task_detail_provider.dart';
@@ -656,10 +657,17 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     if ((sprint.isActive && sprint.activeTaskId != todo.id) ||
         (activeFocusId != null && activeFocusId != todo.id)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content:
-              Text('Another task is already in focus — finish or stop it '
+              const Text('Another task is already in focus — finish or stop it '
                   'first.'),
+          // The message tells the user to finish or stop the live
+          // engagement, and Focus Mode is where both happen — so the
+          // message opens it (issue #1207).
+          action: SnackBarAction(
+            label: 'Open',
+            onPressed: () => unawaited(_openLiveEngagement()),
+          ),
         ),
       );
       return;
@@ -668,7 +676,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     // resume the existing engagement rather than starting a new one
     // (mirrors the execution home's Start button short-circuits).
     if (sprint.isActive || activeFocusId != null) {
-      context.push('/focus/active');
+      await _openLiveEngagement();
       return;
     }
     // A Sprint that would start past a Timeboxed limit goes past the gate
@@ -682,6 +690,30 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
         if (mounted) context.push('/focus/active');
       },
     );
+  }
+
+  /// Opens the engagement that is live elsewhere, so the user can finish or
+  /// stop it.
+  ///
+  /// The in-memory Focus is the usual case. After a restart only the TimeLog
+  /// survives, and the Sprint timer reads it as live: the Focus is resumed
+  /// from the open stint before the screen is pushed, or the push would
+  /// bounce straight back out (the focus screen redirects when no Focus is
+  /// active).
+  Future<void> _openLiveEngagement() async {
+    final activeFocusId = ref.read(focusModeProvider).activeTodoId;
+    if (activeFocusId != null) {
+      context.push('/focus/active');
+      return;
+    }
+    final log = await ref.read(databaseProvider).timeLogDao.getActiveLog();
+    if (!mounted) return;
+    if (log == null) return;
+    ref
+        .read(focusModeProvider.notifier)
+        .resumeFrom(log.taskId, DateTime.parse(log.startedAt));
+    if (!mounted) return;
+    context.push('/focus/active');
   }
 
   Widget _buildInfoSection({required IconData icon, required Color iconBg, required Color iconColor, required String title, required Widget contentWidget, VoidCallback? onTap}) {

@@ -146,6 +146,18 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
         .watchSingleOrNull();
   }
 
+  /// The currently-open log, or null — read once, not watched.
+  ///
+  /// The one-shot counterpart of [watchActiveLog], for a caller that needs the
+  /// open stint's task and start time and does not want a live watch: the
+  /// focus list's Resume reads the row a restart left behind. Not
+  /// `watchActiveLog().first` — a Drift watch reached from a widget test
+  /// never delivers its first event (docs/TESTING.md § Frontend).
+  Future<TimeLog?> getActiveLog() {
+    return (select(timeLogs)..where((t) => t.endedAt.isNull()))
+        .getSingleOrNull();
+  }
+
   /// One stint's minutes, ceiling-rounded, for a `time_logs` row under SQL alias
   /// [logAlias].
   ///
