@@ -408,6 +408,25 @@ void main() {
       expect(a.first.start, _at(9, 10));
       expect(a.last.carriedOnAt, _at(9, 40));
     });
+
+    test('moving the pin of a running entry keeps the carried-on room', () {
+      final last = lastLayout();
+      final repinned = [
+        _entry('a', 30, engaged: true, pinned: _at(11)),
+        _entry('b', 30),
+        _entry('c', 30, pinned: _at(10)),
+        _entry('d', 30),
+      ];
+      final layout = flowCarried(last, repinned, [sprint], now: _at(9, 25));
+      final reservedEnd = _at(9, 40).add(const Duration(minutes: 23));
+      for (final id in ['b', 'd']) {
+        for (final piece in layout.entryFor(id).pieces) {
+          final overlaps = piece.start.isBefore(reservedEnd) &&
+              piece.end.isAfter(_at(9, 40));
+          expect(overlaps, isFalse, reason: '$id overlaps the carried-on room');
+        }
+      }
+    });
   });
 
   group('sprint marks', () {

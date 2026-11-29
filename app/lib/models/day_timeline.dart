@@ -270,6 +270,8 @@ List<PlacedPiece> _withCarriedOnPiece(
     if (piece.end.isAfter(cursor)) cursor = piece.end;
   }
   if (cursor.isBefore(stretchEnd)) freeStretches.add((cursor, stretchEnd));
+  freeStretches.removeWhere((stretch) =>
+      stretch.$2.difference(stretch.$1).inMinutes <= 0);
   if (freeStretches.isEmpty) return existing;
   final all = [
     ...existing,
@@ -322,6 +324,9 @@ DayLayout flowDay({
   final dayEnd = flowOrigin.add(Duration(minutes: availableMinutes));
 
   final frozen = <String, List<PlacedPiece>>{};
+  // Carry-on stretches of entries whose pin was moved: the entry re-flows to
+  // its new pin, but the Sprint the user is in keeps its room.
+  final reserved = <BusyInterval>[];
   if (hasLast) {
     for (final entry in entries) {
       final pieces = last.pieces[entry.outcomeId];
@@ -330,22 +335,29 @@ DayLayout flowDay({
       final firstOrdinaryPiece = pieces.firstWhere(
           (p) => p.carriedOnAt == null,
           orElse: () => pieces.first);
-      if (pinned != null && pinned != firstOrdinaryPiece.start) continue;
       final entryCarriedOn = [
         for (final sprint in carriedOn)
           if (sprint.outcomeId == entry.outcomeId &&
               !sprint.carriedOnAt.isBefore(flowOrigin))
             sprint,
       ]..sort((a, b) => a.carriedOnAt.compareTo(b.carriedOnAt));
+      var framed = pieces;
+      for (final sprint in entryCarriedOn) {
+        framed = _withCarriedOnPiece(framed, sprint, chunkUnitMinutes);
+      }
+      if (pinned != null && pinned != firstOrdinaryPiece.start) {
+        for (final piece in framed) {
+          if (piece.carriedOnAt != null) {
+            reserved.add(BusyInterval(start: piece.start, end: piece.end));
+          }
+        }
+        continue;
+      }
       final placedMinutes = pieces.fold<int>(0, (sum, p) => sum + p.minutes);
       final started = pieces.any((p) => p.start.isBefore(now));
       final engaged = entry.isEngaged || entryCarriedOn.isNotEmpty;
       if (!(started || engaged)) continue;
       if (placedMinutes != entry.estimateMinutes && !engaged) continue;
-      var framed = pieces;
-      for (final sprint in entryCarriedOn) {
-        framed = _withCarriedOnPiece(framed, sprint, chunkUnitMinutes);
-      }
       frozen[entry.outcomeId] = framed;
     }
   }
@@ -372,6 +384,7 @@ DayLayout flowDay({
     entries: inputs,
     chunkUnitMinutes: chunkUnitMinutes,
     frozen: frozen,
+    reserved: reserved,
   );
   last.remember(scope, layout);
   return layout;

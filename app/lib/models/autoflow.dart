@@ -183,7 +183,8 @@ class DayLayout {
 ///
 /// [chunkUnitMinutes] is sprint length plus short break. [frozen] maps an
 /// Outcome id to placements that must not move; such an entry is copied
-/// through and not placed again.
+/// through and not placed again. [reserved] intervals are kept free of every
+/// placement without belonging to an entry.
 DayLayout autoflow({
   required DateTime flowFrom,
   required DateTime dayEnd,
@@ -191,9 +192,10 @@ DayLayout autoflow({
   required List<PlanEntryInput> entries,
   required int chunkUnitMinutes,
   Map<String, List<PlacedPiece>> frozen = const {},
+  List<BusyInterval> reserved = const [],
 }) {
   assert(chunkUnitMinutes > 0);
-  final busy = <BusyInterval>[...events];
+  final busy = <BusyInterval>[...events, ...reserved];
   final results = <String, EntryPlacement>{};
 
   EntryPlacement fromPieces(PlanEntryInput entry, List<PlacedPiece> pieces) {
