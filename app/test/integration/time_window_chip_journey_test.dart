@@ -20,7 +20,6 @@ import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
-import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/outcome_peek_sheet.dart';
@@ -253,8 +252,6 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final actionId =
-        (await _real(tester, () => db.actionDao.getCurrentAction('o1')))!.id;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -262,12 +259,7 @@ void main() {
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
-                onPressed: () => showTimeContextSheet(
-                  context,
-                  container.read(taskDetailNotifierProvider('o1')),
-                  actionId,
-                  null,
-                ),
+                onPressed: () => showTimeContextSheet(context),
                 child: const Text('open'),
               ),
             ),
