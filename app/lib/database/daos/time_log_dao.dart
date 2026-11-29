@@ -142,8 +142,7 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
 
   /// Stream that emits the currently-open log, or null.
   Stream<TimeLog?> watchActiveLog() {
-    return (select(timeLogs)..where((t) => t.endedAt.isNull()))
-        .watchSingleOrNull();
+    return _newestOpenLogQuery().watchSingleOrNull();
   }
 
   /// The currently-open log, or null — read once, not watched.
@@ -153,9 +152,26 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
   /// focus list's Resume reads the row a restart left behind. Not
   /// `watchActiveLog().first` — a Drift watch reached from a widget test
   /// never delivers its first event (docs/TESTING.md § Frontend).
-  Future<TimeLog?> getActiveLog() {
-    return (select(timeLogs)..where((t) => t.endedAt.isNull()))
-        .getSingleOrNull();
+  Future<TimeLog?> getActiveLog() async {
+    final rows = await _newestOpenLogQuery().get();
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// The open stint, newest first.
+  ///
+  /// Two devices can each open a stint while offline, and after sync both
+  /// rows are open: nothing in the sync or import path closes one of them.
+  /// The live engagement is therefore the **newest** open stint — the same
+  /// pick the Sprint timer makes (`sprint_timer_provider.dart`), so the timer
+  /// and the recovery never name different tasks.
+  ///
+  /// The query is limited to one row: a single-row read (`getSingleOrNull`,
+  /// `watchSingleOrNull`) throws a [StateError] when two rows are open.
+  Selectable<TimeLog> _newestOpenLogQuery() {
+    return (select(timeLogs)
+          ..where((t) => t.endedAt.isNull())
+          ..orderBy([(t) => OrderingTerm.desc(t.startedAt)])
+          ..limit(1));
   }
 
   /// One stint's minutes, ceiling-rounded, for a `time_logs` row under SQL alias

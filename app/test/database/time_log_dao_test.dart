@@ -26,6 +26,26 @@ Future<String> _insertTodo(
   return id;
 }
 
+/// An open stint row, inserted straight into the table.
+///
+/// `openLog` defensively closes every open row before it inserts, so two open
+/// rows can only come from two devices that each opened a stint while
+/// offline — after sync, both rows are open.
+Future<void> _insertOpenLog(
+  GtdDatabase db, {
+  required String id,
+  required String taskId,
+  required DateTime startedAt,
+}) async {
+  await db.into(db.timeLogs).insert(TimeLogsCompanion(
+    id: Value(id),
+    userId: const Value(_userId),
+    taskId: Value(taskId),
+    startedAt: Value(startedAt.toUtc().toIso8601String()),
+    endedAt: const Value(null),
+  ));
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -144,6 +164,54 @@ void main() {
 
       await db.timeLogDao.closeLog(taskId: 'task1', now: DateTime.now());
       expect(await db.timeLogDao.getActiveLog(), isNull);
+    });
+
+    test('getActiveLog picks the newest open stint when two are open',
+        () async {
+      // Two devices can each open a stint while offline; after sync both rows
+      // are open, and nothing in the sync path closes one of them.
+      await _insertTodo(db, id: 'task1', title: 'Task 1');
+      await _insertTodo(db, id: 'task2', title: 'Task 2');
+      await _insertOpenLog(
+        db,
+        id: 'log-older',
+        taskId: 'task1',
+        startedAt: DateTime.utc(2024, 1, 1, 9),
+      );
+      await _insertOpenLog(
+        db,
+        id: 'log-newer',
+        taskId: 'task2',
+        startedAt: DateTime.utc(2024, 1, 1, 10),
+      );
+
+      final open = await db.timeLogDao.getActiveLog();
+      expect(open, isNotNull);
+      expect(open!.taskId, 'task2',
+          reason: 'the newest open stint is the live engagement');
+    });
+
+    test('watchActiveLog picks the newest open stint when two are open',
+        () async {
+      await _insertTodo(db, id: 'task1', title: 'Task 1');
+      await _insertTodo(db, id: 'task2', title: 'Task 2');
+      await _insertOpenLog(
+        db,
+        id: 'log-older',
+        taskId: 'task1',
+        startedAt: DateTime.utc(2024, 1, 1, 9),
+      );
+      await _insertOpenLog(
+        db,
+        id: 'log-newer',
+        taskId: 'task2',
+        startedAt: DateTime.utc(2024, 1, 1, 10),
+      );
+
+      final open = await db.timeLogDao.watchActiveLog().first;
+      expect(open, isNotNull);
+      expect(open!.taskId, 'task2',
+          reason: 'the newest open stint is the live engagement');
     });
 
     // -------------------------------------------------------------------------
