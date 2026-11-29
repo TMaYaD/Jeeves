@@ -531,6 +531,28 @@ void main() {
           reason: 'the kept tile is in the right half');
     });
 
+    testWidgets('a kept tile drawn over another tile sits beside it',
+        (tester) async {
+      // The kept tile is 15 minutes long, but it needs a line of its own to
+      // say why, so it is drawn taller than its time: it reaches past
+      // 11:15, over the tile that starts there. The two times do not
+      // overlap, but the two tiles do.
+      await tester.pumpWidget(_app([
+        _entry('kept', 15, timeContext: _fridayWindow(11 * 60, 11 * 60 + 10)),
+        _entry('plain', 30, pinned: DateTime(2030, 3, 15, 11, 15)),
+      ]));
+
+      final plain =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_plain_1')));
+      final kept =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_kept_1')));
+
+      expect(kept.left, closeTo(plain.right, 1),
+          reason: 'the kept tile is in the right half');
+      expect(kept.width, closeTo(plain.width, 1),
+          reason: 'the tile it is drawn over is in the left half');
+    });
+
     testWidgets('tapping the left half reaches the tile underneath',
         (tester) async {
       await tester.pumpWidget(_app([

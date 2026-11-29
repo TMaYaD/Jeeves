@@ -962,11 +962,17 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   /// tile. The two are drawn side by side, so neither hides the other: the
   /// kept tile takes the right half, the tile it overlaps the left half. A
   /// kept tile that overlaps nothing keeps the whole lane.
+  ///
+  /// The overlap is the one the user sees, so it is measured on the tiles as
+  /// they are drawn, not on their times. A tile can be drawn taller than its
+  /// time: a kept tile has a line of its own to say why, and any tile has
+  /// room for its one line.
   Map<(String, int), _TileColumn> _tileColumns() {
     final columns = <(String, int), _TileColumn>{};
     for (final placement in _layout.entries) {
       final kept = _keptPiece(placement);
       if (kept == null) continue;
+      final keptBounds = _drawnBounds(kept);
       var overlaps = false;
       for (final other in _layout.entries) {
         if (other.outcomeId == placement.outcomeId) continue;
@@ -975,7 +981,8 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
           // tiles kept at their windows' starts would both take the right
           // half and still overlap each other, which this story accepts.
           if (piece.windowShortfall != null) continue;
-          if (kept.start.isBefore(piece.end) && piece.start.isBefore(kept.end)) {
+          final bounds = _drawnBounds(piece);
+          if (keptBounds.top < bounds.bottom && bounds.top < keptBounds.bottom) {
             columns[(piece.outcomeId, piece.part)] = _TileColumn.left;
             overlaps = true;
           }
@@ -984,6 +991,24 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       if (overlaps) columns[(kept.outcomeId, kept.part)] = _TileColumn.right;
     }
     return columns;
+  }
+
+  /// The height a tile is drawn at, in pixels.
+  ///
+  /// A tile is as tall as its time, but never shorter than the lines it has
+  /// to show: a tile kept at its window's start needs a line of its own to
+  /// say why, and every tile needs room for its one line.
+  double _drawnHeight(PlacedPiece piece) {
+    final naturalHeight = piece.minutes * _pixelsPerMinute;
+    final minimum =
+        piece.windowShortfall == null ? _minTileHeight : _keptTileHeight;
+    return naturalHeight < minimum ? minimum : naturalHeight;
+  }
+
+  /// The vertical span a tile is drawn in, in pixels from the top of the day.
+  ({double top, double bottom}) _drawnBounds(PlacedPiece piece) {
+    final top = piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute;
+    return (top: top, bottom: top + _drawnHeight(piece));
   }
 
   /// The piece kept whole at the start of its window, when the placement has
@@ -1076,12 +1101,9 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     final reasonText = piece.windowShortfall == null
         ? null
         : _windowShortfallLabel(piece.windowShortfall!);
-    final naturalHeight = piece.minutes * _pixelsPerMinute;
     // A tile kept at its window's start has a line of its own to say why,
     // so it is given the height that line needs.
-    final height = reasonText == null
-        ? naturalHeight.clamp(_minTileHeight, double.infinity).toDouble()
-        : (naturalHeight < _keptTileHeight ? _keptTileHeight : naturalHeight);
+    final height = _drawnHeight(piece);
     final timeText = '${_clock(piece.start)} – ${_clock(piece.end)}';
     // The count is the Outcome's, not the piece's: it is shown once, on the
     // piece that opens the Outcome's tiles.
