@@ -42,6 +42,7 @@ class ReclarifyPromptSheet extends StatelessWidget {
     this.lead,
     this.semanticsLabel = 'Re-clarify outcome',
     this.stopsActionAtLimitId,
+    this.onProcessingChanged,
   });
 
   final Todo todo;
@@ -65,6 +66,12 @@ class ReclarifyPromptSheet extends StatelessWidget {
   /// The Action to close at its Timeboxed limit when the verdict commits
   /// (issue #49). Null leaves the Outcome's Action alone.
   final String? stopsActionAtLimitId;
+
+  /// Told when a verdict's write starts and ends (see
+  /// [ProcessToHandlers.onProcessingChanged]). The closing `false` fires even
+  /// when the sheet was dismissed meanwhile, so a caller can wait for a write
+  /// that is still in flight.
+  final ValueChanged<bool>? onProcessingChanged;
 
   /// Floats the re-clarify prompt for [todo]. Resolves to the chosen
   /// [ProcessAction] once a verdict commits, or `null` when the user dismisses
@@ -105,6 +112,7 @@ class ReclarifyPromptSheet extends StatelessWidget {
     required String stoppingActionId,
     String? jeevesLine,
     void Function(ProcessAction verdict)? onVerdictCommitted,
+    ValueChanged<bool>? onProcessingChanged,
   }) {
     return showModalBottomSheet<ProcessAction>(
       context: context,
@@ -120,6 +128,7 @@ class ReclarifyPromptSheet extends StatelessWidget {
         semanticsLabel: 'Approach stopped',
         stopsActionAtLimitId: stoppingActionId,
         onVerdictCommitted: onVerdictCommitted,
+        onProcessingChanged: onProcessingChanged,
       ),
     );
   }
@@ -180,6 +189,7 @@ class ReclarifyPromptSheet extends StatelessWidget {
                   stopsActionAtLimitId: stopsActionAtLimitId,
                 ),
                 except: const {ProcessAction.trash},
+                onProcessingChanged: onProcessingChanged,
                 labels: const {
                   // The one branch that records an Outcome Completion — same
                   // green `task_alt` icon as every other Outcome-Done

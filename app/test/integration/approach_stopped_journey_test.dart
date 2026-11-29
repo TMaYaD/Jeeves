@@ -23,7 +23,6 @@ import 'package:jeeves/database/daos/action_dao.dart'
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/focus_settings.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
@@ -54,25 +53,6 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-/// Keeps the Plan loaded, the way the Now screen does.
-///
-/// The Plan providers are not auto-disposed: once the app has loaded them they
-/// keep their value, so the landing that reads them resolves at once. A test
-/// that never shows the Plan has to stand in for that, or the read never
-/// resolves.
-class _PlanKeeper extends ConsumerWidget {
-  const _PlanKeeper({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(activeSessionTasksProvider);
-    ref.watch(activeSessionSettlementsProvider);
-    return child;
-  }
-}
-
 /// Runs [body] over the real Task detail screen, with Focus Mode stubbed as a
 /// plain screen: the Sprint never starts on the paths this journey walks.
 Future<void> _withApp(
@@ -81,6 +61,16 @@ Future<void> _withApp(
   Future<void> Function() body, {
   required List<Todo> sessionTasks,
 }) async {
+  // The Plan is a real open session, and nothing on screen watches it: the
+  // landing has to read it cold, as it does when the user comes to the
+  // Outcome from another list.
+  await tester.runAsync(
+    () => db.focusSessionDao.openSession(
+      userId: _userId,
+      taskIds: [for (final t in sessionTasks) t.id],
+    ),
+  );
+
   final router = GoRouter(
     initialLocation: '/task/$_outcomeId',
     routes: [
@@ -105,15 +95,9 @@ Future<void> _withApp(
       overrides: [
         databaseProvider.overrideWithValue(db),
         focusSettingsProvider.overrideWith(_FixedFocusSettings.new),
-        // The landing reads the Plan's members. A live Drift watch cannot be
-        // advanced past by a fake-clock `pump`, so the Plan is fixed here.
-        activeSessionTasksProvider.overrideWith((_) => Stream.value(sessionTasks)),
-        activeSessionSettlementsProvider
-            .overrideWith((_) => Stream.value(const {})),
       ],
       child: MaterialApp.router(
         routerConfig: router,
-        builder: (context, child) => _PlanKeeper(child: child!),
       ),
     ),
   );
@@ -403,6 +387,40 @@ void main() {
       expect(await tester.runAsync(() => _loggedMinutes(db)), 70);
       final history = await tester.runAsync(() => _history(db));
       expect(history!.single.loggedMinutes, 70);
+    }, sessionTasks: sessionTasks);
+  });
+
+  testWidgets('an Action that replaced the warned one is not stopped by '
+      '"Right ho"', (tester) async {
+    final sessionTasks = (await tester.runAsync(() => _seed(db)))!;
+
+    await _withApp(tester, db, () async {
+      await _settle(tester);
+      await tapBarAction(tester, const Key('task_detail_start_focus'));
+      await _settle(tester);
+      expect(find.byKey(const Key('timeboxed_gate_stop')), findsOneWidget);
+
+      // Sync replaces the Action while the gate is open.
+      // (setCurrentAction alone edits the same row, so the first Action is
+      // closed first to make the successor a row of its own.)
+      await tester.runAsync(() async {
+        await db.actionDao.completeCurrentAction(_outcomeId);
+        await db.actionDao.setCurrentAction(
+          _outcomeId,
+          'A different Action',
+          now: DateTime.now().toUtc(),
+        );
+      });
+      await tester.tap(find.byKey(const Key('timeboxed_gate_stop')));
+      await _settle(tester);
+
+      // The warning was about the first Action: no sheet, nothing stopped.
+      expect(find.text('Approach stopped'), findsNothing);
+      final current = await tester.runAsync(() => _current(db));
+      expect(current!.actionText, 'A different Action');
+      expect(current.stoppedAtLimitAt, isNull);
+      final history = await tester.runAsync(() => _history(db));
+      expect(history!.any((t) => t.action.stoppedAtLimitAt != null), isFalse);
     }, sessionTasks: sessionTasks);
   });
 }

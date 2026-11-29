@@ -10,6 +10,8 @@
 /// would have shown it.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,8 +19,6 @@ import '../models/estimate.dart';
 import '../models/timeboxed.dart';
 import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
-import '../providers/focus_session_planning_provider.dart'
-    show activeSessionSettlementsProvider, activeSessionTasksProvider;
 import '../providers/task_detail_provider.dart';
 import '../providers/timeboxed_limit_provider.dart';
 import 'focus_advance.dart';
@@ -191,7 +191,14 @@ Future<ProcessAction?> guardSprintPastLimit(
     return null;
   }
   if (choice == TimeboxedGateChoice.stop) {
-    return _askWhatIsNext(context, ref, outcomeId: outcomeId);
+    // The Action the warning was about. The sheet stops that one and no
+    // other: if sync swapped it while the gate was open, nothing is stopped.
+    return _askWhatIsNext(
+      context,
+      ref,
+      outcomeId: outcomeId,
+      warnedActionId: action?.id,
+    );
   }
   return null;
 }
@@ -205,23 +212,38 @@ Future<ProcessAction?> _askWhatIsNext(
   BuildContext context,
   WidgetRef ref, {
   required String outcomeId,
+  required String? warnedActionId,
 }) async {
+  if (warnedActionId == null) return null;
   final db = ref.read(databaseProvider);
   final action = await db.actionDao.getCurrentAction(outcomeId);
-  if (action == null) return null;
+  // The warning was about another Action: the user has not been told about
+  // this one, so it is not stopped on that warning.
+  if (action == null || action.id != warnedActionId) return null;
   final todo = await db.todoDao.getTodo(outcomeId);
   if (todo == null) return null;
   if (!context.mounted) return null;
   // The verdict is read from the write, not from the sheet's own result: a
   // sheet dismissed while its write was still pending commits the verdict
-  // anyway, and that verdict still counts.
+  // anyway, and that verdict still counts. So once the sheet is gone, wait
+  // for any write that is still in flight before answering.
   ProcessAction? committed;
+  Completer<void>? writeInFlight;
   await ReclarifyPromptSheet.showApproachStopped(
     context,
     todo,
-    stoppingActionId: action.id,
+    stoppingActionId: warnedActionId,
     onVerdictCommitted: (verdict) => committed = verdict,
+    onProcessingChanged: (processing) {
+      if (processing) {
+        writeInFlight = Completer<void>();
+      } else if (writeInFlight != null && !writeInFlight!.isCompleted) {
+        writeInFlight!.complete();
+      }
+    },
   );
+  final pending = writeInFlight;
+  if (pending != null) await pending.future;
   return committed;
 }
 
@@ -238,9 +260,13 @@ Future<void> showApproachStoppedLanding(
   required String outcomeId,
   required ProcessAction? verdict,
 }) async {
-  final sessionTasks = await ref.read(activeSessionTasksProvider.future);
+  // One-shot reads: no screen on the way here watches the session's
+  // providers, and a provider nobody listens to never delivers its first
+  // value.
+  final sessionDao = ref.read(databaseProvider).focusSessionDao;
+  final sessionTasks = await sessionDao.getActiveSessionTasks();
   if (!context.mounted) return;
-  final settlements = await ref.read(activeSessionSettlementsProvider.future);
+  final settlements = await sessionDao.getActiveSessionSettlements();
   if (!context.mounted) return;
   showFocusAdvanceSnackBar(
     context,
