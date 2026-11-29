@@ -6,17 +6,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/day_timeline.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 
 /// A Friday at 09:00, so a weekly window on another day is not today.
 final _origin = DateTime(2030, 3, 15, 9);
 
+/// A Time context on Fridays only, from [startMinute] to [endMinute].
+TimeContext _fridayWindow(int startMinute, int endMinute) =>
+    TimeContext.create(
+        days: {5}, startMinute: startMinute, endMinute: endMinute)!;
+
 DayTimelineEntry _entry(
   String id,
   int minutes, {
   DateTime? pinned,
   TimeContext? timeContext,
+  TimeWindowHours? timeWindowHours,
   bool isDone = false,
   bool isRunning = false,
   bool isTimeboxed = false,
@@ -27,6 +34,7 @@ DayTimelineEntry _entry(
       estimateMinutes: minutes,
       pinnedStartAt: pinned,
       timeContext: timeContext,
+      timeWindowHours: timeWindowHours,
       isDone: isDone,
       isRunning: isRunning,
       isEngaged: isDone || isRunning,
@@ -423,5 +431,123 @@ void main() {
     // The count is the Outcome's: it is on the piece that opens the tiles,
     // and on the other piece it is not.
     expect(find.textContaining('1 sprint · 23m'), findsOneWidget);
+  });
+
+  group('an Outcome kept at the start of its window', () {
+    // A window of 11:00 to 12:00, too short for a two-hour Outcome.
+    final tooShort = _fridayWindow(11 * 60, 12 * 60);
+
+    testWidgets('the tile says the window is too short', (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('kept', 120, timeContext: tooShort),
+      ]));
+
+      expect(find.byKey(const Key('day_timeline_tile_kept_1')), findsOneWidget);
+      expect(find.byKey(const Key('day_timeline_tile_kept_2')), findsNothing);
+      expect(find.textContaining('Window too short'), findsOneWidget);
+      // It stays in the Plan: nothing is dropped into the tray.
+      expect(find.byKey(const Key('day_timeline_tray')), findsNothing);
+    });
+
+    testWidgets('a short tile says it on its one line too', (tester) async {
+      // 45 minutes in a 30-minute window: kept whole, and too short to
+      // draw a detail line of its own.
+      await tester.pumpWidget(_app([
+        _entry('kept', 45, timeContext: _fridayWindow(11 * 60, 11 * 60 + 30)),
+      ]));
+
+      expect(find.textContaining('Window too short'), findsOneWidget);
+    });
+
+    testWidgets('the plan says why, in words', (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('kept', 120, timeContext: tooShort),
+      ]));
+
+      expect(
+        find.byKey(const Key('day_timeline_window_nudge_kept')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('"Title kept" needs 2h, more than its window gives. '
+            'It stays in your Plan, at 11:00 AM.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a window that is already full says so', (tester) async {
+      // The plan is full from 11:00 to 12:00, and the Outcome's window is
+      // that hour.
+      await tester.pumpWidget(_app([
+        _entry('blocker', 60, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('kept', 60, timeContext: tooShort),
+      ]));
+
+      expect(find.textContaining('Window full'), findsOneWidget);
+      expect(
+        find.text('"Title kept"\'s window is already full. It stays in your '
+            'Plan, at 11:00 AM, over what is there.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('day_timeline_tray')), findsNothing);
+    });
+
+    testWidgets('the kept tile and the tile it overlaps sit side by side',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('plain', 30),
+        _entry('blocker', 60, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('kept', 60, timeContext: tooShort),
+      ]));
+
+      final plain =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_plain_1')));
+      final blocker =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_blocker_1')));
+      final kept =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_kept_1')));
+
+      expect(kept.left, closeTo(blocker.right, 1),
+          reason: 'the kept tile is in the right half');
+      expect(blocker.width, closeTo(plain.width / 2, 1),
+          reason: 'the overlapped tile is in the left half');
+      expect(kept.width, closeTo(plain.width / 2, 1),
+          reason: 'the kept tile is in the right half');
+    });
+
+    testWidgets('tapping the left half reaches the tile underneath',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('blocker', 60, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('kept', 60, timeContext: tooShort),
+      ]));
+
+      final blocker =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_blocker_1')));
+      await tester.tapAt(Offset(blocker.left + 8, blocker.center.dy));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('set_time_value')), findsOneWidget);
+      // The sheet is open for the tile underneath: its title is on the sheet
+      // as well as on the tile behind it.
+      expect(find.text('Title blocker'), findsNWidgets(2));
+      expect(find.text('Title kept'), findsOneWidget);
+    });
+
+    testWidgets('a kept tile that overlaps nothing keeps the whole column',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('plain', 30),
+        _entry('kept', 120, timeContext: tooShort),
+      ]));
+
+      final plain =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_plain_1')));
+      final kept =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_kept_1')));
+
+      expect(kept.width, closeTo(plain.width, 1),
+          reason: 'a tile that overlaps nothing keeps the whole column');
+    });
   });
 }

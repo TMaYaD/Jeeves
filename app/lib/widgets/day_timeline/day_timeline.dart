@@ -87,6 +87,18 @@ class DayTimeline extends ConsumerStatefulWidget {
 
 enum _TileState { upcoming, running, done, notStarted }
 
+/// Which column of the lane a tile is drawn in: the whole lane, or the half
+/// beside the tile it overlaps.
+enum _TileColumn { full, right, left }
+
+/// The words a tile kept whole at the start of its window carries, so the
+/// user can read why it sits there.
+String _windowShortfallLabel(WindowShortfall shortfall) =>
+    switch (shortfall) {
+      WindowShortfall.windowTooShort => 'Window too short',
+      WindowShortfall.windowFull => 'Window full',
+    };
+
 /// Why suggested times moved, which chooses the notice's wording.
 enum _MoveReason { calendar, carriedOn }
 
@@ -634,6 +646,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       widget.sprintMarks,
       widget.flowOrigin,
     );
+    final columns = _tileColumns();
 
     return Column(
       key: const Key('day_timeline'),
@@ -662,6 +675,15 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
               "You have planned more than the time you have today. "
               "Everything stays in your Plan; consider moving something out.",
               key: const Key('day_timeline_overbooked_notice'),
+              style: const TextStyle(fontSize: 13, color: Color(0xFFB45309)),
+            ),
+          ),
+        for (final nudge in _windowNudges())
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              nudge.text,
+              key: Key('day_timeline_window_nudge_${nudge.outcomeId}'),
               style: const TextStyle(fontSize: 13, color: Color(0xFFB45309)),
             ),
           ),
@@ -708,7 +730,9 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
                 for (final event in _calendarEvents) _eventBlock(event),
                 for (final placement in _layout.entries)
                   for (final piece in placement.pieces)
-                    _tile(placement, piece, now, sprintsByOutcome),
+                    _tile(placement, piece, now, sprintsByOutcome,
+                        columns[(piece.outcomeId, piece.part)] ??
+                            _TileColumn.full),
                 _lane(now),
                 if (_batchSuggestion != null)
                   _batchOutline(_batchSuggestion!),
@@ -910,11 +934,77 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     );
   }
 
+  /// Which column each tile is drawn in.
+  ///
+  /// A tile kept whole at the start of its window may overlap another entry's
+  /// tile. The two are drawn side by side, so neither hides the other: the
+  /// kept tile takes the right half, the tile it overlaps the left half. A
+  /// kept tile that overlaps nothing keeps the whole lane.
+  Map<(String, int), _TileColumn> _tileColumns() {
+    final columns = <(String, int), _TileColumn>{};
+    for (final placement in _layout.entries) {
+      final kept = _keptPiece(placement);
+      if (kept == null) continue;
+      var overlaps = false;
+      for (final other in _layout.entries) {
+        if (other.outcomeId == placement.outcomeId) continue;
+        for (final piece in other.pieces) {
+          // Two tiles kept at their windows' starts both take the right
+          // half; they still overlap each other, which this story accepts.
+          if (piece.windowShortfall != null) continue;
+          if (kept.start.isBefore(piece.end) && piece.start.isBefore(kept.end)) {
+            columns[(piece.outcomeId, piece.part)] = _TileColumn.left;
+            overlaps = true;
+          }
+        }
+      }
+      if (overlaps) columns[(kept.outcomeId, kept.part)] = _TileColumn.right;
+    }
+    return columns;
+  }
+
+  /// The piece kept whole at the start of its window, when the placement has
+  /// one.
+  static PlacedPiece? _keptPiece(EntryPlacement placement) {
+    for (final piece in placement.pieces) {
+      if (piece.windowShortfall != null) return piece;
+    }
+    return null;
+  }
+
+  /// The lines that say why an Outcome sits at the start of its window.
+  List<({String outcomeId, String text})> _windowNudges() {
+    final nudges = <({String outcomeId, String text})>[];
+    for (final placement in _layout.entries) {
+      final kept = _keptPiece(placement);
+      if (kept == null) continue;
+      nudges.add((
+        outcomeId: placement.outcomeId,
+        text: _windowNudgeText(placement, kept),
+      ));
+    }
+    return nudges;
+  }
+
+  String _windowNudgeText(EntryPlacement placement, PlacedPiece piece) {
+    final entry = _entryFor(placement.outcomeId);
+    final at = _clock(piece.start);
+    switch (piece.windowShortfall!) {
+      case WindowShortfall.windowTooShort:
+        return '"${entry.title}" needs ${_duration(entry.estimateMinutes)}, '
+            'more than its window gives. It stays in your Plan, at $at.';
+      case WindowShortfall.windowFull:
+        return '"${entry.title}"\'s window is already full. It stays in your '
+            'Plan, at $at, over what is there.';
+    }
+  }
+
   Widget _tile(
     EntryPlacement placement,
     PlacedPiece piece,
     DateTime now,
     Map<String, List<TileSprintMark>> sprintsByOutcome,
+    _TileColumn column,
   ) {
     final entry = _entryFor(placement.outcomeId);
     final state = entry.isDone
@@ -949,6 +1039,8 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     final labels = <String>[
       if (placement.pieces.length > 1) 'part ${piece.part}',
       if (piece.isPinned) 'Set by you',
+      if (piece.windowShortfall != null)
+        _windowShortfallLabel(piece.windowShortfall!),
       switch (state) {
         _TileState.done => 'Done',
         _TileState.running => 'Running',
@@ -974,6 +1066,8 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     final compactText = [
       _clock(piece.start),
       if (placement.pieces.length > 1) 'part ${piece.part}',
+      if (piece.windowShortfall != null)
+        _windowShortfallLabel(piece.windowShortfall!),
       ?sprintCount,
     ].join(' · ');
 
@@ -1045,29 +1139,51 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
           )
         : body;
 
+    final draggable = LongPressDraggable<String>(
+      data: entry.outcomeId,
+      feedback: Material(
+        elevation: 4,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          width: 200,
+          padding: const EdgeInsets.all(8),
+          child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.3, child: tile),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openSheet(entry),
+        child: tile,
+      ),
+    );
+    // A tile in a half column takes that half of the lane, so the tile it
+    // overlaps stays visible and reachable on the other side. The empty half
+    // holds nothing, so a touch on it reaches the tile underneath.
+    final columnised = switch (column) {
+      _TileColumn.full => draggable,
+      _TileColumn.right => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Expanded(child: SizedBox.shrink()),
+            Expanded(child: draggable),
+          ],
+        ),
+      _TileColumn.left => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: draggable),
+            const Expanded(child: SizedBox.shrink()),
+          ],
+        ),
+    };
+
     return Positioned(
       top: piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute,
       left: _gutterWidth,
       right: _laneWidth,
       height: height,
-      child: LongPressDraggable<String>(
-        data: entry.outcomeId,
-        feedback: Material(
-          elevation: 4,
-          borderRadius: BorderRadius.circular(6),
-          child: Container(
-            width: 200,
-            padding: const EdgeInsets.all(8),
-            child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-        ),
-        childWhenDragging: Opacity(opacity: 0.3, child: tile),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _openSheet(entry),
-          child: tile,
-        ),
-      ),
+      child: columnised,
     );
   }
 
