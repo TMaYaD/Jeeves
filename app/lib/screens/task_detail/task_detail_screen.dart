@@ -12,7 +12,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../database/daos/action_dao.dart' show TerminatedAction;
 import '../../database/gtd_database.dart';
 import '../../models/timeboxed.dart';
-import '../../providers/database_provider.dart';
 import '../../providers/focus_session_provider.dart';
 import '../../providers/sprint_timer_provider.dart' show sprintTimerProvider;
 import '../../providers/task_detail_provider.dart';
@@ -656,26 +655,24 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     // undisclosed.
     if ((sprint.isActive && sprint.activeTaskId != todo.id) ||
         (activeFocusId != null && activeFocusId != todo.id)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content:
-              const Text('Another task is already in focus — finish or stop it '
-                  'first.'),
-          // The message tells the user to finish or stop the live
-          // engagement, and Focus Mode is where both happen — so the
-          // message opens it (issue #1207).
-          action: SnackBarAction(
-            label: 'Open',
-            onPressed: () => unawaited(_openLiveEngagement()),
-          ),
-        ),
-      );
+      _showEngagementConflict();
+      return;
+    }
+    // A restart can leave an open stint with no Sprint record: the timer
+    // reads idle and the in-memory Focus is empty, so the trackers above miss
+    // the engagement — and starting here would close the surviving stint
+    // instead of resuming it. The open stint is the live engagement.
+    final persistedTaskId =
+        await ref.read(focusModeProvider.notifier).activeLogTaskId();
+    if (!mounted) return;
+    if (persistedTaskId != null && persistedTaskId != todo.id) {
+      _showEngagementConflict();
       return;
     }
     // Past the conflict check, every live tracker belongs to [todo]:
     // resume the existing engagement rather than starting a new one
     // (mirrors the execution home's Start button short-circuits).
-    if (sprint.isActive || activeFocusId != null) {
+    if (sprint.isActive || activeFocusId != null || persistedTaskId != null) {
       await _openLiveEngagement();
       return;
     }
@@ -692,27 +689,40 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     );
   }
 
+  /// Says that another task holds the engagement, and offers to open it.
+  void _showEngagementConflict() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content:
+            const Text('Another task is already in focus — finish or stop it '
+                'first.'),
+        // The message tells the user to finish or stop the live
+        // engagement, and Focus Mode is where both happen — so the
+        // message opens it (issue #1207).
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () => unawaited(_openLiveEngagement()),
+        ),
+      ),
+    );
+  }
+
   /// Opens the engagement that is live elsewhere, so the user can finish or
   /// stop it.
   ///
   /// The in-memory Focus is the usual case. After a restart only the TimeLog
-  /// survives, and the Sprint timer reads it as live: the Focus is resumed
-  /// from the open stint before the screen is pushed, or the push would
-  /// bounce straight back out (the focus screen redirects when no Focus is
-  /// active).
+  /// survives: the Focus is resumed from the open stint before the screen is
+  /// pushed, or the push would bounce straight back out (the focus screen
+  /// redirects when no Focus is active).
   Future<void> _openLiveEngagement() async {
-    final activeFocusId = ref.read(focusModeProvider).activeTodoId;
-    if (activeFocusId != null) {
+    if (ref.read(focusModeProvider).activeTodoId != null) {
       context.push('/focus/active');
       return;
     }
-    final log = await ref.read(databaseProvider).timeLogDao.getActiveLog();
+    final resumed =
+        await ref.read(focusModeProvider.notifier).resumeFromActiveLog();
     if (!mounted) return;
-    if (log == null) return;
-    ref
-        .read(focusModeProvider.notifier)
-        .resumeFrom(log.taskId, DateTime.parse(log.startedAt));
-    if (!mounted) return;
+    if (!resumed) return;
     context.push('/focus/active');
   }
 

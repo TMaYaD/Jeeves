@@ -192,6 +192,32 @@ class FocusModeNotifier extends Notifier<FocusModeState> {
     state = const FocusModeState();
   }
 
+  /// The task of the open stint — the engagement a restart left behind — or
+  /// null when no stint is open.
+  ///
+  /// The in-memory Focus is gone after a restart; the open TimeLog is what
+  /// says an engagement is still live. A stint with no Sprint record leaves
+  /// the Sprint timer idle, so the timer alone does not see it.
+  Future<String?> activeLogTaskId() async {
+    final db = ref.read(databaseProvider);
+    final log = await db.timeLogDao.getActiveLog();
+    return log?.taskId;
+  }
+
+  /// Resumes the engagement a restart left behind: the open stint's task
+  /// becomes the focused task, with the timer set to the stint's start.
+  ///
+  /// The stint itself is not touched — it stays open, and the Sprint timer
+  /// reads it from the record. Returns false when no stint is open, so the
+  /// caller can keep its normal path.
+  Future<bool> resumeFromActiveLog() async {
+    final db = ref.read(databaseProvider);
+    final log = await db.timeLogDao.getActiveLog();
+    if (log == null) return false;
+    resumeFrom(log.taskId, DateTime.parse(log.startedAt));
+    return true;
+  }
+
   /// Clears the in-memory engagement only. The store was already settled by
   /// another writer (a Habit Focus start), so nothing is written here: a later
   /// Outcome engagement that committed in the meantime must not be closed.

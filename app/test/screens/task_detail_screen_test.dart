@@ -84,6 +84,21 @@ Future<void> _seedRunningSprint(GtdDatabase db, String taskId) async {
   );
 }
 
+/// An open stint with no Sprint record — the other half of a restart: the
+/// TimeLog survives, but no Sprint runs under it, so the Sprint timer reads
+/// idle.
+Future<void> _seedOpenStint(
+  GtdDatabase db,
+  String taskId, {
+  DateTime? startedAt,
+}) async {
+  await db.timeLogDao.openLog(
+    taskId: taskId,
+    userId: 'local',
+    now: startedAt ?? DateTime.now(),
+  );
+}
+
 (Widget, GoRouter) _buildScreen(
   GtdDatabase db,
   String todoId, {
@@ -688,6 +703,80 @@ void main() {
       expect(container.read(focusModeProvider).activeTodoId, 'engage9',
           reason: 'the surviving engagement is resumed, not left stranded');
       expect(find.text('Active focus'), findsOneWidget);
+    });
+
+    // A stint that survived a restart with no Sprint record: the Sprint timer
+    // reads idle (no Sprint runs) and the in-memory Focus is empty, so only
+    // the open TimeLog says an engagement is live. Starting Focus here would
+    // close that stint instead of resuming it.
+    testWidgets(
+        'Start focus with an open stint that survived a restart surfaces the '
+        'conflict', (tester) async {
+      await _insertAt(db, id: 'other', title: 'Other task');
+      await _seedOpenStint(db, 'other');
+      final todo = await _insertAt(db, id: 'engage10', title: 'Engageable');
+      final (widget, router) = _buildScreen(db, 'engage10', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'engage10');
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskDetailScreen)),
+      );
+      container.read(sprintTimerProvider);
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      await tapBarAction(tester, const Key('task_detail_start_focus'));
+      // The open stint is read from the record, and Drift only answers
+      // outside the fake async zone.
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+            'Another task is already in focus — finish or stop it first.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      expect(container.read(focusModeProvider).activeTodoId, 'other',
+          reason: 'the engagement that survived the restart is resumed');
+      expect(find.text('Active focus'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Start focus on an Outcome whose open stint survived a restart '
+        'resumes it instead of starting a second stint', (tester) async {
+      final startedAt = DateTime.now().subtract(const Duration(minutes: 5));
+      final todo = await _insertAt(db, id: 'engage11', title: 'Engageable');
+      await _seedOpenStint(db, 'engage11', startedAt: startedAt);
+      final (widget, router) = _buildScreen(db, 'engage11', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'engage11');
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskDetailScreen)),
+      );
+      container.read(sprintTimerProvider);
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      await tapBarAction(tester, const Key('task_detail_start_focus'));
+      // Two real-async rounds: the open stint is read, then read again to
+      // resume it.
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      expect(container.read(focusModeProvider).activeTodoId, 'engage11',
+          reason: 'the surviving stint is resumed');
+      expect(find.text('Active focus'), findsOneWidget);
+
+      final log =
+          await tester.runAsync(() => db.timeLogDao.watchActiveLog().first);
+      expect(log!.startedAt, startedAt.toUtc().toIso8601String(),
+          reason: 'the same stint carries on — a new one would start now');
     });
   });
 
