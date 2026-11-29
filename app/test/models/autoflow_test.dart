@@ -98,18 +98,130 @@ void main() {
       expect(layout.entryFor('a').pieces.single.start, _at(14));
     });
 
-    test('an interval too short for the whole estimate is chunked inside it',
-        () {
+    test('an interval too short for the whole estimate keeps it whole at the '
+        'interval\'s start', () {
       final layout = _flow(
         entries: [
           _entry('a', 60, allowed: (start: _at(14), end: _at(14, 50))),
         ],
       );
       final a = layout.entryFor('a');
-      expect(a.status, PlacementStatus.partlyPlaced);
+      expect(a.status, PlacementStatus.placed);
+      expect(a.pieces, hasLength(1));
       expect(a.pieces.single.start, _at(14));
-      expect(a.pieces.single.minutes, 46);
-      expect(a.unplacedMinutes, 14);
+      expect(a.pieces.single.minutes, 60);
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowTooShort);
+      expect(a.unplacedMinutes, 0);
+      expect(a.reason, isNull);
+    });
+
+    test('a window that is already full keeps the Outcome whole at its start',
+        () {
+      final layout = _flow(
+        entries: [
+          _entry('a', 60, allowed: (start: _at(14), end: _at(16))),
+        ],
+        events: [_busy(_at(14), _at(16))],
+      );
+      final a = layout.entryFor('a');
+      expect(a.status, PlacementStatus.placed);
+      expect(a.pieces, hasLength(1));
+      expect(a.pieces.single.start, _at(14));
+      expect(a.pieces.single.minutes, 60);
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowFull);
+      expect(a.unplacedMinutes, 0);
+    });
+
+    test('a window that is partly full keeps the Outcome whole at its start',
+        () {
+      final layout = _flow(
+        entries: [
+          _entry('a', 60, allowed: (start: _at(14), end: _at(16))),
+        ],
+        events: [_busy(_at(14, 30), _at(16))],
+      );
+      final a = layout.entryFor('a');
+      expect(a.pieces, hasLength(1));
+      expect(a.pieces.single.start, _at(14));
+      expect(a.pieces.single.minutes, 60);
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowFull);
+    });
+
+    test('a window with room across its gaps still splits the Outcome', () {
+      // The two gaps take the whole estimate between them, so there is
+      // nothing left over and no reason to keep it whole.
+      final layout = _flow(
+        entries: [
+          _entry('a', 120, allowed: (start: _at(9), end: _at(12))),
+        ],
+        events: [_busy(_at(10), _at(11))],
+        unit: 20,
+      );
+      final a = layout.entryFor('a');
+      expect(a.status, PlacementStatus.placedInPieces);
+      expect(a.pieces, hasLength(2));
+      expect(a.pieces.map((p) => p.minutes), [60, 60]);
+      expect(a.pieces.map((p) => p.windowShortfall), everyElement(isNull));
+      expect(a.unplacedMinutes, 0);
+    });
+
+    test('a window the day cuts short keeps the Outcome whole at its start',
+        () {
+      final layout = _flow(
+        from: _at(9),
+        end: _at(17),
+        entries: [
+          _entry('a', 120, allowed: (start: _at(16), end: _at(18))),
+        ],
+      );
+      final a = layout.entryFor('a');
+      expect(a.pieces, hasLength(1));
+      expect(a.pieces.single.start, _at(16));
+      expect(a.pieces.single.minutes, 120);
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowTooShort);
+    });
+
+    test('a window that is already open keeps the Outcome whole at the flow '
+        'origin', () {
+      final layout = _flow(
+        from: _at(11),
+        end: _at(18),
+        entries: [
+          _entry('a', 120, allowed: (start: _at(9), end: _at(12))),
+        ],
+      );
+      final a = layout.entryFor('a');
+      expect(a.pieces, hasLength(1));
+      expect(a.pieces.single.start, _at(11));
+      expect(a.pieces.single.minutes, 120);
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowTooShort);
+    });
+
+    test('the kept Outcome is an obstacle, and the others keep their place',
+        () {
+      // The day is 09:00-11:30 with an event until 10:50. 'early' fits before
+      // the window; 'kept' is kept whole at 11:00 and fills what was left;
+      // 'later' has nowhere to go.
+      final layout = _flow(
+        from: _at(9),
+        end: _at(11, 30),
+        events: [_busy(_at(9), _at(10, 50))],
+        entries: [
+          _entry('early', 20),
+          _entry('kept', 60, allowed: (start: _at(11), end: _at(12))),
+          _entry('later', 45),
+        ],
+      );
+      expect(layout.entryFor('early').pieces.single.start, _at(10, 50),
+          reason: 'an entry placed earlier is not moved to make room');
+      final kept = layout.entryFor('kept');
+      expect(kept.pieces.single.start, _at(11));
+      expect(kept.pieces.single.minutes, 60);
+      expect(kept.pieces.single.windowShortfall, WindowShortfall.windowTooShort);
+      final later = layout.entryFor('later');
+      expect(later.status, PlacementStatus.unplaced);
+      expect(later.reason, UnplacedReason.noGap);
+      expect(later.unplacedMinutes, 45);
     });
 
     test('not allowed today is flagged unplaced with that reason', () {
@@ -423,7 +535,6 @@ void main() {
             entries.map((e) => e.outcomeId),
             reason: 'every entry, in Plan order');
 
-        final unpinned = <PlacedPiece>[];
         for (final result in layout.entries) {
           final input = entries.firstWhere((e) => e.outcomeId == result.outcomeId);
           final placed = result.pieces.fold<int>(0, (s, p) => s + p.minutes);
@@ -433,9 +544,20 @@ void main() {
               result.pieces.isEmpty);
           for (final piece in result.pieces) {
             if (piece.isPinned) continue;
-            unpinned.add(piece);
             expect(piece.start.isBefore(from), isFalse,
                 reason: 'not before flowFrom');
+            if (piece.windowShortfall != null) {
+              // Kept whole at the start of its window, over whatever is
+              // there: it may run past the day's end and over an event.
+              expect(piece.minutes, input.estimateMinutes,
+                  reason: '${piece.outcomeId} is kept whole');
+              expect(piece.part, 1);
+              if (input.allowedInterval != null) {
+                expect(piece.start.isBefore(input.allowedInterval!.start),
+                    isFalse);
+              }
+              continue;
+            }
             expect(piece.end.isAfter(end), isFalse, reason: 'not after day end');
             expect(piece.overlapsEvent(layout.events), isFalse,
                 reason: '${piece.outcomeId} overlaps an event');
@@ -455,6 +577,11 @@ void main() {
         for (var i = 0; i < all.length; i++) {
           for (var j = i + 1; j < all.length; j++) {
             if (all[i].isPinned && all[j].isPinned) continue;
+            // A piece kept at its window's start is allowed to overlap.
+            if (all[i].windowShortfall != null ||
+                all[j].windowShortfall != null) {
+              continue;
+            }
             final overlap = all[i].start.isBefore(all[j].end) &&
                 all[j].start.isBefore(all[i].end);
             expect(overlap, isFalse,
