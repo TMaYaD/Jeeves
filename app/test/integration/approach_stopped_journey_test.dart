@@ -402,15 +402,21 @@ void main() {
 
       // Sync replaces the Action while the gate is open.
       // (setCurrentAction alone edits the same row, so the first Action is
-      // closed first to make the successor a row of its own.)
-      await tester.runAsync(() async {
-        await db.actionDao.completeCurrentAction(_outcomeId);
-        await db.actionDao.setCurrentAction(
+      // closed first to make the successor a row of its own.) Each write has
+      // its own runAsync, with a pump between: the first write wakes the
+      // screen's live queries, and a second write in the same runAsync waits
+      // behind them while they wait on the fake clock, which hangs the run.
+      await tester.runAsync(
+        () => db.actionDao.completeCurrentAction(_outcomeId),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.runAsync(
+        () => db.actionDao.setCurrentAction(
           _outcomeId,
           'A different Action',
           now: DateTime.now().toUtc(),
-        );
-      });
+        ),
+      );
       await tester.tap(find.byKey(const Key('timeboxed_gate_stop')));
       await _settle(tester);
 

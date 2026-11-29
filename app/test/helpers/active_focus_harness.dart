@@ -58,7 +58,7 @@ class ActiveFocusModeNotifier extends FocusModeNotifier {
       FocusModeState(activeTodoId: todoId, sessionStart: DateTime.now());
 
   @override
-  Future<void> endFocus() async {
+  Future<void> endFocus({String? expectedTodoId}) async {
     state = const FocusModeState();
   }
 }

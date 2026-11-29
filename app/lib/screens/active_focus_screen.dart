@@ -41,6 +41,27 @@ import '../widgets/timeboxed_limit_strip.dart';
 // screen's surface: the tests reach for them here.
 export '../widgets/focus_advance.dart' show focusAdvanceMessage, focusNextTask;
 
+/// Reads [provider]'s first value, with a listener held open while it waits.
+///
+/// A bare `read(provider.future)` never resolves for a stream provider nobody
+/// watches: the read starts the stream, drops its temporary listener, and
+/// Riverpod pauses the stream before the first event arrives (docs/TESTING.md
+/// § Frontend). The session providers the Done flow reads are watched only by
+/// the Now screen, so with no FocusSession open there is no listener — and the
+/// flow stopped there, with the engagement still live and the Focus
+/// unreachable (issue #1207). Holding a listener keeps the stream running.
+Future<T> _readStreamFirst<T>(
+  ProviderContainer container,
+  StreamProvider<T> provider,
+) async {
+  final subscription = container.listen(provider, (_, _) {});
+  try {
+    return await container.read(provider.future);
+  } finally {
+    subscription.close();
+  }
+}
+
 /// The Outcome Focus goes straight on to after Done on [completedTodoId], when
 /// that Outcome belongs to an accepted small-task batch: the first other member
 /// of the same batch, in start-time order, that is not done and not Settled.
@@ -131,154 +152,209 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
   }
 
   Future<void> _onComplete(Todo todo) async {
+    // One exit at a time. A Stop that ran while this Done was under way
+    // would pop the re-clarify prompt — the top route — instead of the Focus
+    // screen, and leave the Focus screen on its loading view with the
+    // engagement already gone. Whichever button the user pressed first wins.
+    if (_completing || _stopping) return;
+    _completing = true;
     final todoId = todo.id;
+    // Everything the tail needs is captured before the first await: `ref`
+    // asserts once the element is gone, and the engagement has to end even
+    // when this screen unmounts part way through the flow.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final sprintNotifier = container.read(sprintTimerProvider.notifier);
+    final clarification = container.read(clarificationServiceProvider);
     _notificationTimer?.cancel();
     NotificationService.instance.cancelFocusNotification();
-    // Await the stop: stopSprint() ends the recorded Sprint
-    // before returning, so discarding the future would swallow storage errors
-    // and race the cleanup against completeCurrentAction. The first context use
-    // below (the re-clarify sheet) is already guarded by `if (!mounted)`, and
-    // the sheet still floats *before* endFocus() — this await adds no gap ahead
-    // of an unguarded context access. No `mounted` guard follows: the
-    // Action-completion write below must land even if the widget unmounts
-    // mid-stop (the Done must never be lost), and it touches no context.
-    await ref.read(sprintTimerProvider.notifier).stopSprint();
+    try {
+      // Await the stop: stopSprint() ends the recorded Sprint
+      // before returning, so discarding the future would swallow storage errors
+      // and race the cleanup against completeCurrentAction. The first context use
+      // below (the re-clarify sheet) is already guarded by `if (!mounted)`, and
+      // the sheet still floats *before* endFocus() — this await adds no gap ahead
+      // of an unguarded context access. No `mounted` guard follows: the
+      // Action-completion write below must land even if the widget unmounts
+      // mid-stop (the Done must never be lost), and it touches no context.
+      await sprintNotifier.stopSprint();
 
-    // Done completes the current *Action* — an engagement signal, not a
-    // declaration that the *Outcome* is achieved (CONTEXT.md § GTD Core). This
-    // terminates the Action (role='done' + done_at), clears the cursor, and
-    // deliberately does NOT stamp last_clarified_at, leaving the Outcome
-    // Actionless and owing a re-clarification.
-    await ref.read(clarificationServiceProvider).completeCurrentAction(todoId);
-    if (!mounted) return;
+      // Done completes the current *Action* — an engagement signal, not a
+      // declaration that the *Outcome* is achieved (CONTEXT.md § GTD Core). This
+      // terminates the Action (role='done' + done_at), clears the cursor, and
+      // deliberately does NOT stamp last_clarified_at, leaving the Outcome
+      // Actionless and owing a re-clarification.
+      await clarification.completeCurrentAction(todoId);
+    } catch (_) {
+      // The Done did not get off the ground and this screen is still here, so
+      // the user may press it again.
+      _completing = false;
+      rethrow;
+    }
 
-    // Float the re-clarify prompt *before* endFocus(): endFocus() nulls
-    // activeTodoId, which the build redirect (top of this screen) turns into a
-    // navigation to /focus that would close the sheet underneath the user. The
-    // Action-completion write already landed above, so dismissing the sheet
-    // (or process death mid-prompt) can never lose the Done.
-    final verdict = await ReclarifyPromptSheet.show(context, todo);
-    if (!mounted) return;
-    await _advanceAfterVerdict(todoId, verdict);
+    await _finishFocusAfterVerdict(
+      container: container,
+      todoId: todoId,
+      collectVerdict: () => ReclarifyPromptSheet.show(context, todo),
+    );
   }
 
-  /// The landing half of a Focus verdict: what comes next, what it says, and
-  /// where Focus goes.
+  /// The landing half of a Focus verdict: collect the verdict, say what comes
+  /// next, and end or carry on the engagement.
   ///
   /// Split out of [_onComplete] because an approach stopped at its Timeboxed
   /// limit lands here too (issue #49): the gate's "Right ho" collects a
   /// verdict for an Action closed at its limit, and the session then moves on
-  /// exactly as it does after Done.
-  Future<void> _advanceAfterVerdict(
-    String todoId,
-    ProcessAction? verdict, {
+  /// exactly as it does after Done. [container] is captured by the caller
+  /// before its first await, because `ref` asserts once the screen is gone.
+  Future<void> _finishFocusAfterVerdict({
+    required ProviderContainer container,
+    required String todoId,
+    required Future<ProcessAction?> Function() collectVerdict,
     bool stoppedAtLimit = false,
   }) async {
-    final allSessionTasks = await ref.read(activeSessionTasksProvider.future);
-    if (!mounted) return;
-    final settlements =
-        await ref.read(activeSessionSettlementsProvider.future);
-    if (!mounted) return;
-
-    // The completed Action's Outcome is excluded by `t.id != todoId` whether or
-    // not it was achieved, so the advance-to-next pick is unchanged (AC5).
-    // An accepted small-task batch carries straight on to its next member
-    // (issue #407); anything else advances to the first Plan member owed
-    // attention.
-    final batchState = await ref.read(activeSessionBatchStateProvider.future);
-    if (!mounted) return;
-    final pinnedStarts =
-        await ref.read(activeSessionPinnedStartsProvider.future);
-    if (!mounted) return;
-    final batchNextId = batchNextMemberId(
-      completedTodoId: todoId,
-      batchState: batchState,
-      pinnedStarts: pinnedStarts,
-      sessionTasks: allSessionTasks,
-      settlements: settlements,
-    );
-    final nextTask = batchNextId != null
-        ? allSessionTasks.firstWhere((t) => t.id == batchNextId)
-        : focusNextTask(
-            sessionTasks: allSessionTasks,
-            completedTodoId: todoId,
-            settlements: settlements,
-          );
-
-    final message = focusAdvanceMessage(
-      nextTask: nextTask,
-      verdict: verdict,
-      stoppedAtLimit: stoppedAtLimit,
-    );
-
-    // Show the transition snackbar and end the session while the screen is
-    // still active, *before* endFocus() nulls activeTodoId. endFocus() would
-    // otherwise trip the build redirect to /focus and unmount this screen,
-    // dropping the snackbar. The snackbar lives on the root ScaffoldMessenger,
-    // so it survives the subsequent navigation.
-    showFocusAdvanceSnackBar(context, message);
-
+    final focusNotifier = container.read(focusModeProvider.notifier);
+    // A batch that moves on to its next member keeps the engagement on
+    // purpose. Every other ending closes it — in the `finally`, so it closes
+    // even when this screen is gone by then. That was the stranding bug
+    // (issue #1207): the flow used to stop before endFocus() and the Focus
+    // stayed live with no way to reach it.
     var advancedToNextMember = false;
-    if (batchNextId != null) {
-      // No Break between batch members: the next one is in Focus at once, and
-      // its screen starts its Sprint. A next member whose Timeboxed limit has
-      // passed goes past the gate first, like any Sprint; declining it leaves
-      // the member on the list to start later.
-      final memberVerdict = await guardSprintPastLimit(
-        context,
-        ref,
-        outcomeId: batchNextId,
-        start: () async {
-          await ref.read(focusModeProvider.notifier).advanceTo(batchNextId);
-          advancedToNextMember = true;
-        },
-      );
-      if (advancedToNextMember) {
-        // The notification was cancelled when Done was pressed; the next
-        // member's Focus shows it again.
-        if (mounted) {
-          _notificationTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-            if (mounted) _refreshNotification();
-          });
-          _refreshNotification();
-        }
-        return;
-      }
+    NavigatorState? navigator;
+    var pushBatchBreak = false;
+    try {
       if (!mounted) return;
-      if (memberVerdict != null) {
-        // The next member's approach was stopped at its limit, so it does not
-        // come into Focus. Say what is next instead: the member is not offered
-        // back, because the user has just answered for it.
-        final stoppedTasks = await ref.read(activeSessionTasksProvider.future);
+
+      // Float the re-clarify prompt *before* endFocus(): endFocus() nulls
+      // activeTodoId, which the build redirect (top of this screen) turns into a
+      // navigation to /focus that would close the sheet underneath the user. The
+      // Action-completion write already landed above, so dismissing the sheet
+      // (or process death mid-prompt) can never lose the Done.
+      final verdict = await collectVerdict();
+      if (!mounted) return;
+
+      // The session reads answer with an empty plan when no FocusSession is
+      // open — the ad-hoc case. Each is read with a listener held open (see
+      // [_readStreamFirst]): nobody watches these providers without a session,
+      // so a bare read would never resolve and the flow would stop here.
+      final allSessionTasks =
+          await _readStreamFirst(container, activeSessionTasksProvider);
+      final settlements =
+          await _readStreamFirst(container, activeSessionSettlementsProvider);
+
+      // The completed Action's Outcome is excluded by `t.id != todoId` whether or
+      // not it was achieved, so the advance-to-next pick is unchanged (AC5).
+      // An accepted small-task batch carries straight on to its next member
+      // (issue #407); anything else advances to the first Plan member owed
+      // attention.
+      final batchState =
+          await _readStreamFirst(container, activeSessionBatchStateProvider);
+      final pinnedStarts =
+          await _readStreamFirst(container, activeSessionPinnedStartsProvider);
+      final batchNextId = batchNextMemberId(
+        completedTodoId: todoId,
+        batchState: batchState,
+        pinnedStarts: pinnedStarts,
+        sessionTasks: allSessionTasks,
+        settlements: settlements,
+      );
+      final nextTask = batchNextId != null
+          ? allSessionTasks.firstWhere((t) => t.id == batchNextId)
+          : focusNextTask(
+              sessionTasks: allSessionTasks,
+              completedTodoId: todoId,
+              settlements: settlements,
+            );
+
+      final message = focusAdvanceMessage(
+        nextTask: nextTask,
+        verdict: verdict,
+        stoppedAtLimit: stoppedAtLimit,
+      );
+
+      // Show the transition snackbar and end the session while the screen is
+      // still active, *before* endFocus() nulls activeTodoId. endFocus() would
+      // otherwise trip the build redirect to /focus and unmount this screen,
+      // dropping the snackbar. The snackbar lives on the root ScaffoldMessenger,
+      // so it survives the subsequent navigation.
+      if (mounted) showFocusAdvanceSnackBar(context, message);
+
+      if (batchNextId != null) {
         if (!mounted) return;
-        final stoppedSettlements =
-            await ref.read(activeSessionSettlementsProvider.future);
-        if (!mounted) return;
-        showFocusAdvanceSnackBar(
+        // No Break between batch members: the next one is in Focus at once, and
+        // its screen starts its Sprint. A next member whose Timeboxed limit has
+        // passed goes past the gate first, like any Sprint; declining it leaves
+        // the member on the list to start later.
+        final memberVerdict = await guardSprintPastLimit(
           context,
-          focusAdvanceMessage(
-            nextTask: focusNextTask(
-              sessionTasks: stoppedTasks,
-              completedTodoId: batchNextId,
-              settlements: stoppedSettlements,
-            ),
-            verdict: memberVerdict,
-            stoppedAtLimit: true,
-          ),
+          ref,
+          outcomeId: batchNextId,
+          start: () async {
+            await focusNotifier.advanceTo(batchNextId);
+            advancedToNextMember = true;
+          },
         );
+        if (advancedToNextMember) {
+          // The notification was cancelled when Done was pressed; the next
+          // member's Focus shows it again.
+          if (mounted) {
+            _notificationTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+              if (mounted) _refreshNotification();
+            });
+            _refreshNotification();
+          }
+          // This screen stays, on the next member: the Done is over, and the
+          // next one may be Done too.
+          _completing = false;
+          return;
+        }
+        if (!mounted) return;
+        if (memberVerdict != null) {
+          // The next member's approach was stopped at its limit, so it does
+          // not come into Focus. Say what is next instead: the member is not
+          // offered back, because the user has just answered for it.
+          final stoppedTasks =
+              await _readStreamFirst(container, activeSessionTasksProvider);
+          final stoppedSettlements = await _readStreamFirst(
+              container, activeSessionSettlementsProvider);
+          if (!mounted) return;
+          showFocusAdvanceSnackBar(
+            context,
+            focusAdvanceMessage(
+              nextTask: focusNextTask(
+                sessionTasks: stoppedTasks,
+                completedTodoId: batchNextId,
+                settlements: stoppedSettlements,
+              ),
+              verdict: memberVerdict,
+              stoppedAtLimit: true,
+            ),
+          );
+        }
+      }
+
+      // The last member of a batch is followed by the one Break (a member left
+      // on the list by the gate is not the last). Capture the root navigator
+      // first: the navigation below unmounts this screen.
+      final isLastBatchMember =
+          batchNextId == null && batchState[todoId]?.batchId != null;
+      if (isLastBatchMember && mounted) {
+        navigator = Navigator.of(context, rootNavigator: true);
+        pushBatchBreak = true;
+      }
+    } finally {
+      if (!advancedToNextMember) {
+        // The screen is on its way out: the rebuild that follows endFocus()
+        // must not redirect to the focus list over the way back.
+        _leaving = true;
+        // Only while this Outcome still holds the engagement: a Done that is
+        // still running can find that another Outcome has taken it over by
+        // then, and ending that would close the new engagement's TimeLog.
+        await focusNotifier.endFocus(expectedTodoId: todoId);
       }
     }
-
-    // The last member of a batch is followed by the one Break (a member left
-    // on the list by the gate is not the last). Capture the root navigator
-    // first: go('/focus') unmounts this screen.
-    final isLastBatchMember =
-        batchNextId == null && batchState[todoId]?.batchId != null;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    await ref.read(focusModeProvider.notifier).endFocus();
     if (!mounted) return;
-    context.go('/focus');
-    if (isLastBatchMember) {
+    _leave();
+    if (pushBatchBreak && navigator != null) {
       unawaited(navigator.push(
         MaterialPageRoute<void>(builder: (_) => const BatchBreakScreen()),
       ));
@@ -289,35 +365,113 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
   ///
   /// "Right ho" stops the approach at its limit and asks what is next for the
   /// Outcome (issue #49). The verdict's own write closes the Action at its
-  /// limit — which closes its TimeLog with the time kept — and the session
-  /// then lands as it does after Done.
+  /// limit, which closes its TimeLog with the time kept, and the session then
+  /// lands as it does after Done.
   Future<void> _skipBreakPastLimit(Todo todo) async {
+    if (_completing || _stopping) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final sprintNotifier = container.read(sprintTimerProvider.notifier);
     final verdict = await guardSprintPastLimit(
       context,
       ref,
       outcomeId: todo.id,
-      start: () async => ref.read(sprintTimerProvider.notifier).skipBreak(),
+      start: () async => sprintNotifier.skipBreak(),
     );
-    // No verdict means the Sprint started (or the sheet was dismissed without
-    // a choice, which writes nothing and leaves the Break standing).
+    // No verdict means the Sprint started, or the sheet was dismissed without
+    // a choice, which writes nothing and leaves the Break standing.
     if (verdict == null) return;
-    if (!mounted) return;
+    // The choice is written; the engagement has to end even if the screen is
+    // gone by now, so nothing below the `finally` of the helper is skipped.
+    _completing = true;
     _notificationTimer?.cancel();
     NotificationService.instance.cancelFocusNotification();
-    // The TimeLog is already closed by the stop, so the Sprint ends with it.
-    await ref.read(sprintTimerProvider.notifier).stopSprint();
-    if (!mounted) return;
-    await _advanceAfterVerdict(todo.id, verdict, stoppedAtLimit: true);
+    try {
+      // The TimeLog is already closed by the stop, so the Sprint ends with it.
+      await sprintNotifier.stopSprint();
+    } catch (_) {
+      _completing = false;
+      rethrow;
+    }
+    await _finishFocusAfterVerdict(
+      container: container,
+      todoId: todo.id,
+      collectVerdict: () async => verdict,
+      stoppedAtLimit: true,
+    );
   }
 
   /// Stops the sprint and returns to the focus list without completing the task.
   Future<void> _onStop(String todoId) async {
-    _notificationTimer?.cancel();
-    NotificationService.instance.cancelFocusNotification();
-    await ref.read(sprintTimerProvider.notifier).stopSprint();
-    await ref.read(focusModeProvider.notifier).endFocus();
-    if (!mounted) return;
-    context.go('/focus');
+    // Stop and Done stay enabled while the stop is awaited, so a second tap
+    // would start a second exit while the first one is still running — and
+    // that exit would pop the screen that opened Focus Mode as well. One
+    // stop at a time; a stop that fails clears the guard, so the user can
+    // try again. A Done under way wins over a Stop: both end the engagement,
+    // and the Done's re-clarify prompt would be left open over a Focus that
+    // is already gone.
+    if (_stopping || _completing) return;
+    _stopping = true;
+    try {
+      // Captured up front: `ref` asserts once the element is gone, and the
+      // engagement has to end even when this screen unmounts mid-stop.
+      final container = ProviderScope.containerOf(context, listen: false);
+      final focusNotifier = container.read(focusModeProvider.notifier);
+      final sprintNotifier = container.read(sprintTimerProvider.notifier);
+      _notificationTimer?.cancel();
+      NotificationService.instance.cancelFocusNotification();
+      await sprintNotifier.stopSprint();
+      _leaving = true;
+      // Only while this Outcome still holds the engagement — see the Done
+      // flow.
+      await focusNotifier.endFocus(expectedTodoId: todoId);
+      if (!mounted) return;
+      _leave();
+    } finally {
+      _stopping = false;
+    }
+  }
+
+  /// Whether a Stop is already running. The Stop button stays enabled while
+  /// the stop is awaited, so the tap that starts it can be repeated.
+  bool _stopping = false;
+
+  /// Whether a Done is already running.
+  ///
+  /// Done and Stop both end the engagement, and only one of them may: a Stop
+  /// that ran while a Done was under way would pop the re-clarify prompt —
+  /// the top route — instead of the Focus screen, and leave the Focus screen
+  /// on its loading view with the engagement already gone. The first button
+  /// the user pressed wins.
+  bool _completing = false;
+
+  /// Whether this screen has decided to leave.
+  ///
+  /// The build redirect (the active Focus is gone, or the Outcome's row with
+  /// it) sends the user to the focus list — but not while this screen is on
+  /// its way out, or the redirect would override the way back to the screen
+  /// that opened Focus Mode.
+  bool _leaving = false;
+
+  /// Whether this screen has already navigated away. The exit runs at most
+  /// once: a second one would pop the screen that opened Focus Mode too.
+  bool _left = false;
+
+  /// Leaves Focus Mode: back to the screen that opened it, or to the focus
+  /// list when there is nothing to go back to.
+  ///
+  /// Focus Mode is entered with a `push` — from an Outcome's detail, or from
+  /// the focus list — so the way back is a pop. A notification tap reaches
+  /// this screen by `go`, with nothing to pop to, and falls back to the focus
+  /// list.
+  void _leave() {
+    if (_left) return;
+    _left = true;
+    _leaving = true;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/focus');
+    }
   }
 
   @override
@@ -327,7 +481,10 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
 
     if (todoId == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) context.go('/focus');
+        if (!mounted) return;
+        if (_leaving) return;
+        if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+        _leave();
       });
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
@@ -336,12 +493,12 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
 
     return Scaffold(
       backgroundColor: Colors.white,
-      // Leaving focus is a router `go` back to the execution home, not a
-      // Navigator pop (this route was reached by `go`), so the bar's way out
-      // is overridden. The title single-lines the task (chrome unification).
+      // Leaving focus goes back to the screen that opened it, so the bar's way
+      // out is overridden rather than the default pop. The title single-lines
+      // the task (chrome unification).
       appBar: AppTitleBar(
         title: todoAsync.value?.title ?? '',
-        onLeadingPressed: () => context.go('/focus'),
+        onLeadingPressed: _leave,
         pinnedAction: captureAction(context),
       ),
       body: SafeArea(
@@ -351,7 +508,10 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
           data: (todo) {
             if (todo == null) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) context.go('/focus');
+                if (!mounted) return;
+                if (_leaving) return;
+                if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+                _leave();
               });
               return const SizedBox.shrink();
             }

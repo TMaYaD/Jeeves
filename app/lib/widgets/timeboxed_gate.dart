@@ -15,10 +15,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/day_timeline.dart' show CarriedOnSprint;
 import '../models/estimate.dart';
 import '../models/timeboxed.dart';
 import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
+import '../providers/day_timeline_provider.dart'
+    show carriedOnSprintsProvider;
 import '../providers/task_detail_provider.dart';
 import '../providers/timeboxed_limit_provider.dart';
 import 'focus_advance.dart';
@@ -166,7 +169,7 @@ Future<ProcessAction?> guardSprintPastLimit(
       // moment, and a limit that passed during it must still ask.
       now = ref.read(clockProvider)().toUtc();
       if (after == null || !after.hasPassedAt(now)) {
-        await start();
+        await _startAndRememberCarriedOn(ref, outcomeId, start);
         return null;
       }
       status = after;
@@ -187,7 +190,7 @@ Future<ProcessAction?> guardSprintPastLimit(
     if (!context.mounted) return null;
   }
   if (choice == TimeboxedGateChoice.regardless) {
-    await start();
+    await _startAndRememberCarriedOn(ref, outcomeId, start);
     return null;
   }
   if (choice == TimeboxedGateChoice.stop) {
@@ -280,6 +283,23 @@ Future<void> showApproachStoppedLanding(
       stoppedAtLimit: true,
     ),
   );
+}
+
+/// Starts the Sprint, then records that the user carried on past the limit,
+/// so the day timeline can make room for the extra Sprint. Nothing is recorded
+/// when `start` throws (another Outcome is running, say): no Sprint began, so
+/// no room is reserved. The notifier and instant are taken before `start`,
+/// which may navigate away and leave [ref] unusable.
+Future<void> _startAndRememberCarriedOn(
+  WidgetRef ref,
+  String outcomeId,
+  Future<void> Function() start,
+) async {
+  final carriedOnSprints = ref.read(carriedOnSprintsProvider.notifier);
+  final carriedOnAt = ref.read(clockProvider)();
+  await start();
+  carriedOnSprints
+      .add(CarriedOnSprint(outcomeId: outcomeId, carriedOnAt: carriedOnAt));
 }
 
 /// Opens the estimate sheet for [outcomeId]'s current Action, on the first
