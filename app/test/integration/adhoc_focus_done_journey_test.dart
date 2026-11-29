@@ -19,6 +19,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Action;
@@ -81,6 +83,23 @@ class _RecordingSprintTimer extends SprintTimerNotifier {
   @override
   Future<void> stopSprint() async {
     stopCount++;
+  }
+}
+
+/// A sprint timer that can hold a Stop open.
+///
+/// The Done flow and the Stop flow both stop the Sprint. Holding every stop
+/// after the first one lets a test overlap the two exits on purpose: the
+/// Stop is under way while the Done is still running.
+class _GatedSprintTimer extends _RecordingSprintTimer {
+  /// When set, a stop after the first one waits for it.
+  Completer<void>? gate;
+
+  @override
+  Future<void> stopSprint() async {
+    await super.stopSprint();
+    final gate = this.gate;
+    if (gate != null && stopCount > 1) await gate.future;
   }
 }
 
@@ -153,7 +172,7 @@ Future<void> _withApp(
       overrides: [
         databaseProvider.overrideWithValue(db),
         focusSettingsProvider.overrideWith(_FixedFocusSettings.new),
-        sprintTimerProvider.overrideWith(_RecordingSprintTimer.new),
+        sprintTimerProvider.overrideWith(_GatedSprintTimer.new),
         // The session's plan and state. Stubbed as single-subscription
         // streams on purpose: un-listened, they pause exactly like the live
         // Drift watches do, which is the trap the Done flow fell into.
@@ -278,6 +297,8 @@ void main() {
 
           // And the user is back where they started: the Outcome's detail.
           expect(find.text('focus-home'), findsNothing);
+          expect(find.byIcon(Icons.stop_rounded), findsNothing,
+              reason: 'Focus Mode is left, not left on screen');
           expect(find.text('Write the report'), findsWidgets);
           expect(find.byKey(const Key('task_detail_start_focus')), findsNothing,
               reason: 'the Outcome is done, so it cannot be engaged again');
@@ -467,6 +488,58 @@ void main() {
           // once, so the second tap did not pop the Outcome's detail as well.
           expect(find.text('Write the report'), findsWidgets);
           expect(find.text('focus-home'), findsNothing);
+        },
+      );
+    });
+
+    testWidgets(
+        'a Stop tapped while Done is running does not dismiss the prompt',
+        (tester) async {
+      await _seedOutcome(db, id: _outcomeA, title: 'Write the report');
+
+      await _withApp(
+        tester,
+        db,
+        initialLocation: '/task/$_outcomeA',
+        body: (container, router) async {
+          final timer =
+              container.read(sprintTimerProvider.notifier) as _GatedSprintTimer;
+
+          await _startFocus(tester);
+
+          // Done starts. The Stop that follows is held at the Sprint, so the
+          // two exits overlap: the Stop is under way while the Done is still
+          // running.
+          await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+          timer.gate = Completer();
+          await tester.tap(find.byIcon(Icons.stop_rounded));
+          await _settle(tester);
+
+          // The re-clarify prompt is up: the Stop did not take the exit over.
+          expect(find.text('Outcome achieved'), findsOneWidget);
+
+          // Let the Stop finish.
+          timer.gate!.complete();
+          await _settle(tester);
+
+          // The prompt is still up, and the Focus screen is still under it.
+          // A Stop that ran while the prompt was open used to pop the
+          // prompt — the top route, not the Focus route — and leave the
+          // Focus screen on its loading view with the engagement already
+          // gone.
+          expect(find.text('Outcome achieved'), findsOneWidget);
+          expect(find.byIcon(Icons.stop_rounded), findsOneWidget,
+              reason: 'the Focus screen is still there, under the prompt');
+
+          // The engagement ends with the Done.
+          await tester.tap(find.text('Outcome achieved'));
+          await _settle(tester);
+
+          expect(container.read(focusModeProvider).activeTodoId, isNull);
+          expect(await _openTimeLogs(db), isEmpty);
+          expect(find.byIcon(Icons.stop_rounded), findsNothing);
+          expect(find.text('focus-home'), findsNothing);
+          expect(find.text('Write the report'), findsWidgets);
         },
       );
     });

@@ -191,6 +191,12 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
   }
 
   Future<void> _onComplete(Todo todo) async {
+    // One exit at a time. A Stop that ran while this Done was under way
+    // would pop the re-clarify prompt — the top route — instead of the Focus
+    // screen, and leave the Focus screen on its loading view with the
+    // engagement already gone. Whichever button the user pressed first wins.
+    if (_completing || _stopping) return;
+    _completing = true;
     final todoId = todo.id;
     // Everything the tail needs is captured before the first await: `ref`
     // asserts once the element is gone, and the engagement has to end even
@@ -201,22 +207,29 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
     final clarification = container.read(clarificationServiceProvider);
     _notificationTimer?.cancel();
     NotificationService.instance.cancelFocusNotification();
-    // Await the stop: stopSprint() ends the recorded Sprint
-    // before returning, so discarding the future would swallow storage errors
-    // and race the cleanup against completeCurrentAction. The first context use
-    // below (the re-clarify sheet) is already guarded by `if (!mounted)`, and
-    // the sheet still floats *before* endFocus() — this await adds no gap ahead
-    // of an unguarded context access. No `mounted` guard follows: the
-    // Action-completion write below must land even if the widget unmounts
-    // mid-stop (the Done must never be lost), and it touches no context.
-    await sprintNotifier.stopSprint();
+    try {
+      // Await the stop: stopSprint() ends the recorded Sprint
+      // before returning, so discarding the future would swallow storage errors
+      // and race the cleanup against completeCurrentAction. The first context use
+      // below (the re-clarify sheet) is already guarded by `if (!mounted)`, and
+      // the sheet still floats *before* endFocus() — this await adds no gap ahead
+      // of an unguarded context access. No `mounted` guard follows: the
+      // Action-completion write below must land even if the widget unmounts
+      // mid-stop (the Done must never be lost), and it touches no context.
+      await sprintNotifier.stopSprint();
 
-    // Done completes the current *Action* — an engagement signal, not a
-    // declaration that the *Outcome* is achieved (CONTEXT.md § GTD Core). This
-    // terminates the Action (role='done' + done_at), clears the cursor, and
-    // deliberately does NOT stamp last_clarified_at, leaving the Outcome
-    // Actionless and owing a re-clarification.
-    await clarification.completeCurrentAction(todoId);
+      // Done completes the current *Action* — an engagement signal, not a
+      // declaration that the *Outcome* is achieved (CONTEXT.md § GTD Core). This
+      // terminates the Action (role='done' + done_at), clears the cursor, and
+      // deliberately does NOT stamp last_clarified_at, leaving the Outcome
+      // Actionless and owing a re-clarification.
+      await clarification.completeCurrentAction(todoId);
+    } catch (_) {
+      // The Done did not get off the ground and this screen is still here, so
+      // the user may press it again.
+      _completing = false;
+      rethrow;
+    }
 
     // A batch that moves on to its next member keeps the engagement on
     // purpose. Every other ending closes it — in the `finally`, so it closes
@@ -320,6 +333,9 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
             });
             _refreshNotification();
           }
+          // This screen stays, on the next member: the Done is over, and the
+          // next one may be Done too.
+          _completing = false;
           return;
         }
         if (!mounted) return;
@@ -360,8 +376,10 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
     // would start a second exit while the first one is still running — and
     // that exit would pop the screen that opened Focus Mode as well. One
     // stop at a time; a stop that fails clears the guard, so the user can
-    // try again.
-    if (_stopping) return;
+    // try again. A Done under way wins over a Stop: both end the engagement,
+    // and the Done's re-clarify prompt would be left open over a Focus that
+    // is already gone.
+    if (_stopping || _completing) return;
     _stopping = true;
     try {
       // Captured up front: `ref` asserts once the element is gone, and the
@@ -386,6 +404,15 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
   /// Whether a Stop is already running. The Stop button stays enabled while
   /// the stop is awaited, so the tap that starts it can be repeated.
   bool _stopping = false;
+
+  /// Whether a Done is already running.
+  ///
+  /// Done and Stop both end the engagement, and only one of them may: a Stop
+  /// that ran while a Done was under way would pop the re-clarify prompt —
+  /// the top route — instead of the Focus screen, and leave the Focus screen
+  /// on its loading view with the engagement already gone. The first button
+  /// the user pressed wins.
+  bool _completing = false;
 
   /// Whether this screen has decided to leave.
   ///
