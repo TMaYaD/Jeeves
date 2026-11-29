@@ -671,7 +671,7 @@ void main() {
         'Start focus on an Outcome whose engagement survived a restart '
         'resumes it', (tester) async {
       final todo = await _insertAt(db, id: 'engage9', title: 'Engageable');
-      await _seedRunningSprint(db, id: 'engage9');
+      await _seedRunningSprint(db, 'engage9');
       final (widget, router) = _buildScreen(db, 'engage9', initialTodo: todo);
       await _showTaskDetail(tester, widget, router, 'engage9');
 
