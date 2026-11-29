@@ -199,8 +199,7 @@ final nowTimelineExtrasProvider = Provider<NowTimelineExtras>((ref) {
             const {},
     timeContexts:
         ref.watch(currentTimeContextsProvider).asData?.value ?? const {},
-    timeWindows:
-        ref.watch(currentTimeWindowsProvider).asData?.value ?? const {},
+    timeWindows: ref.watch(currentTimeWindowsProvider).value ?? const {},
     timeWindowsLoaded: ref.watch(currentTimeWindowsProvider).hasValue,
     contextTags:
         ref.watch(activeSessionContextTagsProvider).asData?.value ?? const {},
