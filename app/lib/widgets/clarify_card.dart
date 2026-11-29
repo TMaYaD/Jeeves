@@ -1145,13 +1145,15 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// one-time value's description otherwise.
   Widget _timeChip() {
     final time = _time;
-    final windows = ref.watch(timeWindowsProvider).asData?.value ??
-        const <TimeWindow>[];
     final String label;
     switch (time) {
       case null:
         label = 'Time context';
       case TimeWindowDraft(:final windowId):
+        // Only a named window needs the list; a card with no time or a
+        // one-time time must not open the live query.
+        final windows = ref.watch(timeWindowsProvider).asData?.value ??
+            const <TimeWindow>[];
         label = [
           for (final w in windows)
             if (w.id == windowId) w.name,
