@@ -279,7 +279,12 @@ List<PlacedPiece> _withCarriedOnPiece(
       PlacedPiece(
         outcomeId: sprint.outcomeId,
         start: stretch.$1,
-        minutes: stretch.$2.difference(stretch.$1).inMinutes,
+        // Whole minutes for display, rounded up where the stretch ends the
+        // Sprint's window (no later own piece), so a later suggested time never
+        // starts inside it. A gap before an own piece rounds down.
+        minutes: stretch.$2 == stretchEnd
+            ? (stretch.$2.difference(stretch.$1).inSeconds + 59) ~/ 60
+            : stretch.$2.difference(stretch.$1).inMinutes,
         part: 0,
         carriedOnAt: sprint.carriedOnAt,
       ),

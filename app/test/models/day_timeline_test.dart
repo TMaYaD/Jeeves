@@ -322,6 +322,25 @@ void main() {
               'past the extra Sprint');
     });
 
+    test('a carry-on with seconds reserves up to its exact end', () {
+      final entries = [_entry('a', 30, engaged: true), _entry('b', 60)];
+      final last = LastDayLayout();
+      _flow(last, entries, now: _at(9));
+      final layout = flowCarried(
+          last,
+          entries,
+          [
+            CarriedOnSprint(
+                outcomeId: 'a', carriedOnAt: DateTime(2030, 3, 15, 9, 20, 30))
+          ],
+          now: DateTime(2030, 3, 15, 9, 20, 30));
+      // The window ends 9:43:30; the piece rounds up so b never starts inside.
+      expect(layout.entryFor('a').pieces.last.end,
+          DateTime(2030, 3, 15, 9, 44));
+      expect(layout.entryFor('b').pieces.first.start.isBefore(_at(9, 44)),
+          isFalse);
+    });
+
     test('reserves a free gap before the Outcome\'s own later piece', () {
       final last = LastDayLayout()
         ..scope = 'day'
