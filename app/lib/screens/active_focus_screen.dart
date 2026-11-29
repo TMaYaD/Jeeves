@@ -356,20 +356,36 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
 
   /// Stops the sprint and returns to the focus list without completing the task.
   Future<void> _onStop(String todoId) async {
-    // Captured up front: `ref` asserts once the element is gone, and the
-    // engagement has to end even when this screen unmounts mid-stop.
-    final container = ProviderScope.containerOf(context, listen: false);
-    final focusNotifier = container.read(focusModeProvider.notifier);
-    final sprintNotifier = container.read(sprintTimerProvider.notifier);
-    _notificationTimer?.cancel();
-    NotificationService.instance.cancelFocusNotification();
-    await sprintNotifier.stopSprint();
-    _leaving = true;
-    // Only while this Outcome still holds the engagement — see the Done flow.
-    await focusNotifier.endFocus(expectedTodoId: todoId);
-    if (!mounted) return;
-    _leave();
+    // Stop and Done stay enabled while the stop is awaited, so a second tap
+    // would start a second exit while the first one is still running — and
+    // that exit would pop the screen that opened Focus Mode as well. One
+    // stop at a time; a stop that fails clears the guard, so the user can
+    // try again.
+    if (_stopping) return;
+    _stopping = true;
+    try {
+      // Captured up front: `ref` asserts once the element is gone, and the
+      // engagement has to end even when this screen unmounts mid-stop.
+      final container = ProviderScope.containerOf(context, listen: false);
+      final focusNotifier = container.read(focusModeProvider.notifier);
+      final sprintNotifier = container.read(sprintTimerProvider.notifier);
+      _notificationTimer?.cancel();
+      NotificationService.instance.cancelFocusNotification();
+      await sprintNotifier.stopSprint();
+      _leaving = true;
+      // Only while this Outcome still holds the engagement — see the Done
+      // flow.
+      await focusNotifier.endFocus(expectedTodoId: todoId);
+      if (!mounted) return;
+      _leave();
+    } finally {
+      _stopping = false;
+    }
   }
+
+  /// Whether a Stop is already running. The Stop button stays enabled while
+  /// the stop is awaited, so the tap that starts it can be repeated.
+  bool _stopping = false;
 
   /// Whether this screen has decided to leave.
   ///
@@ -379,6 +395,10 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
   /// that opened Focus Mode.
   bool _leaving = false;
 
+  /// Whether this screen has already navigated away. The exit runs at most
+  /// once: a second one would pop the screen that opened Focus Mode too.
+  bool _left = false;
+
   /// Leaves Focus Mode: back to the screen that opened it, or to the focus
   /// list when there is nothing to go back to.
   ///
@@ -387,6 +407,8 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
   /// this screen by `go`, with nothing to pop to, and falls back to the focus
   /// list.
   void _leave() {
+    if (_left) return;
+    _left = true;
     _leaving = true;
     if (context.canPop()) {
       context.pop();

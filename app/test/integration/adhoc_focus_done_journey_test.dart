@@ -445,6 +445,32 @@ void main() {
       );
     });
 
+    testWidgets('a double Stop tap leaves the Outcome detail alone',
+        (tester) async {
+      await _seedOutcome(db, id: _outcomeA, title: 'Write the report');
+
+      await _withApp(
+        tester,
+        db,
+        initialLocation: '/task/$_outcomeA',
+        body: (container, router) async {
+          await _startFocus(tester);
+
+          // Two taps with no frame in between: the second reaches the screen
+          // while the first Stop is still stopping the Sprint.
+          final stop = find.byIcon(Icons.stop_rounded);
+          await tester.tap(stop);
+          await tester.tap(stop);
+          await _settle(tester);
+
+          // The screen that opened Focus Mode is still there: the exit ran
+          // once, so the second tap did not pop the Outcome's detail as well.
+          expect(find.text('Write the report'), findsWidgets);
+          expect(find.text('focus-home'), findsNothing);
+        },
+      );
+    });
+
     testWidgets("the bar's back arrow returns to the Outcome detail",
         (tester) async {
       await _seedOutcome(db, id: _outcomeA, title: 'Write the report');
