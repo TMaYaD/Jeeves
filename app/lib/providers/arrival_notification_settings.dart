@@ -10,6 +10,7 @@
 /// shows on only when both agree.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,9 +53,9 @@ class ArrivalPlaceIdsNotifier extends AsyncNotifier<Set<String>> {
 
   /// The write in line.
   ///
-  /// Each write starts after the one before it ends, so a write that fails
-  /// puts back the record the phone last accepted, and the next write builds
-  /// on that record rather than on one the phone refused.
+  /// Each write starts after the one before it ends, so the writes do not
+  /// interleave: a write the phone refuses leaves the record as the phone
+  /// last accepted it, and the next write builds on that record.
   Future<void> _queue = Future<void>.value();
 
   /// Turns the arrival switch on for [placeId].
@@ -84,11 +85,11 @@ class ArrivalPlaceIdsNotifier extends AsyncNotifier<Set<String>> {
   /// Writes the record, keeping the stored ids and the ones Jeeves is
   /// changing in step.
   ///
-  /// The record is published before it is written, so the switch answers at
-  /// once. When the phone refuses the write, the published record is put
-  /// back and the failure is raised: a switch that shows what the phone does
-  /// not hold would be a switch that lies, and the change would come back on
-  /// the next start.
+  /// The record is published once the phone has kept it, so that what Jeeves
+  /// watches is always what the phone holds. When the phone refuses the
+  /// write, the record is left as it was and the failure is raised: a switch
+  /// that shows what the phone does not hold would be a switch that lies,
+  /// and the change would come back on the next start.
   Future<void> _write(Set<String> Function(Set<String> ids) change) {
     final write = _queue.then((_) => _persist(change));
     // The queue moves on even when this write failed, so the next write
@@ -110,21 +111,36 @@ class ArrivalPlaceIdsNotifier extends AsyncNotifier<Set<String>> {
     // The ids the phone would not let go of last time are left out, so a
     // write that succeeds also finishes the cleanup that failed.
     final ids = next.where((id) => !_pendingForgets.contains(id)).toSet();
-    final published = Set<String>.unmodifiable(ids);
-    state = AsyncData(published);
     final prefs = await SharedPreferences.getInstance();
-    final kept = await prefs.setStringList(
-      arrivalNotificationPlaceIdsKey,
-      ids.toList(growable: false),
-    );
-    if (kept) {
-      _pendingForgets.clear();
-      return;
+    if (!await _keptByPhone(prefs, ids)) {
+      // The record is not published. The switch keeps showing what the phone
+      // holds, and so does everything that watches the record: a switch-off
+      // the phone refused must not take the Place out of the arrival
+      // snapshot, or the visit at it would be lost and the user could be
+      // told about the same visit twice.
+      throw const ArrivalPreferenceWriteFailed();
     }
-    // Another change may have published its own record while this one was
-    // being written; that one is newer, and it stays.
-    if (identical(state.asData?.value, published)) state = AsyncData(previous);
-    throw const ArrivalPreferenceWriteFailed();
+    // The phone has kept the record: it is published, and the cleanup that
+    // failed is finished.
+    state = AsyncData(Set<String>.unmodifiable(ids));
+    _pendingForgets.clear();
+  }
+
+  /// Puts the record to the phone, and says whether the phone kept it.
+  ///
+  /// A phone whose storage has failed does not always say no: the write can
+  /// come back as an error instead of a refusal. Both mean the same thing
+  /// here — the record was not kept.
+  Future<bool> _keptByPhone(SharedPreferences prefs, Set<String> ids) async {
+    try {
+      return await prefs.setStringList(
+        arrivalNotificationPlaceIdsKey,
+        ids.toList(growable: false),
+      );
+    } catch (error) {
+      debugPrint('The phone would not keep the arrival switch record: $error');
+      return false;
+    }
   }
 
   /// Takes [placeId] out of the record.

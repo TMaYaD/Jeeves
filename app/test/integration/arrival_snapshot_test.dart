@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:jeeves/database/daos/habit_dao.dart' show HabitCommitmentDraft;
 import 'package:jeeves/database/gtd_database.dart';
@@ -31,6 +32,7 @@ import 'package:jeeves/services/arrival_visit_rule.dart';
 
 import '../helpers/fake_geofence_registrar.dart';
 import '../helpers/fake_location_source.dart';
+import '../helpers/fake_preferences_store.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -289,6 +291,56 @@ void main() {
     // The visit at a Place Jeeves no longer watches is gone too.
     final visits = await waitForVisits((visits) => !visits.containsKey(storeId));
     expect(visits, isEmpty);
+  });
+
+  test('a switch-off the phone refuses keeps the Place and its visit',
+      () async {
+    final storeId = await createPlace('Hardware store', _storeLatitude, _storeLongitude);
+    await createOutcome('o-screws', 'Buy screws');
+    await putAtPlace('o-screws', storeId);
+    await container
+        .read(arrivalPlaceIdsProvider.notifier)
+        .turnOn(storeId);
+
+    await waitForSnapshot(
+      (snapshot) => placeIn(snapshot, storeId) != null,
+    );
+
+    // The phone remembers a visit at that Place.
+    await files.writeVisits({
+      storeId: (
+        inside: false,
+        lastExitAtUtc: DateTime.utc(2026, 11, 26, 9, 30),
+        notifiedThisVisit: true,
+      ),
+    });
+
+    // From here on the phone refuses to keep the record. The phone answers
+    // in a turn of the event loop, as a phone's storage does.
+    SharedPreferencesStorePlatform.instance = RefusingPreferencesStore(
+      refusedKeySuffix: arrivalNotificationPlaceIdsKey,
+      delay: const Duration(milliseconds: 50),
+    );
+
+    // The user turns the switch off, and the phone refuses.
+    await expectLater(
+      container.read(arrivalPlaceIdsProvider.notifier).turnOff(storeId),
+      throwsA(isA<ArrivalPreferenceWriteFailed>()),
+    );
+
+    // Let every write the refusal set off settle.
+    for (var attempt = 0; attempt < 20; attempt++) {
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+
+    // The switch is still on — the phone refused to turn it off — so Jeeves
+    // still watches the Place, and the visit at it is still there. A visit
+    // that was lost would let the user be told about the same visit twice.
+    final snapshot = await files.readSnapshot();
+    expect(placeIn(snapshot, storeId), isNotNull);
+    final visits = await files.readVisits();
+    expect(visits.containsKey(storeId), isTrue);
   });
 
   group('the Habits due at a Place', () {

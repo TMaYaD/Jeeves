@@ -95,4 +95,65 @@ void main() {
 
     expect(await storedIds(), ['place-b']);
   });
+
+  test('a write the phone throws leaves the record as it was', () async {
+    final store = RefusingPreferencesStore(
+      refusedKeySuffix: arrivalNotificationPlaceIdsKey,
+    )..throwing = true;
+    SharedPreferencesStorePlatform.instance = store;
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(arrivalPlaceIdsProvider.notifier);
+
+    // The phone's storage fails outright rather than saying no. The editor
+    // waits for the write itself, so the test does the same, and the failure
+    // is the one the editor knows how to show.
+    Object? caught;
+    try {
+      await notifier.turnOn('place-a');
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught, isA<ArrivalPreferenceWriteFailed>());
+
+    // The record is the one the phone last accepted: nothing.
+    expect(container.read(arrivalPlaceIdsProvider).asData?.value, isEmpty);
+
+    // The phone takes the next write, and the id it would not keep is not in
+    // it: a write the phone refused or threw must not come back in the next
+    // one.
+    store.refusing = false;
+    await notifier.turnOn('place-b');
+
+    expect(await storedIds(), ['place-b']);
+  });
+
+  test('a write the phone refuses does not stop the next write', () async {
+    final store = RefusingPreferencesStore(
+      refusedKeySuffix: arrivalNotificationPlaceIdsKey,
+    );
+    SharedPreferencesStorePlatform.instance = store;
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(arrivalPlaceIdsProvider.notifier);
+
+    // The phone refuses this write.
+    Object? caught;
+    try {
+      await notifier.turnOn('place-a');
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught, isA<ArrivalPreferenceWriteFailed>());
+
+    // The phone takes the next write, and it is a write of its own. The
+    // refusal must not stop the writes that come after it, or the user's
+    // second try would do nothing at all.
+    store.refusing = false;
+    await notifier.turnOn('place-b');
+
+    expect(await storedIds(), ['place-b']);
+  });
 }

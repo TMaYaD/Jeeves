@@ -7,6 +7,7 @@
 /// not.
 library;
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 /// The phone's preferences, with the arrival record refused.
@@ -14,7 +15,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 /// The other preferences are kept as usual, so only the arrival switch's
 /// record fails.
 class RefusingPreferencesStore extends InMemorySharedPreferencesStore {
-  RefusingPreferencesStore({required this.refusedKeySuffix})
+  RefusingPreferencesStore({required this.refusedKeySuffix, this.delay})
       : super.empty();
 
   /// The tail of the key whose write is refused.
@@ -26,9 +27,28 @@ class RefusingPreferencesStore extends InMemorySharedPreferencesStore {
   /// this off to let the phone agree again.
   bool refusing = true;
 
+  /// Whether the refused key makes the phone's storage fail outright.
+  ///
+  /// A phone whose storage has failed does not always say no: the write can
+  /// come back as an error instead of a refusal. Both mean the same thing to
+  /// the arrival switch — the record was not kept.
+  bool throwing = false;
+
+  /// How long the phone takes to answer a write of the refused key.
+  ///
+  /// The phone's storage is a channel to the operating system, so a write
+  /// takes a turn of the event loop and not a moment. A test that stands in
+  /// for a phone that refuses must wait that long too, or the write is
+  /// answered before anything watching the record has had its turn.
+  final Duration? delay;
+
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
-    if (refusing && key.endsWith(refusedKeySuffix)) return false;
+    if (refusing && key.endsWith(refusedKeySuffix)) {
+      if (delay != null) await Future<void>.delayed(delay!);
+      if (throwing) throw PlatformException(code: 'storage_failed');
+      return false;
+    }
     return super.setValue(valueType, key, value);
   }
 }
