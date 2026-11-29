@@ -24,8 +24,16 @@ class ScheduledReviewStep extends ConsumerStatefulWidget {
 class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
   /// Where the day starts, fixed when the screen opens so the layout does not
   /// shift under the user as the clock moves.
-  late final DateTime _flowOrigin =
-      roundUpToFiveMinutes(ref.read(clockProvider)());
+  late DateTime _flowOrigin;
+
+  @override
+  void initState() {
+    super.initState();
+    // Taken here, not at the first use below: the first use comes after the
+    // two one-shot reads land, and the day must start where the screen
+    // opened, not where the reads arrived.
+    _flowOrigin = roundUpToFiveMinutes(ref.read(clockProvider)());
+  }
 
   @override
   Widget build(BuildContext context) {

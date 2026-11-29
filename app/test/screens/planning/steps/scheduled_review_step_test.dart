@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/action_place_and_time_window.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/timeboxed_limit_provider.dart';
@@ -222,6 +223,53 @@ void main() {
     windows.complete(const {});
     await _pumpUntil(tester, () => _hasTimeline(tester));
     expect(find.byType(DayTimeline), findsOneWidget);
+  });
+
+  testWidgets('the day starts where the screen opened, not where the reads '
+      'landed', (tester) async {
+    // The flow origin is fixed when the screen opens, so the layout does not
+    // shift under the user as the clock moves. The reads land later, and an
+    // origin taken at that moment moves the day with it: the Outcomes start
+    // later than the screen opened, and the available time ends later too.
+    var now = DateTime(2026, 11, 23, 9, 5);
+    final windows = Completer<Map<String, ActionTimeWindow>>();
+    Todo todo(String id) => Todo(
+          id: id,
+          title: id,
+          userId: 'local',
+          createdAt: DateTime(2030),
+          intent: 'next',
+          timeEstimate: 30,
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          clockProvider.overrideWithValue(() => now),
+          planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningTimeWindowsProvider.overrideWith((_) => windows.future),
+          planningSprintMarksProvider.overrideWith((_) async => const []),
+          currentTimeboxedProvider
+              .overrideWith((_) => Stream.value(const <String, bool>{})),
+          dayTimelineSettingsProvider
+              .overrideWithValue(const DayTimelineSettings()),
+          focusSessionPlanningProvider
+              .overrideWith(_PlanningWithNoDatabase.new),
+          focusSessionPlanningSelectedTasksProvider.overrideWith(
+            (_) => Stream.value([todo('plain')]),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: ScheduledReviewStep())),
+      ),
+    );
+    await tester.pump();
+
+    // The clock moves past the origin while the read is still out, and only
+    // then do the windows arrive.
+    now = DateTime(2026, 11, 23, 9, 5, 1);
+    windows.complete(const {});
+    await _pumpUntil(tester, () => _hasTimeline(tester));
+    final timeline = tester.widget<DayTimeline>(find.byType(DayTimeline));
+    expect(timeline.flowOrigin, DateTime(2026, 11, 23, 9, 5));
   });
 
   group('wide layout', () {
