@@ -223,16 +223,17 @@ void main() {
     });
 
     // The bar's title is a pure function of the active task — the
-    // screen no longer hand-rolls its own header. And leaving focus is a
-    // router `go` back to the execution home, not a `Navigator.pop` (this
-    // route was reached by `go`, so a pop would have nothing productive to
-    // pop): the screen overrides the bar's default back behaviour with
-    // `onLeadingPressed: () => context.go('/focus')`. Both are reachable at
-    // pump time — this test does not touch the never-resolving Done tail
-    // (see the file doc comment).
+    // screen no longer hand-rolls its own header. And leaving Focus Mode
+    // goes back the way it came: a pop when there is something to pop to,
+    // and the focus list when there is not (a notification tap reaches this
+    // screen by `go`). This harness has nothing above '/active', so the
+    // fallback is what the leading action lands on here — the pop is pinned
+    // by the journey test, which opens Focus Mode from an Outcome's detail.
+    // Both are reachable at pump time — this test does not touch the
+    // never-resolving Done tail (see the file doc comment).
     testWidgets(
         "the bar's title is the active task's title, and the leading action "
-        'routes to /focus via context.go (not Navigator.pop)', (tester) async {
+        'leaves Focus Mode', (tester) async {
       final todo = await _insertTodo(db, id: 'o3', title: 'Write the ADR');
       await seedCurrentAction(db, outcomeId: 'o3', text: 'do it', userId: _userId);
 
@@ -245,9 +246,8 @@ void main() {
       await tester.tap(find.byKey(appTitleBarLeadingKey));
       await _pumpFrames(tester);
 
-      // Landed on the /focus route registered in the harness — proof the
-      // leading action is a `context.go('/focus')`, not a pop (there is
-      // nothing above '/active' in this harness's Navigator to pop to).
+      // Landed on the /focus route registered in the harness — there is
+      // nothing above '/active' in this harness's Navigator to pop to.
       expect(find.text('focus-home'), findsOneWidget);
     });
   });

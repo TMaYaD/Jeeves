@@ -336,11 +336,14 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
       }
     } finally {
       if (!advancedToNextMember) {
+        // The screen is on its way out: the rebuild that follows endFocus()
+        // must not redirect to the focus list over the way back.
+        _leaving = true;
         await focusNotifier.endFocus();
       }
     }
     if (!mounted) return;
-    context.go('/focus');
+    _leave();
     if (pushBatchBreak && navigator != null) {
       unawaited(navigator.push(
         MaterialPageRoute<void>(builder: (_) => const BatchBreakScreen()),
@@ -358,9 +361,34 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
     _notificationTimer?.cancel();
     NotificationService.instance.cancelFocusNotification();
     await sprintNotifier.stopSprint();
+    _leaving = true;
     await focusNotifier.endFocus();
     if (!mounted) return;
-    context.go('/focus');
+    _leave();
+  }
+
+  /// Whether this screen has decided to leave.
+  ///
+  /// The build redirect (the active Focus is gone, or the Outcome's row with
+  /// it) sends the user to the focus list — but not while this screen is on
+  /// its way out, or the redirect would override the way back to the screen
+  /// that opened Focus Mode.
+  bool _leaving = false;
+
+  /// Leaves Focus Mode: back to the screen that opened it, or to the focus
+  /// list when there is nothing to go back to.
+  ///
+  /// Focus Mode is entered with a `push` — from an Outcome's detail, or from
+  /// the focus list — so the way back is a pop. A notification tap reaches
+  /// this screen by `go`, with nothing to pop to, and falls back to the focus
+  /// list.
+  void _leave() {
+    _leaving = true;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/focus');
+    }
   }
 
   @override
@@ -370,7 +398,10 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
 
     if (todoId == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) context.go('/focus');
+        if (!mounted) return;
+        if (_leaving) return;
+        if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+        _leave();
       });
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
@@ -379,12 +410,12 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
 
     return Scaffold(
       backgroundColor: Colors.white,
-      // Leaving focus is a router `go` back to the execution home, not a
-      // Navigator pop (this route was reached by `go`), so the bar's way out
-      // is overridden. The title single-lines the task (chrome unification).
+      // Leaving focus goes back to the screen that opened it, so the bar's way
+      // out is overridden rather than the default pop. The title single-lines
+      // the task (chrome unification).
       appBar: AppTitleBar(
         title: todoAsync.value?.title ?? '',
-        onLeadingPressed: () => context.go('/focus'),
+        onLeadingPressed: _leave,
         pinnedAction: captureAction(context),
       ),
       body: SafeArea(
@@ -394,7 +425,10 @@ class _ActiveFocusScreenState extends ConsumerState<ActiveFocusScreen>
           data: (todo) {
             if (todo == null) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) context.go('/focus');
+                if (!mounted) return;
+                if (_leaving) return;
+                if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+                _leave();
               });
               return const SizedBox.shrink();
             }

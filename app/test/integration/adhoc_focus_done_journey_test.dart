@@ -276,6 +276,11 @@ void main() {
           expect(await _openTimeLogs(db), isEmpty,
               reason: 'the ad-hoc TimeLog is closed with the engagement');
 
+          // And the user is back where they started: the Outcome's detail.
+          expect(find.text('focus-home'), findsNothing);
+          expect(find.text('Write the report'), findsWidgets);
+          expect(find.byKey(const Key('task_detail_start_focus')), findsNothing,
+              reason: 'the Outcome is done, so it cannot be engaged again');
 
           // And the next Outcome can be engaged: no "already in focus"
           // conflict.
@@ -394,6 +399,97 @@ void main() {
 
           expect(container.read(focusModeProvider).activeTodoId, isNull);
           expect(await _openTimeLogs(db), isEmpty);
+        },
+      );
+    });
+  });
+
+  group('Ad-hoc Focus Mode — leaving Focus Mode (#1207)', () {
+    late GtdDatabase db;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      FlutterLocalNotificationsPlatform.instance = FakeNotificationsPlatform();
+      TestWidgetsFlutterBinding.ensureInitialized()
+          .defaultBinaryMessenger
+          .setMockMethodCallHandler(
+              focusNotificationsChannel, (_) async => null);
+      db = _openInMemory();
+    });
+
+    tearDown(() async {
+      TestWidgetsFlutterBinding.ensureInitialized()
+          .defaultBinaryMessenger
+          .setMockMethodCallHandler(focusNotificationsChannel, null);
+      await db.close();
+    });
+
+    testWidgets('Stop returns to the Outcome detail and ends the engagement',
+        (tester) async {
+      await _seedOutcome(db, id: _outcomeA, title: 'Write the report');
+
+      await _withApp(
+        tester,
+        db,
+        initialLocation: '/task/$_outcomeA',
+        body: (container, router) async {
+          await _startFocus(tester);
+          await tester.tap(find.byIcon(Icons.stop_rounded));
+          await _settle(tester);
+
+          expect(find.text('focus-home'), findsNothing);
+          expect(find.text('Write the report'), findsWidgets);
+          expect(container.read(focusModeProvider).activeTodoId, isNull);
+          expect(await _openTimeLogs(db), isEmpty);
+        },
+      );
+    });
+
+    testWidgets("the bar's back arrow returns to the Outcome detail",
+        (tester) async {
+      await _seedOutcome(db, id: _outcomeA, title: 'Write the report');
+
+      await _withApp(
+        tester,
+        db,
+        initialLocation: '/task/$_outcomeA',
+        body: (container, router) async {
+          await _startFocus(tester);
+          await tester.tap(find.byKey(appTitleBarLeadingKey));
+          await _settle(tester);
+
+          expect(find.text('focus-home'), findsNothing);
+          expect(find.text('Write the report'), findsWidgets);
+        },
+      );
+    });
+
+    // The regression check for the other end of the journey: Focus Mode
+    // opened from the focus list (standing in for Now's Start button) comes
+    // back to the focus list.
+    testWidgets('Focus Mode opened from the focus list returns to the list',
+        (tester) async {
+      await _seedOutcome(db, id: _outcomeA, title: 'Write the report');
+
+      await _withApp(
+        tester,
+        db,
+        initialLocation: '/focus',
+        body: (container, router) async {
+          // Now's Start button: the engagement opens, then Focus Mode is
+          // pushed on top of the list.
+          await tester.runAsync(
+            () =>
+                container.read(focusModeProvider.notifier).startFocus(_outcomeA),
+          );
+          router.push('/focus/active');
+          await _settle(tester);
+          expect(find.widgetWithText(FilledButton, 'Done'), findsOneWidget);
+
+          await tester.tap(find.byIcon(Icons.stop_rounded));
+          await _settle(tester);
+
+          expect(find.text('focus-home'), findsOneWidget);
         },
       );
     });
