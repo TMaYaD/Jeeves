@@ -31,7 +31,9 @@ See each subdirectory for setup instructions:
 
 ## Testing Builds on Android
 
-Every PR against `master` that touches `app/` automatically produces a debug APK uploaded to Firebase App Distribution. The GitHub check **PR APK Build** on the PR reflects build success or failure.
+Every PR against `master` that touches `app/` automatically produces a profile APK of the dev flavor, uploaded to Firebase App Distribution. The GitHub check **PR APK Build** on the PR reflects build success or failure.
+
+That APK is shrunk by the code shrinker, with the same keep rules as the release build, so a fault the shrinker causes shows up in the build you install and not only in the one that ships.
 
 ### QA tester group
 

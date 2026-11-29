@@ -258,13 +258,16 @@ class ArrivalSnapshotWriter {
   }
 
   /// Checks the OS's list of Places against the latest snapshot again.
+  ///
+  /// The geofences are made again, not only checked: the OS can drop one of
+  /// its own accord, and it does not tell the app when it does.
   void reconcileGeofencesAgain() {
     _enqueue(() async {
       final latest = _latest;
       if (latest == null) return;
       final arrivalFiles = await _resolveFiles();
       if (arrivalFiles == null) return;
-      await _reconcileGeofences(arrivalFiles, latest);
+      await _reconcileGeofences(arrivalFiles, latest, renew: true);
     });
   }
 
@@ -315,14 +318,16 @@ class ArrivalSnapshotWriter {
   /// Makes the OS watch exactly the Places of [snapshot].
   Future<void> _reconcileGeofences(
     ArrivalFiles arrivalFiles,
-    ArrivalSnapshot snapshot,
-  ) async {
+    ArrivalSnapshot snapshot, {
+    bool renew = false,
+  }) async {
     final before = await arrivalFiles.readRegisteredAreas();
     final after = await reconcileGeofences(
       registrar: registrar,
       snapshot: snapshot,
       areas: before,
       permission: await permission(),
+      renew: renew,
     );
     if (!_sameAreas(before, after)) await arrivalFiles.writeRegisteredAreas(after);
   }

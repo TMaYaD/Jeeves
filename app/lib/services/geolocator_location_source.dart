@@ -31,11 +31,12 @@ class GeolocatorLocationSource implements LocationSource {
       if (mapped != LocationPermission.always) return mapped;
       // An arrival needs the precise location: a phone that allows "all the
       // time" but only the approximate location cannot watch a Place, so it
-      // reads as short of "all the time".
+      // reads as short of "all the time" — but it is still allowed always,
+      // and the user is told to make it precise.
       try {
         final accuracy = await geo.Geolocator.getLocationAccuracy();
         if (accuracy == geo.LocationAccuracyStatus.reduced) {
-          return LocationPermission.whileInUse;
+          return LocationPermission.alwaysApproximate;
         }
       } on Object {
         // An accuracy the phone cannot report is taken as precise.
@@ -194,8 +195,7 @@ class GeolocatorLocationSource implements LocationSource {
   /// to read, and asking would be a prompt the user did not ask for.
   Future<bool> _mayRead() async {
     final permission = await this.permission();
-    return permission == LocationPermission.whileInUse ||
-        permission == LocationPermission.always;
+    return permission.isGranted;
   }
 
   static GeoPoint _point(geo.Position position) => (

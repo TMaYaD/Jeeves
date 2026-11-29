@@ -43,10 +43,22 @@ enum LocationPermission {
   whileInUse,
 
   /// Allowed always.
-  always;
+  always,
+
+  /// Allowed always, but only to the approximate location.
+  ///
+  /// The phone gives the background permission and withholds the precision:
+  /// Android's geofences need the precise location, so this is short of
+  /// [always] for an arrival, though the location may still be read.
+  alwaysApproximate;
 
   /// Whether the OS has granted the location.
-  bool get isGranted => this == whileInUse || this == always;
+  bool get isGranted =>
+      this == whileInUse || this == always || this == alwaysApproximate;
+
+  /// Whether the OS has granted the location for good, and to the precision
+  /// an arrival needs.
+  bool get isAlwaysAndPrecise => this == always;
 }
 
 /// Where Jeeves reads the user's location from.

@@ -40,21 +40,38 @@ String arrivalAreaSignature(ArrivalPlace place) =>
     '${place.latitudeMicrodegrees},${place.longitudeMicrodegrees},'
     '${place.radiusMeters}';
 
+/// How many times Jeeves asks the OS for a geofence before it leaves the
+/// Place alone.
+const int arrivalGeofenceRegistrationAttempts = 3;
+
+/// How long Jeeves waits before asking again.
+const Duration arrivalGeofenceRegistrationRetryDelay =
+    Duration(milliseconds: 250);
+
 /// Makes the OS watch exactly the Places of [snapshot].
 ///
 /// [areas] is what Jeeves registered last, by Place id: the OS reports ids
 /// only, so a Place whose area was edited is told apart by its signature.
 /// Returns the areas now registered.
 ///
+/// [renew] makes every wanted Place again, even one whose area has not
+/// changed. The OS can drop a geofence of its own accord — Android says so
+/// with `GEOFENCE_NOT_AVAILABLE`, and the plugin logs it and stops, without
+/// telling the app — so a Place whose registration was lost is only noticed
+/// when it is made again.
+///
 /// Without "all the time" the OS refuses to register anything, so nothing is
-/// added then; a Place that is no longer wanted is still removed. A single
-/// failure is logged and the Place tried again on the next run — it must not
-/// stop the others.
+/// added then; a Place that is no longer wanted is still removed. A refusal
+/// is tried again a few times in the same run — a Place that is left
+/// unwatched sends no arrival until the user does something else in the app
+/// — and a Place that is still refused is logged and tried again on the next
+/// run. It must not stop the others.
 Future<Map<String, String>> reconcileGeofences({
   required GeofenceRegistrar registrar,
   required ArrivalSnapshot snapshot,
   required Map<String, String> areas,
   required LocationPermission permission,
+  bool renew = false,
 }) async {
   final kept = <String, String>{};
   final Set<String> registered;
@@ -76,7 +93,7 @@ Future<Map<String, String>> reconcileGeofences({
     }
   }
 
-  if (permission != LocationPermission.always) {
+  if (!permission.isAlwaysAndPrecise) {
     if (wanted.isNotEmpty) {
       debugPrint('Arrival geofences skipped: location is not "all the time".');
     }
@@ -91,13 +108,23 @@ Future<Map<String, String>> reconcileGeofences({
   for (final place in wanted.values) {
     final signature = arrivalAreaSignature(place);
     final isWatched = registered.contains(place.id);
-    if (isWatched && areas[place.id] == signature) {
+    if (!renew && isWatched && areas[place.id] == signature) {
       kept[place.id] = signature;
       continue;
     }
     try {
-      if (isWatched) await registrar.remove(place.id);
-      await registrar.register(place);
+      if (isWatched) {
+        // The old geofence goes first, so the new one is certain. A geofence
+        // the OS has already forgotten cannot be removed, and that is no
+        // reason not to make it again.
+        try {
+          await registrar.remove(place.id);
+        } on Object catch (error) {
+          debugPrint(
+              'Arrival geofence ${place.id} could not be removed: $error');
+        }
+      }
+      await _register(registrar, place);
       kept[place.id] = signature;
     } on Object catch (error) {
       // Includes the plugin's missing-permission error: the user may have
@@ -106,4 +133,24 @@ Future<Map<String, String>> reconcileGeofences({
     }
   }
   return kept;
+}
+
+/// Asks the OS to watch [place], and asks again when it refuses.
+///
+/// The OS can refuse for a moment — the platform channel is busy, the
+/// geofencing service is still starting — and a Place left unwatched sends
+/// no arrival until the user does something else in the app. So a refusal is
+/// tried again a few times before the Place is left alone.
+Future<void> _register(GeofenceRegistrar registrar, ArrivalPlace place) async {
+  for (var attempt = 1; attempt <= arrivalGeofenceRegistrationAttempts; attempt++) {
+    try {
+      await registrar.register(place);
+      return;
+    } on Object catch (error) {
+      if (attempt == arrivalGeofenceRegistrationAttempts) rethrow;
+      debugPrint(
+          'Arrival geofence ${place.id} was refused (try $attempt): $error');
+      await Future<void>.delayed(arrivalGeofenceRegistrationRetryDelay);
+    }
+  }
 }

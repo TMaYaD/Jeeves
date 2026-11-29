@@ -5,12 +5,15 @@
 /// the time", and the switch shows off unless the phone says yes.
 library;
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/app_settings_provider.dart';
@@ -25,6 +28,7 @@ import 'package:jeeves/services/notification_service.dart';
 
 import '../helpers/app_title_bar_test_helpers.dart';
 import '../helpers/fake_location_source.dart';
+import '../helpers/fake_preferences_store.dart';
 import '../test_helpers.dart';
 
 /// Reads through a real-async turn: a Drift query awaited inside a
@@ -374,5 +378,177 @@ void main() {
 
     // The switch belongs to a Place that exists: a new one is saved first.
     expect(find.byKey(const Key('place_arrival_switch')), findsNothing);
+  });
+
+  testWidgets('a phone that would not keep the record says the change did '
+      'not take', (tester) async {
+    location.permissionState = LocationPermission.whileInUse;
+    await openManagePlaces(tester);
+    final placeId = await savePlace(
+      tester,
+      name: 'Hardware store',
+      coordinates: '52.3702, 4.8952',
+    );
+
+    // The phone refuses to keep the record from here on.
+    SharedPreferencesStorePlatform.instance = RefusingPreferencesStore(
+      refusedKeySuffix: arrivalNotificationPlaceIdsKey,
+    );
+
+    await openPlaceEditor(tester, placeId);
+    await tapSwitch(tester);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('arrival_permission_continue')));
+    await _settle(tester);
+
+    // The switch did not take: the phone refused to keep it, so the switch
+    // is off, the Place is not among the switched-on ones, and the line says
+    // the change did not take.
+    expect(switchValue(tester), isFalse);
+    expect(switchedOn(), isNot(contains(placeId)));
+    expect(find.byKey(const Key('place_arrival_write_failed')), findsOneWidget);
+  });
+
+  testWidgets('a phone that allows "all the time" but only approximately is '
+      'told to make the location precise', (tester) async {
+    location.permissionState = LocationPermission.whileInUse;
+    await openManagePlaces(tester);
+    final placeId = await savePlace(
+      tester,
+      name: 'Hardware store',
+      coordinates: '52.3702, 4.8952',
+    );
+
+    // The phone allows the location at all times, but only approximately.
+    location.permissionState = LocationPermission.alwaysApproximate;
+    location.allTheTimeResult = LocationPermission.alwaysApproximate;
+
+    await openPlaceEditor(tester, placeId);
+    await tapSwitch(tester);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('arrival_permission_continue')));
+    await _settle(tester);
+
+    // The switch stays off, and the line says to make the location precise:
+    // the phone already allows it at all times, so telling the user to allow
+    // it again would send them nowhere.
+    expect(location.allTheTimeRequests, 1);
+    expect(switchValue(tester), isFalse);
+    expect(find.byKey(const Key('place_arrival_settings_line')), findsOneWidget);
+    expect(find.textContaining('precise location'), findsOneWidget);
+    expect(find.textContaining('All the time'), findsNothing);
+  });
+
+  testWidgets('an editor closed while the phone answers reads nothing '
+      'afterwards', (tester) async {
+    location.permissionState = LocationPermission.whileInUse;
+    await openManagePlaces(tester);
+    final placeId = await savePlace(
+      tester,
+      name: 'Hardware store',
+      coordinates: '52.3702, 4.8952',
+    );
+
+    // The phone takes its time to answer.
+    final answer = Completer<void>();
+    location.requestGate = answer;
+
+    await openPlaceEditor(tester, placeId);
+    await tapSwitch(tester);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('arrival_permission_continue')));
+    await _settle(tester);
+
+    // The user closes the editor while the phone is still answering.
+    final sheet =
+        tester.element(find.byKey(const Key('place_arrival_switch')));
+    Navigator.of(sheet).pop();
+    await _settle(tester);
+    expect(find.byKey(const Key('place_arrival_switch')), findsNothing);
+
+    // The phone answers now. The editor is gone, so it reads nothing.
+    answer.complete();
+    await _settle(tester);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a phone that would not keep the record still closes the '
+      'editor when the Place is deleted', (tester) async {
+    final store = RefusingPreferencesStore(
+      refusedKeySuffix: arrivalNotificationPlaceIdsKey,
+    );
+    SharedPreferencesStorePlatform.instance = store;
+
+    location.permissionState = LocationPermission.whileInUse;
+    await openManagePlaces(tester);
+    final placeId = await savePlace(
+      tester,
+      name: 'Hardware store',
+      coordinates: '52.3702, 4.8952',
+    );
+
+    // The phone keeps the record for now.
+    store.refusing = false;
+    await openPlaceEditor(tester, placeId);
+    await tapSwitch(tester);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('arrival_permission_continue')));
+    await _settle(tester);
+    expect(switchedOn(), contains(placeId));
+    await tester.ensureVisible(find.byKey(const Key('place_editor_save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('place_editor_save')));
+    await _settle(tester);
+
+    // From here on the phone refuses to keep the record.
+    store.refusing = true;
+
+    await openPlaceEditor(tester, placeId);
+    await tester.ensureVisible(find.byKey(const Key('place_editor_delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('place_editor_delete')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    // The Place is gone, so the editor is closed: it does not stay open
+    // editing a Place that is not there.
+    expect(find.byKey(const Key('place_arrival_switch')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the list stops saying it tells you when the app comes back and '
+      'the permission has gone', (tester) async {
+    location.permissionState = LocationPermission.whileInUse;
+    await openManagePlaces(tester);
+    final placeId = await savePlace(
+      tester,
+      name: 'Hardware store',
+      coordinates: '52.3702, 4.8952',
+    );
+
+    // Turn the switch on.
+    location.permissionState = LocationPermission.always;
+    await openPlaceEditor(tester, placeId);
+    await tapSwitch(tester);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('arrival_permission_continue')));
+    await _settle(tester);
+    expect(switchValue(tester), isTrue);
+    await tester.ensureVisible(find.byKey(const Key('place_editor_save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('place_editor_save')));
+    await _settle(tester);
+    expect(find.text('Tells you on arrival'), findsOneWidget);
+
+    // The user takes the permission away in the phone's settings and comes
+    // back to the list.
+    location.permissionState = LocationPermission.whileInUse;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester);
+
+    // The list read the permission afresh, not from its cache.
+    expect(find.text('Tells you on arrival'), findsNothing);
   });
 }

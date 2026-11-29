@@ -81,7 +81,9 @@ notify explicitly, or the surface will not refresh.
 
 **The arrival path never opens the store.** The OS watches the Places the user
 asked to hear about (`GeofenceRegistrar`); while Jeeves is closed the background
-code reads the device-local arrival snapshot the foreground app keeps.
+code reads the device-local arrival snapshot the foreground app keeps. The OS
+can drop a geofence of its own accord and does not say so, so the app makes the
+geofences again each time it comes back.
 
 ## Two stores
 

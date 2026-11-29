@@ -12,6 +12,10 @@
 /// "denied", and a test that wants the refusal for good sets
 /// [requestResult] to it.
 ///
+/// A phone that allows the location at all times but only to the approximate
+/// location answers [LocationPermission.alwaysApproximate]: the background
+/// permission is granted, the precision an arrival needs is not.
+///
 /// The arrival switch is the only thing that may ask for "location all the
 /// time", so [allTheTimeRequests] counts that ask on its own: a journey that
 /// never touches the switch expects it to stay at zero.

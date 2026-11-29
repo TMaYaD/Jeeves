@@ -22,11 +22,20 @@ class FakeGeofenceRegistrar implements GeofenceRegistrar {
   /// When set, `register` throws it: a phone that refuses the geofence.
   Object? registerError;
 
+  /// How many more times `register` refuses before it takes the geofence.
+  ///
+  /// A phone that refuses once and agrees on the next ask.
+  int registerRefusals = 0;
+
   @override
   Future<Set<String>> registeredIds() async => watched.keys.toSet();
 
   @override
   Future<void> register(ArrivalPlace place) async {
+    if (registerRefusals > 0) {
+      registerRefusals -= 1;
+      throw StateError('the phone refused the geofence');
+    }
     final error = registerError;
     if (error != null) throw error;
     registrations.add(place);
