@@ -1160,6 +1160,10 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     // A tile in a half column takes that half of the lane, so the tile it
     // overlaps stays visible and reachable on the other side. The empty half
     // holds nothing, so a touch on it reaches the tile underneath.
+    //
+    // Two Expanded children, not a width factor on an Align: a width factor
+    // leaves the child a loose width, and the tile would size itself to its
+    // own text and spill over the tile it is meant to sit beside.
     final columnised = switch (column) {
       _TileColumn.full => draggable,
       _TileColumn.right => Row(
@@ -1290,7 +1294,11 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
                             maxLines: 1, overflow: TextOverflow.ellipsis),
                         Text(
                           placement.reason == UnplacedReason.outsideTimeContext
-                              ? 'Its time context allows no time today.'
+                              ? (_entryFor(placement.outcomeId)
+                                          .timeWindowHours !=
+                                      null
+                                  ? 'Its time window does not open today.'
+                                  : 'Its time context allows no time today.')
                               : '${_duration(placement.unplacedMinutes)} has '
                                   'no free time today.',
                           style: TextStyle(

@@ -165,6 +165,21 @@ void main() {
     expect(find.byKey(const Key('day_timeline_tile_later_1')), findsNothing);
   });
 
+  testWidgets('an Outcome whose named time window does not open today says '
+      'so by its own name', (tester) async {
+    // The window opens on Saturdays only, and today is a Friday.
+    final saturdayOnly = TimeWindowHours.create(
+        {6: (startMinute: 11 * 60, endMinute: 20 * 60)})!;
+    await tester.pumpWidget(_app([
+      _entry('later', 30, timeWindowHours: saturdayOnly),
+    ]));
+
+    expect(find.byKey(const Key('day_timeline_tray')), findsOneWidget);
+    expect(find.text('Its time window does not open today.'), findsOneWidget);
+    expect(find.text('Its time context allows no time today.'), findsNothing);
+    expect(find.byKey(const Key('day_timeline_tile_later_1')), findsNothing);
+  });
+
   testWidgets('Set the time from the tray hands the chosen start back',
       (tester) async {
     final calls = _Calls();
