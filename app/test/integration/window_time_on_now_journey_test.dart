@@ -155,14 +155,15 @@ void main() {
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       // The container goes first, inside the real zone, and the controller is
-      // closed there too — deliberately not awaited.
+      // closed there too, and the close is awaited in that same runAsync
+      // block, as the trap in docs/TESTING.md says.
       //
       // The old shape disposed the container in the fake zone and awaited the
       // close there, and it hung — but not where the old comment said.
       // Disposing the container cancels the provider's subscription: the
       // controller's onCancel fires, and a cancelled single-subscription
       // controller's close() returns a future that is already complete, so
-      // that await returned. The hang came after it. The fake zone's
+      // that await returns. The hang came after it. The fake zone's
       // microtask queue is flushed only by a pump() or by a runAsync block
       // finishing, so a body that resumes outside one of them waits for a
       // flush that never comes: the tearDown never ran and `flutter test`
@@ -172,7 +173,7 @@ void main() {
       await tester.runAsync(() async {
         held.dispose();
         await pumpEventQueue();
-        unawaited(windows.close());
+        await windows.close();
       });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 10));

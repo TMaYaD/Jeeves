@@ -58,4 +58,30 @@ void main() {
     expect(completed, isFalse);
     container.dispose();
   });
+
+  test('disposing the container cancels a paused subscription', () async {
+    final events = <String>[];
+    final controller = StreamController<int>(
+      onListen: () => events.add('listen'),
+      onPause: () => events.add('pause'),
+      onCancel: () => events.add('cancel'),
+    );
+    final container = ProviderContainer(
+      overrides: [_numbers.overrideWith((ref) => controller.stream)],
+    );
+    final subscription = container.listen(_numbers, (_, _) {});
+
+    // The last listener goes, so the subscription is paused rather than
+    // cancelled: on its own, that never completes the close future.
+    subscription.close();
+    expect(events, contains('pause'));
+
+    // Disposing the container cancels the paused subscription, so the close
+    // future completes at once. This is the state the Now journey test is in
+    // when it unmounts the widget before disposing the container, and it is
+    // why that test can await the close in the same runAsync block.
+    container.dispose();
+    expect(events.last, 'cancel');
+    await controller.close();
+  });
 }
