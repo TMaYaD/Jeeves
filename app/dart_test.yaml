@@ -20,5 +20,8 @@
 # docs/TESTING.md for the two that were fixed that way.
 #
 # Note this cannot rescue a hung isolate. A test blocked on real I/O inside
-# `FakeAsync` never lets any timeout fire, whatever it is set to.
+# `FakeAsync` never lets any timeout fire, whatever it is set to. Awaiting a
+# single-subscription stream controller's `close()` after its listener has gone
+# is such a block: the done event never arrives, the await never returns, and
+# the whole `flutter test` step hangs until the CI job is cancelled.
 timeout: 60s
