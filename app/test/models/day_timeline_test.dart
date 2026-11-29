@@ -397,6 +397,15 @@ void main() {
       final last = LastDayLayout();
       List<DayTimelineEntry> entries() =>
           [_entry('a', 30, engaged: true), _entry('b', 30)];
+      DayLayout recompute(List<CarriedOnSprint> carriedOn) => flowDay(
+          scope: 'day',
+          last: last,
+          now: _at(9, 20),
+          flowOrigin: _at(9),
+          availableMinutes: 60,
+          chunkUnitMinutes: 23,
+          entries: entries(),
+          carriedOn: carriedOn);
       flowDay(
           scope: 'day',
           last: last,
@@ -405,15 +414,13 @@ void main() {
           availableMinutes: 60,
           chunkUnitMinutes: 23,
           entries: entries());
-      final layout = flowDay(
-          scope: 'day',
-          last: last,
-          now: _at(9, 40),
-          flowOrigin: _at(9),
-          availableMinutes: 60,
-          chunkUnitMinutes: 23,
-          entries: [_entry('a', 30, engaged: true), _entry('b', 45)],
-          carriedOn: [sprint]);
+      // Without the carry-on, B fits after A (09:30-10:00).
+      final without = recompute(const []);
+      expect(without.entryFor('b').status, PlacementStatus.placed);
+      // The Sprint carried on at 09:20 holds the room until 09:43, so B's 30
+      // minutes no longer fit in the 60-minute day.
+      final layout = recompute(
+          [CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(9, 20))]);
       expect(layout.entries.map((e) => e.outcomeId), ['a', 'b']);
       expect(layout.entryFor('b').status, isNot(PlacementStatus.placed));
     });

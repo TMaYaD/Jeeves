@@ -157,8 +157,7 @@ Future<void> guardSprintPastLimit(
       // moment, and a limit that passed during it must still ask.
       now = ref.read(clockProvider)().toUtc();
       if (after == null || !after.hasPassedAt(now)) {
-        _rememberCarriedOn(ref, outcomeId);
-        await start();
+        await _startAndRememberCarriedOn(ref, outcomeId, start);
         return;
       }
       status = after;
@@ -179,21 +178,25 @@ Future<void> guardSprintPastLimit(
     if (!context.mounted) return;
   }
   if (choice == TimeboxedGateChoice.regardless) {
-    _rememberCarriedOn(ref, outcomeId);
-    await start();
+    await _startAndRememberCarriedOn(ref, outcomeId, start);
   }
 }
 
-/// Records that the user carried on past the limit, so the day timeline can
-/// make room for the extra Sprint. Called just before `start`, which may
-/// navigate away and leave [ref] unusable.
-void _rememberCarriedOn(WidgetRef ref, String outcomeId) {
-  ref.read(carriedOnSprintsProvider.notifier).add(
-        CarriedOnSprint(
-          outcomeId: outcomeId,
-          carriedOnAt: ref.read(clockProvider)(),
-        ),
-      );
+/// Starts the Sprint, then records that the user carried on past the limit,
+/// so the day timeline can make room for the extra Sprint. Nothing is recorded
+/// when `start` throws (another Outcome is running, say): no Sprint began, so
+/// no room is reserved. The notifier and instant are taken before `start`,
+/// which may navigate away and leave [ref] unusable.
+Future<void> _startAndRememberCarriedOn(
+  WidgetRef ref,
+  String outcomeId,
+  Future<void> Function() start,
+) async {
+  final carriedOnSprints = ref.read(carriedOnSprintsProvider.notifier);
+  final carriedOnAt = ref.read(clockProvider)();
+  await start();
+  carriedOnSprints
+      .add(CarriedOnSprint(outcomeId: outcomeId, carriedOnAt: carriedOnAt));
 }
 
 /// Opens the estimate sheet for [outcomeId]'s current Action, on the first

@@ -545,6 +545,37 @@ void main() {
       expect(carriedOn(tester), isEmpty);
     });
 
+    testWidgets('a start that throws records nothing', (tester) async {
+      await makeTimeboxed();
+      await logTime(const Duration(minutes: 50));
+      BuildContext? gateContext;
+      WidgetRef? gateRef;
+      await tester.pumpWidget(harness(
+        onStart: () {},
+        capture: (context, ref) {
+          gateContext = context;
+          gateRef = ref;
+        },
+      ));
+
+      // Called directly, so the error reaches this test rather than the zone.
+      Object? error;
+      unawaited(guardSprintPastLimit(
+        gateContext!,
+        gateRef!,
+        outcomeId: 't1',
+        start: () async => throw StateError('another Outcome is running'),
+      ).catchError((Object e) => error = e));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_regardless')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_confirm')));
+      await settle(tester);
+
+      expect(error, isA<StateError>());
+      expect(carriedOn(tester), isEmpty);
+    });
+
     testWidgets('a Sprint inside its limit records nothing', (tester) async {
       await makeTimeboxed();
       await tester.pumpWidget(harness(onStart: () {}));
