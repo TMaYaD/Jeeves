@@ -971,8 +971,9 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       for (final other in _layout.entries) {
         if (other.outcomeId == placement.outcomeId) continue;
         for (final piece in other.pieces) {
-          // Two tiles kept at their windows' starts both take the right
-          // half; they still overlap each other, which this story accepts.
+          // A kept tile is not counted as the tile underneath here: two
+          // tiles kept at their windows' starts would both take the right
+          // half and still overlap each other, which this story accepts.
           if (piece.windowShortfall != null) continue;
           if (kept.start.isBefore(piece.end) && piece.start.isBefore(kept.end)) {
             columns[(piece.outcomeId, piece.part)] = _TileColumn.left;
