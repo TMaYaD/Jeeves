@@ -154,9 +154,18 @@ void main() {
       expect(top('store') - top('plain'), greaterThanOrEqualTo(120));
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.runAsync(() => pumpEventQueue());
-      held.dispose();
-      await windows.close();
+      // The container goes first, inside the real zone, and the controller is
+      // closed without awaiting it. A single-subscription controller whose only
+      // listener has gone never delivers its done event, so awaiting the close
+      // waits forever — and a test body waiting on a future that never
+      // completes is not rescued by any timeout, so the whole run hangs with
+      // no output (docs/TESTING.md, and the same shape in
+      // planning_start_day_lands_in_session_journey_test.dart).
+      await tester.runAsync(() async {
+        held.dispose();
+        await pumpEventQueue();
+        unawaited(windows.close());
+      });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 10));
     }
