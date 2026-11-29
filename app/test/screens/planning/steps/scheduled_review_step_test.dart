@@ -272,6 +272,64 @@ void main() {
     expect(timeline.flowOrigin, DateTime(2026, 11, 23, 9, 5));
   });
 
+  testWidgets('a failed read works no day out, and asks to try again',
+      (tester) async {
+    // A failed read says nothing about the windows. A day worked out without
+    // them puts an Outcome with a window at the flow origin, and the day
+    // keeps that placement, so the window never applies to it. So a failed
+    // read works no day out at all, and says so instead.
+    final attempts = <Completer<Map<String, ActionTimeWindow>>>[];
+    Todo todo(String id) => Todo(
+          id: id,
+          title: id,
+          userId: 'local',
+          createdAt: DateTime(2030),
+          intent: 'next',
+          timeEstimate: 30,
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningTimeWindowsProvider.overrideWith((_) {
+            final attempt = Completer<Map<String, ActionTimeWindow>>();
+            attempts.add(attempt);
+            return attempt.future;
+          }),
+          planningSprintMarksProvider.overrideWith((_) async => const []),
+          currentTimeboxedProvider
+              .overrideWith((_) => Stream.value(const <String, bool>{})),
+          dayTimelineSettingsProvider
+              .overrideWithValue(const DayTimelineSettings()),
+          focusSessionPlanningProvider
+              .overrideWith(_PlanningWithNoDatabase.new),
+          focusSessionPlanningSelectedTasksProvider.overrideWith(
+            (_) => Stream.value([todo('store')]),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: ScheduledReviewStep())),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    attempts.single.completeError(StateError('the read failed'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(DayTimeline), findsNothing);
+    expect(find.byKey(const Key('planning_timeline_read_error')), findsOneWidget);
+
+    // Trying again reads the windows afresh, and the day is worked out from
+    // the read that succeeds.
+    await tester.tap(find.byKey(const Key('planning_timeline_read_retry')));
+    await tester.pump();
+    expect(attempts.length, 2);
+    attempts.last.complete(const {});
+    await _pumpUntil(tester, () => _hasTimeline(tester));
+    expect(find.byType(DayTimeline), findsOneWidget);
+  });
+
   group('wide layout', () {
     Future<void> pumpAtWidth(WidgetTester tester, double width) async {
       tester.view.physicalSize = Size(width, 1600);

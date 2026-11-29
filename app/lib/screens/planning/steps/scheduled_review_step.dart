@@ -119,9 +119,15 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
     // read lands. The Now timeline waits the same way, for the same reason
     // (see NowTimelineExtras.timeWindowsLoaded): a placement made without the
     // window is a placement the day keeps.
-    final readsLanded = (contexts.hasValue || contexts.hasError) &&
-        (windows.hasValue || windows.hasError);
-    if (!readsLanded) return const SizedBox.shrink();
+    //
+    // A failed read is not a landed read: it says nothing about the windows,
+    // and a day worked out without them is a day the app keeps. So the day is
+    // worked out from reads that succeeded — an empty map is a successful
+    // read — and a failed read asks the user to try again.
+    if (!contexts.hasValue || !windows.hasValue) {
+      if (contexts.hasError || windows.hasError) return _timelineReadError();
+      return const SizedBox.shrink();
+    }
     final timeContexts = contexts.value ?? const {};
     final timeWindows = windows.value ?? const {};
     // The Sprints done, read from the record: the same lane the Now screen
@@ -158,6 +164,29 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
       onSetPinnedStart: (outcomeId, startAt) async => ref
           .read(focusSessionPlanningProvider.notifier)
           .setPinnedStart(outcomeId, startAt),
+    );
+  }
+
+  /// The reads failed, so no day is worked out: a day worked out without the
+  /// windows is a day the app keeps (see [_timeline]).
+  Widget _timelineReadError() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Could not load today\'s time windows and Time contexts.',
+          key: const Key('planning_timeline_read_error'),
+          style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+        ),
+        TextButton(
+          key: const Key('planning_timeline_read_retry'),
+          onPressed: () {
+            ref.invalidate(planningTimeContextsProvider);
+            ref.invalidate(planningTimeWindowsProvider);
+          },
+          child: const Text('Try again'),
+        ),
+      ],
     );
   }
 
