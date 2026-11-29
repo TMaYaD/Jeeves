@@ -51,6 +51,8 @@ void main() {
   late GtdDatabase db;
   late String workHoursId;
   late ProviderContainer container;
+  // The clock the app reads; a test moves it to cross the window's boundary.
+  late DateTime clockNow;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -77,10 +79,11 @@ void main() {
       userId: _userId,
     ))!;
 
+    // 2026-11-14 is a Saturday: Work hours is closed.
+    clockNow = DateTime(2026, 11, 14, 12);
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
-      // 2026-11-14 is a Saturday: Work hours is closed.
-      clockProvider.overrideWith((ref) => () => DateTime(2026, 11, 14, 12)),
+      clockProvider.overrideWith((ref) => () => clockNow),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
     ]);
     // Registered before any awaited work so a failing read still disposes it.
@@ -233,6 +236,8 @@ void main() {
 
   testWidgets('an Outcome in a closed window leaves Next and shows on the '
       'time page', (tester) async {
+    // 2026-11-13 is a Friday at noon: Work hours is open.
+    clockNow = DateTime(2026, 11, 13, 12);
     await openClarify(tester);
     try {
       await openTimeChip(tester);
@@ -244,38 +249,49 @@ void main() {
       await routeToNext(tester);
 
       final id = await outcomeId(tester);
+
+      // While the window is open the Outcome is on Next.
+      final nextWhileOpen = await eventually<AsyncValue<List<Todo>>>(
+        tester,
+        nextProvider,
+        (v) => v.hasValue && v.value!.any((t) => t.id == id),
+      );
+      expect(nextWhileOpen.value!.map((t) => t.id), contains(id),
+          reason: 'inside its window the Outcome is on Next');
+
+      // The clock crosses into Saturday: the window closes.
+      clockNow = DateTime(2026, 11, 14, 12);
+      container.invalidate(timeWindowBoundaryTickProvider);
+
+      final hiddenIds = await eventually<Set<String>>(
+        tester,
+        outsideTimeWindowOutcomeIdsProvider,
+        (v) => v.contains(id),
+      );
+      expect(hiddenIds, contains(id),
+          reason: 'the closed window hides the Outcome');
+
+      final nextWhileClosed = await eventually<AsyncValue<List<Todo>>>(
+        tester,
+        nextProvider,
+        (v) => v.hasValue && !v.value!.any((t) => t.id == id),
+      );
+      expect(nextWhileClosed.hasValue, isTrue);
+      expect(nextWhileClosed.value!.map((t) => t.id), isNot(contains(id)),
+          reason: 'the Outcome left Next when its window closed');
+
       final groups = await eventually<AsyncValue<List<TimePageGroup>>>(
         tester,
         timePageGroupsProvider,
         (v) =>
             v.hasValue && v.value!.any((g) => g.rows.any((r) => r.todo.id == id)),
       );
+      expect(groups.hasValue, isTrue);
       final group = groups.value!
           .firstWhere((g) => g.rows.any((r) => r.todo.id == id));
       expect(group.title, 'Work hours');
       expect(group.rows.firstWhere((r) => r.todo.id == id).isOnNext, isFalse,
           reason: 'it is Saturday and Work hours is Monday to Friday');
-
-      // Next hides by this set, so wait until it holds the Outcome. An
-      // absent Outcome on a list that has not yet refreshed proves nothing.
-      await eventually<Set<String>>(
-        tester,
-        outsideTimeWindowOutcomeIdsProvider,
-        (v) => v.contains(id),
-      );
-      // The Next query itself must have seen the new Outcome: before hiding,
-      // it is on Next. Only then does its absence below come from the window.
-      await eventually<AsyncValue<List<Todo>>>(
-        tester,
-        nextBeforeHidingProvider,
-        (v) => v.hasValue && v.value!.any((t) => t.id == id),
-      );
-      final next = await eventually<AsyncValue<List<Todo>>>(
-        tester,
-        nextProvider,
-        (v) => v.hasValue && !v.value!.any((t) => t.id == id),
-      );
-      expect(next.value!.map((t) => t.id), isNot(contains(id)));
     } finally {
       await closeApp(tester);
     }
