@@ -29,7 +29,21 @@ import '../../widgets/outcome_row.dart';
 
 /// The list of every Outcome with a Place.
 class PlacePageScreen extends ConsumerStatefulWidget {
-  const PlacePageScreen({super.key});
+  const PlacePageScreen({super.key, this.focusPlaceId});
+
+  /// The Place the page opens at: that Place's section opens at the top of the
+  /// list, and the sections above it are reached by scrolling up.
+  ///
+  /// An id that is not on the page — or none at all — opens the page as it
+  /// opens without one.
+  final String? focusPlaceId;
+
+  /// The page, opened at the Place the query string names.
+  ///
+  /// The route and the journey test share this builder, so `?place=<id>` is
+  /// exercised where the page is driven rather than restated there.
+  static Widget buildRoute(BuildContext context, GoRouterState state) =>
+      PlacePageScreen(focusPlaceId: state.uri.queryParameters['place']);
 
   @override
   ConsumerState<PlacePageScreen> createState() => _PlacePageScreenState();
@@ -54,6 +68,54 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
     if (!mounted) return;
     setState(() => _selectedIds = {});
   }
+
+  /// The key of a section's header sliver. It names the Place, so a section
+  /// keeps its identity as the list changes.
+  Key _sectionHeaderKey(String placeId) =>
+      ValueKey('place_page_header_$placeId');
+
+  /// The key of the header of the section the page opens at.
+  ///
+  /// Null when the page is not asked to open at a Place, and when the Place it
+  /// is asked for is not on the page: the page then opens at the top, as it
+  /// always did.
+  Key? _focusHeaderKey(List<PlacePageGroup> groups) {
+    final focusPlaceId = widget.focusPlaceId;
+    if (focusPlaceId == null) return null;
+    for (final group in groups) {
+      for (final place in group.places) {
+        if (place.placeId == focusPlaceId) return _sectionHeaderKey(focusPlaceId);
+      }
+    }
+    return null;
+  }
+
+  /// Whether the Place with [placeId] comes before the one the page opens at.
+  ///
+  /// The sections above the centre are laid out in the opposite direction, so
+  /// their rows are counted from the end: the page keeps the order it lists
+  /// them in. Nothing is above the centre when the page does not open at a
+  /// Place, or at a Place that is not on the page.
+  bool _isAboveTheCentre(List<PlacePageGroup> groups, String placeId) {
+    final focusPlaceId = widget.focusPlaceId;
+    if (focusPlaceId == null) return false;
+    for (final group in groups) {
+      for (final place in group.places) {
+        // The centre itself is not above it, and nothing after it is.
+        if (place.placeId == focusPlaceId) return false;
+        if (place.placeId == placeId) return true;
+      }
+    }
+    return false;
+  }
+
+  /// The row the page draws at [index] of a list of [count] rows.
+  ///
+  /// The sections above the centre are laid out in the opposite direction, so
+  /// their rows are counted from the end: the page keeps the order it lists
+  /// them in.
+  static int _rowIndex(int count, int index, {required bool aboveCentre}) =>
+      aboveCentre ? count - 1 - index : index;
 
   @override
   Widget build(BuildContext context) {
@@ -103,6 +165,14 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                   emptySubtitle:
                       'Outcomes and Habits you give a place to are listed here.',
                   dataBuilder: (context, entries) => CustomScrollView(
+                    // A new requested Place starts a new scroll view, so the
+                    // old offset does not carry over to it.
+                    key: ValueKey('place_page_scroll_${widget.focusPlaceId}'),
+                    // The section the page opens at is the scroll view's
+                    // centre, pinned at the top: what is above it sits above
+                    // the top, and the user reaches it by scrolling up.
+                    center: _focusHeaderKey(entries),
+                    anchor: 0,
                     slivers: [
                       for (final (index, entry) in entries.indexed) ...[
                         if (index > 0)
@@ -117,6 +187,7 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                           ),
                         for (final place in entry.places) ...[
                           SliverToBoxAdapter(
+                            key: _sectionHeaderKey(place.placeId),
                             child: _SectionHeader(
                               name: place.label,
                               placeId: place.placeId,
@@ -125,7 +196,13 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                           SliverList(
                             delegate: SliverChildBuilderDelegate(
                               (_, i) {
-                                final row = place.rows[i];
+                                final row = place.rows[_rowIndex(
+                                  place.rows.length, i,
+                                  aboveCentre: _isAboveTheCentre(
+                                    entries,
+                                    place.placeId,
+                                  ),
+                                )];
                                 return selectableOutcomeRow(
                                   key: Key('place_page_row_${row.todo.id}'),
                                   todo: row.todo,
@@ -145,7 +222,13 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                             SliverList(
                               delegate: SliverChildBuilderDelegate(
                                 (_, i) {
-                                  final row = place.habits[i];
+                                  final row = place.habits[_rowIndex(
+                                    place.habits.length, i,
+                                    aboveCentre: _isAboveTheCentre(
+                                      entries,
+                                      place.placeId,
+                                    ),
+                                  )];
                                   final paused =
                                       row.state == HabitState.paused;
                                   return OutcomeRow(

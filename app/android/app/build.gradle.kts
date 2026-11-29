@@ -103,6 +103,18 @@ android {
     buildTypes {
         release {
         }
+        // The PR APK is a profile build, and Flutter copies its profile build
+        // type from debug, so it does not shrink. A shrinker fault would then
+        // reach a phone only in the release build, which no check starts.
+        // The profile build now shrinks whenever the release build does, with
+        // the same keep rules, so a PR build proves what the shipped build
+        // does. The plugin libraries keep their own, unshrunk profile build
+        // type (see the root build file).
+        val releaseBuildType = getByName("release")
+        getByName("profile") {
+            isMinifyEnabled = releaseBuildType.isMinifyEnabled
+            proguardFiles(*releaseBuildType.proguardFiles.toTypedArray())
+        }
     }
 }
 
