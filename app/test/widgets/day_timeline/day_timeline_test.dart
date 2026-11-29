@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/day_timeline.dart';
@@ -563,6 +564,66 @@ void main() {
 
       expect(kept.width, closeTo(plain.width, 1),
           reason: 'a tile that overlaps nothing keeps the whole column');
+    });
+
+    testWidgets('the kept tile says why on a line of its own', (tester) async {
+      // The kept tile is in the right half, beside the entry it overlaps. The
+      // reason has a line of its own, so the narrow column cannot crowd it
+      // out of the tile.
+      await tester.pumpWidget(_app([
+        _entry('blocker', 30, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('kept', 120, timeContext: tooShort),
+      ]));
+
+      final reason = find.text('Window too short');
+      expect(reason, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(reason);
+      expect(paragraph.didExceedMaxLines, isFalse,
+          reason: 'the reason is not cut off');
+    });
+
+    testWidgets('a window that is already full says so on its own line too',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('blocker', 60, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('kept', 60, timeContext: tooShort),
+      ]));
+
+      final reason = find.text('Window full');
+      expect(reason, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(reason);
+      expect(paragraph.didExceedMaxLines, isFalse,
+          reason: 'the reason is not cut off');
+    });
+
+    testWidgets('a short tile in a half column keeps its title in the tile',
+        (tester) async {
+      // A narrow screen: the tile beside the kept one has half the lane, and
+      // its one line holds the title and the metadata together.
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(_app([
+        _entry('plain', 30, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('kept', 60, timeContext: tooShort),
+      ], sprints: [
+        _sprint('s1', 'plain',
+            startedAt: DateTime(2030, 3, 15, 11, 5),
+            endedAt: DateTime(2030, 3, 15, 11, 20)),
+      ]));
+
+      final plain =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_plain_1')));
+      final kept =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_kept_1')));
+      final title = tester.getRect(find.text('Title plain'));
+
+      expect(plain.right, closeTo(kept.left, 1),
+          reason: 'the short tile is in the left half');
+      expect(title.right, lessThanOrEqualTo(plain.right),
+          reason: 'the metadata does not push the title out of the tile');
+      expect(title.width, greaterThan(0));
     });
   });
 }

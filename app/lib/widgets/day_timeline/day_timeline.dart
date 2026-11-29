@@ -115,6 +115,28 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   static const _gutterWidth = 56.0;
   static const _minTileHeight = 24.0;
 
+  /// The height a tile's title line takes, and the height of a line under
+  /// it, as the font draws them.
+  static const _titleLineHeight = 19.0;
+  static const _lineHeight = 16.0;
+
+  /// The tile's padding above and below its lines.
+  static const _tilePadding = 4.0;
+
+  /// The slack a tile gives its lines, so a font that draws them taller does
+  /// not overflow the tile.
+  static const _lineSlack = 2.0;
+
+  /// The height a tile kept at its window's start needs for its title and
+  /// the line that says why, and for the detail line as well.
+  static const _keptTileHeight =
+      _tilePadding + _titleLineHeight + _lineHeight + _lineSlack;
+  static const _keptTileHeightWithDetail = _keptTileHeight + _lineHeight;
+
+  /// The width the title keeps of a tile's one line, so the metadata beside
+  /// it cannot push the title out of the row.
+  static const _minTitleWidth = 56.0;
+
   /// The lane at the tiles' right edge, where the Sprints done are drawn at
   /// their real times.
   static const _laneWidth = 14.0;
@@ -1039,8 +1061,6 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     final labels = <String>[
       if (placement.pieces.length > 1) 'part ${piece.part}',
       if (piece.isPinned) 'Set by you',
-      if (piece.windowShortfall != null)
-        _windowShortfallLabel(piece.windowShortfall!),
       switch (state) {
         _TileState.done => 'Done',
         _TileState.running => 'Running',
@@ -1048,8 +1068,19 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         _TileState.upcoming => '',
       },
     ].where((label) => label.isNotEmpty).toList();
-    final height =
-        (piece.minutes * _pixelsPerMinute).clamp(_minTileHeight, double.infinity).toDouble();
+    // The words a tile kept whole at its window's start carries, so the
+    // user can read why it sits there. It has a line of its own: in a half
+    // column the detail line is too narrow for the reason to survive
+    // beside the time range.
+    final reasonText = piece.windowShortfall == null
+        ? null
+        : _windowShortfallLabel(piece.windowShortfall!);
+    final naturalHeight = piece.minutes * _pixelsPerMinute;
+    // A tile kept at its window's start has a line of its own to say why,
+    // so it is given the height that line needs.
+    final height = reasonText == null
+        ? naturalHeight.clamp(_minTileHeight, double.infinity).toDouble()
+        : (naturalHeight < _keptTileHeight ? _keptTileHeight : naturalHeight);
     final timeText = '${_clock(piece.start)} – ${_clock(piece.end)}';
     // The count is the Outcome's, not the piece's: it is shown once, on the
     // piece that opens the Outcome's tiles.
@@ -1066,10 +1097,11 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     final compactText = [
       _clock(piece.start),
       if (placement.pieces.length > 1) 'part ${piece.part}',
-      if (piece.windowShortfall != null)
-        _windowShortfallLabel(piece.windowShortfall!),
       ?sprintCount,
     ].join(' · ');
+    final titleStyle = TextStyle(
+        fontSize: 13, fontWeight: FontWeight.w600, color: foreground);
+    final lineStyle = TextStyle(fontSize: 11, color: foreground);
 
     final body = Container(
       key: Key('day_timeline_tile_${piece.outcomeId}_${piece.part}'),
@@ -1083,40 +1115,63 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         border: Border.all(color: border),
       ),
       child: ClipRect(
-        child: height < 48
-            ? Row(
-                children: [
-                  Expanded(
-                    child: Text(entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: foreground)),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                      compactText,
-                      style: TextStyle(fontSize: 11, color: foreground)),
-                ],
-              )
-            : Column(
+        child: reasonText != null
+            ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(entry.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: foreground)),
-                  Text(detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: foreground)),
+                      style: titleStyle),
+                  Text(reasonText,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: lineStyle),
+                  if (height >= _keptTileHeightWithDetail)
+                    Text(detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: lineStyle),
                 ],
-              ),
+              )
+            : height < 48
+                ? LayoutBuilder(
+                    builder: (context, constraints) => Row(
+                      children: [
+                        Expanded(
+                          child: Text(entry.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: titleStyle),
+                        ),
+                        const SizedBox(width: 8),
+                        // The metadata never takes more than the line has
+                        // left once the title has its share, so a tile in a
+                        // half column cannot push the title out of the row.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth:
+                                  (constraints.maxWidth - 8 - _minTitleWidth)
+                                      .clamp(0.0, double.infinity)),
+                          child: Text(compactText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: lineStyle),
+                        ),
+                      ],
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle),
+                      Text(detail,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: lineStyle),
+                    ],
+                  ),
       ),
     );
 
