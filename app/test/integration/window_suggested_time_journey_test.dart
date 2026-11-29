@@ -5,16 +5,21 @@
 /// Harness shape follows `calendar_timeline_journey_test.dart`.
 library;
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/action_place_and_time_window.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/calendar_timeline_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
@@ -26,7 +31,9 @@ import '../test_helpers.dart';
 const _userId = 'local';
 
 /// Monday, 23 November 2026, 09:00: the top of the timeline.
-final _now = DateTime(2026, 11, 23, 9, 0);
+///
+/// A test that needs the clock to move sets it.
+var _now = DateTime(2026, 11, 23, 9, 0);
 
 /// Minutes from the top of the timeline (09:00) at which the window opens and
 /// closes (11:00 and 20:00).
@@ -42,6 +49,7 @@ Future<void> _pumpFrames(WidgetTester tester, {int frames = 8}) async {
 
 void main() {
   setUpAll(configureSqliteForTests);
+  setUp(() => _now = DateTime(2026, 11, 23, 9, 0));
 
   late GtdDatabase db;
   late ProviderContainer container;
@@ -77,7 +85,8 @@ void main() {
             endMinute: 20 * 60));
   }
 
-  Future<void> setUpApp() async {
+  Future<void> setUpApp(
+      {Completer<Map<String, ActionTimeWindow>>? windows}) async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
     container = ProviderContainer(overrides: [
@@ -85,6 +94,10 @@ void main() {
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
       calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),
       clockProvider.overrideWithValue(() => _now),
+      // A test that needs to say when the windows are read hands in its own
+      // read; the others read them from the database.
+      if (windows != null)
+        planningTimeWindowsProvider.overrideWith((_) => windows.future),
     ]);
     router = GoRouter(
       initialLocation: '/focus-session-planning',
@@ -186,6 +199,52 @@ void main() {
       await pickAndOpenTimeline(tester, ['store', 'plain']);
 
       expect(tileMinute(tester, 'plain'), 0);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('the tile lands inside its window when the clock has moved past '
+      'the flow origin before the windows are read', (tester) async {
+    // The flow origin is fixed when the screen opens: 09:05. A day worked out
+    // before the windows are read puts the Outcome at 09:05, and by the time
+    // the read lands that placement has "started", so the day keeps it and the
+    // window never applies to it. The timeline waits for the read, so the
+    // window is known before anything is worked out.
+    final windows = Completer<Map<String, ActionTimeWindow>>();
+    await setUpApp(windows: windows);
+    try {
+      await insert('store', 60);
+      _now = DateTime(2026, 11, 23, 9, 5);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await _pumpFrames(tester);
+      container.read(focusSessionPlanningProvider.notifier)
+        ..selectTasks(['store'])
+        ..setAvailableTime(11 * 60)
+        ..goToStep(6);
+      await _pumpFrames(tester);
+
+      // The clock moves past the flow origin, and only then do the windows
+      // arrive.
+      _now = DateTime(2026, 11, 23, 9, 5, 1);
+      windows.complete({
+        'store': (
+          id: 'store-hours',
+          name: 'Store hours',
+          hours: TimeWindowHours.create({
+            for (var day = 1; day <= 7; day++)
+              day: (startMinute: 11 * 60, endMinute: 20 * 60),
+          })!,
+        ),
+      });
+      await _pumpFrames(tester);
+
+      final start = tileMinute(tester, 'store');
+      expect(start, greaterThanOrEqualTo(_windowOpensMinute));
+      expect(start + 60, lessThanOrEqualTo(_windowClosesMinute));
     } finally {
       await teardownApp(tester);
     }

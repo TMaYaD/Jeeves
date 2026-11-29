@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/models/action_place_and_time_window.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/timeboxed_limit_provider.dart';
@@ -21,6 +24,10 @@ class _PlanningWithNoDatabase extends FocusSessionPlanningNotifier {
 /// other tile keeps the ordinary one.
 bool _hasLimitEdge(WidgetTester tester, String outcomeId) =>
     find.byKey(Key('day_timeline_limit_edge_${outcomeId}_1')).evaluate().isNotEmpty;
+
+/// Whether the day timeline is drawn.
+bool _hasTimeline(WidgetTester tester) =>
+    find.byType(DayTimeline).evaluate().isNotEmpty;
 
 /// Pumps until [done] holds, or gives up after ten frames.
 ///
@@ -122,6 +129,7 @@ void main() {
       ),
     );
     await tester.pump();
+    await _pumpUntil(tester, () => _hasTimeline(tester));
     final timeline = tester.widget<DayTimeline>(find.byType(DayTimeline));
     expect(timeline.entries.map((e) => e.outcomeId),
         ['first in Plan', 'second in Plan']);
@@ -171,6 +179,51 @@ void main() {
     expect(_hasLimitEdge(tester, 'open'), isFalse);
   });
 
+  testWidgets('the day is not worked out until the time windows are read',
+      (tester) async {
+    // A day worked out before the windows are read puts an Outcome with a
+    // window at the flow origin, and its tile jumps to the window when the
+    // read lands. The timeline waits for the read instead: nothing is worked
+    // out before it lands, so no placement is made without the window.
+    final windows = Completer<Map<String, ActionTimeWindow>>();
+    Todo todo(String id) => Todo(
+          id: id,
+          title: id,
+          userId: 'local',
+          createdAt: DateTime(2030),
+          intent: 'next',
+          timeEstimate: 30,
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningTimeWindowsProvider.overrideWith((_) => windows.future),
+          planningSprintMarksProvider.overrideWith((_) async => const []),
+          currentTimeboxedProvider
+              .overrideWith((_) => Stream.value(const <String, bool>{})),
+          dayTimelineSettingsProvider
+              .overrideWithValue(const DayTimelineSettings()),
+          focusSessionPlanningProvider
+              .overrideWith(_PlanningWithNoDatabase.new),
+          focusSessionPlanningSelectedTasksProvider.overrideWith(
+            (_) => Stream.value([todo('store')]),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: ScheduledReviewStep())),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(DayTimeline), findsNothing);
+
+    // A read that lands with no windows at all still allows ordinary
+    // placement.
+    windows.complete(const {});
+    await _pumpUntil(tester, () => _hasTimeline(tester));
+    expect(find.byType(DayTimeline), findsOneWidget);
+  });
+
   group('wide layout', () {
     Future<void> pumpAtWidth(WidgetTester tester, double width) async {
       tester.view.physicalSize = Size(width, 1600);
@@ -208,6 +261,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await _pumpUntil(tester, () => _hasTimeline(tester));
     }
 
     testWidgets('a wide screen shows the Plan rows beside the timeline',

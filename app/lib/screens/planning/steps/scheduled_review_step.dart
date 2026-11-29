@@ -103,10 +103,19 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
   Widget _timeline(List<Todo> tasks) {
     final planning = ref.watch(focusSessionPlanningProvider);
     final settings = ref.watch(dayTimelineSettingsProvider);
-    final timeContexts =
-        ref.watch(planningTimeContextsProvider).asData?.value ?? const {};
-    final timeWindows =
-        ref.watch(planningTimeWindowsProvider).asData?.value ?? const {};
+    final contexts = ref.watch(planningTimeContextsProvider);
+    final windows = ref.watch(planningTimeWindowsProvider);
+    // The two one-shot reads land before the day is worked out. A layout
+    // worked out without them puts an Outcome with a Time context or a time
+    // window at the flow origin, and its tile jumps to the window when the
+    // read lands. The Now timeline waits the same way, for the same reason
+    // (see NowTimelineExtras.timeWindowsLoaded): a placement made without the
+    // window is a placement the day keeps.
+    final readsLanded = (contexts.hasValue || contexts.hasError) &&
+        (windows.hasValue || windows.hasError);
+    if (!readsLanded) return const SizedBox.shrink();
+    final timeContexts = contexts.value ?? const {};
+    final timeWindows = windows.value ?? const {};
     // The Sprints done, read from the record: the same lane the Now screen
     // draws, so the two timelines of one day read alike.
     final sprintMarks =
