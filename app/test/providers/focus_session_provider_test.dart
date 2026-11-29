@@ -288,5 +288,34 @@ void main() {
       expect(log!.taskId, second.id,
           reason: "the new engagement's stint stays open");
     });
+
+    test(
+        'endFocus leaves a newer engagement alone when the takeover lands '
+        'while the session read is pending', () async {
+      final first = await _insertTask(db);
+      final second = await _insertTask(db);
+      final notifier = container.read(focusModeProvider.notifier);
+
+      await notifier.startFocus(first.id);
+
+      // Another Outcome takes the engagement over while the first Outcome's
+      // Done is still running: the takeover lands between endFocus's owner
+      // check and its write.
+      await db.timeLogDao.closeLog(taskId: first.id);
+      await db.timeLogDao.openLog(
+        taskId: second.id,
+        userId: _userId,
+        now: DateTime.now(),
+      );
+      final ending = notifier.endFocus(expectedTodoId: first.id);
+      notifier.resumeFrom(second.id, DateTime.now());
+      await ending;
+
+      expect(container.read(focusModeProvider).activeTodoId, second.id,
+          reason: 'the engagement another Outcome owns must not be ended');
+      final log = await db.timeLogDao.getActiveLog();
+      expect(log?.taskId, second.id,
+          reason: "the new engagement's stint stays open");
+    });
   });
 }
