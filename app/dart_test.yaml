@@ -24,7 +24,9 @@
 # single-subscription stream controller's `close()` is such a block when the
 # done event cannot arrive: no listener, or a paused subscription, as
 # Riverpod leaves it when the last listener goes. A cancelled subscription
-# completes that future instead. When the event cannot arrive, the await never
-# returns and the whole `flutter test` step hangs until the CI job is
-# cancelled.
+# completes that future at once. Await it inside the `runAsync` block that
+# disposes the container: the fake zone's microtask queue is flushed only by
+# a `pump()` or by a `runAsync` block finishing, so a body that resumes
+# outside one of them waits for a flush that never comes, and the whole
+# `flutter test` step hangs until the CI job is cancelled.
 timeout: 60s
