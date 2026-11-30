@@ -22,6 +22,8 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
+import 'package:jeeves/providers/focus_session_provider.dart';
+import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/nudge_triggers.dart';
 import 'package:jeeves/providers/system_trust_provider.dart';
@@ -32,6 +34,7 @@ import 'package:jeeves/widgets/nudge_banner.dart';
 import 'package:jeeves/screens/focus_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/active_focus_harness.dart';
 import '../test_helpers.dart';
 
 // ---------------------------------------------------------------------------
@@ -107,6 +110,8 @@ Widget _buildScreen({
   Map<String, bool> timeboxed = const {},
   // The domain store the screen reads, when a test drives a path that writes.
   GtdDatabase? db,
+  // The Outcome in Focus, when a test drives the live Focus nudge.
+  String? focusedOutcomeId,
 }) {
   final router = GoRouter(
     initialLocation: '/focus',
@@ -158,6 +163,14 @@ Widget _buildScreen({
           .overrideWith(() => _MockFocusSessionPlanningNotifier()),
       focusSettingsProvider.overrideWith(() => _MockFocusSettingsNotifier()),
       nudgeSurfaceHeadProvider.overrideWith((ref) => head),
+      if (focusedOutcomeId != null)
+        focusModeProvider
+            .overrideWith(() => ActiveFocusModeNotifier(focusedOutcomeId)),
+      // The live Focus nudge names its Outcome; stubbed so no Drift watch is
+      // reached.
+      taskDetailTodoProvider.overrideWith(
+        (ref, id) => Stream.value(_todo(id, 'Focused $id')),
+      ),
       nowTimelineExtrasProvider.overrideWithValue(const NowTimelineExtras()),
       // The Inbox too full empty state reads the Capture count; unoverridden
       // it reaches the live Drift-backed inbox provider.
@@ -637,6 +650,36 @@ void main() {
       await pump(tester, const RitualHead(RitualId.eveningShutdown));
       expect(find.byKey(const Key('nudge_empty_state')), findsNothing);
       expect(find.text('Plan the Day'), findsOneWidget);
+    });
+
+    testWidgets(
+        'a live Focus head holds the empty state, names its Outcome and opens '
+        'Focus Mode', (tester) async {
+      await tester.pumpWidget(_buildScreen(
+        head: const LiveFocusHead('f1'),
+        focusedOutcomeId: 'f1',
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('nudge_empty_state')), findsOneWidget);
+      expect(find.text('Focused f1'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('nudge_empty_state_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('focus-active'), findsOneWidget);
+    });
+
+    testWidgets('a live Focus off the listed Plan leads the Plan rows',
+        (tester) async {
+      await pump(tester, const LiveFocusHead('off-plan'),
+          tasks: [_todo('t1', 'Write report')], session: _openSession());
+      expect(find.byKey(const Key('nudge_empty_state')), findsOneWidget);
+      expect(find.text('Write report'), findsWidgets);
+    });
+
+    testWidgets('a live Focus on a listed Plan row adds no nudge',
+        (tester) async {
+      await pump(tester, const LiveFocusHead('t1'),
+          tasks: [_todo('t1', 'Write report')], session: _openSession());
+      expect(find.byKey(const Key('nudge_empty_state')), findsNothing);
     });
 
     testWidgets('an open session with tasks shows no nudge', (tester) async {

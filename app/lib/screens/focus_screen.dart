@@ -22,7 +22,12 @@ import '../utils/sprint_hint.dart';
 import '../widgets/day_timeline/day_timeline.dart';
 import '../widgets/meta_chip.dart';
 import '../widgets/nudge_banner.dart'
-    show InboxTooFullHead, NudgeEmptyState, RitualHead, nudgeSurfaceHeadProvider;
+    show
+        InboxTooFullHead,
+        LiveFocusHead,
+        NudgeEmptyState,
+        RitualHead,
+        nudgeSurfaceHeadProvider;
 import '../widgets/added_during_the_day_tag.dart';
 import '../widgets/day_timeline/plan_and_timeline_layout.dart';
 import '../widgets/outcome_row.dart';
@@ -94,16 +99,25 @@ class FocusScreen extends ConsumerWidget {
                               .watch(lastClosedSessionRolloverTasksProvider)
                               .value ??
                           const <Todo>[]);
-                  // The nudge that holds the Today's Tasks empty state: Inbox
-                  // too full, the Weekly Review or Daily Planning, while no
-                  // open session carries tasks. Evening Shutdown and no head
-                  // keep the existing content.
+                  // The nudge that holds the Today's Tasks empty state: a live
+                  // Focus, Inbox too full, the Weekly Review or Daily Planning,
+                  // while no open session carries tasks. Evening Shutdown and
+                  // no head keep the existing content.
                   final surfaceHead = ref.watch(nudgeSurfaceHeadProvider);
                   final nudgeHead = sortedTasks.isEmpty &&
-                          (surfaceHead is InboxTooFullHead ||
+                          (surfaceHead is LiveFocusHead ||
+                              surfaceHead is InboxTooFullHead ||
                               (surfaceHead is RitualHead &&
                                   surfaceHead.ritual !=
                                       RitualId.eveningShutdown))
+                      ? surfaceHead
+                      : null;
+                  // A live Focus on an Outcome off the listed Plan has no row
+                  // to resume it from, so its nudge leads the rows instead.
+                  final offPlanFocusHead = surfaceHead is LiveFocusHead &&
+                          sortedTasks.isNotEmpty &&
+                          !sortedTasks
+                              .any((t) => t.id == surfaceHead.outcomeId)
                       ? surfaceHead
                       : null;
                   // A column, not a lazy list: it is short and finite, and the
@@ -136,6 +150,13 @@ class FocusScreen extends ConsumerWidget {
                             // bespoke ⋮ here.
                             planHeading: "Today's Tasks",
                             planChildren: [
+                              if (offPlanFocusHead != null)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 16),
+                                  child:
+                                      NudgeEmptyState(head: offPlanFocusHead),
+                                ),
                               if (planningDone && sortedTasks.isNotEmpty)
                                 ...sortedTasks.map(
                                   (t) => _focusOutcomeRow(

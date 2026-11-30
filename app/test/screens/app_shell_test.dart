@@ -549,6 +549,15 @@ void main() {
       expect(find.text('Planning body'), findsOneWidget);
     });
 
+    testWidgets('a live Focus also offers the sun action', (tester) async {
+      await tester.pumpWidget(_buildShellOnly(
+        initialLocation: '/focus',
+        head: const LiveFocusHead('f1'),
+      ));
+      await tester.pumpAndSettle();
+      expect(await findBarAction(tester, sunKey), findsOneWidget);
+    });
+
     testWidgets('Inbox too full also offers the sun action', (tester) async {
       await tester.pumpWidget(_buildShellOnly(
         initialLocation: '/focus',

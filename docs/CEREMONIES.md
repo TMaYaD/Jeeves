@@ -219,13 +219,14 @@ Inbox clarification, one Capture at a time, oldest first, until the Inbox is
 empty or the user leaves. The Now screen shows no Banner: the surface head (Inbox
 too full, else the queue head) fills the Today's Tasks empty state while no open
 session carries tasks, and the title bar's sun action opens Daily Planning while
-Inbox too full or the Weekly Review holds that space.
+a live Focus, Inbox too full or the Weekly Review holds that space.
 
 **A live Focus** sits ahead of everything, Inbox too full included. It is not a
 Ritual either: while an Outcome is in Focus — in a FocusSession or ad hoc — its
 Banner holds the slot on every main view and taps back into Focus Mode, and on
-the Now screen it holds the Today's Tasks empty state. It clears when the Focus
-ends. A live Focus must always be one tap away, because starting another
+the Now screen it holds the Today's Tasks empty state, or leads the Plan's rows
+when its Outcome is not among them. It cannot be swiped away and clears when the
+Focus ends. A live Focus must always be one tap away, because starting another
 engagement is refused until it ends.
 
 Surfaces consume the queue rather than reading Nudges directly:
