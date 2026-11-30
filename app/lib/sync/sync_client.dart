@@ -3740,6 +3740,27 @@ class SyncClient {
     return false;
   }
 
+  /// Whether **this device** authored this Workspace's genesis.
+  ///
+  /// Narrower than [ownRegistrationApplied], which is also true of a device that
+  /// merely *joined* a Workspace somebody else founded. The difference is the
+  /// whole of what may be done to that Workspace afterwards: the founder may
+  /// key it at epoch 0, and a joiner may not — a joiner minting `K_{w,0}` over
+  /// a Workspace somebody else founded unencrypted would encrypt a Workspace
+  /// the user never asked to have a key.
+  ///
+  /// Read from the applied control log, where the author is the **Member** that
+  /// posted the op. The Root signs the genesis certificate, but the op is
+  /// authored by the Member, and it is the Member that has to be this device.
+  Future<bool> ownGenesisApplied() async {
+    final memberId = identity.memberId;
+    for (final row in await _appliedControlLog()) {
+      if (row.authorMemberId != memberId) continue;
+      if (row.controlType == controlTypeWorkspaceGenesis) return true;
+    }
+    return false;
+  }
+
   // --- Control fork resolution (F14e) ----------------------------------------
 
   /// Whether an arriving control op wins its position, and what to do if it does.

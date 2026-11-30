@@ -261,17 +261,31 @@ class EnrolmentService {
   /// log-state branch means a later device can be the one that founds the
   /// preferences Workspace. A Workspace that already has a genesis is joined, and
   /// whether it is encrypted is a fact about it rather than a choice made here.
+  ///
+  /// **Left null, the choice is this device's own recorded one.** A ceremony
+  /// that was interrupted and is resumed with the passphrase carries no
+  /// argument — the caller knows the passphrase and nothing else — so the
+  /// choice the founding made has to be somewhere durable. It is read back
+  /// from `SyncClient.recordFoundingIntent`, and only when the Root recovered
+  /// from the escrow is the Root that founding recorded: a founding that
+  /// failed before its escrow landed, followed by another device founding the
+  /// account, must not have its stale choice read as a statement about the
+  /// account that now exists. A device with no recorded choice founds
+  /// unencrypted, exactly as it always did.
   Future<EnrolmentOutcome> enrolWithPassphrase(
     String passphrase, {
-    bool encryptFromGenesis = false,
+    bool? encryptFromGenesis,
   }) async {
     final (record, root, secrets) = await _recoverRoot(passphrase);
     try {
       await client.pinRoot(root.rootPk, record.version);
+      final choice = encryptFromGenesis ??
+          await client.foundingIntentFor(root.rootPk) ??
+          false;
       await _registerThisDevice(
         root,
         masterWrapKey: secrets.masterWrapKey,
-        encryptFromGenesis: encryptFromGenesis,
+        encryptFromGenesis: choice,
       );
       return EnrolmentOutcome(
         passphrase: passphrase,
@@ -492,6 +506,19 @@ class EnrolmentService {
       // is only for a Workspace with no keyed epoch at all — publishing a second
       // `K_{w,0}` over a keyed one would be refused by the stored digest anyway,
       // so this turns a guaranteed refusal into the idempotent re-run it is.
+      return;
+    }
+    if (!await scoped.ownGenesisApplied()) {
+      // **Only the device that founded a Workspace may key it.** The comment
+      // above says "this ceremony founded it", and the code did not check it:
+      // a device joining a Workspace somebody else founded unencrypted would
+      // mint `K_{w,0}` over it and encrypt a Workspace the user never asked to
+      // have a key — and the minted key would be the only one that could read
+      // the history the founder had already written in the clear.
+      //
+      // A resumed founding is the case this exists for: the device that
+      // founded the Workspace is the one resuming it, so the check passes for
+      // the founding device and refuses everybody else.
       return;
     }
     await ceremony.publish(await ceremony.prepare(

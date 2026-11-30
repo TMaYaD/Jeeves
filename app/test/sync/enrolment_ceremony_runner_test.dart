@@ -23,18 +23,34 @@ import 'package:jeeves/screens/enrolment/enrolment_ceremony_runner.dart';
 import 'package:jeeves/sync/control_payload.dart';
 import 'package:jeeves/sync/device_key_store.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
-import 'package:jeeves/sync/envelope.dart' show opClassControl, parseBody, splitEnvelope;
+import 'package:jeeves/sync/envelope.dart'
+    show
+        opClassContent,
+        opClassControl,
+        parseBody,
+        splitEnvelope,
+        suiteAeadV1,
+        suitePlaintextV1;
 import 'package:jeeves/sync/ids.dart';
+import 'package:jeeves/sync/key_wraps.dart';
 import 'package:jeeves/sync/recovery_escrow.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_stack.dart';
 import 'package:jeeves/sync/sync_transport.dart';
+import 'package:jeeves/sync/workspace_key_store.dart';
 
 import 'harness/fake_sync_server.dart';
 import 'harness/sim_device.dart';
 import 'harness/sim_workspace.dart' show simulationStartWallMs;
 
 const String _userId = 'ceremony-user';
+
+/// The entity id a content op this file writes carries.
+///
+/// A canonical lowercase UUID, because that is the only shape the op payload
+/// accepts — the same rule the other codec enforces, so a device never applies
+/// an op its peer quarantines.
+const String _contentEntityId = '11111111-1111-4111-8111-111111111111';
 
 /// A [UserTransport] that fails on demand, so the ceremony's crash windows are
 /// staged against the production code path rather than described in a comment.
@@ -56,6 +72,13 @@ class _FaultyUserTransport implements UserTransport {
   /// preferences slot, which is written *after* the default slot has been
   /// claimed and Root pinned and *before* the keypairs are stored.
   String? failEscrowPutForWorkspaceId;
+
+  /// One-shot: fail the key-wrap upload for this Workspace once.
+  ///
+  /// The upload is the last thing the ceremony does in a Workspace, so this is
+  /// the fault that stops it *after* the Workspace was claimed and *before* it
+  /// held a key — the window a resumed enrolment has to survive.
+  String? failKeyWrapsForWorkspaceId;
 
   @override
   Future<MemberRecord> registerMember({
@@ -95,12 +118,85 @@ class _FaultyUserTransport implements UserTransport {
     required String memberId,
     required Uint8List nonce,
     required Uint8List signature,
+  }) async {
+    // The member transport is the only one that carries the key plane, so the
+    // key-wrap fault rides on it: everything else the ceremony does is the
+    // real thing, over the real transport.
+    final transport = await _inner.completeMemberChallenge(
+      memberId: memberId,
+      nonce: nonce,
+      signature: signature,
+    );
+    return _FaultyKeyWrapTransport(transport, this);
+  }
+}
+
+/// A [SyncTransport] that fails one key-wrap upload, so the ceremony's
+/// key-plane crash window can be staged against the production code path.
+///
+/// A decorator, because the fault has to be in the transport the ceremony
+/// publishes through: everything else — what it decides to publish, and what it
+/// does when the upload never lands — has to stay the real thing.
+class _FaultyKeyWrapTransport implements SyncTransport {
+  _FaultyKeyWrapTransport(this._inner, this._faults);
+
+  final SyncTransport _inner;
+  final _FaultyUserTransport _faults;
+
+  @override
+  Future<List<KeyWrapRecord>> putKeyWraps(
+    String workspaceId, {
+    required int epoch,
+    required List<MemberKeyWrap> wraps,
+    required Uint8List escrowWrap,
+    Uint8List? keyWrapDigest,
+  }) async {
+    if (workspaceId == _faults.failKeyWrapsForWorkspaceId) {
+      // One-shot, so the resume can publish where the first attempt could not.
+      _faults.failKeyWrapsForWorkspaceId = null;
+      throw const SyncTransportException(500, 'key wrap upload exploded');
+    }
+    return _inner.putKeyWraps(
+      workspaceId,
+      epoch: epoch,
+      wraps: wraps,
+      escrowWrap: escrowWrap,
+      keyWrapDigest: keyWrapDigest,
+    );
+  }
+
+  @override
+  Future<List<OpAppendResult>> postOps(
+    String workspaceId,
+    List<Uint8List> envelopes,
+  ) =>
+      _inner.postOps(workspaceId, envelopes);
+
+  @override
+  Future<PullPage> pullOps(
+    String workspaceId, {
+    required int since,
+    required int limit,
+    bool includeCompacted = false,
   }) =>
-      _inner.completeMemberChallenge(
-        memberId: memberId,
-        nonce: nonce,
-        signature: signature,
+      _inner.pullOps(
+        workspaceId,
+        since: since,
+        limit: limit,
+        includeCompacted: includeCompacted,
       );
+
+  @override
+  Future<List<KeyWrapRecord>> fetchMyKeyWraps(String workspaceId) =>
+      _inner.fetchMyKeyWraps(workspaceId);
+
+  @override
+  Future<List<EpochKeyRecord>> fetchEpochKeys(String workspaceId) =>
+      _inner.fetchEpochKeys(workspaceId);
+
+  @override
+  Stream<void> newSeqSignals(String workspaceId) =>
+      _inner.newSeqSignals(workspaceId);
 }
 
 /// One phone: its own store, its own key store, its own link to the server.
@@ -111,6 +207,7 @@ class _CeremonyDevice {
     required this.link,
     required this.keyStore,
     required this.faults,
+    required this.database,
   });
 
   final SyncStack stack;
@@ -118,6 +215,10 @@ class _CeremonyDevice {
   final DeviceLink link;
   final InMemoryDeviceKeyStore keyStore;
   final _FaultyUserTransport faults;
+
+  /// The device's own store, so a test can read what the ceremony wrote into
+  /// it — the applied control log and the recorded founding choice.
+  final SyncDatabase database;
 }
 
 void main() {
@@ -146,6 +247,10 @@ void main() {
       userId: _userId,
       database: database,
       keyStore: keyStore,
+      // The epoch keys live in secure storage on a device; in a test they live
+      // in memory, because the ceremony reads and writes them and the platform
+      // channel they would go through is not there.
+      workspaceKeys: InMemoryWorkspaceKeyStore(),
       userTransport: faults,
       nowMs: () => clock.nowMs,
       // Both, so the floor check runs on the production path at a cost a test
@@ -159,6 +264,7 @@ void main() {
       link: link,
       keyStore: keyStore,
       faults: faults,
+      database: database,
     );
   }
 
@@ -204,6 +310,34 @@ void main() {
           reason: '$workspaceId has an empty queue');
       await client.sync();
     }
+  }
+
+  /// The epoch this device holds a key for in a Workspace.
+  ///
+  /// Read off the one key store both of the device's clients share, so the
+  /// answer is the device's and not one Workspace client's.
+  Future<int?> epochHeld(_CeremonyDevice device, String workspaceId) =>
+      device.stack.defaultClient.workspaceKeys.highestEpochHeld(workspaceId);
+
+  /// The content ops the server stored, in the order it took them.
+  List<StoredOp> contentOps() => [
+        for (final op in server.storedOps)
+          if (op.header?.opClass == opClassContent) op,
+      ];
+
+  /// The genesis rows this device applied, per Workspace.
+  ///
+  /// Read out of the device's own applied control log rather than off the
+  /// server: the guard that decides whether this device may key a Workspace
+  /// reads *this* log, so the test has to read it too.
+  Future<Map<String, AppliedControlRow>> appliedGenesisBy(
+    _CeremonyDevice device,
+  ) async {
+    final rows = await device.database.select(device.database.appliedControlLog).get();
+    return {
+      for (final row in rows)
+        if (row.controlType == controlTypeWorkspaceGenesis) row.workspaceId: row,
+    };
   }
 
   test('a fresh device founds the account and reads back as enrolled', () async {
@@ -651,5 +785,230 @@ void main() {
     await second.runner.resume(passphrase);
 
     await expectEnrolledAndClean(second);
+  });
+
+  // --- A founding that keeps its choice to encrypt when it is resumed -------
+  //
+  // The choice to encrypt from the start is a decision, and a decision the
+  // user made has to survive the ceremony being interrupted. It used not to:
+  // the choice was a function argument, so a resumed enrolment — which runs the
+  // ceremony again, with no argument to carry it — founded its Workspaces
+  // unencrypted whatever the first attempt had asked for.
+
+  test('an encrypted founding stopped before its default Workspace is keyed '
+      'resumes encrypted', () async {
+    final device = await phone();
+    final passphrase = await device.runner.generatePassphrase();
+
+    // The key-wrap upload is the last thing the ceremony does in a Workspace,
+    // so failing it stops the founding after the default Workspace was claimed
+    // and before it held a key.
+    device.faults.failKeyWrapsForWorkspaceId = defaultWorkspaceId(_userId);
+
+    await expectLater(
+      device.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // The device is registered in the default Workspace and holds no key for
+    // it. The ceremony is unfinished, and the passphrase is the way back into
+    // it.
+    expect((await device.runner.status()).state, EnrolmentState.foundingIncomplete);
+    expect(await epochHeld(device, defaultWorkspaceId(_userId)), isNull);
+
+    await device.runner.resume(passphrase);
+
+    final status = await device.runner.status();
+    expect(status.state, EnrolmentState.enrolled);
+    for (final workspaceId in derivableWorkspaceIds(_userId)) {
+      expect(await epochHeld(device, workspaceId), 0,
+          reason: '$workspaceId was keyed at epoch 0 by the resumed ceremony');
+      expect(server.keyedEpochs(workspaceId), [0],
+          reason: '$workspaceId holds an epoch-0 wrap set');
+      expect(server.keyWrapRecipients(workspaceId, 0),
+          contains(device.stack.identity.memberId),
+          reason: '$workspaceId wrapped this device');
+    }
+    await expectEnrolledAndClean(device);
+  });
+
+  test('an encrypted founding stopped before its default Workspace is keyed '
+      'encrypts its content from the first op after the resume', () async {
+    final device = await phone();
+    final passphrase = await device.runner.generatePassphrase();
+    device.faults.failKeyWrapsForWorkspaceId = defaultWorkspaceId(_userId);
+
+    await expectLater(
+      device.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+    await device.runner.resume(passphrase);
+
+    // The point of the whole change: a content op written after the resume
+    // reaches the server encrypted, at epoch 0.
+    await device.stack.defaultClient.capture(
+      collection: 'todo',
+      entityId: _contentEntityId,
+      fields: {'title': 'a marker that must not travel in the clear'},
+    );
+    await device.stack.defaultClient.sync();
+
+    final content = contentOps();
+    expect(content, hasLength(1));
+    expect(content.single.header!.suite, suiteAeadV1);
+    expect(content.single.header!.keyEpoch, 0);
+  });
+
+  test('a founding without encryption stopped before its default Workspace is '
+      'claimed resumes unencrypted', () async {
+    final device = await phone();
+    final passphrase = await device.runner.generatePassphrase();
+
+    // A founding that asked for no encryption never uploads a wrap set, so the
+    // key-plane fault cannot stop it. The pull is what stops it instead, after
+    // the default Workspace was claimed and before the preferences one was.
+    device.link.failNextPullForWorkspaceId = userPreferencesWorkspaceId(_userId);
+
+    await expectLater(
+      device.stack.enrolment.enrolFirstDevice(passphrase: passphrase),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    expect((await device.runner.status()).state, EnrolmentState.foundingIncomplete);
+    expect(await epochHeld(device, defaultWorkspaceId(_userId)), isNull);
+
+    await device.runner.resume(passphrase);
+
+    expect((await device.runner.status()).state, EnrolmentState.enrolled);
+    for (final workspaceId in derivableWorkspaceIds(_userId)) {
+      expect(await epochHeld(device, workspaceId), isNull,
+          reason: '$workspaceId holds no epoch key');
+      expect(server.keyedEpochs(workspaceId), isEmpty,
+          reason: '$workspaceId holds no wrap set');
+    }
+
+    // And a content op after the resume travels in the clear, because the
+    // account was founded without encryption.
+    await device.stack.defaultClient.capture(
+      collection: 'todo',
+      entityId: _contentEntityId,
+      fields: {'title': 'a marker that travels in the clear'},
+    );
+    await device.stack.defaultClient.sync();
+
+    final content = contentOps();
+    expect(content, hasLength(1));
+    expect(content.single.header!.suite, suitePlaintextV1);
+  });
+
+  test('an encrypted founding stopped before its preferences Workspace is keyed '
+      'resumes encrypted', () async {
+    final device = await phone();
+    final passphrase = await device.runner.generatePassphrase();
+
+    // The last Workspace this ceremony keys, so the fault lands after the
+    // default one was keyed and after the preferences one was claimed.
+    device.faults.failKeyWrapsForWorkspaceId = userPreferencesWorkspaceId(_userId);
+
+    await expectLater(
+      device.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // Registered in both Workspaces and keyed in one — and still unfinished,
+    // because the preferences Workspace's key plane never finished (#993). The
+    // device looks enrolled to anything that only asks about registrations.
+    expect((await device.runner.status()).state, EnrolmentState.foundingIncomplete);
+    expect(await epochHeld(device, defaultWorkspaceId(_userId)), 0,
+        reason: 'the default Workspace was keyed before the fault fired');
+    expect(await epochHeld(device, userPreferencesWorkspaceId(_userId)), isNull);
+
+    await device.runner.resume(passphrase);
+
+    expect((await device.runner.status()).state, EnrolmentState.enrolled);
+    for (final workspaceId in derivableWorkspaceIds(_userId)) {
+      expect(await epochHeld(device, workspaceId), 0,
+          reason: '$workspaceId was keyed at epoch 0 by the resumed ceremony');
+      expect(server.keyedEpochs(workspaceId), [0],
+          reason: '$workspaceId holds an epoch-0 wrap set');
+    }
+    await expectEnrolledAndClean(device);
+  });
+
+  test('a founding choice recorded for a Root nobody escrowed is ignored',
+      () async {
+    final first = await phone();
+    final passphrase = await first.runner.generatePassphrase();
+
+    // The founding dies before its escrow lands, so the choice it recorded
+    // names a Root the server never saw.
+    first.faults.failEscrowPutForWorkspaceId = defaultWorkspaceId(_userId);
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // Another device founds the account instead, without encryption, under the
+    // same passphrase — so the first device can enrol against it.
+    final second = await phone();
+    await second.runner.found(passphrase);
+
+    // The choice the first device recorded says nothing about the account that
+    // now exists: it names a Root the escrow does not carry.
+    final recorded = await first.database
+        .select(first.database.foundingIntents)
+        .get();
+    expect(recorded, hasLength(1));
+    expect(recorded.single.encryptFromGenesis, isTrue,
+        reason: 'the first device did ask for encryption');
+    final escrow = await server
+        .connectAsUser(_userId)
+        .fetchRecoveryEscrow(defaultWorkspaceId(_userId));
+    expect(recorded.single.rootPk, isNot(escrow!.rootPk),
+        reason: 'the recorded Root is not the Root the escrow carries');
+
+    // And the first device enrols against the account that exists, unencrypted.
+    await first.runner.resume(passphrase);
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled);
+    for (final workspaceId in derivableWorkspaceIds(_userId)) {
+      expect(await epochHeld(first, workspaceId), isNull,
+          reason: '$workspaceId holds no epoch key');
+      expect(server.keyedEpochs(workspaceId), isEmpty,
+          reason: '$workspaceId holds no wrap set');
+    }
+  });
+
+  test('the genesis this device applied is authored by this device', () async {
+    final device = await phone();
+    await device.stack.enrolment.enrolFirstDevice(
+      passphrase: await device.runner.generatePassphrase(),
+      encryptFromGenesis: true,
+    );
+
+    // The guard that decides whether this device may key a Workspace reads
+    // the applied control log, so the row it reads has to carry this device's
+    // member id: the Root signs the genesis, but the Member authors the op.
+    final genesis = await appliedGenesisBy(device);
+    for (final workspaceId in derivableWorkspaceIds(_userId)) {
+      expect(genesis[workspaceId], isNotNull,
+          reason: '$workspaceId applied a genesis');
+      expect(genesis[workspaceId]!.authorMemberId,
+          device.stack.identity.memberId,
+          reason: '$workspaceId\'s genesis is authored by this device');
+    }
   });
 }
