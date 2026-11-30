@@ -36,6 +36,7 @@ import 'package:jeeves/sync/ids.dart';
 import 'package:jeeves/sync/key_wraps.dart';
 import 'package:jeeves/sync/recovery_escrow.dart';
 import 'package:jeeves/sync/sync_database.dart';
+import 'package:jeeves/sync/sync_rejection.dart';
 import 'package:jeeves/sync/sync_stack.dart';
 import 'package:jeeves/sync/sync_transport.dart';
 import 'package:jeeves/sync/workspace_key_store.dart';
@@ -236,7 +237,16 @@ void main() {
     clock = FakeClock(simulationStartWallMs);
   });
 
-  Future<_CeremonyDevice> phone({FaultInjectingInterceptor? storeFaults}) async {
+  /// A device on the shared clock, unless [deviceClock] says otherwise.
+  ///
+  /// A clock of its own is how a test stages a device whose view of the world
+  /// differs from its peers': an op written at the shared clock is beyond the
+  /// skew bound of a device an hour behind, so that device refuses it while the
+  /// one that wrote it holds it as history.
+  Future<_CeremonyDevice> phone({
+    FaultInjectingInterceptor? storeFaults,
+    FakeClock? deviceClock,
+  }) async {
     final database = SyncDatabase(
       storeFaults == null
           ? NativeDatabase.memory()
@@ -259,7 +269,7 @@ void main() {
       // channel they would go through is not there.
       workspaceKeys: InMemoryWorkspaceKeyStore(),
       userTransport: faults,
-      nowMs: () => clock.nowMs,
+      nowMs: () => (deviceClock ?? clock).nowMs,
       // Both, so the floor check runs on the production path at a cost a test
       // suite can afford.
       kdfParameters: harnessKdfParameters,
@@ -1222,6 +1232,102 @@ void main() {
     final state = await canonicalReducedState(first.database);
     expect(state, contains(_contentEntityId),
         reason: 'the founder still holds the content it pulled');
+  });
+
+  test('a resumed founding does not key a Workspace whose content this device '
+      'refused', () async {
+    // The founder's clock runs an hour behind the others'. That is what makes
+    // a refusal here a fact about *this device* rather than about the op: the
+    // op is written at the shared clock, so it is beyond this device's skew
+    // bound — and applied history on the device that wrote it.
+    final first = await phone(deviceClock: FakeClock(clock.nowMs - 3600000));
+    final passphrase = await first.runner.generatePassphrase();
+
+    // The founder stops after its default Workspace was claimed and before it
+    // held a key — the window a resumed enrolment has to survive.
+    first.faults.failKeyWrapsForWorkspaceId = defaultWorkspaceId(_userId);
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // Another device enrols on the passphrase, joins the default Workspace —
+    // which nobody has keyed — and is stopped before it claims the preferences
+    // one, so the founder still has a Workspace of its own to find.
+    final second = await phone();
+    second.link.failNextPullForWorkspaceId = userPreferencesWorkspaceId(_userId);
+    await expectLater(
+      second.runner.resume(passphrase),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // The second device writes to the default Workspace. Nothing holds a key
+    // for it, so what it writes travels in the clear at epoch 0.
+    await second.stack.defaultClient.capture(
+      collection: 'todo',
+      entityId: _contentEntityId,
+      fields: {'title': 'written while the founder was away'},
+    );
+    await second.stack.defaultClient.sync();
+
+    final content = contentOps();
+    expect(content, hasLength(1));
+    expect(content.single.header!.suite, suitePlaintextV1);
+    expect(content.single.header!.keyEpoch, 0);
+
+    // And it is applied history on the device that wrote it: the refusal this
+    // test stages is this device's answer to it, not a fact about the bytes.
+    expect(
+      await canonicalReducedState(second.database),
+      contains(_contentEntityId),
+      reason: 'the device that wrote it holds it as history',
+    );
+
+    // The founder resumes and pulls the op. Its clock is behind, so it
+    // refuses it rather than applying it.
+    await first.runner.resume(passphrase);
+
+    final logged = await (first.database.select(first.database.opLog)
+          ..where((row) => row.workspaceId.equals(defaultWorkspaceId(_userId))))
+        .get();
+    final refused = [
+      for (final row in logged)
+        if (row.refusedReason != null) row,
+    ];
+    expect(refused, hasLength(1),
+        reason: 'the founder logged the one op it could not apply');
+    expect(refused.single.refusedReason,
+        SyncRejectionReason.hlcInTheFuture.code,
+        reason: 'the op was beyond this device\'s skew bound');
+    expect(refused.single.appliedAt, isNull,
+        reason: 'an op this device refused is not history it holds');
+    expect(sameBytes(refused.single.envelope, content.single.envelope), isTrue,
+        reason: 'the refused op is the content op, byte for byte');
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled);
+
+    // The preferences Workspace is keyed at epoch 0: the recorded choice was
+    // read back and honoured. Without that, the next assertion would hold for
+    // the wrong reason — a Workspace that is not keyed because the choice was
+    // lost looks exactly like one that is not keyed because of the guard.
+    final prefs = userPreferencesWorkspaceId(_userId);
+    expect(await epochHeld(first, prefs), 0,
+        reason: 'the preferences Workspace was empty, so it was keyed');
+    expect(server.keyedEpochs(prefs), [0]);
+
+    // The default Workspace is not. The content op is in its log, refused by
+    // this device — and it is applied history on the device that wrote it, so
+    // keying epoch 0 over it would make it unreadable exactly when the
+    // Workspace became encrypted.
+    expect(await epochHeld(first, defaultWorkspaceId(_userId)), isNull,
+        reason: 'a Workspace whose content this device refused is not keyed '
+            'over it');
+    expect(server.keyedEpochs(defaultWorkspaceId(_userId)), isEmpty,
+        reason: 'the Workspace holds no wrap set');
   });
 
   test('a second founding does not replace the choice the first one recorded',
