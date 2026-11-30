@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/action_place_and_time_window.dart' show ActionTimeWindow;
 import '../models/day_timeline.dart';
 import '../models/time_context.dart';
 import 'database_provider.dart';
@@ -12,6 +13,7 @@ import 'focus_session_planning_provider.dart'
 import 'focus_session_planning_settings_provider.dart';
 import 'focus_settings_provider.dart';
 import 'synced_preferences_provider.dart' show syncedPreferencesProvider;
+import 'time_window_provider.dart' show currentTimeWindowsProvider;
 
 /// The last layout worked out. Memory only: it is never stored, synced or
 /// cached on the device, so it is gone when the app is (the layout is then
@@ -97,6 +99,14 @@ final planningTimeContextsProvider =
   return ref.watch(databaseProvider).actionDao.getCurrentTimeContexts();
 });
 
+/// The named time windows' hours of each Outcome, read once when the planning
+/// completion screen opens, for the same reason as
+/// [planningTimeContextsProvider].
+final planningTimeWindowsProvider =
+    FutureProvider.autoDispose<Map<String, ActionTimeWindow>>((ref) {
+  return ref.watch(databaseProvider).actionDao.getCurrentTimeWindows();
+});
+
 /// The recorded Sprints, read once when the planning completion screen opens,
 /// for the same reason as [planningTimeContextsProvider].
 final planningSprintMarksProvider =
@@ -137,6 +147,8 @@ class NowTimelineExtras {
     this.pinnedStarts = const {},
     this.engagedTaskIds = const {},
     this.timeContexts = const {},
+    this.timeWindows = const {},
+    this.timeWindowsLoaded = true,
     this.contextTags = const {},
     this.batchState = const {},
     this.sprintMarks = const [],
@@ -147,6 +159,15 @@ class NowTimelineExtras {
   final Map<String, DateTime> pinnedStarts;
   final Set<String> engagedTaskIds;
   final Map<String, TimeContext> timeContexts;
+
+  /// Each Outcome's named time window, so a picked Outcome keeps the time
+  /// the planning timeline gave it.
+  final Map<String, ActionTimeWindow> timeWindows;
+
+  /// False until the first read of [timeWindows] lands. The Now timeline waits
+  /// for it: laid out without windows, a windowed Outcome would start before
+  /// its window opens, and a started piece does not move when they arrive.
+  final bool timeWindowsLoaded;
 
   /// Each Plan Outcome's context tags, for the small-task suggestion.
   final Map<String, List<({String id, String name})>> contextTags;
@@ -178,6 +199,8 @@ final nowTimelineExtrasProvider = Provider<NowTimelineExtras>((ref) {
             const {},
     timeContexts:
         ref.watch(currentTimeContextsProvider).asData?.value ?? const {},
+    timeWindows: ref.watch(currentTimeWindowsProvider).value ?? const {},
+    timeWindowsLoaded: ref.watch(currentTimeWindowsProvider).hasValue,
     contextTags:
         ref.watch(activeSessionContextTagsProvider).asData?.value ?? const {},
     batchState:
