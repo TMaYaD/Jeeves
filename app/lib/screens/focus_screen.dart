@@ -408,6 +408,12 @@ class _StartButton extends ConsumerWidget {
         // rather than resetting the session.
         final sprint = ref.read(sprintTimerProvider);
         if (sprint.isActive && sprint.activeTaskId == todoId) {
+          // After a restart the Sprint survives but the in-memory Focus does
+          // not: resume it from the open stint (the one the timer names), or
+          // Focus Mode would leave at once, as it does with no Focus.
+          if (ref.read(focusModeProvider).activeTodoId == null) {
+            await ref.read(focusModeProvider.notifier).resumeFromActiveLog();
+          }
           if (context.mounted) context.push('/focus/active');
           return;
         }

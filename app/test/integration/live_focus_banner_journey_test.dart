@@ -47,6 +47,15 @@ void main() {
 
   late GtdDatabase db;
   late ProviderContainer c;
+  var containerDisposed = false;
+
+  /// Disposes the container once, whichever runs first: a test's own early
+  /// disposal or the teardown registered when the container was made.
+  void disposeContainer() {
+    if (containerDisposed) return;
+    containerDisposed = true;
+    c.dispose();
+  }
   late DateTime startedAt;
 
   final liveFocusBanner = find.byKey(const Key('live_focus_banner_visible'));
@@ -97,6 +106,10 @@ void main() {
         ),
       ],
     );
+    containerDisposed = false;
+    // Registered before any awaited set-up, so a failure there still disposes
+    // the container ahead of the database's close.
+    addTearDown(disposeContainer);
     await c.read(syncedPreferencesProvider.future);
   });
 
@@ -120,7 +133,7 @@ void main() {
   Future<void> tearDownApp(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() async {
-      c.dispose();
+      disposeContainer();
       await pumpEventQueue();
     });
   }

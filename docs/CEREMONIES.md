@@ -216,8 +216,8 @@ Shutdown outranks Daily Planning
 no Trigger, no dismiss or snooze, and no Notification, and it clears the moment
 the Inbox holds 50 Captures or fewer. It shows as a Banner only; its tap opens
 Inbox clarification, one Capture at a time, oldest first, until the Inbox is
-empty or the user leaves. The Now screen shows no Banner: the surface head (Inbox
-too full, else the queue head) fills the Today's Tasks empty state while no open
+empty or the user leaves. The Now screen shows no Banner: the surface head (a live
+Focus, else Inbox too full, else the queue head) fills the Today's Tasks empty state while no open
 session carries tasks, and the title bar's sun action opens Daily Planning while
 a live Focus, Inbox too full or the Weekly Review holds that space.
 

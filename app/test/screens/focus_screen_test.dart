@@ -23,6 +23,7 @@ import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/focus_session_provider.dart';
+import 'package:jeeves/providers/sprint_timer_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/nudge_triggers.dart';
@@ -112,6 +113,8 @@ Widget _buildScreen({
   GtdDatabase? db,
   // The Outcome in Focus, when a test drives the live Focus nudge.
   String? focusedOutcomeId,
+  // A fixed Sprint timer, when a test needs one running.
+  SprintTimerState? sprintState,
 }) {
   final router = GoRouter(
     initialLocation: '/focus',
@@ -163,6 +166,9 @@ Widget _buildScreen({
           .overrideWith(() => _MockFocusSessionPlanningNotifier()),
       focusSettingsProvider.overrideWith(() => _MockFocusSettingsNotifier()),
       nudgeSurfaceHeadProvider.overrideWith((ref) => head),
+      if (sprintState != null)
+        sprintTimerProvider
+            .overrideWith(() => FixedSprintTimerNotifier(sprintState)),
       if (focusedOutcomeId != null)
         focusModeProvider
             .overrideWith(() => ActiveFocusModeNotifier(focusedOutcomeId)),
@@ -845,6 +851,41 @@ void main() {
 
       // The Sprint runs: the engagement opened its TimeLog.
       expect(await openLogCount(db), 1);
+    });
+  });
+
+  group('Start on a Sprint a restart left running', () {
+    testWidgets('resumes the Focus from the open stint before Focus Mode opens',
+        (tester) async {
+      final db = GtdDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final now = DateTime.now().toUtc();
+      await db.todoDao.insertOutcome(
+          id: 't1', title: 'Write report', userId: 'local', now: now);
+      await db.timeLogDao.openLog(taskId: 't1', userId: 'local', now: now);
+
+      await tester.pumpWidget(_buildScreen(
+        db: db,
+        activeSession: _openSession(),
+        tasks: [_todo('t1', 'Write report')],
+        // The Sprint runs on t1; the in-memory Focus is empty.
+        sprintState: const SprintTimerState(
+            phase: SprintPhase.focus, activeTaskId: 't1'),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      await tester.tap(find.descendant(
+          of: find.byType(OutcomeRow), matching: find.byType(FilledButton)));
+      await tester.pump();
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      final container =
+          ProviderScope.containerOf(tester.element(find.byType(Navigator).first));
+      expect(container.read(focusModeProvider).activeTodoId, 't1',
+          reason: 'Focus Mode leaves at once when no Focus is active');
+      expect(find.text('focus-active'), findsOneWidget);
     });
   });
 }
