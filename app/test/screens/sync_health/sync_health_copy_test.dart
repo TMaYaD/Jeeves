@@ -27,6 +27,13 @@ List<({String where, String text})> _everySentence() => [
       (where: 'refused item reject', text: syncHealthRejectRefusedItemLabel),
       (where: 'resolution in flight', text: syncHealthResolutionInFlightSentence),
       (where: 'resolution failed', text: syncHealthResolutionFailedSentence),
+      (where: 're-enrol label', text: syncHealthReEnrolLabel),
+      (where: 're-enrol explanation', text: syncHealthReEnrolExplanation),
+      (where: 're-enrol passphrase label', text: syncHealthReEnrolPassphraseLabel),
+      (where: 're-enrol cancel', text: syncHealthReEnrolCancelLabel),
+      (where: 're-enrol confirm', text: syncHealthReEnrolConfirmLabel),
+      (where: 're-enrol wrong passphrase', text: syncHealthReEnrolWrongPassphrase),
+      (where: 're-enrol failed', text: syncHealthReEnrolFailed),
       for (final kind in IntegrityAlarmKind.values)
         (where: kind.code, text: sentenceForAlarmCode(kind.code)),
       for (final kind in IntegrityAlarmKind.values)
@@ -150,6 +157,10 @@ void main() {
       for (final text in [
         syncHealthRejectRefusedItemLabel,
         syncHealthResolutionInFlightSentence,
+        syncHealthReEnrolLabel,
+        syncHealthReEnrolExplanation,
+        syncHealthReEnrolWrongPassphrase,
+        syncHealthReEnrolFailed,
       ]) {
         expect(text.toLowerCase(), isNot(contains('dismiss')));
       }

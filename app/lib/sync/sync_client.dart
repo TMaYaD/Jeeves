@@ -656,6 +656,124 @@ class SyncClient {
     return opId;
   }
 
+  /// Author this Workspace's former-key writes again under this device's key.
+  ///
+  /// A device that enrolled again under a new key holds two authors' rows in
+  /// one outbox: the writes its former key signed and never sent, and the ones
+  /// the new key has signed since. The former key's writes are the user's own
+  /// work, and the new key cannot post them: the server numbers a Member's
+  /// writes per Member, so the former key's bytes under the new key would
+  /// claim a position that belongs to another Member.
+  ///
+  /// So each write is authored **again**, under this key, at its own original
+  /// clocks. The clocks are what make it the same write rather than a new one:
+  /// a field's clock is the one the original carried, so on every device the
+  /// re-assertion compares equal to what is already stored and changes
+  /// nothing — including on this one, where the write was reduced when it was
+  /// first authored. A write that *is* missing locally (the local state was
+  /// rebuilt while the write was unsent) is restored by the same re-assertion,
+  /// because an absent field loses to any clock.
+  ///
+  /// **Class 4, not class 1.** A class-1 op carries one clock for the whole
+  /// op; a class-4 op carries a clock per field and a tombstone's own clock,
+  /// which is the only way to re-assert a write at the clocks it was made at.
+  /// The server admits a class-4 op from an owner, and every receiver reduces
+  /// it through the same machinery a class-1 op goes through.
+  ///
+  /// **The source row is stamped, not deleted.** The former key's row stays —
+  /// it is that Member's record of what it authored — and the stamp is what
+  /// says the carry-over has happened, so a second activation does not author
+  /// it again.
+  ///
+  /// Returns how many writes were authored again.
+  Future<int> carryOverWritesOfFormerKeys() async {
+    final rows = await (_db.select(_db.outbox)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.authorMemberId.isNotNull() &
+              row.authorMemberId.equals(identity.memberId).not() &
+              row.sentAt.isNull() &
+              row.carriedOverAt.isNull())
+          ..orderBy([(row) => OrderingTerm(expression: row.id)]))
+        .get();
+    var authored = 0;
+    for (final row in rows) {
+      final OpHeader header;
+      try {
+        header = OpHeader.parse(splitEnvelope(row.envelope).header);
+      } on SyncRejection {
+        // A row whose header does not parse is a row nothing can be read from.
+        // It stays unstamped and unstamped is honest: it is still owed.
+        continue;
+      }
+      if (header.opClass != opClassContent &&
+          header.opClass != opClassCompaction) {
+        // A control or prune op signed under the former key is that key's
+        // authority record. Re-signing it under a new key would be a second
+        // authority for the same act, so it is kept as history and not sent
+        // again. Stamped, because it is not owed.
+        await _stampCarriedOver(row.id);
+        continue;
+      }
+      final parts = splitEnvelope(row.envelope);
+      final OpPayload original;
+      try {
+        original = await _decodeContentPayload(header, parts.header, parts.body);
+      } on SyncRejection {
+        // A write this device cannot read yet — a missing epoch key, most
+        // likely — is a delivery gap, not a dead write. It stays unstamped, so
+        // a later activation tries again once the key has arrived.
+        continue;
+      }
+      final carried = OpPayload(
+        collection: original.collection,
+        entityId: original.entityId,
+        // The op-level clock is this author's own: the reducer checks the
+        // op-level clock against the header's author, and this op is this
+        // Member's.
+        hlc: _clock.send(),
+        fields: {
+          for (final entry in original.fields.entries)
+            entry.key: FieldWrite(
+              entry.value.value,
+              hlc: original.clockFor(entry.key),
+            ),
+        },
+        tombstone: original.tombstone,
+        tombstoneHlc:
+            original.tombstone ? original.effectiveTombstoneHlc : null,
+      );
+      final wireBytes = carried.encode();
+      final decoded = OpPayload.decode(parseBody(frameBody(wireBytes)));
+      guardOpClassShape(decoded, opClass: opClassCompaction);
+      _reducer.guardPayload(decoded, authorMemberIdHex: identity.memberIdHex);
+      await _authorAndQueue(
+        opClass: opClassCompaction,
+        payload: wireBytes,
+        keyEpoch: await epochFloor(),
+      );
+      // Applied here rather than through [captureCompaction]: that method's
+      // no-op assertion refuses a snapshot that changes its own author's
+      // reduced state, and a re-assertion of a write whose local state was
+      // rebuilt *does* change it — which is the point of the re-assertion.
+      final affected =
+          await _reducer.apply(decoded, authorMemberIdHex: identity.memberIdHex);
+      await projector?.project(affected);
+      await _stampCarriedOver(row.id);
+      authored += 1;
+    }
+    return authored;
+  }
+
+  /// Say that a former key's row has been carried over.
+  ///
+  /// The stamp is the only thing that changes: the row keeps its bytes, its
+  /// position and its author.
+  Future<void> _stampCarriedOver(int outboxRowId) async {
+    await (_db.update(_db.outbox)..where((row) => row.id.equals(outboxRowId)))
+        .write(OutboxCompanion(carriedOverAt: Value(_now())));
+  }
+
   /// Author a class-5 prune. Nothing is applied here — see below.
   ///
   /// The codec round-trip enforces the shape rules (non-empty, no duplicate on
@@ -1002,6 +1120,7 @@ class SyncClient {
               authorSeq: header.authorSeq,
               envelope: envelope,
               capturedAt: _now(),
+              authorMemberId: Value(identity.memberId),
             ),
           );
       await _db.into(_db.authorState).insertOnConflictUpdate(
@@ -1074,11 +1193,20 @@ class SyncClient {
   Future<FlushOutcome> flushOutbox() async {
     final queueGeneration = _outboxQueueGeneration;
     final pending = await (_db.select(_db.outbox)
-          ..where((row) => row.workspaceId.equals(workspaceId) & row.sentAt.isNull())
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.sentAt.isNull() &
+              // **Only this device's own key's rows.** A device that enrolled
+              // again under a new key holds the former key's rows in the same
+              // outbox, and posting them under the new key's session would
+              // claim positions in the new Member's chain that the former
+              // Member's ops do not belong to.
+              row.authorMemberId.equals(identity.memberId))
           ..orderBy([(row) => OrderingTerm(expression: row.authorSeq)]))
         .get();
     if (pending.isEmpty) {
       await _settleKeptOursRollback();
+      await _settleReEnrolledRollback();
       return FlushOutcome.flushed;
     }
 
@@ -1112,6 +1240,7 @@ class SyncClient {
       await _markSent(chunk);
     }
     await _settleKeptOursRollback();
+    await _settleReEnrolledRollback();
     return FlushOutcome.flushed;
   }
 
@@ -1183,6 +1312,106 @@ class SyncClient {
               row.authorSeq.isBiggerOrEqualValue(from) &
               row.sentAt.isNull()),
       );
+
+  /// Record the decision to set this device up again under a new key.
+  ///
+  /// Stamped on every unresolved rollback of this Workspace that the server is
+  /// holding ahead of and that this device is the author of: those are the rows
+  /// the re-enrolment answers. A rollback the server *lost* writes of is not
+  /// one of them — that one is answered by keeping ours, and it carries the
+  /// position to repost from.
+  ///
+  /// Returns how many rows were stamped.
+  Future<int> recordReEnrolmentDecision() async {
+    final now = _now();
+    return (_db.update(_db.integrityAlarms)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.kind.equals(IntegrityAlarmKind.ownWritesRollback.code) &
+              row.authorMemberId.equals(identity.memberId) &
+              row.repostFromAuthorSeq.isNull() &
+              row.resolution.isNull() &
+              row.resolvedAt.isNull()))
+        .write(IntegrityAlarmsCompanion(
+      resolution: Value(AlarmResolution.reEnrolled.code),
+      resolutionDecidedAt: Value(now),
+    ));
+  }
+
+  /// Take the re-enrolment decision back.
+  ///
+  /// The attempt failed before the new key was stored, so this device is still
+  /// the Member it was and the accusation stands unanswered: the choice is
+  /// offered again.
+  ///
+  /// Returns how many rows were withdrawn.
+  Future<int> withdrawReEnrolmentDecision() async {
+    return (_db.update(_db.integrityAlarms)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.kind.equals(IntegrityAlarmKind.ownWritesRollback.code) &
+              row.authorMemberId.equals(identity.memberId) &
+              row.repostFromAuthorSeq.isNull() &
+              row.resolution.equals(AlarmResolution.reEnrolled.code) &
+              row.resolvedAt.isNull()))
+        .write(IntegrityAlarmsCompanion(
+      resolution: const Value<String?>(null),
+      resolutionDecidedAt: const Value<DateTime?>(null),
+    ));
+  }
+
+  /// Resolve the rollback alarm the User settled by setting this device up
+  /// again, now that the carried-over writes have been acknowledged.
+  ///
+  /// **The decision and the resolution are two moments**, exactly as for *keep
+  /// ours*: the decision is the User's answer, recorded when they answer it;
+  /// the resolution is the server acknowledging the upload that answer set in
+  /// motion. The alarm stands in between — decided, unresolved, and reported —
+  /// because the accusation has not been answered by the server yet.
+  ///
+  /// Two things have to be true before it is settled:
+  ///
+  /// * **This device is a different Member now.** The alarm was raised about
+  ///   the former key's chain, and the alarm row still names the former key as
+  ///   its author. A device that is still that Member has not answered the
+  ///   accusation at all.
+  /// * **The carried-over writes are on the server.** Every former key's
+  ///   unsent write has been authored again under this key and sent, and
+  ///   nothing this key wrote is still waiting. A write that is still owed is
+  ///   a write the server has not acknowledged, and the accusation is not
+  ///   settled until it has.
+  Future<void> _settleReEnrolledRollback() async {
+    final decided = await (_db.select(_db.integrityAlarms)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.kind.equals(IntegrityAlarmKind.ownWritesRollback.code) &
+              row.resolution.equals(AlarmResolution.reEnrolled.code) &
+              row.resolvedAt.isNull()))
+        .get();
+    if (decided.isEmpty) return;
+    final owed = await (_db.select(_db.outbox)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.sentAt.isNull() &
+              (row.authorMemberId.equals(identity.memberId) |
+                  row.carriedOverAt.isNull())))
+        .get();
+    if (owed.isNotEmpty) return;
+    final now = _now();
+    for (final alarm in decided) {
+      await (_db.update(_db.integrityAlarms)
+            ..where((row) =>
+                row.id.equals(alarm.id) &
+                row.resolvedAt.isNull() &
+                row.resolution.equals(AlarmResolution.reEnrolled.code) &
+                // The device really is a different Member than the one the
+                // alarm was raised about: the decision was taken about the
+                // former key, and only a new key answers it.
+                row.authorMemberId.equals(identity.memberId).not() &
+                row.occurrenceCount.equals(alarm.occurrenceCount)))
+          .write(IntegrityAlarmsCompanion(resolvedAt: Value(now)));
+    }
+  }
 
   /// Stamp one acknowledged chunk in a single UPDATE.
   Future<void> _markSent(List<OutboxRow> acknowledged) =>
@@ -1262,9 +1491,16 @@ class SyncClient {
   /// own work, and discarding it is not this call's business: every unsent row
   /// is read first, and the call refuses rather than deleting anything if one
   /// of them is not a control op.
+  ///
+  /// **Only this Member's rows.** A device that enrolled again under a new key
+  /// holds the former key's rows in the same outbox, and they are that Member's
+  /// history — not this ceremony's queue to discard.
   Future<void> discardUnsentControlOps() async {
     final pending = await (_db.select(_db.outbox)
-          ..where((row) => row.workspaceId.equals(workspaceId) & row.sentAt.isNull())
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.sentAt.isNull() &
+              row.authorMemberId.equals(identity.memberId))
           ..orderBy([(row) => OrderingTerm(expression: row.authorSeq)]))
         .get();
     if (pending.isEmpty) return;
@@ -1372,9 +1608,16 @@ class SyncClient {
   }
 
   /// The highest position of ours the server has acknowledged holding.
+  ///
+  /// Scoped to this device's own key: the former key's acknowledged rows are
+  /// another Member's positions, and comparing them against this Member's
+  /// would read a chain the server never mixed.
   Future<int> _acknowledgedAuthorSeq() async {
     final rows = await (_db.select(_db.outbox)
-          ..where((row) => row.workspaceId.equals(workspaceId) & row.sentAt.isNotNull())
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.sentAt.isNotNull() &
+              row.authorMemberId.equals(identity.memberId))
           ..orderBy([
             (row) => OrderingTerm(expression: row.authorSeq, mode: OrderingMode.desc),
           ])
@@ -2649,7 +2892,8 @@ class SyncClient {
     final authored = await (_db.select(_db.outbox)
           ..where((row) =>
               row.workspaceId.equals(workspaceId) &
-              row.authorSeq.equals(header.authorSeq)))
+              row.authorSeq.equals(header.authorSeq) &
+              row.authorMemberId.equals(identity.memberId)))
         .getSingleOrNull();
     // No local record of authoring at that position: nothing to compare, and an
     // accusation needs a comparison.
@@ -5873,7 +6117,11 @@ class SyncClient {
       await (_db.update(_db.outbox)
             ..where((row) =>
                 row.workspaceId.equals(workspaceId) &
-                row.authorSeq.isBiggerOrEqualValue(from)))
+                row.authorSeq.isBiggerOrEqualValue(from) &
+                // Only this device's own key's rows: the re-send is this
+                // Member's history going back out, and another Member's rows
+                // are not part of it.
+                row.authorMemberId.equals(identity.memberId)))
           .write(OutboxCompanion(sentAt: const Value<DateTime?>(null)));
       // Flushes already in flight read the old queue; their acknowledgements
       // must not mark the rows re-queued here.
@@ -5963,6 +6211,16 @@ class SyncClient {
           );
         }
         break;
+      case AlarmResolution.reEnrolled:
+        // **The work is an enrolment, not a note.** A client cannot enrol a
+        // device: the ceremony needs the passphrase, a second stack over a
+        // staging key store and a fresh key. The decision is recorded on the
+        // row by the re-enrolment itself (`recordReEnrolmentDecision`), and
+        // withdrawn again if the enrolment fails.
+        throw UnsupportedError(
+          're-enrolling this device is not a decision a client can record; '
+          'run reEnrolDevice, which enrols the device again under a new key',
+        );
       case AlarmResolution.rejectedPermanently:
         break;
     }
@@ -6447,7 +6705,8 @@ class SyncClient {
   static final String _healthSql = '''
 SELECT
   (SELECT COUNT(*) FROM outbox
-    WHERE workspace_id = ? AND sent_at IS NULL) AS pending_op_count,
+    WHERE workspace_id = ? AND sent_at IS NULL
+      AND (author_member_id = ? OR carried_over_at IS NULL)) AS pending_op_count,
   (SELECT COUNT(*) FROM quarantined_ops
     WHERE workspace_id = ? AND released_at IS NULL) AS quarantine_count,
   (SELECT COUNT(*) FROM quarantined_ops
@@ -6493,6 +6752,11 @@ SELECT
         _healthSql,
         variables: [
           Variable<String>(workspaceId),
+          // The member id the pending count is scoped by: this device's own
+          // key's unsent rows, plus any former key's unsent row that has not
+          // been carried over yet. A former key's row stops being pending the
+          // moment its write has been authored again under this key.
+          Variable<String>(identity.memberId),
           Variable<String>(workspaceId),
           Variable<String>(workspaceId),
           Variable<String>(workspaceId),
@@ -6606,9 +6870,15 @@ SELECT
 
   /// Every envelope this device authored, in author order — the replay source
   /// for the idempotency test and #551's chain-verification substrate.
+  ///
+  /// **This Member's envelopes.** A device that enrolled again under a new key
+  /// holds the former key's envelopes too, and they are another Member's
+  /// history: mixing the two would hand a verifier a chain that never existed.
   Future<List<Uint8List>> authoredEnvelopes() async {
     final rows = await (_db.select(_db.outbox)
-          ..where((row) => row.workspaceId.equals(workspaceId))
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.authorMemberId.equals(identity.memberId))
           ..orderBy([(row) => OrderingTerm(expression: row.authorSeq)]))
         .get();
     return [for (final row in rows) row.envelope];

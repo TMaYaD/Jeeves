@@ -15,6 +15,7 @@ library;
 import 'package:drift/drift.dart';
 
 import '../database/store_refusal_error.dart';
+import 'envelope.dart';
 
 part 'sync_database.g.dart';
 
@@ -80,6 +81,26 @@ class Outbox extends Table {
   /// record of what it *authored*, and comparing them against what the server
   /// later serves back is the whole own-writes divergence check.
   DateTimeColumn get sentAt => dateTime().nullable()();
+
+  /// Which device key signed this row.
+  ///
+  /// The outbox used to assume one author per Workspace, and every read of it
+  /// was scoped by Workspace alone. A device that enrols again under a new key
+  /// holds two authors' rows in one outbox: the rows the old key signed and
+  /// the rows the new one did. They must not be flushed against each other or
+  /// compared with each other, and this column is what says which is which.
+  ///
+  /// Null is "not known": a row written before this column existed whose
+  /// envelope does not parse. Such a row is unreadable anyway, and a guess
+  /// would be worse than an admission.
+  TextColumn get authorMemberId => text().nullable()();
+
+  /// When this row's write was authored again under a later key.
+  ///
+  /// Stamped on the **source** row — the one the former key signed — when its
+  /// write is carried over, so a carry-over happens once rather than on every
+  /// activation. Null means "never carried over".
+  DateTimeColumn get carriedOverAt => dateTime().nullable()();
 }
 
 /// This device's own position in its per-author chain, per workspace.
@@ -721,7 +742,9 @@ class SyncDatabase extends _$SyncDatabase {
   /// grant re-check is owed (#1032); v18 adds the accepted chain holes — the
   /// ranges of a chain the user accepted as missing (#975); v19 adds the record
   /// of an enrolment that stopped before it adopted a Workspace's epoch keys
-  /// (#993).
+  /// (#993); v20 adds the two outbox columns that record which device key
+  /// signed a row and whether its write was carried over to a later key
+  /// (#974).
   @override
   int get schemaVersion => supportedSchemaVersion;
 
@@ -731,7 +754,7 @@ class SyncDatabase extends _$SyncDatabase {
   /// carrying a **higher** version was written by a newer build, and this
   /// build refuses it: the op log is the evidence every merge verdict is
   /// derived from, and a build that cannot read it must not relabel it.
-  static const int supportedSchemaVersion = 19;
+  static const int supportedSchemaVersion = 20;
 
   /// Additive only. A device that already holds a log keeps every byte of it:
   /// each step is `CREATE TABLE`s, an `ADD COLUMN` or a `CREATE INDEX`, and no
@@ -940,8 +963,53 @@ CREATE TABLE integrity_alarms (
             // Additive only: existing devices have no pending adoption record.
             await migrator.createTable(pendingKeyAdoptions);
           }
+          if (from < 20) {
+            // Two new columns on the outbox, and a backfill of the first.
+            //
+            // The backfill is exact rather than a guess: every row that
+            // predates this column was signed by exactly one device key, and
+            // the row's own envelope names it in the header. A row whose
+            // envelope does not parse keeps a null — the row is unreadable
+            // anyway, and a guessed author would be a lie the outbox's own
+            // comparisons would then act on.
+            await migrator.addColumn(outbox, outbox.authorMemberId);
+            await migrator.addColumn(outbox, outbox.carriedOverAt);
+            await _backfillOutboxAuthorMemberIds();
+          }
         },
       );
+
+  /// Fill `outbox.author_member_id` from each row's own signed header.
+  ///
+  /// **The header is the only witness there is.** The column is new, so no row
+  /// carries it yet, but every row was signed once by one device key and the
+  /// signed header names that key. Reading it back is therefore a
+  /// reconstruction, not an attribution.
+  ///
+  /// A row whose envelope does not parse is left null rather than guessed: it
+  /// is a row no reader can use, and an invented author would be acted on by
+  /// the flush and the own-writes comparison as if it were true.
+  Future<void> _backfillOutboxAuthorMemberIds() async {
+    final rows = await customSelect(
+      'SELECT id, envelope FROM outbox',
+      readsFrom: {outbox},
+    ).get();
+    for (final row in rows) {
+      String? memberId;
+      try {
+        memberId =
+            OpHeader.parse(splitEnvelope(row.read<Uint8List>('envelope')).header)
+                .authorMemberId;
+      } on SyncRejection {
+        memberId = null;
+      }
+      if (memberId == null) continue;
+      await customStatement(
+        'UPDATE outbox SET author_member_id = ? WHERE id = ?',
+        [memberId, row.read<int>('id')],
+      );
+    }
+  }
 
   /// Fail the migration with the invariant and the recovery spelled out, rather
   /// than letting `CREATE UNIQUE INDEX` fail on rows that predate the rule.

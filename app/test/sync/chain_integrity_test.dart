@@ -18,7 +18,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart'
-    show OrderingTerm, QueryExecutor, QueryInterceptor, Value;
+    show OrderingTerm, QueryExecutor, QueryInterceptor, Value,
+        BooleanExpressionOperators;
 import 'package:drift/native.dart' show NativeDatabase;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/providers/sync_status_provider.dart';
@@ -30,8 +31,11 @@ import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/ids.dart';
+import 'package:jeeves/sync/member_identity.dart';
+import 'package:jeeves/sync/op_payload.dart';
 import 'package:jeeves/sync/prune_payload.dart';
 import 'package:jeeves/sync/reducer.dart';
+import 'package:jeeves/sync/sync_client.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_transport.dart';
 import 'package:sqlite3/common.dart' show SqliteException;
@@ -97,6 +101,55 @@ extension _Alarms on SimDevice {
         .getSingleOrNull();
     return row?.lastSeq ?? 0;
   }
+
+  /// A second client over this device's own store, under a fresh key.
+  ///
+  /// **The shape a device that was set up again has**: the same store, the
+  /// same Workspace, a different Member. No network — what is under test is
+  /// what this client does with the rows the other key left behind.
+  Future<SyncClient> clientUnderNewKey() async {
+    final identity = await MemberIdentity.generate();
+    return SyncClient(
+      workspaceId: client.workspaceId,
+      userId: client.userId,
+      identity: identity,
+      database: database,
+      clock: HlcClock(
+        memberIdHex: identity.memberIdHex,
+        nowMs: () => clock.nowMs,
+      ),
+      reducer: Reducer(
+        database,
+        nowMs: () => clock.nowMs,
+        workspaceId: client.workspaceId,
+        userId: client.userId,
+      ),
+      workspaceKeys: client.workspaceKeys,
+    );
+  }
+
+  /// The outbox rows this device's client owns, newest last.
+  ///
+  /// Scoped to the client's own Workspace: the store holds two Workspaces'
+  /// rows, and every one of these cases is about one Workspace's chain.
+  Future<List<OutboxRow>> outboxRowsOf(String memberId) =>
+      (database.select(database.outbox)
+            ..where((row) =>
+                row.workspaceId.equals(client.workspaceId) &
+                row.authorMemberId.equals(memberId))
+            ..orderBy([(row) => OrderingTerm(expression: row.id)]))
+          .get();
+
+  /// The outbox rows this device's client owns that are still waiting to be
+  /// sent.
+  Future<List<OutboxRow>> unsentOutboxRowsOf(String memberId) =>
+      (database.select(database.outbox)
+            ..where((row) =>
+                row.workspaceId.equals(client.workspaceId) &
+                row.authorMemberId.equals(memberId) &
+                row.sentAt.isNull())
+            ..orderBy([(row) => OrderingTerm(expression: row.id)]))
+          .get();
 }
 
 /// Runs a refusal's arrival in the middle of the next write to the accusation
@@ -1184,6 +1237,219 @@ void main() {
       // The local copy stands: what this device authored is what it reads, and
       // the substitute's payload never applied.
       expect(await _doc(a, workspace), {'step': 'local'});
+    });
+
+    test('rows signed under another device key are neither sent nor compared',
+        () async {
+      // A device that enrolled again under a new key holds two authors' rows in
+      // one outbox: the rows the former key signed and the rows the new one
+      // did. Two rules follow, and both are about the same column: a row is
+      // posted only under the key that signed it, and the own-writes
+      // comparison finds *this* device's row even when another key's row sits
+      // at the same position.
+      await a.authorLocal(workspace, 'mine');
+      final mine = await a.outboxRowsOf(a.identity.memberId);
+      final myAuthorSeq = mine.map((row) => row.authorSeq).reduce((a, b) => a > b ? a : b);
+
+      // A row another device key signed, at the very position this device has
+      // just used. A well-formed envelope, so a flush that picked it up would
+      // post real bytes rather than fail on a codec.
+      final former = await MemberIdentity.generate();
+      final formerEnvelope = await former.signer.buildEnvelope(
+        OpHeader(
+          workspaceId: workspace.workspaceId,
+          opClass: opClassContent,
+          opId: _uuid.v4(),
+          authorMemberId: former.memberId,
+          authorKeyId: former.keyId,
+          authorSeq: myAuthorSeq,
+        ),
+        frameBody(Uint8List.fromList(utf8.encode(jsonEncode({
+          'collection': _harnessCollection,
+          'id': _docId(workspace),
+          'fields': {
+            'step': {'v': 'signed by another key'},
+          },
+          'hlc': [workspace.clock.nowMs, 0, former.memberIdHex],
+        })))),
+      );
+      await a.database.into(a.database.outbox).insert(
+            OutboxCompanion.insert(
+              workspaceId: a.client.workspaceId,
+              opId: 'another-keys-row',
+              authorSeq: myAuthorSeq,
+              envelope: formerEnvelope,
+              capturedAt: DateTime.utc(2026, 8, 1),
+              authorMemberId: Value(former.memberId),
+            ),
+          );
+
+      await a.sync();
+
+      // The other key's row was not posted...
+      final formerRow = await (a.database.select(a.database.outbox)
+            ..where((row) => row.opId.equals('another-keys-row')))
+          .getSingle();
+      expect(formerRow.sentAt, isNull);
+      // ...and this device's own row was.
+      final sent = await (a.database.select(a.database.outbox)
+            ..where((row) =>
+                row.workspaceId.equals(a.client.workspaceId) &
+                row.authorMemberId.equals(a.identity.memberId) &
+                row.sentAt.isNotNull()))
+          .get();
+      expect(sent, hasLength(mine.length));
+
+      // The echo of this device's own op was compared against this device's own
+      // row and found equal. A second row at the same position must not turn
+      // that comparison into a divergence.
+      expect(await a.alarmsByKind(), isEmpty);
+      expect(await a.client.quarantined(), isEmpty);
+
+      // And this device's own history is this device's own: the other key's
+      // envelope is not part of it.
+      final authored = await a.client.authoredEnvelopes();
+      expect(authored, hasLength(mine.length));
+    });
+
+    test('an unsent write is authored again under the new key at its original '
+        'clocks', () async {
+      await a.authorLocal(workspace, 'mine');
+      final authored = await a.client.authoredEnvelopes();
+      final original =
+          OpPayload.decode(parseBody(splitEnvelope(authored.last).body));
+
+      final second = await a.clientUnderNewKey();
+      expect(await second.carryOverWritesOfFormerKeys(), 1);
+
+      final rows = await a.outboxRowsOf(second.identity.memberId);
+      expect(rows, hasLength(1));
+      final parts = splitEnvelope(rows.single.envelope);
+      expect(
+        OpHeader.parse(parts.header).opClass,
+        opClassCompaction,
+        reason: 'only a class-4 op carries a clock per field, and the write is '
+            're-asserted at the clocks it was made at',
+      );
+      final carried = OpPayload.decode(parseBody(parts.body));
+      expect(carried.collection, original.collection);
+      expect(carried.entityId, original.entityId);
+      expect(carried.fields['step']!.value, original.fields['step']!.value);
+      expect(
+        carried.fields['step']!.hlc,
+        original.clockFor('step'),
+        reason: 'the write is re-asserted at its own clock, so it is the same '
+            'write rather than a new one',
+      );
+      expect(
+        carried.hlc.memberIdHex,
+        second.identity.memberIdHex,
+        reason: 'the op-level clock is this key\'s own: the reducer checks it '
+            'against the header\'s author',
+      );
+    });
+
+    test('a tombstone is carried over at its original clock', () async {
+      await a.client.capture(
+        collection: _harnessCollection,
+        entityId: _docId(workspace),
+        tombstone: true,
+      );
+      final authored = await a.client.authoredEnvelopes();
+      final original =
+          OpPayload.decode(parseBody(splitEnvelope(authored.last).body));
+
+      final second = await a.clientUnderNewKey();
+      expect(await second.carryOverWritesOfFormerKeys(), 1);
+
+      final rows = await a.outboxRowsOf(second.identity.memberId);
+      final carried = OpPayload.decode(parseBody(splitEnvelope(rows.single.envelope).body));
+      expect(carried.tombstone, isTrue);
+      expect(
+        carried.tombstoneHlc,
+        original.effectiveTombstoneHlc,
+        reason: 'a deletion is re-asserted at the clock it was made at, or it '
+            'is a second deletion',
+      );
+    });
+
+    test('carrying over twice authors nothing the second time', () async {
+      await a.authorLocal(workspace, 'mine');
+      final second = await a.clientUnderNewKey();
+      expect(await second.carryOverWritesOfFormerKeys(), 1);
+      expect(await second.carryOverWritesOfFormerKeys(), 0);
+      expect(await a.outboxRowsOf(second.identity.memberId), hasLength(1));
+    });
+
+    test('an unsent control op is kept and not sent again', () async {
+      // A control op signed under the former key is that key's authority
+      // record. Re-signing it under a new key would be a second authority for
+      // the same act, so it is kept as history and not sent again.
+      final former = await MemberIdentity.generate();
+      final control = await former.signer.buildEnvelope(
+        OpHeader(
+          workspaceId: workspace.workspaceId,
+          opClass: opClassControl,
+          opId: _uuid.v4(),
+          authorMemberId: former.memberId,
+          authorKeyId: former.keyId,
+          authorSeq: 1,
+        ),
+        frameBody(Uint8List.fromList(utf8.encode('{"control_type":"x"}'))),
+      );
+      await a.database.into(a.database.outbox).insert(
+            OutboxCompanion.insert(
+              workspaceId: a.client.workspaceId,
+              opId: 'former-control-op',
+              authorSeq: 1,
+              envelope: control,
+              capturedAt: DateTime.utc(2026, 8, 1),
+              authorMemberId: Value(former.memberId),
+            ),
+          );
+
+      final second = await a.clientUnderNewKey();
+      expect(await second.carryOverWritesOfFormerKeys(), 0);
+
+      final kept = await (a.database.select(a.database.outbox)
+            ..where((row) => row.opId.equals('former-control-op')))
+          .getSingle();
+      expect(kept.sentAt, isNull, reason: 'it is kept, not sent');
+      expect(kept.carriedOverAt, isNotNull, reason: 'and it is not owed');
+      expect(
+        await a.outboxRowsOf(second.identity.memberId),
+        isEmpty,
+        reason: 'nothing was authored again',
+      );
+    });
+
+    test('pending counts a former key\'s unsent write until it is carried over',
+        () async {
+      await a.authorLocal(workspace, 'mine');
+      final second = await a.clientUnderNewKey();
+
+      expect(
+        (await second.health()).pendingOpCount,
+        1,
+        reason: 'the former key\'s write is owed, and it cannot be sent under '
+            'the new key',
+      );
+
+      expect(await second.carryOverWritesOfFormerKeys(), 1);
+
+      // The former key's row is stamped and no longer owed: the write has been
+      // authored again under the new key, and that new write is the pending
+      // one now.
+      final former = await a.unsentOutboxRowsOf(a.identity.memberId);
+      expect(former.single.carriedOverAt, isNotNull);
+      expect((await second.health()).pendingOpCount, 1);
+
+      // With the new key's own write sent, nothing is pending.
+      await (a.database.update(a.database.outbox)
+            ..where((row) =>
+                row.authorMemberId.equals(second.identity.memberId)))
+          .write(OutboxCompanion(sentAt: Value(DateTime.utc(2026, 8, 2))));
+      expect((await second.health()).pendingOpCount, 0);
     });
 
     test('a tampered copy of our own op fails on the signature first', () async {
@@ -3459,12 +3725,13 @@ void main() {
       expect((await a.client.health()).actionableAlarmCount, 1);
     });
 
-    test('a server holding a position this device never wrote offers no answer',
-        () async {
+    test('a server holding a position this device never wrote is offered '
+        're-enrolment and nothing else', () async {
       // The other half of the rollback verdict: the server holds a position
       // under this device's key that this device never wrote. There is no
-      // agreed position to repost from, so there is nothing to offer — and no
-      // answer to refuse.
+      // agreed position to repost from, so there is nothing to keep posting
+      // under the same key — the answer is that this device is set up again
+      // under a new one.
       final ahead = await a.identity.signer.buildEnvelope(
         OpHeader(
           workspaceId: workspace.workspaceId,
@@ -3488,10 +3755,22 @@ void main() {
       final rollback =
           (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!;
       expect(rollback.repostFromAuthorSeq, isNull);
-      expect(resolutionsOfferedForAlarmRow(rollback), isEmpty);
+      expect(
+        resolutionsOfferedForAlarmRow(rollback),
+        [AlarmResolution.reEnrolled],
+        reason: 'there is no agreed position to repost from, so the only '
+            'answer is a new key',
+      );
+      // *Keep ours* is not offered, and asking for it anyway is refused.
       await expectLater(
         a.client.resolveAlarm(rollback.id, AlarmResolution.keptOurs),
         throwsA(isA<StateError>()),
+      );
+      // And re-enrolment is not something a client can record: the work is an
+      // enrolment, and only the re-enrolment itself records the decision.
+      await expectLater(
+        a.client.resolveAlarm(rollback.id, AlarmResolution.reEnrolled),
+        throwsA(isA<UnsupportedError>()),
       );
     });
 
@@ -3546,6 +3825,74 @@ void main() {
       expect(health.clean, isFalse);
       expect(health.actionableAlarmCount, greaterThan(0));
       expect(await unsentAuthorSeqs(), hasLength(1));
+    });
+
+    test('the re-enrolment decision is recorded on the server-ahead row and '
+        'can be taken back', () async {
+      final rollback = await serverHoldsOneWriteThisDeviceNeverSent();
+      expect(rollback, isNotNull);
+      expect(rollback!.repostFromAuthorSeq, isNull);
+
+      expect(await a.client.recordReEnrolmentDecision(), 1);
+      final decided =
+          (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!;
+      expect(decided.resolution, AlarmResolution.reEnrolled.code);
+      expect(decided.resolutionDecidedAt, isNotNull);
+      expect(
+        resolutionsOfferedForAlarmRow(decided),
+        isEmpty,
+        reason: 'a decided row is not asked again',
+      );
+
+      expect(await a.client.withdrawReEnrolmentDecision(), 1);
+      final withdrawn =
+          (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!;
+      expect(withdrawn.resolution, isNull);
+      expect(withdrawn.resolutionDecidedAt, isNull);
+      expect(
+        resolutionsOfferedForAlarmRow(withdrawn),
+        [AlarmResolution.reEnrolled],
+        reason: 'the choice is offered again',
+      );
+    });
+
+    test('the re-enrolment alarm is settled only once this device is a new '
+        'Member and nothing is owed', () async {
+      final rollback = await serverHoldsOneWriteThisDeviceNeverSent();
+      expect(rollback, isNotNull);
+      await a.client.recordReEnrolmentDecision();
+      final second = await a.clientUnderNewKey();
+
+      // The former key's write is still owed: the server has not
+      // acknowledged it, so the accusation is not settled.
+      await second.flushOutbox();
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!
+            .resolvedAt,
+        isNull,
+        reason: 'a write the server has not acknowledged is not settled',
+      );
+
+      // The write is sent. This device is still the Member the alarm is
+      // about, so the accusation is not answered either.
+      await (a.database.update(a.database.outbox)
+            ..where((row) => row.sentAt.isNull()))
+          .write(OutboxCompanion(sentAt: Value(DateTime.utc(2026, 8, 2))));
+      await a.client.flushOutbox();
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!
+            .resolvedAt,
+        isNull,
+        reason: 'this device is still the Member the alarm is about',
+      );
+
+      // A different Member — the one the re-enrolment makes — settles it.
+      await second.flushOutbox();
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!
+            .resolvedAt,
+        isNotNull,
+      );
     });
 
     test(

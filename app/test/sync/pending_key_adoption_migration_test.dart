@@ -17,6 +17,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
+import 'harness/resolution_columns.dart';
+
 void main() {
   test('an upgrade from the previous version keeps every row and adds the '
       'table', () async {
@@ -63,11 +65,14 @@ void main() {
     );
 
     // The store as a device that has not upgraded yet: the previous version,
-    // without the pending-adoption table.
+    // without the pending-adoption table and without the columns a later
+    // version brought.
     //
     // The version is set back after the store is opened, so the downgrade is
-    // never read as an upgrade in progress.
-    await current.customStatement('DROP TABLE pending_key_adoptions');
+    // never read as an upgrade in progress. The helper is what keeps this
+    // fixture honest as the ladder grows: it takes away every column a later
+    // version added, so the upgrade below meets a store that never had them.
+    await dropColumnsAddedAfter(current, 18);
     await current.customStatement('PRAGMA user_version = 18');
     await closeCurrent();
 

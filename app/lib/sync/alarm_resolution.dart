@@ -24,14 +24,16 @@ import 'sync_database.dart';
 
 /// A decision the User recorded on an integrity alarm or on a refused op.
 ///
-/// The three are not interchangeable. *Took upstream* says the server's chain
+/// The four are not interchangeable. *Took upstream* says the server's chain
 /// is the one to keep. *Kept ours* says this device's version is the one to
-/// keep, and the work of putting it back is the app's. *Rejected
-/// permanently* says the condition is never going to resolve itself and the
-/// User is done with it.
+/// keep, and the work of putting it back is the app's. *Re-enrolled* says this
+/// device was set up again under a new key, and the work of doing that is an
+/// enrolment. *Rejected permanently* says the condition is never going to
+/// resolve itself and the User is done with it.
 enum AlarmResolution {
   tookUpstream('took_upstream'),
   keptOurs('kept_ours'),
+  reEnrolled('re_enrolled'),
   rejectedPermanently('rejected_permanently');
 
   const AlarmResolution(this.code);
@@ -64,8 +66,9 @@ AlarmResolution? alarmResolutionByCodeOrNull(String code) {
 /// alarm is the server having lost writes it acknowledged — where *keep ours*
 /// is right, and the work is reposting from the last agreed position — or the
 /// server holding a position this device never wrote, which is not the same
-/// accident and has no agreed position to repost from. The row tells them
-/// apart: [resolutionsOfferedForAlarmRow] narrows the rollback case by
+/// accident and has no agreed position to repost from and no way to keep
+/// posting under the same key. The row tells them apart:
+/// [resolutionsOfferedForAlarmRow] narrows the rollback case by
 /// [IntegrityAlarmRow.repostFromAuthorSeq].
 List<AlarmResolution> resolutionsForAlarm(IntegrityAlarmKind kind) =>
     switch (kind) {
@@ -73,7 +76,11 @@ List<AlarmResolution> resolutionsForAlarm(IntegrityAlarmKind kind) =>
       IntegrityAlarmKind.authorChainGap => const [AlarmResolution.tookUpstream],
 
       // --- this device's chain is the one to keep ------------------------
-      IntegrityAlarmKind.ownWritesRollback ||
+      // Two answers, and the row says which one this alarm is: the server
+      // lost writes it acknowledged (*keep ours*), or the server holds a
+      // position this device never wrote (*re-enrolled*).
+      IntegrityAlarmKind.ownWritesRollback =>
+        const [AlarmResolution.keptOurs, AlarmResolution.reEnrolled],
       IntegrityAlarmKind.ownWritesDivergence =>
         const [AlarmResolution.keptOurs],
 
@@ -133,15 +140,19 @@ List<AlarmResolution> resolutionsForRefusalCode(String code) {
 /// Empty when the row has already been decided — a decided row is not offered
 /// a second decision, whatever it is decided about.
 ///
-/// Empty for the rollback alarm whose server holds a position this device
-/// never wrote: there is no agreed position to repost from, so there is no
-/// "keep ours" to offer. That case has no filed issue yet either (#974), so it
-/// offers nothing at all until one of them lands.
+/// **The two rollbacks are told apart by the position, not by the kind.** A
+/// rollback the server lost writes of carries the position it lost them from,
+/// and *keep ours* is the answer: the writes go back out from there. A
+/// rollback where the server holds a position this device never wrote carries
+/// no position, and there is nothing to repost from and nothing to keep
+/// posting under the same key — so the answer is *re-enrolled*: this device is
+/// set up again under a new key, and its chain starts at 1.
 List<AlarmResolution> resolutionsOfferedForAlarmRow(IntegrityAlarmRow row) {
   if (row.resolution != null) return const <AlarmResolution>[];
-  if (row.kind == IntegrityAlarmKind.ownWritesRollback.code &&
-      row.repostFromAuthorSeq == null) {
-    return const <AlarmResolution>[];
+  if (row.kind == IntegrityAlarmKind.ownWritesRollback.code) {
+    return row.repostFromAuthorSeq == null
+        ? const [AlarmResolution.reEnrolled]
+        : const [AlarmResolution.keptOurs];
   }
   return resolutionsForAlarmCode(row.kind);
 }

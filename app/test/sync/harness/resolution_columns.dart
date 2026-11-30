@@ -1,5 +1,4 @@
-/// The columns the sync store gained to carry a resolution, and how to take
-/// them away again.
+/// The columns the sync store gained, and how to take them away again.
 ///
 /// A migration fixture rewinds a store to an older version by opening it at
 /// the current schema and removing the parts that version did not have. For a
@@ -33,6 +32,10 @@ const Map<int, List<(String, String)>> columnsAddedAt = {
   ],
   17: [
     ('sync_cursors', 'rebuild_required_at'),
+  ],
+  20: [
+    ('outbox', 'author_member_id'),
+    ('outbox', 'carried_over_at'),
   ],
 };
 

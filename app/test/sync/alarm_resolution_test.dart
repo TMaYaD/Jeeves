@@ -8,14 +8,17 @@
 @TestOn('!browser')
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
+import 'package:jeeves/sync/envelope.dart';
+import 'package:jeeves/sync/member_identity.dart';
 import 'package:jeeves/sync/sync_database.dart';
-import 'package:jeeves/sync/sync_rejection.dart';
 
 import 'harness/resolution_columns.dart';
 
@@ -36,7 +39,13 @@ const Map<IntegrityAlarmKind, List<AlarmResolution>> _decisionsByKind = {
   IntegrityAlarmKind.authorChainGap: [AlarmResolution.tookUpstream],
 
   // --- this device's chain is the one to keep ----------------------------
-  IntegrityAlarmKind.ownWritesRollback: [AlarmResolution.keptOurs],
+  // The rollback has two answers, and the row says which one this alarm is:
+  // the server lost writes it acknowledged (*keep ours*), or the server
+  // holds a position this device never wrote (*re-enrolled*).
+  IntegrityAlarmKind.ownWritesRollback: [
+    AlarmResolution.keptOurs,
+    AlarmResolution.reEnrolled,
+  ],
   IntegrityAlarmKind.ownWritesDivergence: [AlarmResolution.keptOurs],
 
   // --- the condition is permanent; the User ends it -----------------------
@@ -167,7 +176,7 @@ void main() {
       );
     });
 
-    test('the rollback offers keep-ours only when there is a position to repost from', () {
+    test('the rollback offers the answer its own row says is the right one', () {
       // The server lost a write it had acknowledged: the agreed position is
       // known, so keeping this device's work is a decision the User can take.
       expect(
@@ -178,11 +187,21 @@ void main() {
         [AlarmResolution.keptOurs],
       );
       // The server holds a position this device never wrote: there is no agreed
-      // position to repost from, so there is nothing to offer — and no filed
-      // issue for it either (#974).
+      // position to repost from and nothing to keep posting under the same
+      // key, so the answer is that this device is set up again under a new one.
       expect(
         resolutionsOfferedForAlarmRow(_alarmRow(
           kind: IntegrityAlarmKind.ownWritesRollback.code,
+        )),
+        [AlarmResolution.reEnrolled],
+      );
+    });
+
+    test('a decided row is offered nothing, whichever decision it carries', () {
+      expect(
+        resolutionsOfferedForAlarmRow(_alarmRow(
+          kind: IntegrityAlarmKind.ownWritesRollback.code,
+          resolution: AlarmResolution.reEnrolled.code,
         )),
         isEmpty,
       );
@@ -443,6 +462,60 @@ void main() {
         isEmpty,
         reason: 'no hole was accepted before the table existed',
       );
+    });
+
+    test('a v19 sync store upgrades and says which key signed each outbox row',
+        () async {
+      final directory = Directory.systemTemp.createTempSync('sync-v19-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final file = File('${directory.path}/sync.sqlite');
+
+      // A row signed by a real key, so the upgrade has a header to read.
+      final identity = await MemberIdentity.generate();
+      const workspaceId = '11111111-2222-4333-8444-555555555555';
+      final envelope = await identity.signer.buildEnvelope(
+        OpHeader(
+          workspaceId: workspaceId,
+          opClass: opClassContent,
+          opId: '11111111-1111-4111-8111-111111111111',
+          authorMemberId: identity.memberId,
+          authorKeyId: identity.keyId,
+          authorSeq: 4,
+        ),
+        frameBody(Uint8List.fromList(utf8.encode('{"collection":"todos"}'))),
+      );
+
+      final seed = SyncDatabase(NativeDatabase(file));
+      await seed.into(seed.outbox).insert(
+            OutboxCompanion.insert(
+              workspaceId: workspaceId,
+              opId: '11111111-1111-4111-8111-111111111111',
+              authorSeq: 4,
+              envelope: envelope,
+              capturedAt: DateTime.utc(2026, 8, 1),
+            ),
+          );
+      // A v19 store had neither of the columns v20 adds.
+      await dropColumnsAddedAfter(seed, 19);
+      await seed.customStatement('PRAGMA user_version = 19');
+      await seed.close();
+
+      final upgraded = SyncDatabase(NativeDatabase(file));
+      addTearDown(upgraded.close);
+      expect(upgraded.schemaVersion, SyncDatabase.supportedSchemaVersion);
+
+      final rows = await upgraded.select(upgraded.outbox).get();
+      expect(rows, hasLength(1));
+      expect(rows.single.envelope, envelope,
+          reason: 'the upgrade keeps every byte of the outbox');
+      expect(
+        rows.single.authorMemberId,
+        identity.memberId,
+        reason: 'the row names the key that signed it, read back from the '
+            'header the row already carried',
+      );
+      expect(rows.single.carriedOverAt, isNull,
+          reason: 'nothing has been carried over yet');
     });
   });
 }

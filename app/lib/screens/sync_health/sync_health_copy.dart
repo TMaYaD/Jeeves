@@ -157,6 +157,55 @@ const String syncHealthKeepOursRollbackLabel = "Send this device's changes again
 const String syncHealthKeepOursDivergenceLabel = 'Never use the other copy';
 const String syncHealthRejectPermanentlyLabel = 'Never apply these changes';
 
+/// The button that sets this device up again under a new key.
+///
+/// **It says what happens, and it says it about this device.** The condition
+/// it settles is one where the server holds a position under this device's
+/// key that this device never wrote, so the answer is not "try again" but
+/// "this device starts again, under a new key".
+///
+/// The wording is the plan's draft and is on the author's sign-off list, like
+/// the labels beside it.
+const String syncHealthReEnrolLabel = 'Set this device up for sync again';
+
+/// What the dialog says before it asks for the passphrase.
+///
+/// It says what the condition is, what pressing the button will do, and what
+/// will not happen — nothing is deleted — because a user asked to set a device
+/// up again is entitled to know what that costs before typing their
+/// passphrase.
+///
+/// The wording is the plan's draft and is on the author's sign-off list.
+const String syncHealthReEnrolExplanation =
+    'Sync has changes saved under this device that this device did not make. '
+    'Enter your passphrase to set this device up again. Changes you made here '
+    'that were not sent yet are sent afterwards. Nothing is deleted.';
+
+/// The field's label.
+const String syncHealthReEnrolPassphraseLabel = 'Passphrase';
+
+/// The button that closes the dialog without doing anything.
+const String syncHealthReEnrolCancelLabel = 'Cancel';
+
+/// The button that goes ahead.
+const String syncHealthReEnrolConfirmLabel = 'Set up again';
+
+/// What the row says when the passphrase was not the right one.
+///
+/// **Nothing was changed**, and that is the whole message: the user is owed
+/// the knowledge that their passphrase was not accepted rather than a guess at
+/// what went wrong.
+const String syncHealthReEnrolWrongPassphrase =
+    'That passphrase is not the right one. Nothing was changed.';
+
+/// What the row says when the device could not be set up again.
+///
+/// Same shape as the wrong-passphrase sentence: it did not happen, the device
+/// is as it was, and trying again is what is left to do.
+const String syncHealthReEnrolFailed =
+    'This device could not be set up again. Nothing was changed. Try again '
+    'when you are online.';
+
 /// The button on a refused change that stands on its own.
 ///
 /// The same decision as [syncHealthRejectPermanentlyLabel], said the same way:
@@ -206,6 +255,7 @@ String resolutionLabelForAlarmCode(String code, AlarmResolution resolution) {
         _ => syncHealthKeepOursRollbackLabel,
       },
     AlarmResolution.rejectedPermanently => syncHealthRejectPermanentlyLabel,
+    AlarmResolution.reEnrolled => syncHealthReEnrolLabel,
   };
 }
 
