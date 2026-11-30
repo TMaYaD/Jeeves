@@ -221,6 +221,13 @@ too full, else the queue head) fills the Today's Tasks empty state while no open
 session carries tasks, and the title bar's sun action opens Daily Planning while
 Inbox too full or the Weekly Review holds that space.
 
+**A live Focus** sits ahead of everything, Inbox too full included. It is not a
+Ritual either: while an Outcome is in Focus — in a FocusSession or ad hoc — its
+Banner holds the slot on every main view and taps back into Focus Mode, and on
+the Now screen it holds the Today's Tasks empty state. It clears when the Focus
+ends. A live Focus must always be one tap away, because starting another
+engagement is refused until it ends.
+
 Surfaces consume the queue rather than reading Nudges directly:
 
 - **Banner** — a single-occupancy in-app slot, renders the queue head.
