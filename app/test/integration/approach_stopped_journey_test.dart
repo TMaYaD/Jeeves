@@ -446,7 +446,7 @@ void main() {
       // the sheet is dismissed.
       final release = Completer<void>();
       final held = Completer<void>();
-      final holder = db.transaction(() async {
+      final holder = db.uncapturedTransaction(() async {
         held.complete();
         await release.future;
       });
