@@ -308,6 +308,7 @@ List<PlacedPiece> _withCarriedOnPiece(
         part: i + 1,
         isPinned: all[i].isPinned,
         carriedOnAt: all[i].carriedOnAt,
+        windowShortfall: all[i].windowShortfall,
       ),
   ];
 }

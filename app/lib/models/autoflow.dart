@@ -17,7 +17,9 @@
 /// 3. **Chunking**, for entries step 2 could not place, in Plan order, over the
 ///    gaps that are left: a piece is as many whole units (sprint plus short
 ///    break) as the gap holds; a gap that holds everything that remains takes
-///    exactly the remainder, so the last piece is the short one.
+///    exactly the remainder, so the last piece is the short one. An entry that
+///    still has minutes left after that, and has a window, is kept whole at the
+///    start of its window, over whatever is there, and its piece says why.
 library;
 
 /// A stretch of the day that is not free (a calendar event or an obstacle).
@@ -62,6 +64,16 @@ class PlanEntryInput {
   final DateTime? pinnedStartAt;
 }
 
+/// Why an Outcome was kept whole at the start of its window, over whatever was
+/// already there.
+enum WindowShortfall {
+  /// The window gives less time than the estimate needs.
+  windowTooShort,
+
+  /// The window has time for the estimate, but it is already taken.
+  windowFull,
+}
+
 /// A placed stretch of an entry. An entry has one piece, or several when it
 /// was chunked; [part] counts them in time order from 1.
 class PlacedPiece {
@@ -72,6 +84,7 @@ class PlacedPiece {
     required this.part,
     this.isPinned = false,
     this.carriedOnAt,
+    this.windowShortfall,
   });
 
   final String outcomeId;
@@ -83,6 +96,11 @@ class PlacedPiece {
   /// When the user carried on past a Timeboxed limit and this piece made room
   /// for the extra Sprint; null on an ordinary piece.
   final DateTime? carriedOnAt;
+
+  /// Why this piece was kept whole at the start of its window; null on every
+  /// ordinary piece. It lives on the piece, so it survives a freeze and a
+  /// carry-on, and the tile can say why it sits where it does.
+  final WindowShortfall? windowShortfall;
 
   DateTime get end => start.add(Duration(minutes: minutes));
 
@@ -254,6 +272,32 @@ DayLayout autoflow({
 
   int minutesIn(BusyInterval gap) => gap.end.difference(gap.start).inMinutes;
 
+  /// The whole estimate at the start of [entry]'s window, when that window is
+  /// in the day still to plan; null when the entry has no window, or the
+  /// window is not in the day.
+  ///
+  /// The piece is one tile for the whole estimate, over whatever is there, and
+  /// it carries the reason: the window gives less time than the estimate
+  /// needs, or the window's time is already taken.
+  PlacedPiece? keptAtWindowStart(PlanEntryInput entry) {
+    final allowed = entry.allowedInterval;
+    if (allowed == null) return null;
+    final windowStart =
+        allowed.start.isAfter(flowFrom) ? allowed.start : flowFrom;
+    final windowEnd = allowed.end.isBefore(dayEnd) ? allowed.end : dayEnd;
+    if (!windowStart.isBefore(windowEnd)) return null;
+    final roomMinutes = windowEnd.difference(windowStart).inMinutes;
+    return PlacedPiece(
+      outcomeId: entry.outcomeId,
+      start: windowStart,
+      minutes: entry.estimateMinutes,
+      part: 1,
+      windowShortfall: roomMinutes < entry.estimateMinutes
+          ? WindowShortfall.windowTooShort
+          : WindowShortfall.windowFull,
+    );
+  }
+
   // 2. Whole placement, in Plan order.
   final needChunking = <PlanEntryInput>[];
   for (final entry in entries) {
@@ -311,10 +355,15 @@ DayLayout autoflow({
       ));
       remaining -= pieceMinutes;
     }
-    for (final piece in pieces) {
+    // An entry with a window that still has minutes left after chunking is
+    // kept whole at the start of that window, over whatever is there. The
+    // chunked pieces go: the Outcome is one tile, and it says why.
+    final kept = remaining > 0 ? keptAtWindowStart(entry) : null;
+    final placed = kept != null ? [kept] : pieces;
+    for (final piece in placed) {
       busy.add(BusyInterval(start: piece.start, end: piece.end));
     }
-    results[entry.outcomeId] = fromPieces(entry, pieces);
+    results[entry.outcomeId] = fromPieces(entry, placed);
   }
 
   var planned = 0;
