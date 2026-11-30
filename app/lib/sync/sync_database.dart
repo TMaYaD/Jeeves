@@ -454,6 +454,15 @@ class PendingKeyAdoptions extends Table {
 /// account it never founded. So the row is honoured only when the Root
 /// recovered from the escrow is the Root it names.
 ///
+/// **One row per Root, and that is what keeps a choice from being lost.** A
+/// founding that lands its escrow and then dies — before it pins the Root —
+/// leaves this device reading `notEnrolled`, so a second founding is allowed to
+/// start; its own escrow write is refused, but its row would otherwise
+/// replace the row of the founding that did land, and the choice that founding
+/// made would be gone. Keyed by the Root, both rows stand, and the escrow
+/// picks the one that counts. The stale one is inert: a row is read only for
+/// the Root in hand.
+///
 /// **No secret here.** A Root public key and a boolean are not key material,
 /// so losing the row costs the choice and nothing else.
 ///
@@ -473,8 +482,13 @@ class FoundingIntents extends Table {
 
   DateTimeColumn get recordedAt => dateTime()();
 
+  /// The user and the Root the founding minted.
+  ///
+  /// The Root is part of the key rather than a column that merely travels with
+  /// it, because a founding is identified by the Root it minted: two foundings
+  /// are two rows, and neither may overwrite the other.
   @override
-  Set<Column<Object>> get primaryKey => {userId};
+  Set<Column<Object>> get primaryKey => {userId, rootPk};
 }
 
 /// Whether this device has finished authoring its pre-enrolment domain store

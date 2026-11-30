@@ -444,9 +444,15 @@ class SyncClient {
   /// Record what this device's founding asked for.
   ///
   /// Written before the founding's escrow write, so a ceremony stopped between
-  /// the two can still say what it was founding for. A retried founding
-  /// overwrites the row with its own Root: the row names the Root of the
-  /// founding it belongs to, and the newest founding is the one that counts.
+  /// the two can still say what it was founding for.
+  ///
+  /// **One row per Root, so a second founding cannot replace the first's
+  /// choice.** A founding that lands its escrow and then dies — before it pins
+  /// the Root — leaves this device reading `notEnrolled`, so a second founding
+  /// is allowed to start; that founding's escrow write is refused, but its row
+  /// would otherwise overwrite the row of the founding that did land, and the
+  /// choice that founding made would be gone. Keyed by the Root, both rows
+  /// stand and the escrow picks the one that counts.
   Future<void> recordFoundingIntent(
     Uint8List rootPk, {
     required bool encryptFromGenesis,
@@ -461,7 +467,8 @@ class SyncClient {
         );
   }
 
-  /// The choice this device's founding recorded, or null when it recorded none.
+  /// The choice this device's founding recorded for [rootPk], or null when it
+  /// recorded none.
   ///
   /// **Null unless the recorded Root is the Root in hand.** A founding that
   /// failed before its escrow landed leaves a row naming a Root nobody
@@ -469,12 +476,13 @@ class SyncClient {
   /// nothing about the account that exists, and reading it as if it did would
   /// key a Workspace the user never asked to have a key.
   Future<bool?> foundingIntentFor(Uint8List rootPk) async {
-    final row = await (_db.select(_db.foundingIntents)
+    final rows = await (_db.select(_db.foundingIntents)
           ..where((row) => row.userId.equals(userId)))
-        .getSingleOrNull();
-    if (row == null) return null;
-    if (!sameBytes(row.rootPk, rootPk)) return null;
-    return row.encryptFromGenesis;
+        .get();
+    for (final row in rows) {
+      if (sameBytes(row.rootPk, rootPk)) return row.encryptFromGenesis;
+    }
+    return null;
   }
 
   // --- Pending key adoption --------------------------------------------------

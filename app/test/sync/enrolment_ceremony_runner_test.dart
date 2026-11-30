@@ -16,7 +16,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show ApplyInterceptor, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/screens/enrolment/enrolment_ceremony_runner.dart';
@@ -41,6 +41,8 @@ import 'package:jeeves/sync/sync_transport.dart';
 import 'package:jeeves/sync/workspace_key_store.dart';
 
 import 'harness/fake_sync_server.dart';
+import 'harness/fault_injecting_store.dart';
+import 'harness/reduced_state.dart' show canonicalReducedState;
 import 'harness/sim_device.dart';
 import 'harness/sim_workspace.dart' show simulationStartWallMs;
 
@@ -234,8 +236,12 @@ void main() {
     clock = FakeClock(simulationStartWallMs);
   });
 
-  Future<_CeremonyDevice> phone() async {
-    final database = SyncDatabase(NativeDatabase.memory());
+  Future<_CeremonyDevice> phone({FaultInjectingInterceptor? storeFaults}) async {
+    final database = SyncDatabase(
+      storeFaults == null
+          ? NativeDatabase.memory()
+          : NativeDatabase.memory().interceptWith(storeFaults),
+    );
     addTearDown(database.close);
     final keyStore = InMemoryDeviceKeyStore();
     final link = DeviceLink(server.connectAsUser(_userId));
@@ -1141,5 +1147,66 @@ void main() {
           device.stack.identity.memberId,
           reason: '$workspaceId\'s genesis is authored by this device');
     }
+  });
+
+  test('a second founding does not replace the choice the first one recorded',
+      () async {
+    final storeFaults = FaultInjectingInterceptor();
+    final first = await phone(storeFaults: storeFaults);
+    final passphrase = await first.runner.generatePassphrase();
+
+    // The escrow lands and the pin does not. The window between the two is
+    // one a second founding can enter, because the store still reads
+    // `notEnrolled` — nothing was written yet that says a ceremony started.
+    storeFaults.failNextInsertInto('root_pins');
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SqliteException>()),
+    );
+    expect(storeFaults.firedCount, 1, reason: 'the pin write was interrupted');
+
+    // The escrow is on the server and the choice is in this device's store,
+    // but the device still reads as never having started.
+    expect((await first.runner.status()).state, EnrolmentState.notEnrolled);
+    final escrow = await server
+        .connectAsUser(_userId)
+        .fetchRecoveryEscrow(defaultWorkspaceId(_userId));
+    expect(escrow, isNotNull, reason: 'the escrow landed');
+
+    // So a second founding starts — and it is refused, because the escrow slot
+    // is taken. Its own choice must not replace the first founding's: the
+    // first founding is the one whose escrow exists, and it is the one whose
+    // choice the account was founded on.
+    await expectLater(
+      first.runner.found(passphrase),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    final recorded = await first.database
+        .select(first.database.foundingIntents)
+        .get();
+    expect(recorded, hasLength(2),
+        reason: 'each founding keeps the row that names its own Root');
+    expect(
+      await first.stack.defaultClient.foundingIntentFor(escrow!.rootPk),
+      isTrue,
+      reason: 'the founding whose escrow landed keeps its choice',
+    );
+
+    // And the device still enrols on that choice: encrypted, as the founding
+    // that landed asked for.
+    await first.runner.resume(passphrase);
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled);
+    for (final workspaceId in derivableWorkspaceIds(_userId)) {
+      expect(await epochHeld(first, workspaceId), 0,
+          reason: '$workspaceId was keyed at epoch 0 by the resumed ceremony');
+      expect(server.keyedEpochs(workspaceId), [0]);
+    }
+    await expectEnrolledAndClean(first);
   });
 }
