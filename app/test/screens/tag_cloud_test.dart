@@ -20,6 +20,7 @@ import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/models/focus_session_planning_settings.dart';
 import 'package:jeeves/models/ritual.dart';
+import 'package:jeeves/providers/focus_session_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
@@ -83,6 +84,8 @@ Widget _buildShell({
       // leave a Timer pending when the test tears down.
       periodicReviewBannerEnabledProvider.overrideWith((_) => false),
       inboxTooFullProvider.overrideWith((_) => false),
+      // No Outcome in Focus: the live Sprint timer would reach a real store.
+      liveFocusOutcomeIdProvider.overrideWith((ref) => null),
       // The Nudge queue would otherwise reach into the Trigger chain and
       // construct a second GtdDatabase via the un-overridden databaseProvider;
       // force the queue empty so AppShell's NudgeBanner stays hidden.
@@ -459,6 +462,8 @@ void main() {
               .overrideWith(() => _NoBannerSettingsNotifier()),
           periodicReviewBannerEnabledProvider.overrideWith((_) => false),
           inboxTooFullProvider.overrideWith((_) => false),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           nudgeQueueProvider.overrideWith((ref) => const <RitualId>[]),
         ],
         child: Consumer(builder: (ctx, ref, _) {
