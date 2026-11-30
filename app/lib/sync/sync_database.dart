@@ -447,10 +447,26 @@ class EpochFloors extends Table {
 ///
 /// Not named `cached_*` deliberately: this is not derived from anything. It is
 /// the record of an unfinished ceremony, and its presence is the contract.
+///
+/// **Per device key, not per store.** The ceremony that writes the record is
+/// the ceremony of *one* device key: the key it registers, and the key that
+/// would hold the Workspace's epoch keys. A device that is set up again under
+/// a new key runs a second ceremony over the same store, and the new key's
+/// unfinished window is not the old key's window — the old key is enrolled and
+/// holds its keys. A record that named only the Workspace would leave the old
+/// device reading as half-enrolled after an attempt that failed, which is
+/// exactly the state the ceremony writes the record to make visible.
+///
+/// Null is "not known": a row written before this column existed. Such a row
+/// belongs to the device that owns this store, which is the only device that
+/// could have written it.
 @DataClassName('PendingKeyAdoptionRow')
 class PendingKeyAdoptions extends Table {
   TextColumn get workspaceId => text()();
   TextColumn get userId => text()();
+
+  /// The device key whose enrolment is unfinished here.
+  TextColumn get deviceMemberId => text().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {workspaceId, userId};
@@ -744,7 +760,9 @@ class SyncDatabase extends _$SyncDatabase {
   /// of an enrolment that stopped before it adopted a Workspace's epoch keys
   /// (#993); v20 adds the two outbox columns that record which device key
   /// signed a row and whether its write was carried over to a later key
-  /// (#974).
+  /// (#974); v21 adds the column that says which device key an enrolment's
+  /// key adoption is pending for, so a device that is set up again under a new
+  /// key does not leave the old one reading as half-enrolled (#974).
   @override
   int get schemaVersion => supportedSchemaVersion;
 
@@ -754,7 +772,7 @@ class SyncDatabase extends _$SyncDatabase {
   /// carrying a **higher** version was written by a newer build, and this
   /// build refuses it: the op log is the evidence every merge verdict is
   /// derived from, and a build that cannot read it must not relabel it.
-  static const int supportedSchemaVersion = 20;
+  static const int supportedSchemaVersion = 21;
 
   /// Additive only. A device that already holds a log keeps every byte of it:
   /// each step is `CREATE TABLE`s, an `ADD COLUMN` or a `CREATE INDEX`, and no
@@ -975,6 +993,22 @@ CREATE TABLE integrity_alarms (
             await migrator.addColumn(outbox, outbox.authorMemberId);
             await migrator.addColumn(outbox, outbox.carriedOverAt);
             await _backfillOutboxAuthorMemberIds();
+          }
+          if (from < 21) {
+            // The column that says whose enrolment is unfinished. A row written
+            // before it existed keeps a null, which reads as "this store's own
+            // device" — the only device that could have written it.
+            //
+            // **Only for a store that already had the table.** A store older
+            // than v19 gets the table created just above, in the shape this
+            // build defines — column and all — so adding the column again
+            // would fail on a duplicate.
+            if (from >= 19) {
+              await migrator.addColumn(
+                pendingKeyAdoptions,
+                pendingKeyAdoptions.deviceMemberId,
+              );
+            }
           }
         },
       );

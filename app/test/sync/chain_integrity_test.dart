@@ -1312,6 +1312,83 @@ void main() {
       expect(authored, hasLength(mine.length));
     });
 
+    test('a former key\'s unsent row does not hold a keep-ours settlement '
+        'open', () async {
+      // A device that enrolled again under a new key holds the former key's
+      // rows in the same outbox, and they stay unsent for good: they are
+      // another Member's positions and this key cannot post them.
+      //
+      // The keep-ours settlement asks whether every row from the agreed
+      // position onwards has been acknowledged, and it must ask about *this*
+      // Member's rows only. A row that can never be sent is a row that is
+      // never acknowledged, and counting it would leave the accusation decided
+      // and unresolved for ever.
+      await a.authorLocal(workspace, 'one');
+      await a.authorLocal(workspace, 'two');
+      await a.sync();
+      final ownSeqs = [
+        for (final row in await a.loggedOps())
+          if (row.authorMemberId == a.identity.memberId) row.seq,
+      ]..sort();
+      // The server forgets this device's last write: the rollback the User
+      // answers by keeping its own work.
+      workspace.server.rollbackToSeq(ownSeqs.last - 1);
+      await a.authorLocal(workspace, 'three');
+      await a.sync();
+      final rollback =
+          (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!;
+      final from = rollback.repostFromAuthorSeq!;
+      expect(from, isNotNull);
+
+      // The former key's row, above the agreed position.
+      final former = await MemberIdentity.generate();
+      final formerEnvelope = await former.signer.buildEnvelope(
+        OpHeader(
+          workspaceId: workspace.workspaceId,
+          opClass: opClassContent,
+          opId: _uuid.v4(),
+          authorMemberId: former.memberId,
+          authorKeyId: former.keyId,
+          authorSeq: from + 50,
+        ),
+        frameBody(Uint8List.fromList(utf8.encode(jsonEncode({
+          'collection': _harnessCollection,
+          'id': _docId(workspace),
+          'fields': {
+            'step': {'v': 'signed by another key'},
+          },
+          'hlc': [workspace.clock.nowMs, 0, former.memberIdHex],
+        })))),
+      );
+      await a.database.into(a.database.outbox).insert(
+            OutboxCompanion.insert(
+              workspaceId: a.client.workspaceId,
+              opId: 'former-keys-row',
+              authorSeq: from + 50,
+              envelope: formerEnvelope,
+              capturedAt: DateTime.utc(2026, 8, 1),
+              authorMemberId: Value(former.memberId),
+            ),
+          );
+
+      await a.client.resolveAlarm(rollback.id, AlarmResolution.keptOurs);
+      await a.sync();
+
+      // This Member's own writes from the agreed position onwards have been
+      // acknowledged, so the accusation is settled.
+      final settled =
+          (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!;
+      expect(settled.resolution, AlarmResolution.keptOurs.code);
+      expect(settled.resolvedAt, isNotNull);
+
+      // And the former key's row is still unsent, as it must be: it is that
+      // Member's history, and this key cannot post it.
+      final formerRow = await (a.database.select(a.database.outbox)
+            ..where((row) => row.opId.equals('former-keys-row')))
+          .getSingle();
+      expect(formerRow.sentAt, isNull);
+    });
+
     test('an unsent write is authored again under the new key at its original '
         'clocks', () async {
       await a.authorLocal(workspace, 'mine');

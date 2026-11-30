@@ -149,4 +149,48 @@ void main() {
 
     await closeUpgraded();
   });
+
+  test('an upgrade from the previous version names the device key a pending '
+      'adoption belongs to', () async {
+    final directory =
+        await Directory.systemTemp.createTemp('adoption-migration-v21');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/sync.sqlite');
+
+    // A device whose enrolment stopped before it adopted a Workspace's epoch
+    // keys: the record is there, and it names no device key, because the
+    // column that says which key did not exist yet.
+    final current = SyncDatabase(NativeDatabase(file));
+    await current.customStatement(
+      'INSERT INTO pending_key_adoptions (workspace_id, user_id) VALUES (?, ?)',
+      ['11111111-2222-4333-8444-555555555555', 'a-user'],
+    );
+    await dropColumnsAddedAfter(current, 20);
+    await current.customStatement('PRAGMA user_version = 20');
+    await current.close();
+
+    final upgraded = SyncDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    // The first query opens the store and runs the upgrade.
+    await upgraded.customSelect('SELECT 1').get();
+
+    // The record is still there, and it still says what it said: the upgrade
+    // decides nothing.
+    final rows = await upgraded.select(upgraded.pendingKeyAdoptions).get();
+    expect(rows, hasLength(1));
+    expect(rows.single.workspaceId, '11111111-2222-4333-8444-555555555555');
+    expect(rows.single.userId, 'a-user');
+    expect(
+      rows.single.deviceMemberId,
+      isNull,
+      reason: 'a record written before the column existed names no device, '
+          'and it belongs to the device that owns this store',
+    );
+
+    final version = await upgraded.customSelect('PRAGMA user_version').get();
+    expect(
+      version.single.read<int>('user_version'),
+      SyncDatabase.supportedSchemaVersion,
+    );
+  });
 }

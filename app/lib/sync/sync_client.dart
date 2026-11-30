@@ -441,7 +441,7 @@ class SyncClient {
 
   // --- Pending key adoption --------------------------------------------------
 
-  /// Whether this device's enrolment in this Workspace has not finished its
+  /// Whether **this device's** enrolment in this Workspace has not finished its
   /// key plane — it is registered there and holds none of the Workspace's epoch
   /// keys.
   ///
@@ -449,27 +449,44 @@ class SyncClient {
   /// key says nothing about whether the Workspace is encrypted, so the fact
   /// that the ceremony is unfinished has to be recorded (see
   /// `PendingKeyAdoptions`).
+  ///
+  /// **Scoped to this device's key.** A device that is set up again under a new
+  /// key runs a second ceremony over the same store, and that ceremony's
+  /// window is the *new* key's: the old key is enrolled and holds its keys.
+  /// A record that named only the Workspace would leave the old device reading
+  /// as half-enrolled after an attempt that failed, and it would stop syncing
+  /// with nothing on the screen to say why.
+  ///
+  /// A record written before the column existed names no device, and belongs to
+  /// the device that owns this store — the only one that could have written it.
   Future<bool> isKeyAdoptionPending() async {
     final row = await (_db.select(_db.pendingKeyAdoptions)
           ..where((row) =>
               row.workspaceId.equals(workspaceId) &
               row.userId.equals(userId)))
         .getSingleOrNull();
-    return row != null;
+    if (row == null) return false;
+    return row.deviceMemberId == null ||
+        row.deviceMemberId == identity.memberId;
   }
 
   /// Record that this device's enrolment in this Workspace has not finished its
   /// key plane yet.
   ///
   /// The record is a **set**: writing it twice is the same fact written twice,
-  /// so a second write is ignored rather than made into a second row.
+  /// so a second write replaces the row rather than making a second one — and
+  /// replacing rather than ignoring is what keeps the record honest when a
+  /// *different* device key writes it. The row names the key that is
+  /// enrolling, so a key that is not this device's leaves this device's own
+  /// record alone.
   Future<void> markKeyAdoptionPending() async {
     await _db.into(_db.pendingKeyAdoptions).insert(
           PendingKeyAdoptionsCompanion.insert(
             workspaceId: workspaceId,
             userId: userId,
+            deviceMemberId: Value(identity.memberId),
           ),
-          mode: InsertMode.insertOrIgnore,
+          mode: InsertMode.insertOrReplace,
         );
   }
 
@@ -1305,11 +1322,19 @@ class SyncClient {
   /// device last agreed on, so every row from there onwards is part of it: the
   /// accusation is settled when the last of them has been acknowledged, and not
   /// before.
+  ///
+  /// **This device's own key's rows only.** A device that enrolled again under a
+  /// new key holds the former key's rows in the same outbox, and those rows
+  /// stay unsent for good: they are another Member's positions and this key
+  /// cannot post them. Counting them here would leave the accusation decided
+  /// and unresolved for ever, because a row that can never be sent is a row
+  /// that is never acknowledged.
   Expression<bool> _noUnsentOutboxRowFrom(int from) => notExistsQuery(
         _db.select(_db.outbox)
           ..where((row) =>
               row.workspaceId.equals(workspaceId) &
               row.authorSeq.isBiggerOrEqualValue(from) &
+              row.authorMemberId.equals(identity.memberId) &
               row.sentAt.isNull()),
       );
 

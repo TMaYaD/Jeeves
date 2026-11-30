@@ -829,6 +829,30 @@ void main() {
       expect(find.text(syncHealthReEnrolFailed), findsOneWidget);
       expect(find.text(syncHealthReEnrolLabel), findsOneWidget);
     });
+
+    testWidgets('a decided row shows the progress bar and no button',
+        (tester) async {
+      // The decision is the User's answer; the resolution is the server
+      // acknowledging the upload that answer set in motion. Between the two
+      // the row is decided and unresolved, and it offers nothing: the answer
+      // has been given.
+      await tester.pumpWidget(_screenOverConditions(
+        [
+          serverAheadCondition(
+            resolutions: const [],
+            resolutionInFlight: true,
+          ),
+        ],
+        userId: 'sim-user',
+      ));
+      // The bar is an indeterminate animation, so the frame is pumped rather
+      // than settled: it never stops moving.
+      await tester.pump();
+
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(TextButton), findsNothing);
+      expect(find.text(syncHealthResolutionInFlightSentence), findsOneWidget);
+    });
   });
 
   group('E1c a device whose missing change was accepted is not asked about again',

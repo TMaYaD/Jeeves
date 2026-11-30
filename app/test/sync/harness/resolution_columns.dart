@@ -37,6 +37,9 @@ const Map<int, List<(String, String)>> columnsAddedAt = {
     ('outbox', 'author_member_id'),
     ('outbox', 'carried_over_at'),
   ],
+  21: [
+    ('pending_key_adoptions', 'device_member_id'),
+  ],
 };
 
 /// Take out of [database] every column that a store at [version] did not have,
@@ -46,10 +49,6 @@ const Map<int, List<(String, String)>> columnsAddedAt = {
 /// Shared later tables are removed here too. Each fixture removes any other
 /// tables absent from its target version before it opens the store again.
 Future<void> dropColumnsAddedAfter(SyncDatabase database, int version) async {
-  // v19 added the enrolment's pending key-adoption record.
-  if (version < 19) {
-    await database.customStatement('DROP TABLE IF EXISTS pending_key_adoptions');
-  }
   // v13 added the vault's table; a store from before it does not hold it.
   if (version < 13) {
     await database.customStatement('DROP TABLE IF EXISTS vault_page_bases');
@@ -71,5 +70,11 @@ Future<void> dropColumnsAddedAfter(SyncDatabase database, int version) async {
     for (final (table, column) in entry.value) {
       await database.customStatement('ALTER TABLE $table DROP COLUMN $column');
     }
+  }
+  // v19 added the enrolment's pending key-adoption record, and it is dropped
+  // **after** the columns above: the table holds a column a later version
+  // added, and a table that is not there cannot have a column taken from it.
+  if (version < 19) {
+    await database.customStatement('DROP TABLE IF EXISTS pending_key_adoptions');
   }
 }
