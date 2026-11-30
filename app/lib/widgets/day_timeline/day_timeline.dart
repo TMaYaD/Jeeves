@@ -720,7 +720,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
           child: SingleChildScrollView(
             controller: _scrollController,
             child: SizedBox(
-              height: totalMinutes * _pixelsPerMinute,
+              height: _contentHeight(totalMinutes),
               child: DragTarget<String>(
             onAcceptWithDetails: _onDrop,
             builder: (context, _, _) => Stack(
@@ -1009,6 +1009,25 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   ({double top, double bottom}) _drawnBounds(PlacedPiece piece) {
     final top = piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute;
     return (top: top, bottom: top + _drawnHeight(piece));
+  }
+
+  /// The height the scrollable content needs, in pixels.
+  ///
+  /// The window says how much of the day is drawn, but a tile can be drawn
+  /// taller than its time: a tile kept at its window's start needs a line of
+  /// its own to say why. The content is tall enough for the tallest tile as
+  /// it is drawn, so a tile near the end of the day is not cut off, and the
+  /// line that says why can be scrolled to.
+  double _contentHeight(int windowMinutes) {
+    final windowHeight = windowMinutes * _pixelsPerMinute;
+    var height = windowHeight;
+    for (final placement in _layout.entries) {
+      for (final piece in placement.pieces) {
+        final bottom = _drawnBounds(piece).bottom;
+        if (bottom > height) height = bottom;
+      }
+    }
+    return height;
   }
 
   /// The piece kept whole at the start of its window, when the placement has

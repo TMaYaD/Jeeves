@@ -647,5 +647,33 @@ void main() {
           reason: 'the metadata does not push the title out of the tile');
       expect(title.width, greaterThan(0));
     });
+
+    testWidgets('a kept tile near the end of the day is not cut off',
+        (tester) async {
+      // The day runs 09:00 to 17:00. The Outcome is kept at 16:40, and its
+      // tile is drawn taller than its fifteen minutes, because it carries a
+      // line of its own to say why. The scrollable content has to be tall
+      // enough to hold it, or the reason is cut off at the bottom of the
+      // day and cannot be scrolled to.
+      await tester.pumpWidget(_app([
+        _entry('kept', 15,
+            timeContext: _fridayWindow(16 * 60 + 40, 16 * 60 + 50)),
+      ], availableMinutes: 480));
+
+      final tile = find.byKey(const Key('day_timeline_tile_kept_1'));
+      final timelineScroll = find
+          .ancestor(of: tile, matching: find.byType(SingleChildScrollView))
+          .first;
+      final content =
+          find.descendant(of: timelineScroll, matching: find.byType(SizedBox))
+              .first;
+
+      final tileRect = tester.getRect(tile);
+      final contentRect = tester.getRect(content);
+
+      expect(tileRect.bottom, lessThanOrEqualTo(contentRect.bottom + 0.01),
+          reason: 'the tile is drawn inside the scrollable content');
+      expect(find.text('Window too short'), findsOneWidget);
+    });
   });
 }
