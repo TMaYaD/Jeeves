@@ -476,8 +476,12 @@ void main() {
       );
       await switchOn(gymId);
 
+      // The Habit histories stream re-reads after each write, so the first
+      // snapshot can still hold both Habits from before the second pause
+      // landed. Wait for the settled one: the snapshot that has dropped the
+      // Habit paused for the whole horizon.
       final snapshot = await waitForSnapshot(
-        (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).isNotEmpty,
+        (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).length == 1,
       );
 
       final habits = placeIn(snapshot, gymId)!.dueHabits;
