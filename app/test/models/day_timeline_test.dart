@@ -33,6 +33,11 @@ final _storeHours = TimeWindowHours.create({
   for (var d = 1; d <= 7; d++) d: (startMinute: 11 * 60, endMinute: 20 * 60),
 })!;
 
+/// A one-hour window at 11:00: too short for a two-hour Outcome.
+final _oneHourStore = TimeWindowHours.create({
+  for (var d = 1; d <= 7; d++) d: (startMinute: 11 * 60, endMinute: 12 * 60),
+})!;
+
 DayTimelineEntry _windowed(String id, int minutes, TimeWindowHours hours,
         {TimeContext? timeContext}) =>
     DayTimelineEntry(
@@ -528,6 +533,57 @@ void main() {
       })!;
       expect(_windowed('a', 60, _storeHours).layoutSignature,
           isNot(_windowed('a', 60, evening).layoutSignature));
+    });
+  });
+
+  group('flowDay with a window too short for the estimate', () {
+    test('the Outcome is kept whole at the start of its window', () {
+      final layout = _flowWith([_windowed('a', 120, _oneHourStore)]);
+      final a = layout.entryFor('a');
+      expect(a.status, PlacementStatus.placed);
+      expect(a.pieces, hasLength(1));
+      expect(a.pieces.single.start, _at(11));
+      expect(a.pieces.single.minutes, 120);
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowTooShort);
+      expect(a.unplacedMinutes, 0);
+    });
+
+    test('a piece that has started keeps the reason after a re-flow', () {
+      final last = LastDayLayout();
+      _flow(last, [_windowed('a', 120, _oneHourStore)], now: _at(9));
+      final layout = _flow(last, [_windowed('a', 120, _oneHourStore)],
+          now: _at(11, 30));
+      final a = layout.entryFor('a');
+      expect(a.pieces.single.start, _at(11));
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowTooShort);
+    });
+
+    test('a carried-on Sprint keeps the reason on the ordinary piece', () {
+      final entries = [_windowed('a', 120, _oneHourStore)];
+      final last = LastDayLayout();
+      flowDay(
+        scope: 'day',
+        last: last,
+        now: _at(9),
+        flowOrigin: _at(9),
+        availableMinutes: 660,
+        chunkUnitMinutes: 23,
+        entries: entries,
+      );
+      final layout = flowDay(
+        scope: 'day',
+        last: last,
+        now: _at(13),
+        flowOrigin: _at(9),
+        availableMinutes: 660,
+        chunkUnitMinutes: 23,
+        entries: entries,
+        carriedOn: [CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(13))],
+      );
+      final pieces = layout.entryFor('a').pieces;
+      expect(pieces, hasLength(2));
+      final ordinary = pieces.firstWhere((p) => p.carriedOnAt == null);
+      expect(ordinary.windowShortfall, WindowShortfall.windowTooShort);
     });
   });
 
