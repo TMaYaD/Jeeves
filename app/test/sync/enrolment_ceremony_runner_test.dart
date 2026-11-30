@@ -16,7 +16,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show ApplyInterceptor, driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, BooleanExpressionOperators, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/screens/enrolment/enrolment_ceremony_runner.dart';
@@ -1325,6 +1326,198 @@ void main() {
     // Workspace became encrypted.
     expect(await epochHeld(first, defaultWorkspaceId(_userId)), isNull,
         reason: 'a Workspace whose content this device refused is not keyed '
+            'over it');
+    expect(server.keyedEpochs(defaultWorkspaceId(_userId)), isEmpty,
+        reason: 'the Workspace holds no wrap set');
+  });
+
+  test('a resumed founding does not key a Workspace whose content is held in '
+      'quarantine', () async {
+    final first = await phone();
+    final passphrase = await first.runner.generatePassphrase();
+
+    // The key-wrap upload is the last thing the ceremony does in a Workspace,
+    // so failing it stops the founding after the default Workspace was claimed
+    // and before it held a key.
+    first.faults.failKeyWrapsForWorkspaceId = defaultWorkspaceId(_userId);
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // Another device enrols on the passphrase and joins the default Workspace
+    // — which nobody has keyed — and is stopped before it claims the
+    // preferences one, so the founder still has a Workspace of its own to
+    // find.
+    final second = await phone();
+    second.link.failNextPullForWorkspaceId = userPreferencesWorkspaceId(_userId);
+    await expectLater(
+      second.runner.resume(passphrase),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // The second device writes to the default Workspace. Nothing holds a key
+    // for it, so what it writes travels in the clear at epoch 0.
+    await second.stack.defaultClient.capture(
+      collection: 'todo',
+      entityId: _contentEntityId,
+      fields: {'title': 'written while the founder was away'},
+    );
+    await second.stack.defaultClient.sync();
+
+    final content = contentOps();
+    expect(content, hasLength(1));
+    expect(content.single.header!.suite, suitePlaintextV1);
+    expect(content.single.header!.keyEpoch, 0);
+
+    // The server withholds the op the content op chains to. The founder's pull
+    // therefore brings it the content op without the predecessor that op
+    // names, and it refuses it as an `author_chain_gap` — which quarantines
+    // the envelope and writes **no op-log row**, so the content sits in
+    // neither the log nor the queue the mint guard reads.
+    final peerId = second.stack.identity.memberId;
+    final predecessor = server.storedOps.firstWhere(
+      (op) =>
+          op.workspaceId == defaultWorkspaceId(_userId) &&
+          op.header?.authorMemberId == peerId &&
+          op.header?.authorSeq == content.single.header!.authorSeq - 1,
+    );
+    server.omitSeqs.add(predecessor.seq);
+
+    // The founder resumes. Its own choice is honoured — the Root the escrow
+    // carries is the Root it recorded — and the preferences Workspace, which
+    // nobody else claimed, is its own to found and to key.
+    await first.runner.resume(passphrase);
+
+    // The content op is held in quarantine, and nowhere else: a gap refusal
+    // never reaches the op log.
+    final quarantined = await (first.database.select(first.database.quarantinedOps)
+          ..where((row) =>
+              row.workspaceId.equals(defaultWorkspaceId(_userId))))
+        .get();
+    final held = [
+      for (final row in quarantined)
+        if (sameBytes(row.envelope, content.single.envelope)) row,
+    ];
+    expect(held, hasLength(1),
+        reason: 'the content op is held in quarantine');
+    expect(held.single.reason, SyncRejectionReason.authorChainGap.code,
+        reason: 'it is held for want of its predecessor');
+
+    final logged = await (first.database.select(first.database.opLog)
+          ..where((row) => row.workspaceId.equals(defaultWorkspaceId(_userId))))
+        .get();
+    expect(
+      [for (final row in logged)
+        if (sameBytes(row.envelope, content.single.envelope)) row],
+      isEmpty,
+      reason: 'a chain-gap refusal writes no op-log row',
+    );
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled);
+
+    // The preferences Workspace is keyed at epoch 0: the choice was read back
+    // and honoured. Without that, the next assertion would hold for the wrong
+    // reason — a Workspace that is not keyed because the choice was lost
+    // looks exactly like one that is not keyed because of the guard below.
+    final prefs = userPreferencesWorkspaceId(_userId);
+    expect(await epochHeld(first, prefs), 0,
+        reason: 'the preferences Workspace was empty, so it was keyed');
+    expect(server.keyedEpochs(prefs), [0]);
+
+    // The default Workspace is not. Its epoch 0 is not empty: the content the
+    // peer wrote is waiting in the founder's quarantine for the predecessor
+    // that would let it apply, and it is applied history on the device that
+    // wrote it. Keying epoch 0 over it would make it unreadable exactly when
+    // the Workspace became encrypted.
+    expect(await epochHeld(first, defaultWorkspaceId(_userId)), isNull,
+        reason: 'a Workspace whose content is held in quarantine is not keyed '
+            'over it');
+    expect(server.keyedEpochs(defaultWorkspaceId(_userId)), isEmpty,
+        reason: 'the Workspace holds no wrap set');
+  });
+
+  test('a resumed founding does not key a Workspace whose content is only in '
+      'its own queue', () async {
+    final first = await phone();
+    final passphrase = await first.runner.generatePassphrase();
+
+    // The key-wrap upload is the last thing the ceremony does in a Workspace,
+    // so failing it stops the founding after the default Workspace was claimed
+    // and before it held a key.
+    first.faults.failKeyWrapsForWorkspaceId = defaultWorkspaceId(_userId);
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // The founder writes to the default Workspace and does not sync it. The
+    // op sits in the founder's own queue, in the clear at epoch 0, because
+    // nothing holds a key for that Workspace.
+    await first.stack.defaultClient.capture(
+      collection: 'todo',
+      entityId: _contentEntityId,
+      fields: {'title': 'written before the resume'},
+    );
+
+    final unsent = await (first.database.select(first.database.outbox)
+          ..where((row) =>
+              row.workspaceId.equals(defaultWorkspaceId(_userId)) &
+              row.sentAt.isNull()))
+        .get();
+    expect(unsent, hasLength(1),
+        reason: 'the founder wrote one op and has not sent it');
+    final written = unsent.single.envelope;
+
+    // The founder resumes. The resume pulls before it flushes the queue, so
+    // the write is in the queue and not yet in the pulled log when the guard
+    // reads both.
+    await first.runner.resume(passphrase);
+
+    final queued = await (first.database.select(first.database.outbox)
+          ..where((row) =>
+              row.workspaceId.equals(defaultWorkspaceId(_userId))))
+        .get();
+    expect(
+      [for (final row in queued) if (sameBytes(row.envelope, written)) row],
+      hasLength(1),
+      reason: 'the write is in the founder\'s own queue',
+    );
+
+    final logged = await (first.database.select(first.database.opLog)
+          ..where((row) => row.workspaceId.equals(defaultWorkspaceId(_userId))))
+        .get();
+    expect(
+      [for (final row in logged) if (sameBytes(row.envelope, written)) row],
+      isEmpty,
+      reason: 'the pulled log does not hold it: the resume pulled before it '
+          'flushed the queue',
+    );
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled);
+
+    // The preferences Workspace is keyed at epoch 0: the choice was read back
+    // and honoured. Without that, the next assertion would hold for the wrong
+    // reason — a Workspace that is not keyed because the choice was lost
+    // looks exactly like one that is not keyed because of the guard below.
+    final prefs = userPreferencesWorkspaceId(_userId);
+    expect(await epochHeld(first, prefs), 0,
+        reason: 'the preferences Workspace was empty, so it was keyed');
+    expect(server.keyedEpochs(prefs), [0]);
+
+    // The default Workspace is not. Its epoch 0 is not empty: the founder's
+    // own write is in its queue, in the clear, and keying epoch 0 over it
+    // would make it unreadable exactly when the Workspace became encrypted.
+    expect(await epochHeld(first, defaultWorkspaceId(_userId)), isNull,
+        reason: 'a Workspace whose content is only in the queue is not keyed '
             'over it');
     expect(server.keyedEpochs(defaultWorkspaceId(_userId)), isEmpty,
         reason: 'the Workspace holds no wrap set');
