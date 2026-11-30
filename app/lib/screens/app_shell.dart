@@ -93,14 +93,15 @@ class AppShell extends ConsumerWidget {
     // Every other shell route supplies none.
     final showReplan =
         location == '/focus' && ref.watch(hasOpenSessionProvider);
-    // While Inbox too full or the Weekly Review holds the Today's Tasks empty
-    // state, the same slot offers Daily Planning, which that nudge has pushed
-    // out of the empty state. Exclusive with Re-plan: the empty state only
-    // renders without an open session.
+    // While a live Focus, Inbox too full or the Weekly Review holds the Today's
+    // Tasks empty state, the same slot offers Daily Planning, which that nudge
+    // has pushed out of the empty state. Exclusive with Re-plan: the empty
+    // state only renders without an open session.
     final head = ref.watch(nudgeSurfaceHeadProvider);
     final planningPushedOut = location == '/focus' &&
         !showReplan &&
-        (head is InboxTooFullHead ||
+        (head is LiveFocusHead ||
+            head is InboxTooFullHead ||
             (head is RitualHead && head.ritual == RitualId.weeklyReview));
     final pageActions = showReplan
         ? [

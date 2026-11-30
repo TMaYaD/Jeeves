@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jeeves/models/ritual.dart';
+import 'package:jeeves/database/gtd_database.dart' show Todo;
+import 'package:jeeves/providers/focus_session_provider.dart';
+import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/nudge_triggers.dart';
 import 'package:jeeves/providers/system_trust_provider.dart';
@@ -51,6 +54,8 @@ void main() {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => false),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           // Daily Planning's and Evening Shutdown's Unfinished Trigger reads the
           // live session stream, which hangs a widget test (docs/TESTING.md);
           // its own behaviour is covered in unfinished_ceremony_*_test.dart.
@@ -75,6 +80,8 @@ void main() {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => false),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           // Daily Planning's and Evening Shutdown's Unfinished Trigger reads the
           // live session stream, which hangs a widget test (docs/TESTING.md);
           // its own behaviour is covered in unfinished_ceremony_*_test.dart.
@@ -98,6 +105,8 @@ void main() {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => false),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           // Daily Planning's and Evening Shutdown's Unfinished Trigger reads the
           // live session stream, which hangs a widget test (docs/TESTING.md);
           // its own behaviour is covered in unfinished_ceremony_*_test.dart.
@@ -126,6 +135,8 @@ void main() {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => false),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           // Daily Planning's and Evening Shutdown's Unfinished Trigger reads the
           // live session stream, which hangs a widget test (docs/TESTING.md);
           // its own behaviour is covered in unfinished_ceremony_*_test.dart.
@@ -158,6 +169,8 @@ void main() {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => false),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           // Daily Planning's and Evening Shutdown's Unfinished Trigger reads the
           // live session stream, which hangs a widget test (docs/TESTING.md);
           // its own behaviour is covered in unfinished_ceremony_*_test.dart.
@@ -190,6 +203,8 @@ void main() {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => false),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           // Daily Planning's and Evening Shutdown's Unfinished Trigger reads the
           // live session stream, which hangs a widget test (docs/TESTING.md);
           // its own behaviour is covered in unfinished_ceremony_*_test.dart.
@@ -220,6 +235,8 @@ void main() {
         await tester.pumpWidget(ProviderScope(
           overrides: [
             inboxTooFullProvider.overrideWith((ref) => false),
+            // No Outcome in Focus: the live Sprint timer would reach a real store.
+            liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           // Daily Planning's and Evening Shutdown's Unfinished Trigger reads the
           // live session stream, which hangs a widget test (docs/TESTING.md);
           // its own behaviour is covered in unfinished_ceremony_*_test.dart.
@@ -253,6 +270,8 @@ void main() {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => false),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           // Daily Planning's and Evening Shutdown's Unfinished Trigger reads the
           // live session stream, which hangs a widget test (docs/TESTING.md);
           // its own behaviour is covered in unfinished_ceremony_*_test.dart.
@@ -329,11 +348,71 @@ void main() {
     });
   });
 
+  group('live Focus', () {
+    Future<void> pump(WidgetTester tester) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          liveFocusOutcomeIdProvider.overrideWith((ref) => 'f1'),
+          taskDetailTodoProvider.overrideWith(
+            (ref, id) => Stream.value(Todo(
+              id: id,
+              title: 'Write the report',
+              userId: 'local',
+              createdAt: DateTime(2030),
+              intent: 'next',
+            )),
+          ),
+          // Everything it outranks is due.
+          inboxTooFullProvider.overrideWith((ref) => true),
+          unprocessedCaptureCountProvider.overrideWith((ref) => 51),
+          nudgeQueueProvider
+              .overrideWith((ref) => const [RitualId.weeklyReview]),
+          nudgeBannerEnabledProvider.overrideWith((ref, r) => true),
+          weeklyReviewDaysLateProvider.overrideWith((ref) => 3),
+          unfinishedReviewTriggerProvider
+              .overrideWith((ref) => TriggerState.idle),
+        ],
+        child: MaterialApp.router(routerConfig: _router()),
+      ));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    final banner = find.byKey(const Key('live_focus_banner_visible'));
+
+    testWidgets('sits ahead of Inbox too full and the Weekly Review',
+        (tester) async {
+      await pump(tester);
+      expect(banner, findsOneWidget);
+      expect(find.byKey(const Key('inbox_too_full_banner_visible')),
+          findsNothing);
+      expect(find.byKey(const Key('periodic_review_banner_visible')),
+          findsNothing);
+    });
+
+    testWidgets('names the Outcome in Focus and has no ✕', (tester) async {
+      await pump(tester);
+      expect(find.text('Still in Focus, sir.'), findsOneWidget);
+      expect(find.text('Write the report'), findsOneWidget);
+      expect(find.text('Back to it  →'), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsNothing);
+    });
+
+    testWidgets('a swipe does not dismiss it', (tester) async {
+      await pump(tester);
+      await tester.drag(banner, const Offset(-300, 0));
+      await tester.pump();
+      expect(banner, findsOneWidget);
+    });
+  });
+
   group('Inbox too full', () {
     Future<void> pump(WidgetTester tester, {int count = 51}) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => count > 50),
+          // No Outcome in Focus: the live Sprint timer would reach a real store.
+          liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           unprocessedCaptureCountProvider.overrideWith((ref) => count),
           nudgeQueueProvider
               .overrideWith((ref) => const [RitualId.weeklyReview]),

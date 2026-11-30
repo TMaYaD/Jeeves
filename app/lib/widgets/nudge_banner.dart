@@ -7,6 +7,8 @@
 ///
 /// **Inbox too full** is not in the queue: it sits ahead of it
 /// ([nudgeSurfaceHeadProvider]), is untinted, and cannot be swiped away.
+/// **A live Focus** sits ahead of everything: while an Outcome is in Focus its
+/// Banner leads back to Focus Mode, and it cannot be swiped away either.
 ///
 /// Replaces the three bespoke per-Ritual banner widgets with one
 /// queue-driven widget parametrised by a per-Ritual chrome matrix.
@@ -19,6 +21,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/ritual.dart';
+import '../providers/focus_session_provider.dart'
+    show focusModeProvider, liveFocusOutcomeIdProvider;
 import '../providers/focus_session_planning_settings_provider.dart';
 import '../providers/nudge_provider.dart';
 import '../providers/nudge_triggers.dart'
@@ -27,6 +31,7 @@ import '../providers/periodic_review_settings_provider.dart'
     show periodicReviewBannerEnabledProvider;
 import '../providers/inbox_provider.dart' show inboxNotifierProvider;
 import '../providers/shutdown_settings_provider.dart';
+import '../providers/task_detail_provider.dart' show taskDetailTodoProvider;
 import '../providers/system_trust_provider.dart'
     show
         inboxTooFullProvider,
@@ -59,12 +64,24 @@ final bannerVisibleRitualProvider = Provider<RitualId?>((ref) {
   return null;
 });
 
-/// What occupies the nudge slot on the Banner and the Now screen: Inbox too
-/// full ahead of the Nudge queue, otherwise the first Banner-enabled member of
-/// the queue. Inbox too full is not a Ritual, so it has no Nudge state, no
-/// dismiss and no Notification.
+/// What occupies the nudge slot on the Banner and the Now screen: a live
+/// Focus ahead of everything, then Inbox too full ahead of the Nudge queue,
+/// otherwise the first Banner-enabled member of the queue. Neither of the two
+/// is a Ritual, so they have no Nudge state, no dismiss and no Notification.
 sealed class NudgeSurfaceHead {
   const NudgeSurfaceHead();
+}
+
+/// An Outcome is in Focus — in a FocusSession or ad hoc. Engaging another is
+/// refused until it ends, so the way back to it must always be one tap away.
+class LiveFocusHead extends NudgeSurfaceHead {
+  const LiveFocusHead(this.outcomeId);
+  final String outcomeId;
+  @override
+  bool operator ==(Object other) =>
+      other is LiveFocusHead && other.outcomeId == outcomeId;
+  @override
+  int get hashCode => outcomeId.hashCode;
 }
 
 class InboxTooFullHead extends NudgeSurfaceHead {
@@ -85,6 +102,8 @@ class RitualHead extends NudgeSurfaceHead {
 }
 
 final nudgeSurfaceHeadProvider = Provider<NudgeSurfaceHead?>((ref) {
+  final liveFocusId = ref.watch(liveFocusOutcomeIdProvider);
+  if (liveFocusId != null) return LiveFocusHead(liveFocusId);
   if (ref.watch(inboxTooFullProvider)) return const InboxTooFullHead();
   final ritual = ref.watch(bannerVisibleRitualProvider);
   return ritual == null ? null : RitualHead(ritual);
@@ -111,7 +130,8 @@ class NudgeSurfaceContent {
   final Color inkMuted;
   final IconData icon;
 
-  /// Opens the Ceremony, or for Inbox too full the oldest Capture.
+  /// Opens the Ceremony, for Inbox too full the oldest Capture, or for a live
+  /// Focus, Focus Mode.
   final Future<void> Function(BuildContext context) open;
 }
 
@@ -119,6 +139,31 @@ bool _openingInboxClarification = false;
 
 NudgeSurfaceContent nudgeSurfaceContent(WidgetRef ref, NudgeSurfaceHead head) {
   switch (head) {
+    case LiveFocusHead(:final outcomeId):
+      final skin = _liveFocusSkin;
+      final quip = skin.quips.single;
+      return NudgeSurfaceContent(
+        title: quip.title,
+        // The Outcome's title, so the user knows what they are going back to.
+        sub: ref.watch(taskDetailTodoProvider(outcomeId)).value?.title ?? '',
+        cta: quip.cta,
+        accent: skin.accent,
+        ink: skin.ink,
+        inkMuted: skin.inkMuted,
+        icon: skin.icon,
+        open: (context) async {
+          // After a restart only the open stint survives: resume the Focus
+          // from it first, or Focus Mode would bounce straight back out (it
+          // leaves when no Focus is active).
+          if (ref.read(focusModeProvider).activeTodoId == null) {
+            final resumed =
+                await ref.read(focusModeProvider.notifier).resumeFromActiveLog();
+            if (!resumed || !context.mounted) return;
+          }
+          // Pushed, so leaving Focus Mode returns to the view the Banner was on.
+          await context.push('/focus/active');
+        },
+      );
     case InboxTooFullHead():
       final pair = _inboxTooFullPair(
         count: ref.watch(unprocessedCaptureCountProvider),
@@ -187,6 +232,15 @@ class NudgeBanner extends ConsumerWidget {
     final content = nudgeSurfaceContent(ref, head);
 
     switch (head) {
+      case LiveFocusHead():
+        return _BannerContent(
+          key: const Key('live_focus_banner_visible'),
+          skin: _liveFocusSkin,
+          quip: _Quip(content.title, content.sub, content.cta),
+          onTap: () => content.open(context),
+          // No swipe: it clears only when the Focus ends.
+          onDismiss: null,
+        );
       case InboxTooFullHead():
         return _BannerContent(
           key: const Key('inbox_too_full_banner_visible'),
@@ -391,6 +445,24 @@ final _skins = <RitualId, _Skin>{
     pulseToScale: 1.08,
   ),
 };
+
+/// A live Focus wears Focus Mode's blue, so it reads as the way back there.
+const _liveFocusSkin = _Skin(
+  quips: [
+    _Quip('Still in Focus, sir.', '', 'Back to it  →'),
+  ],
+  quipSeedOffset: 0,
+  route: '/focus/active',
+  bg: Color(0xFFEFF6FF), // blue-50
+  accent: Color(0xFF2667B7), // Focus Mode's Start/Done blue
+  ink: Color(0xFF1E3A8A), // blue-900
+  inkMuted: Color(0xFF1E40AF), // blue-800
+  borderTint: 0x222667B7,
+  icon: Icons.center_focus_strong,
+  pulseDuration: Duration(milliseconds: 1400),
+  pulseFromScale: 0.92,
+  pulseToScale: 1.08,
+);
 
 /// Inbox too full is untinted: ink on white, no pulse, a filled-ink button.
 const _inboxTooFullSkin = _Skin(

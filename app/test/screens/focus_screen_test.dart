@@ -22,6 +22,9 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
+import 'package:jeeves/providers/focus_session_provider.dart';
+import 'package:jeeves/providers/sprint_timer_provider.dart';
+import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/nudge_triggers.dart';
 import 'package:jeeves/providers/system_trust_provider.dart';
@@ -32,6 +35,7 @@ import 'package:jeeves/widgets/nudge_banner.dart';
 import 'package:jeeves/screens/focus_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/active_focus_harness.dart';
 import '../test_helpers.dart';
 
 // ---------------------------------------------------------------------------
@@ -107,6 +111,10 @@ Widget _buildScreen({
   Map<String, bool> timeboxed = const {},
   // The domain store the screen reads, when a test drives a path that writes.
   GtdDatabase? db,
+  // The Outcome in Focus, when a test drives the live Focus nudge.
+  String? focusedOutcomeId,
+  // A fixed Sprint timer, when a test needs one running.
+  SprintTimerState? sprintState,
 }) {
   final router = GoRouter(
     initialLocation: '/focus',
@@ -158,6 +166,17 @@ Widget _buildScreen({
           .overrideWith(() => _MockFocusSessionPlanningNotifier()),
       focusSettingsProvider.overrideWith(() => _MockFocusSettingsNotifier()),
       nudgeSurfaceHeadProvider.overrideWith((ref) => head),
+      if (sprintState != null)
+        sprintTimerProvider
+            .overrideWith(() => FixedSprintTimerNotifier(sprintState)),
+      if (focusedOutcomeId != null)
+        focusModeProvider
+            .overrideWith(() => ActiveFocusModeNotifier(focusedOutcomeId)),
+      // The live Focus nudge names its Outcome; stubbed so no Drift watch is
+      // reached.
+      taskDetailTodoProvider.overrideWith(
+        (ref, id) => Stream.value(_todo(id, 'Focused $id')),
+      ),
       nowTimelineExtrasProvider.overrideWithValue(const NowTimelineExtras()),
       // The Inbox too full empty state reads the Capture count; unoverridden
       // it reaches the live Drift-backed inbox provider.
@@ -639,6 +658,49 @@ void main() {
       expect(find.text('Plan the Day'), findsOneWidget);
     });
 
+    testWidgets(
+        'a live Focus head holds the empty state, names its Outcome and opens '
+        'Focus Mode', (tester) async {
+      await tester.pumpWidget(_buildScreen(
+        head: const LiveFocusHead('f1'),
+        focusedOutcomeId: 'f1',
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('nudge_empty_state')), findsOneWidget);
+      expect(find.text('Focused f1'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('nudge_empty_state_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('focus-active'), findsOneWidget);
+    });
+
+    testWidgets('a live Focus off the listed Plan leads the Plan rows',
+        (tester) async {
+      await pump(tester, const LiveFocusHead('off-plan'),
+          tasks: [_todo('t1', 'Write report')], session: _openSession());
+      expect(find.byKey(const Key('nudge_empty_state')), findsOneWidget);
+      expect(find.text('Write report'), findsWidgets);
+    });
+
+    testWidgets(
+        'a live Focus on a Settled Plan row, which offers no Start, leads the '
+        'rows', (tester) async {
+      await tester.pumpWidget(_buildScreen(
+        head: const LiveFocusHead('t1'),
+        tasks: [_todo('t1', 'Write report')],
+        activeSession: _openSession(),
+        settlements: const {'t1': SessionSettlement.next},
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('nudge_empty_state')), findsOneWidget);
+    });
+
+    testWidgets('a live Focus on a listed Plan row adds no nudge',
+        (tester) async {
+      await pump(tester, const LiveFocusHead('t1'),
+          tasks: [_todo('t1', 'Write report')], session: _openSession());
+      expect(find.byKey(const Key('nudge_empty_state')), findsNothing);
+    });
+
     testWidgets('an open session with tasks shows no nudge', (tester) async {
       await pump(tester, const InboxTooFullHead(),
           tasks: [_todo('t1', 'Write report')], session: _openSession());
@@ -802,6 +864,41 @@ void main() {
 
       // The Sprint runs: the engagement opened its TimeLog.
       expect(await openLogCount(db), 1);
+    });
+  });
+
+  group('Start on a Sprint a restart left running', () {
+    testWidgets('resumes the Focus from the open stint before Focus Mode opens',
+        (tester) async {
+      final db = GtdDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final now = DateTime.now().toUtc();
+      await db.todoDao.insertOutcome(
+          id: 't1', title: 'Write report', userId: 'local', now: now);
+      await db.timeLogDao.openLog(taskId: 't1', userId: 'local', now: now);
+
+      await tester.pumpWidget(_buildScreen(
+        db: db,
+        activeSession: _openSession(),
+        tasks: [_todo('t1', 'Write report')],
+        // The Sprint runs on t1; the in-memory Focus is empty.
+        sprintState: const SprintTimerState(
+            phase: SprintPhase.focus, activeTaskId: 't1'),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      await tester.tap(find.descendant(
+          of: find.byType(OutcomeRow), matching: find.byType(FilledButton)));
+      await tester.pump();
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      final container =
+          ProviderScope.containerOf(tester.element(find.byType(Navigator).first));
+      expect(container.read(focusModeProvider).activeTodoId, 't1',
+          reason: 'Focus Mode leaves at once when no Focus is active');
+      expect(find.text('focus-active'), findsOneWidget);
     });
   });
 }
