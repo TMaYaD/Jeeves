@@ -14,6 +14,7 @@ import 'package:jeeves/screens/sync_health/sync_health_copy.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/envelope.dart';
+import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/sync_condition_class.dart';
 import 'package:jeeves/sync/sync_health_devices.dart';
 
@@ -501,6 +502,29 @@ void main() {
         syncHealthUnnamedDevicePhrase,
       );
     });
+
+    test('a name that carries an id shows the id hidden', () {
+      // A name is the user's own text and may be anything, including an id.
+      // No text on this surface may carry one.
+      expect(
+        syncHealthDevicePhrase(
+          const NamedPeerDevice('Tablet 0123456789abcdef0123456789abcdef'),
+        ),
+        'Tablet $syncHealthHiddenIdMarker',
+      );
+    });
+
+    test('a name that carries an id is named nowhere in the sentence', () {
+      const dashed = '01234567-89ab-cdef-0123-456789abcdef';
+      final sentence = sentenceForAlarmCode(
+        IntegrityAlarmKind.authorChainGap.code,
+        device: const NamedPeerDevice('Tablet $dashed'),
+      );
+
+      expect(sentence, contains('Tablet $syncHealthHiddenIdMarker'));
+      expect(sentence, isNot(contains(dashed)));
+      expect(sentence, isNot(contains(memberIdToHex(dashed))));
+    });
   });
 
   group('an id never reaches the screen', () {
@@ -509,28 +533,28 @@ void main() {
 
     test('a dashed id is hidden', () {
       expect(
-        syncHealthDetailWithoutIds('member $dashed held no live Grant'),
+        syncHealthTextWithoutIds('member $dashed held no live Grant'),
         'member $syncHealthHiddenIdMarker held no live Grant',
       );
     });
 
     test('the 32-hex spelling is hidden', () {
       expect(
-        syncHealthDetailWithoutIds('member $hex held no live Grant'),
+        syncHealthTextWithoutIds('member $hex held no live Grant'),
         'member $syncHealthHiddenIdMarker held no live Grant',
       );
     });
 
     test('an upper-case id is hidden', () {
       expect(
-        syncHealthDetailWithoutIds('member ${dashed.toUpperCase()}'),
+        syncHealthTextWithoutIds('member ${dashed.toUpperCase()}'),
         'member $syncHealthHiddenIdMarker',
       );
     });
 
     test('the rest of the detail is kept', () {
       expect(
-        syncHealthDetailWithoutIds('member $dashed held no live Grant at seq 12'),
+        syncHealthTextWithoutIds('member $dashed held no live Grant at seq 12'),
         'member $syncHealthHiddenIdMarker held no live Grant at seq 12',
       );
     });
@@ -539,12 +563,12 @@ void main() {
       // Redacting half of it would leave a shorter id on screen, which is
       // the failure this rule exists to prevent.
       final longer = 'a' * 64;
-      expect(syncHealthDetailWithoutIds(longer), longer);
+      expect(syncHealthTextWithoutIds(longer), longer);
     });
 
     test('plain text is untouched', () {
       expect(
-        syncHealthDetailWithoutIds('the log was short that day'),
+        syncHealthTextWithoutIds('the log was short that day'),
         'the log was short that day',
       );
     });

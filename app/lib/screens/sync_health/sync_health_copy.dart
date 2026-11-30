@@ -197,8 +197,11 @@ String? _sentenceNamingDevice(
 /// **The name alone.** A device's default name is the user's own — "Asha's
 /// Pixel", "Chrome on macOS" — so a "your" in front of it reads as a
 /// possessive on a possession, and the name is the whole answer.
+///
+/// **An id inside a name is hidden.** A name is the user's own text and may
+/// carry an id — "Tablet a1b2…" — and no text on this surface may carry one.
 String syncHealthDevicePhrase(ConditionDevice device) => switch (device) {
-      NamedPeerDevice(name: final name) => name,
+      NamedPeerDevice(name: final name) => syncHealthTextWithoutIds(name),
       UnnamedPeerDevice() => syncHealthUnnamedDevicePhrase,
     };
 
@@ -380,13 +383,13 @@ final RegExp syncHealthIdPattern = RegExp(
   caseSensitive: false,
 );
 
-/// [detail] with every id-shaped token replaced by [syncHealthHiddenIdMarker].
+/// [text] with every id-shaped token replaced by [syncHealthHiddenIdMarker].
 ///
 /// **The stored evidence is untouched.** This is what the screen shows, not
 /// what the engine wrote: the detail is still whole in the on-device database,
 /// where an operator can read it.
-String syncHealthDetailWithoutIds(String detail) =>
-    detail.replaceAll(syncHealthIdPattern, syncHealthHiddenIdMarker);
+String syncHealthTextWithoutIds(String text) =>
+    text.replaceAll(syncHealthIdPattern, syncHealthHiddenIdMarker);
 
 /// First-person and address markers of the Jeeves register, which this surface
 /// deliberately opts out of.

@@ -377,7 +377,7 @@ String _technicalDetail(SyncHealthCondition condition) {
     condition.code,
     'row ${condition.rowId}',
     if (condition.detail.isNotEmpty)
-      syncHealthDetailWithoutIds(condition.detail),
+      syncHealthTextWithoutIds(condition.detail),
   ];
   return lines.join('\n');
 }

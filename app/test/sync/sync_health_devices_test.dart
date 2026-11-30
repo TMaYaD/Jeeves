@@ -126,6 +126,20 @@ void main() {
       );
     });
 
+    test('is unnamed when the stored name is its own id', () async {
+      // A user may type an id into the rename dialog. The resolver refuses it,
+      // so the row says "another device" rather than showing the id.
+      await storeName(_peerHex, _peerDashed);
+
+      final devices = await conditionDevicesFor(
+        deviceNames: names(),
+        userId: _userId,
+        conditions: [_condition(memberId: _peerDashed)],
+      );
+
+      expect(devices[_peerDashed], isA<UnnamedPeerDevice>());
+    });
+
     test('resolves the same way in either spelling of its id', () async {
       await storeName(_peerHex, 'Kitchen Tablet');
 
