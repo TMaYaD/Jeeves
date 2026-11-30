@@ -439,8 +439,14 @@ class SyncLifecycle {
   ///
   /// Nothing to do on a device that has never changed keys: the carry-over
   /// finds no former key's rows and the flush is not asked for. The flush is
-  /// asked for **only** when something was authored again, so an ordinary
+  /// asked for **only** when a former key's row was dealt with, so an ordinary
   /// activation does not post anything it would not otherwise post.
+  ///
+  /// **The flush is asked for even when there was nothing to upload.** A
+  /// former key that left only control or prune ops has no write to carry
+  /// over, but the alarm it left behind is settled by the upload that follows
+  /// — and there is no upload, so the settlement would wait for a later flush
+  /// that nothing asks for.
   Future<void> _carryOverFormerKeys(SyncClient client) async {
     if (await client.carryOverWritesOfFormerKeys() > 0) {
       await client.flushOutbox();

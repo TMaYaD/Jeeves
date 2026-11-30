@@ -200,11 +200,20 @@ const String syncHealthReEnrolWrongPassphrase =
 
 /// What the row says when the device could not be set up again.
 ///
-/// Same shape as the wrong-passphrase sentence: it did not happen, the device
-/// is as it was, and trying again is what is left to do.
+/// **It does not promise that nothing happened.** The attempt can fail after
+/// the new key was registered on the server, and a key that was registered
+/// there is a change the user cannot see from here. So the sentence says what
+/// is true in every case — the device was not set up again — and what is left
+/// to do.
 const String syncHealthReEnrolFailed =
-    'This device could not be set up again. Nothing was changed. Try again '
-    'when you are online.';
+    'This device could not be set up again. Try again when you are online.';
+
+/// What the row says when the device is already being set up again.
+///
+/// **Nothing failed.** The other attempt is doing the work, and this one has
+/// nothing to add to it.
+const String syncHealthReEnrolAlreadyRunning =
+    'This device is already being set up again.';
 
 /// The button on a refused change that stands on its own.
 ///

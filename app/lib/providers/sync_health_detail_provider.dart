@@ -94,32 +94,40 @@ typedef SyncDeviceReEnroller = Future<void> Function(String passphrase);
 /// because the stack holds the identity and the identity has changed — and the
 /// lifecycle watches the stack, so it is rebuilt and activated under whichever
 /// key the store holds.
+///
+/// **One attempt at a time.** The re-enrolment writes the device's key store,
+/// so two attempts at once would leave the last write standing and the other
+/// identity registered on the server with no key to answer for it. The gate is
+/// here rather than on the button, because the button belongs to a row and the
+/// attempt belongs to the device: a second Workspace's row offers the same
+/// choice, and a caller that is not the screen at all is covered too.
 final syncDeviceReEnrolProvider = Provider<SyncDeviceReEnroller>((ref) {
-  return (passphrase) async {
-    final stack = await ref.read(syncStackProvider.future);
-    final lifecycle = await ref.read(syncLifecycleProvider.future);
-    await lifecycle?.deactivate();
-    try {
-      await reEnrolDevice(
-        current: stack,
-        passphrase: passphrase,
-        keyStore: ref.read(deviceKeyStoreProvider),
-        // The same wiring `syncStackProvider` builds, over the staging key
-        // store instead of the device's own.
-        assembleWith: (stagingKeyStore) async => SyncStack.assemble(
-          userId: stack.userId,
-          database: await ref.read(syncDatabaseProvider.future),
-          keyStore: stagingKeyStore,
-          userTransport: ref.read(userTransportProvider),
-          domain: ref.read(databaseProvider),
-          host: await ref.read(syncHostProvider.future),
-          nowMs: () => DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
-    } finally {
-      ref.invalidate(syncStackProvider);
-    }
-  };
+  final gate = ReEnrolmentGate();
+  return (passphrase) => gate.run(() async {
+        final stack = await ref.read(syncStackProvider.future);
+        final lifecycle = await ref.read(syncLifecycleProvider.future);
+        await lifecycle?.deactivate();
+        try {
+          await reEnrolDevice(
+            current: stack,
+            passphrase: passphrase,
+            keyStore: ref.read(deviceKeyStoreProvider),
+            // The same wiring `syncStackProvider` builds, over the staging key
+            // store instead of the device's own.
+            assembleWith: (stagingKeyStore) async => SyncStack.assemble(
+              userId: stack.userId,
+              database: await ref.read(syncDatabaseProvider.future),
+              keyStore: stagingKeyStore,
+              userTransport: ref.read(userTransportProvider),
+              domain: ref.read(databaseProvider),
+              host: await ref.read(syncHostProvider.future),
+              nowMs: () => DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+        } finally {
+          ref.invalidate(syncStackProvider);
+        }
+      });
 });
 
 final syncHealthDetailProvider =

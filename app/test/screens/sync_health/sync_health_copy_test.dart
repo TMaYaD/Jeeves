@@ -34,6 +34,10 @@ List<({String where, String text})> _everySentence() => [
       (where: 're-enrol confirm', text: syncHealthReEnrolConfirmLabel),
       (where: 're-enrol wrong passphrase', text: syncHealthReEnrolWrongPassphrase),
       (where: 're-enrol failed', text: syncHealthReEnrolFailed),
+      (
+        where: 're-enrol already running',
+        text: syncHealthReEnrolAlreadyRunning
+      ),
       for (final kind in IntegrityAlarmKind.values)
         (where: kind.code, text: sentenceForAlarmCode(kind.code)),
       for (final kind in IntegrityAlarmKind.values)
@@ -161,6 +165,7 @@ void main() {
         syncHealthReEnrolExplanation,
         syncHealthReEnrolWrongPassphrase,
         syncHealthReEnrolFailed,
+        syncHealthReEnrolAlreadyRunning,
       ]) {
         expect(text.toLowerCase(), isNot(contains('dismiss')));
       }

@@ -16,6 +16,7 @@
 /// the CTO recorded, and pinning them is what keeps the limit a limit.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -24,6 +25,8 @@ import 'package:drift/drift.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
+import 'package:jeeves/sync/device_key_store.dart';
+import 'package:jeeves/sync/device_re_enrolment.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/recovery_escrow.dart';
@@ -38,6 +41,42 @@ import 'harness/stack_phone.dart';
 const String _userId = 're-enrolment-user';
 const String _collection = 'harness_docs';
 const String _entityId = '5f2a9c3e-8d41-4b7a-9e26-0c1d3f5b7a92';
+
+/// A key store whose write fails, standing in for a keychain that cannot be
+/// written to.
+///
+/// [writeFirst] is the whole of the difference between the two ways a write
+/// can fail: a store that refuses before it stores leaves the old key alone,
+/// and a store that stores and *then* fails leaves the device set up again
+/// under the new key while saying it did not.
+class _FailingKeyStore implements DeviceKeyStore {
+  _FailingKeyStore(this.inner, {required this.writeFirst});
+
+  final DeviceKeyStore inner;
+
+  /// Whether the new key reaches the store before the failure.
+  final bool writeFirst;
+
+  @override
+  Future<StoredDeviceKeys?> read(String workspaceId) => inner.read(workspaceId);
+
+  @override
+  Future<void> write(String workspaceId, StoredDeviceKeys keys) async {
+    if (writeFirst) await inner.write(workspaceId, keys);
+    throw const _KeyStoreWriteFailed();
+  }
+
+  @override
+  Future<void> clear(String workspaceId) => inner.clear(workspaceId);
+}
+
+/// The failure a key store that cannot be written to reports.
+class _KeyStoreWriteFailed implements Exception {
+  const _KeyStoreWriteFailed();
+
+  @override
+  String toString() => 'the key store could not be written to';
+}
 
 void main() {
   late FakeSyncServer server;
@@ -361,6 +400,180 @@ void main() {
       '"mine again"',
       reason: 'the edit after the change is not dropped by the merge rule',
     );
+  });
+
+  test('a refusal from the former key that lands after the decision does not '
+      'take it back', () async {
+    // The flush that is already in the air when the user answers. It has read
+    // its queue and is holding the batch, and the refusal it comes back with —
+    // the server holds a position under this device's key that this device
+    // never wrote — names that queue.
+    final a = await phone('A', fileBacked: true);
+    await a.enrolAsFirstDevice();
+    expect(await a.activate(), SyncActivation.active);
+
+    await deviceWithTheServerAhead(a, flushFirst: false);
+    final client = a.stack.defaultClient;
+    final rollback = (await client.integrityAlarms()).firstWhere(
+      (row) => row.kind == IntegrityAlarmKind.ownWritesRollback.code,
+    );
+    expect(rollback.resolution, isNull, reason: 'the accusation is unanswered');
+
+    a.link.postGate = Completer<void>();
+    final flush = client.sync();
+    await a.link.postGateReached.future;
+
+    // The user answers while that flush is in the air.
+    await client.recordReEnrolmentDecision();
+    expect(
+      (await client.integrityAlarms())
+          .firstWhere((row) => row.id == rollback.id)
+          .resolution,
+      AlarmResolution.reEnrolled.code,
+    );
+
+    // The refusal lands. It names a queue the re-enrolment has replaced, so it
+    // is stale: the accusation stands and the decision stands with it.
+    a.link.postGate!.complete();
+    await flush;
+
+    final after = await client.integrityAlarms();
+    expect(
+      after.firstWhere((row) => row.id == rollback.id).resolution,
+      AlarmResolution.reEnrolled.code,
+      reason: 'a refusal from a flush that started before the decision does '
+          'not take the decision back',
+    );
+    expect(
+      after.firstWhere((row) => row.id == rollback.id).resolvedAt,
+      isNull,
+      reason: 'and the accusation is still waiting for the upload',
+    );
+  });
+
+  test('a commit that fails before the key is stored leaves the old key and '
+      'offers the choice again', () async {
+    final a = await phone('A', fileBacked: true);
+    final outcome = await a.enrolAsFirstDevice();
+    expect(await a.activate(), SyncActivation.active);
+
+    final memberId = a.stack.identity.memberId;
+    await deviceWithTheServerAhead(a, flushFirst: false);
+
+    // The commit fails and the store never took the new key.
+    await expectLater(
+      a.reEnrol(
+        outcome.passphrase,
+        commitKeyStore: _FailingKeyStore(a.keyStore, writeFirst: false),
+      ),
+      throwsA(isA<_KeyStoreWriteFailed>()),
+    );
+
+    // The stored key is the one it was.
+    expect(a.stack.identity.memberId, memberId);
+    final stored = await a.keyStore.read(a.stack.defaultClient.workspaceId);
+    expect(stored?.memberId, memberId);
+
+    // The decision is withdrawn, so the choice is offered again: the device
+    // is still the Member it was, so the accusation stands unanswered.
+    final alarms = await a.stack.defaultClient.integrityAlarms();
+    final rollback = alarms.firstWhere(
+      (row) => row.kind == IntegrityAlarmKind.ownWritesRollback.code,
+    );
+    expect(rollback.resolution, isNull);
+    expect(
+      resolutionsOfferedForAlarmRow(rollback),
+      [AlarmResolution.reEnrolled],
+    );
+  });
+
+  test('a commit that fails after the key is stored leaves the device set up '
+      'again', () async {
+    final a = await phone('A', fileBacked: true);
+    final outcome = await a.enrolAsFirstDevice();
+    expect(await a.activate(), SyncActivation.active);
+
+    final memberId = a.stack.identity.memberId;
+    await deviceWithTheServerAhead(a, flushFirst: false);
+
+    // The commit stores the new key and *then* fails. The device is set up
+    // again, so the attempt has done what it was asked to do and the decision
+    // must stand: withdrawing it would leave a device that was set up again
+    // behind an alarm nobody can settle.
+    await a.reEnrol(
+      outcome.passphrase,
+      commitKeyStore: _FailingKeyStore(a.keyStore, writeFirst: true),
+    );
+
+    expect(a.stack.identity.memberId, isNot(memberId),
+        reason: 'the device is a different Member now');
+
+    final alarms = await a.stack.defaultClient.integrityAlarms();
+    final rollback = alarms.firstWhere(
+      (row) => row.kind == IntegrityAlarmKind.ownWritesRollback.code,
+    );
+    expect(
+      rollback.resolution,
+      AlarmResolution.reEnrolled.code,
+      reason: 'the decision stands: the device was set up again',
+    );
+  });
+
+  test('the new key\'s clock is past a floor the wall clock is behind of',
+      () async {
+    // The same trap as the test above, with the drift that any pull of a
+    // peer's clock leaves behind: the clock this device holds is a
+    // millisecond ahead of its own wall clock. The floor is still one the
+    // reducer would accept a write at, so it is seeded — and the edit after
+    // the change is not the one that is lost.
+    final a = await phone('A', fileBacked: true);
+    final outcome = await a.enrolAsFirstDevice();
+    expect(await a.activate(), SyncActivation.active);
+
+    await a.stack.defaultClient.capture(
+      collection: _collection,
+      entityId: _entityId,
+      fields: {'step': 'mine'},
+    );
+    await a.stack.defaultClient.sync();
+
+    // The wall clock is a millisecond behind the clock this device holds.
+    clock.nowMs -= 1;
+
+    await a.reEnrol(outcome.passphrase);
+
+    await a.stack.defaultClient.capture(
+      collection: _collection,
+      entityId: _entityId,
+      fields: {'step': 'mine again'},
+    );
+    expect(
+      await heldValue(a),
+      '"mine again"',
+      reason: 'the edit after the change is not dropped by the merge rule',
+    );
+  });
+
+  test('a second re-enrolment is refused while the first is running', () async {
+    // The re-enrolment writes the device's key store, so two attempts at once
+    // would leave the last write standing and the other identity registered on
+    // the server with no key to answer for it.
+    final gate = ReEnrolmentGate();
+    final release = Completer<void>();
+    final first = gate.run(() => release.future);
+
+    await expectLater(
+      gate.run(() async {}),
+      throwsA(isA<ReEnrolmentAlreadyRunning>()),
+      reason: 'the second attempt is told, not let into a race',
+    );
+
+    release.complete();
+    await first;
+
+    // And the gate opens again once the attempt is over: a failed attempt has
+    // left the device as it was, and the choice is still there.
+    await gate.run(() async {});
   });
 
   test('a wrong passphrase changes nothing', () async {

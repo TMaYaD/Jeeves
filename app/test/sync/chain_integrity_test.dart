@@ -1486,7 +1486,11 @@ void main() {
           );
 
       final second = await a.clientUnderNewKey();
-      expect(await second.carryOverWritesOfFormerKeys(), 0);
+      // The count is every former key's row this call dealt with, not only the
+      // writes it authored again: a control op is dealt with by being stamped,
+      // and a device whose former key left only control ops still has an alarm
+      // to settle — which the flush this count asks for is what settles.
+      expect(await second.carryOverWritesOfFormerKeys(), 1);
 
       final kept = await (a.database.select(a.database.outbox)
             ..where((row) => row.opId.equals('former-control-op')))

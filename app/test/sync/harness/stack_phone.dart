@@ -412,13 +412,21 @@ class StackPhone {
   /// happens whatever the outcome: after a failure the key store still holds
   /// the old key, so the rebuilt stack is the same Member it was, and the
   /// phone is usable again.
-  Future<void> reEnrol(String passphrase) async {
+  ///
+  /// [commitKeyStore] is where the commit is written, when a test needs it to
+  /// be somewhere other than the phone's own store — to fail, for one. The
+  /// phone's own store is still what the stack is rebuilt from, so the device
+  /// is still the Member its own store says it is.
+  Future<void> reEnrol(
+    String passphrase, {
+    DeviceKeyStore? commitKeyStore,
+  }) async {
     await lifecycle?.deactivate();
     try {
       await reEnrolDevice(
         current: stack,
         passphrase: passphrase,
-        keyStore: keyStore,
+        keyStore: commitKeyStore ?? keyStore,
         assembleWith: (stagingKeyStore) => _assemble(
           userId: stack.userId,
           syncStore: syncStore,

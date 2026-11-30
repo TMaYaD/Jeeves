@@ -702,7 +702,13 @@ class SyncClient {
   /// says the carry-over has happened, so a second activation does not author
   /// it again.
   ///
-  /// Returns how many writes were authored again.
+  /// **What the count covers.** Every former key's row this call has dealt
+  /// with: the writes it authored again under this key, and the control and
+  /// prune ops it stamped as history because they are another Member's
+  /// authority record and are not sent again. A caller that asks for a flush
+  /// when the count is above zero is asking for the settlement that follows
+  /// the upload — and a device whose former key left only control or prune
+  /// ops has nothing to upload, but still has an alarm to settle.
   Future<int> carryOverWritesOfFormerKeys() async {
     final rows = await (_db.select(_db.outbox)
           ..where((row) =>
@@ -713,7 +719,7 @@ class SyncClient {
               row.carriedOverAt.isNull())
           ..orderBy([(row) => OrderingTerm(expression: row.id)]))
         .get();
-    var authored = 0;
+    var dealtWith = 0;
     for (final row in rows) {
       final OpHeader header;
       try {
@@ -730,6 +736,7 @@ class SyncClient {
         // authority for the same act, so it is kept as history and not sent
         // again. Stamped, because it is not owed.
         await _stampCarriedOver(row.id);
+        dealtWith += 1;
         continue;
       }
       final parts = splitEnvelope(row.envelope);
@@ -777,9 +784,9 @@ class SyncClient {
           await _reducer.apply(decoded, authorMemberIdHex: identity.memberIdHex);
       await projector?.project(affected);
       await _stampCarriedOver(row.id);
-      authored += 1;
+      dealtWith += 1;
     }
-    return authored;
+    return dealtWith;
   }
 
   /// Whether this device's outbox still holds rows a **former key** signed.
@@ -1409,21 +1416,36 @@ class SyncClient {
   /// one of them — that one is answered by keeping ours, and it carries the
   /// position to repost from.
   ///
+  /// **The queue is re-made in the same transaction.** A flush that started
+  /// before this decision read a queue the re-enrolment is about to replace,
+  /// and the refusal it comes back with — the server holding a position under
+  /// the former key that this device never wrote — names that old queue. Read
+  /// as current, it would re-raise the alarm and take the decision with it, so
+  /// the attempt would end with the accusation unanswered and the choice
+  /// withdrawn — the very state the re-enrolment is meant to leave behind. The
+  /// refusal is stale in exactly the way keeping ours makes it stale.
+  ///
   /// Returns how many rows were stamped.
   Future<int> recordReEnrolmentDecision() async {
     final now = _now();
-    return (_db.update(_db.integrityAlarms)
-          ..where((row) =>
-              row.workspaceId.equals(workspaceId) &
-              row.kind.equals(IntegrityAlarmKind.ownWritesRollback.code) &
-              row.authorMemberId.equals(identity.memberId) &
-              row.repostFromAuthorSeq.isNull() &
-              row.resolution.isNull() &
-              row.resolvedAt.isNull()))
-        .write(IntegrityAlarmsCompanion(
-      resolution: Value(AlarmResolution.reEnrolled.code),
-      resolutionDecidedAt: Value(now),
-    ));
+    return _db.transaction(() async {
+      final stamped = await (_db.update(_db.integrityAlarms)
+            ..where((row) =>
+                row.workspaceId.equals(workspaceId) &
+                row.kind.equals(IntegrityAlarmKind.ownWritesRollback.code) &
+                row.authorMemberId.equals(identity.memberId) &
+                row.repostFromAuthorSeq.isNull() &
+                row.resolution.isNull() &
+                row.resolvedAt.isNull()))
+          .write(IntegrityAlarmsCompanion(
+        resolution: Value(AlarmResolution.reEnrolled.code),
+        resolutionDecidedAt: Value(now),
+      ));
+      // Flushes already in flight read the queue before this decision. Their
+      // refusals must not re-raise the alarm and clear it.
+      _outboxQueueGeneration++;
+      return stamped;
+    });
   }
 
   /// Take the re-enrolment decision back.

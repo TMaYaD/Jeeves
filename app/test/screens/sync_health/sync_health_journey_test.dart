@@ -40,6 +40,7 @@ import 'package:jeeves/screens/sync_health/sync_health_copy.dart';
 import 'package:jeeves/screens/sync_health/sync_health_screen.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
+import 'package:jeeves/sync/device_re_enrolment.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/ids.dart';
@@ -828,6 +829,75 @@ void main() {
 
       expect(find.text(syncHealthReEnrolFailed), findsOneWidget);
       expect(find.text(syncHealthReEnrolLabel), findsOneWidget);
+    });
+
+    testWidgets('a device already being set up again is told so, and nothing '
+        'else', (tester) async {
+      // The attempt belongs to the device, not to the row: a second
+      // Workspace's row offers the same choice, and the provider refuses the
+      // second attempt. The row that asked for it says what is true.
+      final reEnroller = _RecordingReEnroller((_) async {
+        throw const ReEnrolmentAlreadyRunning();
+      });
+      await tester.pumpWidget(_screenOverConditions(
+        [serverAheadCondition()],
+        userId: 'sim-user',
+        reEnroller: reEnroller,
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolLabel));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'the passphrase');
+      await tester.tap(find.text(syncHealthReEnrolConfirmLabel));
+      await tester.pumpAndSettle();
+
+      expect(find.text(syncHealthReEnrolAlreadyRunning), findsOneWidget);
+      expect(
+        find.text(syncHealthReEnrolFailed),
+        findsNothing,
+        reason: 'nothing failed: the other attempt is doing the work',
+      );
+    });
+
+    testWidgets('the row is gone when the dialog closes, and nothing is said '
+        'to it', (tester) async {
+      // The health stream moves on while the dialog is open, and the row this
+      // dialog belongs to is gone. Confirming must not then tell a row that
+      // is not there anything at all.
+      final conditions = StreamController<List<SyncHealthCondition>>();
+      addTearDown(conditions.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('sync-health-screen'),
+          overrides: [
+            currentUserIdProvider.overrideWith(() => _SignedInAs('sim-user')),
+            syncHealthDetailProvider.overrideWith((_) => conditions.stream),
+            syncAlarmResolverProvider.overrideWithValue(_noResolver),
+            syncDeviceReEnrolProvider.overrideWithValue((_) async {}),
+          ],
+          child: const MaterialApp(home: SyncHealthScreen()),
+        ),
+      );
+      conditions.add([serverAheadCondition()]);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolLabel));
+      await tester.pumpAndSettle();
+      expect(find.text(syncHealthReEnrolExplanation), findsOneWidget);
+
+      // The condition goes away while the dialog is open.
+      conditions.add([]);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolConfirmLabel));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'a row that is gone must not be told about anything',
+      );
     });
 
     testWidgets('a decided row shows the progress bar and no button',

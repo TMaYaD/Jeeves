@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/sync_health_detail_provider.dart';
 import '../../sync/alarm_resolution.dart';
+import '../../sync/device_re_enrolment.dart';
 import '../../sync/recovery_escrow.dart';
 import '../../sync/sync_condition_class.dart';
 import '../../sync/sync_health_detail.dart';
@@ -228,13 +229,22 @@ class _ConditionRowState extends ConsumerState<_ConditionRow> {
   /// recorded and no key is touched.
   Future<void> _reEnrol() async {
     final passphrase = await _askForPassphrase();
-    if (passphrase == null) return;
+    // The row can go while the dialog is open — the health stream moves on —
+    // and a row that is gone must not be told about anything.
+    if (!mounted || passphrase == null) return;
     setState(() {
       _running = AlarmResolution.reEnrolled;
       _failure = null;
     });
     try {
       await ref.read(syncDeviceReEnrolProvider)(passphrase);
+    } on ReEnrolmentAlreadyRunning {
+      // The device is already being set up again. Nothing failed: the other
+      // attempt is the one doing the work.
+      debugPrint('sync health: a re-enrolment is already running');
+      if (mounted) {
+        setState(() => _failure = syncHealthReEnrolAlreadyRunning);
+      }
     } on RecoveryEscrowException catch (error) {
       debugPrint('sync health: the passphrase was refused — $error');
       if (mounted) {
