@@ -865,8 +865,8 @@ void main() {
     expect(content.single.header!.keyEpoch, 0);
   });
 
-  test('a founding without encryption stopped before its default Workspace is '
-      'claimed resumes unencrypted', () async {
+  test('a founding without encryption stopped before its preferences '
+      'Workspace is claimed resumes unencrypted', () async {
     final device = await phone();
     final passphrase = await device.runner.generatePassphrase();
 
