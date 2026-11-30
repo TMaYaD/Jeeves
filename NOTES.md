@@ -122,3 +122,6 @@ Format: `- <date>: Instinct: X. Here: Y — <why>.`
 ## 2026-11-27 (#1032 — two traps in staging a sync test)
 - 2026-11-27: Instinct: an op withheld from a page can be served again by re-serving the log. Here: the client skips any op at or below its own cursor and the server serves only the ops above the `since` it asked with, so withholding one op from the middle of the log puts the cursor past it and it is never delivered again — `ignoreSinceParameter` re-serves the log, it does not un-skip the ops below the cursor. Withhold the op and everything above it, or post it after the cursor's last op.
 - 2026-11-27: Instinct: a `DateTime` column holds a unix-seconds integer. Here: drift stores a `DateTime` as ISO-8601 text, so a raw integer written into one reads back as a `FormatException` — write timestamps through drift's own API, not through `customStatement`.
+
+## 2026-11-30 (#1098 — the tile column is two Expanded children)
+- 2026-11-30: Instinct: halve a timeline tile with `Align(widthFactor: 0.5)` and the tile takes exactly half the lane. Here: a width factor leaves the child a **loose** width — the tile sized itself to its own text and spilled over the tile it was meant to sit beside, and the halves did not meet — `Row` with two `Expanded` children and `CrossAxisAlignment.stretch` is what makes them exact.
