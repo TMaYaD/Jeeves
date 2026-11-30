@@ -782,6 +782,26 @@ class SyncClient {
     return authored;
   }
 
+  /// Whether this device's outbox still holds rows a **former key** signed.
+  ///
+  /// The durable signal that this device was set up again under a new key:
+  /// the former key's rows stay in the outbox for good — they are that
+  /// Member's record of what it authored — and this device's own rows are
+  /// the only other ones there.
+  ///
+  /// A row with no author is not counted: a row written before the outbox
+  /// learned who signed it belongs to whichever key this device had then,
+  /// and cannot be attributed to a former one.
+  Future<bool> holdsRowsFromFormerKeys() async {
+    final row = await (_db.select(_db.outbox)
+          ..where((row) =>
+              row.authorMemberId.isNotNull() &
+              row.authorMemberId.equals(identity.memberId).not())
+          ..limit(1))
+        .getSingleOrNull();
+    return row != null;
+  }
+
   /// The latest clock this device holds for anything it has reduced.
   ///
   /// **A write this device authors has to be past this.** The merge rule is

@@ -159,23 +159,29 @@ class SyncStack {
       ..projector = projector
       ..reconciler = reconciler
       ..host = host;
-    // **The clock starts at the floor of what this device holds.** The merge
-    // rule is last-writer-wins by clock: a write whose clock is not newer
-    // than the value it replaces is dropped — here and on every peer — and
-    // nothing says so when it happens. A fresh clock is behind that floor
-    // whenever the wall clock has not moved past it, and the two cases where
-    // that is the normal case are the ones this change is about: a device
-    // that is set up again under a new key (the values it holds were written
-    // under the old key's clock) and a device that has just been relaunched
-    // (the same store, the same values, a clock that starts at zero).
+    // **After a key change, the clock starts at the floor of what this device
+    // holds.** The merge rule is last-writer-wins by clock: a write whose
+    // clock is not newer than the value it replaces is dropped — here and on
+    // every peer — and nothing says so when it happens. A device that is set
+    // up again under a new key starts with a fresh clock, while the values it
+    // holds were written under the old key's clock, so the first edit after
+    // the change could lose to the write it replaces.
+    //
+    // **Only after a key change.** A device that has not changed its key
+    // keeps the clock it has always had: its own writes are its own history,
+    // and the wall clock is what carries it past them. The signal for a key
+    // change is durable — the outbox still holds the rows the former key
+    // signed — and it stays true for the life of the store.
     //
     // A floor whose wall time is ahead of this device's own is left alone:
     // stamping past it would make this device's writes look like they come
     // from the future, and the skew bound refuses those — a device that
     // cannot write at all is worse than one whose write loses.
-    final clockFloor = await defaultClient.clockFloor();
-    if (clockFloor != null && clockFloor.wallMs <= nowMs()) {
-      clock.receive(clockFloor);
+    if (await defaultClient.holdsRowsFromFormerKeys()) {
+      final clockFloor = await defaultClient.clockFloor();
+      if (clockFloor != null && clockFloor.wallMs <= nowMs()) {
+        clock.receive(clockFloor);
+      }
     }
     // The directory of other devices' keys is restored here, from the
     // registrations this device already verified and applied. It lives only in
