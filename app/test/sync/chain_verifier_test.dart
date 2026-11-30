@@ -788,6 +788,8 @@ CREATE TABLE outbox (
     /// it (#620): a real v5 store always holds this table, so the fixture must
     /// too, or the upgrade fails on a table only this partial fixture omitted.
     /// `sync_cursors` is the same case: v17 adds a column to it (#1032).
+    /// `outbox` is the same case once more: v19 adds two columns to it (#974),
+    /// and a real v5 store always held it.
     void writeV5Alarms(List<String?> authorMemberIds) {
       final database = raw.sqlite3.open(file.path);
       database.execute('''
@@ -822,6 +824,16 @@ CREATE TABLE sync_cursors (
   last_seq INTEGER NOT NULL,
   last_sync_completed_at TEXT,
   PRIMARY KEY (workspace_id)
+)''');
+      database.execute('''
+CREATE TABLE outbox (
+  id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  workspace_id TEXT NOT NULL,
+  op_id TEXT NOT NULL,
+  author_seq INTEGER NOT NULL,
+  envelope BLOB NOT NULL,
+  captured_at TEXT NOT NULL,
+  sent_at TEXT
 )''');
       for (final authorMemberId in authorMemberIds) {
         database.execute(
