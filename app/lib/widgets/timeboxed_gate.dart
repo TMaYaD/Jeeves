@@ -126,28 +126,30 @@ Future<ProcessAction?> guardSprintPastLimit(
   // and nothing to start the Sprint from.
   if (!context.mounted) return null;
   final db = ref.read(databaseProvider);
-  final initial = await readTimeboxedLimitStatus(db, outcomeId);
+  final initialRead = await readTimeboxedLimitStatusOfAction(db, outcomeId);
   // The screen may have gone while the status was being read. Starting the
   // Sprint then would reach through a screen that is no longer there.
   if (!context.mounted) return null;
-  if (initial == null) {
+  if (initialRead == null) {
     await start();
     return null;
   }
+  final initial = initialRead.status;
   var now = ref.read(clockProvider)().toUtc();
   if (!initial.hasPassedAt(now)) {
     await start();
     return null;
   }
   var status = initial;
-  var action = await db.actionDao.getCurrentAction(outcomeId);
-  // The sheet names the Outcome, as the design does; the Action's own text is
-  // the fallback for an Outcome whose title has gone.
+  // The Action the warning is about is the one the figures were read from,
+  // never a second read: a replacement synced between the two would pair one
+  // Action's limit with another's id.
+  var warnedActionId = initialRead.actionId;
   final todo = await db.todoDao.getTodo(outcomeId);
   if (!context.mounted) return null;
   var choice = await showTimeboxedSprintGate(
     context,
-    actionText: todo?.title ?? action?.actionText ?? '',
+    actionText: todo?.title ?? '',
     status: status,
     now: now,
   );
@@ -163,7 +165,8 @@ Future<ProcessAction?> guardSprintPastLimit(
       // A raised estimate moves the limit with it. If the limit is no longer
       // passed, the Sprint starts after all; if it is still passed, the gate
       // asks again with the new figures.
-      final after = await readTimeboxedLimitStatus(db, outcomeId);
+      final afterRead = await readTimeboxedLimitStatusOfAction(db, outcomeId);
+      final after = afterRead?.status;
       if (!context.mounted) return null;
       // The clock is read after the status is loaded: the read takes a
       // moment, and a limit that passed during it must still ask.
@@ -173,8 +176,7 @@ Future<ProcessAction?> guardSprintPastLimit(
         return null;
       }
       status = after;
-      action = await db.actionDao.getCurrentAction(outcomeId);
-      if (!context.mounted) return null;
+      warnedActionId = afterRead!.actionId;
     } else {
       // The estimate sheet was open for a while, and the limit may have passed
       // while it was. The figures the sheet shows are counted from this
@@ -183,7 +185,7 @@ Future<ProcessAction?> guardSprintPastLimit(
     }
     choice = await showTimeboxedSprintGate(
       context,
-      actionText: todo?.title ?? action?.actionText ?? '',
+      actionText: todo?.title ?? '',
       status: status,
       now: now,
     );
@@ -200,7 +202,7 @@ Future<ProcessAction?> guardSprintPastLimit(
       context,
       ref,
       outcomeId: outcomeId,
-      warnedActionId: action?.id,
+      warnedActionId: warnedActionId,
     );
   }
   return null;
@@ -215,9 +217,8 @@ Future<ProcessAction?> _askWhatIsNext(
   BuildContext context,
   WidgetRef ref, {
   required String outcomeId,
-  required String? warnedActionId,
+  required String warnedActionId,
 }) async {
-  if (warnedActionId == null) return null;
   final db = ref.read(databaseProvider);
   final action = await db.actionDao.getCurrentAction(outcomeId);
   // The warning was about another Action: the user has not been told about

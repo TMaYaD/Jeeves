@@ -191,4 +191,17 @@ void main() {
 
     expect(await status(), isNull);
   });
+
+  test('the status names the Action it was read from', () async {
+    await db.todoDao.updateFields('t1', timeboxed: true, now: _ts);
+    final current = await db.actionDao.getCurrentAction('t1');
+
+    final read = await readTimeboxedLimitStatusOfAction(db, 't1');
+    expect(read, isNotNull);
+    expect(read!.actionId, current!.id);
+
+    // Not Timeboxed: no status, so no Action id to act on either.
+    await db.todoDao.updateFields('t1', timeboxed: false, now: _ts);
+    expect(await readTimeboxedLimitStatusOfAction(db, 't1'), isNull);
+  });
 }

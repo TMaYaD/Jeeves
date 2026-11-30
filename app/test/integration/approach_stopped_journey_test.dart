@@ -11,6 +11,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -427,6 +429,49 @@ void main() {
       expect(current.stoppedAtLimitAt, isNull);
       final history = await tester.runAsync(() => _history(db));
       expect(history!.any((t) => t.action.stoppedAtLimitAt != null), isFalse);
+    }, sessionTasks: sessionTasks);
+  });
+
+  testWidgets('dismissing the sheet while the verdict is still being written '
+      'keeps the verdict and lands once', (tester) async {
+    final seeded = await tester.runAsync(() => _seed(db));
+    final sessionTasks = <Todo>[seeded!.first, seeded[1]];
+
+    await _withApp(tester, db, () async {
+      await _settle(tester);
+      await _rightHo(tester);
+
+      // Hold the database: a transaction that waits on [release] makes the
+      // verdict's real write queue behind it, so it is still pending when
+      // the sheet is dismissed.
+      final release = Completer<void>();
+      final held = Completer<void>();
+      final holder = db.transaction(() async {
+        held.complete();
+        await release.future;
+      });
+      await tester.runAsync(() => held.future);
+
+      await tester.tap(find.text('Defer to Someday'));
+      await tester.pump(const Duration(milliseconds: 150));
+      // Dismiss while the write is pending: tap the barrier above the sheet.
+      await tester.tapAt(const Offset(400, 20));
+      await tester.pump(const Duration(milliseconds: 150));
+
+      release.complete();
+      await tester.runAsync(() => holder);
+      await _settle(tester);
+
+      // The verdict persisted, and the Action stopped with it.
+      final history = await tester.runAsync(() => _history(db));
+      expect(history!.single.action.stoppedAtLimitAt, isNotNull);
+      final row = await tester.runAsync(() => db.todoDao.getTodo(_outcomeId));
+      expect(row!.intent, 'maybe');
+
+      // The landing happened, exactly once.
+      expect(find.text('Focus list'), findsOneWidget);
+      expect(find.text('Stopped there. Next up: Pay the invoice'),
+          findsOneWidget);
     }, sessionTasks: sessionTasks);
   });
 }
