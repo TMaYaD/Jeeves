@@ -521,6 +521,23 @@ class EnrolmentService {
       // the founding device and refuses everybody else.
       return;
     }
+    if (await scoped.hasPlaintextContentAtEpoch(0)) {
+      // **Epoch 0 has to be empty for `K_{w,0}` to mean anything.** Content
+      // already written in the clear at epoch 0 stops being readable the moment
+      // epoch 0 is keyed: a device holding the key refuses a `plaintext_v1` op
+      // at a keyed epoch, so the history would be quarantined exactly when the
+      // Workspace became encrypted. The founder's own content counts — it was
+      // written in the clear too.
+      //
+      // A resumed founding is where this shows up. The founder stopped, other
+      // devices joined the Workspace and wrote to it while nothing held a key,
+      // and the resume is what would key it over their history. Refusing leaves
+      // the Workspace readable and unencrypted — the state the owner-run
+      // `turnOnEncryption` ceremony exists to change, and the honest answer
+      // once there is history to protect — rather than trading readable history
+      // for a key nobody asked for at that point.
+      return;
+    }
     await ceremony.publish(await ceremony.prepare(
       epoch: 0,
       masterWrapKey: masterWrapKey,

@@ -3769,6 +3769,61 @@ class SyncClient {
     return false;
   }
 
+  /// Whether this Workspace already holds content in the clear at [epoch].
+  ///
+  /// The question a mint of `K_{w,0}` has to answer before it publishes a wrap
+  /// set: **epoch 0 has to be empty for the key to mean anything.** A content
+  /// op written in the clear at epoch 0 stops being readable the moment epoch 0
+  /// is keyed — a device holding the key refuses a `plaintext_v1` op at a keyed
+  /// epoch (`plaintext_at_encrypted_epoch`), so the history would be quarantined
+  /// exactly when the Workspace became encrypted. The founder's own content
+  /// counts: it was written in the clear too.
+  ///
+  /// Read from the op log and from this device's own queue rather than from the
+  /// key store: the absence of a key says nothing about what the Workspace
+  /// holds. The log's ops count only once this device has applied them, because
+  /// an op that was never applied is not history anybody can lose; the queue's
+  /// ops count because a content op captured before the mint and not yet seen
+  /// come back from the server would still be in the clear at a keyed epoch.
+  ///
+  /// A full header scan, and accepted as such: the op log carries no index over
+  /// the decoded epoch, and this runs once, in a ceremony, over the log of one
+  /// Workspace.
+  Future<bool> hasPlaintextContentAtEpoch(int epoch) async {
+    final logged = await (_db.select(_db.opLog)
+          ..where((row) => row.workspaceId.equals(workspaceId)))
+        .get();
+    for (final row in logged) {
+      if (row.appliedAt == null) continue;
+      if (_isPlaintextContentAt(row.envelope, epoch)) return true;
+    }
+    final queued = await (_db.select(_db.outbox)
+          ..where((row) => row.workspaceId.equals(workspaceId)))
+        .get();
+    for (final row in queued) {
+      if (_isPlaintextContentAt(row.envelope, epoch)) return true;
+    }
+    return false;
+  }
+
+  /// Whether [envelope] carries a content op written in the clear at [epoch].
+  ///
+  /// The classes are the ones whose plaintext form is refused at a keyed epoch,
+  /// and the suite is what makes it plaintext: an op already sealed under the
+  /// epoch's key is not what the refusal is about.
+  bool _isPlaintextContentAt(Uint8List envelope, int epoch) {
+    final OpHeader header;
+    try {
+      header = OpHeader.parse(splitEnvelope(envelope).header);
+    } on SyncRejection {
+      // Bytes this device cannot read are bytes it cannot claim to hold.
+      return false;
+    }
+    if (header.keyEpoch != epoch) return false;
+    if (header.suite != suitePlaintextV1) return false;
+    return plaintextRefusedAtKeyedEpochOpClasses.contains(header.opClass);
+  }
+
   // --- Control fork resolution (F14e) ----------------------------------------
 
   /// Whether an arriving control op wins its position, and what to do if it does.

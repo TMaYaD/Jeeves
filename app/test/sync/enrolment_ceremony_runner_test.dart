@@ -1149,6 +1149,81 @@ void main() {
     }
   });
 
+  test('a resumed founding does not key a Workspace that already holds content '
+      'at epoch 0', () async {
+    final first = await phone();
+    final passphrase = await first.runner.generatePassphrase();
+
+    // The key-wrap upload is the last thing the ceremony does in a Workspace,
+    // so failing it stops the founding after the default Workspace was claimed
+    // and before it held a key.
+    first.faults.failKeyWrapsForWorkspaceId = defaultWorkspaceId(_userId);
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // Another device enrols on the passphrase and joins the default Workspace
+    // — which nobody has keyed — and is stopped before it claims the
+    // preferences one, so the founder still has a Workspace of its own to
+    // find.
+    final second = await phone();
+    second.link.failNextPullForWorkspaceId = userPreferencesWorkspaceId(_userId);
+    await expectLater(
+      second.runner.resume(passphrase),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // The second device writes to the default Workspace. Nothing holds a key
+    // for it, so what it writes travels in the clear at epoch 0.
+    await second.stack.defaultClient.capture(
+      collection: 'todo',
+      entityId: _contentEntityId,
+      fields: {'title': 'written while the founder was away'},
+    );
+    await second.stack.defaultClient.sync();
+
+    final content = contentOps();
+    expect(content, hasLength(1));
+    expect(content.single.header!.suite, suitePlaintextV1);
+    expect(content.single.header!.keyEpoch, 0);
+
+    // The founder resumes. Its own choice is honoured — the Root the escrow
+    // carries is the Root it recorded — and the preferences Workspace, which
+    // nobody else claimed, is its own to found and to key.
+    await first.runner.resume(passphrase);
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled);
+
+    // The preferences Workspace is keyed at epoch 0: the choice was read back
+    // and honoured. Without that, the next assertion would hold for the wrong
+    // reason — a Workspace that is not keyed because the choice was lost
+    // looks exactly like one that is not keyed because of the guard below.
+    final prefs = userPreferencesWorkspaceId(_userId);
+    expect(await epochHeld(first, prefs), 0,
+        reason: 'the preferences Workspace was empty, so it was keyed');
+    expect(server.keyedEpochs(prefs), [0]);
+
+    // The default Workspace is not. Epoch 0 is not empty: the content above is
+    // already there, in the clear, and keying epoch 0 over it would make it
+    // unreadable — a device holding the key refuses a `plaintext_v1` op at a
+    // keyed epoch, so the history would be quarantined exactly when the
+    // Workspace became encrypted.
+    expect(await epochHeld(first, defaultWorkspaceId(_userId)), isNull,
+        reason: 'a Workspace with content at epoch 0 is not keyed over it');
+    expect(server.keyedEpochs(defaultWorkspaceId(_userId)), isEmpty,
+        reason: 'the Workspace holds no wrap set');
+
+    // And the content is still readable to the founder that pulled it.
+    final state = await canonicalReducedState(first.database);
+    expect(state, contains(_contentEntityId),
+        reason: 'the founder still holds the content it pulled');
+  });
+
   test('a second founding does not replace the choice the first one recorded',
       () async {
     final storeFaults = FaultInjectingInterceptor();
