@@ -337,12 +337,9 @@ class EnrolmentService {
   /// highest version this device has seen.
   Future<void> verifyPassphrase(String passphrase) async {
     final (_, root, _) = await _recoverRoot(passphrase);
-    try {
-      // Root is recovered only to prove the passphrase opens the escrow; this
-      // call uses nothing else, so it goes back into the bag straight away.
-    } finally {
-      root.drop();
-    }
+    // Root is recovered only to prove the passphrase opens the escrow; this
+    // call uses nothing else, so it goes back into the bag straight away.
+    root.drop();
   }
 
   /// Fetch, check and unwrap the escrow — the alarm-not-prompt half of F12.

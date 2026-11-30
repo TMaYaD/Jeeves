@@ -1337,8 +1337,8 @@ void main() {
       await a.sync();
       final rollback =
           (await a.alarmsByKind())[IntegrityAlarmKind.ownWritesRollback.code]!;
+      expect(rollback.repostFromAuthorSeq, isNotNull);
       final from = rollback.repostFromAuthorSeq!;
-      expect(from, isNotNull);
 
       // The former key's row, above the agreed position.
       final former = await MemberIdentity.generate();

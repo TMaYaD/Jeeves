@@ -227,6 +227,12 @@ void main() {
       for (final row in oldRowsBefore) row.opId: row.envelope,
     };
 
+    // The positions the server holds under the old Member, read **before**
+    // the device is set up again. The read after the change is compared with
+    // this one: the old Member's chain must not move.
+    final oldSeqsBefore = serverAuthorSeqs(workspaceId, memberId);
+    expect(oldSeqsBefore, isNotEmpty);
+
     // The device is set up again under a new key.
     await a.reEnrol(outcome.passphrase);
     expect(
@@ -288,8 +294,8 @@ void main() {
       reason: 'the new Member\'s chain starts at 1 and has no gap in it',
     );
     expect(
-      serverAuthorSeqs(workspaceId, memberId),
       oldSeqs,
+      oldSeqsBefore,
       reason: 'the old Member\'s positions on the server are unchanged',
     );
 
