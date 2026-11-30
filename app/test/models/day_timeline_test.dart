@@ -4,6 +4,8 @@ import 'package:jeeves/database/daos/sprint_dao.dart'
 import 'package:jeeves/database/gtd_database.dart' show Todo;
 import 'package:jeeves/models/autoflow.dart';
 import 'package:jeeves/models/day_timeline.dart';
+import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 
 Todo _todo(String id, {int? estimate, String? doneAt}) => Todo(
       id: id,
@@ -25,6 +27,37 @@ DayTimelineEntry _entry(String id, int minutes,
       estimateMinutes: minutes,
       pinnedStartAt: pinned,
       isEngaged: engaged,
+    );
+
+final _storeHours = TimeWindowHours.create({
+  for (var d = 1; d <= 7; d++) d: (startMinute: 11 * 60, endMinute: 20 * 60),
+})!;
+
+/// A one-hour window at 11:00: too short for a two-hour Outcome.
+final _oneHourStore = TimeWindowHours.create({
+  for (var d = 1; d <= 7; d++) d: (startMinute: 11 * 60, endMinute: 12 * 60),
+})!;
+
+DayTimelineEntry _windowed(String id, int minutes, TimeWindowHours hours,
+        {TimeContext? timeContext}) =>
+    DayTimelineEntry(
+      outcomeId: id,
+      title: id,
+      estimateMinutes: minutes,
+      timeWindowHours: hours,
+      timeContext: timeContext,
+    );
+
+DayLayout _flowWith(List<DayTimelineEntry> entries,
+        {int availableMinutes = 660}) =>
+    flowDay(
+      scope: 'day',
+      last: LastDayLayout(),
+      now: _at(9),
+      flowOrigin: _at(9),
+      availableMinutes: availableMinutes,
+      chunkUnitMinutes: 23,
+      entries: entries,
     );
 
 DayLayout _flow(LastDayLayout last, List<DayTimelineEntry> entries,
@@ -255,6 +288,302 @@ void main() {
       expect(layout.entries.map((e) => e.outcomeId), ['a', 'b']);
       expect(layout.entryFor('b').status, PlacementStatus.unplaced);
       expect(layout.entryFor('b').unplacedMinutes, 30);
+    });
+  });
+
+  group('flowDay with a Sprint carried on past a limit', () {
+    DayLayout flowCarried(LastDayLayout last, List<DayTimelineEntry> entries,
+            List<CarriedOnSprint> carriedOn,
+            {required DateTime now}) =>
+        flowDay(
+          scope: 'day',
+          last: last,
+          now: now,
+          flowOrigin: _at(9),
+          availableMinutes: 240,
+          chunkUnitMinutes: 23,
+          entries: entries,
+          carriedOn: carriedOn,
+        );
+
+    // a (engaged, 9:00-9:30), b (9:30-10:00), c pinned 10:00-10:30, d (10:30).
+    List<DayTimelineEntry> plan() => [
+          _entry('a', 30, engaged: true),
+          _entry('b', 30),
+          _entry('c', 30, pinned: _at(10)),
+          _entry('d', 30),
+        ];
+
+    LastDayLayout lastLayout() {
+      final last = LastDayLayout();
+      _flow(last, plan(), now: _at(9));
+      return last;
+    }
+
+    final sprint = CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(9, 40));
+
+    test('adds a piece for the extra Sprint and moves later times', () {
+      final layout =
+          flowCarried(lastLayout(), plan(), [sprint], now: _at(9, 40));
+      final a = layout.entryFor('a').pieces;
+      expect(a, hasLength(2));
+      expect(a.last.start, _at(9, 40));
+      expect(a.last.minutes, 23);
+      expect(a.last.carriedOnAt, _at(9, 40));
+      expect(a.map((p) => p.part), [1, 2]);
+      // b started at 9:30 so it stays; d (not started) moves past the stretch.
+      expect(layout.entryFor('b').pieces.single.start, _at(9, 30));
+      expect(layout.entryFor('c').pieces.single.start, _at(10));
+      expect(layout.entryFor('d').pieces.single.start, _at(10, 30));
+    });
+
+    test('moves a suggested time that overlaps the stretch', () {
+      final last = LastDayLayout();
+      _flow(last, [_entry('a', 30, engaged: true), _entry('b', 60)],
+          now: _at(9));
+      final layout = flowCarried(
+          last,
+          [_entry('a', 30, engaged: true), _entry('b', 60)],
+          [CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(9, 20))],
+          now: _at(9, 20));
+      // a's own piece ends 9:30; the new piece covers 9:30-9:43.
+      final a = layout.entryFor('a').pieces;
+      expect(a.last.start, _at(9, 30));
+      expect(a.last.minutes, 13);
+      expect(layout.entryFor('b').pieces.first.start, _at(9, 43),
+          reason: 'b would start at 9:30, still ahead of 9:20, so it moves '
+              'past the extra Sprint');
+    });
+
+    test('a carry-on with seconds reserves up to its exact end', () {
+      final entries = [_entry('a', 30, engaged: true), _entry('b', 60)];
+      final last = LastDayLayout();
+      _flow(last, entries, now: _at(9));
+      final layout = flowCarried(
+          last,
+          entries,
+          [
+            CarriedOnSprint(
+                outcomeId: 'a', carriedOnAt: DateTime(2030, 3, 15, 9, 20, 30))
+          ],
+          now: DateTime(2030, 3, 15, 9, 20, 30));
+      // The window ends 9:43:30; the piece rounds up so b never starts inside.
+      expect(layout.entryFor('a').pieces.last.end,
+          DateTime(2030, 3, 15, 9, 44));
+      expect(layout.entryFor('b').pieces.first.start.isBefore(_at(9, 44)),
+          isFalse);
+    });
+
+    test('reserves a free gap before the Outcome\'s own later piece', () {
+      final last = LastDayLayout()
+        ..scope = 'day'
+        ..pieces = {
+          'a': [
+            PlacedPiece(
+                outcomeId: 'a', start: _at(9), minutes: 10, part: 1),
+            PlacedPiece(
+                outcomeId: 'a', start: _at(9, 20), minutes: 30, part: 2),
+          ],
+        };
+      final layout = flowCarried(
+          last,
+          [_entry('a', 40, engaged: true)],
+          [CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(9, 10))],
+          now: _at(9, 10));
+      final a = layout.entryFor('a').pieces;
+      expect(a.map((p) => p.start), [_at(9), _at(9, 10), _at(9, 20)]);
+      expect(a[1].minutes, 10);
+      expect(a[1].carriedOnAt, _at(9, 10));
+      expect(a.map((p) => p.part), [1, 2, 3]);
+    });
+
+    test('running again with the same input adds no second piece', () {
+      final last = lastLayout();
+      flowCarried(last, plan(), [sprint], now: _at(9, 40));
+      final layout = flowCarried(last, plan(), [sprint], now: _at(9, 45));
+      expect(layout.entryFor('a').pieces, hasLength(2));
+    });
+
+    test('a stretch inside the Outcome\'s own piece adds nothing', () {
+      final layout = flowCarried(
+          lastLayout(),
+          plan(),
+          [CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(9, 5))],
+          now: _at(9, 5));
+      expect(layout.entryFor('a').pieces, hasLength(1));
+    });
+
+    test('a carry-on before the flow origin or with no last piece is ignored',
+        () {
+      final layout = flowCarried(
+          lastLayout(),
+          plan(),
+          [
+            CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(8)),
+            CarriedOnSprint(outcomeId: 'zzz', carriedOnAt: _at(9, 40)),
+          ],
+          now: _at(9, 40));
+      expect(layout.entryFor('a').pieces, hasLength(1));
+    });
+
+    test('an entry with no room left is flagged and kept', () {
+      final last = LastDayLayout();
+      List<DayTimelineEntry> entries() =>
+          [_entry('a', 30, engaged: true), _entry('b', 30)];
+      DayLayout recompute(List<CarriedOnSprint> carriedOn) => flowDay(
+          scope: 'day',
+          last: last,
+          now: _at(9, 20),
+          flowOrigin: _at(9),
+          availableMinutes: 60,
+          chunkUnitMinutes: 23,
+          entries: entries(),
+          carriedOn: carriedOn);
+      flowDay(
+          scope: 'day',
+          last: last,
+          now: _at(9),
+          flowOrigin: _at(9),
+          availableMinutes: 60,
+          chunkUnitMinutes: 23,
+          entries: entries());
+      // Without the carry-on, B fits after A (09:30-10:00).
+      final without = recompute(const []);
+      expect(without.entryFor('b').status, PlacementStatus.placed);
+      // The Sprint carried on at 09:20 holds the room until 09:43, so B's 30
+      // minutes no longer fit in the 60-minute day.
+      final layout = recompute(
+          [CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(9, 20))]);
+      expect(layout.entries.map((e) => e.outcomeId), ['a', 'b']);
+      expect(layout.entryFor('b').status, isNot(PlacementStatus.placed));
+    });
+
+    test('a pinned running entry stays frozen with a carried-on piece', () {
+      final last = LastDayLayout();
+      final entries = [_entry('a', 30, pinned: _at(9, 10), engaged: true)];
+      _flow(last, entries, now: _at(9));
+      final layout = flowCarried(last, entries, [sprint], now: _at(9, 50));
+      final a = layout.entryFor('a').pieces;
+      expect(a.first.start, _at(9, 10));
+      expect(a.last.carriedOnAt, _at(9, 40));
+    });
+
+    test('moving the pin of a running entry keeps the carried-on room', () {
+      final last = lastLayout();
+      final repinned = [
+        _entry('a', 30, engaged: true, pinned: _at(11)),
+        _entry('b', 30),
+        _entry('c', 30, pinned: _at(10)),
+        _entry('d', 30),
+      ];
+      final layout = flowCarried(last, repinned, [sprint], now: _at(9, 25));
+      final reservedEnd = _at(9, 40).add(const Duration(minutes: 23));
+      for (final id in ['b', 'd']) {
+        for (final piece in layout.entryFor(id).pieces) {
+          final overlaps = piece.start.isBefore(reservedEnd) &&
+              piece.end.isAfter(_at(9, 40));
+          expect(overlaps, isFalse, reason: '$id overlaps the carried-on room');
+        }
+      }
+    });
+  });
+  group('flowDay with a named time window', () {
+    test('an entry is placed inside its window, not at the flow origin', () {
+      final layout = _flowWith([_windowed('a', 60, _storeHours)]);
+      expect(layout.entryFor('a').pieces.single.start, _at(11));
+    });
+
+    test('a plain entry before it keeps the origin; the window entry follows',
+        () {
+      final layout = _flowWith([
+        _entry('plain', 150),
+        _windowed('a', 60, _storeHours),
+      ]);
+      expect(layout.entryFor('plain').pieces.single.start, _at(9));
+      expect(layout.entryFor('a').pieces.single.start, _at(11, 30));
+    });
+
+    test('the window wins over a Time context', () {
+      final elsewhere = TimeContext.create(
+          days: {1, 2, 3, 4, 5, 6, 7}, startMinute: 15 * 60, endMinute: 18 * 60);
+      final layout = _flowWith(
+          [_windowed('a', 60, _storeHours, timeContext: elsewhere)]);
+      expect(layout.entryFor('a').pieces.single.start, _at(11));
+    });
+
+    test('a window that does not open that day leaves the entry unplaced', () {
+      final saturdayOnly = TimeWindowHours.create(
+          {6: (startMinute: 11 * 60, endMinute: 20 * 60)})!;
+      final entry = _flowWith([_windowed('a', 60, saturdayOnly)]).entryFor('a');
+      expect(entry.status, PlacementStatus.unplaced);
+      expect(entry.reason, UnplacedReason.outsideTimeContext);
+    });
+
+    test('available time that ends before the window opens is no free time',
+        () {
+      final entry = _flowWith([_windowed('a', 60, _storeHours)],
+          availableMinutes: 60).entryFor('a');
+      expect(entry.status, PlacementStatus.unplaced);
+      expect(entry.reason, UnplacedReason.noGap);
+    });
+
+    test('editing a window changes the layout signature', () {
+      final evening = TimeWindowHours.create({
+        for (var d = 1; d <= 7; d++) d: (startMinute: 18 * 60, endMinute: 20 * 60),
+      })!;
+      expect(_windowed('a', 60, _storeHours).layoutSignature,
+          isNot(_windowed('a', 60, evening).layoutSignature));
+    });
+  });
+
+  group('flowDay with a window too short for the estimate', () {
+    test('the Outcome is kept whole at the start of its window', () {
+      final layout = _flowWith([_windowed('a', 120, _oneHourStore)]);
+      final a = layout.entryFor('a');
+      expect(a.status, PlacementStatus.placed);
+      expect(a.pieces, hasLength(1));
+      expect(a.pieces.single.start, _at(11));
+      expect(a.pieces.single.minutes, 120);
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowTooShort);
+      expect(a.unplacedMinutes, 0);
+    });
+
+    test('a piece that has started keeps the reason after a re-flow', () {
+      final last = LastDayLayout();
+      _flow(last, [_windowed('a', 120, _oneHourStore)], now: _at(9));
+      final layout = _flow(last, [_windowed('a', 120, _oneHourStore)],
+          now: _at(11, 30));
+      final a = layout.entryFor('a');
+      expect(a.pieces.single.start, _at(11));
+      expect(a.pieces.single.windowShortfall, WindowShortfall.windowTooShort);
+    });
+
+    test('a carried-on Sprint keeps the reason on the ordinary piece', () {
+      final entries = [_windowed('a', 120, _oneHourStore)];
+      final last = LastDayLayout();
+      flowDay(
+        scope: 'day',
+        last: last,
+        now: _at(9),
+        flowOrigin: _at(9),
+        availableMinutes: 660,
+        chunkUnitMinutes: 23,
+        entries: entries,
+      );
+      final layout = flowDay(
+        scope: 'day',
+        last: last,
+        now: _at(13),
+        flowOrigin: _at(9),
+        availableMinutes: 660,
+        chunkUnitMinutes: 23,
+        entries: entries,
+        carriedOn: [CarriedOnSprint(outcomeId: 'a', carriedOnAt: _at(13))],
+      );
+      final pieces = layout.entryFor('a').pieces;
+      expect(pieces, hasLength(2));
+      final ordinary = pieces.firstWhere((p) => p.carriedOnAt == null);
+      expect(ordinary.windowShortfall, WindowShortfall.windowTooShort);
     });
   });
 

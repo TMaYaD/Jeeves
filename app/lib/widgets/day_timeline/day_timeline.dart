@@ -41,6 +41,7 @@ class DayTimeline extends ConsumerStatefulWidget {
     required this.onSetPinnedStart,
     this.events = const [],
     this.sprintMarks = const [],
+    this.carriedOnSprints = const [],
     this.onAcceptBatch,
     this.onDeclineBatch,
   });
@@ -67,6 +68,10 @@ class DayTimeline extends ConsumerStatefulWidget {
   /// tile it ran on.
   final List<TileSprintMark> sprintMarks;
 
+  /// The Sprints the user carried on with past a Timeboxed limit. The day makes
+  /// room for each, and the later suggested times that move are announced.
+  final List<CarriedOnSprint> carriedOnSprints;
+
   /// The small-task suggestion (issue #407). Called with the start time of each
   /// accepted member; null on a timeline that stores nothing, which then shows
   /// no suggestion.
@@ -82,6 +87,21 @@ class DayTimeline extends ConsumerStatefulWidget {
 
 enum _TileState { upcoming, running, done, notStarted }
 
+/// Which column of the lane a tile is drawn in: the whole lane, or the half
+/// beside the tile it overlaps.
+enum _TileColumn { full, right, left }
+
+/// The words a tile kept whole at the start of its window carries, so the
+/// user can read why it sits there.
+String _windowShortfallLabel(WindowShortfall shortfall) =>
+    switch (shortfall) {
+      WindowShortfall.windowTooShort => 'Window too short',
+      WindowShortfall.windowFull => 'Window full',
+    };
+
+/// Why suggested times moved, which chooses the notice's wording.
+enum _MoveReason { calendar, carriedOn }
+
 /// One suggested time that a re-flow moved, with where it was.
 class _Move {
   const _Move(this.outcomeId, this.previousStart);
@@ -94,6 +114,28 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   static const _pixelsPerMinute = 1.0;
   static const _gutterWidth = 56.0;
   static const _minTileHeight = 24.0;
+
+  /// The height a tile's title line takes, and the height of a line under
+  /// it, as the font draws them.
+  static const _titleLineHeight = 19.0;
+  static const _lineHeight = 16.0;
+
+  /// The tile's padding above and below its lines.
+  static const _tilePadding = 4.0;
+
+  /// The slack a tile gives its lines, so a font that draws them taller does
+  /// not overflow the tile.
+  static const _lineSlack = 2.0;
+
+  /// The height a tile kept at its window's start needs for its title and
+  /// the line that says why, and for the detail line as well.
+  static const _keptTileHeight =
+      _tilePadding + _titleLineHeight + _lineHeight + _lineSlack;
+  static const _keptTileHeightWithDetail = _keptTileHeight + _lineHeight;
+
+  /// The width the title keeps of a tile's one line, so the metadata beside
+  /// it cannot push the title out of the row.
+  static const _minTitleWidth = 56.0;
 
   /// The lane at the tiles' right edge, where the Sprints done are drawn at
   /// their real times.
@@ -123,6 +165,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
 
   /// What the last re-flow did to suggested times, until the user answers.
   List<_Move> _moves = const [];
+  _MoveReason _moveReason = _MoveReason.calendar;
   List<String> _conflictedPinnedIds = const [];
   Timer? _rereadTimer;
 
@@ -243,6 +286,8 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         widget.chunkUnitMinutes,
         for (final entry in widget.entries) entry.layoutSignature,
         _eventsKey(_events),
+        for (final sprint in widget.carriedOnSprints)
+          '${sprint.outcomeId}@${sprint.carriedOnAt.millisecondsSinceEpoch}',
       ].join(';');
 
   void _recompute() {
@@ -259,17 +304,42 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
             if (piece.isPinned && piece.overlapsEvent(_previousEvents))
               placement.outcomeId,
     };
+    // The baseline for a carried-on Sprint is the shared last layout, not
+    // [_layout]: the user may have carried on while this widget was not
+    // mounted (in Focus Mode), and the change is still announced.
+    final lastLayout = ref.read(dayTimelineLastLayoutProvider);
+    final lastPieces = lastLayout.scope == widget.scope
+        ? Map<String, List<PlacedPiece>>.of(lastLayout.pieces)
+        : <String, List<PlacedPiece>>{};
+    final lastStarts = {
+      for (final entry in lastPieces.entries)
+        if (entry.value.isNotEmpty) entry.key: entry.value.first.start,
+    };
+    final knownCarriedOnAts = {
+      for (final pieces in lastPieces.values)
+        for (final piece in pieces)
+          if (piece.carriedOnAt != null) piece.carriedOnAt!,
+    };
     _layout = flowDay(
       scope: widget.scope,
-      last: ref.read(dayTimelineLastLayoutProvider),
+      last: lastLayout,
       now: ref.read(clockProvider)(),
       flowOrigin: widget.flowOrigin,
       availableMinutes: _availableMinutes,
       chunkUnitMinutes: widget.chunkUnitMinutes,
       entries: widget.entries,
       events: _events,
+      carriedOn: widget.carriedOnSprints,
     );
+    final newlyCarriedOnIds = {
+      for (final placement in _layout.entries)
+        for (final piece in placement.pieces)
+          if (piece.carriedOnAt != null &&
+              !knownCarriedOnAts.contains(piece.carriedOnAt))
+            placement.outcomeId,
+    };
     if (_eventsChanged && _layoutReady) {
+      _moveReason = _MoveReason.calendar;
       _moves = [
         for (final placement in _layout.entries)
           if (placement.pieces.isNotEmpty &&
@@ -286,6 +356,20 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
                 piece.overlapsEvent(_events) &&
                 !previousConflicts.contains(placement.outcomeId))
               placement.outcomeId,
+      ];
+    }
+    // A carry-on in the same recompute wins the wording of the moved notice;
+    // the calendar conflict detection above runs regardless.
+    if (newlyCarriedOnIds.isNotEmpty) {
+      _moveReason = _MoveReason.carriedOn;
+      _moves = [
+        for (final placement in _layout.entries)
+          if (placement.pieces.isNotEmpty &&
+              !newlyCarriedOnIds.contains(placement.outcomeId) &&
+              lastStarts[placement.outcomeId] != null &&
+              !placement.pieces.first.isPinned &&
+              lastStarts[placement.outcomeId] != placement.pieces.first.start)
+            _Move(placement.outcomeId, lastStarts[placement.outcomeId]!),
       ];
     }
     _batchSuggestion = _workOutBatchSuggestion();
@@ -584,6 +668,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       widget.sprintMarks,
       widget.flowOrigin,
     );
+    final columns = _tileColumns();
 
     return Column(
       key: const Key('day_timeline'),
@@ -615,6 +700,15 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
               style: const TextStyle(fontSize: 13, color: Color(0xFFB45309)),
             ),
           ),
+        for (final nudge in _windowNudges())
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              nudge.text,
+              key: Key('day_timeline_window_nudge_${nudge.outcomeId}'),
+              style: const TextStyle(fontSize: 13, color: Color(0xFFB45309)),
+            ),
+          ),
         _calendarStatus(calendar),
         _moveNotice(),
         _conflictNotice(),
@@ -626,7 +720,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
           child: SingleChildScrollView(
             controller: _scrollController,
             child: SizedBox(
-              height: totalMinutes * _pixelsPerMinute,
+              height: _contentHeight(totalMinutes),
               child: DragTarget<String>(
             onAcceptWithDetails: _onDrop,
             builder: (context, _, _) => Stack(
@@ -658,7 +752,9 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
                 for (final event in _calendarEvents) _eventBlock(event),
                 for (final placement in _layout.entries)
                   for (final piece in placement.pieces)
-                    _tile(placement, piece, now, sprintsByOutcome),
+                    _tile(placement, piece, now, sprintsByOutcome,
+                        columns[(piece.outcomeId, piece.part)] ??
+                            _TileColumn.full),
                 _lane(now),
                 if (_batchSuggestion != null)
                   _batchOutline(_batchSuggestion!),
@@ -753,23 +849,33 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   Widget _moveNotice() {
     if (_moves.isEmpty) return const SizedBox.shrink();
     final count = _moves.length;
-    return _banner(
-      const Key('day_timeline_moved_notice'),
-      count == 1
-          ? 'Your calendar changed, so I have moved one suggested time.'
-          : 'Your calendar changed, so I have moved $count suggested times.',
-      [
-        TextButton(
-          key: const Key('day_timeline_moved_ok'),
-          onPressed: () => setState(() => _moves = const []),
-          child: const Text('Very good'),
-        ),
-        TextButton(
-          key: const Key('day_timeline_moved_undo'),
-          onPressed: _undoMoves,
-          child: const Text('Undo'),
-        ),
-      ],
+    final cause = _moveReason == _MoveReason.carriedOn
+        ? 'You carried on, sir'
+        : 'Your calendar changed';
+    final buttonStyle = TextButton.styleFrom(minimumSize: const Size(48, 48));
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: _banner(
+        const Key('day_timeline_moved_notice'),
+        count == 1
+            ? '$cause, so I have moved one suggested time.'
+            : '$cause, so I have moved $count suggested times.',
+        [
+          TextButton(
+            style: buttonStyle,
+            key: const Key('day_timeline_moved_ok'),
+            onPressed: () => setState(() => _moves = const []),
+            child: const Text('Very good'),
+          ),
+          TextButton(
+            style: buttonStyle,
+            key: const Key('day_timeline_moved_undo'),
+            onPressed: _undoMoves,
+            child: const Text('Undo'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -850,11 +956,122 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     );
   }
 
+  /// Which column each tile is drawn in.
+  ///
+  /// A tile kept whole at the start of its window may overlap another entry's
+  /// tile. The two are drawn side by side, so neither hides the other: the
+  /// kept tile takes the right half, the tile it overlaps the left half. A
+  /// kept tile that overlaps nothing keeps the whole lane.
+  ///
+  /// The overlap is the one the user sees, so it is measured on the tiles as
+  /// they are drawn, not on their times. A tile can be drawn taller than its
+  /// time: a kept tile has a line of its own to say why, and any tile has
+  /// room for its one line.
+  Map<(String, int), _TileColumn> _tileColumns() {
+    final columns = <(String, int), _TileColumn>{};
+    for (final placement in _layout.entries) {
+      final kept = _keptPiece(placement);
+      if (kept == null) continue;
+      final keptBounds = _drawnBounds(kept);
+      var overlaps = false;
+      for (final other in _layout.entries) {
+        if (other.outcomeId == placement.outcomeId) continue;
+        for (final piece in other.pieces) {
+          // A kept tile is not counted as the tile underneath here: two
+          // tiles kept at their windows' starts would both take the right
+          // half and still overlap each other, which this story accepts.
+          if (piece.windowShortfall != null) continue;
+          final bounds = _drawnBounds(piece);
+          if (keptBounds.top < bounds.bottom && bounds.top < keptBounds.bottom) {
+            columns[(piece.outcomeId, piece.part)] = _TileColumn.left;
+            overlaps = true;
+          }
+        }
+      }
+      if (overlaps) columns[(kept.outcomeId, kept.part)] = _TileColumn.right;
+    }
+    return columns;
+  }
+
+  /// The height a tile is drawn at, in pixels.
+  ///
+  /// A tile is as tall as its time, but never shorter than the lines it has
+  /// to show: a tile kept at its window's start needs a line of its own to
+  /// say why, and every tile needs room for its one line.
+  double _drawnHeight(PlacedPiece piece) {
+    final naturalHeight = piece.minutes * _pixelsPerMinute;
+    final minimum =
+        piece.windowShortfall == null ? _minTileHeight : _keptTileHeight;
+    return naturalHeight < minimum ? minimum : naturalHeight;
+  }
+
+  /// The vertical span a tile is drawn in, in pixels from the top of the day.
+  ({double top, double bottom}) _drawnBounds(PlacedPiece piece) {
+    final top = piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute;
+    return (top: top, bottom: top + _drawnHeight(piece));
+  }
+
+  /// The height the scrollable content needs, in pixels.
+  ///
+  /// The window says how much of the day is drawn, but a tile can be drawn
+  /// taller than its time: a tile kept at its window's start needs a line of
+  /// its own to say why. The content is tall enough for the tallest tile as
+  /// it is drawn, so a tile near the end of the day is not cut off, and the
+  /// line that says why can be scrolled to.
+  double _contentHeight(int windowMinutes) {
+    final windowHeight = windowMinutes * _pixelsPerMinute;
+    var height = windowHeight;
+    for (final placement in _layout.entries) {
+      for (final piece in placement.pieces) {
+        final bottom = _drawnBounds(piece).bottom;
+        if (bottom > height) height = bottom;
+      }
+    }
+    return height;
+  }
+
+  /// The piece kept whole at the start of its window, when the placement has
+  /// one.
+  static PlacedPiece? _keptPiece(EntryPlacement placement) {
+    for (final piece in placement.pieces) {
+      if (piece.windowShortfall != null) return piece;
+    }
+    return null;
+  }
+
+  /// The lines that say why an Outcome sits at the start of its window.
+  List<({String outcomeId, String text})> _windowNudges() {
+    final nudges = <({String outcomeId, String text})>[];
+    for (final placement in _layout.entries) {
+      final kept = _keptPiece(placement);
+      if (kept == null) continue;
+      nudges.add((
+        outcomeId: placement.outcomeId,
+        text: _windowNudgeText(placement, kept),
+      ));
+    }
+    return nudges;
+  }
+
+  String _windowNudgeText(EntryPlacement placement, PlacedPiece piece) {
+    final entry = _entryFor(placement.outcomeId);
+    final at = _clock(piece.start);
+    switch (piece.windowShortfall!) {
+      case WindowShortfall.windowTooShort:
+        return '"${entry.title}" needs ${_duration(entry.estimateMinutes)}, '
+            'more than its window gives. It stays in your Plan, at $at.';
+      case WindowShortfall.windowFull:
+        return '"${entry.title}"\'s window is already full. It stays in your '
+            'Plan, at $at, over what is there.';
+    }
+  }
+
   Widget _tile(
     EntryPlacement placement,
     PlacedPiece piece,
     DateTime now,
     Map<String, List<TileSprintMark>> sprintsByOutcome,
+    _TileColumn column,
   ) {
     final entry = _entryFor(placement.outcomeId);
     final state = entry.isDone
@@ -896,8 +1113,16 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         _TileState.upcoming => '',
       },
     ].where((label) => label.isNotEmpty).toList();
-    final height =
-        (piece.minutes * _pixelsPerMinute).clamp(_minTileHeight, double.infinity).toDouble();
+    // The words a tile kept whole at its window's start carries, so the
+    // user can read why it sits there. It has a line of its own: in a half
+    // column the detail line is too narrow for the reason to survive
+    // beside the time range.
+    final reasonText = piece.windowShortfall == null
+        ? null
+        : _windowShortfallLabel(piece.windowShortfall!);
+    // A tile kept at its window's start has a line of its own to say why,
+    // so it is given the height that line needs.
+    final height = _drawnHeight(piece);
     final timeText = '${_clock(piece.start)} – ${_clock(piece.end)}';
     // The count is the Outcome's, not the piece's: it is shown once, on the
     // piece that opens the Outcome's tiles.
@@ -916,6 +1141,9 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       if (placement.pieces.length > 1) 'part ${piece.part}',
       ?sprintCount,
     ].join(' · ');
+    final titleStyle = TextStyle(
+        fontSize: 13, fontWeight: FontWeight.w600, color: foreground);
+    final lineStyle = TextStyle(fontSize: 11, color: foreground);
 
     final body = Container(
       key: Key('day_timeline_tile_${piece.outcomeId}_${piece.part}'),
@@ -929,40 +1157,63 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         border: Border.all(color: border),
       ),
       child: ClipRect(
-        child: height < 48
-            ? Row(
-                children: [
-                  Expanded(
-                    child: Text(entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: foreground)),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                      compactText,
-                      style: TextStyle(fontSize: 11, color: foreground)),
-                ],
-              )
-            : Column(
+        child: reasonText != null
+            ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(entry.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: foreground)),
-                  Text(detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: foreground)),
+                      style: titleStyle),
+                  Text(reasonText,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: lineStyle),
+                  if (height >= _keptTileHeightWithDetail)
+                    Text(detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: lineStyle),
                 ],
-              ),
+              )
+            : height < 48
+                ? LayoutBuilder(
+                    builder: (context, constraints) => Row(
+                      children: [
+                        Expanded(
+                          child: Text(entry.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: titleStyle),
+                        ),
+                        const SizedBox(width: 8),
+                        // The metadata never takes more than the line has
+                        // left once the title has its share, so a tile in a
+                        // half column cannot push the title out of the row.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth:
+                                  (constraints.maxWidth - 8 - _minTitleWidth)
+                                      .clamp(0.0, double.infinity)),
+                          child: Text(compactText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: lineStyle),
+                        ),
+                      ],
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle),
+                      Text(detail,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: lineStyle),
+                    ],
+                  ),
       ),
     );
 
@@ -985,29 +1236,55 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
           )
         : body;
 
+    final draggable = LongPressDraggable<String>(
+      data: entry.outcomeId,
+      feedback: Material(
+        elevation: 4,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          width: 200,
+          padding: const EdgeInsets.all(8),
+          child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.3, child: tile),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openSheet(entry),
+        child: tile,
+      ),
+    );
+    // A tile in a half column takes that half of the lane, so the tile it
+    // overlaps stays visible and reachable on the other side. The empty half
+    // holds nothing, so a touch on it reaches the tile underneath.
+    //
+    // Two Expanded children, not a width factor on an Align: a width factor
+    // leaves the child a loose width, and the tile would size itself to its
+    // own text and spill over the tile it is meant to sit beside.
+    final columnised = switch (column) {
+      _TileColumn.full => draggable,
+      _TileColumn.right => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Expanded(child: SizedBox.shrink()),
+            Expanded(child: draggable),
+          ],
+        ),
+      _TileColumn.left => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: draggable),
+            const Expanded(child: SizedBox.shrink()),
+          ],
+        ),
+    };
+
     return Positioned(
       top: piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute,
       left: _gutterWidth,
       right: _laneWidth,
       height: height,
-      child: LongPressDraggable<String>(
-        data: entry.outcomeId,
-        feedback: Material(
-          elevation: 4,
-          borderRadius: BorderRadius.circular(6),
-          child: Container(
-            width: 200,
-            padding: const EdgeInsets.all(8),
-            child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-        ),
-        childWhenDragging: Opacity(opacity: 0.3, child: tile),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _openSheet(entry),
-          child: tile,
-        ),
-      ),
+      child: columnised,
     );
   }
 
@@ -1114,7 +1391,11 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
                             maxLines: 1, overflow: TextOverflow.ellipsis),
                         Text(
                           placement.reason == UnplacedReason.outsideTimeContext
-                              ? 'Its time context allows no time today.'
+                              ? (_entryFor(placement.outcomeId)
+                                          .timeWindowHours !=
+                                      null
+                                  ? 'Its time window does not open today.'
+                                  : 'Its time context allows no time today.')
                               : '${_duration(placement.unplacedMinutes)} has '
                                   'no free time today.',
                           style: TextStyle(

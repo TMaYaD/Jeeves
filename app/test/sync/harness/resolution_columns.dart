@@ -43,8 +43,8 @@ const Map<int, List<(String, String)>> columnsAddedAt = {
 /// Shared later tables are removed here too. Each fixture removes any other
 /// tables absent from its target version before it opens the store again.
 Future<void> dropColumnsAddedAfter(SyncDatabase database, int version) async {
-  // v18 added the enrolment's pending key-adoption record.
-  if (version < 18) {
+  // v19 added the enrolment's pending key-adoption record.
+  if (version < 19) {
     await database.customStatement('DROP TABLE IF EXISTS pending_key_adoptions');
   }
   // v13 added the vault's table; a store from before it does not hold it.
@@ -57,6 +57,11 @@ Future<void> dropColumnsAddedAfter(SyncDatabase database, int version) async {
     await database.customStatement(
       'DROP TABLE IF EXISTS entities_awaiting_projection',
     );
+  }
+  // v18 added the accepted chain holes; a store from before it does not hold
+  // them, and the upgrade would fail on a table that already exists.
+  if (version < 18) {
+    await database.customStatement('DROP TABLE IF EXISTS accepted_chain_holes');
   }
   for (final entry in columnsAddedAt.entries) {
     if (entry.key <= version) continue;

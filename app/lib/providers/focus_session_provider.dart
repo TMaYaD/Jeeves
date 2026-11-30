@@ -166,21 +166,82 @@ class FocusModeNotifier extends Notifier<FocusModeState> {
   /// Clears the focused task and resets the timer, closing the open TimeLog
   /// (through the session when one is open; directly for ad-hoc engagement).
   ///
+  /// [expectedTodoId] makes the end conditional: the engagement is closed only
+  /// while it still belongs to that Outcome. A Done that is still running can
+  /// find that another Outcome has taken the engagement over by then; ending
+  /// it then would close the *new* engagement's TimeLog and clear its Focus.
+  ///
+  /// The owner is checked again after every read: the engagement can move to
+  /// another Outcome while a read is pending, so the check that opened the
+  /// call says nothing about who owns the engagement by the time it writes.
+  ///
   /// The caller is responsible for any prior DB side-effects (e.g. marking
   /// the task done) before calling this.
-  Future<void> endFocus() async {
+  Future<void> endFocus({String? expectedTodoId}) async {
+    if (expectedTodoId != null && state.activeTodoId != expectedTodoId) {
+      // Another Outcome owns the engagement now — leave it alone.
+      return;
+    }
+    // The Outcome whose engagement this call ends. Captured before the first
+    // read: the engagement can move on while the reads below are pending, and
+    // the writes must then act on this Outcome, not on whatever owns the
+    // engagement by then.
+    final endingTodoId = expectedTodoId ?? state.activeTodoId;
     final db = ref.read(databaseProvider);
-    final session = await db.focusSessionDao.getActiveSession();
-    if (session != null) {
-      await db.focusSessionDao.setCurrentTask(
-        sessionId: session.id,
-        taskId: null,
-      );
-    } else if (state.activeTodoId != null) {
-      // Ad-hoc engagement (ADR-0005): no session to close the log through.
-      await db.timeLogDao.closeLog(taskId: state.activeTodoId!);
+    // One transaction: the engagement is read again inside it, and the write
+    // is conditional on it still being this call's to end. A takeover that
+    // lands while the read is pending then leaves the new engagement alone.
+    await db.capturing(() async {
+      final session = await db.focusSessionDao.getActiveSession();
+      if (session != null &&
+          (expectedTodoId == null || session.currentTaskId == endingTodoId)) {
+        // The session's pointer is this engagement's: clearing it closes the
+        // stint the session attributes.
+        await db.focusSessionDao.setCurrentTask(
+          sessionId: session.id,
+          taskId: null,
+        );
+        return;
+      }
+      if (endingTodoId != null) {
+        // No session, or the session's pointer belongs to another Outcome:
+        // close this engagement's own stint. The close is scoped to the
+        // Outcome, so it cannot close another engagement's stint.
+        await db.timeLogDao.closeLog(taskId: endingTodoId);
+      }
+    });
+    // The in-memory Focus follows the write: it is cleared only while this
+    // Outcome still owns the engagement.
+    if (expectedTodoId != null && state.activeTodoId != expectedTodoId) {
+      return;
     }
     state = const FocusModeState();
+  }
+
+  /// The task of the open stint — the engagement a restart left behind — or
+  /// null when no stint is open.
+  ///
+  /// The in-memory Focus is gone after a restart; the open TimeLog is what
+  /// says an engagement is still live. A stint with no Sprint record leaves
+  /// the Sprint timer idle, so the timer alone does not see it.
+  Future<String?> activeLogTaskId() async {
+    final db = ref.read(databaseProvider);
+    final log = await db.timeLogDao.getActiveLog();
+    return log?.taskId;
+  }
+
+  /// Resumes the engagement a restart left behind: the open stint's task
+  /// becomes the focused task, with the timer set to the stint's start.
+  ///
+  /// The stint itself is not touched — it stays open, and the Sprint timer
+  /// reads it from the record. Returns false when no stint is open, so the
+  /// caller can keep its normal path.
+  Future<bool> resumeFromActiveLog() async {
+    final db = ref.read(databaseProvider);
+    final log = await db.timeLogDao.getActiveLog();
+    if (log == null) return false;
+    resumeFrom(log.taskId, DateTime.parse(log.startedAt));
+    return true;
   }
 
   /// Clears the in-memory engagement only. The store was already settled by

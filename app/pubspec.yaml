@@ -49,6 +49,7 @@ dependencies:
 
   # Location
   geolocator: ^14.1.2
+  native_geofence: ^1.5.1
   geocoding: ^5.0.1
 
   # Voice / Speech
@@ -111,6 +112,11 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   build_runner: ^2.17.1
   drift_dev: ^2.35.3
+  # The arrival switch's own test stands a store in for the phone's
+  # preferences, so it can refuse a write the way a phone whose storage is
+  # full does. Already in the graph under shared_preferences, so declaring it
+  # adds no resolution risk and only makes the import honest.
+  shared_preferences_platform_interface: ^2.4.2
   # Icon generation: flavored configs live in flutter_launcher_icons-<flavor>.yaml
   # at app/ root (per-flavor is the format flutter_launcher_icons supports; see
   # https://pub.dev/packages/flutter_launcher_icons). Regenerate with:

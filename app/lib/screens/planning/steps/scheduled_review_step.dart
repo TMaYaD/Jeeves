@@ -24,8 +24,16 @@ class ScheduledReviewStep extends ConsumerStatefulWidget {
 class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
   /// Where the day starts, fixed when the screen opens so the layout does not
   /// shift under the user as the clock moves.
-  late final DateTime _flowOrigin =
-      roundUpToFiveMinutes(ref.read(clockProvider)());
+  late DateTime _flowOrigin;
+
+  @override
+  void initState() {
+    super.initState();
+    // Taken here, not at the first use below: the first use comes after the
+    // two one-shot reads land, and the day must start where the screen
+    // opened, not where the reads arrived.
+    _flowOrigin = roundUpToFiveMinutes(ref.read(clockProvider)());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -103,8 +111,25 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
   Widget _timeline(List<Todo> tasks) {
     final planning = ref.watch(focusSessionPlanningProvider);
     final settings = ref.watch(dayTimelineSettingsProvider);
-    final timeContexts =
-        ref.watch(planningTimeContextsProvider).asData?.value ?? const {};
+    final contexts = ref.watch(planningTimeContextsProvider);
+    final windows = ref.watch(planningTimeWindowsProvider);
+    // The two one-shot reads land before the day is worked out. A layout
+    // worked out without them puts an Outcome with a Time context or a time
+    // window at the flow origin, and its tile jumps to the window when the
+    // read lands. The Now timeline waits the same way, for the same reason
+    // (see NowTimelineExtras.timeWindowsLoaded): a placement made without the
+    // window is a placement the day keeps.
+    //
+    // A failed read is not a landed read: it says nothing about the windows,
+    // and a day worked out without them is a day the app keeps. So the day is
+    // worked out from reads that succeeded — an empty map is a successful
+    // read — and a failed read asks the user to try again.
+    if (!contexts.hasValue || !windows.hasValue) {
+      if (contexts.hasError || windows.hasError) return _timelineReadError();
+      return const SizedBox.shrink();
+    }
+    final timeContexts = contexts.value ?? const {};
+    final timeWindows = windows.value ?? const {};
     // The Sprints done, read from the record: the same lane the Now screen
     // draws, so the two timelines of one day read alike.
     final sprintMarks =
@@ -120,6 +145,9 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
       defaultEstimateMinutes: settings.defaultEstimateMinutes,
       now: _flowOrigin,
       timeContexts: timeContexts,
+      timeWindows: {
+        for (final entry in timeWindows.entries) entry.key: entry.value.hours
+      },
       pinnedStarts: planning.pinnedStartByTaskId,
       timeboxedTaskIds: {
         for (final entry in timeboxedIds.entries)
@@ -136,6 +164,29 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
       onSetPinnedStart: (outcomeId, startAt) async => ref
           .read(focusSessionPlanningProvider.notifier)
           .setPinnedStart(outcomeId, startAt),
+    );
+  }
+
+  /// The reads failed, so no day is worked out: a day worked out without the
+  /// windows is a day the app keeps (see [_timeline]).
+  Widget _timelineReadError() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Could not load today\'s time windows and Time contexts.',
+          key: const Key('planning_timeline_read_error'),
+          style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+        ),
+        TextButton(
+          key: const Key('planning_timeline_read_retry'),
+          onPressed: () {
+            ref.invalidate(planningTimeContextsProvider);
+            ref.invalidate(planningTimeWindowsProvider);
+          },
+          child: const Text('Try again'),
+        ),
+      ],
     );
   }
 

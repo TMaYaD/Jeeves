@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Intent, Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/providers/current_action_provider.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:jeeves/database/daos/action_dao.dart' show TerminatedAction;
@@ -18,6 +19,7 @@ import 'package:jeeves/providers/focus_session_provider.dart';
 import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
+import 'package:jeeves/providers/place_hours_provider.dart';
 import 'package:jeeves/providers/sprint_timer_provider.dart'
     show sprintTimerProvider;
 import 'package:jeeves/providers/tags_provider.dart';
@@ -79,6 +81,21 @@ Future<void> _seedRunningSprint(GtdDatabase db, String taskId) async {
     userId: 'local',
     plannedDurationMinutes: 20,
     now: now,
+  );
+}
+
+/// An open stint with no Sprint record — the other half of a restart: the
+/// TimeLog survives, but no Sprint runs under it, so the Sprint timer reads
+/// idle.
+Future<void> _seedOpenStint(
+  GtdDatabase db,
+  String taskId, {
+  DateTime? startedAt,
+}) async {
+  await db.timeLogDao.openLog(
+    taskId: taskId,
+    userId: 'local',
+    now: startedAt ?? DateTime.now(),
   );
 }
 
@@ -150,6 +167,10 @@ Future<void> _seedRunningSprint(GtdDatabase db, String taskId) async {
       // the detail screen watches one more live row stream. It is stubbed
       // like the others above, for the same reason.
       currentPlacesProvider.overrideWith((_) => Stream.value(const {})),
+      placeHoursProvider.overrideWith((_) => Stream.value(const {})),
+      // The hours read the current Actions to drop a replaced Action's, one more
+      // live row stream, stubbed for the same reason.
+      currentActionsProvider.overrideWith((_) => Stream.value(const {})),
       plannedActionsProvider(todoId)
           .overrideWith((_) => plannedActionsStream ?? Stream.value([])),
       terminatedActionsProvider(todoId).overrideWith(
@@ -582,6 +603,180 @@ void main() {
 
       expect(find.text('Active focus'), findsOneWidget,
           reason: 'the matching Focus is the only engagement left');
+    });
+
+    // The conflict message tells the user to finish or stop the live
+    // engagement, and Focus Mode is where both happen — so the message opens
+    // it (issue #1207). Without that, the user is told what to do and given
+    // no way to do it.
+    testWidgets('the conflict message opens the live Focus', (tester) async {
+      await _insertAt(db, id: 'other', title: 'Other task');
+      final todo = await _insertAt(db, id: 'engage7', title: 'Engageable');
+      final (widget, router) = _buildScreen(db, 'engage7', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'engage7');
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskDetailScreen)),
+      );
+      await tester.runAsync(
+        () => container.read(focusModeProvider.notifier).startFocus('other'),
+      );
+
+      await tapBarAction(tester, const Key('task_detail_start_focus'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+            'Another task is already in focus — finish or stop it first.'),
+        findsOneWidget,
+      );
+      expect(find.text('Open'), findsOneWidget,
+          reason: 'the conflict message opens the live engagement');
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Active focus'), findsOneWidget,
+          reason: 'the live Focus is opened');
+      expect(container.read(focusModeProvider).activeTodoId, 'other',
+          reason: 'the live engagement is the one that is opened');
+    });
+
+    // The restart case: only the TimeLog and the Sprint survived, so the
+    // in-memory Focus is empty. The engagement is still live, and the message
+    // has to reach it.
+    testWidgets(
+        'the conflict message opens an engagement that survived a restart',
+        (tester) async {
+      await _insertAt(db, id: 'other', title: 'Other task');
+      await _seedRunningSprint(db, 'other');
+      final todo = await _insertAt(db, id: 'engage8', title: 'Engageable');
+      final (widget, router) = _buildScreen(db, 'engage8', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'engage8');
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskDetailScreen)),
+      );
+      container.read(sprintTimerProvider);
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      await tapBarAction(tester, const Key('task_detail_start_focus'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+            'Another task is already in focus — finish or stop it first.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(focusModeProvider).activeTodoId, 'other',
+          reason: 'the engagement that survived the restart is resumed');
+      expect(find.text('Active focus'), findsOneWidget);
+    });
+
+    // The same restart case, from the engaged Outcome's own detail: the
+    // engagement belongs to this Outcome, so there is no conflict — but the
+    // Focus has to be resumed before the screen is pushed, or the focus
+    // screen finds no active Focus and bounces straight back out.
+    testWidgets(
+        'Start focus on an Outcome whose engagement survived a restart '
+        'resumes it', (tester) async {
+      final todo = await _insertAt(db, id: 'engage9', title: 'Engageable');
+      await _seedRunningSprint(db, 'engage9');
+      final (widget, router) = _buildScreen(db, 'engage9', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'engage9');
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskDetailScreen)),
+      );
+      container.read(sprintTimerProvider);
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      await tapBarAction(tester, const Key('task_detail_start_focus'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(focusModeProvider).activeTodoId, 'engage9',
+          reason: 'the surviving engagement is resumed, not left stranded');
+      expect(find.text('Active focus'), findsOneWidget);
+    });
+
+    // A stint that survived a restart with no Sprint record: the Sprint timer
+    // reads idle (no Sprint runs) and the in-memory Focus is empty, so only
+    // the open TimeLog says an engagement is live. Starting Focus here would
+    // close that stint instead of resuming it.
+    testWidgets(
+        'Start focus with an open stint that survived a restart surfaces the '
+        'conflict', (tester) async {
+      await _insertAt(db, id: 'other', title: 'Other task');
+      await _seedOpenStint(db, 'other');
+      final todo = await _insertAt(db, id: 'engage10', title: 'Engageable');
+      final (widget, router) = _buildScreen(db, 'engage10', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'engage10');
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskDetailScreen)),
+      );
+      container.read(sprintTimerProvider);
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      await tapBarAction(tester, const Key('task_detail_start_focus'));
+      // The open stint is read from the record, and Drift only answers
+      // outside the fake async zone.
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+            'Another task is already in focus — finish or stop it first.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      expect(container.read(focusModeProvider).activeTodoId, 'other',
+          reason: 'the engagement that survived the restart is resumed');
+      expect(find.text('Active focus'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Start focus on an Outcome whose open stint survived a restart '
+        'resumes it instead of starting a second stint', (tester) async {
+      final startedAt = DateTime.now().subtract(const Duration(minutes: 5));
+      final todo = await _insertAt(db, id: 'engage11', title: 'Engageable');
+      await _seedOpenStint(db, 'engage11', startedAt: startedAt);
+      final (widget, router) = _buildScreen(db, 'engage11', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'engage11');
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskDetailScreen)),
+      );
+      container.read(sprintTimerProvider);
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      await tapBarAction(tester, const Key('task_detail_start_focus'));
+      // Two real-async rounds: the open stint is read, then read again to
+      // resume it.
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pumpAndSettle();
+
+      expect(container.read(focusModeProvider).activeTodoId, 'engage11',
+          reason: 'the surviving stint is resumed');
+      expect(find.text('Active focus'), findsOneWidget);
+
+      final log =
+          await tester.runAsync(() => db.timeLogDao.watchActiveLog().first);
+      expect(log!.startedAt, startedAt.toUtc().toIso8601String(),
+          reason: 'the same stint carries on — a new one would start now');
     });
   });
 

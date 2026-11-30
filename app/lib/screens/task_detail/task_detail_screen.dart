@@ -655,20 +655,25 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     // undisclosed.
     if ((sprint.isActive && sprint.activeTaskId != todo.id) ||
         (activeFocusId != null && activeFocusId != todo.id)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content:
-              Text('Another task is already in focus — finish or stop it '
-                  'first.'),
-        ),
-      );
+      _showEngagementConflict();
+      return;
+    }
+    // A restart can leave an open stint with no Sprint record: the timer
+    // reads idle and the in-memory Focus is empty, so the trackers above miss
+    // the engagement — and starting here would close the surviving stint
+    // instead of resuming it. The open stint is the live engagement.
+    final persistedTaskId =
+        await ref.read(focusModeProvider.notifier).activeLogTaskId();
+    if (!mounted) return;
+    if (persistedTaskId != null && persistedTaskId != todo.id) {
+      _showEngagementConflict();
       return;
     }
     // Past the conflict check, every live tracker belongs to [todo]:
     // resume the existing engagement rather than starting a new one
     // (mirrors the execution home's Start button short-circuits).
-    if (sprint.isActive || activeFocusId != null) {
-      context.push('/focus/active');
+    if (sprint.isActive || activeFocusId != null || persistedTaskId != null) {
+      await _openLiveEngagement();
       return;
     }
     // A Sprint that would start past a Timeboxed limit goes past the gate
@@ -682,6 +687,43 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
         if (mounted) context.push('/focus/active');
       },
     );
+  }
+
+  /// Says that another task holds the engagement, and offers to open it.
+  void _showEngagementConflict() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content:
+            const Text('Another task is already in focus — finish or stop it '
+                'first.'),
+        // The message tells the user to finish or stop the live
+        // engagement, and Focus Mode is where both happen — so the
+        // message opens it (issue #1207).
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () => unawaited(_openLiveEngagement()),
+        ),
+      ),
+    );
+  }
+
+  /// Opens the engagement that is live elsewhere, so the user can finish or
+  /// stop it.
+  ///
+  /// The in-memory Focus is the usual case. After a restart only the TimeLog
+  /// survives: the Focus is resumed from the open stint before the screen is
+  /// pushed, or the push would bounce straight back out (the focus screen
+  /// redirects when no Focus is active).
+  Future<void> _openLiveEngagement() async {
+    if (ref.read(focusModeProvider).activeTodoId != null) {
+      context.push('/focus/active');
+      return;
+    }
+    final resumed =
+        await ref.read(focusModeProvider.notifier).resumeFromActiveLog();
+    if (!mounted) return;
+    if (!resumed) return;
+    context.push('/focus/active');
   }
 
   Widget _buildInfoSection({required IconData icon, required Color iconBg, required Color iconColor, required String title, required Widget contentWidget, VoidCallback? onTap}) {

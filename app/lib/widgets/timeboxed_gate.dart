@@ -12,10 +12,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/day_timeline.dart' show CarriedOnSprint;
 import '../models/estimate.dart';
 import '../models/timeboxed.dart';
 import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
+import '../providers/day_timeline_provider.dart'
+    show carriedOnSprintsProvider;
 import '../providers/task_detail_provider.dart';
 import '../providers/timeboxed_limit_provider.dart';
 import 'meta_chip.dart' show formatMinutesLabel;
@@ -97,10 +100,10 @@ void _closeGateSheet(int sheetId) {
 /// "Right ho" starts nothing: the sheet closes and the user stays where they
 /// were. "Another sprint, regardless" asks once more and then starts the
 /// Sprint, leaving the estimate exactly as it was. "Raise the estimate…"
-/// opens the estimate sheet one step up; if the raised estimate moves the
-/// limit out of the way the Sprint starts after all, and if it does not, the
-/// gate asks again with the figures as they now stand. Nothing here is
-/// locked.
+/// opens the estimate sheet on the first step above the time already logged;
+/// if the raised estimate moves the limit out of the way the Sprint starts
+/// after all, and if it does not, the gate asks again with the figures as they
+/// now stand. Nothing here is locked.
 Future<void> guardSprintPastLimit(
   BuildContext context,
   WidgetRef ref, {
@@ -154,7 +157,7 @@ Future<void> guardSprintPastLimit(
       // moment, and a limit that passed during it must still ask.
       now = ref.read(clockProvider)().toUtc();
       if (after == null || !after.hasPassedAt(now)) {
-        await start();
+        await _startAndRememberCarriedOn(ref, outcomeId, start);
         return;
       }
       status = after;
@@ -175,16 +178,33 @@ Future<void> guardSprintPastLimit(
     if (!context.mounted) return;
   }
   if (choice == TimeboxedGateChoice.regardless) {
-    await start();
+    await _startAndRememberCarriedOn(ref, outcomeId, start);
   }
 }
 
-/// Opens the estimate sheet for [outcomeId]'s current Action, one step above
-/// the estimate it has.
+/// Starts the Sprint, then records that the user carried on past the limit,
+/// so the day timeline can make room for the extra Sprint. Nothing is recorded
+/// when `start` throws (another Outcome is running, say): no Sprint began, so
+/// no room is reserved. The notifier and instant are taken before `start`,
+/// which may navigate away and leave [ref] unusable.
+Future<void> _startAndRememberCarriedOn(
+  WidgetRef ref,
+  String outcomeId,
+  Future<void> Function() start,
+) async {
+  final carriedOnSprints = ref.read(carriedOnSprintsProvider.notifier);
+  final carriedOnAt = ref.read(clockProvider)();
+  await start();
+  carriedOnSprints
+      .add(CarriedOnSprint(outcomeId: outcomeId, carriedOnAt: carriedOnAt));
+}
+
+/// Opens the estimate sheet for [outcomeId]'s current Action, on the first
+/// step above the time already logged.
 ///
 /// Returns whether the sheet was saved. The change is permanent, which is what
-/// the gate promises; raising the estimate clears the Timeboxed switch only if
-/// the estimate is cleared altogether (the estimate sheet's own rule).
+/// the gate promises; the raise keeps the Action Timeboxed and moves the
+/// limit with the estimate.
 Future<bool> _raiseTheEstimate(
   BuildContext context,
   WidgetRef ref, {
@@ -194,21 +214,35 @@ Future<bool> _raiseTheEstimate(
   final action = await db.actionDao.getCurrentAction(outcomeId);
   if (action == null) return false;
   if (!context.mounted) return false;
+  // One clock for the whole read: the time logged and the figures the sheet
+  // shows are counted from the same instant.
+  final now = ref.read(clockProvider)().toUtc();
+  final logged = await readLoggedOnAction(db, action.id, now);
+  if (!context.mounted) return false;
+  // The sheet names the Outcome, as the design does.
+  final todo = await db.todoDao.getTodo(outcomeId);
+  if (!context.mounted) return false;
   final notifier = ref.read(taskDetailNotifierProvider(outcomeId));
   return showOutcomeTimeEstimateSheet(
     context,
     notifier,
     current: action.timeEstimate,
-    // One step up the ladder: the sheet opens on the raised value, so the
-    // user confirms it rather than reaching for it.
-    initial: stepEstimateUp(action.timeEstimate),
+    // The first step above the time logged, not above the old estimate: the
+    // raise has to beat the work already done. At the top of the ladder there
+    // is no step above, so the sheet opens on the top and cannot be saved.
+    initial: stepEstimateUp(logged.inMinutes) ?? kMaxEstimateMinutes,
     actionText: action.actionText,
     actionId: action.id,
     // The switch reads as the limit does: on only when there is an estimate
-    // to limit.
+    // to limit. The raise keeps it on — the sheet does not show it.
     timeboxed: isTimeboxedAction(
       timeboxed: action.timeboxed,
       timeEstimate: action.timeEstimate,
+    ),
+    raise: EstimateRaise(
+      outcomeTitle: todo?.title ?? '',
+      limitMinutes: action.timeEstimate ?? 0,
+      logged: logged,
     ),
   );
 }

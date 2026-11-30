@@ -15,13 +15,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/day_timeline.dart' show CarriedOnSprint;
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/widgets/timeboxed_gate.dart';
 import 'package:jeeves/widgets/timeboxed_limit_strip.dart';
 
 import '../test_helpers.dart';
 
 const _userId = 'local';
+
+/// The instant the gate's clock reads, so the recorded carry-on is exact.
+final _fixedNow = DateTime.now();
 
 /// Lets the gate's real database reads and writes finish, then settles the
 /// sheet's animation.
@@ -94,7 +100,10 @@ void main() {
     void Function(BuildContext context, WidgetRef ref)? capture,
   }) {
     return ProviderScope(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => _fixedNow),
+      ],
       child: MaterialApp(
         home: _GateHarness(onStart: onStart, capture: capture),
       ),
@@ -252,9 +261,8 @@ void main() {
     expect(find.byKey(const Key('timeboxed_gate_confirm')), findsNothing);
   });
 
-  testWidgets('"Raise the estimate…" opens the estimate sheet one step up', (
-    tester,
-  ) async {
+  testWidgets('"Raise the estimate…" opens the estimate sheet on the first '
+      'step above the time logged', (tester) async {
     await makeTimeboxed();
     await logTime(const Duration(minutes: 50));
     await tester.pumpWidget(harness(onStart: () {}));
@@ -265,8 +273,56 @@ void main() {
     await settle(tester);
 
     expect(find.byKey(const Key('estimate_sheet_value')), findsOneWidget);
-    // The estimate is 30; the sheet opens on the step above it.
-    expect(find.text('45m'), findsOneWidget);
+    // 50 minutes are logged, so the sheet opens on the step above that — not
+    // on the step above the 30 minute estimate.
+    expect(
+      tester.widget<Text>(find.byKey(const Key('estimate_sheet_value'))).data,
+      '1h',
+    );
+    expect(find.text('Logged so far: 50m, breaks included'), findsOneWidget);
+  });
+
+  testWidgets('ten hours logged is the top of the ladder, and cannot be '
+      'raised past', (tester) async {
+    await makeTimeboxed();
+    await logTime(const Duration(hours: 10));
+    await tester.pumpWidget(harness(onStart: () {}));
+
+    await tester.tap(find.byKey(const Key('open_gate')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('timeboxed_gate_raise')));
+    await settle(tester);
+
+    // Ten hours is the top of the ladder, so there is no step above it: the
+    // sheet opens on the top of the ladder and cannot be saved.
+    expect(
+      tester.widget<Text>(find.byKey(const Key('estimate_sheet_value'))).data,
+      '10h',
+    );
+    expect(find.text('Logged so far: 10h, breaks included'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('estimate_sheet_save')))
+          .onPressed,
+      isNull,
+    );
+    // There is nowhere to step up to either.
+    expect(
+      tester.widget<IconButton>(find.byKey(const Key('estimate_sheet_more')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      find.text('Must be more than the 10h already logged.'),
+      findsOneWidget,
+    );
+
+    // Cancel is the only way out of the sheet.
+    await tester.tap(find.byKey(const Key('estimate_sheet_cancel')));
+    await settle(tester);
+
+    expect(find.byKey(const Key('estimate_sheet_value')), findsNothing);
+    expect(find.byKey(const Key('timeboxed_gate_stop')), findsOneWidget);
+    expect(await storedEstimate(), 30);
   });
 
   testWidgets('cancelling the estimate sheet returns to the gate', (
@@ -302,12 +358,29 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('timeboxed_gate_raise')));
     await settle(tester);
-    // The sheet opened one step up: 30 becomes 45, and 50 minutes are logged —
-    // the limit is still passed.
+    // The sheet opened on the step above the 50 minutes logged: 60, which is
+    // enough.
+    expect(
+      tester.widget<Text>(find.byKey(const Key('estimate_sheet_value'))).data,
+      '1h',
+    );
+
+    // More work is logged while the sheet is up — a peer, or a stint that
+    // ran on. The 60 minutes chosen a moment ago are short of it now.
+    await tester.runAsync(() async {
+      final now = DateTime.now().toUtc();
+      await db.timeLogDao.openLog(
+        taskId: 't1',
+        userId: _userId,
+        now: now.subtract(const Duration(minutes: 20)),
+      );
+      await db.timeLogDao.closeLog(taskId: 't1', now: now);
+    });
+
     await tester.tap(find.byKey(const Key('estimate_sheet_save')));
     await settle(tester);
 
-    expect(await storedEstimate(), 45);
+    expect(await storedEstimate(), 60);
     expect(started, isFalse);
     // The gate asks again, with the figures as they now stand.
     expect(find.byKey(const Key('timeboxed_gate_stop')), findsOneWidget);
@@ -326,10 +399,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('timeboxed_gate_raise')));
     await settle(tester);
-    // One step further: 45 becomes 60, and 50 minutes are logged — the limit
-    // is no longer passed.
-    await tester.tap(find.byKey(const Key('estimate_sheet_more')));
-    await tester.pump();
+    // The sheet opened on the step above the 50 minutes logged: 60, and 50
+    // minutes are logged — the limit is no longer passed.
     await tester.tap(find.byKey(const Key('estimate_sheet_save')));
     await settle(tester);
 
@@ -410,5 +481,109 @@ void main() {
     // The Sprint does not start: the screen that would have started it is
     // gone, and a start would reach through a screen that is no longer there.
     expect(started, isFalse);
+  });
+
+  List<CarriedOnSprint> carriedOn(WidgetTester tester) =>
+      ProviderScope.containerOf(tester.element(find.byKey(const Key('open_gate'))))
+          .read(carriedOnSprintsProvider);
+
+  group('remembering a Sprint carried on past the limit', () {
+    testWidgets('"regardless", confirmed, records one carry-on', (tester) async {
+      await makeTimeboxed();
+      await logTime(const Duration(minutes: 50));
+      await tester.pumpWidget(harness(onStart: () {}));
+
+      await tester.tap(find.byKey(const Key('open_gate')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_regardless')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_confirm')));
+      await settle(tester);
+
+      final recorded = carriedOn(tester);
+      expect(recorded, hasLength(1));
+      expect(recorded.single.outcomeId, 't1');
+      expect(recorded.single.carriedOnAt, _fixedNow);
+    });
+
+    testWidgets('a saved raise that starts the Sprint records one carry-on', (
+      tester,
+    ) async {
+      await makeTimeboxed();
+      await logTime(const Duration(minutes: 50));
+      await tester.pumpWidget(harness(onStart: () {}));
+
+      await tester.tap(find.byKey(const Key('open_gate')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_raise')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('estimate_sheet_more')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('estimate_sheet_save')));
+      await settle(tester);
+
+      expect(carriedOn(tester), hasLength(1));
+    });
+
+    testWidgets('"Right ho" and "Never mind" record nothing', (tester) async {
+      await makeTimeboxed();
+      await logTime(const Duration(minutes: 50));
+      await tester.pumpWidget(harness(onStart: () {}));
+
+      await tester.tap(find.byKey(const Key('open_gate')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_stop')));
+      await settle(tester);
+      expect(carriedOn(tester), isEmpty);
+
+      await tester.tap(find.byKey(const Key('open_gate')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_regardless')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_cancel')));
+      await settle(tester);
+      expect(carriedOn(tester), isEmpty);
+    });
+
+    testWidgets('a start that throws records nothing', (tester) async {
+      await makeTimeboxed();
+      await logTime(const Duration(minutes: 50));
+      BuildContext? gateContext;
+      WidgetRef? gateRef;
+      await tester.pumpWidget(harness(
+        onStart: () {},
+        capture: (context, ref) {
+          gateContext = context;
+          gateRef = ref;
+        },
+      ));
+
+      // Called directly, so the error reaches this test rather than the zone.
+      Object? error;
+      unawaited(guardSprintPastLimit(
+        gateContext!,
+        gateRef!,
+        outcomeId: 't1',
+        start: () async => throw StateError('another Outcome is running'),
+      ).catchError((Object e) => error = e));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_regardless')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('timeboxed_gate_confirm')));
+      await settle(tester);
+
+      expect(error, isA<StateError>());
+      expect(carriedOn(tester), isEmpty);
+    });
+
+    testWidgets('a Sprint inside its limit records nothing', (tester) async {
+      await makeTimeboxed();
+      await tester.pumpWidget(harness(onStart: () {}));
+
+      await tester.tap(find.byKey(const Key('open_gate')));
+      await settle(tester);
+
+      expect(carriedOn(tester), isEmpty);
+    });
   });
 }

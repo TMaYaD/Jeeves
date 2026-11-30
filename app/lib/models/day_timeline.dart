@@ -10,7 +10,9 @@ library;
 import '../database/daos/sprint_dao.dart' show SprintOutcomeRecord;
 import '../database/gtd_database.dart' show Todo;
 import 'autoflow.dart';
+import 'planned_day.dart';
 import 'time_context.dart';
+import 'time_window_hours.dart';
 
 /// One Plan entry as the timeline draws it.
 class DayTimelineEntry {
@@ -20,6 +22,7 @@ class DayTimelineEntry {
     required this.estimateMinutes,
     this.isDefaultEstimate = false,
     this.timeContext,
+    this.timeWindowHours,
     this.pinnedStartAt,
     this.isDone = false,
     this.isRunning = false,
@@ -37,6 +40,10 @@ class DayTimelineEntry {
   final int estimateMinutes;
   final bool isDefaultEstimate;
   final TimeContext? timeContext;
+
+  /// The hours of the named time window the Outcome's Action is attached to.
+  /// It governs over [timeContext], as everywhere else.
+  final TimeWindowHours? timeWindowHours;
 
   /// The time the user set ("Set by you"); null when Jeeves places it.
   final DateTime? pinnedStartAt;
@@ -69,6 +76,7 @@ class DayTimelineEntry {
         outcomeId,
         estimateMinutes,
         timeContext?.encode() ?? '',
+        timeWindowHours?.encode() ?? '',
         pinnedStartAt?.toUtc().toIso8601String() ?? '',
         isEngaged || isDone || isRunning,
         contextTags.map((tag) => tag.id).join(','),
@@ -95,6 +103,7 @@ List<DayTimelineEntry> dayTimelineEntriesFor({
   required int defaultEstimateMinutes,
   required DateTime now,
   Map<String, TimeContext> timeContexts = const {},
+  Map<String, TimeWindowHours> timeWindows = const {},
   Map<String, DateTime> pinnedStarts = const {},
   Set<String> engagedTaskIds = const {},
   String? runningTaskId,
@@ -117,6 +126,7 @@ List<DayTimelineEntry> dayTimelineEntriesFor({
               estimate != null && estimate > 0 ? estimate : defaultEstimateMinutes,
           isDefaultEstimate: estimate == null || estimate <= 0,
           timeContext: timeContexts[task.id],
+          timeWindowHours: timeWindows[task.id],
           pinnedStartAt:
               pinned != null && !pinned.isBefore(startOfToday) ? pinned : null,
           isDone: isDone,
@@ -232,6 +242,77 @@ class LastDayLayout {
   }
 }
 
+/// A Sprint the user carried on with past a Timeboxed limit ("Another sprint,
+/// regardless", or a saved raise that started the Sprint). A fact held in
+/// memory only: [flowDay] makes room for it on the day.
+class CarriedOnSprint {
+  const CarriedOnSprint({required this.outcomeId, required this.carriedOnAt});
+
+  final String outcomeId;
+
+  /// When the user carried on, in local time.
+  final DateTime carriedOnAt;
+}
+
+/// The pieces of [existing] with a piece added for [sprint]: one Sprint plus its
+/// short break from the carry-on instant, trimmed to the part past the Outcome's
+/// own pieces. Unchanged when this carry-on already has its piece or none of
+/// the stretch is left. Parts are numbered in time order.
+List<PlacedPiece> _withCarriedOnPiece(
+  List<PlacedPiece> existing,
+  CarriedOnSprint sprint,
+  int chunkUnitMinutes,
+) {
+  if (existing.any((p) => p.carriedOnAt == sprint.carriedOnAt)) return existing;
+  final stretchEnd =
+      sprint.carriedOnAt.add(Duration(minutes: chunkUnitMinutes));
+  // Every free stretch of [carriedOnAt, stretchEnd) outside the Outcome's own
+  // pieces is reserved, so a gap before a later piece is not left for others.
+  final overlapping = existing
+      .where((p) =>
+          p.start.isBefore(stretchEnd) && p.end.isAfter(sprint.carriedOnAt))
+      .toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  final freeStretches = <(DateTime, DateTime)>[];
+  var cursor = sprint.carriedOnAt;
+  for (final piece in overlapping) {
+    if (piece.start.isAfter(cursor)) freeStretches.add((cursor, piece.start));
+    if (piece.end.isAfter(cursor)) cursor = piece.end;
+  }
+  if (cursor.isBefore(stretchEnd)) freeStretches.add((cursor, stretchEnd));
+  freeStretches.removeWhere((stretch) =>
+      stretch.$2.difference(stretch.$1).inMinutes <= 0);
+  if (freeStretches.isEmpty) return existing;
+  final all = [
+    ...existing,
+    for (final stretch in freeStretches)
+      PlacedPiece(
+        outcomeId: sprint.outcomeId,
+        start: stretch.$1,
+        // Whole minutes for display, rounded up where the stretch ends the
+        // Sprint's window (no later own piece), so a later suggested time never
+        // starts inside it. A gap before an own piece rounds down.
+        minutes: stretch.$2 == stretchEnd
+            ? (stretch.$2.difference(stretch.$1).inSeconds + 59) ~/ 60
+            : stretch.$2.difference(stretch.$1).inMinutes,
+        part: 0,
+        carriedOnAt: sprint.carriedOnAt,
+      ),
+  ]..sort((a, b) => a.start.compareTo(b.start));
+  return [
+    for (var i = 0; i < all.length; i++)
+      PlacedPiece(
+        outcomeId: all[i].outcomeId,
+        start: all[i].start,
+        minutes: all[i].minutes,
+        part: i + 1,
+        isPinned: all[i].isPinned,
+        carriedOnAt: all[i].carriedOnAt,
+        windowShortfall: all[i].windowShortfall,
+      ),
+  ];
+}
+
 /// Works the day out.
 ///
 /// With no last layout for [scope] the layout is rebuilt from [flowOrigin] with
@@ -239,6 +320,10 @@ class LastDayLayout {
 /// that has started before [now] and every engaged entry, so a past or engaged
 /// tile never moves. The mere passing of time re-flows nothing: callers call
 /// this only when an input changed.
+///
+/// A [carriedOn] Sprint (at or after [flowOrigin]) on an Outcome with a last
+/// layout freezes that Outcome and adds a piece for the extra Sprint, so the
+/// entries that are not frozen or pinned flow around it.
 DayLayout flowDay({
   required String scope,
   required LastDayLayout last,
@@ -248,37 +333,81 @@ DayLayout flowDay({
   required int chunkUnitMinutes,
   required List<DayTimelineEntry> entries,
   List<BusyInterval> events = const [],
+  List<CarriedOnSprint> carriedOn = const [],
 }) {
   final hasLast = last.scope == scope && last.pieces.isNotEmpty;
   final flowFrom = hasLast && now.isAfter(flowOrigin) ? now : flowOrigin;
   final dayEnd = flowOrigin.add(Duration(minutes: availableMinutes));
 
   final frozen = <String, List<PlacedPiece>>{};
+  // Carry-on stretches of entries whose pin was moved: the entry re-flows to
+  // its new pin, but the Sprint the user is in keeps its room.
+  final reserved = <BusyInterval>[];
   if (hasLast) {
     for (final entry in entries) {
       final pieces = last.pieces[entry.outcomeId];
       if (pieces == null || pieces.isEmpty) continue;
       final pinned = entry.pinnedStartAt;
-      if (pinned != null && pinned != pieces.first.start) continue;
+      final firstOrdinaryPiece = pieces.firstWhere(
+          (p) => p.carriedOnAt == null,
+          orElse: () => pieces.first);
+      final entryCarriedOn = [
+        for (final sprint in carriedOn)
+          if (sprint.outcomeId == entry.outcomeId &&
+              !sprint.carriedOnAt.isBefore(flowOrigin))
+            sprint,
+      ]..sort((a, b) => a.carriedOnAt.compareTo(b.carriedOnAt));
+      var framed = pieces;
+      for (final sprint in entryCarriedOn) {
+        framed = _withCarriedOnPiece(framed, sprint, chunkUnitMinutes);
+      }
+      if (pinned != null && pinned != firstOrdinaryPiece.start) {
+        for (final piece in framed) {
+          if (piece.carriedOnAt != null) {
+            reserved.add(BusyInterval(start: piece.start, end: piece.end));
+          }
+        }
+        continue;
+      }
       final placedMinutes = pieces.fold<int>(0, (sum, p) => sum + p.minutes);
       final started = pieces.any((p) => p.start.isBefore(now));
-      final engaged = entry.isEngaged;
+      final engaged = entry.isEngaged || entryCarriedOn.isNotEmpty;
       if (!(started || engaged)) continue;
       if (placedMinutes != entry.estimateMinutes && !engaged) continue;
-      frozen[entry.outcomeId] = pieces;
+      frozen[entry.outcomeId] = framed;
     }
   }
+
+  // The window search runs to the later of the day's end and the next
+  // midnight, so a window that opens after the available time ends reads as
+  // "no free time", not as "allows no time today". Autoflow clamps each
+  // interval to the day itself.
+  final nextMidnight =
+      DateTime(flowOrigin.year, flowOrigin.month, flowOrigin.day + 1);
+  final windowSearchEnd = dayEnd.isAfter(nextMidnight) ? dayEnd : nextMidnight;
 
   final inputs = [
     for (final entry in entries)
       () {
-        final interval = entry.timeContext?.allowedIntervalOn(flowOrigin);
+        final hours = entry.timeWindowHours;
+        final ({DateTime start, DateTime end})? stretch = hours == null
+            ? null
+            : firstOpenStretchInPlannedDay(
+                isOpenAt: hours.isOpenAt,
+                nextTransitionAfter: hours.nextTransitionAfter,
+                from: flowOrigin,
+                until: windowSearchEnd,
+              );
+        final interval = hours != null
+            ? stretch
+            : entry.timeContext?.allowedIntervalOn(flowOrigin);
         return PlanEntryInput(
           outcomeId: entry.outcomeId,
           estimateMinutes: entry.estimateMinutes,
           isDefaultEstimate: entry.isDefaultEstimate,
           allowedInterval: interval,
-          allowedToday: entry.timeContext == null || interval != null,
+          allowedToday:
+              (hours == null && entry.timeContext == null) || interval != null,
           pinnedStartAt: entry.pinnedStartAt,
         );
       }(),
@@ -291,6 +420,7 @@ DayLayout flowDay({
     entries: inputs,
     chunkUnitMinutes: chunkUnitMinutes,
     frozen: frozen,
+    reserved: reserved,
   );
   last.remember(scope, layout);
   return layout;
