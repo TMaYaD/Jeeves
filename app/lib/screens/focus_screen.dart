@@ -112,12 +112,15 @@ class FocusScreen extends ConsumerWidget {
                                       RitualId.eveningShutdown))
                       ? surfaceHead
                       : null;
-                  // A live Focus on an Outcome off the listed Plan has no row
-                  // to resume it from, so its nudge leads the rows instead.
-                  final offPlanFocusHead = surfaceHead is LiveFocusHead &&
+                  // A live Focus with no row to resume it from — its Outcome is
+                  // off the listed Plan, or its row is done or Settled and so
+                  // offers no Start — gets its nudge above the rows instead.
+                  final unresumableFocusHead = surfaceHead is LiveFocusHead &&
                           sortedTasks.isNotEmpty &&
-                          !sortedTasks
-                              .any((t) => t.id == surfaceHead.outcomeId)
+                          !sortedTasks.any((t) =>
+                              t.id == surfaceHead.outcomeId &&
+                              t.doneAt == null &&
+                              settlements[t.id] == null)
                       ? surfaceHead
                       : null;
                   // A column, not a lazy list: it is short and finite, and the
@@ -150,12 +153,12 @@ class FocusScreen extends ConsumerWidget {
                             // bespoke ⋮ here.
                             planHeading: "Today's Tasks",
                             planChildren: [
-                              if (offPlanFocusHead != null)
+                              if (unresumableFocusHead != null)
                                 Padding(
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 16),
                                   child:
-                                      NudgeEmptyState(head: offPlanFocusHead),
+                                      NudgeEmptyState(head: unresumableFocusHead),
                                 ),
                               if (planningDone && sortedTasks.isNotEmpty)
                                 ...sortedTasks.map(

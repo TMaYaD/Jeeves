@@ -681,6 +681,19 @@ void main() {
       expect(find.text('Write report'), findsWidgets);
     });
 
+    testWidgets(
+        'a live Focus on a Settled Plan row, which offers no Start, leads the '
+        'rows', (tester) async {
+      await tester.pumpWidget(_buildScreen(
+        head: const LiveFocusHead('t1'),
+        tasks: [_todo('t1', 'Write report')],
+        activeSession: _openSession(),
+        settlements: const {'t1': SessionSettlement.next},
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('nudge_empty_state')), findsOneWidget);
+    });
+
     testWidgets('a live Focus on a listed Plan row adds no nudge',
         (tester) async {
       await pump(tester, const LiveFocusHead('t1'),

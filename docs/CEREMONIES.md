@@ -225,7 +225,7 @@ a live Focus, Inbox too full or the Weekly Review holds that space.
 Ritual either: while an Outcome is in Focus — in a FocusSession or ad hoc — its
 Banner holds the slot on every main view and taps back into Focus Mode, and on
 the Now screen it holds the Today's Tasks empty state, or leads the Plan's rows
-when its Outcome is not among them. It cannot be swiped away and clears when the
+when none of them can resume it. It cannot be swiped away and clears when the
 Focus ends. A live Focus must always be one tap away, because starting another
 engagement is refused until it ends.
 
