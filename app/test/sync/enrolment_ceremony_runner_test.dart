@@ -28,6 +28,7 @@ import 'package:jeeves/sync/envelope.dart'
         opClassContent,
         opClassControl,
         parseBody,
+        sameBytes,
         splitEnvelope,
         suiteAeadV1,
         suitePlaintextV1;
@@ -977,7 +978,7 @@ void main() {
     final escrow = await server
         .connectAsUser(_userId)
         .fetchRecoveryEscrow(defaultWorkspaceId(_userId));
-    expect(recorded.single.rootPk, isNot(escrow!.rootPk),
+    expect(sameBytes(recorded.single.rootPk, escrow!.rootPk), isFalse,
         reason: 'the recorded Root is not the Root the escrow carries');
 
     // And the first device enrols against the account that exists, unencrypted.
@@ -990,6 +991,136 @@ void main() {
       expect(server.keyedEpochs(workspaceId), isEmpty,
           reason: '$workspaceId holds no wrap set');
     }
+  });
+
+  test('a choice recorded for a Root nobody escrowed does not key a Workspace '
+      'this device found', () async {
+    final first = await phone();
+    final passphrase = await first.runner.generatePassphrase();
+
+    // The founding dies before its escrow lands, so the choice it recorded
+    // names a Root the server never saw.
+    first.faults.failEscrowPutForWorkspaceId = defaultWorkspaceId(_userId);
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // Another device founds the account instead, without encryption, and is
+    // stopped after the default Workspace and before the preferences one — so
+    // the preferences Workspace is left unclaimed for whoever comes next.
+    final second = await phone();
+    second.link.failNextPullForWorkspaceId = userPreferencesWorkspaceId(_userId);
+
+    await expectLater(
+      second.runner.found(passphrase),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // The first device's choice is still in its own store, and it names a
+    // Root the escrow does not carry: it was about a founding that never
+    // happened, so it says nothing about the account that now exists.
+    final recorded = await first.database
+        .select(first.database.foundingIntents)
+        .get();
+    expect(recorded, hasLength(1));
+    expect(recorded.single.encryptFromGenesis, isTrue,
+        reason: 'the first device did ask for encryption');
+    final escrow = await server
+        .connectAsUser(_userId)
+        .fetchRecoveryEscrow(defaultWorkspaceId(_userId));
+    expect(sameBytes(recorded.single.rootPk, escrow!.rootPk), isFalse,
+        reason: 'the recorded Root is not the Root the escrow carries');
+
+    await first.runner.resume(passphrase);
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled,
+        reason: 'the first device is enrolled against the account that exists');
+
+    // This device founds the preferences Workspace, because the other device
+    // never claimed it. And it must not key it: the choice it recorded was
+    // about a founding that never happened, and the account it is now in was
+    // founded without encryption.
+    final prefs = userPreferencesWorkspaceId(_userId);
+    expect(
+      controlTypesAuthoredBy(prefs, first.stack.identity.memberId),
+      contains(controlTypeWorkspaceGenesis),
+      reason: 'this device founds the preferences Workspace',
+    );
+    expect(await epochHeld(first, prefs), isNull,
+        reason: 'the preferences Workspace holds no epoch key');
+    expect(server.keyedEpochs(prefs), isEmpty,
+        reason: 'the preferences Workspace holds no wrap set');
+  });
+
+  test('a resumed founding does not key a Workspace another device founded',
+      () async {
+    final first = await phone();
+    final passphrase = await first.runner.generatePassphrase();
+
+    // The pull is the first thing the ceremony does in a Workspace, so failing
+    // the preferences one stops this founding after the default Workspace was
+    // founded and keyed, and before the preferences one was claimed.
+    first.link.failNextPullForWorkspaceId = userPreferencesWorkspaceId(_userId);
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    expect(await epochHeld(first, defaultWorkspaceId(_userId)), 0,
+        reason: 'the default Workspace was keyed before the fault fired');
+    expect(server.keyedEpochs(defaultWorkspaceId(_userId)), [0]);
+
+    // The Root the escrow carries is the Root this device recorded, so its own
+    // choice is the one it resumes with.
+    final recorded = await first.database
+        .select(first.database.foundingIntents)
+        .get();
+    expect(recorded, hasLength(1));
+    expect(recorded.single.encryptFromGenesis, isTrue);
+    final escrow = await server
+        .connectAsUser(_userId)
+        .fetchRecoveryEscrow(defaultWorkspaceId(_userId));
+    expect(sameBytes(recorded.single.rootPk, escrow!.rootPk), isTrue,
+        reason: 'the recorded Root is the Root the escrow carries');
+
+    // Another device enrols on the passphrase, and founds the preferences
+    // Workspace that nobody had claimed — without encryption, because it
+    // recorded no choice of its own.
+    final second = await phone();
+    await second.runner.resume(passphrase);
+
+    final prefs = userPreferencesWorkspaceId(_userId);
+    expect(
+      controlTypesAuthoredBy(prefs, second.stack.identity.memberId),
+      contains(controlTypeWorkspaceGenesis),
+      reason: 'the second device founds the preferences Workspace',
+    );
+    expect(server.keyedEpochs(prefs), isEmpty,
+        reason: 'the second device founded it without encryption');
+
+    // The first device resumes, and its own choice is honoured — the Root the
+    // escrow carries is the Root it recorded, so the choice is read back. The
+    // preferences Workspace belongs to the other device, though, and only the
+    // device that founded a Workspace may key it: keying it here would
+    // encrypt a Workspace the user never asked to have a key, and publish a
+    // key that was then the only one able to read the history the founder had
+    // already written in the clear.
+    await first.runner.resume(passphrase);
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled);
+    expect(await epochHeld(first, prefs), isNull,
+        reason: 'this device holds no key for the preferences Workspace');
+    expect(server.keyedEpochs(prefs), isEmpty,
+        reason: 'the preferences Workspace holds no wrap set');
   });
 
   test('the genesis this device applied is authored by this device', () async {
