@@ -19,7 +19,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show OrderingMode, OrderingTerm;
+import 'package:drift/drift.dart'
+    show BooleanExpressionOperators, OrderingMode, OrderingTerm;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
@@ -267,8 +268,10 @@ void main() {
       reason: 'and none of them was sent under the old key',
     );
     for (final row in oldUnsent) {
+      final before = oldBytes[row.opId];
+      expect(before, isNotNull, reason: 'the old write is still on the row');
       expect(
-        sameBytes(row.envelope, oldBytes[row.opId]),
+        sameBytes(row.envelope, before!),
         isTrue,
         reason: 'and none of them was re-signed or rebuilt',
       );
