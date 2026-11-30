@@ -782,6 +782,49 @@ class SyncClient {
     return authored;
   }
 
+  /// The latest clock this device holds for anything it has reduced.
+  ///
+  /// **A write this device authors has to be past this.** The merge rule is
+  /// last-writer-wins by clock: a write whose clock is not newer than the
+  /// value it replaces is dropped — here and on every peer — and nothing says
+  /// so when it happens. A device that is set up again under a new key starts
+  /// with a fresh clock, while the values it holds were written under the old
+  /// key's clock. Without this floor the first write after the change can be
+  /// older than the value it replaces, and the user's edit is lost.
+  ///
+  /// The floor is over the whole store, not one Workspace: the clock is one
+  /// per device, and a clock ahead of everything it holds is safe while a clock
+  /// behind any of it is not.
+  ///
+  /// Null when this device holds nothing yet — there is nothing to be behind.
+  Future<Hlc?> clockFloor() async {
+    final field = await (_db.select(_db.fieldClocks)
+          ..orderBy([
+            (row) =>
+                OrderingTerm(expression: row.wallMs, mode: OrderingMode.desc),
+            (row) =>
+                OrderingTerm(expression: row.counter, mode: OrderingMode.desc),
+          ])
+          ..limit(1))
+        .getSingleOrNull();
+    final tombstone = await (_db.select(_db.rowTombstones)
+          ..orderBy([
+            (row) =>
+                OrderingTerm(expression: row.wallMs, mode: OrderingMode.desc),
+            (row) =>
+                OrderingTerm(expression: row.counter, mode: OrderingMode.desc),
+          ])
+          ..limit(1))
+        .getSingleOrNull();
+    if (field == null && tombstone == null) return null;
+    final candidates = [
+      if (field != null) Hlc(field.wallMs, field.counter, field.memberIdHex),
+      if (tombstone != null)
+        Hlc(tombstone.wallMs, tombstone.counter, tombstone.memberIdHex),
+    ];
+    return candidates.reduce((a, b) => a > b ? a : b);
+  }
+
   /// Say that a former key's row has been carried over.
   ///
   /// The stamp is the only thing that changes: the row keeps its bytes, its

@@ -319,6 +319,44 @@ void main() {
     expect(await heldValue(b), '"mine again"');
   });
 
+  test('the new key\'s clock is past the clocks this device holds', () async {
+    // The merge rule is last-writer-wins by clock: a write whose clock is not
+    // newer than the value it replaces is dropped — here and on every peer —
+    // and nothing says so when it happens. A new key starts with a fresh
+    // clock, while the values this device holds were written under the old
+    // key's clock, so the new clock has to start past them. Otherwise the
+    // first edit the user makes after the change is lost, silently.
+    final a = await phone('A', fileBacked: true);
+    final outcome = await a.enrolAsFirstDevice();
+    expect(await a.activate(), SyncActivation.active);
+
+    await a.stack.defaultClient.capture(
+      collection: _collection,
+      entityId: _entityId,
+      fields: {'step': 'mine'},
+    );
+    await a.stack.defaultClient.sync();
+
+    // The clock this device holds: the write it has just made.
+    final floor = await a.stack.defaultClient.clockFloor();
+    expect(floor, isNotNull, reason: 'the device holds a clock of its own');
+
+    await a.reEnrol(outcome.passphrase);
+
+    // The new key's clock starts past that floor, so the next edit is newer
+    // than the value it replaces — and lands.
+    await a.stack.defaultClient.capture(
+      collection: _collection,
+      entityId: _entityId,
+      fields: {'step': 'mine again'},
+    );
+    expect(
+      await heldValue(a),
+      '"mine again"',
+      reason: 'the edit after the change is not dropped by the merge rule',
+    );
+  });
+
   test('a wrong passphrase changes nothing', () async {
     final a = await phone('A');
     await a.enrolAsFirstDevice();
