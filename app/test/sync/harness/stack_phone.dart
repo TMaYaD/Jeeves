@@ -24,6 +24,7 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/sync/device_key_store.dart';
+import 'package:jeeves/sync/device_re_enrolment.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/enrolment.dart';
 import 'package:jeeves/sync/hlc.dart';
@@ -401,6 +402,49 @@ class StackPhone {
       clock: clock,
       host: fresh,
     );
+  }
+
+  /// Set this phone up again under a new key, the way the sync-health screen
+  /// does.
+  ///
+  /// **The lifecycle is stopped first and the stack is rebuilt after**, because
+  /// the stack holds the identity and the identity is what changes. The rebuild
+  /// happens whatever the outcome: after a failure the key store still holds
+  /// the old key, so the rebuilt stack is the same Member it was, and the
+  /// phone is usable again.
+  Future<void> reEnrol(String passphrase) async {
+    await lifecycle?.deactivate();
+    try {
+      await reEnrolDevice(
+        current: stack,
+        passphrase: passphrase,
+        keyStore: keyStore,
+        assembleWith: (stagingKeyStore) => _assemble(
+          userId: stack.userId,
+          syncStore: syncStore,
+          keyStore: stagingKeyStore,
+          workspaceKeys: workspaceKeys,
+          pendingRotations: pendingRotations,
+          userTransport: userTransport,
+          domain: domain,
+          clock: clock,
+          host: host,
+        ),
+      );
+    } finally {
+      lifecycle = null;
+      stack = await _assemble(
+        userId: stack.userId,
+        syncStore: syncStore,
+        keyStore: keyStore,
+        workspaceKeys: workspaceKeys,
+        pendingRotations: pendingRotations,
+        userTransport: userTransport,
+        domain: domain,
+        clock: clock,
+        host: host,
+      );
+    }
   }
 
   void goOffline() {
