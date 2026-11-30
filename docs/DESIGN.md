@@ -515,11 +515,10 @@ Two copy rules, both asserted by test (`sync_health_copy_test.dart`):
     *attestation*, *quarantine*, *upstream*, *seq*, *author*, *stream*,
     *workspace*, *prune*, *HLC*,
     *alarm* or *kind*, and no snake_case reaches the collapsed screen. Raw codes
-    and ids live only inside a per-row expandable.
-*   **The device rule.** *Name this device, or name a set, or name nobody — never
-    an anonymous singular peer.* "Another device" is uninformative precisely where
-    a name exists to be shown, so it is not written at all and there is no rejected
-    string to retire when device naming lands.
+    live only inside a per-row expandable, and no id is shown anywhere.
+*   **The device rule.** *Name the device where its name resolves, say "another
+    device" where it does not, and never an id.* One neutral phrase, and no id
+    anywhere.
 
 There is **no healthy or empty state copy**, because a healthy device cannot reach
 the screen. The absence is deliberate.
