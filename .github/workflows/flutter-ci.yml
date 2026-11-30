@@ -72,6 +72,17 @@ jobs:
     needs: android-build-changes
     if: needs.android-build-changes.outputs.app == 'true'
     runs-on: ubuntu-latest
+    # Bounds this job well above its ~14-minute observed runtime (analyze plus
+    # the whole suite), so a hung `flutter test` fails the check instead of
+    # holding a runner for GitHub's 360-minute default. It also makes the
+    # failure diagnosable: a job's log is unreadable while the job runs, so a
+    # hang without a bound leaves nothing to read until the default cut-off,
+    # whereas a timed-out job's log names the last test that ran.
+    #
+    # The suite's own 60-second per-test budget cannot cover this case (see
+    # app/dart_test.yaml): a test blocked on real I/O inside FakeAsync never
+    # lets any timeout fire, so one such test holds the whole step.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: app
