@@ -3847,9 +3847,16 @@ class SyncClient {
   /// and the suite is what makes it plaintext: an op already sealed under the
   /// epoch's key is not what the refusal is about.
   bool _isPlaintextContentAt(Uint8List envelope, int epoch) {
+    // The envelope-length check [splitEnvelope] makes, kept because the header
+    // is read where it lies rather than out of a split copy: an envelope with
+    // no body to it is not a content op.
+    if (envelope.length <= envelopeOverheadBytes) return false;
     final OpHeader header;
     try {
-      header = OpHeader.parse(splitEnvelope(envelope).header);
+      // The header is the envelope's first [headerLengthBytes], so it is parsed
+      // where it lies. [splitEnvelope] would copy the body and the signature of
+      // every row examined, and only the header is read here.
+      header = OpHeader.parse(envelope);
     } on SyncRejection {
       // Bytes this device cannot read are bytes it cannot claim to hold.
       return false;
