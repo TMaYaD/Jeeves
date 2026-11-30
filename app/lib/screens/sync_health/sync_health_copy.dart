@@ -21,12 +21,13 @@
 /// sentence here, because without it this decays the first time someone adds a
 /// kind in a hurry.
 ///
-/// **The device rule: name *this* device, or name a set, or name nobody — never
-/// an anonymous singular peer.** "Another device" is uninformative exactly where
-/// a name exists to be shown, so it is not written here at all and there is no
-/// rejected string to retire when device naming (#669) lands. Holding the first
-/// drafts against this rule caught two of them breaking it, which is why it is a
-/// test rather than a paragraph.
+/// **The device rule: name the device where its name resolves, say "another
+/// device" where it does not, and never an id.** A row is about one author's
+/// changes, and the author is a Device: where the user has named that device
+/// the row says the name, and where they have not it says "another device" —
+/// one neutral phrase, and the only way to say it. A member id and a device
+/// node id are never shown, so the one place a machine string is shown at all
+/// replaces them.
 ///
 /// Pure Dart, no Flutter import: the sentences are asserted without pumping a
 /// widget.
@@ -36,6 +37,7 @@ import '../../sync/alarm_resolution.dart';
 import '../../sync/chain_verifier.dart';
 import '../../sync/ids.dart';
 import '../../sync/sync_condition_class.dart';
+import '../../sync/sync_health_devices.dart';
 
 /// The screen's own strings.
 const String syncHealthScreenTitle = 'Sync';
@@ -60,9 +62,17 @@ const String syncHealthWorthKnowingTooltip = 'A few things worth knowing';
 /// An **exhaustive switch over the enum**, never a `Map` and never a `default`:
 /// together with [classOfAlarmCode] it makes adding a kind without deciding both
 /// what it is and what it says a compile error.
-String sentenceForAlarmCode(String code) {
+///
+/// **[device] is the device the change was made on, when it is known.** Without
+/// one the sentence is today's, unchanged; with one, the kinds that may name a
+/// device do and the kinds that may not are left exactly as they were.
+String sentenceForAlarmCode(String code, {ConditionDevice? device}) {
   final kind = integrityAlarmKindByCodeOrNull(code);
   if (kind == null) return syncHealthUnknownConditionSentence;
+  if (device != null) {
+    final naming = _sentenceNamingDevice(kind, device);
+    if (naming != null) return naming;
+  }
   return switch (kind) {
     // --- actionable -------------------------------------------------------
     IntegrityAlarmKind.authorChainGap =>
@@ -117,6 +127,87 @@ String sentenceForAlarmCode(String code) {
   };
 }
 
+/// The sentence for a kind that may name the device the change was made on.
+///
+/// **An exhaustive switch over the enum, never a `default`**, like the sentence
+/// beside it: a kind added without deciding whether it names a device is a
+/// compile error rather than a sentence that quietly forgets.
+///
+/// **Null means the kind never names a device.** Either the author on the row
+/// was never verified — a failed signature says nothing about who wrote the
+/// bytes — or the change was this device's own, and the sentence already says
+/// so. Naming a device there would assert the very thing the app just failed
+/// to confirm.
+String? _sentenceNamingDevice(
+  IntegrityAlarmKind kind,
+  ConditionDevice device,
+) {
+  final d = syncHealthDevicePhrase(device);
+  return switch (kind) {
+    IntegrityAlarmKind.authorChainGap =>
+      'Some changes made on $d never reached this device.',
+    IntegrityAlarmKind.authorStreamReordered =>
+      'Some changes made on $d arrived out of order. They have all been '
+          'applied.',
+    IntegrityAlarmKind.prevAuthorHashMismatch =>
+      "Some changes made on $d don't follow on from what this device already "
+          "has, so they weren't applied.",
+    IntegrityAlarmKind.authorChainRewrite =>
+      'Sync sent a changed copy of something made on $d that this device '
+          'already had. The original was kept.',
+    IntegrityAlarmKind.authorChainFork =>
+      'Two conflicting changes made on $d claim the same place in your '
+          'history. Only one was applied.',
+    IntegrityAlarmKind.duplicateOpIdDivergence =>
+      'The same change made on $d arrived twice with different contents. '
+          'The first was kept.',
+    IntegrityAlarmKind.aeadFailure =>
+      "Some changes made on $d couldn't be unlocked with your encryption key, "
+          "so they weren't applied.",
+    IntegrityAlarmKind.plaintextAtEncryptedEpoch =>
+      'Some changes made on $d arrived unprotected when they should have been '
+          "encrypted, so they weren't applied.",
+    IntegrityAlarmKind.noLiveGrant =>
+      'Some changes were made on $d with access that has since been removed, '
+          "so they weren't applied.",
+    IntegrityAlarmKind.pruneAttestationDivergence =>
+      "Sync's summary of older changes made on $d doesn't match what this "
+          "device kept. This device's copy was kept.",
+    IntegrityAlarmKind.authorChainSlotCollision =>
+      'Sync sent two different changes in one slot. The second, made on $d, '
+          "wasn't applied.",
+
+    // The author on the row was never verified, so there is no device to name.
+    IntegrityAlarmKind.signatureInvalid => null,
+    IntegrityAlarmKind.stalePrefixServed => null,
+
+    // The author is this device, and the sentence already says so.
+    IntegrityAlarmKind.ownWritesRollback => null,
+    IntegrityAlarmKind.ownWriteRefusedPermanently => null,
+    IntegrityAlarmKind.ownWritesDivergence => null,
+
+    // No author on the row at all.
+    IntegrityAlarmKind.controlChainFork => null,
+    IntegrityAlarmKind.epochKeySetUnpublishable => null,
+  };
+}
+
+/// The phrase that names a device, or says there is no name to show.
+///
+/// **The name alone.** A device's default name is the user's own — "Asha's
+/// Pixel", "Chrome on macOS" — so a "your" in front of it reads as a
+/// possessive on a possession, and the name is the whole answer.
+String syncHealthDevicePhrase(ConditionDevice device) => switch (device) {
+      NamedPeerDevice(name: final name) => name,
+      UnnamedPeerDevice() => syncHealthUnnamedDevicePhrase,
+    };
+
+/// The one neutral phrase for a device with no name to show.
+///
+/// There is exactly one, so a user reading two rows knows the second device is
+/// the first one.
+const String syncHealthUnnamedDevicePhrase = 'another device';
+
 /// What a code this build has never heard of is called.
 ///
 /// A store written by a newer build can hold one, and the honest thing to say is
@@ -131,11 +222,15 @@ const String syncHealthUnknownConditionSentence =
 /// second wording for it would be a second claim to keep true. The ~20 codec and
 /// certificate reasons that raise no alarm share one sentence: the app could not
 /// read the bytes, which is all the user needs and all we honestly know.
-String sentenceForRefusalCode(String code) {
+///
+/// **[device] is passed through** to the alarm's sentence: the refused change
+/// and the accusation it raised are the same event from either side, so they
+/// name the same device or neither does.
+String sentenceForRefusalCode(String code, {ConditionDevice? device}) {
   final reason = syncRejectionReasonByCodeOrNull(code);
   if (reason == null) return syncHealthUnknownConditionSentence;
   final kind = alarmForRejection(reason);
-  if (kind != null) return sentenceForAlarmCode(kind.code);
+  if (kind != null) return sentenceForAlarmCode(kind.code, device: device);
   return syncHealthUnreadableRefusalSentence;
 }
 
@@ -256,17 +351,42 @@ const List<String> syncHealthBannedWords = [
 
 /// Phrasings that point at an unnamed single peer.
 ///
-/// The author's rule is that "another device" is uninformative precisely where a
-/// name exists to be shown. Naming *this* device needs no lookup, and naming a
-/// set ("your other devices") makes no singular claim to be uninformative about
-/// — so both stay, and only the anonymous singular is banned.
+/// **"Another device" is not here, and that is the point.** The rule is one
+/// phrase: where a device has no name to show, the row says "another device"
+/// and nowhere else. These four point at a peer without saying which one *and*
+/// without saying that there is no name to show — so they stay banned.
 const List<String> syncHealthBannedDeviceReferences = [
-  'another device',
   'one of your other devices',
   'a device that',
   'the other device',
   'a different device',
 ];
+
+/// What an id is replaced with, in the one place a machine string is shown.
+const String syncHealthHiddenIdMarker = '[id]';
+
+/// The shape an id takes: a dashed UUID, or a run of exactly 32 hex
+/// characters.
+///
+/// **A member id and a device node id are one of those two spellings by
+/// construction** (`memberIdHexPattern`), so a detail string written by a
+/// build this one has never seen is covered by the same rule.
+///
+/// The 32-hex run must stand alone: a longer hex run is a different thing
+/// altogether, and redacting half of it would leave a shorter id on screen.
+final RegExp syncHealthIdPattern = RegExp(
+  r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+  r'|(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])',
+  caseSensitive: false,
+);
+
+/// [detail] with every id-shaped token replaced by [syncHealthHiddenIdMarker].
+///
+/// **The stored evidence is untouched.** This is what the screen shows, not
+/// what the engine wrote: the detail is still whole in the on-device database,
+/// where an operator can read it.
+String syncHealthDetailWithoutIds(String detail) =>
+    detail.replaceAll(syncHealthIdPattern, syncHealthHiddenIdMarker);
 
 /// First-person and address markers of the Jeeves register, which this surface
 /// deliberately opts out of.
