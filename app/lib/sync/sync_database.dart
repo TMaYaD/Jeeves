@@ -435,6 +435,48 @@ class PendingKeyAdoptions extends Table {
   Set<Column<Object>> get primaryKey => {workspaceId, userId};
 }
 
+/// What this device's founding asked for.
+///
+/// A founding is a decision, and the decision is "encrypt every Workspace this
+/// ceremony founds, from epoch 0" or "encrypt none of them". It used to be a
+/// function argument, which meant it lived for exactly as long as the call: a
+/// ceremony that stopped half-way and was resumed with the passphrase ran the
+/// ceremony again with no argument to carry, and founded its Workspaces
+/// unencrypted whatever the first attempt had asked for.
+///
+/// The row is written **before** the founding's escrow write, because the
+/// window between the two is one of the windows a resume has to survive.
+///
+/// [rootPk] is the Root this device minted for the founding, and it is what
+/// makes the row safe to keep. A founding that failed before its escrow landed
+/// leaves a row naming a Root nobody escrowed; another device then founds the
+/// account, and this device's row must not be read as a statement about an
+/// account it never founded. So the row is honoured only when the Root
+/// recovered from the escrow is the Root it names.
+///
+/// **No secret here.** A Root public key and a boolean are not key material,
+/// so losing the row costs the choice and nothing else.
+///
+/// Not named `cached_*` deliberately: this is not derived from anything. It is
+/// the record of a decision, and its absence is what a device that predates it
+/// reads as "no choice was recorded".
+@DataClassName('FoundingIntentRow')
+class FoundingIntents extends Table {
+  TextColumn get userId => text()();
+
+  /// The Root public key this device minted for the founding.
+  BlobColumn get rootPk => blob()();
+
+  /// Whether the founding asked for every Workspace it founds to be encrypted
+  /// from epoch 0.
+  BoolColumn get encryptFromGenesis => boolean()();
+
+  DateTimeColumn get recordedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {userId};
+}
+
 /// Whether this device has finished authoring its pre-enrolment domain store
 /// into the log, per account.
 ///
@@ -696,6 +738,7 @@ class EntitiesAwaitingProjection extends Table {
     EntitiesAwaitingProjection,
     AcceptedChainHoles,
     PendingKeyAdoptions,
+    FoundingIntents,
   ],
 )
 class SyncDatabase extends _$SyncDatabase {
@@ -721,7 +764,8 @@ class SyncDatabase extends _$SyncDatabase {
   /// grant re-check is owed (#1032); v18 adds the accepted chain holes — the
   /// ranges of a chain the user accepted as missing (#975); v19 adds the record
   /// of an enrolment that stopped before it adopted a Workspace's epoch keys
-  /// (#993).
+  /// (#993); v20 adds the record of what a founding asked for, so a resumed
+  /// founding keeps its choice to encrypt from the start (#1000).
   @override
   int get schemaVersion => supportedSchemaVersion;
 
@@ -731,7 +775,7 @@ class SyncDatabase extends _$SyncDatabase {
   /// carrying a **higher** version was written by a newer build, and this
   /// build refuses it: the op log is the evidence every merge verdict is
   /// derived from, and a build that cannot read it must not relabel it.
-  static const int supportedSchemaVersion = 19;
+  static const int supportedSchemaVersion = 20;
 
   /// Additive only. A device that already holds a log keeps every byte of it:
   /// each step is `CREATE TABLE`s, an `ADD COLUMN` or a `CREATE INDEX`, and no
@@ -939,6 +983,13 @@ CREATE TABLE integrity_alarms (
           if (from < 19) {
             // Additive only: existing devices have no pending adoption record.
             await migrator.createTable(pendingKeyAdoptions);
+          }
+          if (from < 20) {
+            // One new table, nothing altered or backfilled. A device that
+            // predates it recorded no choice, so it resumes as it always did:
+            // without a recorded choice there is nothing to honour, and the
+            // absence is exactly right for such a device.
+            await migrator.createTable(foundingIntents);
           }
         },
       );

@@ -439,6 +439,44 @@ class SyncClient {
         );
   }
 
+  // --- Recorded founding choice -----------------------------------------------
+
+  /// Record what this device's founding asked for.
+  ///
+  /// Written before the founding's escrow write, so a ceremony stopped between
+  /// the two can still say what it was founding for. A retried founding
+  /// overwrites the row with its own Root: the row names the Root of the
+  /// founding it belongs to, and the newest founding is the one that counts.
+  Future<void> recordFoundingIntent(
+    Uint8List rootPk, {
+    required bool encryptFromGenesis,
+  }) async {
+    await _db.into(_db.foundingIntents).insertOnConflictUpdate(
+          FoundingIntentsCompanion.insert(
+            userId: userId,
+            rootPk: rootPk,
+            encryptFromGenesis: encryptFromGenesis,
+            recordedAt: _now(),
+          ),
+        );
+  }
+
+  /// The choice this device's founding recorded, or null when it recorded none.
+  ///
+  /// **Null unless the recorded Root is the Root in hand.** A founding that
+  /// failed before its escrow landed leaves a row naming a Root nobody
+  /// escrowed; if another device then founds the account, that row says
+  /// nothing about the account that exists, and reading it as if it did would
+  /// key a Workspace the user never asked to have a key.
+  Future<bool?> foundingIntentFor(Uint8List rootPk) async {
+    final row = await (_db.select(_db.foundingIntents)
+          ..where((row) => row.userId.equals(userId)))
+        .getSingleOrNull();
+    if (row == null) return null;
+    if (!sameBytes(row.rootPk, rootPk)) return null;
+    return row.encryptFromGenesis;
+  }
+
   // --- Pending key adoption --------------------------------------------------
 
   /// Whether this device's enrolment in this Workspace has not finished its

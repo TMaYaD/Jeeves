@@ -201,6 +201,14 @@ class EnrolmentService {
     final root = await RootAuthority.generate(random: _random);
     final masterWrapKey = _randomBytes(masterWrapKeyBytes);
     try {
+      // The choice is written down **before** the escrow write, because the
+      // window between the two is one of the windows a resumed ceremony has to
+      // survive: a founding stopped here has claimed nothing yet, and the
+      // passphrase alone cannot say what it was founding for.
+      await client.recordFoundingIntent(
+        root.rootPk,
+        encryptFromGenesis: encryptFromGenesis,
+      );
       final blob = await wrapEscrowBlob(
         passphrase: chosen,
         secrets: EscrowedSecrets(
