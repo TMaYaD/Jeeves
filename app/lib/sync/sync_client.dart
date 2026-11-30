@@ -3781,10 +3781,23 @@ class SyncClient {
   ///
   /// Read from the op log and from this device's own queue rather than from the
   /// key store: the absence of a key says nothing about what the Workspace
-  /// holds. The log's ops count only once this device has applied them, because
-  /// an op that was never applied is not history anybody can lose; the queue's
-  /// ops count because a content op captured before the mint and not yet seen
-  /// come back from the server would still be in the clear at a keyed epoch.
+  /// holds. The queue's ops count because a content op captured before the mint
+  /// and not yet seen come back from the server would still be in the clear at a
+  /// keyed epoch.
+  ///
+  /// **The log's ops count whether or not this device applied them.** A refusal
+  /// is not always a fact about the op: `hlc_in_the_future` depends on this
+  /// device's clock and on this moment, and the very same op is applied history
+  /// on a device whose clock agrees. An op this device refused can therefore be
+  /// history somebody can lose, and counting it is the fail-closed answer — the
+  /// Workspace stays unkeyed rather than keyed over content that may well be
+  /// readable somewhere else.
+  ///
+  /// **The answer is as of this device's last pull.** It cannot see a content op
+  /// another device posts between that pull and the wrap upload the mint
+  /// publishes; the server accepts a wrap set for an epoch that already holds
+  /// content, so closing that window takes a server-side refusal (#1221) and not
+  /// a second look here.
   ///
   /// A full header scan, and accepted as such: the op log carries no index over
   /// the decoded epoch, and this runs once, in a ceremony, over the log of one
@@ -3794,7 +3807,6 @@ class SyncClient {
           ..where((row) => row.workspaceId.equals(workspaceId)))
         .get();
     for (final row in logged) {
-      if (row.appliedAt == null) continue;
       if (_isPlaintextContentAt(row.envelope, epoch)) return true;
     }
     final queued = await (_db.select(_db.outbox)
