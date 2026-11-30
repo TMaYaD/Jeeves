@@ -57,6 +57,9 @@ import '../../sync/harness/sim_workspace.dart';
 const String _collection = 'harness_docs';
 const String _entityId = '5f2a9c3e-8d41-4b7a-9e26-0c1d3f5b7a92';
 
+/// A peer's id, in the 32-hex spelling a clock carries.
+const String _peerIdHex = '0123456789abcdef0123456789abcdef';
+
 extension _Author on SimDevice {
   Future<void> authorLocal(String value) => client.capture(
         collection: _collection,
@@ -1069,7 +1072,7 @@ void main() {
       expect(
         find.text(sentenceForAlarmCode(
           IntegrityAlarmKind.authorChainGap.code,
-          device: const NamedPeerDevice('Kitchen Tablet'),
+          device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
         )),
         findsWidgets,
       );
@@ -1077,6 +1080,55 @@ void main() {
       final shown = _renderedText(tester).join(' ');
       expect(shown, isNot(contains(workspace.b.identity.memberId)));
       expect(shown, isNot(contains(memberIdToHex(workspace.b.identity.memberId))));
+    });
+  });
+
+  group('a name that carries the peer\'s own id', () {
+    late SimWorkspace workspace;
+    late DeviceReport report;
+    late Map<String, ConditionDevice> devices;
+    late String peerIdHex;
+
+    setUp(() async {
+      workspace = await SimWorkspace.create();
+      await workspace.syncAll();
+      await _withholdPeerChange(workspace);
+      peerIdHex = memberIdToHex(workspace.b.identity.memberId);
+      // The user named the other device with its own id joined to other
+      // text — one long hex run, which the general rule leaves alone.
+      await workspace.a.domain.userPreferencesDao.set(
+        workspace.userId,
+        deviceNameKey(workspace.b.identity.memberId),
+        jsonEncode('cafe$peerIdHex'),
+      );
+      report = await _reportFor(workspace.a);
+      devices = await conditionDevicesFor(
+        deviceNames: _namesFor(workspace.a),
+        userId: workspace.userId,
+        conditions: report.conditions,
+      );
+    });
+
+    tearDown(() async => workspace.close());
+
+    testWidgets('the id is hidden though it is joined to other text',
+        (tester) async {
+      final gap = report.conditions.firstWhere(
+        (condition) =>
+            condition.code == IntegrityAlarmKind.authorChainGap.code,
+      );
+      expect(devices[gap.memberId!], isA<NamedPeerDevice>());
+
+      await tester.pumpWidget(_screenOver(
+        report,
+        userId: workspace.userId,
+        devices: devices,
+      ));
+      await tester.pumpAndSettle();
+
+      final shown = _renderedText(tester).join(' ');
+      expect(shown, isNot(contains(peerIdHex)));
+      expect(shown, contains(syncHealthHiddenIdMarker));
     });
   });
 
@@ -1094,7 +1146,8 @@ void main() {
         rowId: 7,
         memberId: memberId,
         detail: 'member $memberId held no live Grant at seq 12; '
-            'hlc ${memberIdToHex(memberId)}',
+            'hlc ${memberIdToHex(memberId)}; '
+            'op hlc member cafe${memberIdToHex(memberId)} is not the author',
       );
 
       await tester.pumpWidget(
@@ -1111,6 +1164,11 @@ void main() {
       expect(shown, contains(syncHealthHiddenIdMarker));
       expect(shown, isNot(contains(memberId)));
       expect(shown, isNot(contains(memberIdToHex(memberId))));
+      expect(
+        shown,
+        isNot(contains('cafe${memberIdToHex(memberId)}')),
+        reason: 'the author id is not shown where it is joined to other text',
+      );
       expect(
         shown,
         isNot(contains('member $memberId')),

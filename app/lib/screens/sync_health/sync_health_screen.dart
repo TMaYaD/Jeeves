@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/sync_health_detail_provider.dart';
 import '../../sync/alarm_resolution.dart';
+import '../../sync/hlc.dart';
 import '../../sync/sync_condition_class.dart';
 import '../../sync/sync_health_detail.dart';
 import '../../sync/sync_health_devices.dart';
@@ -372,12 +373,20 @@ String _whenLine(SyncHealthCondition condition) {
 /// hidden.** The author id is not here at all: the screen names the device
 /// instead, and an id is not a thing to put in front of a user — not even
 /// inside the one place a machine string is allowed.
+///
+/// **The row's own author id is one id the detail can be searched for**, so it
+/// goes even where it is joined to other text and the general rule cannot see
+/// it.
 String _technicalDetail(SyncHealthCondition condition) {
+  final memberId = condition.memberId;
   final lines = <String>[
     condition.code,
     'row ${condition.rowId}',
     if (condition.detail.isNotEmpty)
-      syncHealthTextWithoutIds(condition.detail),
+      syncHealthTextWithoutIds(
+        condition.detail,
+        peerIdHex: memberId == null ? null : memberIdToHex(memberId),
+      ),
   ];
   return lines.join('\n');
 }

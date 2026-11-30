@@ -35,6 +35,7 @@ library;
 
 import '../../sync/alarm_resolution.dart';
 import '../../sync/chain_verifier.dart';
+import '../../sync/hlc.dart';
 import '../../sync/ids.dart';
 import '../../sync/sync_condition_class.dart';
 import '../../sync/sync_health_devices.dart';
@@ -200,8 +201,11 @@ String? _sentenceNamingDevice(
 ///
 /// **An id inside a name is hidden.** A name is the user's own text and may
 /// carry an id — "Tablet a1b2…" — and no text on this surface may carry one.
+/// **The peer's own id is hidden wherever it sits**, joined to other text or
+/// not.
 String syncHealthDevicePhrase(ConditionDevice device) => switch (device) {
-      NamedPeerDevice(name: final name) => syncHealthTextWithoutIds(name),
+      NamedPeerDevice(name: final name, memberIdHex: final memberIdHex) =>
+        syncHealthTextWithoutIds(name, peerIdHex: memberIdHex),
       UnnamedPeerDevice() => syncHealthUnnamedDevicePhrase,
     };
 
@@ -388,8 +392,40 @@ final RegExp syncHealthIdPattern = RegExp(
 /// **The stored evidence is untouched.** This is what the screen shows, not
 /// what the engine wrote: the detail is still whole in the on-device database,
 /// where an operator can read it.
-String syncHealthTextWithoutIds(String text) =>
-    text.replaceAll(syncHealthIdPattern, syncHealthHiddenIdMarker);
+///
+/// **[peerIdHex] is the one id that is found wherever it sits.** The rule
+/// below cannot see an id joined to other text — "cafe" followed by the
+/// peer's own id is one long hex run, and a long run is left alone on purpose
+/// — but where the id is known it is removed exactly, joined to other text or
+/// not.
+String syncHealthTextWithoutIds(String text, {String? peerIdHex}) {
+  final peerPattern = peerIdHex == null ? null : _peerIdPattern(peerIdHex);
+  final withoutPeer = peerPattern == null
+      ? text
+      : text.replaceAll(peerPattern, syncHealthHiddenIdMarker);
+  return withoutPeer.replaceAll(syncHealthIdPattern, syncHealthHiddenIdMarker);
+}
+
+/// The peer's own id, in every spelling it takes, as a pattern that finds it
+/// wherever it sits.
+///
+/// **No standalone-run rule here, and no lookaround.** The id is known, so it
+/// is removed exactly — joined to other text or not. The rule in
+/// [syncHealthIdPattern] is about telling an id apart from an unrelated hex
+/// run, and there is nothing to tell apart when the id is in hand.
+///
+/// `null` when [memberIdHex] is not an id at all, so a malformed one leaves
+/// the text to the general rule rather than searching for nonsense.
+RegExp? _peerIdPattern(String memberIdHex) {
+  final hex = memberIdHex.toLowerCase();
+  if (!memberIdHexPattern.hasMatch(hex)) return null;
+  final dashed = '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  return RegExp(
+    '${RegExp.escape(hex)}|${RegExp.escape(dashed)}',
+    caseSensitive: false,
+  );
+}
 
 /// First-person and address markers of the Jeeves register, which this surface
 /// deliberately opts out of.

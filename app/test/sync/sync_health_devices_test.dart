@@ -94,6 +94,12 @@ void main() {
 
       expect(devices[_peerDashed], isA<NamedPeerDevice>());
       expect((devices[_peerDashed]! as NamedPeerDevice).name, 'Kitchen Tablet');
+      // The peer's id comes with the name: the copy needs it to keep the id
+      // off the screen even where the name joins it to other text.
+      expect(
+        (devices[_peerDashed]! as NamedPeerDevice).memberIdHex,
+        _peerHex,
+      );
     });
 
     test('is unnamed when it has no name', () async {

@@ -18,6 +18,21 @@ import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/sync_condition_class.dart';
 import 'package:jeeves/sync/sync_health_devices.dart';
 
+/// A peer's id, in the 32-hex spelling a clock carries.
+const String _peerIdHex = '0123456789abcdef0123456789abcdef';
+
+/// The same peer's id, in the dashed UUID spelling a header carries.
+const String _peerIdDashed = '01234567-89ab-cdef-0123-456789abcdef';
+
+/// The same peer's id, in upper case.
+const String _peerIdUpper = '0123456789ABCDEF0123456789ABCDEF';
+
+/// Another device's id — one that is not the peer's own.
+const String _otherIdHex = 'fedcba9876543210fedcba9876543210';
+
+/// The same other device's id, in the dashed UUID spelling.
+const String _otherIdDashed = 'fedcba98-7654-3210-fedc-ba9876543210';
+
 /// Every string this surface can put in front of a user.
 ///
 /// **Each sentence is listed in every form it can take**: with no device at
@@ -100,9 +115,9 @@ List<({String where, String text, ConditionDevice? device})> _everySentence() =>
           where: '${kind.code}/named',
           text: sentenceForAlarmCode(
             kind.code,
-            device: const NamedPeerDevice('Kitchen Tablet'),
+            device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
           ),
-          device: const NamedPeerDevice('Kitchen Tablet'),
+          device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
         ),
       for (final kind in IntegrityAlarmKind.values)
         (
@@ -119,9 +134,9 @@ List<({String where, String text, ConditionDevice? device})> _everySentence() =>
             where: '${reason.code}/named',
             text: sentenceForRefusalCode(
               reason.code,
-              device: const NamedPeerDevice('Kitchen Tablet'),
+              device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
             ),
-            device: const NamedPeerDevice('Kitchen Tablet'),
+            device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
           ),
       for (final reason in SyncRejectionReason.values)
         if (syncConditionClassOfRefusal(reason) != SyncConditionClass.transient)
@@ -385,7 +400,7 @@ void main() {
       for (final kind in _kindsThatNameADevice) {
         final named = sentenceForAlarmCode(
           kind.code,
-          device: const NamedPeerDevice('Kitchen Tablet'),
+          device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
         );
         expect(
           named,
@@ -427,7 +442,7 @@ void main() {
         expect(
           sentenceForAlarmCode(
             kind.code,
-            device: const NamedPeerDevice('Kitchen Tablet'),
+            device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
           ),
           sentenceForAlarmCode(kind.code),
           reason: '${kind.code} names a device',
@@ -446,18 +461,18 @@ void main() {
     test('the unknown code and the unreadable refusal ignore the device', () {
       expect(
         sentenceForAlarmCode('invented_by_a_later_build',
-            device: const NamedPeerDevice('Kitchen Tablet')),
+            device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex)),
         syncHealthUnknownConditionSentence,
       );
       expect(
         sentenceForRefusalCode('invented_by_a_later_build',
-            device: const NamedPeerDevice('Kitchen Tablet')),
+            device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex)),
         syncHealthUnknownConditionSentence,
       );
       expect(
         sentenceForRefusalCode(
           SyncRejectionReason.truncatedEnvelope.code,
-          device: const NamedPeerDevice('Kitchen Tablet'),
+          device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
         ),
         syncHealthUnreadableRefusalSentence,
       );
@@ -494,7 +509,7 @@ void main() {
 
     test('the device phrase is the name alone', () {
       expect(
-        syncHealthDevicePhrase(const NamedPeerDevice("Asha's Pixel")),
+        syncHealthDevicePhrase(const NamedPeerDevice("Asha's Pixel", _peerIdHex)),
         "Asha's Pixel",
       );
       expect(
@@ -505,25 +520,64 @@ void main() {
 
     test('a name that carries an id shows the id hidden', () {
       // A name is the user's own text and may be anything, including an id.
-      // No text on this surface may carry one.
+      // No text on this surface may carry one. This id belongs to another
+      // device, so only the general rule can catch it.
       expect(
         syncHealthDevicePhrase(
-          const NamedPeerDevice('Tablet 0123456789abcdef0123456789abcdef'),
+          const NamedPeerDevice('Tablet $_otherIdHex', _peerIdHex),
         ),
         'Tablet $syncHealthHiddenIdMarker',
       );
     });
 
     test('a name that carries an id is named nowhere in the sentence', () {
-      const dashed = '01234567-89ab-cdef-0123-456789abcdef';
       final sentence = sentenceForAlarmCode(
         IntegrityAlarmKind.authorChainGap.code,
-        device: const NamedPeerDevice('Tablet $dashed'),
+        device: const NamedPeerDevice('Tablet $_otherIdDashed', _peerIdHex),
       );
 
       expect(sentence, contains('Tablet $syncHealthHiddenIdMarker'));
-      expect(sentence, isNot(contains(dashed)));
-      expect(sentence, isNot(contains(memberIdToHex(dashed))));
+      expect(sentence, isNot(contains(_otherIdDashed)));
+      expect(sentence, isNot(contains(memberIdToHex(_otherIdDashed))));
+    });
+
+    test('the peer\'s own id is hidden even when it is joined to other text',
+        () {
+      // "cafe" and the id are one long hex run, and a long run is left alone
+      // on purpose — but this id is the peer's own, so it goes.
+      expect(
+        syncHealthDevicePhrase(
+          const NamedPeerDevice('cafe$_peerIdHex', _peerIdHex),
+        ),
+        'cafe$syncHealthHiddenIdMarker',
+      );
+    });
+
+    test('the peer\'s own id is hidden in every spelling', () {
+      expect(
+        syncHealthDevicePhrase(
+          const NamedPeerDevice('cafe$_peerIdDashed', _peerIdHex),
+        ),
+        'cafe$syncHealthHiddenIdMarker',
+      );
+      expect(
+        syncHealthDevicePhrase(
+          const NamedPeerDevice('cafe$_peerIdUpper', _peerIdHex),
+        ),
+        'cafe$syncHealthHiddenIdMarker',
+      );
+    });
+
+    test('a name that carries the peer\'s own id is named nowhere in the '
+        'sentence', () {
+      final sentence = sentenceForAlarmCode(
+        IntegrityAlarmKind.authorChainGap.code,
+        device: const NamedPeerDevice('cafe$_peerIdHex', _peerIdHex),
+      );
+
+      expect(sentence, contains(syncHealthHiddenIdMarker));
+      expect(sentence, isNot(contains(_peerIdHex)));
+      expect(sentence, isNot(contains(_peerIdDashed)));
     });
   });
 
@@ -564,6 +618,26 @@ void main() {
       // the failure this rule exists to prevent.
       final longer = 'a' * 64;
       expect(syncHealthTextWithoutIds(longer), longer);
+    });
+
+    test('a known id is hidden even when it is joined to other hex text', () {
+      // The general rule leaves a long hex run alone on purpose, so an id
+      // joined to other text takes the id itself to be found.
+      expect(
+        syncHealthTextWithoutIds(
+          'op hlc member cafe$_peerIdHex is not the header author',
+          peerIdHex: _peerIdHex,
+        ),
+        'op hlc member cafe$syncHealthHiddenIdMarker is not the header author',
+      );
+    });
+
+    test('a longer hex run is not the peer\'s id', () {
+      final longer = 'a' * 64;
+      expect(
+        syncHealthTextWithoutIds(longer, peerIdHex: _peerIdHex),
+        longer,
+      );
     });
 
     test('plain text is untouched', () {

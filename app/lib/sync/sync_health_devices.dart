@@ -23,12 +23,20 @@ sealed class ConditionDevice {
 /// A peer Device whose name resolves.
 ///
 /// The name is the one the user gave the device, so it is their word and not
-/// the app's.
+/// the app's. **The peer's id comes with it**, because no text on this surface
+/// may carry an id and a name is the user's own text: it may carry one, and
+/// the copy needs to know which id to look for.
 final class NamedPeerDevice extends ConditionDevice {
-  const NamedPeerDevice(this.name);
+  const NamedPeerDevice(this.name, this.memberIdHex);
 
   /// The name the user gave the device.
   final String name;
+
+  /// The peer's id, in the 32-hex spelling a clock carries.
+  ///
+  /// This is the id the name was stored under, and the one the copy hides from
+  /// the name wherever it sits.
+  final String memberIdHex;
 }
 
 /// A peer Device with no name to show.
@@ -73,8 +81,9 @@ Future<Map<String, ConditionDevice>> conditionDevicesFor({
   for (final authorId in authorIds) {
     if (ownIds.contains(memberIdToHex(authorId))) continue;
     final name = await deviceNames.nameOf(userId, authorId);
-    devices[authorId] =
-        name == null ? const UnnamedPeerDevice() : NamedPeerDevice(name);
+    devices[authorId] = name == null
+        ? const UnnamedPeerDevice()
+        : NamedPeerDevice(name, memberIdToHex(authorId));
   }
   return devices;
 }
