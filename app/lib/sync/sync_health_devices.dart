@@ -1,10 +1,15 @@
 /// The device a change was made on, as the sync-health screen may name it.
 ///
 /// A row on the sync-health screen is about one author's changes, and the
-/// author is a Device. **This type carries a name or nothing — never an id.**
-/// Making that a type rather than a convention is what stops a caller putting
-/// a raw id on screen by accident: the only thing a renderer can reach for is
-/// a name, and the only thing it can fall back to is the neutral phrase.
+/// author is a Device. **This type carries a name or nothing to show — never
+/// an id to put on screen.** Making that a type rather than a convention is
+/// what stops a caller putting a raw id on screen by accident: the only thing
+/// a renderer can reach for is a name, and the only thing it can fall back to
+/// is the neutral phrase.
+///
+/// A name is the user's own text and may carry an id, so a named peer also
+/// carries **the id the name has to be scrubbed of**. It is carried so the
+/// copy can take it out, never so it can be shown.
 ///
 /// Three cases reach the copy: a named peer, an unnamed peer, and `null` —
 /// "say nothing about a device", which is what a row with no author, a row
