@@ -3793,15 +3793,30 @@ class SyncClient {
   /// Workspace stays unkeyed rather than keyed over content that may well be
   /// readable somewhere else.
   ///
+  /// **A content op held in quarantine for a chain gap counts too.** A peer can
+  /// write a content op that reaches this device before the predecessor it
+  /// chains to does: `_receive` refuses it as `author_chain_gap` and quarantines
+  /// it, which writes **no op-log row** — the op never got far enough to be
+  /// logged. It is genuine all the same (a gap-reason quarantine row exists
+  /// only after the signature verified) and it is waiting to be applied the
+  /// moment the missing predecessor arrives. Keying epoch 0 over it is how that
+  /// content is lost: the release re-receives it at a keyed epoch, and the
+  /// reducer refuses it as `plaintext_at_encrypted_epoch`.
+  ///
+  /// Only the gap reason counts. The other chain reasons are permanent
+  /// refusals rather than waiting history, and a row whose bytes never verified
+  /// is not history at all — counting those would let a server park junk in the
+  /// quarantine and block the mint for good.
+  ///
   /// **The answer is as of this device's last pull.** It cannot see a content op
   /// another device posts between that pull and the wrap upload the mint
   /// publishes; the server accepts a wrap set for an epoch that already holds
   /// content, so closing that window takes a server-side refusal (#1221) and not
   /// a second look here.
   ///
-  /// A full header scan, and accepted as such: the op log carries no index over
-  /// the decoded epoch, and this runs once, in a ceremony, over the log of one
-  /// Workspace.
+  /// A full header scan, and accepted as such: neither the op log nor the
+  /// quarantine carries an index over the decoded epoch, and this runs once, in
+  /// a ceremony, over the log of one Workspace.
   Future<bool> hasPlaintextContentAtEpoch(int epoch) async {
     final logged = await (_db.select(_db.opLog)
           ..where((row) => row.workspaceId.equals(workspaceId)))
@@ -3813,6 +3828,14 @@ class SyncClient {
           ..where((row) => row.workspaceId.equals(workspaceId)))
         .get();
     for (final row in queued) {
+      if (_isPlaintextContentAt(row.envelope, epoch)) return true;
+    }
+    final held = await (_db.select(_db.quarantinedOps)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.reason.equals(SyncRejectionReason.authorChainGap.code)))
+        .get();
+    for (final row in held) {
       if (_isPlaintextContentAt(row.envelope, epoch)) return true;
     }
     return false;
