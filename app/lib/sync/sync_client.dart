@@ -3793,20 +3793,26 @@ class SyncClient {
   /// Workspace stays unkeyed rather than keyed over content that may well be
   /// readable somewhere else.
   ///
-  /// **A content op held in quarantine for a chain gap counts too.** A peer can
-  /// write a content op that reaches this device before the predecessor it
-  /// chains to does: `_receive` refuses it as `author_chain_gap` and quarantines
-  /// it, which writes **no op-log row** — the op never got far enough to be
-  /// logged. It is genuine all the same (a gap-reason quarantine row exists
-  /// only after the signature verified) and it is waiting to be applied the
-  /// moment the missing predecessor arrives. Keying epoch 0 over it is how that
-  /// content is lost: the release re-receives it at a keyed epoch, and the
-  /// reducer refuses it as `plaintext_at_encrypted_epoch`.
+  /// **A content op held in quarantine for a chain gap counts too — but only
+  /// when its signature verifies.** A peer can write a content op that reaches
+  /// this device before the predecessor it chains to does: `_receive` refuses
+  /// it as `author_chain_gap` and quarantines it, which writes **no op-log
+  /// row** — the op never got far enough to be logged. It is waiting to be
+  /// applied the moment the missing predecessor arrives, so keying epoch 0 over
+  /// it is how that content is lost: the release re-receives it at a keyed
+  /// epoch, and the reducer refuses it as `plaintext_at_encrypted_epoch`.
+  ///
+  /// The quarantine does not on its own say that a row was signed by its
+  /// author. It holds rows however they were refused: the receive path
+  /// verifies a signature before it files a row, but the stale-serve path files
+  /// the bytes a server served without verifying them. So a held row counts
+  /// only when the author's own registered key verifies its signature — a row
+  /// whose author this device has never chained, or whose signature does not
+  /// check out, says nothing about what the Workspace holds and must not
+  /// block the mint.
   ///
   /// Only the gap reason counts. The other chain reasons are permanent
-  /// refusals rather than waiting history, and a row whose bytes never verified
-  /// is not history at all — counting those would let a server park junk in the
-  /// quarantine and block the mint for good.
+  /// refusals rather than waiting history.
   ///
   /// **The answer is as of this device's last pull.** It cannot see a content op
   /// another device posts between that pull and the wrap upload the mint
@@ -3836,6 +3842,11 @@ class SyncClient {
               row.reason.equals(SyncRejectionReason.authorChainGap.code)))
         .get();
     for (final row in held) {
+      // A held row is not on its own a fact about the author's signature: the
+      // stale-serve path files the bytes a server served without verifying
+      // them. Only a row whose signature verifies says the Workspace holds
+      // content.
+      if (!await _signedByItsAuthor(row.envelope)) continue;
       if (_isPlaintextContentAt(row.envelope, epoch)) return true;
     }
     return false;
@@ -3851,19 +3862,52 @@ class SyncClient {
     // is read where it lies rather than out of a split copy: an envelope with
     // no body to it is not a content op.
     if (envelope.length <= envelopeOverheadBytes) return false;
-    final OpHeader header;
-    try {
-      // The header is the envelope's first [headerLengthBytes], so it is parsed
-      // where it lies. [splitEnvelope] would copy the body and the signature of
-      // every row examined, and only the header is read here.
-      header = OpHeader.parse(envelope);
-    } on SyncRejection {
-      // Bytes this device cannot read are bytes it cannot claim to hold.
-      return false;
-    }
+    final header = _headerOf(envelope);
+    if (header == null) return false;
     if (header.keyEpoch != epoch) return false;
     if (header.suite != suitePlaintextV1) return false;
     return plaintextRefusedAtKeyedEpochOpClasses.contains(header.opClass);
+  }
+
+  /// The header of [envelope], or null for bytes this device cannot read.
+  ///
+  /// The header is the envelope's first [headerLengthBytes], so it is parsed
+  /// where it lies: [splitEnvelope] would copy the body and the signature of
+  /// every row examined, and only the header is read here.
+  OpHeader? _headerOf(Uint8List envelope) {
+    try {
+      return OpHeader.parse(envelope);
+    } on SyncRejection {
+      // Bytes this device cannot read are bytes it cannot claim to hold.
+      return null;
+    }
+  }
+
+  /// Whether [envelope] carries a signature that verifies against the author's
+  /// own registered key.
+  ///
+  /// The quarantine holds rows this device refused, and it holds them however
+  /// they were refused: the receive path verifies a signature before it files a
+  /// row, but the stale-serve path files the bytes a server served without
+  /// verifying them. A row whose author this device has never chained, or
+  /// whose signature does not check out, is not a fact about what the
+  /// Workspace holds — so it must not decide whether a Workspace is keyed.
+  Future<bool> _signedByItsAuthor(Uint8List envelope) async {
+    final header = _headerOf(envelope);
+    if (header == null) return false;
+    if (!directory.hasSigningKeyFor(header.authorMemberId, header.authorKeyId)) {
+      // An author this device has never chained is an author whose signature
+      // nothing here can vouch for.
+      return false;
+    }
+    final signPk =
+        directory.publicKeyFor(header.authorMemberId, header.authorKeyId);
+    try {
+      await verifyEnvelope(envelope, signPk);
+    } on SyncRejection {
+      return false;
+    }
+    return true;
   }
 
   // --- Control fork resolution (F14e) ----------------------------------------
