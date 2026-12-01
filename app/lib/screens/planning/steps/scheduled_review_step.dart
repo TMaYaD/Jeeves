@@ -61,8 +61,8 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
                 timelineHeading: "Today's Schedule",
                 // Plan order, not the due-date order of the rows: Autoflow
                 // places in Plan position order.
-                timeline: tasks.isNotEmpty
-                    ? _timeline(tasks)
+                timelineBuilder: (isWide) => tasks.isNotEmpty
+                    ? _timeline(tasks, isWide)
                     : const SizedBox.shrink(),
                 planHeading: "Today's Tasks",
                 planChildren: [
@@ -108,7 +108,7 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
     );
   }
 
-  Widget _timeline(List<Todo> tasks) {
+  Widget _timeline(List<Todo> tasks, bool isWide) {
     final planning = ref.watch(focusSessionPlanningProvider);
     final settings = ref.watch(dayTimelineSettingsProvider);
     final contexts = ref.watch(planningTimeContextsProvider);
@@ -164,6 +164,9 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
       onSetPinnedStart: (outcomeId, startAt) async => ref
           .read(focusSessionPlanningProvider.notifier)
           .setPinnedStart(outcomeId, startAt),
+      pixelsPerMinute: isWide
+          ? dayTimelineWidePixelsPerMinute
+          : dayTimelinePhonePixelsPerMinute,
     );
   }
 

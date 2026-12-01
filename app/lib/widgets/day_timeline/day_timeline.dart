@@ -15,6 +15,16 @@ import '../../services/calendar/calendar_types.dart';
 import '../capacity_bar.dart';
 import 'batch_suggestion_sheet.dart';
 import 'set_time_sheet.dart';
+import 'timeline_lanes.dart';
+import 'timeline_tile_body.dart';
+
+/// The pixels one minute of the day takes in the stacked layout, where the
+/// timeline sits above the Plan's rows.
+const double dayTimelinePhonePixelsPerMinute = 1.2;
+
+/// The pixels one minute of the day takes in the two-pane layout, where the
+/// timeline sits beside the Plan's rows and has the width to spend.
+const double dayTimelineWidePixelsPerMinute = 1.5;
 
 /// Today's Plan on a day timeline: a capacity bar, one tile per piece of each
 /// Plan entry at its suggested time, the lane of Sprints done at the tiles'
@@ -27,9 +37,10 @@ import 'set_time_sheet.dart';
 /// for an entry, through [onSetPinnedStart].
 ///
 /// When a calendar is connected the widget reads today's events itself
-/// ([calendarTimelineProvider]), draws them, lays the Plan out around them, and
-/// ends the day at the Evening Shutdown time instead of using the typed minutes.
-/// The events live in memory only; see that provider.
+/// ([calendarTimelineProvider]), draws them in their own column, lays the Plan
+/// out around them, and ends the day at the Evening Shutdown time instead of
+/// using the typed minutes. The events live in memory only; see that
+/// provider.
 class DayTimeline extends ConsumerStatefulWidget {
   const DayTimeline({
     super.key,
@@ -44,6 +55,7 @@ class DayTimeline extends ConsumerStatefulWidget {
     this.carriedOnSprints = const [],
     this.onAcceptBatch,
     this.onDeclineBatch,
+    this.pixelsPerMinute = dayTimelinePhonePixelsPerMinute,
   });
 
   /// What the layout belongs to: the planning draft, or one session. A layout
@@ -81,23 +93,14 @@ class DayTimeline extends ConsumerStatefulWidget {
   /// Called with the Outcomes of a suggestion the user answered "Not today".
   final Future<void> Function(List<String> outcomeIds)? onDeclineBatch;
 
+  /// The pixels one minute of the day takes. The stacked layout draws the
+  /// day at [dayTimelinePhonePixelsPerMinute] and the two-pane layout at
+  /// [dayTimelineWidePixelsPerMinute].
+  final double pixelsPerMinute;
+
   @override
   ConsumerState<DayTimeline> createState() => _DayTimelineState();
 }
-
-enum _TileState { upcoming, running, done, notStarted }
-
-/// Which column of the lane a tile is drawn in: the whole lane, or the half
-/// beside the tile it overlaps.
-enum _TileColumn { full, right, left }
-
-/// The words a tile kept whole at the start of its window carries, so the
-/// user can read why it sits there.
-String _windowShortfallLabel(WindowShortfall shortfall) =>
-    switch (shortfall) {
-      WindowShortfall.windowTooShort => 'Window too short',
-      WindowShortfall.windowFull => 'Window full',
-    };
 
 /// Why suggested times moved, which chooses the notice's wording.
 enum _MoveReason { calendar, carriedOn }
@@ -109,41 +112,45 @@ class _Move {
   final DateTime previousStart;
 }
 
+/// Where the columns of the day sit: the hour gutter at the left, the Sprint
+/// lane at the right, and between them the events and the tiles.
+class _Columns {
+  const _Columns({
+    required this.eventLeft,
+    required this.eventWidth,
+    required this.tileLeft,
+    required this.tileWidth,
+  });
+
+  /// The left of the events' column.
+  final double eventLeft;
+
+  /// The width of the events' column.
+  final double eventWidth;
+
+  /// The left of the tiles' column.
+  final double tileLeft;
+
+  /// The width of the tiles' column.
+  final double tileWidth;
+}
+
 class _DayTimelineState extends ConsumerState<DayTimeline>
     with WidgetsBindingObserver {
-  static const _pixelsPerMinute = 1.0;
   static const _gutterWidth = 56.0;
-  static const _minTileHeight = 24.0;
-
-  /// The height a tile's title line takes, and the height of a line under
-  /// it, as the font draws them.
-  static const _titleLineHeight = 19.0;
-  static const _lineHeight = 16.0;
-
-  /// The tile's padding above and below its lines.
-  static const _tilePadding = 4.0;
-
-  /// The slack a tile gives its lines, so a font that draws them taller does
-  /// not overflow the tile.
-  static const _lineSlack = 2.0;
-
-  /// The height a tile kept at its window's start needs for its title and
-  /// the line that says why, and for the detail line as well.
-  static const _keptTileHeight =
-      _tilePadding + _titleLineHeight + _lineHeight + _lineSlack;
-  static const _keptTileHeightWithDetail = _keptTileHeight + _lineHeight;
-
-  /// The width the title keeps of a tile's one line, so the metadata beside
-  /// it cannot push the title out of the row.
-  static const _minTitleWidth = 56.0;
 
   /// The lane at the tiles' right edge, where the Sprints done are drawn at
   /// their real times.
   static const _laneWidth = 14.0;
 
-  /// The timeline scrolls inside this height, so a long day does not push the
-  /// Plan's own rows far down the page.
-  static const _viewportHeight = 320.0;
+  /// The gap the design leaves between two tiles, so one tile's border does
+  /// not touch the next one's.
+  static const _tileGap = 2.0;
+
+  /// The share of the area between the gutter and the lane that the events
+  /// take when there are any; the tiles start after it.
+  static const _eventColumnShare = 0.33;
+  static const _tileColumnStart = 0.35;
 
   final _stackKey = GlobalKey();
   late DayLayout _layout;
@@ -153,7 +160,6 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   late String _sprintsSignature;
   late DateTime _windowStart;
   late DateTime _windowEnd;
-  late final ScrollController _scrollController;
 
   /// The events that block time and the day length actually used: the
   /// calendar's when one is connected, the typed minutes otherwise.
@@ -175,6 +181,9 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
 
   static const _rereadInterval = Duration(minutes: 5);
 
+  /// The pixels one minute of the day takes.
+  double get _pixelsPerMinute => widget.pixelsPerMinute;
+
   @override
   void initState() {
     super.initState();
@@ -184,12 +193,6 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     _sprintsSignature = _sprintsSignatureOf(widget);
     _recompute();
     _startCalendarReads();
-    // Open on the now line, or on the start of the day when it is not in view.
-    final now = ref.read(clockProvider)();
-    final nowOffset = now.difference(_windowStart).inMinutes * _pixelsPerMinute;
-    _scrollController = ScrollController(
-      initialScrollOffset: nowOffset > 0 ? nowOffset - 60 : 0,
-    );
   }
 
   /// Reads the calendar when the timeline opens and every five minutes while it
@@ -207,7 +210,6 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   void dispose() {
     _rereadTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    _scrollController.dispose();
     super.dispose();
   }
 
@@ -464,49 +466,45 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     return true;
   }
 
-  /// The quiet outline of a suggestion in its gap, with the chip that opens it.
-  /// The outline ignores touches, so the tiles under it stay reachable.
-  Widget _batchOutline(BatchSuggestion suggestion) {
+  /// The quiet outline of a suggestion in its gap, with the label that opens
+  /// it. The outline ignores touches, so the tiles under it stay reachable.
+  Widget _batchOutline(BatchSuggestion suggestion, _Columns columns) {
     final top =
         suggestion.gapStart.difference(_windowStart).inMinutes * _pixelsPerMinute;
-    final height = (suggestion.totalMinutes * _pixelsPerMinute)
-        .clamp(_minTileHeight, double.infinity)
+    final height = (suggestion.totalMinutes * _pixelsPerMinute - _tileGap)
+        .clamp(24.0, double.infinity)
         .toDouble();
     return Positioned(
       key: const Key('day_timeline_batch_suggestion'),
       top: top,
-      left: _gutterWidth,
-      right: _laneWidth,
+      left: columns.tileLeft,
+      width: columns.tileWidth,
       height: height,
       child: Stack(
         children: [
           IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
+                color: const Color(0xFFE6EFFA),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                    color: const Color(0xFF9CA3AF), style: BorderStyle.solid),
+                border: Border.all(color: const Color(0xFF2667B7)),
               ),
             ),
           ),
-          Positioned(
-            right: 4,
-            top: 2,
+          Center(
             child: GestureDetector(
               key: const Key('day_timeline_batch_suggestion_open'),
               behavior: HitTestBehavior.opaque,
               onTap: _openBatchSheet,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF9CA3AF)),
+              child: Text(
+                'Suggested · ${suggestion.contextName}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF2667B7),
                 ),
-                child: Text('Suggested · ${suggestion.contextName}',
-                    style: const TextStyle(
-                        fontSize: 11, color: Color(0xFF4B5563))),
               ),
             ),
           ),
@@ -641,6 +639,14 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
   }
 
+  /// The words a tile kept whole at the start of its window carries, so the
+  /// user can read why it sits there.
+  static String _windowShortfallLabel(WindowShortfall shortfall) =>
+      switch (shortfall) {
+        WindowShortfall.windowTooShort => 'Window too short',
+        WindowShortfall.windowFull => 'Window full',
+      };
+
   @override
   Widget build(BuildContext context) {
     final calendar = ref.watch(calendarTimelineProvider);
@@ -652,6 +658,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     // The window is drawn for the instant it is drawn at: a Sprint still
     // running grows the window as it goes on, the way the now line moves.
     _computeWindow(now);
+    final metrics = TimelineTileMetrics.of(context);
     final dayEnd =
         widget.flowOrigin.add(Duration(minutes: _availableMinutes));
     final freeMinutes = freeGaps(widget.flowOrigin, dayEnd, _events)
@@ -668,7 +675,8 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       widget.sprintMarks,
       widget.flowOrigin,
     );
-    final columns = _tileColumns();
+    final tileLanes = _tileLanes(metrics);
+    final eventLanes = _eventLanes(metrics);
 
     return Column(
       key: const Key('day_timeline'),
@@ -713,76 +721,102 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         _moveNotice(),
         _conflictNotice(),
         const SizedBox(height: 12),
-        SizedBox(
-          height: (totalMinutes * _pixelsPerMinute)
-              .clamp(0.0, _viewportHeight)
-              .toDouble(),
-          child: SingleChildScrollView(
-            controller: _scrollController,
-            child: SizedBox(
-              height: _contentHeight(totalMinutes),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns =
+                _columns(constraints.maxWidth, _calendarEvents.isNotEmpty);
+            return SizedBox(
+              key: const Key('day_timeline_canvas'),
+              width: constraints.maxWidth,
+              height: _contentHeight(totalMinutes, metrics),
               child: DragTarget<String>(
-            onAcceptWithDetails: _onDrop,
-            builder: (context, _, _) => Stack(
-              key: _stackKey,
-              clipBehavior: Clip.none,
-              children: [
-                for (var at = _windowStart;
-                    at.isBefore(_windowEnd);
-                    at = at.add(const Duration(hours: 1)))
-                  Positioned(
-                    top: at.difference(_windowStart).inMinutes *
-                        _pixelsPerMinute,
-                    left: 0,
-                    right: _laneWidth,
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: _gutterWidth,
-                          child: Text(_clock(at),
-                              style: TextStyle(
-                                  fontSize: 11, color: Colors.grey[500])),
+                onAcceptWithDetails: _onDrop,
+                builder: (context, _, _) => Stack(
+                  key: _stackKey,
+                  clipBehavior: Clip.none,
+                  children: [
+                    for (var at = _windowStart;
+                        at.isBefore(_windowEnd);
+                        at = at.add(const Duration(hours: 1)))
+                      Positioned(
+                        top: at.difference(_windowStart).inMinutes *
+                            _pixelsPerMinute,
+                        left: 0,
+                        right: _laneWidth,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: _gutterWidth,
+                              child: Text(
+                                _clock(at),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF667085),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                                child: Divider(
+                                    height: 1, color: const Color(0xFFDCE2EB))),
+                          ],
                         ),
-                        Expanded(
-                            child: Divider(
-                                height: 1, color: Colors.grey[200])),
-                      ],
-                    ),
-                  ),
-                for (final event in _calendarEvents) _eventBlock(event),
-                for (final placement in _layout.entries)
-                  for (final piece in placement.pieces)
-                    _tile(placement, piece, now, sprintsByOutcome,
-                        columns[(piece.outcomeId, piece.part)] ??
-                            _TileColumn.full),
-                _lane(now),
-                if (_batchSuggestion != null)
-                  _batchOutline(_batchSuggestion!),
-                if (!now.isBefore(_windowStart) && now.isBefore(_windowEnd))
-                  Positioned(
-                    key: const Key('day_timeline_now_line'),
-                    top: now.difference(_windowStart).inMinutes *
-                        _pixelsPerMinute,
-                    left: _gutterWidth - 8,
-                    right: _laneWidth,
-                    child: const IgnorePointer(
-                      child: Divider(
-                          height: 2,
-                          thickness: 2,
-                          color: Color(0xFF2563EB)),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-            ),
-          ),
+                      ),
+                    for (final event in _calendarEvents)
+                      _eventBlock(event, columns, eventLanes, metrics),
+                    for (final placement in _layout.entries)
+                      for (final piece in placement.pieces)
+                        _tile(
+                          placement,
+                          piece,
+                          now,
+                          sprintsByOutcome,
+                          columns,
+                          tileLanes[(piece.outcomeId, piece.part)] ??
+                              const LaneSlot(lane: 0, laneCount: 1),
+                          metrics,
+                        ),
+                    _lane(now),
+                    if (_batchSuggestion != null)
+                      _batchOutline(_batchSuggestion!, columns),
+                    if (!now.isBefore(_windowStart) && now.isBefore(_windowEnd))
+                      _nowLine(now),
+                    if (!now.isBefore(_windowStart) && now.isBefore(_windowEnd))
+                      _nowLabel(now),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
         if (notWhollyPlaced.isNotEmpty) ...[
           const SizedBox(height: 16),
           _tray(notWhollyPlaced),
         ],
       ],
+    );
+  }
+
+  /// Where the events and the tiles sit between the hour gutter and the
+  /// Sprint lane.
+  ///
+  /// The events take the left third of the area when there are any, and the
+  /// tiles start after them; with no event the tiles take the whole area.
+  _Columns _columns(double width, bool hasEvents) {
+    final content = (width - _gutterWidth - _laneWidth).clamp(0.0, double.infinity);
+    if (!hasEvents || content <= 0) {
+      return _Columns(
+        eventLeft: _gutterWidth,
+        eventWidth: 0,
+        tileLeft: _gutterWidth,
+        tileWidth: content,
+      );
+    }
+    return _Columns(
+      eventLeft: _gutterWidth,
+      eventWidth: content * _eventColumnShare,
+      tileLeft: _gutterWidth + content * _tileColumnStart,
+      tileWidth: content * (1 - _tileColumnStart),
     );
   }
 
@@ -921,34 +955,46 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     }
   }
 
-  /// A calendar event: hatched, and not interactive.
-  Widget _eventBlock(CalendarEvent event) {
-    final start = event.start.isBefore(_windowStart) ? _windowStart : event.start;
-    final end = event.end.isAfter(_windowEnd) ? _windowEnd : event.end;
-    final height = (end.difference(start).inMinutes * _pixelsPerMinute)
-        .clamp(_minTileHeight, double.infinity)
-        .toDouble();
+  /// The now line: where the day is at this instant, and the time on it.
+  Widget _nowLine(DateTime now) {
     return Positioned(
-      key: Key('day_timeline_event_${event.id}'),
-      top: start.difference(_windowStart).inMinutes * _pixelsPerMinute,
-      left: _gutterWidth,
+      key: const Key('day_timeline_now_line'),
+      top: now.difference(_windowStart).inMinutes * _pixelsPerMinute,
+      left: 0,
       right: _laneWidth,
-      height: height,
+      child: const IgnorePointer(
+        child: Divider(
+          height: 2,
+          thickness: 2,
+          color: Color(0xFF2667B7),
+        ),
+      ),
+    );
+  }
+
+  /// The time on the now line, in a pill of its own.
+  Widget _nowLabel(DateTime now) {
+    final top = now.difference(_windowStart).inMinutes * _pixelsPerMinute;
+    // The pill sits above the line, unless the line is at the very top of the
+    // day and there is no room above it.
+    final above = top >= 16;
+    return Positioned(
+      key: const Key('day_timeline_now_label'),
+      top: above ? top - 13 : top + 3,
+      left: 0,
       child: IgnorePointer(
-        child: CustomPaint(
-          painter: const _HatchPainter(),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFFD1D5DB)),
-            ),
-            child: Text(
-              '${event.title.isEmpty ? 'Busy' : event.title} · '
-              '${_clock(event.start)} – ${_clock(event.end)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF2667B7),
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: Text(
+            'Now ${_clock(now)}',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
             ),
           ),
         ),
@@ -956,76 +1002,133 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     );
   }
 
-  /// Which column each tile is drawn in.
+  /// A calendar event: hatched, in its own column, and not interactive.
+  Widget _eventBlock(
+    CalendarEvent event,
+    _Columns columns,
+    Map<String, LaneSlot> lanes,
+    TimelineTileMetrics metrics,
+  ) {
+    final bounds = _eventBounds(event, metrics);
+    final slot = lanes[event.id] ?? const LaneSlot(lane: 0, laneCount: 1);
+    final left = columns.eventLeft +
+        slot.lane * columns.eventWidth / slot.laneCount;
+    final width = columns.eventWidth / slot.laneCount;
+    return Positioned(
+      key: Key('day_timeline_event_${event.id}'),
+      top: bounds.top,
+      left: left,
+      width: width,
+      height: bounds.bottom - bounds.top,
+      child: IgnorePointer(
+        child: _EventBlock(
+          title: event.title.isEmpty ? 'Busy' : event.title,
+          timeText:
+              '${_clock(event.start)} – ${_clock(event.end)} · Event',
+          height: bounds.bottom - bounds.top,
+        ),
+      ),
+    );
+  }
+
+  /// The vertical span an event is drawn in, in pixels from the top of the
+  /// day.
+  ({double top, double bottom}) _eventBounds(
+      CalendarEvent event, TimelineTileMetrics metrics) {
+    final start = event.start.isBefore(_windowStart) ? _windowStart : event.start;
+    final end = event.end.isAfter(_windowEnd) ? _windowEnd : event.end;
+    final top = start.difference(_windowStart).inMinutes * _pixelsPerMinute;
+    final natural = end.difference(start).inMinutes * _pixelsPerMinute - _tileGap;
+    final minimum = metrics.titleHeight + 4;
+    final height = natural < minimum ? minimum : natural;
+    return (top: top, bottom: top + height);
+  }
+
+  /// Where each tile is drawn: the lane it shares with the tiles it overlaps.
   ///
   /// A tile kept whole at the start of its window may overlap another entry's
   /// tile. The two are drawn side by side, so neither hides the other: the
-  /// kept tile takes the right half, the tile it overlaps the left half. A
-  /// kept tile that overlaps nothing keeps the whole lane.
+  /// kept tile takes the lane on the right, the tile it overlaps the lane on
+  /// the left. Any number of tiles may overlap; each takes a lane of its own.
   ///
   /// The overlap is the one the user sees, so it is measured on the tiles as
   /// they are drawn, not on their times. A tile can be drawn taller than its
   /// time: a kept tile has a line of its own to say why, and any tile has
-  /// room for its one line.
-  Map<(String, int), _TileColumn> _tileColumns() {
-    final columns = <(String, int), _TileColumn>{};
-    for (final placement in _layout.entries) {
-      final kept = _keptPiece(placement);
-      if (kept == null) continue;
-      final keptBounds = _drawnBounds(kept);
-      var overlaps = false;
-      for (final other in _layout.entries) {
-        if (other.outcomeId == placement.outcomeId) continue;
-        for (final piece in other.pieces) {
-          // A kept tile is not counted as the tile underneath here: two
-          // tiles kept at their windows' starts would both take the right
-          // half and still overlap each other, which this story accepts.
-          if (piece.windowShortfall != null) continue;
-          final bounds = _drawnBounds(piece);
-          if (keptBounds.top < bounds.bottom && bounds.top < keptBounds.bottom) {
-            columns[(piece.outcomeId, piece.part)] = _TileColumn.left;
-            overlaps = true;
-          }
-        }
-      }
-      if (overlaps) columns[(kept.outcomeId, kept.part)] = _TileColumn.right;
-    }
-    return columns;
+  /// room for its lines.
+  Map<(String, int), LaneSlot> _tileLanes(TimelineTileMetrics metrics) {
+    return layOutLanes([
+      for (final placement in _layout.entries)
+        for (final piece in placement.pieces)
+          () {
+            final bounds = _drawnBounds(piece, metrics);
+            return LaneItem(
+              key: (piece.outcomeId, piece.part),
+              top: bounds.top,
+              bottom: bounds.bottom,
+              goesRight: piece.windowShortfall != null,
+            );
+          }(),
+    ]);
+  }
+
+  /// Where each calendar event is drawn: the lane it shares with the events
+  /// it overlaps.
+  Map<String, LaneSlot> _eventLanes(TimelineTileMetrics metrics) {
+    return layOutLanes([
+      for (final event in _calendarEvents)
+        () {
+          final bounds = _eventBounds(event, metrics);
+          return LaneItem(key: event.id, top: bounds.top, bottom: bounds.bottom);
+        }(),
+    ]);
   }
 
   /// The height a tile is drawn at, in pixels.
   ///
-  /// A tile is as tall as its time, but never shorter than the lines it has
-  /// to show: a tile kept at its window's start needs a line of its own to
-  /// say why, and every tile needs room for its one line.
-  double _drawnHeight(PlacedPiece piece) {
-    final naturalHeight = piece.minutes * _pixelsPerMinute;
-    final minimum =
-        piece.windowShortfall == null ? _minTileHeight : _keptTileHeight;
+  /// A tile is as tall as its time, less the gap the design leaves between
+  /// two tiles, but never shorter than the lines it has to show: a tile kept
+  /// at its window's start needs a line of its own to say why, and every tile
+  /// needs room for its title. The lines are measured at the text size in
+  /// force, so a large text size makes the tile taller rather than
+  /// overflowing it.
+  double _drawnHeight(PlacedPiece piece, TimelineTileMetrics metrics) {
+    final naturalHeight = piece.minutes * _pixelsPerMinute - _tileGap;
+    final minimum = piece.windowShortfall == null
+        ? metrics.titleHeight + 2 * timelineTileVerticalPadding
+        : metrics.titleHeight +
+            metrics.metaHeight +
+            2 * timelineTileVerticalPadding +
+            2;
     return naturalHeight < minimum ? minimum : naturalHeight;
   }
 
   /// The vertical span a tile is drawn in, in pixels from the top of the day.
-  ({double top, double bottom}) _drawnBounds(PlacedPiece piece) {
-    final top = piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute;
-    return (top: top, bottom: top + _drawnHeight(piece));
+  ({double top, double bottom}) _drawnBounds(
+      PlacedPiece piece, TimelineTileMetrics metrics) {
+    final top =
+        piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute;
+    return (top: top, bottom: top + _drawnHeight(piece, metrics));
   }
 
-  /// The height the scrollable content needs, in pixels.
+  /// The height the day's canvas needs, in pixels.
   ///
   /// The window says how much of the day is drawn, but a tile can be drawn
   /// taller than its time: a tile kept at its window's start needs a line of
-  /// its own to say why. The content is tall enough for the tallest tile as
+  /// its own to say why. The canvas is tall enough for the tallest tile as
   /// it is drawn, so a tile near the end of the day is not cut off, and the
   /// line that says why can be scrolled to.
-  double _contentHeight(int windowMinutes) {
+  double _contentHeight(int windowMinutes, TimelineTileMetrics metrics) {
     final windowHeight = windowMinutes * _pixelsPerMinute;
     var height = windowHeight;
     for (final placement in _layout.entries) {
       for (final piece in placement.pieces) {
-        final bottom = _drawnBounds(piece).bottom;
+        final bottom = _drawnBounds(piece, metrics).bottom;
         if (bottom > height) height = bottom;
       }
+    }
+    for (final event in _calendarEvents) {
+      final bottom = _eventBounds(event, metrics).bottom;
+      if (bottom > height) height = bottom;
     }
     return height;
   }
@@ -1071,170 +1174,124 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     PlacedPiece piece,
     DateTime now,
     Map<String, List<TileSprintMark>> sprintsByOutcome,
-    _TileColumn column,
+    _Columns columns,
+    LaneSlot slot,
+    TimelineTileMetrics metrics,
   ) {
     final entry = _entryFor(placement.outcomeId);
     final state = entry.isDone
-        ? _TileState.done
+        ? TimelineTileState.done
         : entry.isRunning
-            ? _TileState.running
+            ? TimelineTileState.running
             : (piece.end.isBefore(now) && !entry.isEngaged)
-                ? _TileState.notStarted
-                : _TileState.upcoming;
-    final (background, border, foreground) = switch (state) {
-      _TileState.upcoming => (
-          const Color(0xFFEFF6FF),
-          const Color(0xFFBFDBFE),
-          const Color(0xFF1A1A2E)
-        ),
-      _TileState.running => (
-          const Color(0xFF2563EB),
-          const Color(0xFF1D4ED8),
-          Colors.white
-        ),
-      _TileState.done => (
-          const Color(0xFFF3F4F6),
-          const Color(0xFFE5E7EB),
-          const Color(0xFF6B7280)
-        ),
-      _TileState.notStarted => (
-          const Color(0xFFFEF3C7),
-          const Color(0xFFF59E0B),
-          const Color(0xFF1A1A2E)
-        ),
-    };
-    final labels = <String>[
-      if (placement.pieces.length > 1) 'part ${piece.part}',
-      if (piece.isPinned) 'Set by you',
-      switch (state) {
-        _TileState.done => 'Done',
-        _TileState.running => 'Running',
-        _TileState.notStarted => 'Not started',
-        _TileState.upcoming => '',
-      },
-    ].where((label) => label.isNotEmpty).toList();
+                ? TimelineTileState.notStarted
+                : TimelineTileState.upcoming;
+    final colors = TimelineTileColors.forState(state);
+    final height = _drawnHeight(piece, metrics);
+    final title = placement.pieces.length > 1
+        ? '${entry.title} · part ${piece.part}'
+        : entry.title;
+    final marks = sprintsByOutcome[placement.outcomeId] ?? const <TileSprintMark>[];
+    // The count is the Outcome's, not the piece's: it is shown once, on the
+    // piece that opens the Outcome's tiles.
+    final countMarks = piece.part == placement.pieces.first.part
+        ? marks
+        : const <TileSprintMark>[];
+    final sprintCount = _sprintCount(countMarks, now);
+    final timeText = '${_clock(piece.start)} – ${_clock(piece.end)}';
+    final metaText = [
+      timeText,
+      _duration(piece.minutes),
+      ?sprintCount,
+      if (state == TimelineTileState.notStarted) 'Not started',
+    ].join(' · ');
+    // The Sprints done on this piece, in the order they ran.
+    final onPiece = [
+      for (final mark in marks)
+        if (!mark.startedAt.isBefore(piece.start) && mark.startedAt.isBefore(piece.end))
+          mark,
+    ];
+    final sprintLines = [
+      for (var i = 0; i < onPiece.length; i++)
+        '${i + 1}: ${_clock(onPiece[i].startedAt)} · '
+            '${_duration(onPiece[i].durationMinutesAt(now))}',
+    ];
     // The words a tile kept whole at its window's start carries, so the
-    // user can read why it sits there. It has a line of its own: in a half
-    // column the detail line is too narrow for the reason to survive
-    // beside the time range.
+    // user can read why it sits there. It has a line of its own.
     final reasonText = piece.windowShortfall == null
         ? null
         : _windowShortfallLabel(piece.windowShortfall!);
-    // A tile kept at its window's start has a line of its own to say why,
-    // so it is given the height that line needs.
-    final height = _drawnHeight(piece);
-    final timeText = '${_clock(piece.start)} – ${_clock(piece.end)}';
-    // The count is the Outcome's, not the piece's: it is shown once, on the
-    // piece that opens the Outcome's tiles.
-    final sprintCount = _sprintCount(
-      piece.part == placement.pieces.first.part
-          ? (sprintsByOutcome[placement.outcomeId] ?? const <TileSprintMark>[])
-          : const <TileSprintMark>[],
-      now,
-    );
-    final detail = [timeText, ...labels, ?sprintCount].join(' · ');
-    // A short tile has one line and no detail line of its own, so the count
-    // joins the time there. The count still belongs to the Outcome: it is on
-    // the piece that opens the Outcome's tiles, and on no other.
-    final compactText = [
-      _clock(piece.start),
-      if (placement.pieces.length > 1) 'part ${piece.part}',
-      ?sprintCount,
-    ].join(' · ');
-    final titleStyle = TextStyle(
-        fontSize: 13, fontWeight: FontWeight.w600, color: foreground);
-    final lineStyle = TextStyle(fontSize: 11, color: foreground);
+    // The facts the tile carries as chips. Moving the events out from under
+    // the tiles hides the overlap, so a tile that covers an event says so.
+    final overlapping = _overlappingEvent(piece);
+    final tags = <String>[
+      if (entry.isTimeboxed) 'Timeboxed',
+      if (piece.isPinned) 'Set by you',
+      if (overlapping != null)
+        'Overlaps ${overlapping.title.isEmpty ? 'Busy' : overlapping.title}',
+    ];
+    final left =
+        columns.tileLeft + slot.lane * columns.tileWidth / slot.laneCount;
+    final width = columns.tileWidth / slot.laneCount;
 
     final body = Container(
       key: Key('day_timeline_tile_${piece.outcomeId}_${piece.part}'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(
+        horizontal: timelineTileHorizontalPadding,
+        vertical: timelineTileVerticalPadding,
+      ),
       decoration: BoxDecoration(
-        color: background,
+        color: colors.background,
         borderRadius: BorderRadius.circular(6),
-        // One colour all round: a rounded box border paints only when every
-        // side is the same, and the limit edge of a Timeboxed Action is the
-        // one side that changes. It is drawn over the tile instead.
-        border: Border.all(color: border),
+        // A tile that was not started has a dashed border, and a dashed
+        // border is drawn rather than filled in.
+        border: state == TimelineTileState.notStarted
+            ? null
+            : Border.all(color: colors.border),
       ),
       child: ClipRect(
-        child: reasonText != null
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(entry.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: titleStyle),
-                  Text(reasonText,
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: lineStyle),
-                  if (height >= _keptTileHeightWithDetail)
-                    Text(detail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: lineStyle),
-                ],
-              )
-            : height < 48
-                ? LayoutBuilder(
-                    builder: (context, constraints) => Row(
-                      children: [
-                        Expanded(
-                          child: Text(entry.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: titleStyle),
-                        ),
-                        const SizedBox(width: 8),
-                        // The metadata never takes more than the line has
-                        // left once the title has its share, so a tile in a
-                        // half column cannot push the title out of the row.
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                              maxWidth:
-                                  (constraints.maxWidth - 8 - _minTitleWidth)
-                                      .clamp(0.0, double.infinity)),
-                          child: Text(compactText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: lineStyle),
-                        ),
-                      ],
-                    ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(entry.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: titleStyle),
-                      Text(detail,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: lineStyle),
-                    ],
-                  ),
+        child: TimelineTileBody(
+          title: title,
+          state: state,
+          height: height,
+          metaText: metaText,
+          sprintCount: sprintCount,
+          minutes: piece.minutes,
+          sprintLines: sprintLines,
+          note: reasonText,
+          tags: tags,
+        ),
       ),
     );
+
+    final tile = state == TimelineTileState.notStarted
+        ? CustomPaint(
+            painter: DashedBorderPainter(
+              color: colors.border,
+              radius: 6,
+            ),
+            child: body,
+          )
+        : body;
 
     // The limit edge of a Timeboxed Action: a heavier bottom edge on its tile
     // (issue #923). It is drawn over the tile, not as part of the tile's own
     // border, because a rounded box border paints only when all four sides
     // are the same colour.
-    final tile = entry.isTimeboxed
+    final withLimitEdge = entry.isTimeboxed
         ? Stack(
             fit: StackFit.expand,
             children: [
-              body,
+              tile,
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: _limitEdge(piece, foreground),
+                child: _limitEdge(piece),
               ),
             ],
           )
-        : body;
+        : tile;
 
     final draggable = LongPressDraggable<String>(
       data: entry.outcomeId,
@@ -1247,59 +1304,48 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
           child: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
       ),
-      childWhenDragging: Opacity(opacity: 0.3, child: tile),
+      childWhenDragging: Opacity(opacity: 0.3, child: withLimitEdge),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => _openSheet(entry),
-        child: tile,
+        child: withLimitEdge,
       ),
     );
-    // A tile in a half column takes that half of the lane, so the tile it
-    // overlaps stays visible and reachable on the other side. The empty half
-    // holds nothing, so a touch on it reaches the tile underneath.
-    //
-    // Two Expanded children, not a width factor on an Align: a width factor
-    // leaves the child a loose width, and the tile would size itself to its
-    // own text and spill over the tile it is meant to sit beside.
-    final columnised = switch (column) {
-      _TileColumn.full => draggable,
-      _TileColumn.right => Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Expanded(child: SizedBox.shrink()),
-            Expanded(child: draggable),
-          ],
-        ),
-      _TileColumn.left => Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: draggable),
-            const Expanded(child: SizedBox.shrink()),
-          ],
-        ),
-    };
 
     return Positioned(
-      top: piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute,
-      left: _gutterWidth,
-      right: _laneWidth,
+      top:
+          piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute,
+      left: left,
+      width: width,
       height: height,
-      child: columnised,
+      child: draggable,
     );
   }
 
+  /// The calendar event a tile covers, when the user set the tile's time
+  /// themselves. A tile Jeeves placed never covers an event.
+  CalendarEvent? _overlappingEvent(PlacedPiece piece) {
+    if (!piece.isPinned) return null;
+    for (final event in _calendarEvents) {
+      if (piece.start.isBefore(event.end) && event.start.isBefore(piece.end)) {
+        return event;
+      }
+    }
+    return null;
+  }
+
   /// The limit edge of a Timeboxed Action's tile: a heavier bottom edge
-  /// (issue #923, docs/DESIGN.md § Day timeline).
+  /// (issue #923, docs/DESIGN.md § Timeline tile).
   ///
   /// The tile's own border stays one colour all round — a rounded box border
   /// paints only when every side matches — so the edge is drawn over the
-  /// tile's bottom, in the tile's own foreground colour.
-  Widget _limitEdge(PlacedPiece piece, Color color) {
+  /// tile's bottom.
+  Widget _limitEdge(PlacedPiece piece) {
     return Container(
       key: Key('day_timeline_limit_edge_${piece.outcomeId}_${piece.part}'),
       height: 4,
       decoration: BoxDecoration(
-        color: color,
+        color: const Color(0xFF1E4F8F),
         borderRadius: const BorderRadius.only(
           bottomLeft: Radius.circular(6),
           bottomRight: Radius.circular(6),
@@ -1333,7 +1379,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
               top: 0,
               bottom: 0,
               width: 1,
-              child: ColoredBox(color: Color(0xFFE5E7EB)),
+              child: ColoredBox(color: Color(0xFFDCE2EB)),
             ),
             for (final mark in marks)
               Positioned(
@@ -1344,8 +1390,12 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
                     .clamp(3.0, double.infinity)
                     .toDouble(),
                 left: 3,
-                right: 3,
-                child: const ColoredBox(color: Color(0xFF2563EB)),
+                width: 7,
+                // A Sprint that is still running is striped, so it reads as
+                // live; one that is done is a plain bar.
+                child: mark.endedAt == null
+                    ? StripedSprintBar(color: const Color(0xFF1E4F8F))
+                    : const ColoredBox(color: Color(0xFF1E4F8F)),
               ),
           ],
         ),
@@ -1418,6 +1468,140 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   }
 }
 
+/// The bar of a Sprint that is still running: striped, so it reads as live.
+class StripedSprintBar extends StatelessWidget {
+  const StripedSprintBar({super.key, required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(painter: _StripedSprintBarPainter(color));
+  }
+}
+
+class _StripedSprintBarPainter extends CustomPainter {
+  const _StripedSprintBarPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    for (var top = 0.0; top < size.height; top += 5) {
+      canvas.drawRect(
+          Rect.fromLTWH(0, top, size.width, 3).deflate(0), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StripedSprintBarPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// A tile that was not started: a dashed border, drawn rather than filled in.
+class DashedBorderPainter extends CustomPainter {
+  const DashedBorderPainter({required this.color, this.radius = 6, this.dash = 4, this.gap = 3});
+
+  final Color color;
+  final double radius;
+  final double dash;
+  final double gap;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final rect = RRect.fromRectAndRadius(
+        (Offset.zero & size).deflate(0.5), Radius.circular(radius));
+    final path = Path()..addRRect(rect);
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dash).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance = next + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(DashedBorderPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.radius != radius;
+}
+
+/// A calendar event: hatched, with its title on a chip.
+class _EventBlock extends StatelessWidget {
+  const _EventBlock({
+    required this.title,
+    required this.timeText,
+    required this.height,
+  });
+
+  final String title;
+  final String timeText;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final titleStyle = const TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      color: Color(0xFF18202E),
+    );
+    final timeStyle = const TextStyle(fontSize: 11, color: Color(0xFF4A5568));
+    final titleHeight = timelineLineHeight(context, titleStyle, scaler);
+    final timeHeight = timelineLineHeight(context, timeStyle, scaler);
+    // The time under the title only when the event is tall enough for it.
+    final showsTime = height > 34 && height >= titleHeight + timeHeight + 4;
+    return CustomPaint(
+      painter: const _HatchPainter(),
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: Stack(
+          clipBehavior: Clip.hardEdge,
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              right: 0,
+              child: Container(
+                color: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: titleStyle,
+                ),
+              ),
+            ),
+            if (showsTime)
+              Positioned(
+                left: 0,
+                top: titleHeight + 1,
+                right: 0,
+                child: Container(
+                  color: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Text(
+                    timeText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: timeStyle,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Diagonal hatching for calendar events.
 class _HatchPainter extends CustomPainter {
   const _HatchPainter();
@@ -1426,12 +1610,12 @@ class _HatchPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.clipRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)));
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFF3F4F6));
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
     final line = Paint()
-      ..color = const Color(0xFFD1D5DB)
+      ..color = const Color(0xFFC9D1DE)
       ..strokeWidth = 1;
-    for (var x = -size.height; x < size.width; x += 8) {
+    for (var x = -size.height; x < size.width; x += 6) {
       canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), line);
     }
     canvas.restore();
