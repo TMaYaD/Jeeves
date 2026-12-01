@@ -34,6 +34,17 @@ const _skipKey = Key('planning_skip');
 const _nextKey = Key('planning_next_step');
 const _slotKey = Key('planning_footer_slot');
 
+/// A clarified, actionless task — surfaces in the needs-review snapshot.
+Future<void> _insertNeedsReview(GtdDatabase db, String id) async {
+  final now = DateTime.now();
+  await db.into(db.todos).insert(TodosCompanion(
+        id: Value(id),
+        title: Value('Review $id'),
+        userId: const Value('local'),
+        createdAt: Value(now),
+      ));
+}
+
 /// An Inbox item is a Capture with `clarified_at IS NULL` (ADR-0006).
 Future<void> _insertInbox(GtdDatabase db, String id) async {
   final now = DateTime.now();
@@ -174,10 +185,7 @@ void main() {
       await _settle(tester);
       await _advancePastIntro(tester);
 
-      // Walk the whole snapshot: Skip still advances one Capture at a time,
-      // so the last page arrives on the second one.
-      await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      // Skip sets the rest of the inbox aside: one tap, and the walk is over.
       await tester.tap(find.byKey(_skipKey));
       await _drain(tester);
 
@@ -205,6 +213,59 @@ void main() {
           .toList();
       expect(subtitles, isNotEmpty);
       expect(subtitles.first, endsWith(expected));
+
+      await _dispose(tester);
+    });
+
+    testWidgets('Skip on the first of three Captures shows Next step at once',
+        (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+      await _insertInbox(db, 'i3');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advancePastIntro(tester);
+
+      expect(find.byKey(_skipKey), findsOneWidget);
+
+      await tester.tap(find.byKey(_skipKey));
+      await _drain(tester);
+
+      // Skip sets the rest of the inbox aside: the walk is over, so the
+      // footer offers Next step rather than another Skip.
+      expect(_stateOf(tester).inboxNav.isComplete, isTrue);
+      expect(find.byKey(_nextKey), findsOneWidget);
+      expect(find.byKey(_skipKey), findsNothing);
+
+      await _dispose(tester);
+    });
+
+    testWidgets('Review Tasks keeps its per-item Skip', (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertNeedsReview(db, 'r1');
+      await _insertNeedsReview(db, 'r2');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advancePastIntro(tester);
+
+      // Past the inbox, into Review Tasks.
+      await tester.tap(find.byKey(_skipKey));
+      await _drain(tester);
+      await tester.tap(find.byKey(_nextKey));
+      await _drain(tester);
+
+      expect(_stateOf(tester).currentStep, 2);
+      expect(_stateOf(tester).reviewNav.length, 2);
+      expect(find.byKey(_skipKey), findsOneWidget);
+
+      await tester.tap(find.byKey(_skipKey));
+      await _drain(tester);
+
+      // Review Tasks' Skip still advances one item — it does not end the step.
+      expect(_stateOf(tester).reviewNav.index, 1);
+      expect(_stateOf(tester).reviewNav.isComplete, isFalse);
 
       await _dispose(tester);
     });

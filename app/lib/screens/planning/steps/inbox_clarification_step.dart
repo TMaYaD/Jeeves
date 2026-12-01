@@ -61,10 +61,11 @@ class InboxClarificationStep extends ConsumerWidget {
             .recordInboxRoutingAndAdvance(kind);
       },
       // The n-m verdict picked no destination, so there is no routing to
-      // record — only the cursor advance, which is what [skipInboxItem]
-      // already is (advance, write nothing, record nothing).
+      // record — only the cursor advance. It is one Capture forward, not a
+      // Skip: the verdict completed a Capture rather than setting the rest of
+      // the inbox aside, so the walk continues.
       onAfterComplete: () async =>
-          ref.read(focusSessionPlanningProvider.notifier).skipInboxItem(),
+          ref.read(focusSessionPlanningProvider.notifier).nextInboxItem(),
       onLoad: () =>
           ref.read(focusSessionPlanningProvider.notifier).loadInboxSnapshot(),
       retention: ref.read(clarifyRetentionProvider),

@@ -980,8 +980,15 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     state = state.copyWith(inboxNav: state.inboxNav.previous());
   }
 
-  /// Advances the cursor without writing to the DB or recording a routing.
-  void skipInboxItem() => nextInboxItem();
+  /// Sets the rest of the inbox snapshot aside: the cursor jumps to the end
+  /// of the snapshot and the walk is over.
+  ///
+  /// Writes nothing and records no routing — the Captures that were not
+  /// reached keep their place in the Inbox and come back at the next sitting.
+  /// Back from the step's last page returns to the Capture the user skipped
+  /// from, with its draft intact.
+  void skipInboxItem() =>
+      state = state.copyWith(inboxNav: state.inboxNav.skipRest());
 
   /// State-only sibling to [_routeInboxItem]. Used by callsites where the
   /// DAO write has already happened inside the action widget

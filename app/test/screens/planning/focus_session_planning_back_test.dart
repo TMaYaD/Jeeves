@@ -72,6 +72,25 @@ Future<void> _insertInbox(GtdDatabase db, String id) async {
 /// sleep) before settling the frame — see [settleWithRealAsync].
 Future<void> _settle(WidgetTester tester) => settleWithRealAsync(tester);
 
+/// Drains the real event queue and pumps frames **without** asking the tree
+/// to settle.
+///
+/// The Clarify Inbox's last page shows a spinner until the database answers
+/// with the snapshot's tally, and `pumpAndSettle` would wait for that
+/// animation to end — forever — instead of letting the real-async emission
+/// land.
+Future<void> _drain(WidgetTester tester, {int rounds = 12}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  // The wizard's page transition absorbs footer taps until it settles, and
+  // its completion callback clears that guard in a microtask — let it land
+  // before the next tap.
+  await tester.runAsync(() => pumpEventQueue());
+  await tester.pump();
+}
+
 /// The text the clarify card currently holds in its title field.
 String _titleText(WidgetTester tester) =>
     tester
@@ -139,9 +158,10 @@ void main() {
       await advancePastIntro(tester, container);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
-      expect(container.read(focusSessionPlanningProvider).inboxNav.index, 1);
+      // Skip set the rest of the inbox aside: the cursor is at the end.
+      expect(container.read(focusSessionPlanningProvider).inboxNav.index, 2);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -248,6 +268,43 @@ void main() {
     });
 
     testWidgets(
+        'Back from the Clarify Inbox last page returns to the Capture the '
+        'user skipped from, with its draft intact', (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+      await _insertInbox(db, 'i3');
+      final (widget, _, container) = _app(db);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(widget);
+      await _settle(tester);
+      await advancePastIntro(tester, container);
+
+      // Move to the second Capture.
+      container.read(focusSessionPlanningProvider.notifier).nextInboxItem();
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+          find.byKey(const Key('clarify_title')), 'Buy oat milk');
+      await tester.pump();
+
+      // Skip sets the rest of the inbox aside — the walk is over.
+      await tester.tap(find.byKey(_skipKey));
+      await _drain(tester);
+      expect(container.read(focusSessionPlanningProvider).inboxNav.isComplete,
+          isTrue);
+
+      // Back returns to the Capture the user skipped from, not to the last one
+      // in the snapshot — and the typing is still there.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(container.read(focusSessionPlanningProvider).inboxNav.index, 1);
+      expect(_titleText(tester), 'Buy oat milk');
+
+      await _dispose(tester);
+    });
+
+    testWidgets(
         'an abandoned performance seeds the next one: re-entering resumes at '
         'the same step and item', (tester) async {
       await _insertInbox(db, 'i1');
@@ -259,9 +316,10 @@ void main() {
       await advancePastIntro(tester, container);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
-      expect(container.read(focusSessionPlanningProvider).inboxNav.index, 1);
+      // Skip set the rest of the inbox aside: the cursor is at the end.
+      expect(container.read(focusSessionPlanningProvider).inboxNav.index, 2);
 
       // Abandon mid-ritual (any exit path — the draft survives in memory).
       router.go('/focus');
@@ -281,7 +339,7 @@ void main() {
 
       final state = container.read(focusSessionPlanningProvider);
       expect(state.currentStep, 1);
-      expect(state.inboxNav.index, 1,
+      expect(state.inboxNav.index, 2,
           reason: 'the draft restores the user\'s place in the snapshot');
       expect(
         container.read(ceremonyInProgressProvider),

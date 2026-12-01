@@ -503,9 +503,11 @@ void main() {
       expect(container.read(focusSessionPlanningProvider).inboxNav.index, 0);
     });
 
-    test('skipInboxItem advances index without DB write and without adding to inboxRoutings',
-        () async {
+    test('skipInboxItem sets the rest of the snapshot aside without a DB '
+        'write and without adding to inboxRoutings', () async {
       await _insertInboxItem(db, id: 'item-1');
+      await _insertInboxItem(db, id: 'item-2');
+      await _insertInboxItem(db, id: 'item-3');
 
       final notifier = container.read(focusSessionPlanningProvider.notifier);
       await notifier.loadInboxSnapshot();
@@ -513,13 +515,64 @@ void main() {
       notifier.skipInboxItem();
 
       final state = container.read(focusSessionPlanningProvider);
-      expect(state.inboxNav.index, 1);
+      expect(state.inboxNav.isComplete, isTrue,
+          reason: 'Skip ends the walk, wherever the cursor was');
+      expect(state.inboxNav.index, 3);
       expect(state.inboxRoutings, isEmpty);
 
-      expect(await _outcomeOf(db, 'item-1'), isNull,
-          reason: 'skip must not mint an Outcome');
-      expect((await db.captureDao.getCapture('item-1'))!.clarifiedAt, isNull,
-          reason: 'skip leaves the Capture in the Inbox');
+      for (final id in ['item-1', 'item-2', 'item-3']) {
+        expect(await _outcomeOf(db, id), isNull,
+            reason: 'skip must not mint an Outcome');
+        expect((await db.captureDao.getCapture(id))!.clarifiedAt, isNull,
+            reason: 'skip leaves the Capture in the Inbox');
+      }
+    });
+
+    test('Back from a skipped walk returns to the Capture the user skipped '
+        'from', () async {
+      await _insertInboxItem(db, id: 'item-1');
+      await _insertInboxItem(db, id: 'item-2');
+      await _insertInboxItem(db, id: 'item-3');
+
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.loadInboxSnapshot();
+
+      // Skip from the second Capture.
+      notifier.nextInboxItem();
+      notifier.skipInboxItem();
+      expect(container.read(focusSessionPlanningProvider).inboxNav.isComplete,
+          isTrue);
+
+      notifier.previousInboxItem();
+
+      final state = container.read(focusSessionPlanningProvider);
+      expect(state.inboxNav.index, 1,
+          reason: 'Back returns to the skipped-from Capture, not to the last '
+              'one in the snapshot');
+      expect(state.inboxNav.current, 'item-2');
+    });
+
+    test('the n-m completion path advances one Capture; only Skip ends the '
+        'walk', () async {
+      await _insertInboxItem(db, id: 'item-1');
+      await _insertInboxItem(db, id: 'item-2');
+      await _insertInboxItem(db, id: 'item-3');
+
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.loadInboxSnapshot();
+
+      // The n-m "Done with this Capture" verdict advances one Capture: the
+      // Capture was completed, not set aside, so the walk continues.
+      notifier.nextInboxItem();
+
+      var state = container.read(focusSessionPlanningProvider);
+      expect(state.inboxNav.index, 1);
+      expect(state.inboxNav.isComplete, isFalse);
+
+      // Skip is the one that sets the rest aside.
+      notifier.skipInboxItem();
+      state = container.read(focusSessionPlanningProvider);
+      expect(state.inboxNav.isComplete, isTrue);
     });
 
     test('processInboxItem writes to DB, advances index, and records routing',
