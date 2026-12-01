@@ -40,14 +40,17 @@ import 'package:jeeves/screens/sync_health/sync_health_copy.dart';
 import 'package:jeeves/screens/sync_health/sync_health_screen.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
+import 'package:jeeves/sync/device_names.dart';
 import 'package:jeeves/sync/device_re_enrolment.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/envelope.dart';
+import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/ids.dart';
 import 'package:jeeves/sync/recovery_escrow.dart';
 import 'package:jeeves/sync/sync_client.dart';
 import 'package:jeeves/sync/sync_health.dart';
 import 'package:jeeves/sync/sync_health_detail.dart';
+import 'package:jeeves/sync/sync_health_devices.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../sync/harness/sim_device.dart';
@@ -55,6 +58,9 @@ import '../../sync/harness/sim_workspace.dart';
 
 const String _collection = 'harness_docs';
 const String _entityId = '5f2a9c3e-8d41-4b7a-9e26-0c1d3f5b7a92';
+
+/// A peer's id, in the 32-hex spelling a clock carries.
+const String _peerIdHex = '0123456789abcdef0123456789abcdef';
 
 extension _Author on SimDevice {
   Future<void> authorLocal(String value) => client.capture(
@@ -158,6 +164,11 @@ class _RecordingResolver {
 /// row behind the condition in the store the fault was staged in — the screen's
 /// own seam is the only thing being replaced.
 ///
+/// **The device lookup is overridden too**, and it has to be: the real one
+/// reaches the live database, and a live Drift `watch()` under a widget test
+/// never settles (docs/TESTING.md). The map is what the screen would have
+/// resolved, so the sentence is the one the real lookup would produce.
+///
 /// The key keeps this scope apart from the indicator's: Riverpod refuses a
 /// scope whose number of overrides changes, and a test that looks at the screen
 /// and then at the drawer is two different sets of overrides.
@@ -165,6 +176,7 @@ Widget _screenOver(
   DeviceReport report, {
   required String userId,
   SyncAlarmResolver? resolver,
+  Map<String, ConditionDevice> devices = const {},
 }) =>
     ProviderScope(
       key: const ValueKey('sync-health-screen'),
@@ -172,6 +184,7 @@ Widget _screenOver(
         currentUserIdProvider.overrideWith(() => _SignedInAs(userId)),
         syncHealthDetailProvider.overrideWith((_) => Stream.value(report.conditions)),
         syncAlarmResolverProvider.overrideWithValue(resolver ?? _noResolver),
+        syncHealthConditionDevicesProvider.overrideWith((_) async => devices),
       ],
       child: const MaterialApp(home: SyncHealthScreen()),
     );
@@ -184,6 +197,7 @@ Widget _screenOverConditions(
   List<SyncHealthCondition> conditions, {
   required String userId,
   _RecordingReEnroller? reEnroller,
+  Map<String, ConditionDevice> devices = const {},
 }) =>
     ProviderScope(
       key: const ValueKey('sync-health-screen'),
@@ -193,6 +207,7 @@ Widget _screenOverConditions(
         syncAlarmResolverProvider.overrideWithValue(_noResolver),
         if (reEnroller != null)
           syncDeviceReEnrolProvider.overrideWithValue(reEnroller.call),
+        syncHealthConditionDevicesProvider.overrideWith((_) async => devices),
       ],
       child: const MaterialApp(home: SyncHealthScreen()),
     );
@@ -219,6 +234,40 @@ class _RecordingReEnroller {
     return future;
   }
 }
+
+/// The withheld change the gap groups are staged on.
+///
+/// Device B makes two changes and the server simply stops serving the first,
+/// so the second lands beyond the verified head. Withholding is detectable,
+/// not preventable, and no later sync conjures it back — and the gap it leaves
+/// on device A is about **B's** changes, which is what makes it a row the
+/// screen can name a device for.
+Future<void> _withholdPeerChange(SimWorkspace workspace) async {
+  final b = workspace.b;
+  await b.authorLocal('one');
+  await b.authorLocal('two');
+  await b.sync();
+  final peerContent = [
+    for (final op in workspace.server.storedOps)
+      if (op.workspaceId == workspace.workspaceId &&
+          op.header?.opClass == opClassContent &&
+          op.header?.authorMemberId == b.identity.memberId)
+        op.seq,
+  ]..sort();
+  workspace.server.omitSeqs.add(peerContent.first);
+  await workspace.a.sync();
+}
+
+/// The names this device can see, resolved the way the app resolves them.
+///
+/// **The real check**: a name is shown for a peer only when this device has
+/// applied that peer's Grant in the preferences Workspace.
+DeviceNames _namesFor(SimDevice device) => DeviceNames(
+      db: device.domain,
+      readPlatformName: () async => null,
+      isVerifiedDevice: (nodeIdHex) async =>
+          deviceHasAppliedGrant(await device.preferencesClient, nodeIdHex),
+    );
 
 /// Record the user's decision on the row behind a condition, on a real device.
 ///
@@ -404,6 +453,11 @@ void main() {
           isFalse,
           reason: 'a raw code reached the collapsed screen: $text',
         );
+        expect(
+          syncHealthIdPattern.hasMatch(text),
+          isFalse,
+          reason: 'an id reached the collapsed screen: $text',
+        );
       }
       // The code, the row id and the engine's own detail live behind the
       // expander and nowhere else (#584 AC-4).
@@ -548,22 +602,7 @@ void main() {
     setUp(() async {
       workspace = await SimWorkspace.create();
       await workspace.syncAll();
-      final b = workspace.b;
-      await b.authorLocal('one');
-      await b.authorLocal('two');
-      await b.sync();
-      // The server simply stops serving the first of B's two content ops, so
-      // the second lands beyond the verified head. Withholding is detectable,
-      // not preventable, and no later sync conjures it back.
-      final peerContent = [
-        for (final op in workspace.server.storedOps)
-          if (op.workspaceId == workspace.workspaceId &&
-              op.header?.opClass == opClassContent &&
-              op.header?.authorMemberId == b.identity.memberId)
-            op.seq,
-      ]..sort();
-      workspace.server.omitSeqs.add(peerContent.first);
-      await workspace.a.sync();
+      await _withholdPeerChange(workspace);
       report = await _reportFor(workspace.a);
     });
 
@@ -933,19 +972,7 @@ void main() {
     setUp(() async {
       workspace = await SimWorkspace.create();
       await workspace.syncAll();
-      final b = workspace.b;
-      await b.authorLocal('one');
-      await b.authorLocal('two');
-      await b.sync();
-      final peerContent = [
-        for (final op in workspace.server.storedOps)
-          if (op.workspaceId == workspace.workspaceId &&
-              op.header?.opClass == opClassContent &&
-              op.header?.authorMemberId == b.identity.memberId)
-            op.seq,
-      ]..sort();
-      workspace.server.omitSeqs.add(peerContent.first);
-      await workspace.a.sync();
+      await _withholdPeerChange(workspace);
       // The user takes what arrived, through the real client.
       final gap = (await workspace.a.client.integrityAlarms()).singleWhere(
         (alarm) => alarm.kind == IntegrityAlarmKind.authorChainGap.code,
@@ -953,8 +980,8 @@ void main() {
       await workspace.a.client
           .resolveAlarm(gap.id, AlarmResolution.tookUpstream);
       // The device keeps writing; the missing change never arrives.
-      await b.authorLocal('three');
-      await b.sync();
+      await workspace.b.authorLocal('three');
+      await workspace.b.sync();
       await workspace.a.sync();
       report = await _reportFor(workspace.a);
     });
@@ -1150,6 +1177,8 @@ void main() {
         overrides: [
           currentUserIdProvider.overrideWith(() => _SignedInAs('sim-user')),
           syncHealthDetailProvider.overrideWith((_) => conditions.stream),
+          syncHealthConditionDevicesProvider
+              .overrideWith((_) async => const <String, ConditionDevice>{}),
         ],
         child: const MaterialApp(home: SyncHealthScreen()),
       ));
@@ -1172,6 +1201,222 @@ void main() {
         find.textContaining(second.code),
         findsNothing,
         reason: "a row nobody opened is showing another row's detail",
+      );
+    });
+  });
+
+  group('the device a change was made on', () {
+    late SimWorkspace workspace;
+    late DeviceReport report;
+    late Map<String, ConditionDevice> devices;
+
+    setUp(() async {
+      workspace = await SimWorkspace.create();
+      await workspace.syncAll();
+      await _withholdPeerChange(workspace);
+      report = await _reportFor(workspace.a);
+      // **Resolved here and not in the test body**: a widget test body runs
+      // under `FakeAsync`, and the real store read the resolution needs never
+      // completes inside one.
+      devices = await conditionDevicesFor(
+        deviceNames: _namesFor(workspace.a),
+        userId: workspace.userId,
+        conditions: report.conditions,
+      );
+    });
+
+    tearDown(() async => workspace.close());
+
+    /// The gap the withheld change leaves on this device.
+    SyncHealthCondition gap() => report.conditions.firstWhere(
+          (condition) =>
+              condition.code == IntegrityAlarmKind.authorChainGap.code,
+        );
+
+    testWidgets('a peer with no name is one neutral phrase, and no id',
+        (tester) async {
+      // The gap is about the *other* device's changes, so the row has an
+      // author and the screen can say something about it.
+      expect(gap().memberId, workspace.b.identity.memberId);
+      expect(devices[gap().memberId!], isA<UnnamedPeerDevice>());
+
+      await tester.pumpWidget(_screenOver(
+        report,
+        userId: workspace.userId,
+        devices: devices,
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text(syncHealthNeedsAttentionHeading), findsOneWidget);
+      expect(
+        find.text(sentenceForAlarmCode(
+          IntegrityAlarmKind.authorChainGap.code,
+          device: const UnnamedPeerDevice(),
+        )),
+        findsWidgets,
+      );
+      expect(
+        find.textContaining(syncHealthUnnamedDevicePhrase),
+        findsWidgets,
+      );
+      expect(
+        _renderedText(tester).join(' '),
+        isNot(contains(workspace.b.identity.memberId)),
+        reason: 'the id of the device the change was made on is not shown',
+      );
+    });
+  });
+
+  group('a named peer', () {
+    late SimWorkspace workspace;
+    late DeviceReport report;
+    late Map<String, ConditionDevice> devices;
+
+    setUp(() async {
+      workspace = await SimWorkspace.create();
+      await workspace.syncAll();
+      await _withholdPeerChange(workspace);
+      // The user named the other device, and the name reached this one.
+      await workspace.a.domain.userPreferencesDao.set(
+        workspace.userId,
+        deviceNameKey(workspace.b.identity.memberId),
+        jsonEncode('Kitchen Tablet'),
+      );
+      report = await _reportFor(workspace.a);
+      // Resolved here and not in the test body: see the group above.
+      devices = await conditionDevicesFor(
+        deviceNames: _namesFor(workspace.a),
+        userId: workspace.userId,
+        conditions: report.conditions,
+      );
+    });
+
+    tearDown(() async => workspace.close());
+
+    testWidgets('the name is in the sentence, and no id is on the screen',
+        (tester) async {
+      final gap = report.conditions.firstWhere(
+        (condition) =>
+            condition.code == IntegrityAlarmKind.authorChainGap.code,
+      );
+      expect(devices[gap.memberId!], isA<NamedPeerDevice>());
+      expect(
+        (devices[gap.memberId!]! as NamedPeerDevice).name,
+        'Kitchen Tablet',
+      );
+
+      await tester.pumpWidget(_screenOver(
+        report,
+        userId: workspace.userId,
+        devices: devices,
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text(syncHealthNeedsAttentionHeading), findsOneWidget);
+      expect(
+        find.text(sentenceForAlarmCode(
+          IntegrityAlarmKind.authorChainGap.code,
+          device: const NamedPeerDevice('Kitchen Tablet', _peerIdHex),
+        )),
+        findsWidgets,
+      );
+
+      final shown = _renderedText(tester).join(' ');
+      expect(shown, isNot(contains(workspace.b.identity.memberId)));
+      expect(shown, isNot(contains(memberIdToHex(workspace.b.identity.memberId))));
+    });
+  });
+
+  group('a name that carries the peer\'s own id', () {
+    late SimWorkspace workspace;
+    late DeviceReport report;
+    late Map<String, ConditionDevice> devices;
+    late String peerIdHex;
+
+    setUp(() async {
+      workspace = await SimWorkspace.create();
+      await workspace.syncAll();
+      await _withholdPeerChange(workspace);
+      peerIdHex = memberIdToHex(workspace.b.identity.memberId);
+      // The user named the other device with its own id joined to other
+      // text — one long hex run, which the general rule leaves alone.
+      await workspace.a.domain.userPreferencesDao.set(
+        workspace.userId,
+        deviceNameKey(workspace.b.identity.memberId),
+        jsonEncode('cafe$peerIdHex'),
+      );
+      report = await _reportFor(workspace.a);
+      devices = await conditionDevicesFor(
+        deviceNames: _namesFor(workspace.a),
+        userId: workspace.userId,
+        conditions: report.conditions,
+      );
+    });
+
+    tearDown(() async => workspace.close());
+
+    testWidgets('the id is hidden though it is joined to other text',
+        (tester) async {
+      final gap = report.conditions.firstWhere(
+        (condition) =>
+            condition.code == IntegrityAlarmKind.authorChainGap.code,
+      );
+      expect(devices[gap.memberId!], isA<NamedPeerDevice>());
+
+      await tester.pumpWidget(_screenOver(
+        report,
+        userId: workspace.userId,
+        devices: devices,
+      ));
+      await tester.pumpAndSettle();
+
+      final shown = _renderedText(tester).join(' ');
+      expect(shown, isNot(contains(peerIdHex)));
+      expect(shown, contains(syncHealthHiddenIdMarker));
+    });
+  });
+
+  group('the expanded row', () {
+    testWidgets('shows the code and hides every id', (tester) async {
+      const memberId = '01234567-89ab-cdef-0123-456789abcdef';
+      final condition = SyncHealthCondition(
+        workspaceId: 'w1',
+        source: SyncConditionSource.standingCondition,
+        code: IntegrityAlarmKind.authorChainGap.code,
+        firstSeenAt: DateTime.utc(2026, 7, 1),
+        lastSeenAt: DateTime.utc(2026, 7, 1),
+        occurrenceCount: 1,
+        reAdmitted: false,
+        rowId: 7,
+        memberId: memberId,
+        detail: 'member $memberId held no live Grant at seq 12; '
+            'hlc ${memberIdToHex(memberId)}; '
+            'op hlc member cafe${memberIdToHex(memberId)} is not the author',
+      );
+
+      await tester.pumpWidget(
+        _screenOverConditions([condition], userId: 'sim-user'),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(sentenceForCondition(condition)));
+      await tester.pumpAndSettle();
+
+      final shown = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+      expect(shown, contains(condition.code));
+      expect(shown, contains('row 7'));
+      expect(shown, contains(syncHealthHiddenIdMarker));
+      expect(shown, isNot(contains(memberId)));
+      expect(shown, isNot(contains(memberIdToHex(memberId))));
+      expect(
+        shown,
+        isNot(contains('cafe${memberIdToHex(memberId)}')),
+        reason: 'the author id is not shown where it is joined to other text',
+      );
+      expect(
+        shown,
+        isNot(contains('member $memberId')),
+        reason: 'the author id is not shown, in any spelling',
       );
     });
   });

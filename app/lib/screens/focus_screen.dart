@@ -22,7 +22,12 @@ import '../utils/sprint_hint.dart';
 import '../widgets/day_timeline/day_timeline.dart';
 import '../widgets/meta_chip.dart';
 import '../widgets/nudge_banner.dart'
-    show InboxTooFullHead, NudgeEmptyState, RitualHead, nudgeSurfaceHeadProvider;
+    show
+        InboxTooFullHead,
+        LiveFocusHead,
+        NudgeEmptyState,
+        RitualHead,
+        nudgeSurfaceHeadProvider;
 import '../widgets/added_during_the_day_tag.dart';
 import '../widgets/day_timeline/plan_and_timeline_layout.dart';
 import '../widgets/outcome_row.dart';
@@ -94,16 +99,28 @@ class FocusScreen extends ConsumerWidget {
                               .watch(lastClosedSessionRolloverTasksProvider)
                               .value ??
                           const <Todo>[]);
-                  // The nudge that holds the Today's Tasks empty state: Inbox
-                  // too full, the Weekly Review or Daily Planning, while no
-                  // open session carries tasks. Evening Shutdown and no head
-                  // keep the existing content.
+                  // The nudge that holds the Today's Tasks empty state: a live
+                  // Focus, Inbox too full, the Weekly Review or Daily Planning,
+                  // while no open session carries tasks. Evening Shutdown and
+                  // no head keep the existing content.
                   final surfaceHead = ref.watch(nudgeSurfaceHeadProvider);
                   final nudgeHead = sortedTasks.isEmpty &&
-                          (surfaceHead is InboxTooFullHead ||
+                          (surfaceHead is LiveFocusHead ||
+                              surfaceHead is InboxTooFullHead ||
                               (surfaceHead is RitualHead &&
                                   surfaceHead.ritual !=
                                       RitualId.eveningShutdown))
+                      ? surfaceHead
+                      : null;
+                  // A live Focus with no row to resume it from — its Outcome is
+                  // off the listed Plan, or its row is done or Settled and so
+                  // offers no Start — gets its nudge above the rows instead.
+                  final unresumableFocusHead = surfaceHead is LiveFocusHead &&
+                          sortedTasks.isNotEmpty &&
+                          !sortedTasks.any((t) =>
+                              t.id == surfaceHead.outcomeId &&
+                              t.doneAt == null &&
+                              settlements[t.id] == null)
                       ? surfaceHead
                       : null;
                   // A column, not a lazy list: it is short and finite, and the
@@ -136,6 +153,13 @@ class FocusScreen extends ConsumerWidget {
                             // bespoke ⋮ here.
                             planHeading: "Today's Tasks",
                             planChildren: [
+                              if (unresumableFocusHead != null)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 16),
+                                  child:
+                                      NudgeEmptyState(head: unresumableFocusHead),
+                                ),
                               if (planningDone && sortedTasks.isNotEmpty)
                                 ...sortedTasks.map(
                                   (t) => _focusOutcomeRow(
@@ -387,6 +411,12 @@ class _StartButton extends ConsumerWidget {
         // rather than resetting the session.
         final sprint = ref.read(sprintTimerProvider);
         if (sprint.isActive && sprint.activeTaskId == todoId) {
+          // After a restart the Sprint survives but the in-memory Focus does
+          // not: resume it from the open stint (the one the timer names), or
+          // Focus Mode would leave at once, as it does with no Focus.
+          if (ref.read(focusModeProvider).activeTodoId == null) {
+            await ref.read(focusModeProvider.notifier).resumeFromActiveLog();
+          }
           if (context.mounted) context.push('/focus/active');
           return;
         }
@@ -414,7 +444,7 @@ class _StartButton extends ConsumerWidget {
         // A Sprint that would start past a Timeboxed limit goes past the gate
         // first, before the engagement opens a TimeLog (issue #923).
         if (!context.mounted) return;
-        unawaited(guardSprintPastLimit(
+        final verdict = await guardSprintPastLimit(
           context,
           ref,
           outcomeId: todoId,
@@ -424,7 +454,17 @@ class _StartButton extends ConsumerWidget {
               context.push('/focus/active');
             }
           },
-        ));
+        );
+        // A verdict means the approach was stopped at its limit: the Sprint
+        // never started, and the session carries on from here (issue #49).
+        if (verdict == null) return;
+        if (!context.mounted) return;
+        await showApproachStoppedLanding(
+          context,
+          ref,
+          outcomeId: todoId,
+          verdict: verdict,
+        );
       },
       style: FilledButton.styleFrom(
         backgroundColor: const Color(0xFF2667B7),

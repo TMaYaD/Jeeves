@@ -203,7 +203,17 @@ final currentTimeboxedProvider = StreamProvider<Map<String, bool>>((ref) {
 Future<TimeboxedLimitStatus?> readTimeboxedLimitStatus(
   GtdDatabase db,
   String outcomeId,
-) async {
+) async => (await readTimeboxedLimitStatusOfAction(db, outcomeId))?.status;
+
+/// Like [readTimeboxedLimitStatus], and also says which Action the status is
+/// about.
+///
+/// The id comes from the same Action row the figures were read from, so a
+/// caller that acts on the Action (the gate's "Right ho") acts on the one the
+/// user was warned about, even if sync replaces the current Action while the
+/// figures are being read.
+Future<({String actionId, TimeboxedLimitStatus status})?>
+readTimeboxedLimitStatusOfAction(GtdDatabase db, String outcomeId) async {
   final action = await db.actionDao.getCurrentAction(outcomeId);
   if (action == null) return null;
   final limit = action.timeEstimate;
@@ -216,7 +226,10 @@ Future<TimeboxedLimitStatus?> readTimeboxedLimitStatus(
   final sprints = await (db.select(
     db.sprints,
   )..where((s) => s.actionId.equals(action.id))).get();
-  return _status(limitMinutes: limit!, logs: logs, sprints: sprints);
+  return (
+    actionId: action.id,
+    status: _status(limitMinutes: limit!, logs: logs, sprints: sprints),
+  );
 }
 
 /// The time logged on [actionId] by [now], breaks included.

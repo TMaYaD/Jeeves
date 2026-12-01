@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_provider.dart';
 import 'database_provider.dart';
+import 'sprint_timer_provider.dart';
 
 class FocusModeState {
   const FocusModeState({
@@ -254,3 +255,13 @@ class FocusModeNotifier extends Notifier<FocusModeState> {
 
 final focusModeProvider =
     NotifierProvider<FocusModeNotifier, FocusModeState>(FocusModeNotifier.new);
+
+/// The Outcome in Focus right now, or null: the in-memory Focus, else the
+/// open stint a restart left behind (the Sprint timer names the newest open
+/// TimeLog's task whenever one is open, Sprint or not). Session-backed and
+/// ad-hoc engagements alike.
+final liveFocusOutcomeIdProvider = Provider<String?>((ref) {
+  final focusedId = ref.watch(focusModeProvider.select((s) => s.activeTodoId));
+  if (focusedId != null) return focusedId;
+  return ref.watch(sprintTimerProvider.select((s) => s.activeTaskId));
+});

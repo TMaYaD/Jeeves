@@ -23,9 +23,11 @@ import 'package:jeeves/sync/sync_database.dart';
 import '../sync/alarm_resolution.dart';
 import '../sync/device_re_enrolment.dart';
 import '../sync/sync_health_detail.dart';
+import '../sync/sync_health_devices.dart';
 import '../sync/sync_stack.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
+import 'device_names_provider.dart';
 import 'sync_lifecycle_provider.dart';
 import 'sync_stack_provider.dart';
 import 'user_constants.dart';
@@ -232,4 +234,31 @@ final syncHealthDetailProvider =
   // for ever.
   emit();
   yield* controller.stream;
+});
+
+/// The device behind each condition, for the screen to name.
+///
+/// **The names resolve when the conditions change and when the screen opens**,
+/// and a rename that arrives while the screen is open shows the next time it
+/// is opened. That is accepted rather than built around: the screen is read
+/// rarely, and a live re-resolution would mean watching the preferences store
+/// for every row.
+///
+/// A lookup that has not answered yet — or that failed — leaves the map
+/// empty, and the screen falls back to today's sentence. **Every state is
+/// true**: no id is shown while a name is being looked up, and none is shown
+/// after the lookup has failed to find one.
+final syncHealthConditionDevicesProvider =
+    FutureProvider.autoDispose<Map<String, ConditionDevice>>((ref) async {
+  // Read before the first `await`: the account and the resolver are both
+  // needed for the lookup, and a screen opened by a signed-out device has
+  // neither.
+  final userId = ref.watch(currentUserIdProvider);
+  final deviceNames = ref.watch(deviceNamesProvider);
+  final conditions = await ref.watch(syncHealthDetailProvider.future);
+  return conditionDevicesFor(
+    deviceNames: deviceNames,
+    userId: userId,
+    conditions: conditions,
+  );
 });
