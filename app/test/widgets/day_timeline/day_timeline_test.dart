@@ -6,9 +6,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/day_timeline.dart';
+import 'package:jeeves/models/shutdown_settings.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
+import 'package:jeeves/providers/calendar_timeline_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
+import 'package:jeeves/providers/shutdown_settings_provider.dart';
+import 'package:jeeves/services/calendar/calendar_types.dart';
 import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 
 /// A Friday at 09:00, so a weekly window on another day is not today.
@@ -62,6 +66,20 @@ bool _borderIsUniform(WidgetTester tester, String outcomeId) {
       border.top == border.right;
 }
 
+/// The colours a tile is drawn in, as they are on its own box.
+({Color? background, Color? border}) _tileColours(
+    WidgetTester tester, String outcomeId) {
+  final container = tester.widget<Container>(
+    find.byKey(Key('day_timeline_tile_${outcomeId}_1')),
+  );
+  final decoration = container.decoration! as BoxDecoration;
+  final border = decoration.border;
+  return (
+    background: decoration.color,
+    border: border is Border ? border.top.color : null,
+  );
+}
+
 class _Calls {
   final pins = <(String, DateTime?)>[];
 }
@@ -80,6 +98,28 @@ TileSprintMark _sprint(
       endedAt: endedAt,
     );
 
+/// A calendar that already holds today's events.
+class _StubCalendarNotifier extends CalendarTimelineNotifier {
+  _StubCalendarNotifier(this.events);
+
+  final List<CalendarEvent> events;
+
+  @override
+  CalendarTimelineState build() => CalendarTimelineState(
+        status: CalendarTimelineStatus.ready,
+        events: events,
+      );
+
+  @override
+  Future<void> refresh() async {}
+}
+
+/// The Evening Shutdown settings, read without a database.
+class _StubShutdownNotifier extends ShutdownSettingsNotifier {
+  @override
+  ShutdownSettings build() => const ShutdownSettings();
+}
+
 Widget _app(
   List<DayTimelineEntry> entries, {
   int availableMinutes = 240,
@@ -87,9 +127,17 @@ Widget _app(
   _Calls? calls,
   String scope = 'test',
   List<TileSprintMark> sprints = const [],
+  List<CalendarEvent> calendarEvents = const [],
+  double pixelsPerMinute = dayTimelinePhonePixelsPerMinute,
 }) {
   return ProviderScope(
-    overrides: [clockProvider.overrideWithValue(() => now ?? _origin)],
+    overrides: [
+      clockProvider.overrideWithValue(() => now ?? _origin),
+      if (calendarEvents.isNotEmpty)
+        calendarTimelineProvider
+            .overrideWith(() => _StubCalendarNotifier(calendarEvents)),
+      shutdownSettingsProvider.overrideWith(() => _StubShutdownNotifier()),
+    ],
     child: MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
@@ -101,6 +149,7 @@ Widget _app(
             availableMinutes: availableMinutes,
             chunkUnitMinutes: 23,
             sprintMarks: sprints,
+            pixelsPerMinute: pixelsPerMinute,
             onSetPinnedStart: (id, startAt) async =>
                 calls?.pins.add((id, startAt)),
           ),
@@ -109,6 +158,10 @@ Widget _app(
     ),
   );
 }
+
+/// Whether two rectangles overlap.
+bool _overlaps(Rect a, Rect b) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 void main() {
   testWidgets('a short and a long estimate each draw one tile, no sub-blocks',
@@ -265,6 +318,7 @@ void main() {
 
   testWidgets('tile states: done, running and past-and-not-started',
       (tester) async {
+    final semantics = tester.ensureSemantics();
     await tester.pumpWidget(_app([
       _entry('done', 60, isDone: true),
       _entry('running', 60, isRunning: true),
@@ -272,10 +326,13 @@ void main() {
       _entry('ahead', 60),
     ], now: DateTime(2030, 3, 15, 12, 30)));
 
-    expect(find.textContaining('Done'), findsOneWidget);
-    expect(find.textContaining('Running'), findsOneWidget);
+    // A done tile carries a check and a running one a live dot; each says so
+    // to a screen reader.
+    expect(find.bySemanticsLabel('Done'), findsOneWidget);
+    expect(find.bySemanticsLabel('Running'), findsOneWidget);
     // 'missed' sits at 11:00-12:00, after done and running; now is 12:30.
     expect(find.textContaining('Not started'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('a Timeboxed Outcome draws a heavier bottom edge', (tester) async {
@@ -349,7 +406,7 @@ void main() {
         tester.getRect(find.byKey(const Key('day_timeline_sprint_s1')));
 
     // The window grew to hold the Sprint: 09:00 to 11:00, not 09:00 to 10:00.
-    expect(lane.height, 120);
+    expect(lane.height, 120 * dayTimelinePhonePixelsPerMinute);
     // The bar is inside the lane, so it is drawn rather than clipped away.
     expect(mark.top, greaterThanOrEqualTo(lane.top));
     expect(mark.bottom, lessThanOrEqualTo(lane.bottom));
@@ -361,7 +418,7 @@ void main() {
 
     final laneBefore =
         tester.getRect(find.byKey(const Key('day_timeline_sprint_lane')));
-    expect(laneBefore.height, 60);
+    expect(laneBefore.height, 60 * dayTimelinePhonePixelsPerMinute);
 
     // The Sprint arrives by sync, after the timeline was drawn.
     await tester.pumpWidget(_app([_entry('a', 60)], availableMinutes: 60, sprints: [
@@ -374,14 +431,14 @@ void main() {
         tester.getRect(find.byKey(const Key('day_timeline_sprint_lane')));
     final mark =
         tester.getRect(find.byKey(const Key('day_timeline_sprint_s1')));
-    expect(lane.height, 120);
+    expect(lane.height, 120 * dayTimelinePhonePixelsPerMinute);
     expect(mark.bottom, lessThanOrEqualTo(lane.bottom));
 
     // The plan did not move: the tile still starts at the window's start and
     // is still the length it was. A record never re-flows a plan.
     final tile = tester.getRect(find.byKey(const Key('day_timeline_tile_a_1')));
     expect(tile.top, lane.top);
-    expect(tile.height, 60);
+    expect(tile.height, 60 * dayTimelinePhonePixelsPerMinute - 2);
   });
 
   testWidgets('a running Sprint counts the time since it started',
@@ -432,7 +489,6 @@ void main() {
 
   testWidgets('a split Outcome counts its Sprints once', (tester) async {
     // The set time leaves two 30-minute gaps; 50 minutes fits neither whole.
-    // The pieces are short tiles, so the count joins their one line.
     await tester.pumpWidget(_app([
       _entry('blocker', 60, pinned: DateTime(2030, 3, 15, 9, 30)),
       _entry('split', 50),
@@ -447,6 +503,225 @@ void main() {
     // The count is the Outcome's: it is on the piece that opens the tiles,
     // and on the other piece it is not.
     expect(find.textContaining('1 sprint · 23m'), findsOneWidget);
+  });
+
+  group('the day is drawn as part of the page', () {
+    testWidgets('a tile is as tall as its time at the day\'s scale',
+        (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60)]));
+
+      final tile = tester.getRect(find.byKey(const Key('day_timeline_tile_a_1')));
+      expect(tile.height, 60 * dayTimelinePhonePixelsPerMinute - 2);
+    });
+
+    testWidgets('the wide layout draws the day at its larger scale',
+        (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60)],
+          pixelsPerMinute: dayTimelineWidePixelsPerMinute));
+
+      final tile = tester.getRect(find.byKey(const Key('day_timeline_tile_a_1')));
+      expect(tile.height, 60 * dayTimelineWidePixelsPerMinute - 2);
+    });
+
+    testWidgets('the day is not a scroll box of its own', (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60)]));
+
+      expect(find.byKey(const Key('day_timeline_canvas')), findsOneWidget);
+      final canvas = find.byKey(const Key('day_timeline_canvas'));
+      expect(
+        find.descendant(of: canvas, matching: find.byType(Scrollable)),
+        findsNothing,
+        reason: 'the day scrolls with the page, not inside a box of its own',
+      );
+    });
+
+    testWidgets('the now line says the time it is at', (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60)],
+          now: DateTime(2030, 3, 15, 11, 34)));
+
+      expect(find.byKey(const Key('day_timeline_now_label')), findsOneWidget);
+      expect(find.text('Now 11:34 AM'), findsOneWidget);
+    });
+
+    testWidgets('the now line is not drawn outside the day', (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60)],
+          now: DateTime(2030, 3, 14, 11, 34)));
+
+      expect(find.byKey(const Key('day_timeline_now_label')), findsNothing);
+    });
+  });
+
+  group('overlapping tiles', () {
+    testWidgets('three tiles the user set over each other sit side by side',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('one', 30, pinned: DateTime(2030, 3, 15, 9)),
+        _entry('two', 30, pinned: DateTime(2030, 3, 15, 9, 15)),
+        _entry('three', 30, pinned: DateTime(2030, 3, 15, 9, 30)),
+      ]));
+
+      final one =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_one_1')));
+      final two =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_two_1')));
+      final three =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_three_1')));
+
+      expect(_overlaps(one, two), isFalse,
+          reason: 'the two tiles the user set over each other do not overlap');
+      expect(_overlaps(one, three), isFalse);
+      expect(_overlaps(two, three), isFalse);
+    });
+
+    testWidgets('two tiles kept at the same window and the tile they cover '
+        'take a lane each', (tester) async {
+      // A window of 11:00 to 12:00, too short for a two-hour Outcome. Both
+      // Outcomes are kept at its start, over the tile pinned there.
+      final tooShort = _fridayWindow(11 * 60, 12 * 60);
+      await tester.pumpWidget(_app([
+        _entry('plain', 30, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('kept1', 120, timeContext: tooShort),
+        _entry('kept2', 120, timeContext: tooShort),
+      ]));
+
+      final plain =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_plain_1')));
+      final kept1 =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_kept1_1')));
+      final kept2 =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_kept2_1')));
+
+      expect(_overlaps(plain, kept1), isFalse);
+      expect(_overlaps(plain, kept2), isFalse);
+      expect(_overlaps(kept1, kept2), isFalse);
+      expect(kept1.left, greaterThanOrEqualTo(plain.right),
+          reason: 'the kept tiles are on the right of the tile they cover');
+      expect(kept2.left, greaterThanOrEqualTo(plain.right));
+    });
+  });
+
+  group('calendar events', () {
+    testWidgets('an event is drawn in a column of its own, beside the tiles',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('a', 60, pinned: DateTime(2030, 3, 15, 10)),
+      ], calendarEvents: [
+        CalendarEvent(
+          id: 'standup',
+          title: 'Standup',
+          start: DateTime(2030, 3, 15, 9, 30),
+          end: DateTime(2030, 3, 15, 10),
+        ),
+      ]));
+
+      final event =
+          tester.getRect(find.byKey(const Key('day_timeline_event_standup')));
+      final tile =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_a_1')));
+
+      expect(event.right, lessThanOrEqualTo(tile.left),
+          reason: 'the event is in the column beside the tiles');
+      expect(_overlaps(event, tile), isFalse);
+    });
+
+    testWidgets('two events over each other sit side by side', (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('a', 60, pinned: DateTime(2030, 3, 15, 11)),
+      ], calendarEvents: [
+        CalendarEvent(
+          id: 'one',
+          title: 'One',
+          start: DateTime(2030, 3, 15, 9, 30),
+          end: DateTime(2030, 3, 15, 10, 30),
+        ),
+        CalendarEvent(
+          id: 'two',
+          title: 'Two',
+          start: DateTime(2030, 3, 15, 10),
+          end: DateTime(2030, 3, 15, 10, 45),
+        ),
+      ]));
+
+      final one =
+          tester.getRect(find.byKey(const Key('day_timeline_event_one')));
+      final two =
+          tester.getRect(find.byKey(const Key('day_timeline_event_two')));
+
+      expect(_overlaps(one, two), isFalse,
+          reason: 'the two events the calendar holds over each other do not '
+              'overlap');
+    });
+
+    testWidgets('a tile the user set over an event says so', (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('a', 60, pinned: DateTime(2030, 3, 15, 9, 45)),
+      ], calendarEvents: [
+        CalendarEvent(
+          id: 'standup',
+          title: 'Standup',
+          start: DateTime(2030, 3, 15, 9, 30),
+          end: DateTime(2030, 3, 15, 10),
+        ),
+      ]));
+
+      expect(find.text('Overlaps Standup'), findsOneWidget);
+    });
+
+    testWidgets('with no event the tiles take the whole column',
+        (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60)]));
+
+      final canvas =
+          tester.getRect(find.byKey(const Key('day_timeline_canvas')));
+      final tile =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_a_1')));
+
+      expect(tile.left, closeTo(canvas.left + 56, 0.01),
+          reason: 'the tiles start after the hour gutter');
+      expect(tile.right, closeTo(canvas.right - 14, 0.01),
+          reason: 'the tiles end at the Sprint lane');
+    });
+  });
+
+  group('the states a tile is drawn in', () {
+    testWidgets('an upcoming tile is pale blue with a blue border',
+        (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60)]));
+
+      final colours = _tileColours(tester, 'a');
+      expect(colours.background, const Color(0xFFE6EFFA));
+      expect(colours.border, const Color(0xFF2667B7));
+    });
+
+    testWidgets('a done tile is green with a green border', (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60, isDone: true)]));
+
+      final colours = _tileColours(tester, 'a');
+      expect(colours.background, const Color(0xFFE5F5EB));
+      expect(colours.border, const Color(0xFF16A34A));
+    });
+
+    testWidgets('a running tile is blue with white text', (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60, isRunning: true)]));
+
+      final colours = _tileColours(tester, 'a');
+      expect(colours.background, const Color(0xFF2667B7));
+      expect(colours.border, const Color(0xFF1E4F8F));
+    });
+
+    testWidgets('a tile that was not started has no fill and a dashed border',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('missed', 60),
+        _entry('ahead', 60),
+      ], now: DateTime(2030, 3, 15, 12, 30)));
+
+      final colours = _tileColours(tester, 'missed');
+      expect(colours.background, const Color(0x00000000));
+      expect(colours.border, isNull,
+          reason: 'a dashed border is drawn, not filled in');
+      expect(find.byType(CustomPaint), findsWidgets);
+    });
   });
 
   group('an Outcome kept at the start of its window', () {
@@ -652,27 +927,21 @@ void main() {
         (tester) async {
       // The day runs 09:00 to 17:00. The Outcome is kept at 16:40, and its
       // tile is drawn taller than its fifteen minutes, because it carries a
-      // line of its own to say why. The scrollable content has to be tall
-      // enough to hold it, or the reason is cut off at the bottom of the
-      // day and cannot be scrolled to.
+      // line of its own to say why. The canvas has to be tall enough to hold
+      // it, or the reason is cut off at the bottom of the day.
       await tester.pumpWidget(_app([
         _entry('kept', 15,
             timeContext: _fridayWindow(16 * 60 + 40, 16 * 60 + 50)),
       ], availableMinutes: 480));
 
       final tile = find.byKey(const Key('day_timeline_tile_kept_1'));
-      final timelineScroll = find
-          .ancestor(of: tile, matching: find.byType(SingleChildScrollView))
-          .first;
-      final content =
-          find.descendant(of: timelineScroll, matching: find.byType(SizedBox))
-              .first;
+      final canvas = find.byKey(const Key('day_timeline_canvas'));
 
       final tileRect = tester.getRect(tile);
-      final contentRect = tester.getRect(content);
+      final canvasRect = tester.getRect(canvas);
 
-      expect(tileRect.bottom, lessThanOrEqualTo(contentRect.bottom + 0.01),
-          reason: 'the tile is drawn inside the scrollable content');
+      expect(tileRect.bottom, lessThanOrEqualTo(canvasRect.bottom + 0.01),
+          reason: 'the tile is drawn inside the day');
       expect(find.text('Window too short'), findsOneWidget);
     });
   });

@@ -24,6 +24,7 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
@@ -147,10 +148,11 @@ void main() {
 
   /// Minutes from the top of the timeline to a tile's start.
   double tileMinute(WidgetTester tester, String outcomeId) =>
-      tester
-          .getTopLeft(find.byKey(Key('day_timeline_tile_${outcomeId}_1')))
-          .dy -
-      tester.getTopLeft(find.byType(DragTarget<String>)).dy;
+      (tester
+              .getTopLeft(find.byKey(Key('day_timeline_tile_${outcomeId}_1')))
+              .dy -
+          tester.getTopLeft(find.byType(DragTarget<String>)).dy) /
+      dayTimelinePhonePixelsPerMinute;
 
   testWidgets('a two-hour Outcome on a one-hour window stays whole at the '
       'start of the window, and the plan says why', (tester) async {
@@ -168,7 +170,7 @@ void main() {
         tester
             .getSize(find.byKey(const Key('day_timeline_tile_store_1')))
             .height,
-        120,
+        120 * dayTimelinePhonePixelsPerMinute - 2,
         reason: 'the tile is the whole estimate',
       );
       expect(find.textContaining('Window too short'), findsOneWidget);

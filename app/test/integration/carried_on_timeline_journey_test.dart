@@ -19,6 +19,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/screens/focus_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 
 import '../test_helpers.dart';
 
@@ -117,15 +118,20 @@ void main() {
     await _pumpFrames(tester, frames: 20);
   }
 
+  /// Minutes from the top of the timeline to a tile's start.
   double tileMinute(WidgetTester tester, String outcomeId) =>
-      tester
-          .getTopLeft(find.byKey(Key('day_timeline_tile_${outcomeId}_1')))
-          .dy -
-      tester.getTopLeft(find.byType(DragTarget<String>)).dy;
+      (tester
+              .getTopLeft(find.byKey(Key('day_timeline_tile_${outcomeId}_1')))
+              .dy -
+          tester.getTopLeft(find.byType(DragTarget<String>)).dy) /
+      dayTimelinePhonePixelsPerMinute;
 
   /// Start A, carry on regardless, confirm; then come back to Now.
   Future<void> carryOnRegardlessAndReturn(WidgetTester tester) async {
-    await tester.tap(find.widgetWithText(FilledButton, 'Start').first);
+    final start = find.widgetWithText(FilledButton, 'Start').first;
+    // The day timeline is taller now, so the row may be below the fold.
+    await tester.ensureVisible(start);
+    await tester.tap(start);
     await _pumpFrames(tester);
     await tester.tap(find.byKey(const Key('timeboxed_gate_regardless')));
     await _pumpFrames(tester);
@@ -159,6 +165,9 @@ void main() {
             greaterThanOrEqualTo(48));
       }
 
+      // The notice sits above the timeline, which the page may have scrolled
+      // past to reach the row.
+      await tester.ensureVisible(find.byKey(const Key('day_timeline_moved_ok')));
       await tester.tap(find.byKey(const Key('day_timeline_moved_ok')));
       await _pumpFrames(tester);
       expect(find.byKey(const Key('day_timeline_moved_notice')), findsNothing);
@@ -177,6 +186,9 @@ void main() {
       await carryOnRegardlessAndReturn(tester);
       expect(tileMinute(tester, 'b'), greaterThan(bBefore));
 
+      // The notice sits above the timeline, which the page may have scrolled
+      // past to reach the row.
+      await tester.ensureVisible(find.byKey(const Key('day_timeline_moved_undo')));
       await tester.tap(find.byKey(const Key('day_timeline_moved_undo')));
       await _pumpFrames(tester);
 
