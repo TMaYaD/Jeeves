@@ -260,9 +260,8 @@ class DeviceNames {
   /// absent, tombstoned or not a name, is `null`: the caller phrases the
   /// `null` case in its own words.
   ///
-  /// **The resolver never returns an id.** A name that is exactly the id it
-  /// was asked about is refused, so no caller can put a raw id on screen by
-  /// accident.
+  /// **The resolver never returns an id.** A name that is the id it was asked
+  /// about is refused, so no caller can put a raw id on screen by accident.
   Future<String?> nameOf(String userId, String nodeId) async {
     final hex = memberIdToHex(nodeId);
     if (!memberIdHexPattern.hasMatch(hex)) return null;
@@ -272,7 +271,7 @@ class DeviceNames {
     final stored = await _db.userPreferencesDao.get(userId, deviceNameKey(hex));
     final name = _decodeName(stored);
     if (name == null) return null;
-    if (name == hex) return null;
+    if (_namesTheIdItself(name, hex)) return null;
     return name;
   }
 
@@ -299,6 +298,17 @@ class DeviceNames {
     }
   }
 }
+
+/// Whether [name] is the id [hex] itself, in any of the spellings an id takes.
+///
+/// A name is the user's own text and may be anything — the rename dialog
+/// accepts an id like any other word. [memberIdToHex] folds the spellings
+/// together: the bare 32-hex run a clock carries, the dashed UUID a header
+/// carries, and either of them in upper case.
+///
+/// **A name that merely contains an id is not this.** "Kitchen Tablet" and
+/// "Tablet a1b2…" are different names, and the second is the user's to give.
+bool _namesTheIdItself(String name, String hex) => memberIdToHex(name) == hex;
 
 /// Whether the device with id [nodeIdHex] holds a Grant in the control log
 /// [preferencesClient] has applied.

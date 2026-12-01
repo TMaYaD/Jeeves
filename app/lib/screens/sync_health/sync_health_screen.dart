@@ -17,8 +17,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/sync_health_detail_provider.dart';
 import '../../sync/alarm_resolution.dart';
+import '../../sync/hlc.dart';
 import '../../sync/sync_condition_class.dart';
 import '../../sync/sync_health_detail.dart';
+import '../../sync/sync_health_devices.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import 'sync_health_copy.dart';
 
@@ -31,6 +33,12 @@ class SyncHealthScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final userId = ref.watch(currentUserIdProvider);
     final conditions = ref.watch(syncHealthDetailProvider).value ?? const [];
+    // **Empty until the names have been looked up**, and a lookup that fails
+    // leaves it empty: a row with no device says today's sentence, which is
+    // true. No state of this screen shows an id.
+    final devices =
+        ref.watch(syncHealthConditionDevicesProvider).value ??
+            const <String, ConditionDevice>{};
 
     final needsAttention = [
       for (final condition in conditions)
@@ -62,12 +70,14 @@ class SyncHealthScreen extends ConsumerWidget {
               heading: syncHealthNeedsAttentionHeading,
               conditions: needsAttention,
               userId: userId,
+              devices: devices,
             ),
           if (handled.isNotEmpty)
             ..._group(
               heading: syncHealthHandledHeading,
               conditions: handled,
               userId: userId,
+              devices: devices,
             ),
           const SizedBox(height: 24),
         ],
@@ -83,6 +93,7 @@ class SyncHealthScreen extends ConsumerWidget {
     required String heading,
     required List<SyncHealthCondition> conditions,
     required String userId,
+    required Map<String, ConditionDevice> devices,
   }) {
     final byWorkspace = <String, List<SyncHealthCondition>>{};
     for (final condition in conditions) {
@@ -94,7 +105,11 @@ class SyncHealthScreen extends ConsumerWidget {
       for (final entry in byWorkspace.entries) ...[
         ?_workspaceOverline(entry.key, userId),
         for (final condition in entry.value)
-          _ConditionRow(key: conditionRowKey(condition), condition: condition),
+          _ConditionRow(
+            key: conditionRowKey(condition),
+            condition: condition,
+            device: devices[condition.memberId],
+          ),
       ],
     ];
   }
@@ -125,10 +140,18 @@ class SyncHealthScreen extends ConsumerWidget {
 /// class it is*, and the words are resolved here, from the stored code and the
 /// side of the store it came from. `sync_health_copy.dart` still owns every
 /// string — this only picks which of its two lookups applies.
-String sentenceForCondition(SyncHealthCondition condition) =>
+///
+/// **[device] is the device the change was made on, when one is known.** The
+/// screen resolves it and hands it over; the copy decides what to call it.
+String sentenceForCondition(
+  SyncHealthCondition condition, {
+  ConditionDevice? device,
+}) =>
     switch (condition.source) {
-      SyncConditionSource.standingCondition => sentenceForAlarmCode(condition.code),
-      SyncConditionSource.refusedItem => sentenceForRefusalCode(condition.code),
+      SyncConditionSource.standingCondition =>
+        sentenceForAlarmCode(condition.code, device: device),
+      SyncConditionSource.refusedItem =>
+        sentenceForRefusalCode(condition.code, device: device),
     };
 
 /// What identifies a row to the element tree, so an expander stays attached to
@@ -163,17 +186,20 @@ String resolutionLabelForCondition(
 /// One condition: a sentence, when it happened, and the decisions it may be
 /// given.
 ///
-/// Every machine string — the stored code, the member id, the row id, the
-/// engine's own `detail` — lives inside the expandable, so the collapsed screen
-/// carries none of it (#584 AC-4).
+/// Every machine string — the stored code, the row id, the engine's own
+/// `detail` — lives inside the expandable, so the collapsed screen carries
+/// none of it (#584 AC-4). **No id is shown anywhere, collapsed or expanded.**
 ///
 /// **The buttons sit below the tile, not inside it.** The tile's own touch is
 /// the expander, and a button nested in it would be competing with the expander
 /// for the same touch — so the decisions are a sibling of the tile, under the
 /// sentence they belong to.
 class _ConditionRow extends ConsumerStatefulWidget {
-  const _ConditionRow({super.key, required this.condition});
+  const _ConditionRow({super.key, required this.condition, this.device});
   final SyncHealthCondition condition;
+
+  /// The device the change was made on, when the screen could name it.
+  final ConditionDevice? device;
 
   @override
   ConsumerState<_ConditionRow> createState() => _ConditionRowState();
@@ -231,7 +257,7 @@ class _ConditionRowState extends ConsumerState<_ConditionRow> {
             tilePadding: const EdgeInsets.symmetric(horizontal: 16),
             childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             title: Text(
-              sentenceForCondition(condition),
+              sentenceForCondition(condition, device: widget.device),
               style: const TextStyle(fontSize: 14, color: Color(0xFF374151)),
             ),
             subtitle: Padding(
@@ -341,12 +367,26 @@ String _whenLine(SyncHealthCondition condition) {
   return parts.join(' · ');
 }
 
+/// The machine strings, for an operator who has to look this up.
+///
+/// **The code and the row id, and the engine's own detail with every id in it
+/// hidden.** The author id is not here at all: the screen names the device
+/// instead, and an id is not a thing to put in front of a user — not even
+/// inside the one place a machine string is allowed.
+///
+/// **The row's own author id is one id the detail can be searched for**, so it
+/// goes even where it is joined to other text and the general rule cannot see
+/// it.
 String _technicalDetail(SyncHealthCondition condition) {
+  final memberId = condition.memberId;
   final lines = <String>[
     condition.code,
     'row ${condition.rowId}',
-    if (condition.memberId != null) 'member ${condition.memberId}',
-    if (condition.detail.isNotEmpty) condition.detail,
+    if (condition.detail.isNotEmpty)
+      syncHealthTextWithoutIds(
+        condition.detail,
+        peerIdHex: memberId == null ? null : memberIdToHex(memberId),
+      ),
   ];
   return lines.join('\n');
 }

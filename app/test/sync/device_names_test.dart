@@ -318,6 +318,9 @@ void main() {
     /// A peer device's id: never one of this device's own ids.
     const peerHex = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
+    /// The same peer, in the dashed UUID form a header carries.
+    const peerDashed = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+
     /// The resolver must never answer with the id it was asked about: an id
     /// on screen is the failure this whole change exists to remove.
     void expectNotAnId(String? name, String id) {
@@ -443,6 +446,36 @@ void main() {
       ).nameOf(_userId, peerHex);
 
       expect(name, isNull);
+    });
+
+    test('a name that is the id in another spelling is not shown', () async {
+      // The id is one thing with three spellings, and a user may type any of
+      // them into the rename dialog. The resolver refuses all of them.
+      for (final spelling in [
+        peerHex,
+        peerHex.toUpperCase(),
+        peerDashed,
+        peerDashed.toUpperCase(),
+      ]) {
+        await store(peerHex, jsonEncode(spelling));
+
+        final name = await names(
+          isVerifiedDevice: (id) async => true,
+        ).nameOf(_userId, peerHex);
+
+        expect(name, isNull, reason: 'the id was shown as "$spelling"');
+      }
+    });
+
+    test('a name that merely contains the id is shown', () async {
+      // The user's own text is theirs: only the id itself is refused.
+      await store(peerHex, jsonEncode('Tablet $peerHex'));
+
+      final name = await names(
+        isVerifiedDevice: (id) async => true,
+      ).nameOf(_userId, peerHex);
+
+      expect(name, 'Tablet $peerHex');
     });
   });
 }
