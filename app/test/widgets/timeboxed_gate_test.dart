@@ -184,7 +184,7 @@ void main() {
     expect(find.text('Sprints past the limit so far: 0'), findsOneWidget);
   });
 
-  testWidgets('"Right ho" starts nothing', (tester) async {
+  testWidgets('"Right ho" starts nothing and asks what is next', (tester) async {
     await makeTimeboxed();
     await logTime(const Duration(minutes: 50));
     var started = false;
@@ -195,9 +195,14 @@ void main() {
     await tester.tap(find.byKey(const Key('timeboxed_gate_stop')));
     await settle(tester);
 
-    // The sheet closes and the Sprint does not start.
+    // The gate closes, the Sprint does not start, and the "Approach stopped"
+    // sheet opens: the approach stops at its limit and the user is asked what
+    // is next for the Outcome (issue #49).
     expect(started, isFalse);
     expect(find.byKey(const Key('timeboxed_gate_stop')), findsNothing);
+    expect(find.text('Approach stopped'), findsOneWidget);
+    expect(find.text('Outcome achieved'), findsOneWidget);
+    expect(find.text('More to do…'), findsOneWidget);
   });
 
   testWidgets('"Another sprint, regardless" asks once more, then starts', (
@@ -536,6 +541,13 @@ void main() {
       await settle(tester);
       expect(carriedOn(tester), isEmpty);
 
+      // "Right ho" opens the "Approach stopped" sheet; dismissing it without
+      // a choice closes it and leaves everything as it was.
+      expect(find.text('Approach stopped'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+      expect(find.text('Approach stopped'), findsNothing);
+
       await tester.tap(find.byKey(const Key('open_gate')));
       await settle(tester);
       await tester.tap(find.byKey(const Key('timeboxed_gate_regardless')));
@@ -565,7 +577,10 @@ void main() {
         gateRef!,
         outcomeId: 't1',
         start: () async => throw StateError('another Outcome is running'),
-      ).catchError((Object e) => error = e));
+      ).catchError((Object e) {
+        error = e;
+        return null;
+      }));
       await settle(tester);
       await tester.tap(find.byKey(const Key('timeboxed_gate_regardless')));
       await settle(tester);

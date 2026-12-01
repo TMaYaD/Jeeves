@@ -1096,6 +1096,28 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
+  /// One-shot sibling of [watchActiveSessionTasks], sharing its SQL.
+  ///
+  /// For a reader that is not on a screen watching the stream: awaiting a
+  /// provider's first value from such a path never resolves, because the
+  /// stream stays paused until something listens (docs/TESTING.md § Frontend).
+  Future<List<Todo>> getActiveSessionTasks() async {
+    final rows = await customSelect(
+      'SELECT $_todoColumnsSql FROM todos t '
+      'JOIN focus_session_tasks fst ON fst.task_id = t.id '
+      'WHERE fst.focus_session_id = $_activeSessionIdSql '
+      'ORDER BY fst.position',
+      variables: [],
+      readsFrom: {
+        focusSessionTasks,
+        focusSessions,
+        todos,
+        attachedDatabase.actions,
+      },
+    ).get();
+    return rows.map((r) => todos.map(r.data)).toList();
+  }
+
   /// The start times the user set on the open session's Plan entries
   /// ("Set by you"), keyed by Outcome id. Entries Jeeves places are absent.
   Stream<Map<String, DateTime>> watchActiveSessionPinnedStarts() {

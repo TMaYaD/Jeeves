@@ -6,6 +6,7 @@
 /// the derivation is exercised against the same rows the app reads.
 library;
 
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,28 @@ import '../test_helpers.dart';
 
 const _userId = 'local';
 final _ts = DateTime.utc(2026, 11, 16, 9);
+
+/// Runs [onTimeLogsRead] once, in the middle of the first read of an Action's
+/// TimeLogs, before the statement itself runs. The status read has already
+/// chosen its Action by then, so whatever the hook writes lands exactly
+/// between the read of the Action and the read of its figures.
+class _InterleaveOnTimeLogsRead extends QueryInterceptor {
+  Future<void> Function()? onTimeLogsRead;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final hook = onTimeLogsRead;
+    if (hook != null && statement.contains('"time_logs"')) {
+      onTimeLogsRead = null;
+      await hook();
+    }
+    return super.runSelect(executor, statement, args);
+  }
+}
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -190,5 +213,74 @@ void main() {
     await db.todoDao.updateFields('t1', timeboxed: false, now: _ts);
 
     expect(await status(), isNull);
+  });
+
+  test('the status names the Action it was read from', () async {
+    await db.todoDao.updateFields('t1', timeboxed: true, now: _ts);
+    final current = await db.actionDao.getCurrentAction('t1');
+
+    final read = await readTimeboxedLimitStatusOfAction(db, 't1');
+    expect(read, isNotNull);
+    expect(read!.actionId, current!.id);
+
+    // Not Timeboxed: no status, so no Action id to act on either.
+    await db.todoDao.updateFields('t1', timeboxed: false, now: _ts);
+    expect(await readTimeboxedLimitStatusOfAction(db, 't1'), isNull);
+  });
+
+  test('a replacement between the reads cannot be stopped by the warning '
+      'read for the first Action', () async {
+    final interleave = _InterleaveOnTimeLogsRead();
+    final racing = GtdDatabase(NativeDatabase.memory().interceptWith(interleave));
+    addTearDown(racing.close);
+    await racing.todoDao.insertOutcome(
+      id: 't1',
+      title: 'Write the report',
+      userId: _userId,
+      now: _ts,
+    );
+    await racing.actionDao.setCurrentAction(
+      't1',
+      'Draft',
+      timeEstimate: 30,
+      now: _ts,
+    );
+    await racing.todoDao.updateFields('t1', timeboxed: true, now: _ts);
+    final first = (await racing.actionDao.getCurrentAction('t1'))!;
+
+    // Sync replaces Action A with Action B while the status is being read:
+    // A is closed first so that B is a row of its own.
+    interleave.onTimeLogsRead = () async {
+      await racing.actionDao.completeCurrentAction('t1', now: _ts);
+      await racing.actionDao.setCurrentAction(
+        't1',
+        'Replacement',
+        timeEstimate: 30,
+        now: _ts,
+      );
+    };
+
+    final read = await readTimeboxedLimitStatusOfAction(racing, 't1');
+
+    expect(interleave.onTimeLogsRead, isNull, reason: 'the hook ran');
+    final replacement = (await racing.actionDao.getCurrentAction('t1'))!;
+    expect(replacement.id, isNot(first.id), reason: 'A was replaced by B');
+    // The warning belongs to A, not to the Action current when it finished.
+    expect(read, isNotNull);
+    expect(read!.actionId, first.id);
+    expect(read.actionId, isNot(replacement.id));
+
+    // Acting on that warning cannot stop B.
+    await expectLater(
+      racing.actionDao.stopCurrentActionAtLimit(
+        't1',
+        expectedActionId: read.actionId,
+        now: _ts,
+      ),
+      throwsA(anything),
+    );
+    final after = (await racing.actionDao.getCurrentAction('t1'))!;
+    expect(after.id, replacement.id);
+    expect(after.stoppedAtLimitAt, isNull);
   });
 }

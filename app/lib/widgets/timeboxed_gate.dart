@@ -1,13 +1,16 @@
 /// The gate before a Sprint started past a Timeboxed limit (issue #923).
 ///
 /// Nothing is locked. Jeeves advises, and the user chooses: carry on, carry
-/// on regardless (asked once more, then it starts), or raise the estimate,
-/// which moves the limit with it and for good.
+/// on regardless (asked once more, then it starts), raise the estimate,
+/// which moves the limit with it and for good, or stop the approach at its
+/// limit and say what is next for the Outcome (issue #49).
 ///
 /// The gate reads the limit fresh rather than trusting a cached value: a
 /// Sprint can pass the limit while nobody is looking at the surface that
 /// would have shown it.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,14 +24,17 @@ import '../providers/day_timeline_provider.dart'
     show carriedOnSprintsProvider;
 import '../providers/task_detail_provider.dart';
 import '../providers/timeboxed_limit_provider.dart';
+import 'focus_advance.dart';
 import 'meta_chip.dart' show formatMinutesLabel;
 import 'outcome_attribute_editors.dart';
+import 'process_to_handlers.dart' show ProcessAction;
+import 'reclarify_prompt_sheet.dart';
 import 'timeboxed_limit_strip.dart';
 
 /// What the user chose at the gate.
 enum TimeboxedGateChoice {
-  /// "Right ho" — the sheet closes and the Sprint does not start. Nothing is
-  /// written: the user stays where they were.
+  /// "Right ho" — the approach stops at its limit and the user is asked what
+  /// is next for the Outcome (issue #49). The Sprint does not start.
   stop,
 
   /// "Yes, another sprint" — confirmed a second time; the Sprint starts and
@@ -97,14 +103,20 @@ void _closeGateSheet(int sheetId) {
 /// limit has already been passed — in which case Jeeves advises first and the
 /// user chooses.
 ///
-/// "Right ho" starts nothing: the sheet closes and the user stays where they
-/// were. "Another sprint, regardless" asks once more and then starts the
-/// Sprint, leaving the estimate exactly as it was. "Raise the estimate…"
-/// opens the estimate sheet on the first step above the time already logged;
-/// if the raised estimate moves the limit out of the way the Sprint starts
-/// after all, and if it does not, the gate asks again with the figures as they
-/// now stand. Nothing here is locked.
-Future<void> guardSprintPastLimit(
+/// "Right ho" stops the approach at its limit and opens the "Approach
+/// stopped" sheet, which asks what is next for the Outcome (issue #49). The
+/// verdict it collects is returned: the [ProcessAction] that committed, or
+/// null when the user dismissed the sheet without choosing. Nothing is
+/// written until a verdict commits, so a dismissed sheet leaves the Action
+/// current and past its limit, and the next Start asks again.
+///
+/// "Another sprint, regardless" asks once more and then starts the Sprint,
+/// leaving the estimate exactly as it was. "Raise the estimate…" opens the
+/// estimate sheet on the first step above the time already logged; if the
+/// raised estimate moves the limit out of the way the Sprint starts after
+/// all, and if it does not, the gate asks again with the figures as they now
+/// stand. Nothing here is locked.
+Future<ProcessAction?> guardSprintPastLimit(
   BuildContext context,
   WidgetRef ref, {
   required String outcomeId,
@@ -112,57 +124,59 @@ Future<void> guardSprintPastLimit(
 }) async {
   // The screen may already be gone: there is nothing to read the limit for,
   // and nothing to start the Sprint from.
-  if (!context.mounted) return;
+  if (!context.mounted) return null;
   final db = ref.read(databaseProvider);
-  final initial = await readTimeboxedLimitStatus(db, outcomeId);
+  final initialRead = await readTimeboxedLimitStatusOfAction(db, outcomeId);
   // The screen may have gone while the status was being read. Starting the
   // Sprint then would reach through a screen that is no longer there.
-  if (!context.mounted) return;
-  if (initial == null) {
+  if (!context.mounted) return null;
+  if (initialRead == null) {
     await start();
-    return;
+    return null;
   }
+  final initial = initialRead.status;
   var now = ref.read(clockProvider)().toUtc();
   if (!initial.hasPassedAt(now)) {
     await start();
-    return;
+    return null;
   }
   var status = initial;
-  var action = await db.actionDao.getCurrentAction(outcomeId);
-  // The sheet names the Outcome, as the design does; the Action's own text is
-  // the fallback for an Outcome whose title has gone.
+  // The Action the warning is about is the one the figures were read from,
+  // never a second read: a replacement synced between the two would pair one
+  // Action's limit with another's id.
+  var warnedActionId = initialRead.actionId;
   final todo = await db.todoDao.getTodo(outcomeId);
-  if (!context.mounted) return;
+  if (!context.mounted) return null;
   var choice = await showTimeboxedSprintGate(
     context,
-    actionText: todo?.title ?? action?.actionText ?? '',
+    actionText: todo?.title ?? '',
     status: status,
     now: now,
   );
-  if (!context.mounted) return;
+  if (!context.mounted) return null;
   // "Raise the estimate…" opens the estimate sheet. Whatever happens there —
   // saved or cancelled — the gate asks again with the figures as they now
   // stand, so the user is never left without a way on.
   while (choice == TimeboxedGateChoice.raise) {
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
     final saved = await _raiseTheEstimate(context, ref, outcomeId: outcomeId);
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
     if (saved) {
       // A raised estimate moves the limit with it. If the limit is no longer
       // passed, the Sprint starts after all; if it is still passed, the gate
       // asks again with the new figures.
-      final after = await readTimeboxedLimitStatus(db, outcomeId);
-      if (!context.mounted) return;
+      final afterRead = await readTimeboxedLimitStatusOfAction(db, outcomeId);
+      final after = afterRead?.status;
+      if (!context.mounted) return null;
       // The clock is read after the status is loaded: the read takes a
       // moment, and a limit that passed during it must still ask.
       now = ref.read(clockProvider)().toUtc();
       if (after == null || !after.hasPassedAt(now)) {
         await _startAndRememberCarriedOn(ref, outcomeId, start);
-        return;
+        return null;
       }
       status = after;
-      action = await db.actionDao.getCurrentAction(outcomeId);
-      if (!context.mounted) return;
+      warnedActionId = afterRead!.actionId;
     } else {
       // The estimate sheet was open for a while, and the limit may have passed
       // while it was. The figures the sheet shows are counted from this
@@ -171,15 +185,105 @@ Future<void> guardSprintPastLimit(
     }
     choice = await showTimeboxedSprintGate(
       context,
-      actionText: todo?.title ?? action?.actionText ?? '',
+      actionText: todo?.title ?? '',
       status: status,
       now: now,
     );
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
   }
   if (choice == TimeboxedGateChoice.regardless) {
     await _startAndRememberCarriedOn(ref, outcomeId, start);
+    return null;
   }
+  if (choice == TimeboxedGateChoice.stop) {
+    // The Action the warning was about. The sheet stops that one and no
+    // other: if sync swapped it while the gate was open, nothing is stopped.
+    return _askWhatIsNext(
+      context,
+      ref,
+      outcomeId: outcomeId,
+      warnedActionId: warnedActionId,
+    );
+  }
+  return null;
+}
+
+/// Opens the "Approach stopped" sheet and returns the verdict it collected.
+///
+/// The Action the user was working on is closed at its limit by the verdict's
+/// own write, so a sheet dismissed without a choice writes nothing and the
+/// Action stays current (issue #49).
+Future<ProcessAction?> _askWhatIsNext(
+  BuildContext context,
+  WidgetRef ref, {
+  required String outcomeId,
+  required String warnedActionId,
+}) async {
+  final db = ref.read(databaseProvider);
+  final action = await db.actionDao.getCurrentAction(outcomeId);
+  // The warning was about another Action: the user has not been told about
+  // this one, so it is not stopped on that warning.
+  if (action == null || action.id != warnedActionId) return null;
+  final todo = await db.todoDao.getTodo(outcomeId);
+  if (todo == null) return null;
+  if (!context.mounted) return null;
+  // The verdict is read from the write, not from the sheet's own result: a
+  // sheet dismissed while its write was still pending commits the verdict
+  // anyway, and that verdict still counts. So once the sheet is gone, wait
+  // for any write that is still in flight before answering.
+  ProcessAction? committed;
+  Completer<void>? writeInFlight;
+  await ReclarifyPromptSheet.showApproachStopped(
+    context,
+    todo,
+    stoppingActionId: warnedActionId,
+    onVerdictCommitted: (verdict) => committed = verdict,
+    onProcessingChanged: (processing) {
+      if (processing) {
+        writeInFlight = Completer<void>();
+      } else if (writeInFlight != null && !writeInFlight!.isCompleted) {
+        writeInFlight!.complete();
+      }
+    },
+  );
+  final pending = writeInFlight;
+  if (pending != null) await pending.future;
+  return committed;
+}
+
+/// Lands the user after a verdict on an approach stopped at its limit, where
+/// there is no Focus session to carry on in (issue #49).
+///
+/// The Focus list and the Outcome's own screen both start a Sprint through
+/// the gate, so both land here: the same transition message the Active Focus
+/// screen shows after Done, over the Plan's next member. The Outcome just
+/// handled is not offered back — the user has answered for it.
+Future<void> showApproachStoppedLanding(
+  BuildContext context,
+  WidgetRef ref, {
+  required String outcomeId,
+  required ProcessAction? verdict,
+}) async {
+  // One-shot reads: no screen on the way here watches the session's
+  // providers, and a provider nobody listens to never delivers its first
+  // value.
+  final sessionDao = ref.read(databaseProvider).focusSessionDao;
+  final sessionTasks = await sessionDao.getActiveSessionTasks();
+  if (!context.mounted) return;
+  final settlements = await sessionDao.getActiveSessionSettlements();
+  if (!context.mounted) return;
+  showFocusAdvanceSnackBar(
+    context,
+    focusAdvanceMessage(
+      nextTask: focusNextTask(
+        sessionTasks: sessionTasks,
+        completedTodoId: outcomeId,
+        settlements: settlements,
+      ),
+      verdict: verdict,
+      stoppedAtLimit: true,
+    ),
+  );
 }
 
 /// Starts the Sprint, then records that the user carried on past the limit,
@@ -334,9 +438,10 @@ class _TimeboxedGateSheetState extends State<_TimeboxedGateSheet> {
   /// The first ask: Jeeves advises, and the user may stop, carry on
   /// regardless, or raise the estimate.
   ///
-  /// "Right ho" puts stopping first, as the design does: it closes the sheet
-  /// and the Sprint does not start. "Another sprint, regardless" is the way
-  /// on, and it asks once more before it starts anything.
+  /// "Right ho" puts stopping first, as the design does: it stops the
+  /// approach at its limit and asks what is next for the Outcome (issue #49).
+  /// "Another sprint, regardless" is the way on, and it asks once more before
+  /// it starts anything.
   List<Widget> _firstAsk(TimeboxedAdvice advice) {
     return [
       _jeevesPair(advice),
