@@ -163,6 +163,57 @@ void main() {
     });
   });
 
+  // The wizard hosts the step body in a page view that does not scroll, so
+  // the last page has to cope with the space it is given: too little and the
+  // reassurance line would be clipped, too much and the copy must still sit
+  // in the middle of the page rather than be crammed against the top.
+  group('ClarifyStep — the last page fits the page it is given', () {
+    testWidgets('the copy stays readable on a page too short for it',
+        (tester) async {
+      final completeNav =
+          SnapshotNav<String>(items: ['id1', 'id2', 'id3'], index: 3);
+      await tester.pumpWidget(_wrap(SizedBox(
+        height: 100,
+        child: ClarifyStep(
+          nav: completeNav,
+          routings: const {},
+          onAfterRoute: (_) async {},
+          tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
+        ),
+      )));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull,
+          reason: 'the last page must not overflow the page it is given');
+      expect(
+        find.byKey(const Key('clarify_last_page_remaining')),
+        findsOneWidget,
+        reason: 'the reassurance line must survive a short page',
+      );
+    });
+
+    testWidgets('the copy keeps to the middle of a roomy page', (tester) async {
+      final completeNav =
+          SnapshotNav<String>(items: ['id1', 'id2', 'id3'], index: 3);
+      await tester.pumpWidget(_wrap(ClarifyStep(
+        nav: completeNav,
+        routings: const {},
+        onAfterRoute: (_) async {},
+        tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
+      )));
+      await tester.pumpAndSettle();
+
+      // The default test page is 600 tall. A page that scrolls but packs its
+      // copy against the top would put the reassurance line near the header
+      // instead of in the middle of the page.
+      expect(
+        tester.getTopLeft(find.byKey(const Key('clarify_last_page_remaining')))
+            .dy,
+        greaterThan(150),
+      );
+    });
+  });
+
   group('ClarifyStep — the last page copy', () {
     test('a seeded draw is stable', () {
       const tally = ClarifyTally(clarifiedCount: 2, skippedCount: 1);

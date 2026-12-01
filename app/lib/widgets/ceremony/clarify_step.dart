@@ -381,6 +381,11 @@ class _ClarifyLastPageState extends State<_ClarifyLastPage> {
 
 /// The last page's layout: an icon over its headline, and — when the user set
 /// Captures aside — a reassurance line under it.
+///
+/// The body scrolls, because the wizard's page view does not: on a short
+/// page, or at a large text scale, the reassurance line needs more height
+/// than the page area gives it and would otherwise be clipped. The copy keeps
+/// to the middle of the page when there is room for it.
 class _LastPageBody extends StatelessWidget {
   const _LastPageBody({required this.headline, this.remaining});
 
@@ -391,35 +396,45 @@ class _LastPageBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.inbox_outlined, size: 56, color: Colors.grey[300]),
-          const SizedBox(height: 16),
-          Text(
-            headline,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: Colors.grey[600],
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        // At least the height of the page, so the copy sits in the middle of
+        // it rather than against the top of the scroll area.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.inbox_outlined, size: 56, color: Colors.grey[300]),
+                const SizedBox(height: 16),
+                Text(
+                  headline,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey[600],
+                  ),
+                ),
+                if (remaining != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    remaining!,
+                    key: const Key('clarify_last_page_remaining'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.grey[500],
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          if (remaining != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              remaining!,
-              key: const Key('clarify_last_page_remaining'),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey[500],
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
