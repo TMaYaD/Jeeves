@@ -469,6 +469,13 @@ jobs:
       # the action runs its script outside the job's working-directory.
       - name: Start each release APK on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        # The APK paths come from this run's own build artefacts, so they are
+        # not untrusted input — but they are passed through the environment
+        # rather than pasted into the shell line, so a path can never be
+        # read as shell syntax.
+        env:
+          APK: ${{ steps.find_apks.outputs.apk }}
+          SEEKER: ${{ steps.find_apks.outputs.seeker }}
         with:
           api-level: 34
           arch: x86_64
@@ -476,8 +483,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           disable-animations: true
           script: |
-            ./infra/ci/android-start-check.sh "${{ steps.find_apks.outputs.apk }}" loonyb.in.jeeves
-            ./infra/ci/android-start-check.sh "${{ steps.find_apks.outputs.seeker }}" loonyb.in.jeeves
+            ./infra/ci/android-start-check.sh "$APK" loonyb.in.jeeves
+            ./infra/ci/android-start-check.sh "$SEEKER" loonyb.in.jeeves
 
   build-web:
     name: Build Web
