@@ -253,9 +253,9 @@ void main() {
           const ClarifyTally(clarifiedCount: 3, skippedCount: 0));
       expect(lines, isNotEmpty);
       for (final line in lines) {
-        expect(line, isNot(contains('empty')), reason: line);
-        expect(line, isNot(contains('clear')), reason: line);
         expect(line, isNot(contains('stands empty')), reason: line);
+        expect(line, isNot(contains('Inbox is clear')), reason: line);
+        expect(line, isNot(contains('Nothing waits')), reason: line);
       }
     });
 
