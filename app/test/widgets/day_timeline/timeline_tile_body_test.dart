@@ -260,6 +260,20 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('a tile with room for the chip says the clash once', (tester) async {
+    final semantics = tester.ensureSemantics();
+    // The tile has room for the chip that names the event, so the chip says
+    // it in words and the mark beside the title says nothing: a screen
+    // reader hears the clash once, not twice.
+    await tester.pumpWidget(_tile(80, clash: 'Lunch'));
+
+    expect(find.text('Overlaps Lunch'), findsOneWidget,
+        reason: 'the chip names the event');
+    expect(find.bySemanticsLabel('Overlaps Lunch'), findsOneWidget,
+        reason: 'the chip says the clash once, and the mark says nothing');
+    semantics.dispose();
+  });
+
   group('a tile in a narrow lane', () {
     testWidgets('the title keeps the room it needs, and the state’s mark '
         'gives way', (tester) async {
@@ -308,6 +322,30 @@ void main() {
           reason: 'the title is not squeezed out of the row');
       expect(find.bySemanticsLabel('Done'), findsNothing,
           reason: 'the mark gives way rather than take the title’s room');
+    });
+
+    testWidgets('at twice the text size the marks give way before the title '
+        'does', (tester) async {
+      final semantics = tester.ensureSemantics();
+      // The tile's lines are 44 pixels wide, which is enough for the clash
+      // mark at the usual text size. At twice the text size the title needs
+      // twice the room to be read in, so neither mark is worth its room and
+      // the title keeps the whole row.
+      await tester.pumpWidget(_tile(30,
+          title: 'A title too long for the row',
+          width: _tileWidth(44),
+          state: TimelineTileState.done,
+          clash: 'Lunch',
+          textScale: 2.0));
+
+      expect(find.bySemanticsLabel('Done'), findsNothing,
+          reason: 'the state’s mark gives way before the clash mark');
+      expect(find.bySemanticsLabel('Overlaps Lunch'), findsNothing,
+          reason: 'the clash mark gives way rather than squeeze the title');
+      expect(tester.getSize(find.textContaining('A title too long')).width,
+          greaterThanOrEqualTo(44),
+          reason: 'the title keeps the whole row');
+      semantics.dispose();
     });
   });
 

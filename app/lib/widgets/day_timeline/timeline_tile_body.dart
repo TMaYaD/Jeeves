@@ -27,12 +27,23 @@ const double timelineTileTagsHeight = 56.0;
 /// it, one after another.
 const int timelineTileSprintListMinutes = 120;
 
-/// The width the title keeps of its row when marks stand before it.
+/// The width the title keeps of its row when marks stand before it, at the
+/// usual text size.
 ///
 /// A mark is only worth the room it takes while the title can still be read.
 /// This is about three characters of the title at the usual text size: below
 /// it the title is an ellipsis and nothing else, so the marks give way.
 const double timelineTileMinMarkedTitleWidth = 24.0;
+
+/// The width the title keeps of its row when marks stand before it, at the
+/// text size in force.
+///
+/// The floor is a number of characters of the title, so it grows with the
+/// text size: a character at twice the text size is twice as wide, and the
+/// title would be an ellipsis and nothing else in the same room.
+double timelineTileMinMarkedTitleWidthAt(TextScaler scaler) =>
+    timelineTileMinMarkedTitleWidth *
+    (scaler.scale(timelineTileTitleFontSize) / timelineTileTitleFontSize);
 
 /// The colours a timeline tile is drawn in.
 class TimelineTileColors {
@@ -95,9 +106,14 @@ class TimelineTileColors {
       };
 }
 
+/// The size of a tile's title, in the text size in force.
+const double timelineTileTitleFontSize = 13.0;
+
 /// The style of a tile's title.
-TextStyle timelineTileTitleStyle(Color color) =>
-    TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color);
+TextStyle timelineTileTitleStyle(Color color) => TextStyle(
+    fontSize: timelineTileTitleFontSize,
+    fontWeight: FontWeight.w600,
+    color: color);
 
 /// The style of a tile's lines under the title.
 TextStyle timelineTileMetaStyle(Color color) =>
@@ -110,6 +126,9 @@ TextStyle timelineTileTagStyle(Color color) =>
 /// The colour of the words on a chip. The chip is white in every state, so
 /// its words are a colour that reads on white.
 const Color timelineTileTagForeground = Color(0xFF18202E);
+
+/// The chip that names the event a tile covers.
+String timelineTileClashChip(String event) => 'Overlaps $event';
 
 /// The height one line of [style] takes at [scaler], measured the way the
 /// widget draws it: the font's own line height at the text size in force.
@@ -221,12 +240,12 @@ class TimelineTileBody extends StatelessWidget {
   /// Why the tile sits at the start of its window; null on an ordinary tile.
   final String? note;
 
-  /// The chips under the tile's lines: "Timeboxed", "Set by you", "Overlaps
-  /// Accountant call".
+  /// The chips under the tile's lines: "Timeboxed", "Set by you".
   final List<String> tags;
 
   /// The event in the calendar the tile covers, when the user set the tile's
-  /// time themselves. The tile carries a mark that says so.
+  /// time themselves. The tile carries a mark that says so, and a chip that
+  /// names it when it has room for one.
   final String? clash;
 
   /// The width the title keeps of a tile's one line, so the words beside it
@@ -275,12 +294,15 @@ class TimelineTileBody extends StatelessWidget {
     // the border that takes a pixel on each side.
     final available =
         height - 2 * timelineTileVerticalPadding - 2 * borderWidth;
+    // The room the title keeps of its row when marks stand before it, at the
+    // text size in force.
+    final titleFloor = timelineTileMinMarkedTitleWidthAt(scaler);
 
     final noteText = note;
     if (noteText != null) {
       if (available < titleHeight) {
         // Only the title itself fits.
-        return _titleRow(colors, titleStyle);
+        return _titleRow(colors, titleStyle, titleFloor, false);
       }
       // The note says why the tile sits at the start of its window, so it
       // always has a line of its own.
@@ -296,10 +318,13 @@ class TimelineTileBody extends StatelessWidget {
         used += metaHeight;
       }
       final tagsRow = _tagsRow(tagStyle);
+      var clashChipShown = false;
       if (tagsRow != null && available >= used + tagRowHeight + _fitSlack) {
         rows.add(_TileRow(tagsRow, tagRowHeight));
+        clashChipShown = clash != null;
       }
-      return _stacked(colors, titleStyle, titleHeight, rows);
+      return _stacked(
+          colors, titleStyle, titleHeight, rows, titleFloor, clashChipShown);
     }
 
     final oneRowHeight =
@@ -309,9 +334,9 @@ class TimelineTileBody extends StatelessWidget {
     if (height < timelineTileOneRowHeight || !stackedFits) {
       if (available < oneRowHeight) {
         // Only the title itself fits.
-        return _titleRow(colors, titleStyle);
+        return _titleRow(colors, titleStyle, titleFloor, false);
       }
-      return _oneRow(colors, titleStyle, metaStyle);
+      return _oneRow(colors, titleStyle, metaStyle, titleFloor, false);
     }
 
     final rows = <_TileRow>[_TileRow(_text(metaText, metaStyle), metaHeight)];
@@ -322,10 +347,13 @@ class TimelineTileBody extends StatelessWidget {
       used += metaHeight;
     }
     final tagsRow = _tagsRow(tagStyle);
+    var clashChipShown = false;
     if (tagsRow != null && available >= used + tagRowHeight + _fitSlack) {
       rows.add(_TileRow(tagsRow, tagRowHeight));
+      clashChipShown = clash != null;
     }
-    return _stacked(colors, titleStyle, titleHeight, rows);
+    return _stacked(
+        colors, titleStyle, titleHeight, rows, titleFloor, clashChipShown);
   }
 
   /// The one-line tile: the marks, the title, and the words beside it.
@@ -337,13 +365,16 @@ class TimelineTileBody extends StatelessWidget {
     TimelineTileColors colors,
     TextStyle titleStyle,
     TextStyle metaStyle,
+    double titleFloor,
+    bool clashChipShown,
   ) {
     final trailing = sprintCount ??
         (state == TimelineTileState.notStarted ? 'Not started' : '');
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final leading = _leadingMarks(colors, width);
+        final leading =
+            _leadingMarks(colors, width, titleFloor, clashChipShown);
         // The room the words beside the title have once the marks and the
         // title's own share are taken out of the row.
         final trailingRoom =
@@ -375,10 +406,12 @@ class TimelineTileBody extends StatelessWidget {
   }
 
   /// The title's line: the marks before the title, and the title itself.
-  Widget _titleRow(TimelineTileColors colors, TextStyle titleStyle) {
+  Widget _titleRow(TimelineTileColors colors, TextStyle titleStyle,
+      double titleFloor, bool clashChipShown) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final leading = _leadingMarks(colors, constraints.maxWidth);
+        final leading = _leadingMarks(
+            colors, constraints.maxWidth, titleFloor, clashChipShown);
         return Row(
           children: [
             for (final mark in leading.marks) mark,
@@ -400,20 +433,19 @@ class TimelineTileBody extends StatelessWidget {
   /// short for the chip that names the event would otherwise hide the clash.
   ///
   /// The title comes first: a mark is only kept while the title would still
-  /// have [timelineTileMinMarkedTitleWidth] pixels to be read in. The marks
-  /// give way in the order the design says — the state's own mark first, the
-  /// clash last — so a tile too narrow for both shows its title alone.
-  ({List<Widget> marks, double width}) _leadingMarks(
-      TimelineTileColors colors, double width) {
+  /// have [titleFloor] pixels to be read in. The marks give way in the order
+  /// the design says — the state's own mark first, the clash last — so a tile
+  /// too narrow for both shows its title alone.
+  ({List<Widget> marks, double width}) _leadingMarks(TimelineTileColors colors,
+      double width, double titleFloor, bool clashChipShown) {
     final stateMark = _stateMark(colors);
-    final clashMark = _clashMark(colors);
+    final clashMark = _clashMark(colors, clashChipShown);
     final marks = <({Widget mark, double width})>[
       if (stateMark != null) (mark: stateMark, width: _stateMarkWidth),
       if (clashMark != null) (mark: clashMark, width: _clashMarkWidth),
     ];
     var used = _marksWidth(marks);
-    while (marks.isNotEmpty &&
-        width - used < timelineTileMinMarkedTitleWidth) {
+    while (marks.isNotEmpty && width - used < titleFloor) {
       marks.removeAt(0);
       used = _marksWidth(marks);
     }
@@ -446,6 +478,8 @@ class TimelineTileBody extends StatelessWidget {
     TextStyle titleStyle,
     double titleHeight,
     List<_TileRow> rows,
+    double titleFloor,
+    bool clashChipShown,
   ) {
     var top = titleHeight;
     final positioned = <Widget>[];
@@ -461,7 +495,8 @@ class TimelineTileBody extends StatelessWidget {
           left: 0,
           top: 0,
           right: 0,
-          child: _titleRow(colors, titleStyle),
+          child:
+              _titleRow(colors, titleStyle, titleFloor, clashChipShown),
         ),
         ...positioned,
       ],
@@ -479,11 +514,15 @@ class TimelineTileBody extends StatelessWidget {
   /// The line of chips under the tile's lines, when the tile is tall enough
   /// for it.
   Widget? _tagsRow(TextStyle tagStyle) {
-    if (tags.isEmpty) return null;
+    final chips = <String>[
+      ...tags,
+      if (clash != null) timelineTileClashChip(clash!),
+    ];
+    if (chips.isEmpty) return null;
     if (height < timelineTileTagsHeight) return null;
     return Row(
       children: [
-        for (final tag in tags)
+        for (final tag in chips)
           Flexible(
             child: Padding(
               padding: const EdgeInsets.only(right: 4),
@@ -540,14 +579,22 @@ class TimelineTileBody extends StatelessWidget {
   /// The mark before the title that says the tile covers an event in the
   /// calendar. The event stands in a column of its own, so the tile is the
   /// only place the clash can be seen.
-  Widget? _clashMark(TimelineTileColors colors) {
+  ///
+  /// The mark speaks for the clash only when the chip that names the event is
+  /// not on the tile: on a tile with room for the chip, the chip says it in
+  /// words and the mark says nothing, so a screen reader hears it once.
+  Widget? _clashMark(TimelineTileColors colors, bool clashChipShown) {
     final event = clash;
     if (event == null) return null;
+    final mark = Icon(Icons.event_busy, size: 13, color: colors.mark);
+    if (clashChipShown) {
+      return ExcludeSemantics(child: mark);
+    }
     return Semantics(
       container: true,
       excludeSemantics: true,
       label: 'Overlaps $event',
-      child: Icon(Icons.event_busy, size: 13, color: colors.mark),
+      child: mark,
     );
   }
 }

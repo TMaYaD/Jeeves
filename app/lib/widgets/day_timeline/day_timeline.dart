@@ -1258,7 +1258,8 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     // The facts the tile carries as chips. Moving the events out from under
     // the tiles hides the overlap, so a tile that covers an event says so —
     // in a chip when it has room for one, and in a mark by its title when it
-    // does not.
+    // does not. The tile body draws that chip: it is the one that knows
+    // whether the chip has room on the tile.
     final overlapping = _overlappingEvent(piece);
     final clashTitle = overlapping == null
         ? null
@@ -1266,7 +1267,6 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     final tags = <String>[
       if (entry.isTimeboxed) 'Timeboxed',
       if (piece.isPinned) 'Set by you',
-      if (clashTitle != null) 'Overlaps $clashTitle',
     ];
     final left =
         columns.tileLeft + slot.lane * columns.tileWidth / slot.laneCount;
