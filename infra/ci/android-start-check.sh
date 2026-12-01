@@ -58,7 +58,20 @@ sleep "$start_settle_seconds"
 # other half: a process can be alive and still have crashed earlier, and the
 # trace names the fault.
 pid="$(adb shell pidof "$package" 2>/dev/null | tr -d '\r' || true)"
-crash_buffer="$(adb logcat -b crash -d 2>/dev/null || true)"
+
+# The crash buffer has to be readable. A failed read means the buffer is
+# unknown, and an unknown buffer is not an empty one: the check has not
+# established that the app did not crash, so it fails. Swallowing the failure
+# would turn a broken read into a pass — the one outcome this check must not
+# produce.
+crash_buffer=''
+if ! crash_buffer="$(adb logcat -b crash -d)"; then
+  echo "::error::Could not read the crash buffer for ${package}."
+  echo "--- last 300 lines of the log ---"
+  adb logcat -d 2>/dev/null | tail -300 || true
+  adb uninstall "$package" || true
+  exit 1
+fi
 
 # The crash buffer is matched by the shell, not by a pipeline. A pipeline
 # loses this test exactly when it matters: `grep -q` stops at the first

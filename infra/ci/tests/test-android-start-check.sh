@@ -41,7 +41,7 @@ fi
 
 # The stub answers the two questions the script asks. STUB_PID is the
 # package's process id (empty when the app has died); STUB_CRASH_FILE is the
-# crash buffer.
+# crash buffer; STUB_CRASH_READ_FAILS makes reading the crash buffer fail.
 mkdir -p "${WORK}/bin"
 cat > "${WORK}/bin/adb" <<'STUB'
 #!/usr/bin/env bash
@@ -54,6 +54,10 @@ case "${command}" in
     ;;
   logcat)
     if [ "${1:-}" = "-b" ] && [ "${2:-}" = "crash" ] && [ "${3:-}" = "-d" ]; then
+      if [ -n "${STUB_CRASH_READ_FAILS:-}" ]; then
+        echo 'adb: cannot open the crash buffer' >&2
+        exit 1
+      fi
       cat "${STUB_CRASH_FILE:-/dev/null}"
     fi
     exit 0
@@ -159,6 +163,13 @@ start_case "the app is alive and a crash buffer over 128 KB names it"
 export STUB_PID=1234 STUB_CRASH_FILE="${CRASH_OURS_BIG}"
 run_check "${APK}"
 expect_rc 1 "a very big crash buffer fails the check"
+
+start_case "the crash buffer cannot be read"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}" STUB_CRASH_READ_FAILS=1
+run_check "${APK}"
+expect_rc 1 "an unreadable crash buffer fails the check"
+expect_says "Could not read the crash buffer" "says the crash buffer could not be read"
+unset STUB_CRASH_READ_FAILS
 
 start_case "called with the wrong number of arguments"
 OUT=$("${START_CHECK}" "${APK}" 2>&1); RC=$?
