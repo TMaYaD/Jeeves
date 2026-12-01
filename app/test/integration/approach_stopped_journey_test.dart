@@ -55,6 +55,20 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Records every route pushed or replaced onto the navigator, so a test can
+/// count landings instead of counting what happens to be visible.
+class _RouteLog extends NavigatorObserver {
+  final pushed = <String>[];
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      pushed.add(route.settings.name ?? route.settings.toString());
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      pushed.add(newRoute?.settings.name ?? '$newRoute');
+}
+
 /// Runs [body] over the real Task detail screen, with Focus Mode stubbed as a
 /// plain screen: the Sprint never starts on the paths this journey walks.
 Future<void> _withApp(
@@ -62,6 +76,7 @@ Future<void> _withApp(
   GtdDatabase db,
   Future<void> Function() body, {
   required List<Todo> sessionTasks,
+  NavigatorObserver? observer,
 }) async {
   // The Plan is a real open session, and nothing on screen watches it: the
   // landing has to read it cold, as it does when the user comes to the
@@ -74,6 +89,7 @@ Future<void> _withApp(
   );
 
   final router = GoRouter(
+    observers: [?observer],
     initialLocation: '/task/$_outcomeId',
     routes: [
       GoRoute(
@@ -437,6 +453,7 @@ void main() {
     final seeded = await tester.runAsync(() => _seed(db));
     final sessionTasks = <Todo>[seeded!.first, seeded[1]];
 
+    final routes = _RouteLog();
     await _withApp(tester, db, () async {
       await _settle(tester);
       await _rightHo(tester);
@@ -457,6 +474,14 @@ void main() {
       // Dismiss while the write is pending: tap the barrier above the sheet.
       await tester.tapAt(const Offset(400, 20));
       await tester.pump(const Duration(milliseconds: 150));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+
+      // The sheet is gone while the write is still held: nothing has landed.
+      expect(find.text('Approach stopped'), findsNothing);
+      expect(find.text('Focus list'), findsNothing);
+      expect(routes.pushed.where((r) => r == '/focus'), isEmpty);
 
       release.complete();
       await tester.runAsync(() => holder);
@@ -468,10 +493,19 @@ void main() {
       final row = await tester.runAsync(() => db.todoDao.getTodo(_outcomeId));
       expect(row!.intent, 'maybe');
 
-      // The landing happened, exactly once.
+      // The landing happened: one navigation to Focus, one message.
+      expect(routes.pushed.where((r) => r == '/focus'), hasLength(1));
       expect(find.text('Focus list'), findsOneWidget);
       expect(find.text('Stopped there. Next up: Pay the invoice'),
           findsOneWidget);
-    }, sessionTasks: sessionTasks);
+
+      // Nothing lands a second time: let every queued message run its course.
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 5));
+      }
+      expect(routes.pushed.where((r) => r == '/focus'), hasLength(1));
+      expect(find.text('Stopped there. Next up: Pay the invoice'),
+          findsNothing);
+    }, sessionTasks: sessionTasks, observer: routes);
   });
 }
