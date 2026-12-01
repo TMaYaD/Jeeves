@@ -66,8 +66,8 @@ def open_drawer(d):
     The hamburger is the shared title bar's leading button. Its position is
     computed from the layout, not measured: the title bar's row sits at
     y 170 and the leading's centre is 40dp from the left edge (105px on a
-    1080-wide screen at dpr 2.625). The drawer is open when its Search row
-    is on screen.
+    1080-wide screen at dpr 2.625); the older large-header row at y 423 is
+    tried second. The drawer is open when its Search row is on screen.
     """
     for x, y in ((105, 170), (105, 423)):
         d.click(x, y)
