@@ -41,19 +41,18 @@ final _filterOutlined = find.byIcon(Icons.filter_alt_outlined);
 /// Bounded frames: long enough for a drawer animation to finish, and for a
 /// live Drift stream's first emission to land.
 ///
-/// The real event queue is drained without elapsing the fake clock: the
-/// emission arrives on the real loop, and advancing the fake clock would only
-/// re-trigger every pending drift timer without moving the data along.
+/// The emission arrives on the real event loop, so the queue is drained inside
+/// `runAsync`; the frames are bounded, so a pending animation cannot spin the
+/// wait for ever.
 Future<void> _settle(WidgetTester tester, [int frames = 6]) async {
   for (var i = 0; i < frames; i++) {
-    await tester.runAsync(() => pumpEventQueue(),
-        additionalTime: Duration.zero);
+    await tester.runAsync(() => pumpEventQueue());
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
 
-/// Waits for [finder] to match, on the real event loop, without elapsing the
-/// fake clock — the same reason [_settle] does.
+/// Waits for [finder] to match, on the real event loop — the same reason
+/// [_settle] does.
 ///
 /// Bounded, so a row that never arrives fails the test rather than hanging it.
 Future<void> _untilFound(
@@ -62,8 +61,7 @@ Future<void> _untilFound(
   int rounds = 20,
 }) async {
   for (var i = 0; i < rounds && finder.evaluate().isEmpty; i++) {
-    await tester.runAsync(() => pumpEventQueue(),
-        additionalTime: Duration.zero);
+    await tester.runAsync(() => pumpEventQueue());
     await tester.pump(const Duration(milliseconds: 50));
   }
 }
@@ -258,6 +256,6 @@ void main() {
     await tester.runAsync(() async {
       container.dispose();
       await pumpEventQueue();
-    }, additionalTime: Duration.zero);
+    });
   });
 }
