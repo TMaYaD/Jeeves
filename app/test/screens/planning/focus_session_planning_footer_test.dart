@@ -74,25 +74,6 @@ FocusSessionPlanningState _stateOf(WidgetTester tester) {
 /// sleep) before settling the frame — see [settleWithRealAsync].
 Future<void> _settle(WidgetTester tester) => settleWithRealAsync(tester);
 
-/// Drains the real event queue and pumps frames **without** asking the tree
-/// to settle.
-///
-/// The Clarify Inbox's last page shows a spinner until the database answers
-/// with the snapshot's tally, and `pumpAndSettle` would wait for that
-/// animation to end — forever — instead of letting the real-async emission
-/// land. The pumped clock still carries the footer's button swap to its end.
-Future<void> _drain(WidgetTester tester, {int rounds = 12}) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(() => pumpEventQueue());
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-  // The wizard's page transition absorbs footer taps until it settles, and
-  // its completion callback clears that guard in a microtask — let it land
-  // before the next tap.
-  await tester.runAsync(() => pumpEventQueue());
-  await tester.pump();
-}
-
 /// Every performance now opens on the duration-estimate intro (#486, step 0).
 /// These footer tests exercise the working steps, so cross from the intro into
 /// Clarify Inbox (step 1) first.
@@ -161,7 +142,7 @@ void main() {
       expect(find.byKey(_skipKey), findsOneWidget);
 
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       // Cursor is now past the end (isComplete) — footer swaps to Next step.
       expect(_stateOf(tester).inboxNav.isComplete, isTrue);
@@ -187,7 +168,7 @@ void main() {
 
       // Skip sets the rest of the inbox aside: one tap, and the walk is over.
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       // The last page is showing, not a spinner waiting for the counts.
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -230,7 +211,7 @@ void main() {
       expect(find.byKey(_skipKey), findsOneWidget);
 
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       // Skip sets the rest of the inbox aside: the walk is over, so the
       // footer offers Next step rather than another Skip.
@@ -252,16 +233,16 @@ void main() {
 
       // Past the inbox, into Review Tasks.
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
       await tester.tap(find.byKey(_nextKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       expect(_stateOf(tester).currentStep, 2);
       expect(_stateOf(tester).reviewNav.length, 2);
       expect(find.byKey(_skipKey), findsOneWidget);
 
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       // Review Tasks' Skip still advances one item — it does not end the step.
       expect(_stateOf(tester).reviewNav.index, 1);
@@ -358,7 +339,7 @@ void main() {
       await _advancePastIntro(tester);
 
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       // Cross from Clarify Inbox into Review Tasks. Nothing needs review,
       // but the step still renders (CONTEXT.md § Wizard: no auto-skip).
@@ -397,7 +378,7 @@ void main() {
       final skipSlotSize = tester.getSize(find.byKey(_slotKey));
 
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       // Next step is showing — the OutlinedButton ↔ FilledButton swap must not
       // change the slot's size.

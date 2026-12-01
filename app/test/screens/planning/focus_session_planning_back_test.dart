@@ -72,25 +72,6 @@ Future<void> _insertInbox(GtdDatabase db, String id) async {
 /// sleep) before settling the frame — see [settleWithRealAsync].
 Future<void> _settle(WidgetTester tester) => settleWithRealAsync(tester);
 
-/// Drains the real event queue and pumps frames **without** asking the tree
-/// to settle.
-///
-/// The Clarify Inbox's last page shows a spinner until the database answers
-/// with the snapshot's tally, and `pumpAndSettle` would wait for that
-/// animation to end — forever — instead of letting the real-async emission
-/// land.
-Future<void> _drain(WidgetTester tester, {int rounds = 12}) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(() => pumpEventQueue());
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-  // The wizard's page transition absorbs footer taps until it settles, and
-  // its completion callback clears that guard in a microtask — let it land
-  // before the next tap.
-  await tester.runAsync(() => pumpEventQueue());
-  await tester.pump();
-}
-
 /// The text the clarify card currently holds in its title field.
 String _titleText(WidgetTester tester) =>
     tester
@@ -158,7 +139,7 @@ void main() {
       await advancePastIntro(tester, container);
 
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       // Skip set the rest of the inbox aside: the cursor is at the end.
       expect(container.read(focusSessionPlanningProvider).inboxNav.index, 2);
@@ -289,7 +270,7 @@ void main() {
 
       // Skip sets the rest of the inbox aside — the walk is over.
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
       expect(container.read(focusSessionPlanningProvider).inboxNav.isComplete,
           isTrue);
 
@@ -316,7 +297,7 @@ void main() {
       await advancePastIntro(tester, container);
 
       await tester.tap(find.byKey(_skipKey));
-      await _drain(tester);
+      await drainRealAsync(tester);
 
       // Skip set the rest of the inbox aside: the cursor is at the end.
       expect(container.read(focusSessionPlanningProvider).inboxNav.index, 2);
