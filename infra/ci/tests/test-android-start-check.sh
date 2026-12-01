@@ -104,9 +104,9 @@ EMPTY_CRASH="${WORK}/crash-empty.txt"
 CRASH_OURS_SMALL="${WORK}/crash-ours-small.txt"
 printf 'E AndroidRuntime: Process: %s, PID: 3310\n' "${PACKAGE}" > "${CRASH_OURS_SMALL}"
 
-# 94 KB is over a pipe buffer (64 KB on the Linux runners) but under the
-# kernel's limit on the length of a single argument (128 KB), so this is the
-# case where the writer is killed mid-write.
+# 94 KB is over a pipe buffer (64 KB on the Linux runners), so a reader that
+# stops at the first match kills the writer mid-write. That is the case the
+# shell match removes.
 CRASH_OURS_PIPE="${WORK}/crash-ours-pipe.txt"
 {
   printf 'E AndroidRuntime: Process: %s, PID: 3310\n' "${PACKAGE}"
@@ -114,7 +114,7 @@ CRASH_OURS_PIPE="${WORK}/crash-ours-pipe.txt"
   printf '\n'
 } > "${CRASH_OURS_PIPE}"
 
-# The same, but past the kernel's limit on a single argument (128 KB).
+# The same, but far bigger: a crash loop writes megabytes.
 CRASH_OURS_BIG="${WORK}/crash-ours-big.txt"
 {
   printf 'E AndroidRuntime: Process: %s, PID: 3310\n' "${PACKAGE}"
@@ -178,7 +178,7 @@ export STUB_PID=1234 STUB_CRASH_FILE="${CRASH_OURS_PIPE}"
 run_check "${APK}"
 expect_rc 1 "a big crash buffer fails the check"
 
-start_case "the app is alive and a crash buffer over 128 KB names it"
+start_case "the app is alive and a much bigger crash buffer names it"
 export STUB_PID=1234 STUB_CRASH_FILE="${CRASH_OURS_BIG}"
 run_check "${APK}"
 expect_rc 1 "a very big crash buffer fails the check"
