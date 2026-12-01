@@ -14,8 +14,8 @@ import 'tag_list.dart';
 ///
 /// With [cloudOnly] the widget is the searchable tag cloud alone: no applied
 /// row, no dotted `+`. Otherwise it shows the applied tags and a dotted `+`
-/// that reveals the cloud (the drawer's cloud, plus `Add "<name>"` for a name
-/// no tag has yet). Long-pressing a tag opens a palette color picker.
+/// that reveals the cloud (the filter sidebar's cloud, plus `Add "<name>"` for
+/// a name no tag has yet). Long-pressing a tag opens a palette color picker.
 class ContextTagPickerWidget extends ConsumerStatefulWidget {
   const ContextTagPickerWidget({
     super.key,
