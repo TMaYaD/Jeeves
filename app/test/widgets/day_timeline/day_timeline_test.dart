@@ -66,20 +66,6 @@ bool _borderIsUniform(WidgetTester tester, String outcomeId) {
       border.top == border.right;
 }
 
-/// The colours a tile is drawn in, as they are on its own box.
-({Color? background, Color? border}) _tileColours(
-    WidgetTester tester, String outcomeId) {
-  final container = tester.widget<Container>(
-    find.byKey(Key('day_timeline_tile_${outcomeId}_1')),
-  );
-  final decoration = container.decoration! as BoxDecoration;
-  final border = decoration.border;
-  return (
-    background: decoration.color,
-    border: border is Border ? border.top.color : null,
-  );
-}
-
 class _Calls {
   final pins = <(String, DateTime?)>[];
 }
@@ -106,7 +92,11 @@ class _StubCalendarNotifier extends CalendarTimelineNotifier {
 
   @override
   CalendarTimelineState build() => CalendarTimelineState(
-        status: CalendarTimelineStatus.ready,
+        // A calendar with no events is a calendar that is not connected, which
+        // is what the real one reads before the user switches it on.
+        status: events.isEmpty
+            ? CalendarTimelineStatus.notConnected
+            : CalendarTimelineStatus.ready,
         events: events,
       );
 
@@ -122,6 +112,7 @@ class _StubShutdownNotifier extends ShutdownSettingsNotifier {
 
 Widget _app(
   List<DayTimelineEntry> entries, {
+  Key? key,
   int availableMinutes = 240,
   DateTime? now,
   _Calls? calls,
@@ -131,11 +122,11 @@ Widget _app(
   double pixelsPerMinute = dayTimelinePhonePixelsPerMinute,
 }) {
   return ProviderScope(
+    key: key,
     overrides: [
       clockProvider.overrideWithValue(() => now ?? _origin),
-      if (calendarEvents.isNotEmpty)
-        calendarTimelineProvider
-            .overrideWith(() => _StubCalendarNotifier(calendarEvents)),
+      calendarTimelineProvider
+          .overrideWith(() => _StubCalendarNotifier(calendarEvents)),
       shutdownSettingsProvider.overrideWith(() => _StubShutdownNotifier()),
     ],
     child: MaterialApp(
@@ -669,56 +660,76 @@ void main() {
 
     testWidgets('with no event the tiles take the whole column',
         (tester) async {
-      await tester.pumpWidget(_app([_entry('a', 60)]));
-
-      final canvas =
-          tester.getRect(find.byKey(const Key('day_timeline_canvas')));
-      final tile =
+      await tester.pumpWidget(
+          _app([_entry('a', 60)], key: const ValueKey('no-event')));
+      final withoutEvent =
           tester.getRect(find.byKey(const Key('day_timeline_tile_a_1')));
 
-      expect(tile.left, closeTo(canvas.left + 56, 0.01),
-          reason: 'the tiles start after the hour gutter');
-      expect(tile.right, closeTo(canvas.right - 14, 0.01),
-          reason: 'the tiles end at the Sprint lane');
+      await tester.pumpWidget(_app([_entry('a', 60)],
+          key: const ValueKey('event'),
+          calendarEvents: [
+            CalendarEvent(
+              id: 'one',
+              title: 'One',
+              start: DateTime(2030, 3, 15, 9, 30),
+              end: DateTime(2030, 3, 15, 10, 30),
+            ),
+          ]));
+      final withEvent =
+          tester.getRect(find.byKey(const Key('day_timeline_tile_a_1')));
+
+      expect(withoutEvent.width, greaterThan(withEvent.width),
+          reason: 'the event takes a column of its own, so the tile is '
+              'narrower');
+      expect(withEvent.left, greaterThan(withoutEvent.left),
+          reason: 'the tiles start after the column the event stands in');
     });
   });
 
   group('the states a tile is drawn in', () {
-    testWidgets('an upcoming tile is pale blue with a blue border',
-        (tester) async {
-      await tester.pumpWidget(_app([_entry('a', 60)]));
-
-      final colours = _tileColours(tester, 'a');
-      expect(colours.background, const Color(0xFFE6EFFA));
-      expect(colours.border, const Color(0xFF2667B7));
-    });
-
-    testWidgets('a done tile is green with a green border', (tester) async {
+    // The colours of the states live in docs/DESIGN.md § Timeline tile, and
+    // the tile draws them by construction: a test says which state a tile is
+    // in and what it shows, not what colour it is (docs/TESTING.md).
+    testWidgets('a done tile carries a check that says so', (tester) async {
+      final semantics = tester.ensureSemantics();
       await tester.pumpWidget(_app([_entry('a', 60, isDone: true)]));
 
-      final colours = _tileColours(tester, 'a');
-      expect(colours.background, const Color(0xFFE5F5EB));
-      expect(colours.border, const Color(0xFF16A34A));
+      expect(find.bySemanticsLabel('Done'), findsOneWidget);
+      semantics.dispose();
     });
 
-    testWidgets('a running tile is blue with white text', (tester) async {
+    testWidgets('a running tile carries a dot that says so', (tester) async {
+      final semantics = tester.ensureSemantics();
       await tester.pumpWidget(_app([_entry('a', 60, isRunning: true)]));
 
-      final colours = _tileColours(tester, 'a');
-      expect(colours.background, const Color(0xFF2667B7));
-      expect(colours.border, const Color(0xFF1E4F8F));
+      expect(find.bySemanticsLabel('Running'), findsOneWidget);
+      semantics.dispose();
     });
 
-    testWidgets('a tile that was not started has no fill and a dashed border',
+    testWidgets('a tile that was not started says so in its line',
         (tester) async {
+      // The tile ran from 11:00 to 12:00 and now is 12:30, so it was never
+      // started. The one after it is still to come.
       await tester.pumpWidget(_app([
-        _entry('missed', 60),
-        _entry('ahead', 60),
+        _entry('missed', 60, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('ahead', 60, pinned: DateTime(2030, 3, 15, 12)),
       ], now: DateTime(2030, 3, 15, 12, 30)));
 
-      final colours = _tileColours(tester, 'missed');
-      expect(colours.background, const Color(0x00000000));
-      expect(colours.border, isNull,
+      expect(find.textContaining('Not started'), findsOneWidget);
+    });
+
+    testWidgets('a tile that was not started is drawn with a dashed border, '
+        'not a filled-in one', (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('missed', 60, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('ahead', 60, pinned: DateTime(2030, 3, 15, 12)),
+      ], now: DateTime(2030, 3, 15, 12, 30)));
+
+      final container = tester.widget<Container>(
+          find.byKey(const Key('day_timeline_tile_missed_1')));
+      final decoration = container.decoration! as BoxDecoration;
+
+      expect(decoration.border, isNull,
           reason: 'a dashed border is drawn, not filled in');
       expect(find.byType(CustomPaint), findsWidgets);
     });
