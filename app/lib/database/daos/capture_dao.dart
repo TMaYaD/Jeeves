@@ -13,6 +13,7 @@ import '../../utils/uuid.dart';
 import 'package:uuid/enums.dart' show Namespace;
 
 import '../../sync/collection_codecs.dart';
+import '../../models/clarify_tally.dart';
 // The junction family derives its row ids here, so that a plugin which has to
 // name a link — the vault, when a person types a label into a page — reaches
 // the same derivation without the DAO layer. Re-exported so the callers that
@@ -139,6 +140,39 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// Emits null once the row is gone.
   Stream<Capture?> watchCapture(String id) =>
       (select(captures)..where((c) => c.id.equals(id))).watchSingleOrNull();
+
+  /// The clarified / skipped tally of a snapshot of Captures.
+  ///
+  /// Read from the table rather than from the ceremony's session bookkeeping:
+  /// a Capture counts as clarified once `clarified_at` is stamped — a routing,
+  /// the zero-Outcome discard, or an n-m completion — and as skipped while it
+  /// is still in the Inbox. The skipped Captures are exactly the ones that
+  /// come back at the next sitting, so the tally answers "what is left"
+  /// without the ceremony keeping a second bookkeeping of its own.
+  ///
+  /// A Capture that has since been deleted counts in neither column.
+  Stream<ClarifyTally> watchClarifyTally(List<String> captureIds) {
+    if (captureIds.isEmpty) {
+      return Stream.value(
+        const ClarifyTally(clarifiedCount: 0, skippedCount: 0),
+      );
+    }
+    final placeholders = List.filled(captureIds.length, '?').join(', ');
+    return customSelect(
+      'SELECT COUNT(*) AS total, COUNT(captures.clarified_at) AS clarified '
+      'FROM captures WHERE captures.id IN ($placeholders)',
+      variables: [...captureIds.map(Variable.new)],
+      readsFrom: {captures},
+    ).watch().map((rows) {
+      final row = rows.first;
+      final total = row.read<int>('total');
+      final clarified = row.read<int>('clarified');
+      return ClarifyTally(
+        clarifiedCount: clarified,
+        skippedCount: total - clarified,
+      );
+    });
+  }
 
   /// The id of the oldest Capture still in the Inbox (`clarified_at IS NULL`),
   /// skipping [excludingId], or null when none is left. Ties on `created_at`

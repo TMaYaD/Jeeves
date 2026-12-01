@@ -6,13 +6,15 @@
 /// - Snapshot loaded once at flow start (items == null until loaded).
 /// - Index points at the current item.
 /// - Back / forward / skip mutate only the index — pure navigation.
+/// - A step may end its walk early with [skipRest], which jumps the cursor to
+///   the end and remembers where it was, so Back returns to that item.
 ///
 /// Action recording, revert, and per-flow side effects are intentionally
 /// **not** modelled here — those shapes diverge across flows.
 library;
 
 class SnapshotNav<T> {
-  const SnapshotNav({this.items, this.index = 0});
+  const SnapshotNav({this.items, this.index = 0, this.skippedFromIndex});
 
   /// items == null means "not yet loaded".
   /// items == [] means "loaded and empty" (terminal).
@@ -21,6 +23,14 @@ class SnapshotNav<T> {
   /// 0-based cursor into [items]. May equal [items.length] to mean
   /// "all items consumed" (terminal); never less than 0.
   final int index;
+
+  /// The cursor position the walk was at when the user skipped the rest of
+  /// the snapshot. Set by [skipRest]; [previous] returns to it, so Back
+  /// from the end of a skipped walk lands on the Capture the user skipped
+  /// from rather than on the last one in the snapshot.
+  ///
+  /// Null whenever the snapshot was walked item by item — the ordinary case.
+  final int? skippedFromIndex;
 
   /// Convenience empty/unloaded sentinel for state defaults.
   static const SnapshotNav<Never> unloaded = SnapshotNav<Never>();
@@ -52,11 +62,42 @@ class SnapshotNav<T> {
       SnapshotNav<T>(items: newItems, index: 0);
 
   /// Increment the index by one. No bounds check — callers guard.
-  SnapshotNav<T> next() => SnapshotNav<T>(items: items, index: index + 1);
+  SnapshotNav<T> next() => SnapshotNav<T>(
+        items: items,
+        index: index + 1,
+        skippedFromIndex: skippedFromIndex,
+      );
+
+  /// End the walk: jump the cursor to the end of the snapshot, leaving every
+  /// remaining item unconsumed. The item the cursor was on is remembered in
+  /// [skippedFromIndex] so [previous] can return to it.
+  SnapshotNav<T> skipRest() {
+    final list = items;
+    if (list == null) return this;
+    // Already past the end: keep the origin an earlier skip recorded rather
+    // than recording a position that is not an item.
+    final origin = index < list.length ? index : skippedFromIndex;
+    return SnapshotNav<T>(
+      items: list,
+      index: list.length,
+      skippedFromIndex: origin,
+    );
+  }
 
   /// Decrement the index by one, clamped at 0.
-  SnapshotNav<T> previous() =>
-      SnapshotNav<T>(items: items, index: index > 0 ? index - 1 : 0);
+  ///
+  /// From the end of a **skipped** walk this returns to the item the user
+  /// skipped from — the one they were looking at — rather than to the last
+  /// item in the snapshot, and forgets the skipped origin so a second Back
+  /// steps back one item at a time like any other.
+  SnapshotNav<T> previous() {
+    final list = items;
+    final skipped = skippedFromIndex;
+    if (list != null && skipped != null && index >= list.length) {
+      return SnapshotNav<T>(items: list, index: skipped);
+    }
+    return SnapshotNav<T>(items: list, index: index > 0 ? index - 1 : 0);
+  }
 
   /// General copy. `clearItems: true` resets [items] back to null
   /// (used on flow re-entry / shutdown reset).
@@ -68,18 +109,21 @@ class SnapshotNav<T> {
       SnapshotNav<T>(
         items: clearItems ? null : (items ?? this.items),
         index: clearItems ? 0 : (index ?? this.index),
+        skippedFromIndex: clearItems ? null : skippedFromIndex,
       );
 
   @override
   bool operator ==(Object other) =>
       other is SnapshotNav<T> &&
       _listEquals(items, other.items) &&
-      index == other.index;
+      index == other.index &&
+      skippedFromIndex == other.skippedFromIndex;
 
   @override
   int get hashCode => Object.hash(
         items == null ? null : Object.hashAll(items!),
         index,
+        skippedFromIndex,
       );
 }
 

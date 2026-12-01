@@ -71,4 +71,80 @@ void main() {
       expect(cleared.index, 0);
     });
   });
+
+  group('SnapshotNav.skipRest', () {
+    test('skipping the rest from the first item lands on the end', () {
+      final nav = const SnapshotNav<int>().withItems([10, 20, 30]).skipRest();
+      expect(nav.isComplete, isTrue);
+      expect(nav.index, 3);
+      expect(nav.current, isNull);
+      expect(nav.canGoBack, isTrue);
+    });
+
+    test('Back from a skipped walk returns to the item it was skipped from',
+        () {
+      final nav = const SnapshotNav<int>().withItems([10, 20, 30]).skipRest();
+      final back = nav.previous();
+      expect(back.index, 0);
+      expect(back.current, 10);
+      expect(back.isComplete, isFalse);
+      expect(back.skippedFromIndex, isNull);
+    });
+
+    test('Back from a skip taken mid-walk returns to that item, and a second '
+        'Back steps back by one', () {
+      final nav = const SnapshotNav<int>()
+          .withItems([10, 20, 30])
+          .next()
+          .skipRest();
+      expect(nav.index, 3);
+
+      final back = nav.previous();
+      expect(back.index, 1);
+      expect(back.current, 20);
+
+      expect(back.previous().index, 0);
+    });
+
+    test('Back after an ordinary walk still goes to the last item', () {
+      final nav = const SnapshotNav<int>()
+          .withItems([10, 20, 30])
+          .next()
+          .next()
+          .next();
+      expect(nav.index, 3);
+      expect(nav.previous().index, 2);
+      expect(nav.previous().current, 30);
+    });
+
+    test('loading a new snapshot clears the skipped origin', () {
+      final nav = const SnapshotNav<int>().withItems([10, 20, 30]).skipRest();
+      final reloaded = nav.withItems([1, 2]);
+      expect(reloaded.skippedFromIndex, isNull);
+      expect(reloaded.index, 0);
+      // With no origin recorded, Back walks back one item at a time.
+      expect(reloaded.previous().index, 0);
+    });
+
+    test('clearing the snapshot clears the skipped origin', () {
+      final nav = const SnapshotNav<int>().withItems([10, 20, 30]).skipRest();
+      final cleared = nav.copyWith(clearItems: true);
+      expect(cleared.isLoaded, isFalse);
+      expect(cleared.skippedFromIndex, isNull);
+    });
+
+    test('equality takes the skipped origin into account', () {
+      final skipped = const SnapshotNav<int>().withItems([1, 2, 3]).skipRest();
+      final walked = const SnapshotNav<int>()
+          .withItems([1, 2, 3])
+          .next()
+          .next()
+          .next();
+      expect(skipped, isNot(equals(walked)));
+      expect(
+        skipped,
+        equals(const SnapshotNav<int>().withItems([1, 2, 3]).skipRest()),
+      );
+    });
+  });
 }
