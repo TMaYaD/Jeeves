@@ -152,10 +152,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(
-        find.text(clarifyLastPageCopyLines(const ClarifyTally.unavailable()).single),
-        findsOneWidget,
-      );
+      final unavailableLine =
+          clarifyLastPageCopyLines(const ClarifyTally.unavailable()).single;
+      expect(find.text(unavailableLine), findsOneWidget);
       expect(
         find.byKey(const Key('clarify_last_page_remaining')),
         findsNothing,
@@ -228,8 +227,8 @@ void main() {
     });
 
     test('a sitting whose Captures are all gone claims no count', () {
-      final lines =
-          clarifyLastPageCopyLines(const ClarifyTally(clarifiedCount: 0, skippedCount: 0));
+      final lines = clarifyLastPageCopyLines(
+          const ClarifyTally(clarifiedCount: 0, skippedCount: 0));
       expect(lines, isNotEmpty);
       for (final line in lines) {
         expect(line, isNot(contains('0 Captures')), reason: line);
@@ -240,8 +239,8 @@ void main() {
     test('a sitting that clarified nothing says so, rather than counting '
         'zero Captures', () {
       // Skip on the first Capture: nothing clarified, everything set aside.
-      final lines =
-          clarifyLastPageCopyLines(const ClarifyTally(clarifiedCount: 0, skippedCount: 3));
+      final lines = clarifyLastPageCopyLines(
+          const ClarifyTally(clarifiedCount: 0, skippedCount: 3));
       expect(lines, isNotEmpty);
       for (final line in lines) {
         expect(line, isNot(contains('0 Captures')), reason: line);
@@ -250,8 +249,8 @@ void main() {
     });
 
     test('the all-done lines do not claim the Inbox is empty', () {
-      final lines =
-          clarifyLastPageCopyLines(const ClarifyTally(clarifiedCount: 3, skippedCount: 0));
+      final lines = clarifyLastPageCopyLines(
+          const ClarifyTally(clarifiedCount: 3, skippedCount: 0));
       expect(lines, isNotEmpty);
       for (final line in lines) {
         expect(line, isNot(contains('empty')), reason: line);
@@ -264,8 +263,10 @@ void main() {
       final lines =
           clarifyLastPageCopyLines(const ClarifyTally.unavailable());
       expect(lines, hasLength(1));
-      expect(clarifyLastPageRemainingCopyLines(const ClarifyTally.unavailable()),
-          isEmpty);
+      expect(
+        clarifyLastPageRemainingCopyLines(const ClarifyTally.unavailable()),
+        isEmpty,
+      );
     });
   });
 

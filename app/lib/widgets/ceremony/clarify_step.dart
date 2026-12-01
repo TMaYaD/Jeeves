@@ -176,7 +176,9 @@ List<String> clarifyLastPageRemainingCopyLines(ClarifyTally tally) {
   final pool = tally.skippedCount == 1
       ? _clarifyRemainingSinglePool
       : _clarifyRemainingPool;
-  return pool.map((line) => line.replaceAll('{s}', '${tally.skippedCount}')).toList();
+  return pool
+      .map((line) => line.replaceAll('{s}', '${tally.skippedCount}'))
+      .toList();
 }
 
 /// The last page's reassurance line: the Captures set aside keep their place

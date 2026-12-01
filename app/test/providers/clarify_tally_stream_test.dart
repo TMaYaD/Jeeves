@@ -23,7 +23,8 @@ void main() {
         'tally', () async {
       final stream = clarifyTallyStream(
         Stream<ClarifyTally>.multi((controller) {
-          controller.add(const ClarifyTally(clarifiedCount: 1, skippedCount: 0));
+          controller.add(
+              const ClarifyTally(clarifiedCount: 1, skippedCount: 0));
           controller.addError(Exception('the database went away'));
           controller.close();
         }),
