@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Tests for android-start-check.sh, against a stub `adb`.
+#
+# The script decides between "the app started" and "the app died" from two
+# facts: whether the package has a process, and whether the crash buffer
+# names the package. Both are exercised here, and the crash buffer is
+# exercised at the sizes that matter: a crash loop writes thousands of
+# traces, so the buffer is far bigger than a pipe buffer. Reading it through
+# a pipeline (`printf ... | grep -q`) loses exactly that case — `grep -q`
+# stops at the first match, the writer dies of SIGPIPE, and under `pipefail`
+# the pipeline reports the death as "no match", so a crashing build passes.
+#
+# The real emulator is exercised by the "Android Gradle Build" check; these
+# tests cover the script's decisions, quickly.
+#
+# Usage: ./test-android-start-check.sh
+set -uo pipefail
+
+TESTS_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT="${TESTS_DIR}/../android-start-check.sh"
+PACKAGE='loonyb.in.jeeves'
+
+WORK=$(mktemp -d)
+trap 'rm -rf "${WORK}"' EXIT
+FAILURES=0
+
+start_case() { printf '\n%s\n' "$1"; }
+ok()  { printf '  ok   — %s\n' "$1"; }
+bad() { printf '  FAIL — %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
+
+# Run the real script, with the settle window shortened so the tests do not
+# spend 20 seconds each. If the substitution does not happen the tests would
+# still pass, only slowly — so fail loudly instead.
+START_CHECK="${WORK}/android-start-check.sh"
+sed 's/^start_settle_seconds=.*/start_settle_seconds=0/' "${SCRIPT}" > "${START_CHECK}"
+chmod +x "${START_CHECK}"
+if ! grep -q '^start_settle_seconds=0$' "${START_CHECK}"; then
+  echo "could not shorten the settle window in ${SCRIPT}" >&2
+  exit 1
+fi
+
+# The stub answers the two questions the script asks. STUB_PID is the
+# package's process id (empty when the app has died); STUB_CRASH_FILE is the
+# crash buffer.
+mkdir -p "${WORK}/bin"
+cat > "${WORK}/bin/adb" <<'STUB'
+#!/usr/bin/env bash
+set -uo pipefail
+command="${1:-}"
+shift || true
+case "${command}" in
+  install|uninstall)
+    exit 0
+    ;;
+  logcat)
+    if [ "${1:-}" = "-b" ] && [ "${2:-}" = "crash" ] && [ "${3:-}" = "-d" ]; then
+      cat "${STUB_CRASH_FILE:-/dev/null}"
+    fi
+    exit 0
+    ;;
+  shell)
+    case "${1:-}" in
+      pidof) printf '%s' "${STUB_PID:-}" ;;
+      monkey) ;;
+    esac
+    exit 0
+    ;;
+esac
+exit 0
+STUB
+chmod +x "${WORK}/bin/adb"
+export PATH="${WORK}/bin:${PATH}"
+
+APK="${WORK}/app.apk"
+: > "${APK}"
+
+EMPTY_CRASH="${WORK}/crash-empty.txt"
+: > "${EMPTY_CRASH}"
+
+# A crash buffer that names our package on its first line, followed by noise.
+CRASH_OURS_SMALL="${WORK}/crash-ours-small.txt"
+printf 'E AndroidRuntime: Process: %s, PID: 3310\n' "${PACKAGE}" > "${CRASH_OURS_SMALL}"
+
+# 94 KB is over a pipe buffer (64 KB on the Linux runners) but under the
+# kernel's limit on the length of a single argument (128 KB), so this is the
+# case where the writer is killed mid-write.
+CRASH_OURS_PIPE="${WORK}/crash-ours-pipe.txt"
+{
+  printf 'E AndroidRuntime: Process: %s, PID: 3310\n' "${PACKAGE}"
+  head -c 94000 /dev/zero | tr '\0' 'x'
+  printf '\n'
+} > "${CRASH_OURS_PIPE}"
+
+# The same, but past the kernel's limit on a single argument (128 KB).
+CRASH_OURS_BIG="${WORK}/crash-ours-big.txt"
+{
+  printf 'E AndroidRuntime: Process: %s, PID: 3310\n' "${PACKAGE}"
+  head -c 2000000 /dev/zero | tr '\0' 'x'
+  printf '\n'
+} > "${CRASH_OURS_BIG}"
+
+# A big buffer that does not name our package: Play services crash on some
+# system images, and that is not our fault.
+CRASH_OTHER_BIG="${WORK}/crash-other-big.txt"
+{
+  printf 'E AndroidRuntime: Process: com.example.other, PID: 1\n'
+  head -c 2000000 /dev/zero | tr '\0' 'x'
+  printf '\n'
+} > "${CRASH_OTHER_BIG}"
+
+RC=0
+OUT=''
+run_check() { # run_check <apk> -> sets RC and OUT
+  OUT=$("${START_CHECK}" "$1" "${PACKAGE}" 2>&1)
+  RC=$?
+}
+
+expect_rc() { # expect_rc <expected> <description>
+  if [ "${RC}" -eq "$1" ]; then ok "$2 (exit ${RC})"
+  else bad "$2: expected exit $1, got ${RC}: ${OUT}"; fi
+}
+
+expect_says() { # expect_says <text> <description>
+  case "${OUT}" in
+    *"$1"*) ok "$2" ;;
+    *) bad "$2: output does not mention '$1': ${OUT}" ;;
+  esac
+}
+
+start_case "the app is alive and the crash buffer is empty"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+run_check "${APK}"
+expect_rc 0 "healthy build passes"
+expect_says "is running" "reports the pid"
+
+start_case "the app is alive and a big crash buffer names another package"
+export STUB_PID=1234 STUB_CRASH_FILE="${CRASH_OTHER_BIG}"
+run_check "${APK}"
+expect_rc 0 "another app's crash does not fail the check"
+
+start_case "the app has no process"
+export STUB_PID='' STUB_CRASH_FILE="${EMPTY_CRASH}"
+run_check "${APK}"
+expect_rc 1 "a dead process fails the check"
+expect_says "No process is running" "says the process is gone"
+
+start_case "the app is alive and the crash buffer names it"
+export STUB_PID=1234 STUB_CRASH_FILE="${CRASH_OURS_SMALL}"
+run_check "${APK}"
+expect_rc 1 "a crash in the buffer fails the check"
+expect_says "crash buffer names" "says the crash buffer names the package"
+
+start_case "the app is alive and a crash buffer over a pipe buffer names it"
+export STUB_PID=1234 STUB_CRASH_FILE="${CRASH_OURS_PIPE}"
+run_check "${APK}"
+expect_rc 1 "a big crash buffer fails the check"
+
+start_case "the app is alive and a crash buffer over 128 KB names it"
+export STUB_PID=1234 STUB_CRASH_FILE="${CRASH_OURS_BIG}"
+run_check "${APK}"
+expect_rc 1 "a very big crash buffer fails the check"
+
+start_case "called with the wrong number of arguments"
+OUT=$("${START_CHECK}" "${APK}" 2>&1); RC=$?
+expect_rc 2 "wrong arguments exit 2"
+
+start_case "the APK does not exist"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+run_check "${WORK}/missing.apk"
+expect_rc 1 "a missing APK fails the check"
+
+echo
+if [ "${FAILURES}" -eq 0 ]; then echo "All checks passed."; exit 0; fi
+echo "${FAILURES} check(s) failed."
+exit 1
