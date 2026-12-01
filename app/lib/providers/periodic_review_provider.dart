@@ -21,6 +21,7 @@ import '../models/routing_kind.dart';
 import '../utils/snapshot_nav.dart';
 import 'bypassed_outcomes_provider.dart';
 import 'clarify_retention_provider.dart';
+import 'clarify_tally_stream.dart';
 import 'coming_week_time_provider.dart';
 import 'database_provider.dart';
 import 'clock_provider.dart';
@@ -218,7 +219,7 @@ final periodicReviewInboxTallyProvider = StreamProvider<ClarifyTally?>((ref) {
       ref.watch(periodicReviewProvider.select((s) => s.inboxNav.items));
   if (items == null) return Stream.value(null);
   final db = ref.watch(databaseProvider);
-  return db.captureDao.watchClarifyTally(items);
+  return clarifyTallyStream(db.captureDao.watchClarifyTally(items));
 });
 
 class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {

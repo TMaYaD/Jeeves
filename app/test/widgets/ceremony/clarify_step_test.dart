@@ -139,6 +139,29 @@ void main() {
 
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
     });
+
+    testWidgets('a tally that could not be read says so instead of spinning',
+        (tester) async {
+      final completeNav = SnapshotNav<String>(items: ['id1'], index: 1);
+      await tester.pumpWidget(_wrap(ClarifyStep(
+        nav: completeNav,
+        routings: const {},
+        onAfterRoute: (_) async {},
+        tally: const ClarifyTally.unavailable(),
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.text(clarifyLastPageLine(const ClarifyTally.unavailable(), 0)),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('clarify_last_page_remaining')),
+        findsNothing,
+        reason: 'there is no count to reassure about',
+      );
+    });
   });
 
   group('ClarifyStep — the last page copy', () {

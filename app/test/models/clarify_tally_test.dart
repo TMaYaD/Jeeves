@@ -17,6 +17,12 @@ void main() {
       expect(a.hashCode, equals(b.hashCode));
       expect(a, isNot(equals(c)));
     });
+
+    test('an unavailable tally is not a tally of zero', () {
+      const unavailable = ClarifyTally.unavailable();
+      expect(unavailable.unavailable, isTrue);
+      expect(unavailable, isNot(equals(const ClarifyTally(clarifiedCount: 0, skippedCount: 0))));
+    });
   });
 
   group('clarifyTallySubtitle', () {
@@ -68,6 +74,17 @@ void main() {
       expect(subtitle, contains('0'));
       expect(subtitle, contains('3'));
       expect(subtitle, contains('skipped'));
+    });
+
+    test('a count that could not be read says so, rather than reading as a '
+        'count of zero', () {
+      final subtitle = clarifyTallySubtitle(
+        const ClarifyTally.unavailable(),
+        snapshotLength: 3,
+        onLastPage: true,
+      );
+      expect(subtitle, contains('unavailable'));
+      expect(subtitle, isNot(contains('0')));
     });
   });
 }

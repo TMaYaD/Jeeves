@@ -68,6 +68,10 @@ const _clarifyRemainingPool = <String>[
       'for the next sitting.',
 ];
 
+/// The count could not be read. The page says so instead of spinning for
+/// ever on a number that will never arrive.
+const _clarifyUnavailableLine = 'I could not read the Inbox counts, sir.';
+
 /// The draw for the last page's copy line — a raw random draw, not a pool
 /// index. Pass [seed] for a deterministic draw in tests.
 int clarifyLastPageDraw({int? seed}) =>
@@ -75,6 +79,7 @@ int clarifyLastPageDraw({int? seed}) =>
 
 /// The last page's opening line for [tally], taken from the pool at [draw].
 String clarifyLastPageLine(ClarifyTally tally, int draw) {
+  if (tally.unavailable) return _clarifyUnavailableLine;
   if (tally.skippedCount == 0) {
     return _clarifyAllDonePool[draw % _clarifyAllDonePool.length]
         .replaceAll('{n}', '${tally.clarifiedCount}');
@@ -88,7 +93,7 @@ String clarifyLastPageLine(ClarifyTally tally, int draw) {
 /// until the next sitting. Null when nothing was set aside — there is then
 /// nothing left to reassure the user about.
 String? clarifyLastPageRemainingLine(ClarifyTally tally, int draw) {
-  if (tally.skippedCount == 0) return null;
+  if (tally.unavailable || tally.skippedCount == 0) return null;
   return _clarifyRemainingPool[draw % _clarifyRemainingPool.length]
       .replaceAll('{s}', '${tally.skippedCount}');
 }

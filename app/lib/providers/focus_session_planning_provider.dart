@@ -31,6 +31,7 @@ import '../services/clarification_service.dart';
 import '../utils/snapshot_nav.dart';
 import 'auth_provider.dart';
 import 'clarify_retention_provider.dart';
+import 'clarify_tally_stream.dart';
 import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'nudge_triggers.dart' show lastAnchorBefore;
@@ -550,7 +551,7 @@ final planningInboxTallyProvider = StreamProvider<ClarifyTally?>((ref) {
       focusSessionPlanningProvider.select((s) => s.inboxNav.items));
   if (items == null) return Stream.value(null);
   final db = ref.watch(databaseProvider);
-  return db.captureDao.watchClarifyTally(items);
+  return clarifyTallyStream(db.captureDao.watchClarifyTally(items));
 });
 
 // ---------------------------------------------------------------------------
