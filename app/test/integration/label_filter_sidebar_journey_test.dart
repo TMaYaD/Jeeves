@@ -70,7 +70,7 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   late GtdDatabase db;
-  late ProviderContainer container;
+  ProviderContainer? container;
   late GoRouter router;
   late FakeLocationSource location;
 
@@ -159,7 +159,7 @@ void main() {
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
-        container: container,
+        container: container!,
         child: MaterialApp.router(routerConfig: router),
       ),
     );
@@ -179,83 +179,97 @@ void main() {
     await _settle(tester);
   }
 
+  /// Unmounts the widget tree and disposes the container, in that order: the
+  /// container holds the drift watchers, and the tear-down's database close
+  /// waits for queries nobody will read (TESTING.md, Frontend traps).
+  ///
+  /// It runs in the test body's `finally` rather than in a tear-down, because
+  /// Flutter checks for pending timers when the body ends — and because a
+  /// failed assertion must not skip it: the tear-down closes the database
+  /// while the container still owns its drift subscriptions.
+  Future<void> releaseApp(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() async {
+      container?.dispose();
+      await pumpEventQueue();
+    });
+  }
+
   testWidgets(
       'open the funnel, select a Label, the list narrows, it survives '
       'navigation, and Clear all clears it', (tester) async {
-    await openApp(tester);
+    try {
+      await openApp(tester);
 
-    // Both Someday/Maybe Outcomes are on the list, and nothing is filtered.
-    expect(find.text('Paint the fence'), findsOneWidget);
-    expect(find.text('Learn the banjo'), findsOneWidget);
-    expect(_filterOutlined, findsOneWidget);
-    expect(_filterFilled, findsNothing);
+      // Both Someday/Maybe Outcomes are on the list, and nothing is filtered.
+      expect(find.text('Paint the fence'), findsOneWidget);
+      expect(find.text('Learn the banjo'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
 
-    // Open the sidebar and select the Home Label.
-    await openSidebar(tester);
-    expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('tag_chip_home')));
-    await _settle(tester);
-    expect(container.read(tagFilterProvider), contains('home'));
-    await closeSidebar(tester);
-    await _settle(tester);
+      // Open the sidebar and select the Home Label.
+      await openSidebar(tester);
+      expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tag_chip_home')));
+      await _settle(tester);
+      expect(container!.read(tagFilterProvider), contains('home'));
+      await closeSidebar(tester);
+      await _settle(tester);
 
-    // The list narrowed to the Outcomes carrying Home.
-    expect(find.text('Paint the fence'), findsOneWidget);
-    expect(find.text('Learn the banjo'), findsNothing);
-    // The funnel says so.
-    expect(_filterFilled, findsOneWidget);
-    expect(_filterOutlined, findsNothing);
+      // The list narrowed to the Outcomes carrying Home.
+      expect(find.text('Paint the fence'), findsOneWidget);
+      expect(find.text('Learn the banjo'), findsNothing);
+      // The funnel says so.
+      expect(_filterFilled, findsOneWidget);
+      expect(_filterOutlined, findsNothing);
 
-    // Navigate to Next: the selection is sticky across navigation.
-    await tester.tap(find.byKey(appTitleBarLeadingKey));
-    await _settle(tester);
-    await tester.tap(find.text('Next'));
-    await _settle(tester);
-    await _untilFound(tester, find.text('Fix the tap'));
-    await _settle(tester);
+      // Navigate to Next: the selection is sticky across navigation.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
 
-    expect(find.text('Fix the tap'), findsOneWidget);
-    expect(find.text('Buy stamps'), findsNothing);
-    expect(_filterFilled, findsOneWidget,
-        reason: 'the funnel still says a filter is active');
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsNothing);
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel still says a filter is active');
 
-    // Clear all from the list's own filter bar.
-    await tester.tap(find.byKey(const Key('active_filter_clear_all')));
-    await _settle(tester);
-    await _untilFound(tester, find.text('Buy stamps'));
-    await _settle(tester);
+      // Clear all from the list's own filter bar.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Buy stamps'));
+      await _settle(tester);
 
-    expect(find.text('Fix the tap'), findsOneWidget);
-    expect(find.text('Buy stamps'), findsOneWidget);
-    expect(_filterOutlined, findsOneWidget);
-    expect(_filterFilled, findsNothing);
-    expect(container.read(tagFilterProvider), isEmpty);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
+      expect(container!.read(tagFilterProvider), isEmpty);
 
-    // Select it again, and clear it from the sidebar this time.
-    await openSidebar(tester);
-    await tester.tap(find.byKey(const Key('tag_chip_home')));
-    await _settle(tester);
-    expect(container.read(tagFilterProvider), contains('home'));
-    expect(find.byKey(const Key('filter_sidebar_clear_all')), findsOneWidget);
+      // Select it again, and clear it from the sidebar this time.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('tag_chip_home')));
+      await _settle(tester);
+      expect(container!.read(tagFilterProvider), contains('home'));
+      expect(find.byKey(const Key('filter_sidebar_clear_all')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
-    await _settle(tester);
-    expect(container.read(tagFilterProvider), isEmpty);
-    await closeSidebar(tester);
-    await _settle(tester);
+      await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
+      await _settle(tester);
+      expect(container!.read(tagFilterProvider), isEmpty);
+      await closeSidebar(tester);
+      await _settle(tester);
 
-    expect(find.text('Fix the tap'), findsOneWidget);
-    expect(find.text('Buy stamps'), findsOneWidget);
-    expect(_filterOutlined, findsOneWidget);
-    expect(_filterFilled, findsNothing);
-
-    // Unmount, then dispose the container inside the body: the container
-    // holds the drift watchers, and the tear-down's database close waits for
-    // queries nobody will read (TESTING.md, Frontend traps).
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(() async {
-      container.dispose();
-      await pumpEventQueue();
-    });
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
+    } finally {
+      // Unmount, then dispose the container inside the body: the container
+      // holds the drift watchers, and the tear-down's database close waits for
+      // queries nobody will read (TESTING.md, Frontend traps).
+      await releaseApp(tester);
+    }
   });
 }
