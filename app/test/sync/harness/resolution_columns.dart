@@ -33,11 +33,11 @@ const Map<int, List<(String, String)>> columnsAddedAt = {
   17: [
     ('sync_cursors', 'rebuild_required_at'),
   ],
-  20: [
+  21: [
     ('outbox', 'author_member_id'),
     ('outbox', 'carried_over_at'),
   ],
-  21: [
+  22: [
     ('pending_key_adoptions', 'device_member_id'),
   ],
 };
@@ -76,5 +76,11 @@ Future<void> dropColumnsAddedAfter(SyncDatabase database, int version) async {
   // added, and a table that is not there cannot have a column taken from it.
   if (version < 19) {
     await database.customStatement('DROP TABLE IF EXISTS pending_key_adoptions');
+  }
+  // v20 added the record of what a founding asked for; a store from before it
+  // does not hold it, and the upgrade would fail on a table that already
+  // exists.
+  if (version < 20) {
+    await database.customStatement('DROP TABLE IF EXISTS founding_intents');
   }
 }

@@ -153,7 +153,7 @@ void main() {
   test('an upgrade from the previous version names the device key a pending '
       'adoption belongs to', () async {
     final directory =
-        await Directory.systemTemp.createTemp('adoption-migration-v21');
+        await Directory.systemTemp.createTemp('adoption-migration-v22');
     addTearDown(() => directory.delete(recursive: true));
     final file = File('${directory.path}/sync.sqlite');
 
@@ -165,8 +165,8 @@ void main() {
       'INSERT INTO pending_key_adoptions (workspace_id, user_id) VALUES (?, ?)',
       ['11111111-2222-4333-8444-555555555555', 'a-user'],
     );
-    await dropColumnsAddedAfter(current, 20);
-    await current.customStatement('PRAGMA user_version = 20');
+    await dropColumnsAddedAfter(current, 21);
+    await current.customStatement('PRAGMA user_version = 21');
     await current.close();
 
     final upgraded = SyncDatabase(NativeDatabase(file));

@@ -600,7 +600,7 @@ void main() {
     /// (#1032): a real v3 store always holds this table, so the fixture must
     /// too, or the upgrade fails on a table only this partial fixture omitted.
     ///
-    /// `outbox` is there for the same reason and one step later: v20 adds two
+    /// `outbox` is there for the same reason and one step later: v21 adds two
     /// columns to it (#974), and a real v3 store always held it.
     void writeV3Store({bool withDuplicateChainSlot = false}) {
       final database = raw.sqlite3.open(file.path);
@@ -788,7 +788,7 @@ CREATE TABLE outbox (
     /// it (#620): a real v5 store always holds this table, so the fixture must
     /// too, or the upgrade fails on a table only this partial fixture omitted.
     /// `sync_cursors` is the same case: v17 adds a column to it (#1032).
-    /// `outbox` is the same case once more: v20 adds two columns to it (#974),
+    /// `outbox` is the same case once more: v21 adds two columns to it (#974),
     /// and a real v5 store always held it.
     void writeV5Alarms(List<String?> authorMemberIds) {
       final database = raw.sqlite3.open(file.path);

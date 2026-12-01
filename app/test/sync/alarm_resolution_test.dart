@@ -495,7 +495,7 @@ void main() {
               capturedAt: DateTime.utc(2026, 8, 1),
             ),
           );
-      // A v19 store had neither of the columns v20 adds.
+      // A v19 store had neither of the columns v21 adds.
       await dropColumnsAddedAfter(seed, 19);
       await seed.customStatement('PRAGMA user_version = 19');
       await seed.close();
