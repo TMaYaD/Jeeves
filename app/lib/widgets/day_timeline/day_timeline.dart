@@ -975,12 +975,20 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   /// The time on the now line, in a pill of its own.
   Widget _nowLabel(DateTime now) {
     final top = now.difference(_windowStart).inMinutes * _pixelsPerMinute;
+    // The pill is as tall as the words in it at the text size in force, so it
+    // is measured rather than guessed: a large text size makes it taller, and
+    // it must not cover the line.
+    final labelHeight = timelineLineHeight(
+      context,
+      const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+      MediaQuery.textScalerOf(context),
+    );
     // The pill sits above the line, unless the line is at the very top of the
     // day and there is no room above it.
-    final above = top >= 16;
+    final above = top >= labelHeight;
     return Positioned(
       key: const Key('day_timeline_now_label'),
-      top: above ? top - 13 : top + 3,
+      top: above ? top - labelHeight : top + 3,
       left: 0,
       child: IgnorePointer(
         child: Container(
@@ -1248,13 +1256,17 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         ? null
         : _windowShortfallLabel(piece.windowShortfall!);
     // The facts the tile carries as chips. Moving the events out from under
-    // the tiles hides the overlap, so a tile that covers an event says so.
+    // the tiles hides the overlap, so a tile that covers an event says so —
+    // in a chip when it has room for one, and in a mark by its title when it
+    // does not.
     final overlapping = _overlappingEvent(piece);
+    final clashTitle = overlapping == null
+        ? null
+        : (overlapping.title.isEmpty ? 'Busy' : overlapping.title);
     final tags = <String>[
       if (entry.isTimeboxed) 'Timeboxed',
       if (piece.isPinned) 'Set by you',
-      if (overlapping != null)
-        'Overlaps ${overlapping.title.isEmpty ? 'Busy' : overlapping.title}',
+      if (clashTitle != null) 'Overlaps $clashTitle',
     ];
     final left =
         columns.tileLeft + slot.lane * columns.tileWidth / slot.laneCount;
@@ -1287,6 +1299,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
           sprintLines: sprintLines,
           note: reasonText,
           tags: tags,
+          clash: clashTitle,
         ),
       ),
     );

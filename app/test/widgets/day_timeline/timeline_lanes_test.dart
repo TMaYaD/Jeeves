@@ -67,6 +67,21 @@ void main() {
     expect(slots['kept']!.laneCount, 2);
   });
 
+  test('an item that asks for the right lands right of the ordinary one it '
+      'covers, even when that one is in a later lane', () {
+    // A and B overlap each other, so B is in the lane beside A. The kept
+    // item covers B but not A, so it lands in A's lane, on the left of the
+    // tile it covers.
+    final slots = layOutLanes([
+      _item('a', 0, 10),
+      _item('b', 5, 30),
+      _item('kept', 12, 20, goesRight: true),
+    ]);
+
+    expect(slots['kept']!.lane, greaterThan(slots['b']!.lane),
+        reason: 'the kept item is on the right of the ordinary one it covers');
+  });
+
   test('two items that ask for the right take the right lanes in order', () {
     final slots = layOutLanes([
       _item('kept1', 0, 20, goesRight: true),

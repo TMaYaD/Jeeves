@@ -17,6 +17,8 @@ Widget _tile(
   List<String> sprintLines = const [],
   String? note,
   List<String> tags = const [],
+  String? clash,
+  double width = 280,
   double textScale = 1.0,
 }) {
   // The day timeline draws a border round every tile but one that was not
@@ -29,7 +31,7 @@ Widget _tile(
         child: Center(
           child: SizedBox(
             key: const Key('tile'),
-            width: 280,
+            width: width,
             height: height,
             // The tile's own padding, as the day timeline draws it.
             child: Container(
@@ -52,6 +54,7 @@ Widget _tile(
                 sprintLines: sprintLines,
                 note: note,
                 tags: tags,
+                clash: clash,
               ),
             ),
           ),
@@ -223,6 +226,48 @@ void main() {
         _tile(30, sprintCount: '1 sprint · 23m'));
 
     expect(find.text('1 sprint · 23m'), findsOneWidget);
+  });
+
+  testWidgets('a narrow tile drops the words beside the title', (tester) async {
+    // The tile is 70 pixels wide, so its lines have 52 pixels. The count
+    // needs a gap and the title's own share, which do not fit beside the
+    // mark that says the tile is running.
+    await tester.pumpWidget(_tile(30, width: 70,
+        state: TimelineTileState.running, sprintCount: '1 sprint · 23m'));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(_title), findsOneWidget);
+    expect(find.text('1 sprint · 23m'), findsNothing,
+        reason: 'the count gives way before the title does');
+    expect(tester.getSize(find.text(_title)).width, greaterThanOrEqualTo(40),
+        reason: 'the title keeps the room the count would have taken');
+  });
+
+  testWidgets('a tile that covers an event says so, even when it is too '
+      'short for a chip', (tester) async {
+    final semantics = tester.ensureSemantics();
+    // The tile is too short for the chip that names the event, so the mark
+    // beside the title is the only sign of the clash.
+    await tester.pumpWidget(_tile(30, clash: 'Lunch'));
+
+    expect(find.bySemanticsLabel('Overlaps Lunch'), findsOneWidget);
+    expect(find.text('Overlaps Lunch'), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('the words on a chip are readable on the chip', (tester) async {
+    await tester.pumpWidget(
+        _tile(80, state: TimelineTileState.running, tags: const ['Timeboxed']));
+
+    final chip = find.text('Timeboxed');
+    final background = tester
+        .widget<Container>(
+            find.ancestor(of: chip, matching: find.byType(Container)).first)
+        .decoration as BoxDecoration;
+    final foreground = tester.widget<Text>(chip).style!.color;
+
+    expect(foreground, isNot(background.color),
+        reason: 'the words on the chip must be readable on it');
   });
 
   group('at twice the text size', () {

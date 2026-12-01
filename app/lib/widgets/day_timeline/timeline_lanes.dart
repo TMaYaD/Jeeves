@@ -52,9 +52,11 @@ class LaneSlot {
 ///
 /// Items whose spans overlap, directly or through others, form a cluster and
 /// are drawn side by side. Within a cluster the items that do not ask for the
-/// right come first, by their top, and then the ones that do, by their top;
-/// each takes the lowest lane that holds nothing it overlaps. A cluster's
-/// lane count is the number of lanes it uses.
+/// right come first, by their top, and then the ones that do, by their top.
+/// Each takes the lowest lane that holds nothing it overlaps, except that an
+/// item asking for the right starts after the ordinary items it covers, so it
+/// is always drawn to the right of them. A cluster's lane count is the number
+/// of lanes it uses.
 ///
 /// Items that overlap nothing are alone in their cluster and take the whole
 /// column.
@@ -100,6 +102,17 @@ void _layOutCluster<K>(List<LaneItem<K>> cluster, Map<K, LaneSlot> slots) {
       });
   for (final item in ordered) {
     var lane = 0;
+    if (item.goesRight) {
+      // The item that asks for the right is drawn to the right of the
+      // ordinary items it covers, so it starts after the last of them.
+      for (var i = 0; i < lanes.length; i++) {
+        for (final placed in lanes[i]) {
+          if (!placed.goesRight && placed.overlaps(item)) {
+            lane = i + 1 > lane ? i + 1 : lane;
+          }
+        }
+      }
+    }
     while (lane < lanes.length &&
         lanes[lane].any((placed) => placed.overlaps(item))) {
       lane++;

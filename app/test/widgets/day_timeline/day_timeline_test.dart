@@ -120,6 +120,7 @@ Widget _app(
   List<TileSprintMark> sprints = const [],
   List<CalendarEvent> calendarEvents = const [],
   double pixelsPerMinute = dayTimelinePhonePixelsPerMinute,
+  double textScale = 1.0,
 }) {
   return ProviderScope(
     key: key,
@@ -131,18 +132,24 @@ Widget _app(
     ],
     child: MaterialApp(
       home: Scaffold(
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: DayTimeline(
-            scope: scope,
-            entries: entries,
-            flowOrigin: _origin,
-            availableMinutes: availableMinutes,
-            chunkUnitMinutes: 23,
-            sprintMarks: sprints,
-            pixelsPerMinute: pixelsPerMinute,
-            onSetPinnedStart: (id, startAt) async =>
-                calls?.pins.add((id, startAt)),
+        body: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: DayTimeline(
+                scope: scope,
+                entries: entries,
+                flowOrigin: _origin,
+                availableMinutes: availableMinutes,
+                chunkUnitMinutes: 23,
+                sprintMarks: sprints,
+                pixelsPerMinute: pixelsPerMinute,
+                onSetPinnedStart: (id, startAt) async =>
+                    calls?.pins.add((id, startAt)),
+              ),
+            ),
           ),
         ),
       ),
@@ -540,6 +547,21 @@ void main() {
 
       expect(find.byKey(const Key('day_timeline_now_label')), findsNothing);
     });
+
+    testWidgets('the now label does not cover the line at twice the text size',
+        (tester) async {
+      await tester.pumpWidget(_app([_entry('a', 60)],
+          now: DateTime(2030, 3, 15, 11, 34), textScale: 2.0));
+
+      final label =
+          tester.getRect(find.byKey(const Key('day_timeline_now_label')));
+      final line =
+          tester.getRect(find.byKey(const Key('day_timeline_now_line')));
+
+      expect(label.bottom, lessThanOrEqualTo(line.top),
+          reason: 'the label sits above the line: the label is $label and the '
+              'line is $line');
+    });
   });
 
   group('overlapping tiles', () {
@@ -683,6 +705,27 @@ void main() {
               'narrower');
       expect(withEvent.left, greaterThan(withoutEvent.left),
           reason: 'the tiles start after the column the event stands in');
+    });
+
+    testWidgets('a short tile the user set over an event says so',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      // Ten minutes is too short for the chip that names the event.
+      await tester.pumpWidget(_app([
+        _entry('a', 10, pinned: DateTime(2030, 3, 15, 12, 15)),
+      ], calendarEvents: [
+        CalendarEvent(
+          id: 'lunch',
+          title: 'Lunch',
+          start: DateTime(2030, 3, 15, 12),
+          end: DateTime(2030, 3, 15, 13),
+        ),
+      ]));
+
+      expect(find.bySemanticsLabel('Overlaps Lunch'), findsOneWidget);
+      expect(find.text('Overlaps Lunch'), findsNothing,
+          reason: 'the tile has no room for the chip that names the event');
+      semantics.dispose();
     });
   });
 

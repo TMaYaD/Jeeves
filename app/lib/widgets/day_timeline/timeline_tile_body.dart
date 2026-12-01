@@ -34,7 +34,7 @@ class TimelineTileColors {
     required this.border,
     required this.title,
     required this.meta,
-    required this.glyph,
+    required this.mark,
   });
 
   /// The tile's fill. A tile that was not started has none.
@@ -50,8 +50,9 @@ class TimelineTileColors {
   /// The colour of the lines under the title.
   final Color meta;
 
-  /// The colour of the glyph before the title.
-  final Color glyph;
+  /// The colour of the marks before the title: the one that says the state,
+  /// and the one that says the tile covers an event.
+  final Color mark;
 
   /// The colours of a tile in [state].
   factory TimelineTileColors.forState(TimelineTileState state) =>
@@ -61,28 +62,28 @@ class TimelineTileColors {
             border: Color(0xFF2667B7),
             title: Color(0xFF18202E),
             meta: Color(0xFF4A5568),
-            glyph: Color(0xFF18202E),
+            mark: Color(0xFF18202E),
           ),
         TimelineTileState.running => const TimelineTileColors(
             background: Color(0xFF2667B7),
             border: Color(0xFF1E4F8F),
             title: Color(0xFFFFFFFF),
             meta: Color(0xFFFFFFFF),
-            glyph: Color(0xFFFFFFFF),
+            mark: Color(0xFFFFFFFF),
           ),
         TimelineTileState.done => const TimelineTileColors(
             background: Color(0xFFE5F5EB),
             border: Color(0xFF16A34A),
             title: Color(0xFF18202E),
             meta: Color(0xFF4A5568),
-            glyph: Color(0xFF18202E),
+            mark: Color(0xFF18202E),
           ),
         TimelineTileState.notStarted => const TimelineTileColors(
             background: Color(0x00000000),
             border: Color(0xFF667085),
             title: Color(0xFF4A5568),
             meta: Color(0xFF4A5568),
-            glyph: Color(0xFF4A5568),
+            mark: Color(0xFF4A5568),
           ),
       };
 }
@@ -98,6 +99,10 @@ TextStyle timelineTileMetaStyle(Color color) =>
 /// The style of a tile's tags.
 TextStyle timelineTileTagStyle(Color color) =>
     TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color);
+
+/// The colour of the words on a chip. The chip is white in every state, so
+/// its words are a colour that reads on white.
+const Color timelineTileTagForeground = Color(0xFF18202E);
 
 /// The height one line of [style] takes at [scaler], measured the way the
 /// widget draws it: the font's own line height at the text size in force.
@@ -175,6 +180,7 @@ class TimelineTileBody extends StatelessWidget {
     this.sprintLines = const [],
     this.note,
     this.tags = const [],
+    this.clash,
   });
 
   /// The title of the Outcome, with " · part N" when the Outcome is split.
@@ -212,6 +218,10 @@ class TimelineTileBody extends StatelessWidget {
   /// Accountant call".
   final List<String> tags;
 
+  /// The event in the calendar the tile covers, when the user set the tile's
+  /// time themselves. The tile carries a mark that says so.
+  final String? clash;
+
   /// The width the title keeps of a tile's one line, so the words beside it
   /// cannot push the title out of the row.
   static const double _minTitleWidth = 56.0;
@@ -224,13 +234,29 @@ class TimelineTileBody extends StatelessWidget {
   /// below, and a border on each side.
   static const double _tagChrome = 6.0;
 
+  /// The width of the mark that says the tile covers an event.
+  static const double _clashMarkWidth = 13.0;
+
+  /// The gap between two marks before the title.
+  static const double _markGap = 2.0;
+
+  /// The gap between the title and the words beside it.
+  static const double _trailingGap = 8.0;
+
+  /// The width the mark that says the state takes.
+  double get _stateMarkWidth => switch (state) {
+        TimelineTileState.done => 13.0,
+        TimelineTileState.running => 8.0,
+        TimelineTileState.upcoming || TimelineTileState.notStarted => 0.0,
+      };
+
   @override
   Widget build(BuildContext context) {
     final colors = TimelineTileColors.forState(state);
     final scaler = MediaQuery.textScalerOf(context);
     final titleStyle = timelineTileTitleStyle(colors.title);
     final metaStyle = timelineTileMetaStyle(colors.meta);
-    final tagStyle = timelineTileTagStyle(colors.title);
+    final tagStyle = timelineTileTagStyle(timelineTileTagForeground);
 
     final titleHeight = timelineLineHeight(context, titleStyle, scaler);
     final metaHeight = timelineLineHeight(context, metaStyle, scaler);
@@ -247,7 +273,7 @@ class TimelineTileBody extends StatelessWidget {
     if (noteText != null) {
       if (available < titleHeight) {
         // Only the title itself fits.
-        return _text(title, titleStyle);
+        return _titleRow(colors, titleStyle);
       }
       // The note says why the tile sits at the start of its window, so it
       // always has a line of its own.
@@ -276,7 +302,7 @@ class TimelineTileBody extends StatelessWidget {
     if (height < timelineTileOneRowHeight || !stackedFits) {
       if (available < oneRowHeight) {
         // Only the title itself fits.
-        return _text(title, titleStyle);
+        return _titleRow(colors, titleStyle);
       }
       return _oneRow(colors, titleStyle, metaStyle);
     }
@@ -295,7 +321,11 @@ class TimelineTileBody extends StatelessWidget {
     return _stacked(colors, titleStyle, titleHeight, rows);
   }
 
-  /// The one-line tile: the glyph, the title, and the count beside it.
+  /// The one-line tile: the marks, the title, and the words beside it.
+  ///
+  /// The words beside the title need the title's share of the row, so they
+  /// give way before the title does: a tile in a narrow lane shows its title
+  /// alone rather than a squeezed one.
   Widget _oneRow(
     TimelineTileColors colors,
     TextStyle titleStyle,
@@ -304,29 +334,94 @@ class TimelineTileBody extends StatelessWidget {
     final trailing = sprintCount ??
         (state == TimelineTileState.notStarted ? 'Not started' : '');
     return LayoutBuilder(
-      builder: (context, constraints) => Row(
-        children: [
-          if (_glyph(colors) != null) _glyph(colors)!,
-          Expanded(
-            child: Text(title,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle),
-          ),
-          if (trailing.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            // The words beside the title never take more than the line has
-            // left once the title has its share, so a tile in a narrow lane
-            // cannot push the title out of the row.
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                  maxWidth: (constraints.maxWidth - 8 - _minTitleWidth)
-                      .clamp(0.0, double.infinity)),
-              child: Text(trailing,
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: metaStyle),
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final leading = _leadingMarks(colors, width);
+        // The room the words beside the title have once the marks and the
+        // title's own share are taken out of the row.
+        final trailingRoom =
+            width - leading.width - _trailingGap - _minTitleWidth;
+        final showTrailing = trailing.isNotEmpty && trailingRoom > 0;
+        return Row(
+          children: [
+            for (final mark in leading.marks) mark,
+            Expanded(
+              child: Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: titleStyle),
+            ),
+            if (showTrailing) ...[
+              const SizedBox(width: _trailingGap),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: trailingRoom),
+                child: Text(trailing,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: metaStyle),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  /// The title's line: the marks before the title, and the title itself.
+  Widget _titleRow(TimelineTileColors colors, TextStyle titleStyle) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final leading = _leadingMarks(colors, constraints.maxWidth);
+        return Row(
+          children: [
+            for (final mark in leading.marks) mark,
+            Expanded(
+              child: Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: titleStyle),
             ),
           ],
-        ],
-      ),
+        );
+      },
     );
+  }
+
+  /// The marks before the title, and the room they take.
+  ///
+  /// A tile that covers an event carries a mark that says so: a tile too
+  /// short for the chip that names the event would otherwise hide the clash.
+  /// The marks give way when the tile is too narrow to hold them — the
+  /// state's own mark first, the clash last.
+  ({List<Widget> marks, double width}) _leadingMarks(
+      TimelineTileColors colors, double width) {
+    final stateMark = _stateMark(colors);
+    final clashMark = _clashMark(colors);
+    final marks = <({Widget mark, double width})>[
+      if (stateMark != null) (mark: stateMark, width: _stateMarkWidth),
+      if (clashMark != null) (mark: clashMark, width: _clashMarkWidth),
+    ];
+    var used = _marksWidth(marks);
+    while (used > width && marks.isNotEmpty) {
+      marks.removeAt(0);
+      used = _marksWidth(marks);
+    }
+    final widgets = <Widget>[];
+    for (var i = 0; i < marks.length; i++) {
+      if (i > 0) widgets.add(const SizedBox(width: _markGap));
+      widgets.add(marks[i].mark);
+    }
+    return (marks: widgets, width: used);
+  }
+
+  /// The room a list of marks takes, with a gap between them.
+  static double _marksWidth(List<({Widget mark, double width})> marks) {
+    var used = 0.0;
+    for (var i = 0; i < marks.length; i++) {
+      if (i > 0) used += _markGap;
+      used += marks[i].width;
+    }
+    return used;
   }
 
   /// The tile's lines, one under another.
@@ -355,17 +450,7 @@ class TimelineTileBody extends StatelessWidget {
           left: 0,
           top: 0,
           right: 0,
-          child: Row(
-            children: [
-              if (_glyph(colors) != null) _glyph(colors)!,
-              Expanded(
-                child: Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: titleStyle),
-              ),
-            ],
-          ),
+          child: _titleRow(colors, titleStyle),
         ),
         ...positioned,
       ],
@@ -417,14 +502,15 @@ class TimelineTileBody extends StatelessWidget {
         style: style,
       );
 
-  /// The glyph before the title: a check for a tile that is done, a dot for
-  /// the one that is running. Neither is animated, so the timeline settles.
-  Widget? _glyph(TimelineTileColors colors) => switch (state) {
+  /// The mark before the title that says the state: a check for a tile that
+  /// is done, a dot for the one that is running. Neither is animated, so the
+  /// timeline settles.
+  Widget? _stateMark(TimelineTileColors colors) => switch (state) {
         TimelineTileState.done => Semantics(
             container: true,
             excludeSemantics: true,
             label: 'Done',
-            child: Icon(Icons.check, size: 13, color: colors.glyph),
+            child: Icon(Icons.check, size: 13, color: colors.mark),
           ),
         TimelineTileState.running => Semantics(
             container: true,
@@ -434,9 +520,23 @@ class TimelineTileBody extends StatelessWidget {
               width: 8,
               height: 8,
               decoration:
-                  BoxDecoration(color: colors.glyph, shape: BoxShape.circle),
+                  BoxDecoration(color: colors.mark, shape: BoxShape.circle),
             ),
           ),
         TimelineTileState.upcoming || TimelineTileState.notStarted => null,
       };
+
+  /// The mark before the title that says the tile covers an event in the
+  /// calendar. The event stands in a column of its own, so the tile is the
+  /// only place the clash can be seen.
+  Widget? _clashMark(TimelineTileColors colors) {
+    final event = clash;
+    if (event == null) return null;
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: 'Overlaps $event',
+      child: Icon(Icons.event_busy, size: 13, color: colors.mark),
+    );
+  }
 }
