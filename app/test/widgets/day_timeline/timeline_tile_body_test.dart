@@ -19,6 +19,9 @@ Widget _tile(
   List<String> tags = const [],
   double textScale = 1.0,
 }) {
+  // The day timeline draws a border round every tile but one that was not
+  // started, and the border takes a pixel on each side of the tile's lines.
+  final bordered = state != TimelineTileState.notStarted;
   return MaterialApp(
     home: Scaffold(
       body: MediaQuery(
@@ -34,10 +37,15 @@ Widget _tile(
                 horizontal: timelineTileHorizontalPadding,
                 vertical: timelineTileVerticalPadding,
               ),
+              decoration: bordered
+                  ? BoxDecoration(
+                      border: Border.all(color: const Color(0xFF2667B7)))
+                  : null,
               child: TimelineTileBody(
                 title: title,
                 state: state,
                 height: height,
+                borderWidth: bordered ? 1 : 0,
                 metaText: metaText,
                 sprintCount: sprintCount,
                 minutes: minutes,
@@ -67,6 +75,28 @@ bool _textStaysInside(WidgetTester tester) {
   return true;
 }
 
+/// The lines of text in the tile, as rects.
+List<Rect> _textRects(WidgetTester tester) {
+  final lines = find.descendant(
+      of: find.byKey(const Key('tile')), matching: find.byType(RichText));
+  return [
+    for (final element in lines.evaluate())
+      (element.renderObject! as RenderParagraph).localToGlobal(Offset.zero) &
+          (element.renderObject! as RenderParagraph).size,
+  ];
+}
+
+/// Whether two lines of the tile are drawn on top of each other.
+bool _textOverlaps(WidgetTester tester) {
+  final rects = _textRects(tester);
+  for (var i = 0; i < rects.length; i++) {
+    for (var j = i + 1; j < rects.length; j++) {
+      if (rects[i].overlaps(rects[j])) return true;
+    }
+  }
+  return false;
+}
+
 void main() {
   testWidgets('a short tile shows one line, with no meta line of its own',
       (tester) async {
@@ -84,11 +114,41 @@ void main() {
     expect(find.text(_meta), findsOneWidget);
   });
 
-  testWidgets('a tile of 60 pixels shows its tags', (tester) async {
-    await tester.pumpWidget(_tile(60, tags: const ['Timeboxed']));
+  testWidgets('the lines of a tile are drawn one under another',
+      (tester) async {
+    await tester.pumpWidget(_tile(48));
+
+    final title = tester.getRect(find.text(_title));
+    final meta = tester.getRect(find.text(_meta));
+    expect(meta.top, greaterThanOrEqualTo(title.bottom),
+        reason: 'the meta line is under the title, not on it: '
+            'the title is $title and the meta line is $meta');
+    expect(_textOverlaps(tester), isFalse,
+        reason: 'no two lines of the tile are drawn on top of each other');
+  });
+
+  testWidgets('a tile that says why it sits there keeps the reason under '
+      'its title', (tester) async {
+    await tester.pumpWidget(_tile(48, note: 'Window too short'));
+
+    final title = tester.getRect(find.text(_title));
+    final reason = tester.getRect(find.text('Window too short'));
+    expect(reason.top, greaterThanOrEqualTo(title.bottom),
+        reason: 'the reason is under the title, not on it: '
+            'the title is $title and the reason is $reason');
+    expect(_textOverlaps(tester), isFalse,
+        reason: 'no two lines of the tile are drawn on top of each other');
+  });
+
+  testWidgets('a tile of 66 pixels shows its tags', (tester) async {
+    // The title, the meta line and the chips need 19 + 16 + 22 pixels, and
+    // the tile's own padding and border take six more.
+    await tester.pumpWidget(_tile(66, tags: const ['Timeboxed']));
 
     expect(find.text('Timeboxed'), findsOneWidget);
     expect(find.text(_meta), findsOneWidget);
+    expect(_textOverlaps(tester), isFalse,
+        reason: 'no two lines of the tile are drawn on top of each other');
   });
 
   testWidgets('a tile of 40 pixels shows no tags yet', (tester) async {
@@ -97,12 +157,23 @@ void main() {
     expect(find.text('Timeboxed'), findsNothing);
   });
 
+  testWidgets('a tile with no room for its chips shows none', (tester) async {
+    // The chips are wanted from 56 pixels, but a tile of 60 has room for
+    // the title and the meta line only.
+    await tester.pumpWidget(_tile(60, tags: const ['Timeboxed']));
+
+    expect(find.text('Timeboxed'), findsNothing);
+    expect(find.text(_meta), findsOneWidget);
+  });
+
   testWidgets('a long piece with Sprints shows the Sprints it ran',
       (tester) async {
     await tester.pumpWidget(_tile(140,
         minutes: 150, sprintLines: const ['1: 10:00 AM · 20m', '2: 10:38 AM · 20m']));
 
     expect(find.text('1: 10:00 AM · 20m · 2: 10:38 AM · 20m'), findsOneWidget);
+    expect(_textOverlaps(tester), isFalse,
+        reason: 'no two lines of the tile are drawn on top of each other');
   });
 
   testWidgets('a short piece with Sprints shows no list of them',
@@ -116,8 +187,9 @@ void main() {
   testWidgets('a tile that says why it sits there keeps the reason',
       (tester) async {
     // The tile is drawn tall enough for its title and the reason, which is
-    // more than its time needs.
-    await tester.pumpWidget(_tile(40, note: 'Window too short'));
+    // more than its time needs: the title and the reason need 19 + 16
+    // pixels, and the tile's own padding and border take six more.
+    await tester.pumpWidget(_tile(44, note: 'Window too short'));
 
     expect(find.text(_title), findsOneWidget);
     final reason = find.text('Window too short');
@@ -125,6 +197,8 @@ void main() {
     expect(tester.renderObject<RenderParagraph>(reason).didExceedMaxLines,
         isFalse,
         reason: 'the reason is not cut off');
+    expect(_textOverlaps(tester), isFalse,
+        reason: 'no two lines of the tile are drawn on top of each other');
   });
 
   testWidgets('a done tile carries a check, and a running one a live dot',
@@ -159,6 +233,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text(_title), findsOneWidget);
       expect(_textStaysInside(tester), isTrue);
+      expect(_textOverlaps(tester), isFalse,
+          reason: 'no two lines of the tile are drawn on top of each other');
     });
 
     testWidgets('a tile of 48 pixels still builds', (tester) async {
@@ -167,6 +243,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text(_title), findsOneWidget);
       expect(_textStaysInside(tester), isTrue);
+      expect(_textOverlaps(tester), isFalse,
+          reason: 'no two lines of the tile are drawn on top of each other');
     });
 
     testWidgets('a tile of 60 pixels with tags still builds',
@@ -177,16 +255,20 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text(_title), findsOneWidget);
       expect(_textStaysInside(tester), isTrue);
+      expect(_textOverlaps(tester), isFalse,
+          reason: 'no two lines of the tile are drawn on top of each other');
     });
 
     testWidgets('a tile that says why it sits there still builds',
         (tester) async {
       await tester.pumpWidget(
-          _tile(70, note: 'Window too short', textScale: 2.0));
+          _tile(80, note: 'Window too short', textScale: 2.0));
 
       expect(tester.takeException(), isNull);
       expect(find.text('Window too short'), findsOneWidget);
       expect(_textStaysInside(tester), isTrue);
+      expect(_textOverlaps(tester), isFalse,
+          reason: 'no two lines of the tile are drawn on top of each other');
     });
 
     testWidgets('a tile with a list of Sprints still builds',
@@ -199,6 +281,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text(_title), findsOneWidget);
       expect(_textStaysInside(tester), isTrue);
+      expect(_textOverlaps(tester), isFalse,
+          reason: 'no two lines of the tile are drawn on top of each other');
     });
   });
 }

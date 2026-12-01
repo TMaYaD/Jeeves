@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/day_timeline.dart';
@@ -10,6 +11,7 @@ import 'package:jeeves/providers/shutdown_settings_provider.dart';
 import 'package:jeeves/services/calendar/calendar_types.dart';
 import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:jeeves/widgets/day_timeline/plan_and_timeline_layout.dart';
+import 'package:jeeves/widgets/day_timeline/timeline_tile_body.dart';
 
 /// A Friday at 09:00.
 final _origin = DateTime(2030, 3, 15, 9);
@@ -164,6 +166,38 @@ String _outcomeOf(String tileKey) {
       : withoutPrefix.substring(0, lastUnderscore);
 }
 
+/// Whether two lines of the tile are drawn on top of each other.
+bool _tileTextOverlaps(WidgetTester tester, String tileKey) {
+  final lines = find.descendant(
+    of: find.byKey(ValueKey(tileKey)),
+    matching: find.byType(RichText),
+  );
+  final rects = [
+    for (final element in lines.evaluate())
+      (element.renderObject! as RenderParagraph).localToGlobal(Offset.zero) &
+          (element.renderObject! as RenderParagraph).size,
+  ];
+  for (var i = 0; i < rects.length; i++) {
+    for (var j = i + 1; j < rects.length; j++) {
+      if (rects[i].overlaps(rects[j])) return true;
+    }
+  }
+  return false;
+}
+
+/// The state each tile is drawn in, by key.
+Map<String, String> _tileStates(WidgetTester tester) {
+  final states = <String, String>{};
+  for (final key in _tileKeys(tester)) {
+    final body = tester.widget<TimelineTileBody>(find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.byType(TimelineTileBody),
+    ));
+    states[key] = body.state.name;
+  }
+  return states;
+}
+
 void main() {
   final crowded = [
     _entry('short1', 15),
@@ -285,6 +319,12 @@ void main() {
               reason: '$key is too short for a line of its own',
             );
           }
+
+          // No two lines of a tile are drawn on top of each other.
+          for (final key in keys) {
+            expect(_tileTextOverlaps(tester, key), isFalse,
+                reason: 'the lines of $key are drawn one under another');
+          }
         });
 
         testWidgets('an empty day is legible', (tester) async {
@@ -320,6 +360,12 @@ void main() {
               find.byKey(const Key('day_timeline_now_label')), findsOneWidget);
           expect(find.text('Now 11:30 AM'), findsOneWidget);
           expect(_tileRects(tester).length, 1);
+
+          // No two lines of the tile are drawn on top of each other.
+          for (final key in _tileKeys(tester)) {
+            expect(_tileTextOverlaps(tester, key), isFalse,
+                reason: 'the lines of $key are drawn one under another');
+          }
         });
       });
     }
@@ -332,11 +378,14 @@ void main() {
 
     await tester.pumpWidget(_app(entries: crowded, events: crowdedEvents));
     final narrow = _tileKeys(tester);
+    final narrowStates = _tileStates(tester);
 
     tester.view.physicalSize = const Size(1280, 900);
     await tester.pumpWidget(_app(entries: crowded, events: crowdedEvents));
     final wide = _tileKeys(tester);
 
     expect(wide, narrow);
+    expect(_tileStates(tester), narrowStates,
+        reason: 'the same tiles are drawn in the same states at every width');
   });
 }
