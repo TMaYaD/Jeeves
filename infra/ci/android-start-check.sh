@@ -60,7 +60,13 @@ sleep "$start_settle_seconds"
 pid="$(adb shell pidof "$package" 2>/dev/null | tr -d '\r' || true)"
 crash_buffer="$(adb logcat -b crash -d 2>/dev/null || true)"
 
-if [ -z "$pid" ] || printf '%s' "$crash_buffer" | grep -qF "$package"; then
+# The crash buffer is matched by the shell, not by a pipeline. A pipeline
+# loses this test exactly when it matters: `grep -q` stops at the first
+# match, so on a buffer bigger than a pipe buffer the writer is killed by
+# SIGPIPE, and `pipefail` reports that death as "no match" — a crashing
+# build would pass. A crash loop writes thousands of traces, so big buffers
+# are the norm, not the exception.
+if [ -z "$pid" ] || [[ "$crash_buffer" == *"$package"* ]]; then
   echo "::error::${package} did not stay running after launch."
   if [ -z "$pid" ]; then
     echo "::error::No process is running for ${package}."
