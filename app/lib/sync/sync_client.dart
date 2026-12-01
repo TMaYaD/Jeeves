@@ -439,6 +439,52 @@ class SyncClient {
         );
   }
 
+  // --- Recorded founding choice -----------------------------------------------
+
+  /// Record what this device's founding asked for.
+  ///
+  /// Written before the founding's escrow write, so a ceremony stopped between
+  /// the two can still say what it was founding for.
+  ///
+  /// **One row per Root, so a second founding cannot replace the first's
+  /// choice.** A founding that lands its escrow and then dies — before it pins
+  /// the Root — leaves this device reading `notEnrolled`, so a second founding
+  /// is allowed to start; that founding's escrow write is refused, but its row
+  /// would otherwise overwrite the row of the founding that did land, and the
+  /// choice that founding made would be gone. Keyed by the Root, both rows
+  /// stand and the escrow picks the one that counts.
+  Future<void> recordFoundingIntent(
+    Uint8List rootPk, {
+    required bool encryptFromGenesis,
+  }) async {
+    await _db.into(_db.foundingIntents).insertOnConflictUpdate(
+          FoundingIntentsCompanion.insert(
+            userId: userId,
+            rootPk: rootPk,
+            encryptFromGenesis: encryptFromGenesis,
+            recordedAt: _now(),
+          ),
+        );
+  }
+
+  /// The choice this device's founding recorded for [rootPk], or null when it
+  /// recorded none.
+  ///
+  /// **Null unless the recorded Root is the Root in hand.** A founding that
+  /// failed before its escrow landed leaves a row naming a Root nobody
+  /// escrowed; if another device then founds the account, that row says
+  /// nothing about the account that exists, and reading it as if it did would
+  /// key a Workspace the user never asked to have a key.
+  Future<bool?> foundingIntentFor(Uint8List rootPk) async {
+    final rows = await (_db.select(_db.foundingIntents)
+          ..where((row) => row.userId.equals(userId)))
+        .get();
+    for (final row in rows) {
+      if (sameBytes(row.rootPk, rootPk)) return row.encryptFromGenesis;
+    }
+    return null;
+  }
+
   // --- Pending key adoption --------------------------------------------------
 
   /// Whether this device's enrolment in this Workspace has not finished its
@@ -3700,6 +3746,168 @@ class SyncClient {
       }
     }
     return false;
+  }
+
+  /// Whether **this device** authored this Workspace's genesis.
+  ///
+  /// Narrower than [ownRegistrationApplied], which is also true of a device that
+  /// merely *joined* a Workspace somebody else founded. The difference is the
+  /// whole of what may be done to that Workspace afterwards: the founder may
+  /// key it at epoch 0, and a joiner may not — a joiner minting `K_{w,0}` over
+  /// a Workspace somebody else founded unencrypted would encrypt a Workspace
+  /// the user never asked to have a key.
+  ///
+  /// Read from the applied control log, where the author is the **Member** that
+  /// posted the op. The Root signs the genesis certificate, but the op is
+  /// authored by the Member, and it is the Member that has to be this device.
+  Future<bool> ownGenesisApplied() async {
+    final memberId = identity.memberId;
+    for (final row in await _appliedControlLog()) {
+      if (row.authorMemberId != memberId) continue;
+      if (row.controlType == controlTypeWorkspaceGenesis) return true;
+    }
+    return false;
+  }
+
+  /// Whether this Workspace already holds content in the clear at [epoch].
+  ///
+  /// The question a mint of `K_{w,0}` has to answer before it publishes a wrap
+  /// set: **epoch 0 has to be empty for the key to mean anything.** A content
+  /// op written in the clear at epoch 0 stops being readable the moment epoch 0
+  /// is keyed — a device holding the key refuses a `plaintext_v1` op at a keyed
+  /// epoch (`plaintext_at_encrypted_epoch`), so the history would be quarantined
+  /// exactly when the Workspace became encrypted. The founder's own content
+  /// counts: it was written in the clear too.
+  ///
+  /// Read from the op log and from this device's own queue rather than from the
+  /// key store: the absence of a key says nothing about what the Workspace
+  /// holds. The queue's ops count because a content op captured before the mint
+  /// and not yet seen come back from the server would still be in the clear at a
+  /// keyed epoch.
+  ///
+  /// **The log's ops count whether or not this device applied them.** A refusal
+  /// is not always a fact about the op: `hlc_in_the_future` depends on this
+  /// device's clock and on this moment, and the very same op is applied history
+  /// on a device whose clock agrees. An op this device refused can therefore be
+  /// history somebody can lose, and counting it is the fail-closed answer — the
+  /// Workspace stays unkeyed rather than keyed over content that may well be
+  /// readable somewhere else.
+  ///
+  /// **A content op held in quarantine for a chain gap counts too — but only
+  /// when its signature verifies.** A peer can write a content op that reaches
+  /// this device before the predecessor it chains to does: `_receive` refuses
+  /// it as `author_chain_gap` and quarantines it, which writes **no op-log
+  /// row** — the op never got far enough to be logged. It is waiting to be
+  /// applied the moment the missing predecessor arrives, so keying epoch 0 over
+  /// it is how that content is lost: the release re-receives it at a keyed
+  /// epoch, and the reducer refuses it as `plaintext_at_encrypted_epoch`.
+  ///
+  /// The quarantine does not on its own say that a row was signed by its
+  /// author. It holds rows however they were refused: the receive path
+  /// verifies a signature before it files a row, but the stale-serve path files
+  /// the bytes a server served without verifying them. So a held row counts
+  /// only when the author's own registered key verifies its signature — a row
+  /// whose author this device has never chained, or whose signature does not
+  /// check out, says nothing about what the Workspace holds and must not
+  /// block the mint.
+  ///
+  /// Only the gap reason counts. The other chain reasons are permanent
+  /// refusals rather than waiting history.
+  ///
+  /// **The answer is as of this device's last pull.** It cannot see a content op
+  /// another device posts between that pull and the wrap upload the mint
+  /// publishes; the server accepts a wrap set for an epoch that already holds
+  /// content, so closing that window takes a server-side refusal (#1221) and not
+  /// a second look here.
+  ///
+  /// A full header scan, and accepted as such: neither the op log nor the
+  /// quarantine carries an index over the decoded epoch, and this runs once, in
+  /// a ceremony, over the log of one Workspace.
+  Future<bool> hasPlaintextContentAtEpoch(int epoch) async {
+    final logged = await (_db.select(_db.opLog)
+          ..where((row) => row.workspaceId.equals(workspaceId)))
+        .get();
+    for (final row in logged) {
+      if (_isPlaintextContentAt(row.envelope, epoch)) return true;
+    }
+    final queued = await (_db.select(_db.outbox)
+          ..where((row) => row.workspaceId.equals(workspaceId)))
+        .get();
+    for (final row in queued) {
+      if (_isPlaintextContentAt(row.envelope, epoch)) return true;
+    }
+    final held = await (_db.select(_db.quarantinedOps)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.reason.equals(SyncRejectionReason.authorChainGap.code)))
+        .get();
+    for (final row in held) {
+      // A held row is not on its own a fact about the author's signature: the
+      // stale-serve path files the bytes a server served without verifying
+      // them. Only a row whose signature verifies says the Workspace holds
+      // content.
+      if (!await _signedByItsAuthor(row.envelope)) continue;
+      if (_isPlaintextContentAt(row.envelope, epoch)) return true;
+    }
+    return false;
+  }
+
+  /// Whether [envelope] carries a content op written in the clear at [epoch].
+  ///
+  /// The classes are the ones whose plaintext form is refused at a keyed epoch,
+  /// and the suite is what makes it plaintext: an op already sealed under the
+  /// epoch's key is not what the refusal is about.
+  bool _isPlaintextContentAt(Uint8List envelope, int epoch) {
+    // The envelope-length check [splitEnvelope] makes, kept because the header
+    // is read where it lies rather than out of a split copy: an envelope with
+    // no body to it is not a content op.
+    if (envelope.length <= envelopeOverheadBytes) return false;
+    final header = _headerOf(envelope);
+    if (header == null) return false;
+    if (header.keyEpoch != epoch) return false;
+    if (header.suite != suitePlaintextV1) return false;
+    return plaintextRefusedAtKeyedEpochOpClasses.contains(header.opClass);
+  }
+
+  /// The header of [envelope], or null for bytes this device cannot read.
+  ///
+  /// The header is the envelope's first [headerLengthBytes], so it is parsed
+  /// where it lies: [splitEnvelope] would copy the body and the signature of
+  /// every row examined, and only the header is read here.
+  OpHeader? _headerOf(Uint8List envelope) {
+    try {
+      return OpHeader.parse(envelope);
+    } on SyncRejection {
+      // Bytes this device cannot read are bytes it cannot claim to hold.
+      return null;
+    }
+  }
+
+  /// Whether [envelope] carries a signature that verifies against the author's
+  /// own registered key.
+  ///
+  /// The quarantine holds rows this device refused, and it holds them however
+  /// they were refused: the receive path verifies a signature before it files a
+  /// row, but the stale-serve path files the bytes a server served without
+  /// verifying them. A row whose author this device has never chained, or
+  /// whose signature does not check out, is not a fact about what the
+  /// Workspace holds — so it must not decide whether a Workspace is keyed.
+  Future<bool> _signedByItsAuthor(Uint8List envelope) async {
+    final header = _headerOf(envelope);
+    if (header == null) return false;
+    if (!directory.hasSigningKeyFor(header.authorMemberId, header.authorKeyId)) {
+      // An author this device has never chained is an author whose signature
+      // nothing here can vouch for.
+      return false;
+    }
+    final signPk =
+        directory.publicKeyFor(header.authorMemberId, header.authorKeyId);
+    try {
+      await verifyEnvelope(envelope, signPk);
+    } on SyncRejection {
+      return false;
+    }
+    return true;
   }
 
   // --- Control fork resolution (F14e) ----------------------------------------
