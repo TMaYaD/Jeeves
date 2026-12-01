@@ -21,9 +21,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
 import '../sync/alarm_resolution.dart';
+import '../sync/device_re_enrolment.dart';
 import '../sync/sync_health_detail.dart';
 import '../sync/sync_health_devices.dart';
+import '../sync/sync_stack.dart';
 import 'auth_provider.dart';
+import 'database_provider.dart';
 import 'device_names_provider.dart';
 import 'sync_lifecycle_provider.dart';
 import 'sync_stack_provider.dart';
@@ -73,6 +76,60 @@ final syncAlarmResolverProvider = Provider<SyncAlarmResolver>((ref) {
       await lifecycle?.flushOutboxNow();
     }
   };
+});
+
+/// Sets this device up again under a new key, to settle a rollback alarm where
+/// the server holds a position this device never wrote.
+///
+/// **The one resolution whose work is an enrolment rather than a note.** It
+/// needs the passphrase, a second stack over a staging key store, and a fresh
+/// key — none of which a client can do on its own. The screen asks for the
+/// passphrase and hands it here; everything below the passphrase is this
+/// provider's business.
+typedef SyncDeviceReEnroller = Future<void> Function(String passphrase);
+
+/// The seam the sync-health screen reaches the re-enrolment through.
+///
+/// The lifecycle is stopped first: two stacks over one store, one of them
+/// still flushing under the old key, is the very collision the re-enrolment
+/// is recovering from. The stack is rebuilt from the key store afterwards,
+/// because the stack holds the identity and the identity has changed — and the
+/// lifecycle watches the stack, so it is rebuilt and activated under whichever
+/// key the store holds.
+///
+/// **One attempt at a time.** The re-enrolment writes the device's key store,
+/// so two attempts at once would leave the last write standing and the other
+/// identity registered on the server with no key to answer for it. The gate is
+/// here rather than on the button, because the button belongs to a row and the
+/// attempt belongs to the device: a second Workspace's row offers the same
+/// choice, and a caller that is not the screen at all is covered too.
+final syncDeviceReEnrolProvider = Provider<SyncDeviceReEnroller>((ref) {
+  final gate = ReEnrolmentGate();
+  return (passphrase) => gate.run(() async {
+        final stack = await ref.read(syncStackProvider.future);
+        final lifecycle = await ref.read(syncLifecycleProvider.future);
+        await lifecycle?.deactivate();
+        try {
+          await reEnrolDevice(
+            current: stack,
+            passphrase: passphrase,
+            keyStore: ref.read(deviceKeyStoreProvider),
+            // The same wiring `syncStackProvider` builds, over the staging key
+            // store instead of the device's own.
+            assembleWith: (stagingKeyStore) async => SyncStack.assemble(
+              userId: stack.userId,
+              database: await ref.read(syncDatabaseProvider.future),
+              keyStore: stagingKeyStore,
+              userTransport: ref.read(userTransportProvider),
+              domain: ref.read(databaseProvider),
+              host: await ref.read(syncHostProvider.future),
+              nowMs: () => DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+        } finally {
+          ref.invalidate(syncStackProvider);
+        }
+      });
 });
 
 final syncHealthDetailProvider =

@@ -41,10 +41,12 @@ import 'package:jeeves/screens/sync_health/sync_health_screen.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/device_names.dart';
+import 'package:jeeves/sync/device_re_enrolment.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/ids.dart';
+import 'package:jeeves/sync/recovery_escrow.dart';
 import 'package:jeeves/sync/sync_client.dart';
 import 'package:jeeves/sync/sync_health.dart';
 import 'package:jeeves/sync/sync_health_detail.dart';
@@ -194,6 +196,7 @@ Widget _screenOver(
 Widget _screenOverConditions(
   List<SyncHealthCondition> conditions, {
   required String userId,
+  _RecordingReEnroller? reEnroller,
   Map<String, ConditionDevice> devices = const {},
 }) =>
     ProviderScope(
@@ -202,10 +205,35 @@ Widget _screenOverConditions(
         currentUserIdProvider.overrideWith(() => _SignedInAs(userId)),
         syncHealthDetailProvider.overrideWith((_) => Stream.value(conditions)),
         syncAlarmResolverProvider.overrideWithValue(_noResolver),
+        if (reEnroller != null)
+          syncDeviceReEnrolProvider.overrideWithValue(reEnroller.call),
         syncHealthConditionDevicesProvider.overrideWith((_) async => devices),
       ],
       child: const MaterialApp(home: SyncHealthScreen()),
     );
+
+/// A re-enrolment seam that keeps what it was given.
+///
+/// The screen's button drops the Future the provider returned, so the test
+/// needs a handle on it: this records the passphrase it was handed and the
+/// decision's own future.
+class _RecordingReEnroller {
+  _RecordingReEnroller(this._inner);
+
+  final SyncDeviceReEnroller _inner;
+
+  /// The passphrase the screen passed, if it got that far.
+  String? passphrase;
+
+  Future<void>? pending;
+
+  Future<void> call(String passphrase) {
+    this.passphrase = passphrase;
+    final future = _inner(passphrase);
+    pending = future;
+    return future;
+  }
+}
 
 /// The withheld change the gap groups are staged on.
 ///
@@ -705,6 +733,222 @@ void main() {
         [
           conditionFor(
             IntegrityAlarmKind.ownWritesRollback,
+            resolutionInFlight: true,
+          ),
+        ],
+        userId: 'sim-user',
+      ));
+      // The bar is an indeterminate animation, so the frame is pumped rather
+      // than settled: it never stops moving.
+      await tester.pump();
+
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(TextButton), findsNothing);
+      expect(find.text(syncHealthResolutionInFlightSentence), findsOneWidget);
+    });
+  });
+
+  group('a server ahead of this device is offered re-enrolment, and nothing else',
+      () {
+    SyncHealthCondition serverAheadCondition({
+      List<AlarmResolution> resolutions = const [AlarmResolution.reEnrolled],
+      bool resolutionInFlight = false,
+    }) =>
+        SyncHealthCondition(
+          workspaceId: 'w1',
+          source: SyncConditionSource.standingCondition,
+          code: IntegrityAlarmKind.ownWritesRollback.code,
+          firstSeenAt: DateTime.utc(2026, 7, 1),
+          lastSeenAt: DateTime.utc(2026, 7, 1),
+          occurrenceCount: 1,
+          reAdmitted: false,
+          rowId: 1,
+          resolutions: resolutions,
+          resolutionInFlight: resolutionInFlight,
+        );
+
+    testWidgets('it shows exactly one button, and it says what it does',
+        (tester) async {
+      await tester.pumpWidget(_screenOverConditions(
+        [serverAheadCondition()],
+        userId: 'sim-user',
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextButton), findsOneWidget);
+      expect(find.text(syncHealthReEnrolLabel), findsOneWidget);
+    });
+
+    testWidgets('tapping it asks for the passphrase, and cancelling does '
+        'nothing at all', (tester) async {
+      final reEnroller = _RecordingReEnroller((_) async {});
+      await tester.pumpWidget(_screenOverConditions(
+        [serverAheadCondition()],
+        userId: 'sim-user',
+        reEnroller: reEnroller,
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolLabel));
+      await tester.pumpAndSettle();
+
+      expect(find.text(syncHealthReEnrolExplanation), findsOneWidget);
+      expect(find.text(syncHealthReEnrolPassphraseLabel), findsOneWidget);
+
+      await tester.tap(find.text(syncHealthReEnrolCancelLabel));
+      await tester.pumpAndSettle();
+
+      expect(reEnroller.passphrase, isNull,
+          reason: 'cancelling asks for nothing and does nothing');
+      expect(find.text(syncHealthReEnrolExplanation), findsNothing);
+    });
+
+    testWidgets('confirming passes the typed passphrase to the provider',
+        (tester) async {
+      final reEnroller = _RecordingReEnroller((_) async {});
+      await tester.pumpWidget(_screenOverConditions(
+        [serverAheadCondition()],
+        userId: 'sim-user',
+        reEnroller: reEnroller,
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolLabel));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'the passphrase');
+      await tester.tap(find.text(syncHealthReEnrolConfirmLabel));
+      await tester.pumpAndSettle();
+
+      expect(reEnroller.passphrase, 'the passphrase');
+    });
+
+    testWidgets('a wrong passphrase says so, and leaves the choice on the row',
+        (tester) async {
+      final reEnroller = _RecordingReEnroller((_) async {
+        throw const RecoveryEscrowException(
+          RecoveryEscrowFailure.wrongPassphrase,
+          'not the passphrase',
+        );
+      });
+      await tester.pumpWidget(_screenOverConditions(
+        [serverAheadCondition()],
+        userId: 'sim-user',
+        reEnroller: reEnroller,
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolLabel));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'wrong');
+      await tester.tap(find.text(syncHealthReEnrolConfirmLabel));
+      await tester.pumpAndSettle();
+
+      expect(find.text(syncHealthReEnrolWrongPassphrase), findsOneWidget);
+      expect(find.text(syncHealthReEnrolLabel), findsOneWidget,
+          reason: 'the condition still stands, so the choice is still there');
+    });
+
+    testWidgets('a failure that is not a wrong passphrase says so too',
+        (tester) async {
+      final reEnroller = _RecordingReEnroller((_) async {
+        throw StateError('the server said no');
+      });
+      await tester.pumpWidget(_screenOverConditions(
+        [serverAheadCondition()],
+        userId: 'sim-user',
+        reEnroller: reEnroller,
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolLabel));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'the passphrase');
+      await tester.tap(find.text(syncHealthReEnrolConfirmLabel));
+      await tester.pumpAndSettle();
+
+      expect(find.text(syncHealthReEnrolFailed), findsOneWidget);
+      expect(find.text(syncHealthReEnrolLabel), findsOneWidget);
+    });
+
+    testWidgets('a device already being set up again is told so, and nothing '
+        'else', (tester) async {
+      // The attempt belongs to the device, not to the row: a second
+      // Workspace's row offers the same choice, and the provider refuses the
+      // second attempt. The row that asked for it says what is true.
+      final reEnroller = _RecordingReEnroller((_) async {
+        throw const ReEnrolmentAlreadyRunning();
+      });
+      await tester.pumpWidget(_screenOverConditions(
+        [serverAheadCondition()],
+        userId: 'sim-user',
+        reEnroller: reEnroller,
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolLabel));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'the passphrase');
+      await tester.tap(find.text(syncHealthReEnrolConfirmLabel));
+      await tester.pumpAndSettle();
+
+      expect(find.text(syncHealthReEnrolAlreadyRunning), findsOneWidget);
+      expect(
+        find.text(syncHealthReEnrolFailed),
+        findsNothing,
+        reason: 'nothing failed: the other attempt is doing the work',
+      );
+    });
+
+    testWidgets('the row is gone when the dialog closes, and nothing is said '
+        'to it', (tester) async {
+      // The health stream moves on while the dialog is open, and the row this
+      // dialog belongs to is gone. Confirming must not then tell a row that
+      // is not there anything at all.
+      final conditions = StreamController<List<SyncHealthCondition>>();
+      addTearDown(conditions.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('sync-health-screen'),
+          overrides: [
+            currentUserIdProvider.overrideWith(() => _SignedInAs('sim-user')),
+            syncHealthDetailProvider.overrideWith((_) => conditions.stream),
+            syncAlarmResolverProvider.overrideWithValue(_noResolver),
+            syncDeviceReEnrolProvider.overrideWithValue((_) async {}),
+          ],
+          child: const MaterialApp(home: SyncHealthScreen()),
+        ),
+      );
+      conditions.add([serverAheadCondition()]);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolLabel));
+      await tester.pumpAndSettle();
+      expect(find.text(syncHealthReEnrolExplanation), findsOneWidget);
+
+      // The condition goes away while the dialog is open.
+      conditions.add([]);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(syncHealthReEnrolConfirmLabel));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'a row that is gone must not be told about anything',
+      );
+    });
+
+    testWidgets('a decided row shows the progress bar and no button',
+        (tester) async {
+      // The decision is the User's answer; the resolution is the server
+      // acknowledging the upload that answer set in motion. Between the two
+      // the row is decided and unresolved, and it offers nothing: the answer
+      // has been given.
+      await tester.pumpWidget(_screenOverConditions(
+        [
+          serverAheadCondition(
+            resolutions: const [],
             resolutionInFlight: true,
           ),
         ],

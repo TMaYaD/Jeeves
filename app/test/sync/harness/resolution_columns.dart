@@ -1,5 +1,4 @@
-/// The columns the sync store gained to carry a resolution, and how to take
-/// them away again.
+/// The columns the sync store gained, and how to take them away again.
 ///
 /// A migration fixture rewinds a store to an older version by opening it at
 /// the current schema and removing the parts that version did not have. For a
@@ -34,6 +33,13 @@ const Map<int, List<(String, String)>> columnsAddedAt = {
   17: [
     ('sync_cursors', 'rebuild_required_at'),
   ],
+  21: [
+    ('outbox', 'author_member_id'),
+    ('outbox', 'carried_over_at'),
+  ],
+  22: [
+    ('pending_key_adoptions', 'device_member_id'),
+  ],
 };
 
 /// Take out of [database] every column that a store at [version] did not have,
@@ -43,10 +49,6 @@ const Map<int, List<(String, String)>> columnsAddedAt = {
 /// Shared later tables are removed here too. Each fixture removes any other
 /// tables absent from its target version before it opens the store again.
 Future<void> dropColumnsAddedAfter(SyncDatabase database, int version) async {
-  // v19 added the enrolment's pending key-adoption record.
-  if (version < 19) {
-    await database.customStatement('DROP TABLE IF EXISTS pending_key_adoptions');
-  }
   // v13 added the vault's table; a store from before it does not hold it.
   if (version < 13) {
     await database.customStatement('DROP TABLE IF EXISTS vault_page_bases');
@@ -68,5 +70,17 @@ Future<void> dropColumnsAddedAfter(SyncDatabase database, int version) async {
     for (final (table, column) in entry.value) {
       await database.customStatement('ALTER TABLE $table DROP COLUMN $column');
     }
+  }
+  // v19 added the enrolment's pending key-adoption record, and it is dropped
+  // **after** the columns above: the table holds a column a later version
+  // added, and a table that is not there cannot have a column taken from it.
+  if (version < 19) {
+    await database.customStatement('DROP TABLE IF EXISTS pending_key_adoptions');
+  }
+  // v20 added the record of what a founding asked for; a store from before it
+  // does not hold it, and the upgrade would fail on a table that already
+  // exists.
+  if (version < 20) {
+    await database.customStatement('DROP TABLE IF EXISTS founding_intents');
   }
 }

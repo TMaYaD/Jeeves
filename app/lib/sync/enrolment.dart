@@ -347,6 +347,23 @@ class EnrolmentService {
     }
   }
 
+  /// Check a passphrase against the recovery escrow, and nothing else.
+  ///
+  /// The check a re-enrolment makes **before it changes anything**: a wrong
+  /// passphrase must leave the device exactly as it was. Root is recovered to
+  /// prove the passphrase opens the escrow, and dropped again straight after —
+  /// it is not needed for anything this call does.
+  ///
+  /// Throws what [_recoverRoot] throws: [RecoveryEscrowException] for a wrong
+  /// passphrase, an account with no escrow, or an escrow served below the
+  /// highest version this device has seen.
+  Future<void> verifyPassphrase(String passphrase) async {
+    final (_, root, _) = await _recoverRoot(passphrase);
+    // Root is recovered only to prove the passphrase opens the escrow; this
+    // call uses nothing else, so it goes back into the bag straight away.
+    root.drop();
+  }
+
   /// Fetch, check and unwrap the escrow — the alarm-not-prompt half of F12.
   ///
   /// Returns the secrets as well as Root: [changePassphrase] re-wraps the

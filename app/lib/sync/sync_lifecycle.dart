@@ -366,6 +366,15 @@ class SyncLifecycle {
           .workspaceClientFactory(userPreferencesWorkspaceId(_stack.userId));
       await gtdClient.sync();
       await preferencesClient.sync();
+      // The former key's unsent writes, if this device was set up again under a
+      // new one. They are authored again under this key, at their own original
+      // clocks, and sent; the flush that sends them is what settles the alarm
+      // the re-enrolment answered.
+      //
+      // **After the first sync, not before.** The sync is what tells this
+      // device what the server holds, and the carry-over is what answers it.
+      await _carryOverFormerKeys(gtdClient);
+      await _carryOverFormerKeys(preferencesClient);
     } on Object {
       // Offline launch, most likely. Capture stays bound — writes queue — and
       // the marker stays untouched, so the next activation resumes.
@@ -423,6 +432,25 @@ class SyncLifecycle {
       return SyncActivation.deactivated;
     }
     return uploaded ? SyncActivation.active : SyncActivation.uploadIncomplete;
+  }
+
+  /// Author this Workspace's former-key writes again under this key, and send
+  /// them.
+  ///
+  /// Nothing to do on a device that has never changed keys: the carry-over
+  /// finds no former key's rows and the flush is not asked for. The flush is
+  /// asked for **only** when a former key's row was dealt with, so an ordinary
+  /// activation does not post anything it would not otherwise post.
+  ///
+  /// **The flush is asked for even when there was nothing to upload.** A
+  /// former key that left only control or prune ops has no write to carry
+  /// over, but the alarm it left behind is settled by the upload that follows
+  /// — and there is no upload, so the settlement would wait for a later flush
+  /// that nothing asks for.
+  Future<void> _carryOverFormerKeys(SyncClient client) async {
+    if (await client.carryOverWritesOfFormerKeys() > 0) {
+      await client.flushOutbox();
+    }
   }
 
   /// Stop listening and stop authoring — sign-out, or provider disposal.

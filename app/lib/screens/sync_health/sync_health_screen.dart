@@ -17,7 +17,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/sync_health_detail_provider.dart';
 import '../../sync/alarm_resolution.dart';
+import '../../sync/device_re_enrolment.dart';
 import '../../sync/hlc.dart';
+import '../../sync/recovery_escrow.dart';
 import '../../sync/sync_condition_class.dart';
 import '../../sync/sync_health_detail.dart';
 import '../../sync/sync_health_devices.dart';
@@ -221,6 +223,10 @@ class _ConditionRowState extends ConsumerState<_ConditionRow> {
   String? _failure;
 
   Future<void> _resolve(AlarmResolution resolution) async {
+    if (resolution == AlarmResolution.reEnrolled) {
+      await _reEnrol();
+      return;
+    }
     setState(() {
       _running = resolution;
       _failure = null;
@@ -240,6 +246,57 @@ class _ConditionRowState extends ConsumerState<_ConditionRow> {
       if (mounted) setState(() => _running = null);
     }
   }
+
+  /// Set this device up again under a new key.
+  ///
+  /// **The one decision that asks the user for something first.** The
+  /// passphrase is what the ceremony needs and what the user knows; nothing
+  /// else can stand in for it. Cancelling does nothing at all — no decision is
+  /// recorded and no key is touched.
+  Future<void> _reEnrol() async {
+    final passphrase = await _askForPassphrase();
+    // The row can go while the dialog is open — the health stream moves on —
+    // and a row that is gone must not be told about anything.
+    if (!mounted || passphrase == null) return;
+    setState(() {
+      _running = AlarmResolution.reEnrolled;
+      _failure = null;
+    });
+    try {
+      await ref.read(syncDeviceReEnrolProvider)(passphrase);
+    } on ReEnrolmentAlreadyRunning {
+      // The device is already being set up again. Nothing failed: the other
+      // attempt is the one doing the work.
+      debugPrint('sync health: a re-enrolment is already running');
+      if (mounted) {
+        setState(() => _failure = syncHealthReEnrolAlreadyRunning);
+      }
+    } on RecoveryEscrowException catch (error) {
+      debugPrint('sync health: the passphrase was refused — $error');
+      if (mounted) {
+        setState(() {
+          _failure = error.failure == RecoveryEscrowFailure.wrongPassphrase
+              ? syncHealthReEnrolWrongPassphrase
+              : syncHealthReEnrolFailed;
+        });
+      }
+    } on Object catch (error) {
+      debugPrint('sync health: setting this device up again failed — $error');
+      if (mounted) {
+        setState(() => _failure = syncHealthReEnrolFailed);
+      }
+    } finally {
+      // Re-enabled even when the call failed: the condition is still standing,
+      // and the user is owed the chance to try again.
+      if (mounted) setState(() => _running = null);
+    }
+  }
+
+  /// Ask for the passphrase, and return it — or null when the user cancelled.
+  Future<String?> _askForPassphrase() => showDialog<String>(
+        context: context,
+        builder: (dialogContext) => const _PassphraseDialog(),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -344,6 +401,60 @@ class _ConditionRowState extends ConsumerState<_ConditionRow> {
       ],
     );
   }
+}
+
+/// The passphrase dialog.
+///
+/// **A stateful widget, not a closure over a controller.** The controller
+/// belongs to the dialog's own lifetime: a controller disposed the moment the
+/// dialog's future returns is still attached to the field while the route
+/// animates out, and the field then reads a disposed controller.
+class _PassphraseDialog extends StatefulWidget {
+  const _PassphraseDialog();
+
+  @override
+  State<_PassphraseDialog> createState() => _PassphraseDialogState();
+}
+
+class _PassphraseDialogState extends State<_PassphraseDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(syncHealthReEnrolLabel),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(syncHealthReEnrolExplanation),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: syncHealthReEnrolPassphraseLabel,
+              ),
+              onSubmitted: (value) => Navigator.of(context).pop(value),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text(syncHealthReEnrolCancelLabel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(_controller.text),
+            child: const Text(syncHealthReEnrolConfirmLabel),
+          ),
+        ],
+      );
 }
 
 /// When it happened, and — for a refused item — whether it was applied later.

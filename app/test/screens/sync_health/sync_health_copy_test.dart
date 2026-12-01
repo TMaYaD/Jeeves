@@ -90,6 +90,46 @@ List<({String where, String text, ConditionDevice? device})> _everySentence() =>
         text: syncHealthResolutionFailedSentence,
         device: null,
       ),
+      (
+        where: 're-enrol label',
+        text: syncHealthReEnrolLabel,
+        device: null,
+      ),
+      (
+        where: 're-enrol explanation',
+        text: syncHealthReEnrolExplanation,
+        device: null,
+      ),
+      (
+        where: 're-enrol passphrase label',
+        text: syncHealthReEnrolPassphraseLabel,
+        device: null,
+      ),
+      (
+        where: 're-enrol cancel',
+        text: syncHealthReEnrolCancelLabel,
+        device: null,
+      ),
+      (
+        where: 're-enrol confirm',
+        text: syncHealthReEnrolConfirmLabel,
+        device: null,
+      ),
+      (
+        where: 're-enrol wrong passphrase',
+        text: syncHealthReEnrolWrongPassphrase,
+        device: null,
+      ),
+      (
+        where: 're-enrol failed',
+        text: syncHealthReEnrolFailed,
+        device: null,
+      ),
+      (
+        where: 're-enrol already running',
+        text: syncHealthReEnrolAlreadyRunning,
+        device: null,
+      ),
       for (final kind in IntegrityAlarmKind.values)
         (
           where: kind.code,
@@ -287,6 +327,11 @@ void main() {
       for (final text in [
         syncHealthRejectRefusedItemLabel,
         syncHealthResolutionInFlightSentence,
+        syncHealthReEnrolLabel,
+        syncHealthReEnrolExplanation,
+        syncHealthReEnrolWrongPassphrase,
+        syncHealthReEnrolFailed,
+        syncHealthReEnrolAlreadyRunning,
       ]) {
         expect(text.toLowerCase(), isNot(contains('dismiss')));
       }

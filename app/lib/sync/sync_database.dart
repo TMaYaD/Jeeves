@@ -15,6 +15,7 @@ library;
 import 'package:drift/drift.dart';
 
 import '../database/store_refusal_error.dart';
+import 'envelope.dart';
 
 part 'sync_database.g.dart';
 
@@ -80,6 +81,26 @@ class Outbox extends Table {
   /// record of what it *authored*, and comparing them against what the server
   /// later serves back is the whole own-writes divergence check.
   DateTimeColumn get sentAt => dateTime().nullable()();
+
+  /// Which device key signed this row.
+  ///
+  /// The outbox used to assume one author per Workspace, and every read of it
+  /// was scoped by Workspace alone. A device that enrols again under a new key
+  /// holds two authors' rows in one outbox: the rows the old key signed and
+  /// the rows the new one did. They must not be flushed against each other or
+  /// compared with each other, and this column is what says which is which.
+  ///
+  /// Null is "not known": a row written before this column existed whose
+  /// envelope does not parse. Such a row is unreadable anyway, and a guess
+  /// would be worse than an admission.
+  TextColumn get authorMemberId => text().nullable()();
+
+  /// When this row's write was authored again under a later key.
+  ///
+  /// Stamped on the **source** row — the one the former key signed — when its
+  /// write is carried over, so a carry-over happens once rather than on every
+  /// activation. Null means "never carried over".
+  DateTimeColumn get carriedOverAt => dateTime().nullable()();
 }
 
 /// This device's own position in its per-author chain, per workspace.
@@ -426,10 +447,26 @@ class EpochFloors extends Table {
 ///
 /// Not named `cached_*` deliberately: this is not derived from anything. It is
 /// the record of an unfinished ceremony, and its presence is the contract.
+///
+/// **Per device key, not per store.** The ceremony that writes the record is
+/// the ceremony of *one* device key: the key it registers, and the key that
+/// would hold the Workspace's epoch keys. A device that is set up again under
+/// a new key runs a second ceremony over the same store, and the new key's
+/// unfinished window is not the old key's window — the old key is enrolled and
+/// holds its keys. A record that named only the Workspace would leave the old
+/// device reading as half-enrolled after an attempt that failed, which is
+/// exactly the state the ceremony writes the record to make visible.
+///
+/// Null is "not known": a row written before this column existed. Such a row
+/// belongs to the device that owns this store, which is the only device that
+/// could have written it.
 @DataClassName('PendingKeyAdoptionRow')
 class PendingKeyAdoptions extends Table {
   TextColumn get workspaceId => text()();
   TextColumn get userId => text()();
+
+  /// The device key whose enrolment is unfinished here.
+  TextColumn get deviceMemberId => text().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {workspaceId, userId};
@@ -779,7 +816,12 @@ class SyncDatabase extends _$SyncDatabase {
   /// ranges of a chain the user accepted as missing (#975); v19 adds the record
   /// of an enrolment that stopped before it adopted a Workspace's epoch keys
   /// (#993); v20 adds the record of what a founding asked for, so a resumed
-  /// founding keeps its choice to encrypt from the start (#1000).
+  /// founding keeps its choice to encrypt from the start (#1000); v21 adds the
+  /// two outbox columns that record which device key signed a row and whether
+  /// its write was carried over to a later key (#974); v22 adds the column that
+  /// says which device key an enrolment's key adoption is pending for, so a
+  /// device that is set up again under a new key does not leave the old one
+  /// reading as half-enrolled (#974).
   @override
   int get schemaVersion => supportedSchemaVersion;
 
@@ -789,7 +831,7 @@ class SyncDatabase extends _$SyncDatabase {
   /// carrying a **higher** version was written by a newer build, and this
   /// build refuses it: the op log is the evidence every merge verdict is
   /// derived from, and a build that cannot read it must not relabel it.
-  static const int supportedSchemaVersion = 20;
+  static const int supportedSchemaVersion = 22;
 
   /// Additive only. A device that already holds a log keeps every byte of it:
   /// each step is `CREATE TABLE`s, an `ADD COLUMN` or a `CREATE INDEX`, and no
@@ -1005,8 +1047,69 @@ CREATE TABLE integrity_alarms (
             // absence is exactly right for such a device.
             await migrator.createTable(foundingIntents);
           }
+          if (from < 21) {
+            // Two new columns on the outbox, and a backfill of the first.
+            //
+            // The backfill is exact rather than a guess: every row that
+            // predates this column was signed by exactly one device key, and
+            // the row's own envelope names it in the header. A row whose
+            // envelope does not parse keeps a null — the row is unreadable
+            // anyway, and a guessed author would be a lie the outbox's own
+            // comparisons would then act on.
+            await migrator.addColumn(outbox, outbox.authorMemberId);
+            await migrator.addColumn(outbox, outbox.carriedOverAt);
+            await _backfillOutboxAuthorMemberIds();
+          }
+          if (from < 22) {
+            // The column that says whose enrolment is unfinished. A row written
+            // before it existed keeps a null, which reads as "this store's own
+            // device" — the only device that could have written it.
+            //
+            // **Only for a store that already had the table.** A store older
+            // than v19 gets the table created above, in the shape this build
+            // defines — column and all — so adding the column again would
+            // fail on a duplicate.
+            if (from >= 19) {
+              await migrator.addColumn(
+                pendingKeyAdoptions,
+                pendingKeyAdoptions.deviceMemberId,
+              );
+            }
+          }
         },
       );
+
+  /// Fill `outbox.author_member_id` from each row's own signed header.
+  ///
+  /// **The header is the only witness there is.** The column is new, so no row
+  /// carries it yet, but every row was signed once by one device key and the
+  /// signed header names that key. Reading it back is therefore a
+  /// reconstruction, not an attribution.
+  ///
+  /// A row whose envelope does not parse is left null rather than guessed: it
+  /// is a row no reader can use, and an invented author would be acted on by
+  /// the flush and the own-writes comparison as if it were true.
+  Future<void> _backfillOutboxAuthorMemberIds() async {
+    final rows = await customSelect(
+      'SELECT id, envelope FROM outbox',
+      readsFrom: {outbox},
+    ).get();
+    for (final row in rows) {
+      String? memberId;
+      try {
+        memberId =
+            OpHeader.parse(splitEnvelope(row.read<Uint8List>('envelope')).header)
+                .authorMemberId;
+      } on SyncRejection {
+        memberId = null;
+      }
+      if (memberId == null) continue;
+      await customStatement(
+        'UPDATE outbox SET author_member_id = ? WHERE id = ?',
+        [memberId, row.read<int>('id')],
+      );
+    }
+  }
 
   /// Fail the migration with the invariant and the recovery spelled out, rather
   /// than letting `CREATE UNIQUE INDEX` fail on rows that predate the rule.
