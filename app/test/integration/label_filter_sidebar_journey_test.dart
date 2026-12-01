@@ -1,0 +1,263 @@
+/// Journey: the Label filter sidebar, across navigation (#1214).
+///
+/// The real list screens inside the real app shell, over a real in-memory
+/// database. Live Drift streams run, so the test pumps bounded frames instead
+/// of `pumpAndSettle` — a list that is still loading shows a spinner, and a
+/// spinner never lets `pumpAndSettle` settle (TESTING.md).
+library;
+
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/ritual.dart';
+import 'package:jeeves/providers/current_location_provider.dart';
+import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/location_source_provider.dart';
+import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/tag_filter_provider.dart';
+import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/screens/next/next_screen.dart';
+import 'package:jeeves/screens/someday_maybe/someday_maybe_screen.dart';
+import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
+
+import '../helpers/fake_location_source.dart';
+import '../test_helpers.dart';
+
+const _userId = 'local';
+
+/// The user is somewhere else: far outside every Place in this test.
+const _elsewhere = (latitudeDegrees: 52.0, longitudeDegrees: 4.0);
+
+/// The funnel's filled and outlined glyphs, as the bar renders them.
+final _filterFilled = find.byIcon(Icons.filter_alt);
+final _filterOutlined = find.byIcon(Icons.filter_alt_outlined);
+
+/// Bounded frames: long enough for a drawer animation to finish, and for a
+/// live Drift stream's first emission to land.
+///
+/// The real event queue is drained without elapsing the fake clock: the
+/// emission arrives on the real loop, and advancing the fake clock would only
+/// re-trigger every pending drift timer without moving the data along.
+Future<void> _settle(WidgetTester tester, [int frames = 6]) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.runAsync(() => pumpEventQueue(),
+        additionalTime: Duration.zero);
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Waits for [finder] to match, on the real event loop, without elapsing the
+/// fake clock — the same reason [_settle] does.
+///
+/// Bounded, so a row that never arrives fails the test rather than hanging it.
+Future<void> _untilFound(
+  WidgetTester tester,
+  Finder finder, {
+  int rounds = 20,
+}) async {
+  for (var i = 0; i < rounds && finder.evaluate().isEmpty; i++) {
+    await tester.runAsync(() => pumpEventQueue(),
+        additionalTime: Duration.zero);
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  late GtdDatabase db;
+  late ProviderContainer container;
+  late GoRouter router;
+  late FakeLocationSource location;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    db = GtdDatabase(NativeDatabase.memory());
+    location = FakeLocationSource()..freshPoint = _elsewhere;
+
+    // Two context Labels, and one Outcome per List carrying one of them.
+    for (final (id, name) in const [('home', 'Home'), ('errands', 'Errands')]) {
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: Value(id),
+        name: Value(name),
+        type: const Value('context'),
+        userId: const Value(_userId),
+      ));
+    }
+
+    final now = DateTime.now();
+    Future<void> outcome(
+      String id,
+      String title,
+      String intent, {
+      String? label,
+    }) async {
+      await db.into(db.todos).insert(TodosCompanion(
+            id: Value(id),
+            title: Value(title),
+            intent: Value(intent),
+            userId: const Value(_userId),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+      if (label != null) {
+        await db.tagDao.assignTag(id, label, _userId);
+      }
+    }
+
+    await outcome('s1', 'Paint the fence', 'maybe', label: 'home');
+    await outcome('s2', 'Learn the banjo', 'maybe');
+    await outcome('n1', 'Fix the tap', 'next', label: 'home');
+    await outcome('n2', 'Buy stamps', 'next', label: 'errands');
+  });
+
+  tearDown(() async {
+    router.dispose();
+    await location.dispose();
+    await db.close();
+  });
+
+  Future<void> openApp(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        locationSourceProvider.overrideWithValue(location),
+        // The phone knows where the user is, so Next carries no "where are
+        // you" line and no Place gate hides anything.
+        currentLocationProvider.overrideWith(
+          () => FixedLocationNotifier(const LocationKnown(_elsewhere)),
+        ),
+        // The Nudge queue would otherwise reach into the Trigger chain and
+        // build a second store; an empty queue keeps the shell quiet.
+        nudgeQueueProvider.overrideWith((ref) => const <RitualId>[]),
+      ],
+    );
+    router = GoRouter(
+      initialLocation: '/someday-maybe',
+      routes: [
+        ShellRoute(
+          builder: (_, _, child) => AppShell(child: child),
+          routes: [
+            GoRoute(
+              path: '/someday-maybe',
+              builder: (_, _) => const SomedayMaybeScreen(),
+            ),
+            GoRoute(
+              path: '/next',
+              builder: (_, _) => const NextScreen(),
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await _untilFound(tester, find.text('Paint the fence'));
+    await _settle(tester);
+  }
+
+  /// Opens the filter sidebar from the title bar's pinned filter slot.
+  Future<void> openSidebar(WidgetTester tester) async {
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await _settle(tester);
+  }
+
+  /// Closes the filter sidebar by tapping the scrim on its left.
+  Future<void> closeSidebar(WidgetTester tester) async {
+    await tester.tapAt(const Offset(20, 300));
+    await _settle(tester);
+  }
+
+  testWidgets(
+      'open the funnel, select a Label, the list narrows, it survives '
+      'navigation, and Clear all clears it', (tester) async {
+    await openApp(tester);
+
+    // Both Someday/Maybe Outcomes are on the list, and nothing is filtered.
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('Learn the banjo'), findsOneWidget);
+    expect(_filterOutlined, findsOneWidget);
+    expect(_filterFilled, findsNothing);
+
+    // Open the sidebar and select the Home Label.
+    await openSidebar(tester);
+    expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tag_chip_home')));
+    await _settle(tester);
+    expect(container.read(tagFilterProvider), contains('home'));
+    await closeSidebar(tester);
+    await _settle(tester);
+
+    // The list narrowed to the Outcomes carrying Home.
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('Learn the banjo'), findsNothing);
+    // The funnel says so.
+    expect(_filterFilled, findsOneWidget);
+    expect(_filterOutlined, findsNothing);
+
+    // Navigate to Next: the selection is sticky across navigation.
+    await tester.tap(find.byKey(appTitleBarLeadingKey));
+    await _settle(tester);
+    await tester.tap(find.text('Next'));
+    await _settle(tester);
+    await _untilFound(tester, find.text('Fix the tap'));
+    await _settle(tester);
+
+    expect(find.text('Fix the tap'), findsOneWidget);
+    expect(find.text('Buy stamps'), findsNothing);
+    expect(_filterFilled, findsOneWidget,
+        reason: 'the funnel still says a filter is active');
+
+    // Clear all from the list's own filter bar.
+    await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+    await _settle(tester);
+    await _untilFound(tester, find.text('Buy stamps'));
+    await _settle(tester);
+
+    expect(find.text('Fix the tap'), findsOneWidget);
+    expect(find.text('Buy stamps'), findsOneWidget);
+    expect(_filterOutlined, findsOneWidget);
+    expect(_filterFilled, findsNothing);
+    expect(container.read(tagFilterProvider), isEmpty);
+
+    // Select it again, and clear it from the sidebar this time.
+    await openSidebar(tester);
+    await tester.tap(find.byKey(const Key('tag_chip_home')));
+    await _settle(tester);
+    expect(container.read(tagFilterProvider), contains('home'));
+    expect(find.byKey(const Key('filter_sidebar_clear_all')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
+    await _settle(tester);
+    expect(container.read(tagFilterProvider), isEmpty);
+    await closeSidebar(tester);
+    await _settle(tester);
+
+    expect(find.text('Fix the tap'), findsOneWidget);
+    expect(find.text('Buy stamps'), findsOneWidget);
+    expect(_filterOutlined, findsOneWidget);
+    expect(_filterFilled, findsNothing);
+
+    // Unmount, then dispose the container inside the body: the container
+    // holds the drift watchers, and the tear-down's database close waits for
+    // queries nobody will read (TESTING.md, Frontend traps).
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() async {
+      container.dispose();
+      await pumpEventQueue();
+    }, additionalTime: Duration.zero);
+  });
+}
