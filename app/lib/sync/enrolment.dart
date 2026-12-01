@@ -201,6 +201,14 @@ class EnrolmentService {
     final root = await RootAuthority.generate(random: _random);
     final masterWrapKey = _randomBytes(masterWrapKeyBytes);
     try {
+      // The choice is written down **before** the escrow write, because the
+      // window between the two is one of the windows a resumed ceremony has to
+      // survive: a founding stopped here has claimed nothing yet, and the
+      // passphrase alone cannot say what it was founding for.
+      await client.recordFoundingIntent(
+        root.rootPk,
+        encryptFromGenesis: encryptFromGenesis,
+      );
       final blob = await wrapEscrowBlob(
         passphrase: chosen,
         secrets: EscrowedSecrets(
@@ -253,17 +261,31 @@ class EnrolmentService {
   /// log-state branch means a later device can be the one that founds the
   /// preferences Workspace. A Workspace that already has a genesis is joined, and
   /// whether it is encrypted is a fact about it rather than a choice made here.
+  ///
+  /// **Left null, the choice is this device's own recorded one.** A ceremony
+  /// that was interrupted and is resumed with the passphrase carries no
+  /// argument — the caller knows the passphrase and nothing else — so the
+  /// choice the founding made has to be somewhere durable. It is read back
+  /// from `SyncClient.recordFoundingIntent`, and only when the Root recovered
+  /// from the escrow is the Root that founding recorded: a founding that
+  /// failed before its escrow landed, followed by another device founding the
+  /// account, must not have its stale choice read as a statement about the
+  /// account that now exists. A device with no recorded choice founds
+  /// unencrypted, exactly as it always did.
   Future<EnrolmentOutcome> enrolWithPassphrase(
     String passphrase, {
-    bool encryptFromGenesis = false,
+    bool? encryptFromGenesis,
   }) async {
     final (record, root, secrets) = await _recoverRoot(passphrase);
     try {
       await client.pinRoot(root.rootPk, record.version);
+      final choice = encryptFromGenesis ??
+          await client.foundingIntentFor(root.rootPk) ??
+          false;
       await _registerThisDevice(
         root,
         masterWrapKey: secrets.masterWrapKey,
-        encryptFromGenesis: encryptFromGenesis,
+        encryptFromGenesis: choice,
       );
       return EnrolmentOutcome(
         passphrase: passphrase,
@@ -501,6 +523,45 @@ class EnrolmentService {
       // is only for a Workspace with no keyed epoch at all — publishing a second
       // `K_{w,0}` over a keyed one would be refused by the stored digest anyway,
       // so this turns a guaranteed refusal into the idempotent re-run it is.
+      return;
+    }
+    if (!await scoped.ownGenesisApplied()) {
+      // **Only the device that founded a Workspace may key it.** The comment
+      // above says "this ceremony founded it", and the code did not check it:
+      // a device joining a Workspace somebody else founded unencrypted would
+      // mint `K_{w,0}` over it and encrypt a Workspace the user never asked to
+      // have a key — and the minted key would be the only one that could read
+      // the history the founder had already written in the clear.
+      //
+      // A resumed founding is the case this exists for: the device that
+      // founded the Workspace is the one resuming it, so the check passes for
+      // the founding device and refuses everybody else.
+      return;
+    }
+    if (await scoped.hasPlaintextContentAtEpoch(0)) {
+      // **Epoch 0 has to be empty for `K_{w,0}` to mean anything.** Content
+      // already written in the clear at epoch 0 stops being readable the moment
+      // epoch 0 is keyed: a device holding the key refuses a `plaintext_v1` op
+      // at a keyed epoch, so the history would be quarantined exactly when the
+      // Workspace became encrypted. The founder's own content counts — it was
+      // written in the clear too.
+      //
+      // A resumed founding is where this shows up. The founder stopped, other
+      // devices joined the Workspace and wrote to it while nothing held a key,
+      // and the resume is what would key it over their history. Refusing leaves
+      // the Workspace readable and unencrypted — the state the owner-run
+      // `turnOnEncryption` ceremony exists to change, and the honest answer
+      // once there is history to protect — rather than trading readable history
+      // for a key nobody asked for at that point.
+      //
+      // **The emptiness is as of this device's last pull.** The check and the
+      // wrap upload are two requests, so a content op another device posts
+      // between the pull this check reads and the upload that follows it is not
+      // seen here — and the server accepts a wrap set for an epoch that already
+      // holds content. Closing that window takes a server-side refusal
+      // (#1221); the same window has always been open between a first
+      // founding's claim of a Workspace and its keying, and this change does
+      // not widen what a client can do about it.
       return;
     }
     await ceremony.publish(await ceremony.prepare(

@@ -472,6 +472,62 @@ class PendingKeyAdoptions extends Table {
   Set<Column<Object>> get primaryKey => {workspaceId, userId};
 }
 
+/// What this device's founding asked for.
+///
+/// A founding is a decision, and the decision is "encrypt every Workspace this
+/// ceremony founds, from epoch 0" or "encrypt none of them". It used to be a
+/// function argument, which meant it lived for exactly as long as the call: a
+/// ceremony that stopped half-way and was resumed with the passphrase ran the
+/// ceremony again with no argument to carry, and founded its Workspaces
+/// unencrypted whatever the first attempt had asked for.
+///
+/// The row is written **before** the founding's escrow write, because the
+/// window between the two is one of the windows a resume has to survive.
+///
+/// [rootPk] is the Root this device minted for the founding, and it is what
+/// makes the row safe to keep. A founding that failed before its escrow landed
+/// leaves a row naming a Root nobody escrowed; another device then founds the
+/// account, and this device's row must not be read as a statement about an
+/// account it never founded. So the row is honoured only when the Root
+/// recovered from the escrow is the Root it names.
+///
+/// **One row per Root, and that is what keeps a choice from being lost.** A
+/// founding that lands its escrow and then dies — before it pins the Root —
+/// leaves this device reading `notEnrolled`, so a second founding is allowed to
+/// start; its own escrow write is refused, but its row would otherwise
+/// replace the row of the founding that did land, and the choice that founding
+/// made would be gone. Keyed by the Root, both rows stand, and the escrow
+/// picks the one that counts. The stale one is inert: a row is read only for
+/// the Root in hand.
+///
+/// **No secret here.** A Root public key and a boolean are not key material,
+/// so losing the row costs the choice and nothing else.
+///
+/// Not named `cached_*` deliberately: this is not derived from anything. It is
+/// the record of a decision, and its absence is what a device that predates it
+/// reads as "no choice was recorded".
+@DataClassName('FoundingIntentRow')
+class FoundingIntents extends Table {
+  TextColumn get userId => text()();
+
+  /// The Root public key this device minted for the founding.
+  BlobColumn get rootPk => blob()();
+
+  /// Whether the founding asked for every Workspace it founds to be encrypted
+  /// from epoch 0.
+  BoolColumn get encryptFromGenesis => boolean()();
+
+  DateTimeColumn get recordedAt => dateTime()();
+
+  /// The user and the Root the founding minted.
+  ///
+  /// The Root is part of the key rather than a column that merely travels with
+  /// it, because a founding is identified by the Root it minted: two foundings
+  /// are two rows, and neither may overwrite the other.
+  @override
+  Set<Column<Object>> get primaryKey => {userId, rootPk};
+}
+
 /// Whether this device has finished authoring its pre-enrolment domain store
 /// into the log, per account.
 ///
@@ -733,6 +789,7 @@ class EntitiesAwaitingProjection extends Table {
     EntitiesAwaitingProjection,
     AcceptedChainHoles,
     PendingKeyAdoptions,
+    FoundingIntents,
   ],
 )
 class SyncDatabase extends _$SyncDatabase {
@@ -758,11 +815,13 @@ class SyncDatabase extends _$SyncDatabase {
   /// grant re-check is owed (#1032); v18 adds the accepted chain holes — the
   /// ranges of a chain the user accepted as missing (#975); v19 adds the record
   /// of an enrolment that stopped before it adopted a Workspace's epoch keys
-  /// (#993); v20 adds the two outbox columns that record which device key
-  /// signed a row and whether its write was carried over to a later key
-  /// (#974); v21 adds the column that says which device key an enrolment's
-  /// key adoption is pending for, so a device that is set up again under a new
-  /// key does not leave the old one reading as half-enrolled (#974).
+  /// (#993); v20 adds the record of what a founding asked for, so a resumed
+  /// founding keeps its choice to encrypt from the start (#1000); v21 adds the
+  /// two outbox columns that record which device key signed a row and whether
+  /// its write was carried over to a later key (#974); v22 adds the column that
+  /// says which device key an enrolment's key adoption is pending for, so a
+  /// device that is set up again under a new key does not leave the old one
+  /// reading as half-enrolled (#974).
   @override
   int get schemaVersion => supportedSchemaVersion;
 
@@ -772,7 +831,7 @@ class SyncDatabase extends _$SyncDatabase {
   /// carrying a **higher** version was written by a newer build, and this
   /// build refuses it: the op log is the evidence every merge verdict is
   /// derived from, and a build that cannot read it must not relabel it.
-  static const int supportedSchemaVersion = 21;
+  static const int supportedSchemaVersion = 22;
 
   /// Additive only. A device that already holds a log keeps every byte of it:
   /// each step is `CREATE TABLE`s, an `ADD COLUMN` or a `CREATE INDEX`, and no
@@ -982,6 +1041,13 @@ CREATE TABLE integrity_alarms (
             await migrator.createTable(pendingKeyAdoptions);
           }
           if (from < 20) {
+            // One new table, nothing altered or backfilled. A device that
+            // predates it recorded no choice, so it resumes as it always did:
+            // without a recorded choice there is nothing to honour, and the
+            // absence is exactly right for such a device.
+            await migrator.createTable(foundingIntents);
+          }
+          if (from < 21) {
             // Two new columns on the outbox, and a backfill of the first.
             //
             // The backfill is exact rather than a guess: every row that
@@ -994,15 +1060,15 @@ CREATE TABLE integrity_alarms (
             await migrator.addColumn(outbox, outbox.carriedOverAt);
             await _backfillOutboxAuthorMemberIds();
           }
-          if (from < 21) {
+          if (from < 22) {
             // The column that says whose enrolment is unfinished. A row written
             // before it existed keeps a null, which reads as "this store's own
             // device" — the only device that could have written it.
             //
             // **Only for a store that already had the table.** A store older
-            // than v19 gets the table created just above, in the shape this
-            // build defines — column and all — so adding the column again
-            // would fail on a duplicate.
+            // than v19 gets the table created above, in the shape this build
+            // defines — column and all — so adding the column again would
+            // fail on a duplicate.
             if (from >= 19) {
               await migrator.addColumn(
                 pendingKeyAdoptions,
