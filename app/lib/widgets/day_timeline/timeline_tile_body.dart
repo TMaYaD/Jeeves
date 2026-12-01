@@ -375,10 +375,16 @@ class TimelineTileBody extends StatelessWidget {
         final width = constraints.maxWidth;
         final leading =
             _leadingMarks(colors, width, titleFloor, clashChipShown);
+        // The room the title keeps of its row: the width it always keeps, or
+        // the floor it needs to be read in at the text size in force,
+        // whichever is more. The words beside the title get what is left, so
+        // they cannot squeeze the title below its floor.
+        final titleReserveWidth =
+            titleFloor > _minTitleWidth ? titleFloor : _minTitleWidth;
         // The room the words beside the title have once the marks and the
         // title's own share are taken out of the row.
         final trailingRoom =
-            width - leading.width - _trailingGap - _minTitleWidth;
+            width - leading.width - _trailingGap - titleReserveWidth;
         final showTrailing = trailing.isNotEmpty && trailingRoom > 0;
         return Row(
           children: [

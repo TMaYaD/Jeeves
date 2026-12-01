@@ -349,6 +349,39 @@ void main() {
     });
   });
 
+  group('at three times the text size', () {
+    testWidgets('the count beside the title does not squeeze the title below '
+        'its floor', (tester) async {
+      // At three times the text size the title needs 72 pixels to be read in.
+      // The tile's lines are 100 pixels wide, and the mark that says the tile
+      // is done takes 13 of them, so the count beside the title may have only
+      // what the title does not need.
+      await tester.pumpWidget(_tile(70,
+          width: _tileWidth(100),
+          state: TimelineTileState.done,
+          sprintCount: '1 sprint · 23m',
+          textScale: 3.0));
+
+      expect(find.text('1 sprint · 23m'), findsOneWidget,
+          reason: 'the count is beside the title');
+      expect(tester.getSize(find.text(_title)).width, greaterThanOrEqualTo(72),
+          reason: 'the title keeps the room it needs to be read in');
+    });
+
+    testWidgets('the count beside the title does not squeeze the title below '
+        'its floor when there are no marks', (tester) async {
+      await tester.pumpWidget(_tile(70,
+          width: _tileWidth(100),
+          sprintCount: '1 sprint · 23m',
+          textScale: 3.0));
+
+      expect(find.text('1 sprint · 23m'), findsOneWidget,
+          reason: 'the count is beside the title');
+      expect(tester.getSize(find.text(_title)).width, greaterThanOrEqualTo(72),
+          reason: 'the title keeps the room it needs to be read in');
+    });
+  });
+
   testWidgets('the words on a chip are readable on the chip', (tester) async {
     await tester.pumpWidget(
         _tile(80, state: TimelineTileState.running, tags: const ['Timeboxed']));
