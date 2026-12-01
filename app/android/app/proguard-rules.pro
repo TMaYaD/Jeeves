@@ -5,4 +5,4 @@
 # (android.r8.strictFullModeForKeepRules defaults to true), so the code
 # shrinker removes it and the app dies while it starts, when WorkManager opens
 # its database. This is the rule Room itself ships from 2.7.
--keep class * extends androidx.room.RoomDatabase { void <init>(); }
+# TEMPORARILY REMOVED to show the start check failing; reverted in the next commit.
