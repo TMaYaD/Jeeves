@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/clarify_tally.dart';
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
@@ -268,6 +269,9 @@ class _FocusSessionPlanningScreenState
   ) {
     final nav = state.inboxNav;
     final hasMore = nav.isLoaded && !nav.isComplete;
+    // The same tally the step's last page reports, so the header and the page
+    // can never disagree.
+    final tally = ref.watch(planningInboxTallyProvider).asData?.value;
 
     return WizardStep(
       title: _stepTitles[1],
@@ -275,7 +279,7 @@ class _FocusSessionPlanningScreenState
       activeFraction: nav.isLoaded && !nav.isEmpty
           ? (nav.index / nav.length).clamp(0.0, 1.0)
           : 0.0,
-      subtitle: _inboxSubtitle(state),
+      subtitle: _inboxSubtitle(state, tally),
       footer: ListItemFooter(
         ceremonyId: _ceremonyId,
         accentColor: _accent,
@@ -370,19 +374,25 @@ class _FocusSessionPlanningScreenState
     );
   }
 
-  String _inboxSubtitle(FocusSessionPlanningState state) {
+  /// The Clarify Inbox step's header subtitle.
+  ///
+  /// While the walk is on, it says how many of the snapshot's Captures are
+  /// clarified; on the last page it reports the sitting — how many were
+  /// clarified and how many were set aside. Both come from the same tally the
+  /// step's last page shows, read from the database.
+  String _inboxSubtitle(FocusSessionPlanningState state, ClarifyTally? tally) {
     final nav = state.inboxNav;
-    if (!nav.isLoaded) {
+    if (!nav.isLoaded || tally == null) {
       return _workingStepSubtitle(1, 'Loading inbox…');
     }
-    // Count routings strictly below the cursor: this excludes both items
-    // the user skipped (no routing recorded) and the item currently shown
-    // when they've navigated Back to revisit it.
-    final processed =
-        state.inboxRoutings.keys.where((k) => k < nav.index).length;
-    final skipped = nav.index - processed;
     return _workingStepSubtitle(
-        1, '$processed / ${nav.length} processed (skipped $skipped)');
+      1,
+      clarifyTallySubtitle(
+        tally,
+        snapshotLength: nav.length,
+        onLastPage: nav.isComplete,
+      ),
+    );
   }
 }
 

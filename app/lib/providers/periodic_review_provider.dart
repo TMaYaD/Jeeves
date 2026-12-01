@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/focus_session_dao.dart' show BypassedOutcome;
 import '../database/gtd_database.dart';
+import '../models/clarify_tally.dart';
 import '../models/routing_kind.dart';
 import '../utils/snapshot_nav.dart';
 import 'bypassed_outcomes_provider.dart';
@@ -203,6 +204,22 @@ final periodicReviewProvider =
     NotifierProvider<PeriodicReviewNotifier, PeriodicReviewState>(
   PeriodicReviewNotifier.new,
 );
+
+/// The clarified / skipped count of the Weekly Review's inbox snapshot.
+///
+/// Reads the very snapshot the Clarify Inbox step walks
+/// ([PeriodicReviewState.inboxNav]), so the step's last page reports the same
+/// counts Daily Planning's does. The counts come from the database, not from
+/// the session's routing bookkeeping.
+///
+/// Null while the snapshot has not loaded — there is nothing to count yet.
+final periodicReviewInboxTallyProvider = StreamProvider<ClarifyTally?>((ref) {
+  final items =
+      ref.watch(periodicReviewProvider.select((s) => s.inboxNav.items));
+  if (items == null) return Stream.value(null);
+  final db = ref.watch(databaseProvider);
+  return db.captureDao.watchClarifyTally(items);
+});
 
 class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   // Step indices — referenced by the screen and by tests. Capture happens

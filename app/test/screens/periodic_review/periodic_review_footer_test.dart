@@ -85,6 +85,25 @@ PeriodicReviewState _stateOf(WidgetTester tester) {
 /// before settling the frame — see [settleWithRealAsync].
 Future<void> _settle(WidgetTester tester) => settleWithRealAsync(tester);
 
+/// Drains the real event queue and pumps frames **without** asking the tree
+/// to settle.
+///
+/// The Clarify Inbox's last page shows a spinner until the database answers
+/// with the snapshot's tally, and `pumpAndSettle` would wait for that
+/// animation to end — forever — instead of letting the real-async emission
+/// land.
+Future<void> _drain(WidgetTester tester, {int rounds = 12}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  // The wizard's page transition absorbs footer taps until it settles, and
+  // its completion callback clears that guard in a microtask — let it land
+  // before the next tap.
+  await tester.runAsync(() => pumpEventQueue());
+  await tester.pump();
+}
+
 /// Every performance now opens on the duration-estimate intro (#486, step 0).
 /// Cross into Process Inbox (the first working step) before exercising the
 /// list-driven footer. WR preloads every snapshot at mount, so a plain
@@ -137,7 +156,7 @@ void main() {
       );
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
       // Cursor is now past the end (isComplete) — step body shows completion
       // placeholder and footer swaps to Next step.
@@ -173,7 +192,7 @@ void main() {
       );
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
       // Cursor is on the last real item (index=1) — Skip still shows,
       // not Next step. The DPR contract: "Next step" only after isComplete.
@@ -182,7 +201,7 @@ void main() {
       expect(find.byKey(_nextKey), findsNothing);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
       // Cursor is now past the end (isComplete) — footer swaps to Next step.
       expect(_stateOf(tester).inboxNav.isComplete, isTrue);
@@ -221,7 +240,7 @@ void main() {
       expect(find.byKey(_skipKey), findsOneWidget);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
       final after = _stateOf(tester);
       // Skip is pure cursor navigation: the snapshot is untouched, only the

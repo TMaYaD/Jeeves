@@ -43,6 +43,9 @@ class ZeroInboxStep extends ConsumerWidget {
         periodicReviewProvider.select((s) => s.inboxLoadError));
     final routings = ref.watch(
         periodicReviewProvider.select((s) => s.inboxRoutings));
+    // The step's last page reports what the sitting amounted to — the same
+    // counts Daily Planning's Clarify Inbox reports, from the same source.
+    final tally = ref.watch(periodicReviewInboxTallyProvider).asData?.value;
 
     if (loadError != null) {
       return ReviewLoadError(
@@ -56,6 +59,7 @@ class ZeroInboxStep extends ConsumerWidget {
     return ClarifyStep(
       nav: nav,
       routings: routings,
+      tally: tally,
       onAfterRoute: (action) async {
         final notifier = ref.read(periodicReviewProvider.notifier);
         final index = nav.index;

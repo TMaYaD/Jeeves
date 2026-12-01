@@ -37,10 +37,15 @@ class InboxClarificationStep extends ConsumerWidget {
         ref.watch(focusSessionPlanningProvider.select((s) => s.inboxNav));
     final routings = ref.watch(
         focusSessionPlanningProvider.select((s) => s.inboxRoutings));
+    // The step's last page reports what the sitting amounted to. The counts
+    // come from the database, so they match what comes back at the next
+    // sitting.
+    final tally = ref.watch(planningInboxTallyProvider).asData?.value;
 
     return ClarifyStep(
       nav: nav,
       routings: routings,
+      tally: tally,
       onAfterRoute: (action) async {
         // `nextActionDialog` *does* arrive here: [ClarifyCard] leaves the
         // modifier on for a Capture, so Next opens the dialog and reports the

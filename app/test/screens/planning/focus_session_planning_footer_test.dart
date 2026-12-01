@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_tally.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
@@ -61,6 +62,25 @@ FocusSessionPlanningState _stateOf(WidgetTester tester) {
 /// only emits inside the real async zone. Drain that queue (no wall-clock
 /// sleep) before settling the frame — see [settleWithRealAsync].
 Future<void> _settle(WidgetTester tester) => settleWithRealAsync(tester);
+
+/// Drains the real event queue and pumps frames **without** asking the tree
+/// to settle.
+///
+/// The Clarify Inbox's last page shows a spinner until the database answers
+/// with the snapshot's tally, and `pumpAndSettle` would wait for that
+/// animation to end — forever — instead of letting the real-async emission
+/// land. The pumped clock still carries the footer's button swap to its end.
+Future<void> _drain(WidgetTester tester, {int rounds = 12}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  // The wizard's page transition absorbs footer taps until it settles, and
+  // its completion callback clears that guard in a microtask — let it land
+  // before the next tap.
+  await tester.runAsync(() => pumpEventQueue());
+  await tester.pump();
+}
 
 /// Every performance now opens on the duration-estimate intro (#486, step 0).
 /// These footer tests exercise the working steps, so cross from the intro into
@@ -130,7 +150,7 @@ void main() {
       expect(find.byKey(_skipKey), findsOneWidget);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
       // Cursor is now past the end (isComplete) — footer swaps to Next step.
       expect(_stateOf(tester).inboxNav.isComplete, isTrue);
@@ -141,6 +161,50 @@ void main() {
         tester.widget<FilledButton>(find.byKey(_nextKey)).onPressed,
         isNotNull,
       );
+
+      await _dispose(tester);
+    });
+
+    testWidgets('the header subtitle and the last page agree on the tally',
+        (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advancePastIntro(tester);
+
+      // Walk the whole snapshot: Skip still advances one Capture at a time,
+      // so the last page arrives on the second one.
+      await tester.tap(find.byKey(_skipKey));
+      await _drain(tester);
+      await tester.tap(find.byKey(_skipKey));
+      await _drain(tester);
+
+      // The last page is showing, not a spinner waiting for the counts.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(_stateOf(tester).inboxNav.isComplete, isTrue);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FocusSessionPlanningScreen)),
+      );
+      final tally = container.read(planningInboxTallyProvider).asData!.value!;
+      final expected = clarifyTallySubtitle(
+        tally,
+        snapshotLength: 2,
+        onLastPage: true,
+      );
+
+      // The step's own header subtitle carries the same counts the last page
+      // does — one tally, two surfaces, so they cannot disagree.
+      final subtitles = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data)
+          .whereType<String>()
+          .where((d) => d.startsWith('Step 1 of'))
+          .toList();
+      expect(subtitles, isNotEmpty);
+      expect(subtitles.first, endsWith(expected));
 
       await _dispose(tester);
     });
@@ -233,7 +297,7 @@ void main() {
       await _advancePastIntro(tester);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
       // Cross from Clarify Inbox into Review Tasks. Nothing needs review,
       // but the step still renders (CONTEXT.md § Wizard: no auto-skip).
@@ -272,7 +336,7 @@ void main() {
       final skipSlotSize = tester.getSize(find.byKey(_slotKey));
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await _drain(tester);
 
       // Next step is showing — the OutlinedButton ↔ FilledButton swap must not
       // change the slot's size.

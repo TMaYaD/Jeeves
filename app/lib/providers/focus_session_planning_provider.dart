@@ -24,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/daos/focus_session_dao.dart' show SessionSettlement;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
+import '../models/clarify_tally.dart';
 import '../models/planned_day.dart';
 import '../models/routing_kind.dart';
 import '../services/clarification_service.dart';
@@ -533,6 +534,23 @@ final focusSessionPlanningIntroCountsProvider =
     actionlessReviewCutoff: ref.watch(actionlessReviewCutoffProvider)(),
   );
   return (inboxCount: inbox.length, reviewCount: review.length);
+});
+
+/// The clarified / skipped count of Daily Planning's inbox snapshot.
+///
+/// Reads the very snapshot the Clarify Inbox step walks
+/// ([FocusSessionPlanningState.inboxNav]), so the step's subtitle and its last
+/// page can never disagree about what was clarified and what was set aside.
+/// The counts come from the database, not from the session's routing
+/// bookkeeping, so they stay true after a Back and a re-route.
+///
+/// Null while the snapshot has not loaded — there is nothing to count yet.
+final planningInboxTallyProvider = StreamProvider<ClarifyTally?>((ref) {
+  final items = ref.watch(
+      focusSessionPlanningProvider.select((s) => s.inboxNav.items));
+  if (items == null) return Stream.value(null);
+  final db = ref.watch(databaseProvider);
+  return db.captureDao.watchClarifyTally(items);
 });
 
 // ---------------------------------------------------------------------------

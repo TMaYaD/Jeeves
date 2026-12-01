@@ -7,8 +7,8 @@
 /// no-op provider scope so the widget can render without crashing, verifying:
 ///
 /// 1. The loading branch (spinner) is shown while [nav] is not loaded.
-/// 2. The canonical "Inbox is clear" completion widget is shown once
-///    [nav.isComplete] or [nav.isEmpty].
+/// 2. The empty-Inbox line is shown once [nav.isEmpty], and the last page
+///    reports the snapshot's tally once [nav.isComplete].
 /// 3. [onLoad] is called once on the first frame when the snapshot is not yet
 ///    loaded.
 library;
@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_tally.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
@@ -70,7 +71,7 @@ void main() {
   });
 
   group('ClarifyStep — completion branch', () {
-    testWidgets('shows canonical completion widget when nav.isEmpty',
+    testWidgets('shows the empty-Inbox line when nav.isEmpty',
         (tester) async {
       final emptyNav = SnapshotNav<String>(items: [], index: 0);
       await tester.pumpWidget(_wrap(ClarifyStep(
@@ -80,25 +81,87 @@ void main() {
       )));
       await tester.pumpAndSettle();
 
-      // Both ceremonies show the same hardcoded "Inbox is clear" frame.
-      // The line stands alone — no subtitle (dropped in c002900 because
-      // the wizard footer already tells the user what to do next).
+      // Both ceremonies show the same empty-Inbox frame. The line stands
+      // alone — there is nothing to count when the snapshot held no Captures.
       expect(find.text('Inbox is clear'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
-    testWidgets('shows canonical completion widget when nav.isComplete',
+    testWidgets('a walked snapshot reports the tally and leaves no remaining '
+        'line when nothing was set aside', (tester) async {
+      final completeNav =
+          SnapshotNav<String>(items: ['id1', 'id2', 'id3'], index: 3);
+      await tester.pumpWidget(_wrap(ClarifyStep(
+        nav: completeNav,
+        routings: const {},
+        onAfterRoute: (_) async {},
+        tally: const ClarifyTally(clarifiedCount: 3, skippedCount: 0),
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.byKey(const Key('clarify_last_page_remaining')),
+        findsNothing,
+        reason: 'nothing was set aside, so there is nothing to reassure about',
+      );
+    });
+
+    testWidgets('a walked snapshot reassures about the Captures set aside',
         (tester) async {
-      // One item, cursor at index 1 (past the end) → isComplete.
+      final completeNav =
+          SnapshotNav<String>(items: ['id1', 'id2', 'id3'], index: 3);
+      await tester.pumpWidget(_wrap(ClarifyStep(
+        nav: completeNav,
+        routings: const {},
+        onAfterRoute: (_) async {},
+        tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.byKey(const Key('clarify_last_page_remaining')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a walked snapshot waits for the tally rather than guessing '
+        'one', (tester) async {
       final completeNav = SnapshotNav<String>(items: ['id1'], index: 1);
       await tester.pumpWidget(_wrap(ClarifyStep(
         nav: completeNav,
         routings: const {},
         onAfterRoute: (_) async {},
       )));
-      await tester.pumpAndSettle();
+      // pump (not pumpAndSettle) — the spinner is animated.
+      await tester.pump();
 
-      expect(find.text('Inbox is clear'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    });
+  });
+
+  group('ClarifyStep — the last page copy', () {
+    test('a seeded draw is stable', () {
+      const tally = ClarifyTally(clarifiedCount: 2, skippedCount: 1);
+      final first = clarifyLastPageLine(tally, clarifyLastPageDraw(seed: 7));
+      final second = clarifyLastPageLine(tally, clarifyLastPageDraw(seed: 7));
+
+      expect(first, second);
+      expect(first, contains('2'));
+      expect(first, contains('1'));
+    });
+
+    test('the remaining line is null when nothing was set aside', () {
+      const tally = ClarifyTally(clarifiedCount: 3, skippedCount: 0);
+      expect(clarifyLastPageRemainingLine(tally, 1), isNull);
+    });
+
+    test('the remaining line names the Captures that wait', () {
+      const tally = ClarifyTally(clarifiedCount: 2, skippedCount: 3);
+      final line = clarifyLastPageRemainingLine(tally, 1);
+      expect(line, isNotNull);
+      expect(line, contains('3'));
     });
   });
 
