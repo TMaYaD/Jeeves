@@ -20,6 +20,7 @@ Widget _harness(
   AppTitleBar bar, {
   Size size = _phone,
   Widget? drawer,
+  Widget? endDrawer,
 }) =>
     MaterialApp(
       home: MediaQuery(
@@ -27,6 +28,7 @@ Widget _harness(
         child: Scaffold(
           appBar: bar,
           drawer: drawer,
+          endDrawer: endDrawer,
           body: const SizedBox.expand(),
         ),
       ),
@@ -236,6 +238,114 @@ void main() {
 
       final button = tester.widget<IconButton>(find.byKey(const Key('a1')));
       expect(button.onPressed, isNull);
+    });
+  });
+
+  group('pinned filter slot', () {
+    testWidgets('renders nothing when no filter is given', (tester) async {
+      await tester.pumpWidget(_harness(
+        const AppTitleBar(
+          title: 'Title',
+          leading: AppTitleBarLeading.none,
+        ),
+      ));
+
+      expect(find.byKey(appTitleBarFilterKey), findsNothing);
+    });
+
+    testWidgets('sits immediately right of the pinned capture action',
+        (tester) async {
+      await tester.pumpWidget(_harness(
+        AppTitleBar(
+          title: 'Title',
+          leading: AppTitleBarLeading.none,
+          pageActions: [_action('a1')],
+          pinnedAction: _action('pinned'),
+          filter: const AppTitleBarFilter(active: false),
+        ),
+      ));
+
+      final pinned = tester.getCenter(find.byKey(const Key('pinned'))).dx;
+      final filter = tester.getCenter(find.byKey(appTitleBarFilterKey)).dx;
+      expect(filter, greaterThan(pinned),
+          reason: 'the filter slot is right of the pinned capture slot');
+      expect(filter - pinned, lessThan(60),
+          reason: 'and immediately next to it — nothing sits between');
+      expect(tester.getCenter(find.byKey(const Key('a1'))).dx, lessThan(pinned),
+          reason: 'page actions stay left of the pinned slots');
+    });
+
+    testWidgets('is outlined and says "Filter" with no active filter',
+        (tester) async {
+      await tester.pumpWidget(_harness(
+        const AppTitleBar(
+          title: 'Title',
+          leading: AppTitleBarLeading.none,
+          filter: AppTitleBarFilter(active: false),
+        ),
+      ));
+
+      expect(find.byIcon(Icons.filter_alt_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.filter_alt), findsNothing);
+      expect(find.byTooltip('Filter'), findsOneWidget);
+    });
+
+    testWidgets('is filled and says "Filter (active)" with an active filter',
+        (tester) async {
+      await tester.pumpWidget(_harness(
+        const AppTitleBar(
+          title: 'Title',
+          leading: AppTitleBarLeading.none,
+          filter: AppTitleBarFilter(active: true),
+        ),
+      ));
+
+      expect(find.byIcon(Icons.filter_alt), findsOneWidget);
+      expect(find.byIcon(Icons.filter_alt_outlined), findsNothing);
+      expect(find.byTooltip('Filter (active)'), findsOneWidget);
+    });
+
+    testWidgets('never overflows into ⋮ — the page actions go instead',
+        (tester) async {
+      await tester.pumpWidget(_harness(
+        AppTitleBar(
+          title: 'Title',
+          leading: AppTitleBarLeading.none,
+          pageActions: [_action('a1'), _action('a2')],
+          pinnedAction: _action('pinned'),
+          filter: const AppTitleBarFilter(active: false),
+        ),
+      ));
+
+      // Phone budget of 3: capture and filter take two slots, so both page
+      // actions overflow — the pinned filter never does.
+      expect(find.byKey(const Key('pinned')), findsOneWidget);
+      expect(find.byKey(appTitleBarFilterKey), findsOneWidget);
+      expect(find.byKey(const Key('a1')), findsNothing);
+      expect(find.byKey(const Key('a2')), findsNothing);
+
+      await tester.tap(find.byKey(appTitleBarOverflowKey));
+      await tester.pumpAndSettle();
+      expect(find.text('a1'), findsOneWidget);
+      expect(find.text('a2'), findsOneWidget);
+      expect(find.byKey(appTitleBarFilterKey), findsOneWidget,
+          reason: 'the filter stays in the bar, never in the ⋮ menu');
+    });
+
+    testWidgets('opens the hosting Scaffold\'s end drawer', (tester) async {
+      await tester.pumpWidget(_harness(
+        const AppTitleBar(
+          title: 'Title',
+          leading: AppTitleBarLeading.none,
+          filter: AppTitleBarFilter(active: false),
+        ),
+        endDrawer: const Drawer(child: Text('End drawer contents')),
+      ));
+
+      expect(find.text('End drawer contents'), findsNothing);
+      await tester.tap(find.byKey(appTitleBarFilterKey));
+      await tester.pumpAndSettle();
+      expect(find.text('End drawer contents'), findsOneWidget);
     });
   });
 

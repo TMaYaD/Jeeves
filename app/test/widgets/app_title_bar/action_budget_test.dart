@@ -31,33 +31,33 @@ void main() {
   group('splitActions — everything fits', () {
     test('no actions, no pinned', () {
       final split =
-          splitActions(budget: 3, actionCount: 0, hasPinned: false);
+          splitActions(budget: 3, actionCount: 0, pinnedCount: 0);
       expect(split.visible, 0);
       expect(split.hasOverflow, isFalse);
     });
 
     test('no actions, pinned', () {
-      final split = splitActions(budget: 3, actionCount: 0, hasPinned: true);
+      final split = splitActions(budget: 3, actionCount: 0, pinnedCount: 1);
       expect(split.visible, 0);
       expect(split.hasOverflow, isFalse);
     });
 
     test('phone: two actions + pinned exactly fill the budget — no overflow',
         () {
-      final split = splitActions(budget: 3, actionCount: 2, hasPinned: true);
+      final split = splitActions(budget: 3, actionCount: 2, pinnedCount: 1);
       expect(split.visible, 2,
           reason: 'owner ruling: [Action 2][Action 1][Capture], no ⋮');
       expect(split.hasOverflow, isFalse);
     });
 
     test('phone: three actions without a pinned slot still fit', () {
-      final split = splitActions(budget: 3, actionCount: 3, hasPinned: false);
+      final split = splitActions(budget: 3, actionCount: 3, pinnedCount: 0);
       expect(split.visible, 3);
       expect(split.hasOverflow, isFalse);
     });
 
     test('desktop: four actions + pinned fill the budget', () {
-      final split = splitActions(budget: 5, actionCount: 4, hasPinned: true);
+      final split = splitActions(budget: 5, actionCount: 4, pinnedCount: 1);
       expect(split.visible, 4);
       expect(split.hasOverflow, isFalse);
     });
@@ -65,35 +65,56 @@ void main() {
 
   group('splitActions — overflowing', () {
     test('phone: three actions + pinned leave one visible and a ⋮', () {
-      final split = splitActions(budget: 3, actionCount: 3, hasPinned: true);
+      final split = splitActions(budget: 3, actionCount: 3, pinnedCount: 1);
       expect(split.visible, 1,
           reason: 'owner ruling: [Action 1][Capture][⋮ → Action 2, Action 3]');
       expect(split.hasOverflow, isTrue);
     });
 
     test('phone: four actions without pinned leave two visible and a ⋮', () {
-      final split = splitActions(budget: 3, actionCount: 4, hasPinned: false);
+      final split = splitActions(budget: 3, actionCount: 4, pinnedCount: 0);
       expect(split.visible, 2);
       expect(split.hasOverflow, isTrue);
     });
 
     test('mid: four actions + pinned leave two visible and a ⋮', () {
-      final split = splitActions(budget: 4, actionCount: 4, hasPinned: true);
+      final split = splitActions(budget: 4, actionCount: 4, pinnedCount: 1);
       expect(split.visible, 2);
       expect(split.hasOverflow, isTrue);
     });
 
     test('desktop: six actions + pinned leave three visible and a ⋮', () {
-      final split = splitActions(budget: 5, actionCount: 6, hasPinned: true);
+      final split = splitActions(budget: 5, actionCount: 6, pinnedCount: 1);
       expect(split.visible, 3);
       expect(split.hasOverflow, isTrue);
     });
 
     test('visible count never goes negative on a starved budget', () {
-      final split = splitActions(budget: 1, actionCount: 3, hasPinned: true);
+      final split = splitActions(budget: 1, actionCount: 3, pinnedCount: 1);
       expect(split.visible, 0);
       expect(split.hasOverflow, isTrue,
           reason: 'the pinned slot survives; every page action overflows');
+    });
+  });
+
+  group('splitActions — two pinned slots (capture and filter)', () {
+    test('phone: one action + capture + filter exactly fill the budget',
+        () {
+      final split = splitActions(budget: 3, actionCount: 1, pinnedCount: 2);
+      expect(split.visible, 1);
+      expect(split.hasOverflow, isFalse);
+    });
+
+    test('phone: two actions + capture + filter overflow both actions', () {
+      final split = splitActions(budget: 3, actionCount: 2, pinnedCount: 2);
+      expect(split.visible, 0);
+      expect(split.hasOverflow, isTrue);
+    });
+
+    test('desktop: four actions + capture + filter leave two visible', () {
+      final split = splitActions(budget: 5, actionCount: 4, pinnedCount: 2);
+      expect(split.visible, 2);
+      expect(split.hasOverflow, isTrue);
     });
   });
 }
