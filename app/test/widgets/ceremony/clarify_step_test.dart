@@ -153,7 +153,7 @@ void main() {
 
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(
-        find.text(clarifyLastPageLine(const ClarifyTally.unavailable(), 0)),
+        find.text(clarifyLastPageCopyLines(const ClarifyTally.unavailable()).single),
         findsOneWidget,
       );
       expect(
@@ -185,6 +185,65 @@ void main() {
       final line = clarifyLastPageRemainingLine(tally, 1);
       expect(line, isNotNull);
       expect(line, contains('3'));
+    });
+
+    // A single Capture is the everyday case for Daily Planning, so every
+    // wording of a count of one has to read in the singular. The pools are
+    // walked whole, not sampled: a plural that hides in one entry of one pool
+    // is still copy the user reads.
+    group('a count of one reads in the singular', () {
+      final oneCaptures = <ClarifyTally>[
+        const ClarifyTally(clarifiedCount: 1, skippedCount: 0),
+        const ClarifyTally(clarifiedCount: 1, skippedCount: 1),
+        const ClarifyTally(clarifiedCount: 1, skippedCount: 3),
+      ];
+
+      test('no opening line calls one Capture a plural', () {
+        for (final tally in oneCaptures) {
+          for (final line in clarifyLastPageCopyLines(tally)) {
+            expect(line, isNot(contains('1 Captures')), reason: line);
+            expect(line, contains('Capture'), reason: line);
+          }
+        }
+      });
+
+      test('no reassurance line calls one Capture a plural', () {
+        for (final tally in oneCaptures) {
+          for (final line in clarifyLastPageRemainingCopyLines(tally)) {
+            expect(line, isNot(contains('1 Captures')), reason: line);
+            expect(line, contains('Capture'), reason: line);
+          }
+        }
+      });
+    });
+
+    test('a sitting whose Captures are all gone claims no count', () {
+      final lines =
+          clarifyLastPageCopyLines(const ClarifyTally(clarifiedCount: 0, skippedCount: 0));
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(line, isNot(contains('0 Captures')), reason: line);
+        expect(line, isNot(contains('clarified')), reason: line);
+      }
+    });
+
+    test('the all-done lines do not claim the Inbox is empty', () {
+      final lines =
+          clarifyLastPageCopyLines(const ClarifyTally(clarifiedCount: 3, skippedCount: 0));
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(line, isNot(contains('empty')), reason: line);
+        expect(line, isNot(contains('clear')), reason: line);
+        expect(line, isNot(contains('stands empty')), reason: line);
+      }
+    });
+
+    test('the last page says so when the count could not be read', () {
+      final lines =
+          clarifyLastPageCopyLines(const ClarifyTally.unavailable());
+      expect(lines, hasLength(1));
+      expect(clarifyLastPageRemainingCopyLines(const ClarifyTally.unavailable()),
+          isEmpty);
     });
   });
 

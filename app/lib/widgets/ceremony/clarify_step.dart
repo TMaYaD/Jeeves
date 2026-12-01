@@ -46,17 +46,47 @@ import '../../widgets/process_to_handlers.dart';
 /// mount from a seedable [Random], the `intro_step.dart` idiom; the raw draw
 /// is kept rather than a pool index, so the line stays stable when the pool
 /// it indexes into changes under it.
+///
+/// Every pool has a **singular** variant, because one Capture is the everyday
+/// case and "1 Captures" is not English. The draw indexes the singular and
+/// the plural pool at the same position, so one draw reads as the same
+/// sentence either way.
+///
+/// The all-done lines speak of *this sitting's* Captures and no others. The
+/// tally counts the snapshot, so the page cannot know what else has arrived
+/// in the Inbox since; claiming the Inbox is empty would be a claim it
+/// cannot make.
 const _clarifyAllDonePool = <String>[
-  'All {n} Captures clarified, sir. The Inbox stands empty.',
-  'Every one of the {n} Captures is clarified, sir. Nothing waits in the '
-      'Inbox.',
-  '{n} Captures clarified, sir. The Inbox is clear.',
+  'All {n} Captures of this sitting are clarified, sir.',
+  'Every one of the {n} Captures is clarified, sir. None of this sitting '
+      'waits in the Inbox.',
+  '{n} Captures of this sitting are clarified, sir.',
+];
+
+const _clarifyAllDoneSinglePool = <String>[
+  'The one Capture of this sitting is clarified, sir.',
+  'That Capture is clarified, sir. None of this sitting waits in the Inbox.',
+  '1 Capture of this sitting is clarified, sir.',
+];
+
+/// The Captures of the sitting are gone — every one of them deleted while
+/// the sitting ran. There is nothing to count and nothing to congratulate.
+const _clarifyNoneLeftPool = <String>[
+  'Nothing of this sitting is left to clarify, sir.',
+  'Every Capture of this sitting has left the Inbox, sir.',
+  'This sitting has no Captures left to clarify, sir.',
 ];
 
 const _clarifyWithSkippedPool = <String>[
-  '{c} clarified, {s} set aside, sir.',
-  'I have clarified {c} and set {s} aside, sir.',
   '{c} Captures clarified and {s} set aside, sir.',
+  'You have clarified {c} Captures and set {s} aside, sir.',
+  '{c} Captures clarified, {s} set aside, sir.',
+];
+
+const _clarifyWithSkippedSinglePool = <String>[
+  '1 Capture clarified and {s} set aside, sir.',
+  'You have clarified the Capture and set {s} aside, sir.',
+  '1 Capture clarified, {s} set aside, sir.',
 ];
 
 const _clarifyRemainingPool = <String>[
@@ -68,6 +98,15 @@ const _clarifyRemainingPool = <String>[
       'for the next sitting.',
 ];
 
+const _clarifyRemainingSinglePool = <String>[
+  'The Capture set aside stays in the Inbox until the next sitting, sir. '
+      'Nothing is lost.',
+  'The Capture set aside will be waiting for you at the next sitting, sir. '
+      'Nothing is lost.',
+  'The Capture set aside keeps its place in the Inbox, sir. It waits for the '
+      'next sitting.',
+];
+
 /// The count could not be read. The page says so instead of spinning for
 /// ever on a number that will never arrive.
 const _clarifyUnavailableLine = 'I could not read the Inbox counts, sir.';
@@ -77,25 +116,57 @@ const _clarifyUnavailableLine = 'I could not read the Inbox counts, sir.';
 int clarifyLastPageDraw({int? seed}) =>
     (seed == null ? Random() : Random(seed)).nextInt(1 << 31);
 
+/// Every opening line the last page can draw for [tally], in pool order.
+///
+/// The counts are already substituted. The list is public so a test can walk
+/// every wording of a given count — the singular and the plural variant
+/// both — without asserting on the exact sentence.
+List<String> clarifyLastPageCopyLines(ClarifyTally tally) {
+  if (tally.unavailable) return const [_clarifyUnavailableLine];
+
+  if (tally.skippedCount == 0) {
+    if (tally.clarifiedCount == 0) return _clarifyNoneLeftPool;
+    final pool = tally.clarifiedCount == 1
+        ? _clarifyAllDoneSinglePool
+        : _clarifyAllDonePool;
+    return pool
+        .map((line) => line.replaceAll('{n}', '${tally.clarifiedCount}'))
+        .toList();
+  }
+
+  final pool = tally.clarifiedCount == 1
+      ? _clarifyWithSkippedSinglePool
+      : _clarifyWithSkippedPool;
+  return pool
+      .map((line) => line
+          .replaceAll('{c}', '${tally.clarifiedCount}')
+          .replaceAll('{s}', '${tally.skippedCount}'))
+      .toList();
+}
+
 /// The last page's opening line for [tally], taken from the pool at [draw].
 String clarifyLastPageLine(ClarifyTally tally, int draw) {
-  if (tally.unavailable) return _clarifyUnavailableLine;
-  if (tally.skippedCount == 0) {
-    return _clarifyAllDonePool[draw % _clarifyAllDonePool.length]
-        .replaceAll('{n}', '${tally.clarifiedCount}');
-  }
-  return _clarifyWithSkippedPool[draw % _clarifyWithSkippedPool.length]
-      .replaceAll('{c}', '${tally.clarifiedCount}')
-      .replaceAll('{s}', '${tally.skippedCount}');
+  final lines = clarifyLastPageCopyLines(tally);
+  return lines[draw % lines.length];
+}
+
+/// Every reassurance line the last page can draw for [tally], in pool order.
+/// Empty when there is nothing to reassure about.
+List<String> clarifyLastPageRemainingCopyLines(ClarifyTally tally) {
+  if (tally.unavailable || tally.skippedCount == 0) return const [];
+  final pool = tally.skippedCount == 1
+      ? _clarifyRemainingSinglePool
+      : _clarifyRemainingPool;
+  return pool.map((line) => line.replaceAll('{s}', '${tally.skippedCount}')).toList();
 }
 
 /// The last page's reassurance line: the Captures set aside keep their place
 /// until the next sitting. Null when nothing was set aside — there is then
 /// nothing left to reassure the user about.
 String? clarifyLastPageRemainingLine(ClarifyTally tally, int draw) {
-  if (tally.unavailable || tally.skippedCount == 0) return null;
-  return _clarifyRemainingPool[draw % _clarifyRemainingPool.length]
-      .replaceAll('{s}', '${tally.skippedCount}');
+  final lines = clarifyLastPageRemainingCopyLines(tally);
+  if (lines.isEmpty) return null;
+  return lines[draw % lines.length];
 }
 
 /// Shared "Clarify Inbox" step body widget.
