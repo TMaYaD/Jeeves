@@ -427,8 +427,9 @@ A Plan entry's suggested time, drawn at the day's scale: 1.2 px a minute in the 
 | Tile states | Upcoming `#E6EFFA` on a `#2667B7` border; running `#2667B7` on `#1E4F8F` in white, with a live dot; done `#E5F5EB` on `#16A34A`, with a check; not started no fill and a dashed `#667085` border. |
 | Tile rows | Under 40 px one line: the title and the Sprint count. From 40 px a meta line; from 56 px the tags; a piece of two hours or more lists the Sprints it ran. The lines are measured at the text size in force, so large text makes the tile taller rather than overflowing it. |
 | Overlaps | A tile that covers another is drawn beside it, in lanes; any number may overlap and none hides another. A tile kept at its window's start takes the lane on the right. |
-| Words on a tile | A chunked piece reads "part N"; a user-set time carries a "Set by you" chip; one kept at its window's start says why on a line of its own. |
+| Words on a tile | A chunked piece reads "part N"; a user-set time carries a "Set by you" chip; a Timeboxed Action carries a "Timeboxed" chip; a tile that covers an event carries an "Overlaps <event>" chip, since the event stands in a column of its own; one kept at its window's start says why on a line of its own. |
 | Events | Hatched, read-only, in the column beside the tiles; the line with the time only when the event is tall enough for it. |
+| Now line | A line across the day with a pill that reads "Now" and the time. |
 | Timeboxed | A heavier bottom edge on the tile. |
 | Sprint lane | Each recorded Sprint is a bar in the lane at the real time it ran — a record, never a correction of the tile. The day's window grows to hold a Sprint that ran outside it; the planned tiles do not move. A Sprint still running is striped. |
 | Sprint count | The tile's meta line ends with the Outcome's Sprints and their time: "2 sprints · 46m". A running Sprint counts the time since it started. A tile too short for a meta line shows the count beside its title. |

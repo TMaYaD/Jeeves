@@ -169,6 +169,7 @@ class TimelineTileBody extends StatelessWidget {
     required this.state,
     required this.height,
     required this.metaText,
+    this.borderWidth = 0,
     this.sprintCount,
     this.minutes = 0,
     this.sprintLines = const [],
@@ -185,6 +186,10 @@ class TimelineTileBody extends StatelessWidget {
   /// The height the tile is drawn at, in pixels. The body shows only what
   /// fits in it.
   final double height;
+
+  /// The width of the tile's own border, in pixels. The border takes room
+  /// from the tile's lines, so it is counted out of the room the body has.
+  final double borderWidth;
 
   /// The line under the title: the time range, the duration, the Sprint count
   /// and, for a tile that was not started, the words "Not started".
@@ -215,6 +220,10 @@ class TimelineTileBody extends StatelessWidget {
   /// the room it was given cannot overflow the tile.
   static const double _fitSlack = 1.0;
 
+  /// What a chip costs around its text: two pixels of padding above and
+  /// below, and a border on each side.
+  static const double _tagChrome = 6.0;
+
   @override
   Widget build(BuildContext context) {
     final colors = TimelineTileColors.forState(state);
@@ -226,10 +235,20 @@ class TimelineTileBody extends StatelessWidget {
     final titleHeight = timelineLineHeight(context, titleStyle, scaler);
     final metaHeight = timelineLineHeight(context, metaStyle, scaler);
     final tagHeight = timelineLineHeight(context, tagStyle, scaler);
-    final available = height - 2 * timelineTileVerticalPadding;
+    // A chip is its text, two pixels of padding above and below it, and a
+    // border on each side.
+    final tagRowHeight = tagHeight + _tagChrome;
+    // The room the lines have: the tile's height, less its padding and less
+    // the border that takes a pixel on each side.
+    final available =
+        height - 2 * timelineTileVerticalPadding - 2 * borderWidth;
 
     final noteText = note;
     if (noteText != null) {
+      if (available < titleHeight) {
+        // Only the title itself fits.
+        return _text(title, titleStyle);
+      }
       // The note says why the tile sits at the start of its window, so it
       // always has a line of its own.
       final rows = <_TileRow>[_TileRow(_text(noteText, metaStyle), metaHeight)];
@@ -244,10 +263,10 @@ class TimelineTileBody extends StatelessWidget {
         used += metaHeight;
       }
       final tagsRow = _tagsRow(tagStyle);
-      if (tagsRow != null && available >= used + tagHeight + 4 + _fitSlack) {
-        rows.add(_TileRow(tagsRow, tagHeight + 4));
+      if (tagsRow != null && available >= used + tagRowHeight + _fitSlack) {
+        rows.add(_TileRow(tagsRow, tagRowHeight));
       }
-      return _stacked(colors, titleStyle, rows);
+      return _stacked(colors, titleStyle, titleHeight, rows);
     }
 
     final oneRowHeight =
@@ -270,10 +289,10 @@ class TimelineTileBody extends StatelessWidget {
       used += metaHeight;
     }
     final tagsRow = _tagsRow(tagStyle);
-    if (tagsRow != null && available >= used + tagHeight + 4 + _fitSlack) {
-      rows.add(_TileRow(tagsRow, tagHeight + 4));
+    if (tagsRow != null && available >= used + tagRowHeight + _fitSlack) {
+      rows.add(_TileRow(tagsRow, tagRowHeight));
     }
-    return _stacked(colors, titleStyle, rows);
+    return _stacked(colors, titleStyle, titleHeight, rows);
   }
 
   /// The one-line tile: the glyph, the title, and the count beside it.
@@ -314,12 +333,15 @@ class TimelineTileBody extends StatelessWidget {
   ///
   /// The rows are laid out by their measured heights rather than by a column,
   /// so a row that does not fit is cut off instead of overflowing the tile.
+  /// The first row starts below the title, at the height the title takes at
+  /// the text size in force, so no two lines are drawn on top of each other.
   Widget _stacked(
     TimelineTileColors colors,
     TextStyle titleStyle,
+    double titleHeight,
     List<_TileRow> rows,
   ) {
-    var top = 0.0;
+    var top = titleHeight;
     final positioned = <Widget>[];
     for (final row in rows) {
       positioned

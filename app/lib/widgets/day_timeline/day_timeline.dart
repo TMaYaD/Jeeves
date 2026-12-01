@@ -675,7 +675,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       widget.sprintMarks,
       widget.flowOrigin,
     );
-    final tileLanes = _tileLanes(metrics);
+    final tileLanes = _tileLanes(metrics, now);
     final eventLanes = _eventLanes(metrics);
 
     return Column(
@@ -728,7 +728,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
             return SizedBox(
               key: const Key('day_timeline_canvas'),
               width: constraints.maxWidth,
-              height: _contentHeight(totalMinutes, metrics),
+              height: _contentHeight(totalMinutes, metrics, now),
               child: DragTarget<String>(
                 onAcceptWithDetails: _onDrop,
                 builder: (context, _, _) => Stack(
@@ -1055,12 +1055,13 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   /// they are drawn, not on their times. A tile can be drawn taller than its
   /// time: a kept tile has a line of its own to say why, and any tile has
   /// room for its lines.
-  Map<(String, int), LaneSlot> _tileLanes(TimelineTileMetrics metrics) {
+  Map<(String, int), LaneSlot> _tileLanes(
+      TimelineTileMetrics metrics, DateTime now) {
     return layOutLanes([
       for (final placement in _layout.entries)
         for (final piece in placement.pieces)
           () {
-            final bounds = _drawnBounds(piece, metrics);
+            final bounds = _drawnBounds(placement, piece, metrics, now);
             return LaneItem(
               key: (piece.outcomeId, piece.part),
               top: bounds.top,
@@ -1083,6 +1084,29 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     ]);
   }
 
+  /// The state a piece of an Outcome is drawn in.
+  ///
+  /// A piece that ended before now and was never engaged was not started; one
+  /// that is done or running says so, and the rest is still to come.
+  TimelineTileState _stateOf(
+      EntryPlacement placement, PlacedPiece piece, DateTime now) {
+    final entry = _entryFor(placement.outcomeId);
+    if (entry.isDone) return TimelineTileState.done;
+    if (entry.isRunning) return TimelineTileState.running;
+    if (piece.end.isBefore(now) && !entry.isEngaged) {
+      return TimelineTileState.notStarted;
+    }
+    return TimelineTileState.upcoming;
+  }
+
+  /// The width of the border a tile in [state] is drawn with, in pixels.
+  ///
+  /// A tile that was not started has a dashed border, which is drawn over the
+  /// tile's own padding and so takes no room from its lines. Every other
+  /// tile's border is drawn inside the tile and takes a pixel on each side.
+  static double _borderWidthOf(TimelineTileState state) =>
+      state == TimelineTileState.notStarted ? 0 : 1;
+
   /// The height a tile is drawn at, in pixels.
   ///
   /// A tile is as tall as its time, less the gap the design leaves between
@@ -1090,24 +1114,31 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   /// at its window's start needs a line of its own to say why, and every tile
   /// needs room for its title. The lines are measured at the text size in
   /// force, so a large text size makes the tile taller rather than
-  /// overflowing it.
-  double _drawnHeight(PlacedPiece piece, TimelineTileMetrics metrics) {
+  /// overflowing it. The tile's own border takes room from its lines, so it
+  /// is counted too.
+  double _drawnHeight(EntryPlacement placement, PlacedPiece piece,
+      TimelineTileMetrics metrics, DateTime now) {
     final naturalHeight = piece.minutes * _pixelsPerMinute - _tileGap;
+    final border = _borderWidthOf(_stateOf(placement, piece, now));
     final minimum = piece.windowShortfall == null
-        ? metrics.titleHeight + 2 * timelineTileVerticalPadding
+        ? metrics.titleHeight + 2 * timelineTileVerticalPadding + 2 * border
         : metrics.titleHeight +
             metrics.metaHeight +
             2 * timelineTileVerticalPadding +
+            2 * border +
             2;
     return naturalHeight < minimum ? minimum : naturalHeight;
   }
 
   /// The vertical span a tile is drawn in, in pixels from the top of the day.
-  ({double top, double bottom}) _drawnBounds(
-      PlacedPiece piece, TimelineTileMetrics metrics) {
+  ({double top, double bottom}) _drawnBounds(EntryPlacement placement,
+      PlacedPiece piece, TimelineTileMetrics metrics, DateTime now) {
     final top =
         piece.start.difference(_windowStart).inMinutes * _pixelsPerMinute;
-    return (top: top, bottom: top + _drawnHeight(piece, metrics));
+    return (
+      top: top,
+      bottom: top + _drawnHeight(placement, piece, metrics, now)
+    );
   }
 
   /// The height the day's canvas needs, in pixels.
@@ -1117,12 +1148,13 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   /// its own to say why. The canvas is tall enough for the tallest tile as
   /// it is drawn, so a tile near the end of the day is not cut off, and the
   /// line that says why can be scrolled to.
-  double _contentHeight(int windowMinutes, TimelineTileMetrics metrics) {
+  double _contentHeight(
+      int windowMinutes, TimelineTileMetrics metrics, DateTime now) {
     final windowHeight = windowMinutes * _pixelsPerMinute;
     var height = windowHeight;
     for (final placement in _layout.entries) {
       for (final piece in placement.pieces) {
-        final bottom = _drawnBounds(piece, metrics).bottom;
+        final bottom = _drawnBounds(placement, piece, metrics, now).bottom;
         if (bottom > height) height = bottom;
       }
     }
@@ -1179,15 +1211,9 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     TimelineTileMetrics metrics,
   ) {
     final entry = _entryFor(placement.outcomeId);
-    final state = entry.isDone
-        ? TimelineTileState.done
-        : entry.isRunning
-            ? TimelineTileState.running
-            : (piece.end.isBefore(now) && !entry.isEngaged)
-                ? TimelineTileState.notStarted
-                : TimelineTileState.upcoming;
+    final state = _stateOf(placement, piece, now);
     final colors = TimelineTileColors.forState(state);
-    final height = _drawnHeight(piece, metrics);
+    final height = _drawnHeight(placement, piece, metrics, now);
     final title = placement.pieces.length > 1
         ? '${entry.title} · part ${piece.part}'
         : entry.title;
@@ -1254,6 +1280,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
           title: title,
           state: state,
           height: height,
+          borderWidth: _borderWidthOf(state),
           metaText: metaText,
           sprintCount: sprintCount,
           minutes: piece.minutes,
@@ -1489,8 +1516,7 @@ class _StripedSprintBarPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
     for (var top = 0.0; top < size.height; top += 5) {
-      canvas.drawRect(
-          Rect.fromLTWH(0, top, size.width, 3).deflate(0), paint);
+      canvas.drawRect(Rect.fromLTWH(0, top, size.width, 3), paint);
     }
   }
 
@@ -1602,23 +1628,35 @@ class _EventBlock extends StatelessWidget {
   }
 }
 
-/// Diagonal hatching for calendar events.
+/// Diagonal hatching for calendar events, with the design's border.
 class _HatchPainter extends CustomPainter {
   const _HatchPainter();
 
+  /// The colour of the hatching and of the border around the event.
+  static const Color _hatch = Color(0xFFC9D1DE);
+
   @override
   void paint(Canvas canvas, Size size) {
+    final rrect =
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4));
     canvas.save();
-    canvas.clipRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
+    canvas.clipRRect(rrect);
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
     final line = Paint()
-      ..color = const Color(0xFFC9D1DE)
+      ..color = _hatch
       ..strokeWidth = 1;
     for (var x = -size.height; x < size.width; x += 6) {
       canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), line);
     }
     canvas.restore();
+    // The border of the event, drawn over the hatching.
+    canvas.drawRRect(
+      rrect.deflate(0.5),
+      Paint()
+        ..color = _hatch
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
   }
 
   @override
