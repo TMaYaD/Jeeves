@@ -20,9 +20,21 @@ TESTS_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT="${TESTS_DIR}/../android-start-check.sh"
 PACKAGE='loonyb.in.jeeves'
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || { echo "could not create a work directory" >&2; exit 1; }
 trap 'rm -rf "${WORK}"' EXIT
 FAILURES=0
+
+# Setup must fail loudly. If the stub `adb` cannot be written or made
+# executable, a later run of the check would pick a real `adb` off the host
+# PATH and talk to a real device — and the tests would quietly stop testing
+# anything. The test phase below keeps its own expected nonzero results, so
+# this is the only place that aborts.
+must_succeed() { # must_succeed <command...>
+  if ! "$@"; then
+    echo "setup failed: $*" >&2
+    exit 1
+  fi
+}
 
 start_case() { printf '\n%s\n' "$1"; }
 ok()  { printf '  ok   — %s\n' "$1"; }
@@ -32,8 +44,11 @@ bad() { printf '  FAIL — %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 # spend 20 seconds each. If the substitution does not happen the tests would
 # still pass, only slowly — so fail loudly instead.
 START_CHECK="${WORK}/android-start-check.sh"
-sed 's/^start_settle_seconds=.*/start_settle_seconds=0/' "${SCRIPT}" > "${START_CHECK}"
-chmod +x "${START_CHECK}"
+if ! sed 's/^start_settle_seconds=.*/start_settle_seconds=0/' "${SCRIPT}" > "${START_CHECK}"; then
+  echo "could not copy ${SCRIPT} into the work directory" >&2
+  exit 1
+fi
+must_succeed chmod +x "${START_CHECK}"
 if ! grep -q '^start_settle_seconds=0$' "${START_CHECK}"; then
   echo "could not shorten the settle window in ${SCRIPT}" >&2
   exit 1
@@ -42,8 +57,8 @@ fi
 # The stub answers the two questions the script asks. STUB_PID is the
 # package's process id (empty when the app has died); STUB_CRASH_FILE is the
 # crash buffer; STUB_CRASH_READ_FAILS makes reading the crash buffer fail.
-mkdir -p "${WORK}/bin"
-cat > "${WORK}/bin/adb" <<'STUB'
+must_succeed mkdir -p "${WORK}/bin"
+if ! cat > "${WORK}/bin/adb" <<'STUB'
 #!/usr/bin/env bash
 set -uo pipefail
 command="${1:-}"
@@ -72,7 +87,11 @@ case "${command}" in
 esac
 exit 0
 STUB
-chmod +x "${WORK}/bin/adb"
+then
+  echo "could not write the stub adb" >&2
+  exit 1
+fi
+must_succeed chmod +x "${WORK}/bin/adb"
 export PATH="${WORK}/bin:${PATH}"
 
 APK="${WORK}/app.apk"
