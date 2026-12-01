@@ -298,7 +298,7 @@ jobs:
 
   distribute-android:
     name: Distribute Android (Firebase)
-    needs: [version, build-android]
+    needs: [version, build-android, start-check-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -407,6 +407,78 @@ jobs:
           name: seeker-artifact
           path: app/build/app/outputs/flutter-apk/app-production-seeker-release.apk
 
+  # Start each release APK before anyone can install it. The code shrinker
+  # runs on release builds only, so a build that dies on launch is a build
+  # only the release path can produce — and it was the 28 November build that
+  # reached testers that would not open (#1138). Both the APK that goes to
+  # Firebase and the Seeker APK that goes to a GitHub Release are started
+  # here, so neither is distributed or published unless it stays running.
+  start-check-android:
+    name: Start Android release builds
+    needs: [build-android, build-seeker]
+    runs-on: ubuntu-latest
+    # Bounds the emulator session, so a hung emulator cannot hold a runner
+    # for the 360-minute default.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-artifacts
+          path: artifacts/android
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: seeker-artifact
+          path: artifacts/seeker
+
+      - name: Locate the APKs
+        id: find_apks
+        run: |
+          set -euo pipefail
+          # upload-artifact v4+ strips the least common ancestor of the
+          # uploaded paths, so the APKs land under a shorter path than their
+          # source. Locate them rather than hardcoding, as distribute-android
+          # and publish already do.
+          APK=$(find artifacts/android -type f -name 'app-production-release.apk' | head -1)
+          SEEKER=$(find artifacts/seeker -type f -name 'app-production-seeker-release.apk' | head -1)
+          if [ -z "$APK" ] || [ -z "$SEEKER" ]; then
+            echo "::error::Could not find the release APKs to start."
+            find artifacts -type f
+            exit 1
+          fi
+          echo "apk=${APK}" >> "$GITHUB_OUTPUT"
+          echo "seeker=${SEEKER}" >> "$GITHUB_OUTPUT"
+
+      # The emulator needs /dev/kvm, which the runner image exposes but leaves
+      # with permissions the runner user cannot use; the udev rule below is
+      # what grants them.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The action runs each line of `script` in its own shell, and a line
+      # that fails stops the step, so the second APK is only started when the
+      # first stayed running. The paths are relative to the repository root:
+      # the action runs its script outside the job's working-directory.
+      - name: Start each release APK on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: |
+            ./infra/ci/android-start-check.sh "${{ steps.find_apks.outputs.apk }}" loonyb.in.jeeves
+            ./infra/ci/android-start-check.sh "${{ steps.find_apks.outputs.seeker }}" loonyb.in.jeeves
+
   build-web:
     name: Build Web
     needs: version
@@ -442,7 +514,7 @@ jobs:
 
   publish:
     name: Publish Release
-    needs: [version, build-android, build-seeker, build-web]
+    needs: [version, build-android, build-seeker, build-web, start-check-android]
     if: needs.version.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     permissions:
