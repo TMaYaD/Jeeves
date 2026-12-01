@@ -56,6 +56,10 @@ import '../../widgets/process_to_handlers.dart';
 /// tally counts the snapshot, so the page cannot know what else has arrived
 /// in the Inbox since; claiming the Inbox is empty would be a claim it
 /// cannot make.
+///
+/// Jeeves keeps the Captures he was handed — that is the valet's job — so
+/// "I have set them aside" is his to claim. The clarifying is the user's,
+/// and the lines do not hand it to him.
 const _clarifyAllDonePool = <String>[
   'All {n} Captures of this sitting are clarified, sir.',
   'Every one of the {n} Captures is clarified, sir. None of this sitting '
@@ -77,16 +81,25 @@ const _clarifyNoneLeftPool = <String>[
   'This sitting has no Captures left to clarify, sir.',
 ];
 
+/// Nothing was clarified — the user set the whole snapshot aside. Saying
+/// "0 Captures clarified" would be a count of nothing; these lines say what
+/// happened instead.
+const _clarifyNoneClarifiedPool = <String>[
+  'Nothing was clarified, {s} set aside, sir.',
+  'I have set {s} aside, sir. Nothing was clarified.',
+  '{s} set aside, sir, and nothing clarified.',
+];
+
 const _clarifyWithSkippedPool = <String>[
   '{c} Captures clarified and {s} set aside, sir.',
-  'You have clarified {c} Captures and set {s} aside, sir.',
-  '{c} Captures clarified, {s} set aside, sir.',
+  'I have set {s} aside, sir. The other {c} are clarified.',
+  'The sitting stands at {c} clarified and {s} set aside, sir.',
 ];
 
 const _clarifyWithSkippedSinglePool = <String>[
   '1 Capture clarified and {s} set aside, sir.',
-  'You have clarified the Capture and set {s} aside, sir.',
-  '1 Capture clarified, {s} set aside, sir.',
+  'I have set {s} aside, sir. The Capture is clarified.',
+  'The sitting stands at 1 clarified and {s} set aside, sir.',
 ];
 
 const _clarifyRemainingPool = <String>[
@@ -131,6 +144,12 @@ List<String> clarifyLastPageCopyLines(ClarifyTally tally) {
         : _clarifyAllDonePool;
     return pool
         .map((line) => line.replaceAll('{n}', '${tally.clarifiedCount}'))
+        .toList();
+  }
+
+  if (tally.clarifiedCount == 0) {
+    return _clarifyNoneClarifiedPool
+        .map((line) => line.replaceAll('{s}', '${tally.skippedCount}'))
         .toList();
   }
 

@@ -192,25 +192,35 @@ void main() {
     // walked whole, not sampled: a plural that hides in one entry of one pool
     // is still copy the user reads.
     group('a count of one reads in the singular', () {
-      final oneCaptures = <ClarifyTally>[
+      final oneClarified = <ClarifyTally>[
         const ClarifyTally(clarifiedCount: 1, skippedCount: 0),
         const ClarifyTally(clarifiedCount: 1, skippedCount: 1),
         const ClarifyTally(clarifiedCount: 1, skippedCount: 3),
       ];
 
+      final oneSetAside = <ClarifyTally>[
+        const ClarifyTally(clarifiedCount: 0, skippedCount: 1),
+        const ClarifyTally(clarifiedCount: 1, skippedCount: 1),
+        const ClarifyTally(clarifiedCount: 3, skippedCount: 1),
+      ];
+
       test('no opening line calls one Capture a plural', () {
-        for (final tally in oneCaptures) {
+        for (final tally in oneClarified) {
           for (final line in clarifyLastPageCopyLines(tally)) {
             expect(line, isNot(contains('1 Captures')), reason: line);
-            expect(line, contains('Capture'), reason: line);
+            // The only noun an opening line can carry is the clarified
+            // count's, so a plural word there would be that count.
+            expect(line, isNot(contains('Captures')), reason: line);
           }
         }
       });
 
       test('no reassurance line calls one Capture a plural', () {
-        for (final tally in oneCaptures) {
+        for (final tally in oneSetAside) {
           for (final line in clarifyLastPageRemainingCopyLines(tally)) {
             expect(line, isNot(contains('1 Captures')), reason: line);
+            // The reassurance line's only noun is the set-aside count's.
+            expect(line, isNot(contains('Captures')), reason: line);
             expect(line, contains('Capture'), reason: line);
           }
         }
@@ -224,6 +234,18 @@ void main() {
       for (final line in lines) {
         expect(line, isNot(contains('0 Captures')), reason: line);
         expect(line, isNot(contains('clarified')), reason: line);
+      }
+    });
+
+    test('a sitting that clarified nothing says so, rather than counting '
+        'zero Captures', () {
+      // Skip on the first Capture: nothing clarified, everything set aside.
+      final lines =
+          clarifyLastPageCopyLines(const ClarifyTally(clarifiedCount: 0, skippedCount: 3));
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(line, isNot(contains('0 Captures')), reason: line);
+        expect(line, contains('3'), reason: line);
       }
     });
 
