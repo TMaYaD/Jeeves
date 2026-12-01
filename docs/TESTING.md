@@ -2,8 +2,6 @@
 
 <!-- This document describes the current state of the system. Rewrite sections when they become inaccurate. Do not append change logs. -->
 
-This document outlines the testing methodology and standards for the Jeeves project.
-
 ## Development Methodology: TDD (Top-Down)
 
 ### Testing Hierarchy
@@ -18,14 +16,11 @@ This document outlines the testing methodology and standards for the Jeeves proj
 3. **Write Unit Tests Third**
    Test pure business logic, utilities, and parsers in complete isolation.
 
-**There is no on-device tier.** Flutter's `integration_test/` harness is not part of this project. On-device verification is a **manual** activity here — see § Manual testing on the Android emulator below — and packaging is covered by the Gradle build in CI, not by a test. The vault's Android folder half is manual for the same reason: the `jeeves/folder` channel is checked by hand, while CI runs the same contract over `dart:io`. If the tier ever returns, add its CI job in the same change. The decision and its rationale: [#713](https://github.com/TMaYaD/Jeeves/issues/713).
+**There is no on-device test tier.** Flutter's `integration_test/` harness is not part of this project. The one on-device step is a CI check, not a test: it installs each release APK on an emulator and fails unless the app stays running (`infra/ci/android-start-check.sh`, in the Android Gradle Build check and in App CD before distribution). It drives no screens. Other on-device verification is **manual** — see § Manual testing on the Android emulator below. The vault's Android folder half is manual for the same reason: the `jeeves/folder` channel is checked by hand, while CI runs the same contract over `dart:io`. If the tier ever returns, add its CI job in the same change. The decision: [#713](https://github.com/TMaYaD/Jeeves/issues/713); the narrowing: [#1138](https://github.com/TMaYaD/Jeeves/issues/1138).
 
 ### Implementation Workflow
 
-1. Write a failing test defining the expected behavior.
-2. Implement minimum code to make the test pass.
-3. Refactor and ensure the tests remain green.
-4. Check for regressions by running the full test suite.
+Write a failing test → make it pass with the minimum code → refactor → check for regressions.
 
 ## Core Testing Principles
 
@@ -49,7 +44,7 @@ keeps the runner's UTC timezone. See [flutter-ci.yml](../.github/workflows/flutt
 
 **CI is the enforcement point.** Nothing reaches `main` without a full pass, so a commit may be locally under-tested.
 
-**Selection is by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. The gap is deliberate: editing a widely-depended-on file runs *its* test, not its dependents'. Run the full suite before opening a PR when that matters — a shared DAO, a base widget, a test helper.
+**Selection is by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. The gap is deliberate: editing a widely-depended-on file runs *its* test, not its dependents'.
 
 **Two environment overrides:**
 
@@ -496,6 +491,7 @@ For flows that are impractical to cover with `flutter_test` / integration tests 
 - Jeeves package (dev flavor debug): `loonyb.in.jeeves.dev`
 - Mock MWA Wallet: `com.solana.mwallet`, PIN **1234** (the "Mock" is the wallet — the app itself must NOT be mocked).
 - Compose stack: `podman compose -f infra/docker-compose.yml up -d` (backend reachable from emulator at `http://10.0.2.2:8000`).
+- When a build does not open, attach `adb logcat -b crash -d` to the report.
 - SWS build command:
   ```
   flutter build apk --flavor dev --debug \
