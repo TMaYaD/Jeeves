@@ -1,7 +1,7 @@
 /// Journey for #889: the Waiting For page follows the sticky tag filter.
 ///
 /// Real in-memory store, real `waitingListGroupedProvider`, real
-/// `AppShell` drawer tag cloud and `ActiveFilterBar`. The store is staged in `setUp` (outside FakeAsync) and
+/// `AppShell` filter sidebar and `ActiveFilterBar`. The store is staged in `setUp` (outside FakeAsync) and
 /// the drift streams are advanced with fixed-duration pumps, per
 /// docs/TESTING.md.
 @TestOn('!browser')
@@ -152,8 +152,8 @@ void main() {
     expect(find.text('Bob'), findsOneWidget);
     expect(find.byKey(const Key('active_filter_clear_all')), findsNothing);
 
-    // Select the tag through the drawer's tag cloud, as a user would.
-    await tester.tap(find.byKey(appTitleBarLeadingKey));
+    // Select the tag through the filter sidebar's cloud, as a user would.
+    await tester.tap(find.byKey(appTitleBarFilterKey));
     await _pumpFor(tester, 3);
     await tester.ensureVisible(find.byKey(const Key('tag_chip_ctx')));
     await _pumpFor(tester, 3);
@@ -166,8 +166,9 @@ void main() {
     expect(find.text('Return the drill'), findsNothing);
     expect(find.text('Bob'), findsNothing);
 
-    // Dismiss the drawer by tapping its scrim, then clear from the page.
-    await tester.tapAt(const Offset(780, 300));
+    // Dismiss the sidebar by tapping the scrim on its left, then clear from
+    // the page.
+    await tester.tapAt(const Offset(20, 300));
     await _pumpFor(tester, 3);
     await tester.tap(find.byKey(const Key('active_filter_clear_all')));
     await _pumpFor(tester, 5);
