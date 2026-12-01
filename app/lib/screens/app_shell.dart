@@ -8,11 +8,13 @@ import '../providers/focus_session_planning_provider.dart';
 import '../providers/inbox_provider.dart';
 import '../providers/gtd_lists_provider.dart';
 import '../providers/sync_status_provider.dart';
+import '../providers/tag_filter_provider.dart';
 import '../providers/tags_provider.dart';
 import '../widgets/app_title_bar/app_title_bar.dart';
 import '../widgets/capture/capture_action.dart';
 import '../widgets/jeeves_logo.dart';
 import '../widgets/nudge_banner.dart';
+import 'common/filter_sidebar.dart';
 import 'common/tag_cloud.dart';
 import 'sync_health/sync_health_copy.dart';
 import 'sync_health/sync_health_screen.dart';
@@ -40,6 +42,17 @@ String? projectIdFromLocation(String location) {
   const prefix = '/projects/';
   return location.startsWith(prefix) ? location.substring(prefix.length) : null;
 }
+
+/// The shell routes whose list the Label filter narrows; the funnel and the
+/// filter sidebar appear on exactly these.
+const Set<String> labelFilteredShellRoutes = {
+  '/inbox',
+  '/next',
+  '/time',
+  '/places',
+  '/waiting-for',
+  '/someday-maybe',
+};
 
 /// Intent dispatched by the search keyboard shortcut (Ctrl+K or /).
 class _SearchIntent extends Intent {
@@ -72,6 +85,12 @@ class AppShell extends ConsumerWidget {
             .map((t) => t.name)
             .firstOrNull;
     final title = projectName ?? shellRouteTitles[location] ?? '';
+
+    // The Label filter narrows these routes' lists today, so these are the
+    // routes that carry the funnel and the filter sidebar. Which screens are
+    // filtered is #1215's business, not this one's.
+    final isFiltered = labelFilteredShellRoutes.contains(location);
+    final filterActive = ref.watch(tagFilterProvider).isNotEmpty;
 
     // The Inbox route carries the unprocessed-capture count as a typed badge;
     // every other shell route shows none. Null at zero preserves the prior
@@ -150,7 +169,8 @@ class AppShell extends ConsumerWidget {
         },
         child: Scaffold(
           drawer: const CustomDrawer(),
-          onDrawerChanged: (isOpen) {
+          endDrawer: isFiltered ? const FilterSidebar() : null,
+          onEndDrawerChanged: (isOpen) {
             if (!isOpen) {
               ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
             }
@@ -165,6 +185,9 @@ class AppShell extends ConsumerWidget {
             // redundant (owner ruling, #458). Mirrors the badge/pageActions
             // top-down pattern: the bar stays a pure function of route state.
             pinnedAction: location == '/inbox' ? null : captureAction(context),
+            // The pinned filter slot, right of capture, on the routes the
+            // Label filter narrows.
+            filter: isFiltered ? AppTitleBarFilter(active: filterActive) : null,
           ),
           body: Column(
             children: [
@@ -299,10 +322,6 @@ class CustomDrawer extends ConsumerWidget {
                       title: 'Habits',
                       path: '/habits',
                       location: location),
-                  const SizedBox(height: 8),
-                  const Divider(height: 1, color: Color(0xFFF3F4F6)),
-                  const SizedBox(height: 8),
-                  const TagCloud(),
                   const SizedBox(height: 8),
                   const Divider(height: 1, color: Color(0xFFF3F4F6)),
                   const SizedBox(height: 16),

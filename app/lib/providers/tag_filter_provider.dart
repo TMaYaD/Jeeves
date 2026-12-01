@@ -2,9 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Holds the set of context tag IDs currently active as a sticky nav filter.
 ///
-/// Tapping a tag chip in the drawer calls [TagFilterNotifier.toggle]; clearing
-/// the strip calls [TagFilterNotifier.clear].  Every GTD list provider watches
-/// this and re-subscribes its DAO stream whenever the set changes.
+/// Tapping a tag chip in the filter sidebar calls [TagFilterNotifier.toggle];
+/// clearing the strip calls [TagFilterNotifier.clear].  Every GTD list provider
+/// watches this and re-subscribes its DAO stream whenever the set changes.
 final tagFilterProvider = NotifierProvider<TagFilterNotifier, Set<String>>(
   TagFilterNotifier.new,
 );

@@ -12,8 +12,10 @@ import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/screens/common/tag_cloud.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/nudge_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,6 +66,7 @@ Widget _buildShellOnly({
   FocusSessionPlanningSettings planningSettings =
       const FocusSessionPlanningSettings(bannerEnabled: false),
   NudgeSurfaceHead? head,
+  void Function(WidgetRef ref)? captureRef,
 }) {
   return ProviderScope(
     overrides: [
@@ -75,6 +78,10 @@ Widget _buildShellOnly({
       somedayMaybeProvider.overrideWith((_) => Stream.value([])),
       projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
       contextTagsProvider.overrideWith((_) => Stream.value([])),
+      // The filter sidebar mounts on every filtered route, and it reads the
+      // tags-with-count stream — stub it so the shell test never opens a
+      // real store.
+      contextTagsWithCountProvider.overrideWith((_) => Stream.value([])),
       // The Now route's Re-plan page action derives from these two providers
       // (via hasOpenSessionProvider). Default them so the derived
       // provider never reaches the un-overridden databaseProvider — the
@@ -93,76 +100,81 @@ Widget _buildShellOnly({
       nudgeQueueProvider.overrideWith((ref) => const <RitualId>[]),
       nudgeSurfaceHeadProvider.overrideWith((ref) => head),
     ],
-    child: MaterialApp(
-      home: Builder(
-        builder: (ctx) {
-          final router = GoRouter(
-            initialLocation: initialLocation,
-            routes: [
-              // /focus-session-planning is outside the ShellRoute — matches
-              // production router where FocusSessionPlanningScreen renders
-              // without the AppShell wrapper.
-              GoRoute(
-                path: '/focus-session-planning',
-                builder: (_, _) => const Scaffold(body: Text('Planning body')),
-              ),
-              ShellRoute(
-                builder: (context, state, child) => AppShell(child: child),
+    child: Consumer(
+      builder: (context, ref, _) {
+        captureRef?.call(ref);
+        return MaterialApp(
+          home: Builder(
+            builder: (ctx) {
+              final router = GoRouter(
+                initialLocation: initialLocation,
                 routes: [
+                  // /focus-session-planning is outside the ShellRoute — matches
+                  // production router where FocusSessionPlanningScreen renders
+                  // without the AppShell wrapper.
                   GoRoute(
-                    path: '/inbox',
-                    // Plain body — the drawer opens from the shared title bar's
-                    // leading slot now, not a per-screen menu button.
-                    builder: (_, _) => const Scaffold(body: Text('Inbox body')),
+                    path: '/focus-session-planning',
+                    builder: (_, _) => const Scaffold(body: Text('Planning body')),
                   ),
-                  GoRoute(
-                    path: '/next',
-                    builder: (_, _) => const Scaffold(body: Text('Next body')),
-                  ),
-                  GoRoute(
-                    path: '/time',
-                    builder: (_, _) => const Scaffold(body: Text('Time body')),
-                  ),
-                  GoRoute(
-                    path: '/places',
-                    builder: (_, _) => const Scaffold(body: Text('Places body')),
-                  ),
-                  GoRoute(
-                    path: '/projects/:id',
-                    builder: (_, state) => Scaffold(
-                        body: Text('Project body ${state.pathParameters['id']}')),
-                  ),
-                  GoRoute(
-                    path: '/waiting-for',
-                    builder: (_, _) => const Scaffold(body: Text('Waiting For body')),
-                  ),
-                  GoRoute(
-                    path: '/someday-maybe',
-                    builder: (_, _) => const Scaffold(body: Text('Someday body')),
-                  ),
-                  GoRoute(
-                    path: '/focus',
-                    builder: (_, _) => const Scaffold(body: Text('Focus body')),
-                  ),
-                  GoRoute(
-                    path: '/habits',
-                    builder: (_, _) => const Scaffold(body: Text('Habits body')),
-                  ),
-                  GoRoute(
-                    path: '/done',
-                    builder: (_, _) => const Scaffold(body: Text('Done body')),
-                  ),
-                  GoRoute(
-                    path: '/trash',
-                    builder: (_, _) => const Scaffold(body: Text('Trash body')),
+                  ShellRoute(
+                    builder: (context, state, child) => AppShell(child: child),
+                    routes: [
+                      GoRoute(
+                        path: '/inbox',
+                        // Plain body — the drawer opens from the shared title bar's
+                        // leading slot now, not a per-screen menu button.
+                        builder: (_, _) => const Scaffold(body: Text('Inbox body')),
+                      ),
+                      GoRoute(
+                        path: '/next',
+                        builder: (_, _) => const Scaffold(body: Text('Next body')),
+                      ),
+                      GoRoute(
+                        path: '/time',
+                        builder: (_, _) => const Scaffold(body: Text('Time body')),
+                      ),
+                      GoRoute(
+                        path: '/places',
+                        builder: (_, _) => const Scaffold(body: Text('Places body')),
+                      ),
+                      GoRoute(
+                        path: '/projects/:id',
+                        builder: (_, state) => Scaffold(
+                            body: Text('Project body ${state.pathParameters['id']}')),
+                      ),
+                      GoRoute(
+                        path: '/waiting-for',
+                        builder: (_, _) => const Scaffold(body: Text('Waiting For body')),
+                      ),
+                      GoRoute(
+                        path: '/someday-maybe',
+                        builder: (_, _) => const Scaffold(body: Text('Someday body')),
+                      ),
+                      GoRoute(
+                        path: '/focus',
+                        builder: (_, _) => const Scaffold(body: Text('Focus body')),
+                      ),
+                      GoRoute(
+                        path: '/habits',
+                        builder: (_, _) => const Scaffold(body: Text('Habits body')),
+                      ),
+                      GoRoute(
+                        path: '/done',
+                        builder: (_, _) => const Scaffold(body: Text('Done body')),
+                      ),
+                      GoRoute(
+                        path: '/trash',
+                        builder: (_, _) => const Scaffold(body: Text('Trash body')),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
-          );
-          return MaterialApp.router(routerConfig: router);
-        },
-      ),
+              );
+              return MaterialApp.router(routerConfig: router);
+            },
+          ),
+        );
+      },
     ),
   );
 }
@@ -210,6 +222,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ctrl+K'), findsOneWidget);
+    // The drawer only navigates: the Label filter lives in its own sidebar.
+    expect(find.byType(TagCloud), findsNothing);
     // The bar's route title and the drawer's Inbox tile both read 'Inbox'.
     expect(find.text('Inbox'), findsWidgets);
     // Scroll the drawer to reveal sections further down.
@@ -515,6 +529,108 @@ void main() {
               reason: '$path should pin the capture action');
         }
       }
+    });
+  });
+
+  group('pinned filter slot', () {
+    const captureKey = Key('capture_action');
+    const sidebarKey = Key('filter_sidebar');
+
+    testWidgets('is present on every route the Label filter narrows',
+        (tester) async {
+      for (final path in labelFilteredShellRoutes) {
+        await tester.pumpWidget(_buildShellOnly(initialLocation: path));
+        await tester.pump();
+
+        final filter = find.byKey(appTitleBarFilterKey);
+        expect(filter, findsOneWidget, reason: '$path should carry the funnel');
+
+        // Rightmost of the bar's buttons — the same slot on every route.
+        final filterX = tester.getCenter(filter).dx;
+        final barButtons = find.descendant(
+            of: find.byType(AppTitleBar), matching: find.byType(IconButton));
+        for (final button in barButtons.evaluate()) {
+          expect(tester.getCenter(find.byWidget(button.widget)).dx,
+              lessThanOrEqualTo(filterX),
+              reason: 'nothing sits right of the filter slot on $path');
+        }
+      }
+    });
+
+    testWidgets('sits immediately right of the pinned capture action',
+        (tester) async {
+      for (final path
+          in labelFilteredShellRoutes.where((p) => p != '/inbox')) {
+        await tester.pumpWidget(_buildShellOnly(initialLocation: path));
+        await tester.pump();
+
+        final capture = find.byKey(captureKey);
+        expect(capture, findsOneWidget, reason: '$path should pin capture');
+        expect(tester.getCenter(find.byKey(appTitleBarFilterKey)).dx,
+            greaterThan(tester.getCenter(capture).dx),
+            reason: 'the funnel sits right of capture on $path');
+      }
+    });
+
+    testWidgets('is absent on the routes the filter does not narrow',
+        (tester) async {
+      for (final path in const [
+        '/focus',
+        '/habits',
+        '/done',
+        '/trash',
+        '/projects/p1',
+      ]) {
+        await tester.pumpWidget(_buildShellOnly(initialLocation: path));
+        await tester.pump();
+
+        expect(find.byKey(appTitleBarFilterKey), findsNothing,
+            reason: '$path should not carry the funnel');
+      }
+    });
+
+    testWidgets('is outlined with no filter set and filled with one',
+        (tester) async {
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(_buildShellOnly(
+        initialLocation: '/next',
+        captureRef: (ref) => capturedRef = ref,
+      ));
+      await tester.pump();
+
+      expect(find.byIcon(Icons.filter_alt_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.filter_alt), findsNothing);
+      expect(find.byTooltip('Filter'), findsOneWidget);
+
+      capturedRef.read(tagFilterProvider.notifier).toggle('ctx1');
+      await tester.pump();
+
+      expect(find.byIcon(Icons.filter_alt), findsOneWidget);
+      expect(find.byIcon(Icons.filter_alt_outlined), findsNothing);
+      expect(find.byTooltip('Filter (active)'), findsOneWidget);
+    });
+
+    testWidgets('tapping it opens the filter sidebar', (tester) async {
+      await tester.pumpWidget(_buildShellOnly(initialLocation: '/next'));
+      await tester.pump();
+
+      await tester.tap(find.byKey(appTitleBarFilterKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(sidebarKey), findsOneWidget);
+      expect(find.text('Labels'), findsOneWidget);
+    });
+
+    testWidgets('the sidebar exists only where the filter narrows',
+        (tester) async {
+      await tester.pumpWidget(_buildShellOnly(initialLocation: '/done'));
+      await tester.pump();
+
+      expect(find.byKey(sidebarKey), findsNothing);
+      // Nor does a swipe in from the right edge open one.
+      await tester.dragFrom(const Offset(795, 300), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(sidebarKey), findsNothing);
     });
   });
 
