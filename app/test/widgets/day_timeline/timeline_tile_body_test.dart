@@ -64,6 +64,11 @@ Widget _tile(
   );
 }
 
+/// The width of a tile that leaves [bodyWidth] pixels for its lines: the
+/// tile's own padding takes eight on each side and its border one more.
+double _tileWidth(double bodyWidth) =>
+    bodyWidth + 2 * timelineTileHorizontalPadding + 2;
+
 /// Whether every line of text in the tile stays inside the tile.
 bool _textStaysInside(WidgetTester tester) {
   final tile = tester.getRect(find.byKey(const Key('tile')));
@@ -253,6 +258,57 @@ void main() {
     expect(find.bySemanticsLabel('Overlaps Lunch'), findsOneWidget);
     expect(find.text('Overlaps Lunch'), findsNothing);
     semantics.dispose();
+  });
+
+  group('a tile in a narrow lane', () {
+    testWidgets('the title keeps the room it needs, and the state’s mark '
+        'gives way', (tester) async {
+      // The tile's lines are 44 pixels wide. The mark that says the tile is
+      // done and the mark that says it covers an event would take 28 of them
+      // between them, which would leave the title 16 pixels: too little to
+      // read. The state’s own mark gives way first, so the clash mark stays
+      // and the title keeps 29 pixels.
+      await tester.pumpWidget(_tile(30,
+          width: _tileWidth(44),
+          state: TimelineTileState.done,
+          clash: 'Lunch'));
+
+      expect(find.bySemanticsLabel('Done'), findsNothing,
+          reason: 'the state’s mark gives way before the clash mark');
+      expect(find.bySemanticsLabel('Overlaps Lunch'), findsOneWidget,
+          reason: 'the clash mark is the last of the two to give way');
+      expect(tester.getSize(find.text(_title)).width,
+          greaterThanOrEqualTo(timelineTileMinMarkedTitleWidth),
+          reason: 'the title keeps the room it needs to be read');
+    });
+
+    testWidgets('a tile too narrow for the clash mark shows its title alone',
+        (tester) async {
+      // The tile's lines are 30 pixels wide. The clash mark would take 13
+      // of them and leave the title 17: too little to read, so the title
+      // wins and the mark gives way.
+      await tester.pumpWidget(
+          _tile(30, width: _tileWidth(30), clash: 'Lunch'));
+
+      expect(find.bySemanticsLabel('Overlaps Lunch'), findsNothing,
+          reason: 'the title keeps its room; the mark gives way');
+      expect(tester.getSize(find.text(_title)).width,
+          greaterThanOrEqualTo(timelineTileMinMarkedTitleWidth),
+          reason: 'the title keeps the room it needs to be read');
+    });
+
+    testWidgets('a tile whose lines are 13 pixels wide still shows its title',
+        (tester) async {
+      await tester.pumpWidget(_tile(30,
+          width: _tileWidth(13), state: TimelineTileState.done));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(_title), findsOneWidget);
+      expect(tester.getSize(find.text(_title)).width, greaterThan(0),
+          reason: 'the title is not squeezed out of the row');
+      expect(find.bySemanticsLabel('Done'), findsNothing,
+          reason: 'the mark gives way rather than take the title’s room');
+    });
   });
 
   testWidgets('the words on a chip are readable on the chip', (tester) async {

@@ -27,6 +27,13 @@ const double timelineTileTagsHeight = 56.0;
 /// it, one after another.
 const int timelineTileSprintListMinutes = 120;
 
+/// The width the title keeps of its row when marks stand before it.
+///
+/// A mark is only worth the room it takes while the title can still be read.
+/// This is about three characters of the title at the usual text size: below
+/// it the title is an ellipsis and nothing else, so the marks give way.
+const double timelineTileMinMarkedTitleWidth = 24.0;
+
 /// The colours a timeline tile is drawn in.
 class TimelineTileColors {
   const TimelineTileColors({
@@ -391,8 +398,11 @@ class TimelineTileBody extends StatelessWidget {
   ///
   /// A tile that covers an event carries a mark that says so: a tile too
   /// short for the chip that names the event would otherwise hide the clash.
-  /// The marks give way when the tile is too narrow to hold them — the
-  /// state's own mark first, the clash last.
+  ///
+  /// The title comes first: a mark is only kept while the title would still
+  /// have [timelineTileMinMarkedTitleWidth] pixels to be read in. The marks
+  /// give way in the order the design says — the state's own mark first, the
+  /// clash last — so a tile too narrow for both shows its title alone.
   ({List<Widget> marks, double width}) _leadingMarks(
       TimelineTileColors colors, double width) {
     final stateMark = _stateMark(colors);
@@ -402,7 +412,8 @@ class TimelineTileBody extends StatelessWidget {
       if (clashMark != null) (mark: clashMark, width: _clashMarkWidth),
     ];
     var used = _marksWidth(marks);
-    while (used > width && marks.isNotEmpty) {
+    while (marks.isNotEmpty &&
+        width - used < timelineTileMinMarkedTitleWidth) {
       marks.removeAt(0);
       used = _marksWidth(marks);
     }
