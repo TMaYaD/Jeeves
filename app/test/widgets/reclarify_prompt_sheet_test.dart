@@ -145,6 +145,14 @@ Future<List<ProcessAction?>> _pumpAndOpenStopped(
   return results;
 }
 
+/// Unmounts the tree and lets the pending timers of the disposed Drift
+/// streams run, so the test does not end with one still pending.
+Future<void> _unmount(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.runAsync(() => pumpEventQueue());
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -335,6 +343,8 @@ void main() {
     final row = await db.todoDao.getTodo('r8');
     expect(row?.intent, 'next');
     expect(results, [ProcessAction.deferUntilTime]);
+
+    await _unmount(tester);
   });
 
   testWidgets('backing out of the Defer path writes nothing (#1234)',
@@ -384,6 +394,8 @@ void main() {
     expect(find.byType(ReclarifyPromptSheet), findsOneWidget);
     expect(await db.actionDao.getCurrentAction('r9'), isNull);
     expect((await db.todoDao.getTodo('r9'))?.lastClarifiedAt, isNull);
+
+    await _unmount(tester);
   });
 
   testWidgets('dismissing the sheet writes nothing and resolves null',

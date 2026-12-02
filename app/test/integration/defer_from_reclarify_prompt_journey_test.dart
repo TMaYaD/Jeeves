@@ -203,6 +203,9 @@ void main() {
       disposeContainer();
       await pumpEventQueue();
     });
+    // Disposing the container cancels the Drift streams it was watching, and
+    // that leaves a pending timer: let it run before the test ends.
+    await tester.pump(const Duration(milliseconds: 100));
   }
 
   /// Focus the first Outcome and press Done, which floats the re-clarify
