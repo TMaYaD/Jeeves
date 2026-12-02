@@ -534,6 +534,20 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   void advanceInbox() =>
       state = state.copyWith(inboxNav: state.inboxNav.next());
 
+  /// Sets the rest of the inbox snapshot aside: the cursor jumps to the end
+  /// of the snapshot and the walk is over.
+  ///
+  /// Writes nothing and records no routing — the Captures that were not
+  /// reached keep their place in the Inbox and come back at the next sitting.
+  /// Back from the step's last page returns to the Capture the user skipped
+  /// from.
+  ///
+  /// This is the Process Inbox footer's Skip. Routing and the n-m "Done with
+  /// this Capture" verdict still advance one Capture at a time
+  /// ([advanceInbox]).
+  void skipInbox() =>
+      state = state.copyWith(inboxNav: state.inboxNav.skipRest());
+
   void previousInbox() {
     if (!state.inboxNav.canGoBack) return;
     state = state.copyWith(inboxNav: state.inboxNav.previous());

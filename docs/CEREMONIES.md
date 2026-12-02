@@ -55,8 +55,9 @@ Its completion line says how many Bypassed Outcomes wait for a longer session.
 The first partial session opens a seven-day review period. Outcomes clarified
 since it opened count as covered, including Keep and clarification on other
 surfaces. Captures count only when they leave the Inbox: **Keep on a Capture
-leaves it pending**, so it returns next session. Skip likewise leaves an item
-pending in a partial session. Progress survives process death; the precise
+leaves it pending**, so it returns next session. Skip likewise leaves items
+pending in a partial session; on Process Inbox it sets aside the current
+Capture and every one after it. Progress survives process death; the precise
 in-session cursor remains transient.
 
 Done on any session, partial or final, sets the last-review time: the review is

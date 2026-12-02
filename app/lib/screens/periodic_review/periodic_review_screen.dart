@@ -17,7 +17,8 @@
 /// the cursor has advanced past the last item and the step body shows its
 /// completion placeholder. "Skip" is anchored in the current item
 /// ("dismiss this one"); "Next step" appears only after all items are
-/// processed.
+/// processed. On Process Inbox, which is Daily Planning's Clarify Inbox,
+/// Skip instead sets the rest of the snapshot aside and the walk ends.
 library;
 
 import 'dart:async';
@@ -159,7 +160,7 @@ class _PeriodicReviewScreenState
         verb: 'processed',
         stepIndex: PeriodicReviewNotifier.kStepInbox,
         currentStep: step,
-        skip: notifier.advanceInbox,
+        skip: notifier.skipInbox,
         previous: notifier.previousInbox,
         notifier: notifier,
         state: state,
@@ -410,6 +411,8 @@ class _PeriodicReviewScreenState
   /// Builds a list-driven step (Inbox / Waiting For / Next /
   /// Someday-Maybe). Skip advances the per-item cursor while items
   /// remain; Next step crosses once the cursor is on the last item.
+  /// Process Inbox is the exception: its Skip sets the rest of the snapshot
+  /// aside and ends the walk (see [PeriodicReviewNotifier.skipInbox]).
   ///
   /// Back retreats the cursor while past item 0; from item 0 of any
   /// list-driven step it falls through to `goToStep(currentStep - 1)` —

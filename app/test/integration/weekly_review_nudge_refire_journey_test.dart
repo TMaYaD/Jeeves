@@ -197,7 +197,7 @@ void main() {
       expect(c.read(periodicReviewProvider).sessionStarted, isTrue);
       expect(c.read(periodicReviewProvider).currentStep,
           PeriodicReviewNotifier.kStepInbox);
-      // Skip walks the Inbox cursor; Next step crosses into step 2.
+      // Skip sets the rest of the Inbox aside; Next step crosses into step 2.
       for (var taps = 0;
           c.read(periodicReviewProvider).currentStep <
                   PeriodicReviewNotifier.kStepWaitingFor &&

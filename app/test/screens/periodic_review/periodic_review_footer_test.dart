@@ -153,8 +153,8 @@ void main() {
       await _dispose(tester);
     });
 
-    testWidgets('tapping Skip advances the inbox cursor; '
-        'Next step appears only once isComplete', (tester) async {
+    testWidgets('tapping Skip on Process Inbox sets the rest of the inbox '
+        'aside; Next step appears at once', (tester) async {
       await _insertInbox(db, 'i1');
       await _insertInbox(db, 'i2');
 
@@ -175,16 +175,9 @@ void main() {
       await tester.tap(find.byKey(_skipKey));
       await drainRealAsync(tester);
 
-      // Cursor is on the last real item (index=1) — Skip still shows,
-      // not Next step. The DPR contract: "Next step" only after isComplete.
-      expect(_stateOf(tester).inboxNav.index, 1);
-      expect(find.byKey(_skipKey), findsOneWidget);
-      expect(find.byKey(_nextKey), findsNothing);
-
-      await tester.tap(find.byKey(_skipKey));
-      await drainRealAsync(tester);
-
-      // Cursor is now past the end (isComplete) — footer swaps to Next step.
+      // Skip ends the walk: the cursor jumps past the last Capture rather
+      // than to it, so the footer swaps to Next step right away.
+      expect(_stateOf(tester).inboxNav.index, 2);
       expect(_stateOf(tester).inboxNav.isComplete, isTrue);
       expect(find.byKey(_nextKey), findsOneWidget);
       expect(find.byKey(_skipKey), findsNothing);
