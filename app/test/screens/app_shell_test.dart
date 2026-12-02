@@ -628,6 +628,26 @@ void main() {
       expect(find.byTooltip('Filter (active)'), findsOneWidget);
     });
 
+    testWidgets('is filled when only a time-estimate ceiling is set',
+        (tester) async {
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(_buildShellOnly(
+        initialLocation: '/next',
+        captureRef: (ref) => capturedRef = ref,
+      ));
+      await tester.pump();
+
+      expect(find.byIcon(Icons.filter_alt_outlined), findsOneWidget);
+
+      capturedRef
+          .read(timeEstimateCeilingMinutesProvider.notifier)
+          .toggle(15);
+      await tester.pump();
+
+      expect(find.byIcon(Icons.filter_alt), findsOneWidget);
+      expect(find.byIcon(Icons.filter_alt_outlined), findsNothing);
+    });
+
     testWidgets('tapping it opens the filter sidebar', (tester) async {
       await tester.pumpWidget(_buildShellOnly(initialLocation: '/next'));
       await tester.pump();

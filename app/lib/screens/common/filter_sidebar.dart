@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/estimate.dart';
 import '../../providers/outcome_filter_provider.dart';
 import '../../widgets/meta_chip.dart';
 import 'tag_cloud.dart';
@@ -8,16 +9,18 @@ import 'tag_cloud.dart';
 /// The right-side filter sidebar (`Scaffold.endDrawer`), opened from the
 /// title bar's pinned filter slot.
 ///
-/// It holds the **Energy** section, the Label cloud — the same widget the
-/// navigation drawer used to carry — and the sidebar's own **Clear all**
-/// control. The drawer now only navigates; filtering is reachable from the
-/// screen being filtered.
+/// It holds the **Energy** and **Time estimate** sections, the Label cloud —
+/// the same widget the navigation drawer used to carry — and the sidebar's
+/// own **Clear all** control. The drawer now only navigates; filtering is
+/// reachable from the screen being filtered.
 class FilterSidebar extends ConsumerWidget {
   const FilterSidebar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final filterActive = ref.watch(outcomeFilterActiveProvider);
+    final energyLevels = ref.watch(energyFilterProvider);
+    final ceilingMinutes = ref.watch(timeEstimateCeilingMinutesProvider);
 
     return Drawer(
       key: const Key('filter_sidebar'),
@@ -63,25 +66,12 @@ class FilterSidebar extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            // Energy comes first: three chips of fixed height, so a long Label
-            // cloud can never push them out of reach.
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 24),
-              child: Row(
-                children: [
-                  Icon(Icons.bolt_outlined, size: 14, color: Color(0xFF7C3AED)),
-                  SizedBox(width: 6),
-                  Text(
-                    'Energy',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                      color: Color(0xFF9CA3AF),
-                    ),
-                  ),
-                ],
-              ),
+            // Energy and Time estimate come first: chips of fixed height, so a
+            // long Label cloud can never push them out of reach.
+            const _SectionHeading(
+              icon: Icons.bolt_outlined,
+              label: 'Energy',
+              color: _energyColor,
             ),
             const SizedBox(height: 8),
             Padding(
@@ -91,7 +81,41 @@ class FilterSidebar extends ConsumerWidget {
                 runSpacing: 8,
                 children: [
                   for (final level in energyFilterLevels)
-                    _EnergyFilterChip(level: level),
+                    _OptionChip(
+                      chipKey: Key('energy_filter_$level'),
+                      label: energyLevelLabel(level),
+                      color: _energyColor,
+                      selected: energyLevels.contains(level),
+                      onSelected: () => ref
+                          .read(energyFilterProvider.notifier)
+                          .toggle(level),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            const _SectionHeading(
+              icon: Icons.timer_outlined,
+              label: 'Time estimate',
+              color: _timeEstimateColor,
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final minutes in kEstimateOptionsMinutes)
+                    _OptionChip(
+                      chipKey: Key('time_estimate_filter_$minutes'),
+                      label: '≤ ${formatMinutesLabel(minutes)}',
+                      color: _timeEstimateColor,
+                      selected: ceilingMinutes == minutes,
+                      onSelected: () => ref
+                          .read(timeEstimateCeilingMinutesProvider.notifier)
+                          .toggle(minutes),
+                    ),
                 ],
               ),
             ),
@@ -119,37 +143,82 @@ class FilterSidebar extends ConsumerWidget {
   }
 }
 
-/// One energy level in the sidebar: a chip that is selected while the level
-/// is part of the filter.
-class _EnergyFilterChip extends ConsumerWidget {
-  const _EnergyFilterChip({required this.level});
+const _energyColor = Color(0xFF7C3AED);
+const _timeEstimateColor = Color(0xFF2563EB);
 
-  final String level;
+/// A section heading: an icon in the section's colour, then the label.
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final selected = ref.watch(energyFilterProvider).contains(level);
-    const purple = Color(0xFF7C3AED);
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.2,
+              color: Color(0xFF9CA3AF),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
+/// One option in a sidebar section: a chip in the section's colour, selected
+/// while the option is part of the filter.
+class _OptionChip extends StatelessWidget {
+  const _OptionChip({
+    required this.chipKey,
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final Key chipKey;
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onSelected;
+
+  @override
+  Widget build(BuildContext context) {
     return FilterChip(
-      key: Key('energy_filter_$level'),
+      key: chipKey,
       label: Text(
-        energyLevelLabel(level),
+        label,
         style: TextStyle(
           fontSize: 12,
           fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-          color: selected ? purple : const Color(0xFF374151),
+          color: selected ? color : const Color(0xFF374151),
         ),
       ),
       selected: selected,
-      // The chip is purple when it is on; the checkmark would say so twice,
+      // The chip is coloured when it is on; the checkmark would say so twice,
       // and FilterChip still gives a screen reader the selected state.
       showCheckmark: false,
-      onSelected: (_) => ref.read(energyFilterProvider.notifier).toggle(level),
+      onSelected: (_) => onSelected(),
       backgroundColor: Colors.white,
-      selectedColor: purple.withValues(alpha: 0.15),
+      selectedColor: color.withValues(alpha: 0.15),
       side: BorderSide(
-        color: selected ? purple : const Color(0xFFE5E7EB),
+        color: selected ? color : const Color(0xFFE5E7EB),
       ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(4),

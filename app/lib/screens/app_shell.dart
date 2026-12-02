@@ -46,8 +46,8 @@ String? projectIdFromLocation(String location) {
 /// The shell routes whose list the sidebar filters narrow; the funnel and the
 /// filter sidebar appear on exactly these.
 ///
-/// The Inbox is not one of them: a Capture carries no Labels and no energy,
-/// only tag hints, so narrowing the Inbox would hide Captures the user has yet
+/// The Inbox is not one of them: a Capture carries no Labels, no energy and no time
+/// estimate, only tag hints, so narrowing the Inbox would hide Captures the user has yet
 /// to process.
 const Set<String> filteredShellRoutes = {
   '/next',
