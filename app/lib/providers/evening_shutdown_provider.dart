@@ -655,7 +655,8 @@ String effectiveDisposition(
 }
 
 /// Splits the "more work later" Outcomes into the ones that carry over to the
-/// next session and the ones that are left out of the next plan.
+/// next session, the ones that are left out of the next plan until their time
+/// opens, and the ones that are not carried over for another reason.
 ///
 /// The rule decides for the work the user only answered for: an Outcome whose
 /// time does not open on the day the next plan is for stays on Next and is
@@ -663,7 +664,14 @@ String effectiveDisposition(
 /// an explicit choice always wins over an implied one (ADR-0048) — and Close
 /// Day applies the same precedence, so the summary and the Disposition that
 /// follows cannot disagree.
-({List<Todo> later, List<Todo> whenItOpens}) splitMoreWorkOutcomes(
+///
+/// The time half describes work the time holds back: it stays on Next and is
+/// left out of the next plan until its time opens. A Disposition the user
+/// chose is not the time's doing — an Outcome sent to Someday/Maybe does not
+/// stay on Next at all — so those Outcomes are kept out of that half, and its
+/// note stays true of everything under it.
+({List<Todo> later, List<Todo> whenItOpens, List<Todo> notCarriedOver})
+    splitMoreWorkOutcomes(
   List<Todo> items, {
   required Set<String> notOpenOutcomeIds,
   required Map<String, String> dispositions,
@@ -671,6 +679,7 @@ String effectiveDisposition(
 }) {
   final later = <Todo>[];
   final whenItOpens = <Todo>[];
+  final notCarriedOver = <Todo>[];
   for (final todo in items) {
     final disposition = effectiveDisposition(
       todo.id,
@@ -682,11 +691,24 @@ String effectiveDisposition(
     );
     if (disposition == _kDispRollover) {
       later.add(todo);
-    } else {
-      whenItOpens.add(todo);
+      continue;
     }
+    // `leave` means the Outcome stays on Next and is not preselected in the
+    // next plan. That is what the time half describes, so an Outcome whose
+    // time does not open belongs there whether the `leave` was implied or
+    // tapped. Anything else — a Disposition the user chose that the time has
+    // nothing to do with — is not carried over for another reason.
+    if (disposition == _kDispLeave && notOpenOutcomeIds.contains(todo.id)) {
+      whenItOpens.add(todo);
+      continue;
+    }
+    notCarriedOver.add(todo);
   }
-  return (later: later, whenItOpens: whenItOpens);
+  return (
+    later: later,
+    whenItOpens: whenItOpens,
+    notCarriedOver: notCarriedOver,
+  );
 }
 
 /// The Outcome ids whose time does not open on the day a rolled-over Outcome

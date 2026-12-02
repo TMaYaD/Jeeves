@@ -185,8 +185,8 @@ void main() {
     expect(find.text('DONE'), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
   });
-  testWidgets('the "more work later" group splits in two, each half with its '
-      'own note (#1234)', (tester) async {
+  testWidgets('the "more work later" group splits by what happens to the '
+      'work, each part with its own note (#1234)', (tester) async {
     await tester.pumpWidget(
       _step(
         {
@@ -301,5 +301,65 @@ void main() {
     // A verdict given during the day holds a rollover; the rule decides it.
     expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsOneWidget);
     expect(find.textContaining('MORE WORK LATER'), findsNothing);
+  });
+
+  testWidgets('an Outcome the user sent to Someday/Maybe is not described by '
+      'its time (#1234)', (tester) async {
+    await tester.pumpWidget(
+      _step(
+        {
+          SessionSettlement.next: [_todo('n1', 'Parked it myself')],
+        },
+        notOpen: const AsyncData(<String>{'n1'}),
+        dispositions: const {'n1': 'maybe'},
+      ),
+    );
+    await tester.pump();
+
+    // The user chose Someday/Maybe: Close Day moves the Outcome there, so the
+    // summary cannot say it stays on Next.
+    expect(find.textContaining('NOT CARRIED OVER'), findsOneWidget);
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsNothing);
+    expect(find.textContaining('stay on Next'), findsNothing);
+    expect(find.text('Parked it myself'), findsOneWidget);
+  });
+
+  testWidgets('an Outcome the user left on Next is not described by its time '
+      'either (#1234)', (tester) async {
+    await tester.pumpWidget(
+      _step(
+        {
+          SessionSettlement.next: [_todo('n1', 'Left it on Next')],
+        },
+        notOpen: const AsyncData(<String>{}),
+        dispositions: const {'n1': 'leave'},
+      ),
+    );
+    await tester.pump();
+
+    // The user left it on Next themselves; no time held it back.
+    expect(find.textContaining('NOT CARRIED OVER'), findsOneWidget);
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsNothing);
+    expect(find.textContaining('These carry over to your next session'),
+        findsNothing);
+  });
+
+  testWidgets('an Outcome whose time holds it back stays in the time half, '
+      'whoever chose its Disposition (#1234)', (tester) async {
+    await tester.pumpWidget(
+      _step(
+        {
+          SessionSettlement.next: [_todo('n1', 'Waiting for Thursday')],
+        },
+        notOpen: const AsyncData(<String>{'n1'}),
+        dispositions: const {'n1': 'leave'},
+      ),
+    );
+    await tester.pump();
+
+    // Its time does not open that day, so it stays on Next and is left out of
+    // the next plan until it does — which is what the half says.
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsOneWidget);
+    expect(find.textContaining('NOT CARRIED OVER'), findsNothing);
   });
 }

@@ -1626,4 +1626,80 @@ void main() {
       expect(rollover, isNot(contains('tomorrow')));
     });
   });
+
+  group('splitMoreWorkOutcomes', () {
+    Todo todo(String id) => Todo(
+          id: id,
+          title: 'Work $id',
+          createdAt: DateTime(2026, 11, 23),
+          intent: 'next',
+          userId: _uid,
+        );
+
+    test('work that carries over, work its time holds back, and work the '
+        'user chose are three different groups', () {
+      final split = splitMoreWorkOutcomes(
+        [todo('later'), todo('thu'), todo('left'), todo('someday')],
+        notOpenOutcomeIds: const {'thu'},
+        dispositions: const {'left': 'leave', 'someday': 'maybe'},
+        moreWorkVerdictOutcomeIds: const {},
+      );
+
+      expect(split.later.map((t) => t.id), ['later']);
+      expect(split.whenItOpens.map((t) => t.id), ['thu']);
+      expect(split.notCarriedOver.map((t) => t.id), ['left', 'someday']);
+    });
+
+    test('a Disposition the user chose is not the time rule\'s to explain', () {
+      // Someday/Maybe moves the Outcome off Next, so it cannot sit under the
+      // heading that says the work stays on Next.
+      final split = splitMoreWorkOutcomes(
+        [todo('someday')],
+        notOpenOutcomeIds: const {'someday'},
+        dispositions: const {'someday': 'maybe'},
+        moreWorkVerdictOutcomeIds: const {},
+      );
+
+      expect(split.whenItOpens, isEmpty);
+      expect(split.notCarriedOver.map((t) => t.id), ['someday']);
+    });
+
+    test('an Outcome its time holds back stays in the time half, whoever '
+        'chose its Disposition', () {
+      final split = splitMoreWorkOutcomes(
+        [todo('left')],
+        notOpenOutcomeIds: const {'left'},
+        dispositions: const {'left': 'leave'},
+        moreWorkVerdictOutcomeIds: const {},
+      );
+
+      expect(split.whenItOpens.map((t) => t.id), ['left']);
+      expect(split.notCarriedOver, isEmpty);
+    });
+
+    test('a tapped Roll Over carries over even when the time says otherwise',
+        () {
+      final split = splitMoreWorkOutcomes(
+        [todo('tapped')],
+        notOpenOutcomeIds: const {'tapped'},
+        dispositions: const {'tapped': 'rollover'},
+        moreWorkVerdictOutcomeIds: const {},
+      );
+
+      expect(split.later.map((t) => t.id), ['tapped']);
+      expect(split.whenItOpens, isEmpty);
+    });
+
+    test('a held "more work later" verdict is still the rule\'s to decide', () {
+      final split = splitMoreWorkOutcomes(
+        [todo('held')],
+        notOpenOutcomeIds: const {'held'},
+        dispositions: const {'held': 'rollover'},
+        moreWorkVerdictOutcomeIds: const {'held'},
+      );
+
+      expect(split.whenItOpens.map((t) => t.id), ['held']);
+      expect(split.notCarriedOver, isEmpty);
+    });
+  });
 }

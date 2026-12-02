@@ -60,10 +60,11 @@ class SettledReviewStep extends ConsumerWidget {
       return const _EmptySettled();
     }
 
-    // The `next` group splits in two: work that carries over to the next
-    // session, and work that stays on Next but is left out of the next plan
-    // because its time does not open on that day. The rule is the one Close
-    // Day applies, so the summary and the Disposition cannot disagree.
+    // The `next` group splits in three: work that carries over to the next
+    // session, work that stays on Next but is left out of the next plan
+    // because its time does not open on that day, and work the user
+    // dispositioned themselves. The rule is the one Close Day applies, so the
+    // summary and the Disposition cannot disagree.
     //
     // Only a day with a `next` group waits for the rule: without one there is
     // nothing to split, and the step must not wait on an answer it does not
@@ -116,6 +117,21 @@ class SettledReviewStep extends ConsumerWidget {
             heading: 'MORE WORK WHEN ITS TIME OPENS',
             note: 'These stay on Next and are left out of your next plan.',
             icon: Icons.event_repeat_outlined,
+          ),
+        );
+      }
+      // A Disposition the user tapped is theirs: it is not the time rule that
+      // kept this Outcome out of the next plan, so it does not sit under the
+      // heading that says so.
+      if (split.notCarriedOver.isNotEmpty) {
+        sections.add(
+          _Section(
+            bucket: bucket,
+            items: split.notCarriedOver,
+            heading: 'NOT CARRIED OVER',
+            note: 'You chose where these go, so they are not carried over to '
+                'your next session.',
+            icon: Icons.remove_circle_outlined,
           ),
         );
       }
@@ -181,9 +197,10 @@ class SettledReviewStep extends ConsumerWidget {
 
 /// One heading's worth of the day's Settled Outcomes.
 ///
-/// The `next` bucket can render as two headings — the work that carries over
-/// and the work that is left out until its time opens — so a section carries
-/// its own heading, note and icon when it is not the plain one.
+/// The `next` bucket can render as three headings — the work that carries
+/// over, the work that is left out until its time opens, and the work the
+/// user dispositioned themselves — so a section carries its own heading, note
+/// and icon when it is not the plain one.
 class _Section {
   const _Section({
     required this.bucket,
