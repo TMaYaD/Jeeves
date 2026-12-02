@@ -666,10 +666,12 @@ String effectiveDisposition(
 /// follows cannot disagree.
 ///
 /// The time half describes work the time holds back: it stays on Next and is
-/// left out of the next plan until its time opens. A Disposition the user
-/// chose is not the time's doing — an Outcome sent to Someday/Maybe does not
-/// stay on Next at all — so those Outcomes are kept out of that half, and its
-/// note stays true of everything under it.
+/// left out of the next plan until its time opens. That is true of an Outcome
+/// whose Disposition is `leave` and whose time does not open on that day,
+/// whether the `leave` was implied or tapped. A Disposition the time has
+/// nothing to do with is not that — an Outcome sent to Someday/Maybe does not
+/// stay on Next at all — so it is kept out of the half, and the half's note
+/// stays true of everything under it.
 ({List<Todo> later, List<Todo> whenItOpens, List<Todo> notCarriedOver})
     splitMoreWorkOutcomes(
   List<Todo> items, {
