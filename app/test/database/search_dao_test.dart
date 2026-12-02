@@ -263,18 +263,19 @@ void main() {
       expect(results.map((r) => r.todo!.id).toSet(), {'a', 'b'});
     });
 
-    test('time estimate filter excludes over-estimate and includes null', () async {
+    test('time estimate filter keeps estimates at or under the ceiling, and '
+        'hides no estimate', () async {
       await _insertTodo(db, id: 'a', title: 'Quick', timeEstimate: 15);
       await _insertTodo(db, id: 'b', title: 'Long', timeEstimate: 120);
       await _insertTodo(db, id: 'c', title: 'No estimate');
+      await _insertTodo(db, id: 'd', title: 'Exact', timeEstimate: 30);
 
       // Use an empty text query so the time-estimate filter is the only constraint.
       final results = await db.searchDao
           .search(const SearchQuery(timeEstimateMaxMinutes: 30))
           .first;
 
-      expect(results.map((r) => r.todo!.id), containsAll(['a', 'c']));
-      expect(results.map((r) => r.todo!.id), isNot(contains('b')));
+      expect(results.map((r) => r.todo!.id).toSet(), {'a', 'd'});
     });
 
     test('tag-scope filter (tagIds)', () async {
@@ -441,6 +442,22 @@ void main() {
       final count = await db.searchDao
           .countDoneOnlyMatches(
             const SearchQuery(text: 'task', energyLevels: {'low'}),
+          )
+          .first;
+
+      expect(count, 1);
+    });
+
+    test('respects the time-estimate ceiling', () async {
+      for (final (id, estimate) in const [('a', 15), ('b', 120), ('c', null)]) {
+        await _insertTodo(db,
+            id: id, title: 'Done task', timeEstimate: estimate);
+        await db.todoDao.markDone(id);
+      }
+
+      final count = await db.searchDao
+          .countDoneOnlyMatches(
+            const SearchQuery(text: 'task', timeEstimateMaxMinutes: 30),
           )
           .first;
 

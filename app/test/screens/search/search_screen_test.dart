@@ -135,7 +135,7 @@ void main() {
       expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
     });
 
-    testWidgets('the bar carries Time and Include Done, and no Energy chip',
+    testWidgets('the bar carries only Include Done: no Energy and no Time chip',
         (tester) async {
       await tester.pumpWidget(_buildScreen());
       await tester.pump();
@@ -151,7 +151,7 @@ void main() {
       );
       expect(
         find.descendant(of: bar, matching: find.text('Time')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(of: bar, matching: find.text('Include Done')),

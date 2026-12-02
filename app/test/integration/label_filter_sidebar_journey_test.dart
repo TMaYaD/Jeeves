@@ -881,6 +881,85 @@ void main() {
   });
 
   testWidgets(
+      'Search narrows by the time-estimate ceiling on top of the term, and '
+      'the selection applies without retyping', (tester) async {
+    try {
+      await openApp(tester);
+
+      // Drawer → Next, and set 15 minutes from the sidebar.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+
+      // Drawer → Search.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Search'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Search tasks…'));
+      await _settle(tester);
+
+      // A ceiling narrows a search; it does not start one.
+      expect(find.text('Start typing to search'), findsOneWidget);
+      expect(_filterFilled, findsOneWidget);
+
+      // Only the Outcome that fits is listed: the one with no estimate and
+      // both Captures are hidden.
+      await tester.enterText(find.byType(TextField), 'Fix');
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing);
+      expect(find.text('Fix the printer'), findsNothing);
+      expect(find.text('Fix the radio'), findsNothing);
+
+      // Clearing the filter brings them all back for the same term.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the bike'));
+      await _settle(tester);
+      expect(find.text('Fix the bike'), findsOneWidget);
+      expect(find.text('Fix the printer'), findsOneWidget);
+      expect(find.text('Fix the radio'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+
+      // Set 15 from the funnel on Search itself: narrowed again, no retyping.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing);
+
+      // The completed "Fix the gate" has no estimate, so the hint about
+      // matches in completed tasks does not promise it.
+      await tester.enterText(find.byType(TextField), 'gate');
+      await _settle(tester);
+      expect(find.textContaining('completed tasks'), findsNothing);
+
+      // Without the ceiling the same term does show the hint.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.textContaining('match in completed tasks'));
+      expect(find.textContaining('1 match in completed tasks'), findsOneWidget);
+    } finally {
+      await releaseApp(tester);
+    }
+  });
+
+  testWidgets(
       'Search narrows by the energy levels on top of the term, and the '
       'selection applies without retyping', (tester) async {
     try {
