@@ -21,21 +21,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../database/daos/focus_session_dao.dart' show SessionSettlement;
 import '../database/gtd_database.dart';
+import '../models/action_place_and_time_window.dart';
 import '../models/habit_commitment.dart' show habitDayKey;
+import '../models/planned_day.dart';
 import '../models/routing_kind.dart';
+import '../models/time_context.dart';
 import '../models/time_opens_on_day.dart';
 import '../utils/snapshot_nav.dart';
 import 'clock_provider.dart';
+import 'current_action_provider.dart';
 import 'database_provider.dart';
 import 'focus_session_planning_provider.dart'
     show
         activeSessionSettlementsProvider,
         planningToday,
-        plannedDayTimeProvider,
+        plannedDayTimesFor,
         shutdownThenPlanProvider;
+import 'shutdown_settings_provider.dart' show shutdownSettingsProvider;
 import 'synced_preferences_provider.dart';
-import 'time_context_provider.dart';
-import 'time_window_provider.dart';
+import 'time_context_provider.dart' show timeContextBoundaryTickProvider;
+import 'time_window_provider.dart' show timeWindowBoundaryTickProvider;
 
 // Re-export Todo so UI consumers (e.g. unfinished_tasks_step.dart) can use
 // the type without taking a direct dependency on the database layer.
@@ -228,6 +233,7 @@ class EveningShutdownState {
   const EveningShutdownState({
     this.currentStep = 0,
     this.dispositions = const {},
+    this.moreWorkVerdictOutcomeIds = const {},
     this.unfinishedNav = const SnapshotNav<Todo>(),
     this.startedSessionId,
     this.habitsStepDone = false,
@@ -252,6 +258,15 @@ class EveningShutdownState {
   /// [FocusSessionDao.reviewAndCloseSession].
   final Map<String, String> dispositions;
 
+  /// The Outcome ids whose Disposition is a held "more work later" verdict.
+  ///
+  /// A verdict given during the day holds a `rollover`, but whether that
+  /// rollover belongs in the next plan depends on the Outcome's time, which
+  /// the verdict cannot read at the moment it is given. The ids are kept here
+  /// so Close Day can apply the same rule the summary shows — and a Disposition
+  /// the user tapped leaves the set, so it is never changed.
+  final Set<String> moreWorkVerdictOutcomeIds;
+
   /// Fixed snapshot of unfinished session tasks plus the navigation cursor.
   /// items == null until loaded.
   final SnapshotNav<Todo> unfinishedNav;
@@ -259,6 +274,7 @@ class EveningShutdownState {
   EveningShutdownState copyWith({
     int? currentStep,
     Map<String, String>? dispositions,
+    Set<String>? moreWorkVerdictOutcomeIds,
     SnapshotNav<Todo>? unfinishedNav,
     String? startedSessionId,
     bool? habitsStepDone,
@@ -268,6 +284,8 @@ class EveningShutdownState {
         habitsStepDone: habitsStepDone ?? this.habitsStepDone,
         currentStep: currentStep ?? this.currentStep,
         dispositions: dispositions ?? this.dispositions,
+        moreWorkVerdictOutcomeIds:
+            moreWorkVerdictOutcomeIds ?? this.moreWorkVerdictOutcomeIds,
         unfinishedNav: unfinishedNav ?? this.unfinishedNav,
       );
 }
@@ -414,6 +432,12 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// holds the Disposition the verdict implies — `nextAction → rollover`,
   /// `waitingFor` / `maybe → leave` — or none for `done`, so Close Day is never
   /// handed a Disposition for a completed Outcome.
+  ///
+  /// A "more work later" verdict holds its `rollover` until Close Day, where
+  /// the same rule decides: an Outcome whose time does not open on the day the
+  /// next plan is for is left out of that plan instead of preselected in it.
+  /// The verdict cannot decide that here — the streams have not caught up with
+  /// the write yet — so it records the id and lets Close Day answer.
   void recordVerdict(String id, RoutingKind verdict) {
     final disposition = switch (verdict) {
       RoutingKind.nextAction => _kDispRollover,
@@ -424,6 +448,13 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final dispositions = {...state.dispositions}..remove(id);
     if (disposition != null) dispositions[id] = disposition;
 
+    final moreWork = {...state.moreWorkVerdictOutcomeIds};
+    if (verdict == RoutingKind.nextAction) {
+      moreWork.add(id);
+    } else {
+      moreWork.remove(id);
+    }
+
     final nav = state.unfinishedNav;
     final removedIndex = (nav.items ?? const <Todo>[]).indexWhere((t) => t.id == id);
     final items = [...?nav.items]..removeWhere((t) => t.id == id);
@@ -433,14 +464,19 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     index = index.clamp(0, items.length);
     state = state.copyWith(
       dispositions: dispositions,
+      moreWorkVerdictOutcomeIds: moreWork,
       unfinishedNav: nav.copyWith(items: items, index: index),
     );
     if (state.unfinishedNav.isComplete) advanceStep();
   }
 
   void _setDisposition(String id, String disposition) {
+    // A Disposition the user tapped is theirs: it leaves the set of held
+    // "more work later" verdicts, so Close Day never changes it.
+    final moreWork = {...state.moreWorkVerdictOutcomeIds}..remove(id);
     state = state.copyWith(
       dispositions: {...state.dispositions, id: disposition},
+      moreWorkVerdictOutcomeIds: moreWork,
     );
   }
 
@@ -448,7 +484,9 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// therefore never saw in the disposition step.
   ///
   /// * `next` → `rollover`: "more work later" is precisely the item the user
-  ///   expects to find waiting tomorrow.
+  ///   expects to find waiting tomorrow. Unless its time does not open on the
+  ///   day the next plan is for ([notOpenOutcomeIds]), in which case it is
+  ///   `leave`: the Outcome stays on Next and is simply not preselected.
   /// * `waitingFor` / `someday` → `leave`: neither rolls over, and `leave` is
   ///   "return to its normal List membership; no special handling", which is
   ///   exactly what those verdicts already accomplished. Writing *nothing*
@@ -464,13 +502,16 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   ///   Disposition rows for achieved work and contradict CONTEXT.md's
   ///   "Completed Outcomes need no Disposition".
   static Map<String, String> _impliedDispositions(
-    Map<String, SessionSettlement> settlements,
-  ) =>
+    Map<String, SessionSettlement> settlements, {
+    required Set<String> notOpenOutcomeIds,
+  }) =>
       {
         for (final entry in settlements.entries)
           if (entry.value != SessionSettlement.done)
             entry.key: entry.value == SessionSettlement.next
-                ? _kDispRollover
+                ? (notOpenOutcomeIds.contains(entry.key)
+                    ? _kDispLeave
+                    : _kDispRollover)
                 : _kDispLeave,
       };
 
@@ -499,6 +540,15 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// loader never runs on a day where *everything* settled, because the wizard
   /// auto-advances past an empty step 1.
   Future<void> closeDay({DateTime? now}) async {
+    // Read before the first await: the shutdown's own shape — who launched it,
+    // and when the day ends — has to be known before the reads that depend on
+    // it, and the live provider this rule also drives is auto-disposed and
+    // falls back to empty maps while its streams load, which would wrongly
+    // give every Outcome a `rollover`.
+    final launchedByPlanning = ref.read(shutdownThenPlanProvider);
+    final shutdownTime = ref.read(shutdownSettingsProvider).shutdownTime;
+    final instant = now ?? ref.read(clockProvider)();
+
     final session = await _db.focusSessionDao.getActiveSession();
     if (session != null) {
       // Derived fresh from the live store at commit time and never stored, so
@@ -511,14 +561,54 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       // let the map be derived from one session and committed against another —
       // dropping a `next`-Settled Outcome's `rollover` and offering the closing
       // session Dispositions belonging to its rival.
+      final settlements =
+          await _db.focusSessionDao.getSettlementsForSession(session.id);
+      // One read of the current Actions, never a live Drift `watch().first`:
+      // awaiting one from a widget-driven path never returns (docs/TESTING.md
+      // § Frontend). One read, too, so the named windows and the Time
+      // contexts describe the same Actions: the current Action of an Outcome
+      // can change between two reads — a sync write, or "Replace current
+      // action" — and the rule would then judge an Outcome by a time its
+      // current Action no longer carries.
+      final times = await _db.actionDao.getCurrentTimes();
+      final notOpen = launchedByPlanning
+          ? plannedDayTimesFor(
+              contexts: times.contexts,
+              windows: times.windows,
+              now: instant,
+              dayEnd: plannedDayEnd(now: instant, shutdownTime: shutdownTime),
+            ).notInPlannedDay
+          : outcomeIdsNotOpenOnAnyOf(
+              windows: times.windows,
+              contexts: times.contexts,
+              days: ordinaryNextPlanDays(
+                closingDay: shutdownClosingDayOf(session, instant),
+                now: instant,
+              ),
+            );
       final implied = _impliedDispositions(
-        await _db.focusSessionDao.getSettlementsForSession(session.id),
+        settlements,
+        notOpenOutcomeIds: notOpen,
       );
+      // A Disposition the user actually tapped always wins over a derived
+      // one, and a held "more work later" verdict is not an explicit choice:
+      // the rule decides for it. The summary applies the same precedence, so
+      // the two cannot disagree.
+      final dispositions = {
+        for (final id in {...implied.keys, ...state.dispositions.keys})
+          id: effectiveDisposition(
+            id,
+            dispositions: state.dispositions,
+            moreWorkVerdictOutcomeIds: state.moreWorkVerdictOutcomeIds,
+            notOpenOutcomeIds: notOpen,
+            implied: implied[id] ?? _kDispLeave,
+          ),
+      };
       await _db.focusSessionDao.reviewAndCloseSession(
         sessionId: session.id,
         // Explicit last: a Disposition the user actually tapped always wins
         // over a derived one, never the reverse.
-        dispositions: {...implied, ...state.dispositions},
+        dispositions: dispositions,
         now: now,
       );
     }
@@ -536,32 +626,238 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   }
 }
 
+/// The Disposition [id] ends up with: the one Close Day writes, and the one
+/// the summary describes.
+///
+/// An explicit choice always wins over an implied one (ADR-0048): a
+/// Disposition the user tapped is theirs, and Close Day never changes it. A
+/// held "more work later" verdict is not an explicit choice — it holds a
+/// `rollover`, and the rule decides whether it keeps it.
+///
+/// [implied] is the Disposition the rule implies for [id]: `leave` when the
+/// Outcome's time does not open on the day the next plan is for, `rollover`
+/// otherwise.
+String effectiveDisposition(
+  String id, {
+  required Map<String, String> dispositions,
+  required Set<String> moreWorkVerdictOutcomeIds,
+  required Set<String> notOpenOutcomeIds,
+  required String implied,
+}) {
+  final explicit = dispositions[id];
+  if (explicit != null && !moreWorkVerdictOutcomeIds.contains(id)) {
+    return explicit;
+  }
+  if (moreWorkVerdictOutcomeIds.contains(id)) {
+    return notOpenOutcomeIds.contains(id) ? _kDispLeave : _kDispRollover;
+  }
+  return implied;
+}
+
+/// Splits the "more work later" Outcomes into the ones that carry over to the
+/// next session, the ones that are left out of the next plan until their time
+/// opens, and the ones that are not carried over for another reason.
+///
+/// The rule decides for the work the user only answered for: an Outcome whose
+/// time does not open on the day the next plan is for stays on Next and is
+/// left out of that plan. A Disposition the user tapped decides for itself —
+/// an explicit choice always wins over an implied one (ADR-0048) — and Close
+/// Day applies the same precedence, so the summary and the Disposition that
+/// follows cannot disagree.
+///
+/// The time half describes work the time holds back: it stays on Next and is
+/// left out of the next plan until its time opens. That is true of an Outcome
+/// whose Disposition is `leave` and whose time does not open on that day,
+/// whether the `leave` was implied or tapped. A Disposition the time has
+/// nothing to do with is not that — an Outcome sent to Someday/Maybe does not
+/// stay on Next at all — so it is kept out of the half, and the half's note
+/// stays true of everything under it.
+({List<Todo> later, List<Todo> whenItOpens, List<Todo> notCarriedOver})
+    splitMoreWorkOutcomes(
+  List<Todo> items, {
+  required Set<String> notOpenOutcomeIds,
+  required Map<String, String> dispositions,
+  required Set<String> moreWorkVerdictOutcomeIds,
+}) {
+  final later = <Todo>[];
+  final whenItOpens = <Todo>[];
+  final notCarriedOver = <Todo>[];
+  for (final todo in items) {
+    final disposition = effectiveDisposition(
+      todo.id,
+      dispositions: dispositions,
+      moreWorkVerdictOutcomeIds: moreWorkVerdictOutcomeIds,
+      notOpenOutcomeIds: notOpenOutcomeIds,
+      implied:
+          notOpenOutcomeIds.contains(todo.id) ? _kDispLeave : _kDispRollover,
+    );
+    if (disposition == _kDispRollover) {
+      later.add(todo);
+      continue;
+    }
+    // `leave` means the Outcome stays on Next and is not preselected in the
+    // next plan. That is what the time half describes, so an Outcome whose
+    // time does not open belongs there whether the `leave` was implied or
+    // tapped. Anything else — a Disposition the user chose that the time has
+    // nothing to do with — is not carried over for another reason.
+    if (disposition == _kDispLeave && notOpenOutcomeIds.contains(todo.id)) {
+      whenItOpens.add(todo);
+      continue;
+    }
+    notCarriedOver.add(todo);
+  }
+  return (
+    later: later,
+    whenItOpens: whenItOpens,
+    notCarriedOver: notCarriedOver,
+  );
+}
+
 /// The Outcome ids whose time does not open on the day a rolled-over Outcome
 /// lands (GitHub #1099): Roll Over says so on the Resolve unfinished card.
 ///
 /// An ordinary shutdown rolls over to tomorrow, the phone's next calendar day.
 /// When Daily Planning launched the shutdown the next plan is minutes away, so
 /// Daily Planning's own rule for the day being planned answers instead
-/// ([plannedDayTimeProvider]). A named window and a one-time Time context are
-/// the same rule; an Outcome with no time, or whose time cannot be read, is
-/// never in the set. A Place's hours are not counted, as in Daily Planning.
+/// ([plannedDayTimesFor]). A named window and a one-time Time context are the
+/// same rule; an Outcome with no time, or whose time cannot be read, is never
+/// in the set. A Place's hours are not counted, as in Daily Planning.
 ///
-/// Auto-disposed so each visit to the Resolve step reads the clock afresh: a
-/// process that outlives midnight never shows the previous day's note.
+/// The clock is re-read whenever it can change the answer: at the local
+/// midnight, because the days the next plan is for are the phone's calendar
+/// days; at the boundary of a Time context or a named window, because the
+/// time may open or close inside the day being planned; and at the end of
+/// that day, because that day is the one Daily Planning's rule reads.
+///
+/// An [AsyncValue], because the answer depends on live sources — the current
+/// Actions' times and the closing day — and none of them is available at first
+/// paint. A default of "no Outcome is left out" would be a wrong answer
+/// wearing the shape of a right one, so the provider says it does not know yet
+/// and the surfaces that read it wait.
 final rolloverTimeNotOpenOutcomeIdsProvider =
-    Provider.autoDispose<Set<String>>((ref) {
-  if (ref.watch(shutdownThenPlanProvider)) {
-    return ref.watch(plannedDayTimeProvider).notInPlannedDay;
+    Provider.autoDispose<AsyncValue<Set<String>>>((ref) {
+  final timesAsync = ref.watch(currentTimesProvider);
+  if (timesAsync.hasError) {
+    return AsyncError(
+        timesAsync.error!, timesAsync.stackTrace ?? StackTrace.current);
+  }
+  // One snapshot of the current Actions, so the named windows and the Time
+  // contexts describe the same Actions: the current Action of an Outcome can
+  // change between two reads — a sync write, or "Replace current action" —
+  // and the rule would then judge an Outcome by a time its current Action no
+  // longer carries.
+  final times = timesAsync.value;
+  if (times == null) {
+    return const AsyncLoading();
   }
   final now = ref.watch(clockProvider)();
-  final tomorrow = DateTime(now.year, now.month, now.day + 1);
-  final windows = ref.watch(currentTimeWindowsProvider).value ?? const {};
-  final contexts = ref.watch(currentTimeContextsProvider).value ?? const {};
-  return {
-    for (final entry in windows.entries)
-      if (!timeOpensOnDay(windowHours: entry.value.hours, day: tomorrow))
-        entry.key,
-    for (final entry in contexts.entries)
-      if (!timeOpensOnDay(timeContext: entry.value, day: tomorrow)) entry.key,
-  };
+  if (ref.watch(shutdownThenPlanProvider)) {
+    // Daily Planning launched the shutdown: the next plan is minutes away, not
+    // tomorrow's, so the day being planned is the only answer. The same
+    // function Close Day runs, on the same facts.
+    final dayEnd = plannedDayEnd(
+      now: now,
+      shutdownTime: ref.watch(shutdownSettingsProvider).shutdownTime,
+    );
+    // This rule reads the clock, and the clock moves on its own: a window
+    // closes inside the day being planned, and the day ends at the Evening
+    // Shutdown time. The boundary ticks re-read the times when a window or a
+    // Time context opens or closes; the timer re-reads the rule when the day
+    // being planned ends. Without them the summary would keep the answer it
+    // gave when the shutdown was launched, while Close Day, which reads the
+    // clock fresh, writes another.
+    ref.watch(timeContextBoundaryTickProvider);
+    ref.watch(timeWindowBoundaryTickProvider);
+    final dayEndTimer = Timer(dayEnd.difference(now), ref.invalidateSelf);
+    ref.onDispose(dayEndTimer.cancel);
+    return AsyncData(
+      plannedDayTimesFor(
+        contexts: times.contexts,
+        windows: times.windows,
+        now: now,
+        dayEnd: dayEnd,
+      ).notInPlannedDay,
+    );
+  }
+  final closingDayAsync = ref.watch(shutdownClosingDayProvider);
+  if (closingDayAsync.hasError) {
+    return AsyncError(closingDayAsync.error!,
+        closingDayAsync.stackTrace ?? StackTrace.current);
+  }
+  final closingDay = closingDayAsync.value;
+  if (closingDay == null) return const AsyncLoading();
+  // The days the next plan is for are the phone's calendar days, so the answer
+  // changes when the day changes. A shutdown left open across midnight would
+  // otherwise keep showing the previous day's split.
+  _armLocalMidnightRefresh(ref, now);
+  return AsyncData(
+    outcomeIdsNotOpenOnAnyOf(
+      windows: times.windows,
+      contexts: times.contexts,
+      days: ordinaryNextPlanDays(
+        closingDay: closingDay,
+        now: now,
+      ),
+    ),
+  );
 });
+
+/// Re-reads the rule at the next local midnight.
+///
+/// The days the next plan is for change with the calendar day, and nothing
+/// else moves them. A Dart Timer does not count time the process was
+/// suspended, so a late timer only delays the refresh: the rule is read from
+/// the clock on every rebuild, so it never shows wrong data.
+void _armLocalMidnightRefresh(Ref ref, DateTime now) {
+  final local = now.toLocal();
+  final midnight = DateTime(local.year, local.month, local.day + 1);
+  final timer = Timer(midnight.difference(local), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+}
+
+/// The Outcome ids whose time does not open on **any** of [days] — that is,
+/// whose time opens on neither of them.
+///
+/// A named window and a one-time Time context are the same rule; an Outcome
+/// with no time, or whose time cannot be read, is never in the set. A Place's
+/// hours are not counted, as in Daily Planning.
+Set<String> outcomeIdsNotOpenOnAnyOf({
+  required Map<String, ActionTimeWindow> windows,
+  required Map<String, TimeContext> contexts,
+  required List<DateTime> days,
+}) =>
+    {
+      for (final entry in windows.entries)
+        if (days.every(
+            (day) => !timeOpensOnDay(windowHours: entry.value.hours, day: day)))
+          entry.key,
+      for (final entry in contexts.entries)
+        if (days.every(
+            (day) => !timeOpensOnDay(timeContext: entry.value, day: day)))
+          entry.key,
+    };
+
+/// The days the next plan is for, in an ordinary shutdown.
+///
+/// An ordinary shutdown rolls over to tomorrow, the phone's next calendar day.
+/// A session closed after midnight — the closing day is before today's — is
+/// followed by a plan for the day that has just begun, and the store cannot
+/// tell that apart from an old session closed in the evening. So such a
+/// session counts today as well, and an Outcome is left out of the next plan
+/// only when its time opens on neither day.
+///
+/// The cost is that, in that case, work deferred until the day after the next
+/// plan can still be ticked. The user can untick it; a silently missing
+/// Outcome is worse.
+List<DateTime> ordinaryNextPlanDays({
+  required String closingDay,
+  required DateTime now,
+}) {
+  // Local time, as everywhere a day is compared: the phone's calendar day is
+  // the one the user means.
+  final local = now.toLocal();
+  final today = DateTime(local.year, local.month, local.day);
+  final tomorrow = DateTime(local.year, local.month, local.day + 1);
+  if (closingDay.compareTo(habitDayKey(local)) < 0) return [today, tomorrow];
+  return [tomorrow];
+}
