@@ -8,6 +8,7 @@ import 'package:jeeves/models/search_result.dart';
 import 'package:jeeves/providers/search_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/search/search_screen.dart';
+import 'package:jeeves/screens/search/widgets/search_filter_bar.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 // ---------------------------------------------------------------------------
@@ -132,6 +133,30 @@ void main() {
       await tester.tap(find.byKey(appTitleBarFilterKey));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+    });
+
+    testWidgets('the bar carries Time and Include Done, and no Energy chip',
+        (tester) async {
+      await tester.pumpWidget(_buildScreen());
+      await tester.pump();
+
+      // The energy levels live in the filter sidebar now, so the inline chip
+      // is gone. Look inside the bar: the sidebar carries an "Energy"
+      // heading of its own.
+      final bar = find.byType(SearchFilterBar);
+      expect(bar, findsOneWidget);
+      expect(
+        find.descendant(of: bar, matching: find.text('Energy')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: bar, matching: find.text('Time')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: bar, matching: find.text('Include Done')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('query resets after leaving and reopening search', (tester) async {

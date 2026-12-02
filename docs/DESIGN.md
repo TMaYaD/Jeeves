@@ -348,9 +348,9 @@ Left to right:
     position on every screen that pins it; never overflows. It carries the
     reserved capture glyph, never a plain `+` (§ Icon vocabulary). The Inbox is
     the one screen that suppresses it — its `QuickAddBar` already captures.
-*   **pinned filter** — right of capture, on the screens the Label filter
-    narrows; opens the filter sidebar. Never overflows. Outlined funnel with no
-    filter set, filled while one is; the tooltip says which.
+*   **pinned filter** — right of capture, on the filtered screens; opens the
+    filter sidebar. Never overflows. Outlined funnel with no filter set, filled
+    while one is; the tooltip says which.
 *   **⋮ overflow** — renders **only** when something overflowed, rightmost of
     all.
 
@@ -413,7 +413,7 @@ by `CeremonyPopScope` (`app/lib/widgets/ceremony/ceremony_pop_scope.dart`),
 which wraps each ceremony screen.
 
 ### Filter sidebar
-A right-side end drawer headed Filter, with Clear all beside it; the Label cloud sits under Labels. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for a name no tag has. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
+A right-side end drawer headed Filter, with Clear all beside it. Energy comes first: a bolt heading over Low, Medium and High chips, purple when selected. The Label cloud sits under Labels. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for a name no tag has. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
 
 ### Long-press multi-select
 Lists that surface batchable actions enter a multi-select mode on **long-press**, mirroring the long-press affordance the tag cloud uses for tag management. Once selection mode is active, a **contextual bar** appears immediately above the list (not in the screen-level app bar, which the shared title bar owns) showing the selected count, a per-batch preview where relevant (e.g. total planned time), a "Select all" shortcut, a Clear (×) button, and a primary commit button. Cards in selection mode replace per-row trailing actions with a leading checkbox; tapping a card toggles its membership. Deselecting the last item auto-exits the mode. Each selection toggle fires a light haptic.
@@ -576,9 +576,10 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Peek — `widgets/outcome_peek_sheet.dart` | Title, energy, estimate, logged time, due, contexts, people, Plan, notes | Bottom-sheet Outcome detail | Edit in place; close |
 | Clarify — `widgets/clarify_card.dart` | Title, notes, project, labels, energy, estimate, due, process-to | Outlined form; shared labels and estimate picker | Capture draft or Outcome autosave; process-to routing |
 | DPR plan summary — `screens/planning/steps/plan_summary_step.dart` | Title, off-Up-Next reason ("Not open before Evening Shutdown" for a time-gated Outcome), estimate, energy | Framed `OutcomeRow`; Up Next rows carry a `schedule` glyph with "from HH:MM" when the time opens later today; checkbox and selection controls | Peek, long-press selection, Select/Skip/Undo |
+| Re-clarify prompt — `widgets/reclarify_prompt_sheet.dart` | Heading, lead, four verdicts (Outcome achieved / More to do… / Waiting on someone… / Defer) | Bottom sheet; the shared `ProcessToHandlers` bar | Defer opens the chooser (`widgets/defer_chooser_sheet.dart`); More to do… opens the next-action dialog |
 | DPR re-clarify — `screens/planning/steps/task_review_step.dart` | Hint, title, notes, current Action | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | `ProcessToHandlers` |
 | DPR scheduled — `screens/planning/steps/scheduled_review_step.dart` | Title, due, estimate | Framed `OutcomeRow` | None |
-| ES settled — `screens/shutdown/steps/settled_review_step.dart` | Settlement icon, title, estimate vs actual, added-during-the-day tag | Framed `OutcomeRow` | None |
+| ES settled — `screens/shutdown/steps/settled_review_step.dart` | Group heading and icon, title, estimate vs actual, added-during-the-day tag | Framed `OutcomeRow` | None |
 | ES disposition — `screens/shutdown/steps/unfinished_tasks_step.dart` | Title, current Action, notes, estimate, logged, added-during-the-day tag | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Done (verdict sheet) / Roll over (with a time-window note) / Return to Next / Defer |
 | Weekly review — `screens/periodic_review/steps/list_review_step.dart` | Banner, people, title, current Action, notes, coming-week time (Next step) | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Injected `ProcessToHandlers` |
 | Focus — `screens/focus_screen.dart` | Title, due, estimate, sprint hint, added-during-the-day tag; carried-over: muted title, estimate | Flat `OutcomeRow`, trailing Start/status | Open detail; Start/Resume |

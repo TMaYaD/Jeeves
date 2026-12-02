@@ -19,6 +19,7 @@ import '../models/errand_route.dart';
 import '../models/nearby_places.dart';
 import '../models/place_area.dart';
 import 'database_provider.dart';
+import 'energy_filter_provider.dart';
 import 'gtd_lists_provider.dart';
 import 'habits_provider.dart';
 import 'place_gate_provider.dart';
@@ -73,6 +74,7 @@ typedef _PlaceSection = ({
 final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
+  final energyLevels = ref.watch(energyFilterProvider);
   final places = ref.watch(currentPlacesProvider).value ?? const {};
   // "On Next" is the Next list's own answer, not a second guess at it: an
   // Outcome that the user is standing at but whose time is closed is not on
@@ -81,7 +83,8 @@ final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
     for (final todo in ref.watch(nextProvider).value ?? const <Todo>[])
       todo.id,
   };
-  // The Label filter does not apply to Habits, as on the Habits list.
+  // Neither the Label filter nor the energy filter applies to Habits, as on
+  // the Habits list.
   final habitPlaces = ref.watch(habitPlacesProvider).value ?? const {};
   final habitRows = ref.watch(habitListProvider).value ?? const [];
   return db.todoDao.watchNext(tagIds: tagIds).map((todos) {
@@ -89,7 +92,7 @@ final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
     // pin is never a bucket of its own kind — pins at opposite ends of town
     // are not near each other.
     final sections = <String, _PlaceSection>{};
-    for (final todo in todos) {
+    for (final todo in outcomesAtEnergy(todos, energyLevels)) {
       final place = places[todo.id];
       if (place == null) continue;
       final row = (todo: todo, isOnNext: onNext.contains(todo.id));

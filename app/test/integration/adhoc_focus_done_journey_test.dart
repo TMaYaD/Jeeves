@@ -383,7 +383,7 @@ void main() {
       );
     });
 
-    testWidgets('Defer to Someday ends the engagement', (tester) async {
+    testWidgets('Defer \u2192 Someday/Maybe ends the engagement', (tester) async {
       await _seedOutcome(db, id: _outcomeA, title: 'Write the report');
 
       await _withApp(
@@ -394,7 +394,9 @@ void main() {
           await _startFocus(tester);
           await _tapDone(tester);
 
-          await tester.tap(find.text('Defer to Someday'));
+          await tester.tap(find.text('Defer'));
+          await _settle(tester);
+          await tester.tap(find.byKey(const Key('defer_chooser_someday')));
           await _settle(tester);
 
           expect(container.read(focusModeProvider).activeTodoId, isNull);

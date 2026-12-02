@@ -51,29 +51,90 @@ class SettledReviewStep extends ConsumerWidget {
     }
 
     if (asyncGroups.hasError) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
-              const SizedBox(height: 16),
-              const Text(
-                "Could not load today's summary",
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
+      return const _SummaryUnavailable();
     }
 
     final groups = asyncGroups.asData!.value;
 
     if (groups.isEmpty) {
       return const _EmptySettled();
+    }
+
+    // The `next` group splits in three: work that carries over to the next
+    // session, work that stays on Next but is left out of the next plan
+    // because its time does not open on that day, and work the user
+    // dispositioned themselves. The rule is the one Close Day applies, so the
+    // summary and the Disposition cannot disagree.
+    //
+    // Only a day with a `next` group waits for the rule: without one there is
+    // nothing to split, and the step must not wait on an answer it does not
+    // need.
+    final nextGroup = groups[SessionSettlement.next];
+    final notOpenIds = <String>{};
+    if (nextGroup != null) {
+      final notOpen = ref.watch(rolloverTimeNotOpenOutcomeIdsProvider);
+      // The carry-over note is never shown on a guess: while the rule is still
+      // loading the step waits, and a failure says so rather than claiming
+      // the work carries over.
+      if (notOpen.isLoading) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (notOpen.hasError) {
+        return const _SummaryUnavailable();
+      }
+      notOpenIds.addAll(notOpen.requireValue);
+    }
+    // What the user tapped in the ritual, and which of those taps were a
+    // "more work later" verdict rather than a Disposition: the first wins over
+    // the rule, the second is subject to it.
+    final dispositions =
+        ref.watch(eveningShutdownProvider.select((s) => s.dispositions));
+    final moreWorkVerdictOutcomeIds = ref.watch(
+        eveningShutdownProvider.select((s) => s.moreWorkVerdictOutcomeIds));
+
+    final sections = <_Section>[];
+    for (final bucket in sessionSettlementRenderOrder) {
+      final items = groups[bucket];
+      if (items == null || items.isEmpty) continue;
+      if (bucket != SessionSettlement.next) {
+        sections.add(_Section(bucket: bucket, items: items));
+        continue;
+      }
+      final split = splitMoreWorkOutcomes(
+        items,
+        notOpenOutcomeIds: notOpenIds,
+        dispositions: dispositions,
+        moreWorkVerdictOutcomeIds: moreWorkVerdictOutcomeIds,
+      );
+      if (split.later.isNotEmpty) {
+        sections.add(_Section(bucket: bucket, items: split.later));
+      }
+      if (split.whenItOpens.isNotEmpty) {
+        sections.add(
+          _Section(
+            bucket: bucket,
+            items: split.whenItOpens,
+            heading: 'MORE WORK WHEN ITS TIME OPENS',
+            note: 'These stay on Next and are left out of your next plan.',
+            icon: Icons.event_repeat_outlined,
+          ),
+        );
+      }
+      // A Disposition the user tapped is theirs: it is not the time rule that
+      // kept this Outcome out of the next plan, so it does not sit under the
+      // heading that says so.
+      if (split.notCarriedOver.isNotEmpty) {
+        sections.add(
+          _Section(
+            bucket: bucket,
+            items: split.notCarriedOver,
+            heading: 'NOT CARRIED OVER',
+            note: 'You chose where these go, so they are not carried over to '
+                'your next session.',
+            icon: Icons.remove_circle_outlined,
+          ),
+        );
+      }
     }
 
     // Estimate / actual / accuracy fold over the **completed** group only:
@@ -103,21 +164,23 @@ class SettledReviewStep extends ConsumerWidget {
               physics: const ClampingScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
-                for (final entry in groups.entries) ...[
-                  _SectionLabel(_labelFor(entry.key, entry.value.length)),
+                for (final section in sections) ...[
+                  _SectionLabel(section.label(section.items.length)),
                   // The one group with a downstream consequence says so on
                   // screen — that is what makes its Disposition *implicit*
                   // rather than silent.
-                  if (entry.key == SessionSettlement.next) ...[
+                  if (section.note != null ||
+                      (section.bucket == SessionSettlement.next &&
+                          section.heading == null)) ...[
                     const SizedBox(height: 4),
-                    const _GroupNote(
-                      'These carry over to your next session.',
-                    ),
+                    _GroupNote(section.note ??
+                        'These carry over to your next session.'),
                   ],
                   const SizedBox(height: 8),
-                  ...entry.value.map((t) => _settledOutcomeRow(
+                  ...section.items.map((t) => _settledOutcomeRow(
                         todo: t,
-                        settlement: entry.key,
+                        settlement: section.bucket,
+                        icon: section.icon,
                         loggedMinutes: loggedMinutes[t.id] ?? 0,
                         addedDuringTheDay: addedDuringTheDayIds.contains(t.id),
                       )),
@@ -128,6 +191,64 @@ class SettledReviewStep extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// One heading's worth of the day's Settled Outcomes.
+///
+/// The `next` bucket can render as three headings — the work that carries
+/// over, the work that is left out until its time opens, and the work the
+/// user dispositioned themselves — so a section carries its own heading, note
+/// and icon when it is not the plain one.
+class _Section {
+  const _Section({
+    required this.bucket,
+    required this.items,
+    this.heading,
+    this.note,
+    this.icon,
+  });
+
+  final SessionSettlement bucket;
+  final List<Todo> items;
+
+  /// Overrides the heading the bucket would otherwise get.
+  final String? heading;
+
+  /// The line under the heading, when the heading needs one.
+  final String? note;
+
+  /// Overrides the icon the rows would otherwise carry.
+  final IconData? icon;
+
+  String label(int count) => heading == null
+      ? SettledReviewStep._labelFor(bucket, count)
+      : '$heading ($count)';
+}
+
+/// The step's own failure state: the day's summary could not be read.
+class _SummaryUnavailable extends StatelessWidget {
+  const _SummaryUnavailable();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
+            const SizedBox(height: 16),
+            const Text(
+              "Could not load today's summary",
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -290,24 +411,26 @@ Widget _settledOutcomeRow({
   required Todo todo,
   required SessionSettlement settlement,
   required int loggedMinutes,
+  IconData? icon,
   bool addedDuringTheDay = false,
 }) {
   final estimated = todo.timeEstimate;
   final actual = loggedMinutes;
   final isDone = settlement == SessionSettlement.done;
-  final icon = switch (settlement) {
-    SessionSettlement.done => Icons.check_circle,
-    SessionSettlement.next => Icons.east_rounded,
-    SessionSettlement.waitingFor => Icons.hourglass_empty_rounded,
-    SessionSettlement.someday => Icons.star_border,
-  };
+  final rowIcon = icon ??
+      switch (settlement) {
+        SessionSettlement.done => Icons.check_circle,
+        SessionSettlement.next => Icons.east_rounded,
+        SessionSettlement.waitingFor => Icons.hourglass_empty_rounded,
+        SessionSettlement.someday => Icons.star_border,
+      };
   return OutcomeRow(
     title: todo.title,
     framed: true,
     backgroundColor: isDone ? const Color(0xFFF0FDF4) : Colors.white,
     borderColor: isDone ? const Color(0xFFD1FAE5) : const Color(0xFFE5E7EB),
     leading: Icon(
-      icon,
+      rowIcon,
       size: 20,
       color: isDone ? const Color(0xFF16A34A) : const Color(0xFF6B7280),
     ),

@@ -920,6 +920,30 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     return _windowsOf(await getCurrentActions());
   }
 
+  /// The time every Outcome's current Action carries — its named window, or
+  /// its Time context — from **one read** of the current Actions.
+  ///
+  /// The two maps describe the same Actions, which two separate reads cannot
+  /// promise: the current Action of an Outcome can change between them — a
+  /// sync write, or "Replace current action" — and a rule that read the two
+  /// halves separately would then judge an Outcome by a time its current
+  /// Action no longer carries.
+  Future<CurrentActionTimes> getCurrentTimes() async {
+    return _timesOf(await getCurrentActions());
+  }
+
+  /// Live sibling of [getCurrentTimes]: one snapshot of the current Actions,
+  /// and the two maps that describe it.
+  Stream<CurrentActionTimes> watchCurrentTimes() {
+    return watchCurrentActions().map(_timesOf);
+  }
+
+  /// The named windows and the Time contexts of the current Actions.
+  static CurrentActionTimes _timesOf(Map<String, CurrentAction> actions) => (
+        windows: _windowsOf(actions),
+        contexts: _contextsOf(actions),
+      );
+
   /// The current Action of every Outcome, with the text it carries and the
   /// time it governs, keyed by Outcome id (issue #1073).
   ///

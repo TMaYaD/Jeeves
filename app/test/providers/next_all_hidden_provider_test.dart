@@ -18,6 +18,7 @@ import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/current_location_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/energy_filter_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
@@ -99,12 +100,13 @@ void main() {
   }
 
   /// Seeds an Outcome with a current Action, and returns the Action's id.
-  Future<String> insertOutcome(String id) async {
+  Future<String> insertOutcome(String id, {String? energyLevel}) async {
     final now = DateTime.now();
     await db.into(db.todos).insert(TodosCompanion(
           id: Value(id),
           title: Value('Outcome $id'),
           intent: const Value('next'),
+          energyLevel: Value(energyLevel),
           userId: const Value(_userId),
           createdAt: Value(now),
           updatedAt: Value(now),
@@ -115,8 +117,12 @@ void main() {
   }
 
   /// Seeds an Outcome whose current Action is in a closed named window.
-  Future<void> insertWindowedOutcome(String id, String windowId) async {
-    final actionId = await insertOutcome(id);
+  Future<void> insertWindowedOutcome(
+    String id,
+    String windowId, {
+    String? energyLevel,
+  }) async {
+    final actionId = await insertOutcome(id, energyLevel: energyLevel);
     await db.actionDao.setTimeWindow(actionId, windowId);
   }
 
@@ -199,5 +205,41 @@ void main() {
         nextBeforeHidingProvider, (v) => v.hasValue && v.value!.isEmpty);
 
     expect(container.read(nextAllHiddenProvider), isFalse);
+  });
+
+  test('an energy filter that matches nothing keeps the ordinary empty state',
+      () async {
+    final windowId = await createWindow('Work hours');
+    await insertWindowedOutcome('o1', windowId);
+    await insertWindowedOutcome('o2', windowId);
+    startContainer();
+    await settle();
+    expect(container.read(nextAllHiddenProvider), isTrue);
+
+    // The user filters Next by an energy level no Outcome carries: they are
+    // filtering, not waiting.
+    container.read(energyFilterProvider.notifier).toggle('low');
+    await eventually<AsyncValue<List<Todo>>>(
+        nextBeforeHidingProvider, (v) => v.hasValue && v.value!.isEmpty);
+
+    expect(container.read(nextAllHiddenProvider), isFalse);
+  });
+
+  test('an energy filter keeps the Outcomes it selects on the hidden list',
+      () async {
+    final windowId = await createWindow('Work hours');
+    await insertWindowedOutcome('o1', windowId, energyLevel: 'low');
+    await insertWindowedOutcome('o2', windowId, energyLevel: 'low');
+    startContainer();
+    await settle();
+    expect(container.read(nextAllHiddenProvider), isTrue);
+
+    // The Outcome the filter keeps is still hidden by its window, so the
+    // empty state is the "waiting" one, not the ordinary one.
+    container.read(energyFilterProvider.notifier).toggle('low');
+    await eventually<AsyncValue<List<Todo>>>(
+        nextBeforeHidingProvider, (v) => v.hasValue && v.value!.length == 2);
+
+    expect(container.read(nextAllHiddenProvider), isTrue);
   });
 }

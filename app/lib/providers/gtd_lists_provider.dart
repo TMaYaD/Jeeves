@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import 'database_provider.dart';
+import 'energy_filter_provider.dart';
 import 'place_gate_provider.dart';
 import 'place_hours_provider.dart';
 import 'tag_filter_provider.dart';
@@ -13,7 +14,9 @@ export '../database/gtd_database.dart' show Capture, Todo;
 /// Stream of next-action todos.
 ///
 /// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected).
+/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
+/// the energy levels from [energyFilterProvider] (an Outcome shows if its
+/// energy is any selected level).
 ///
 /// Outcomes whose current Action's TimeContext is not satisfied right now, or
 /// whose current Action's named time window is closed right now, are hidden
@@ -33,10 +36,14 @@ export '../database/gtd_database.dart' show Capture, Todo;
 final nextProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
+  final energyLevels = ref.watch(energyFilterProvider);
   final hidden = _hiddenOutcomeIds(ref);
-  return db.todoDao.watchNext(tagIds: tagIds).map((all) => hidden.isEmpty
-      ? all
-      : all.where((t) => !hidden.contains(t.id)).toList());
+  return db.todoDao.watchNext(tagIds: tagIds).map((all) {
+    final visible = outcomesAtEnergy(all, energyLevels);
+    return hidden.isEmpty
+        ? visible
+        : visible.where((t) => !hidden.contains(t.id)).toList();
+  });
 });
 
 /// The Outcome ids that keep an Outcome off the Next list right now: a Time
@@ -53,7 +60,7 @@ Set<String> _hiddenOutcomeIds(Ref ref) => {
     };
 
 /// The Next list before time and place hide anything: the Outcomes the Next
-/// list would show, with the user's Label filter applied, but with none of
+/// list would show, with the user's sidebar filters applied, but with none of
 /// them taken off it.
 ///
 /// Only the empty state reads it. It is what tells "there is nothing on Next"
@@ -61,7 +68,10 @@ Set<String> _hiddenOutcomeIds(Ref ref) => {
 final nextBeforeHidingProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
-  return db.todoDao.watchNext(tagIds: tagIds);
+  final energyLevels = ref.watch(energyFilterProvider);
+  return db.todoDao
+      .watchNext(tagIds: tagIds)
+      .map((all) => outcomesAtEnergy(all, energyLevels));
 });
 
 /// Whether every Outcome on Next is hidden by time or by place (#1076).
@@ -79,11 +89,15 @@ final nextAllHiddenProvider = Provider<bool>((ref) {
 /// Stream of waiting-for todos (todos with at least one person-typed tag).
 ///
 /// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected).
+/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
+/// the energy levels from [energyFilterProvider].
 final waitingForProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
-  return db.todoDao.watchPersonTagged(tagIds: tagIds);
+  final energyLevels = ref.watch(energyFilterProvider);
+  return db.todoDao
+      .watchPersonTagged(tagIds: tagIds)
+      .map((all) => outcomesAtEnergy(all, energyLevels));
 });
 
 /// Stream of waiting-for todos grouped by person-tag.
@@ -94,25 +108,42 @@ final waitingForProvider = StreamProvider<List<Todo>>((ref) {
 /// creation date.
 ///
 /// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected).
+/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
+/// the energy levels from [energyFilterProvider]. A person whose Outcomes are
+/// all filtered out by energy has no group at all.
 final waitingListGroupedProvider = StreamProvider<Map<Tag, List<Todo>>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
-  return db.todoDao.watchPersonTaggedGrouped(tagIds: tagIds);
+  final energyLevels = ref.watch(energyFilterProvider);
+  return db.todoDao.watchPersonTaggedGrouped(tagIds: tagIds).map((grouped) {
+    if (energyLevels.isEmpty) return grouped;
+    final narrowed = <Tag, List<Todo>>{};
+    grouped.forEach((person, todos) {
+      final kept = outcomesAtEnergy(todos, energyLevels);
+      if (kept.isNotEmpty) narrowed[person] = kept;
+    });
+    return narrowed;
+  });
 });
 
 /// Stream of maybe-intent todos (intent = 'maybe', done_at IS NULL).
+///
+/// Automatically filtered by the sidebar's Labels ([tagFilterProvider]) and by
+/// the energy levels from [energyFilterProvider].
 final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
-  return db.todoDao.watchSomedayMaybe(tagIds: tagIds);
+  final energyLevels = ref.watch(energyFilterProvider);
+  return db.todoDao
+      .watchSomedayMaybe(tagIds: tagIds)
+      .map((all) => outcomesAtEnergy(all, energyLevels));
 });
 
 /// Stream of every active Outcome tagged with the Project [projectTagId],
 /// whether it is on the Next List, Waiting For or Maybe.
 ///
-/// Deliberately ignores [tagFilterProvider]: the Project page is a place of
-/// its own, not a filtered view of Next.
+/// Deliberately ignores [tagFilterProvider] and [energyFilterProvider]: the
+/// Project page is a place of its own, not a filtered view of Next.
 final projectOutcomesProvider =
     StreamProvider.family<List<Todo>, String>((ref, projectTagId) {
   final db = ref.watch(databaseProvider);
@@ -122,36 +153,46 @@ final projectOutcomesProvider =
 /// Stream of completed todos ordered by done_at descending.
 ///
 /// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected).
+/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
+/// the energy levels from [energyFilterProvider].
 final doneProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
-  return db.todoDao.watchDone(tagIds: tagIds);
+  final energyLevels = ref.watch(energyFilterProvider);
+  return db.todoDao
+      .watchDone(tagIds: tagIds)
+      .map((all) => outcomesAtEnergy(all, energyLevels));
 });
 
 /// Stream of trashed Outcomes (intent = 'trash'), newest-trashed first.
 ///
 /// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected).
+/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
+/// the energy levels from [energyFilterProvider].
 final trashProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
-  return db.todoDao.watchTrash(tagIds: tagIds);
+  final energyLevels = ref.watch(energyFilterProvider);
+  return db.todoDao
+      .watchTrash(tagIds: tagIds)
+      .map((all) => outcomesAtEnergy(all, energyLevels));
 });
 
-/// Stream of next-action todos — no context tag filter.
+/// Stream of next-action todos — no sidebar filter.
 ///
-/// Unlike [nextProvider], this ignores [tagFilterProvider] so it covers
-/// the user's full next-action list. Used by the Daily Planning Cadence Trigger to
+/// Unlike [nextProvider], this ignores [tagFilterProvider] and
+/// [energyFilterProvider] so it covers the user's full next-action list. Used
+/// by the Daily Planning Cadence Trigger to
 /// decide whether there is anything to plan.
 final unfilteredNextProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   return db.todoDao.watchNext();
 });
 
-/// Stream of waiting-for todos — no context tag filter.
+/// Stream of waiting-for todos — no sidebar filter.
 ///
-/// Unlike [waitingForProvider], this ignores [tagFilterProvider] so it covers
+/// Unlike [waitingForProvider], this ignores [tagFilterProvider] and
+/// [energyFilterProvider] so it covers
 /// the user's full waiting-for list. Used by the Weekly Review Content-state Trigger to decide
 /// whether the empty-actionable trigger should fire.
 final unfilteredWaitingForProvider = StreamProvider<List<Todo>>((ref) {
@@ -159,9 +200,10 @@ final unfilteredWaitingForProvider = StreamProvider<List<Todo>>((ref) {
   return db.todoDao.watchPersonTagged();
 });
 
-/// Stream of maybe-intent todos — no context tag filter.
+/// Stream of maybe-intent todos — no sidebar filter.
 ///
-/// Unlike [somedayMaybeProvider], this ignores [tagFilterProvider] so it covers the
+/// Unlike [somedayMaybeProvider], this ignores [tagFilterProvider] and
+/// [energyFilterProvider] so it covers the
 /// user's full someday/maybe list. Used by the Weekly Review Content-state Trigger to decide
 /// whether the empty-actionable trigger should fire.
 final unfilteredSomedayMaybeProvider = StreamProvider<List<Todo>>((ref) {

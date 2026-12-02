@@ -5,9 +5,8 @@ import '../database/gtd_database.dart' show Todo;
 import '../models/action_place_and_time_window.dart';
 import '../models/time_context.dart';
 import 'clock_provider.dart';
-import 'database_provider.dart';
+import 'gtd_lists_provider.dart' show nextBeforeHidingProvider;
 import 'place_hours_provider.dart';
-import 'tag_filter_provider.dart';
 import 'time_context_provider.dart';
 import 'time_window_provider.dart';
 
@@ -26,14 +25,6 @@ typedef TimePageGroup = ({
   String title,
   String? hours,
   List<TimePageRow> rows,
-});
-
-/// The Next list **before** the time hides anything: the Outcomes the time
-/// page shows. The Label filter applies, as it does on Next.
-final nextBeforeHidingProvider = StreamProvider<List<Todo>>((ref) {
-  final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  return db.todoDao.watchNext(tagIds: tagIds);
 });
 
 /// Every Outcome on Next that carries a time, grouped by the time it carries

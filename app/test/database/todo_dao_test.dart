@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_choice.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/sync/domain_op_capture.dart'
     show RecordingDomainOpCapture;
 import '../test_helpers.dart';
@@ -438,6 +440,170 @@ void main() {
       expect(
         () => db.todoDao.applyRouting('o1',
             to: RoutingKind.nextAction, replacingCurrentActionId: 'c1'),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('TodoDao — applyRouting puts a time on the next Action (#1234)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    final t1 = DateTime.parse('2026-07-01T10:00:00.000Z');
+
+    /// A named window, in the user's own table.
+    Future<void> seedTimeWindow(String id) => db.into(db.timeWindows).insert(
+          TimeWindowsCompanion(
+            id: Value(id),
+            userId: const Value(_userId),
+            name: const Value('Work hours'),
+            hours: const Value('[{"day":4,"start":"09:00","end":"17:00"}]'),
+            createdAt: Value(t1),
+          ),
+        );
+
+    Future<void> seedPlanned(String id, String text, int position) =>
+        seedPlannedAction(db,
+            outcomeId: 'o1',
+            text: text,
+            userId: _userId,
+            id: id,
+            position: position);
+
+    final thursday = TimeContext.create(fromDate: DateTime(2026, 7, 2))!;
+
+    test('a typed Action carries the one-time Time context', () async {
+      await _insertTodo(db, id: 'o1', title: 'Outcome o1');
+
+      final landed = await db.todoDao.applyRouting('o1',
+          to: RoutingKind.nextAction,
+          actionText: 'Write the summary',
+          time: OneTimeDraft(thursday),
+          now: t1);
+
+      expect(landed, isTrue);
+      final current = await db.actionDao.getCurrentAction('o1');
+      expect(current!.actionText, 'Write the summary');
+      expect(current.timeContext, thursday.encode());
+      expect(current.timeWindowId, isNull);
+      final row = await db.todoDao.getTodo('o1');
+      expect(row?.intent, 'next');
+      expect(row?.lastClarifiedAt, t1);
+    });
+
+    test('a promoted planned Action carries the named window, and the Time '
+        'context it had is gone', () async {
+      await _insertTodo(db, id: 'o1', title: 'Outcome o1');
+      await seedPlanned('p1', 'Step one', 0);
+      await seedPlanned('p2', 'Step two', 1);
+      await seedTimeWindow('w1');
+      // The queued Action carries a Time context of its own.
+      await db.customStatement(
+        "UPDATE actions SET time_context = ? WHERE id = 'p1'",
+        ['{"days":[4]}'],
+      );
+
+      final landed = await db.todoDao.applyRouting('o1',
+          to: RoutingKind.nextAction,
+          promotePlannedActionId: 'p1',
+          time: TimeWindowDraft('w1'),
+          now: t1);
+
+      expect(landed, isTrue);
+      final current = await db.actionDao.getCurrentAction('o1');
+      expect(current!.id, 'p1');
+      expect(current.timeWindowId, 'w1');
+      expect(current.timeContext, isNull);
+      // The rest of the queue is untouched.
+      final planned = await db.actionDao.getPlannedActions('o1');
+      expect(planned.map((a) => a.id), ['p2']);
+    });
+
+    test('a window that no longer exists throws and writes nothing', () async {
+      await _insertTodo(db, id: 'o1', title: 'Outcome o1');
+      await seedPlanned('p1', 'Step one', 0);
+      await seedPlanned('p2', 'Step two', 1);
+
+      await expectLater(
+        db.todoDao.applyRouting('o1',
+            to: RoutingKind.nextAction,
+            promotePlannedActionId: 'p1',
+            time: TimeWindowDraft('gone'),
+            now: t1),
+        throwsStateError,
+      );
+
+      // Nothing landed: the Outcome is unstamped, no Action is current, and the
+      // queue is as it was.
+      final row = await db.todoDao.getTodo('o1');
+      expect(row?.lastClarifiedAt, isNull);
+      expect(await db.actionDao.getCurrentAction('o1'), isNull);
+      final planned = await db.actionDao.getPlannedActions('o1');
+      expect(planned.map((a) => a.id), ['p1', 'p2']);
+    });
+
+    test('a window a peer deleted is refused, even when the Action still '
+        'points at it', () async {
+      await _insertTodo(db, id: 'o1', title: 'Outcome o1');
+      await seedPlanned('p1', 'Step one', 0);
+      // The window the queued Action points at is gone: a peer deleted it, so
+      // the row the Action still names is not there.
+      await db.customStatement(
+        "UPDATE actions SET time_window_id = ? WHERE id = 'p1'",
+        ['gone'],
+      );
+
+      await expectLater(
+        db.todoDao.applyRouting('o1',
+            to: RoutingKind.nextAction,
+            promotePlannedActionId: 'p1',
+            time: TimeWindowDraft('gone'),
+            now: t1),
+        throwsStateError,
+      );
+
+      // Nothing landed: the Outcome is unstamped and no Action is current.
+      final row = await db.todoDao.getTodo('o1');
+      expect(row?.lastClarifiedAt, isNull);
+      expect(await db.actionDao.getCurrentAction('o1'), isNull);
+      final planned = await db.actionDao.getPlannedActions('o1');
+      expect(planned.map((a) => a.id), ['p1']);
+    });
+
+    test('a time is refused without a next Action to carry it', () async {
+      await _insertTodo(db, id: 'o1', title: 'Outcome o1');
+
+      expect(
+        () => db.todoDao.applyRouting('o1',
+            to: RoutingKind.nextAction, time: OneTimeDraft(thursday)),
+        throwsArgumentError,
+      );
+      expect(
+        () => db.todoDao.applyRouting('o1',
+            to: RoutingKind.nextAction,
+            actionText: '   ',
+            time: OneTimeDraft(thursday)),
+        throwsArgumentError,
+      );
+    });
+
+    test('a time is refused for a destination that mints no Action', () async {
+      await _insertTodo(db, id: 'o1', title: 'Outcome o1');
+
+      expect(
+        () => db.todoDao.applyRouting('o1',
+            to: RoutingKind.maybe,
+            actionText: 'Write the summary',
+            time: OneTimeDraft(thursday)),
+        throwsArgumentError,
+      );
+      expect(
+        () => db.todoDao.applyRouting('o1',
+            to: RoutingKind.waitingFor,
+            actionText: 'Write the summary',
+            time: OneTimeDraft(thursday)),
         throwsArgumentError,
       );
     });

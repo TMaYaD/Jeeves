@@ -21,11 +21,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../database/daos/habit_dao.dart' show HabitState;
 import '../../providers/place_page_provider.dart';
-import '../habits/habit_routes.dart';
-import 'navigate_sheet.dart';
+import '../../widgets/active_filter_bar.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
 import '../../widgets/outcome_row.dart';
+import '../habits/habit_routes.dart';
+import 'navigate_sheet.dart';
 
 /// The list of every Outcome with a Place.
 class PlacePageScreen extends ConsumerStatefulWidget {
@@ -139,6 +140,9 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // The strip that names the active filters and clears them, as on
+              // every other filtered screen.
+              const ActiveFilterBar(),
               if (selectionActive)
                 OutcomeSelectionBar(
                   selectedIds: _selectedIds,

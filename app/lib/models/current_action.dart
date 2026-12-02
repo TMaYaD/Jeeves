@@ -19,3 +19,16 @@ typedef CurrentAction = ({
   ActionTimeWindow? timeWindow,
   TimeContext? timeContext,
 });
+
+/// The time every Outcome's current Action carries, keyed by Outcome id: the
+/// named window, or the Time context.
+///
+/// The pair comes from **one read** of the current Actions, so it always
+/// describes the same Actions. The current Action of an Outcome can change
+/// between two reads — a sync write, or "Replace current action" — and a rule
+/// that read the two halves separately would then judge an Outcome by a time
+/// its current Action no longer carries.
+typedef CurrentActionTimes = ({
+  Map<String, ActionTimeWindow> windows,
+  Map<String, TimeContext> contexts,
+});

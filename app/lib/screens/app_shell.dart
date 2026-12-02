@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/ritual.dart';
+import '../providers/energy_filter_provider.dart';
 import '../providers/focus_session_planning_provider.dart';
 import '../providers/inbox_provider.dart';
 import '../providers/gtd_lists_provider.dart';
 import '../providers/sync_status_provider.dart';
-import '../providers/tag_filter_provider.dart';
 import '../providers/tags_provider.dart';
 import '../widgets/app_title_bar/app_title_bar.dart';
 import '../widgets/capture/capture_action.dart';
@@ -43,12 +43,13 @@ String? projectIdFromLocation(String location) {
   return location.startsWith(prefix) ? location.substring(prefix.length) : null;
 }
 
-/// The shell routes whose list the Label filter narrows; the funnel and the
+/// The shell routes whose list the sidebar filters narrow; the funnel and the
 /// filter sidebar appear on exactly these.
 ///
-/// The Inbox is not one of them: a Capture carries no Labels, only tag hints,
-/// so narrowing the Inbox would hide Captures the user has yet to process.
-const Set<String> labelFilteredShellRoutes = {
+/// The Inbox is not one of them: a Capture carries no Labels and no energy,
+/// only tag hints, so narrowing the Inbox would hide Captures the user has yet
+/// to process.
+const Set<String> filteredShellRoutes = {
   '/next',
   '/time',
   '/places',
@@ -90,10 +91,10 @@ class AppShell extends ConsumerWidget {
             .firstOrNull;
     final title = projectName ?? shellRouteTitles[location] ?? '';
 
-    // The Label filter narrows these routes' lists, so these are the routes
+    // The sidebar filters narrow these routes' lists, so these are the routes
     // that carry the funnel and the filter sidebar.
-    final isFiltered = labelFilteredShellRoutes.contains(location);
-    final filterActive = ref.watch(tagFilterProvider).isNotEmpty;
+    final isFiltered = filteredShellRoutes.contains(location);
+    final filterActive = ref.watch(outcomeFilterActiveProvider);
 
     // The Inbox route carries the unprocessed-capture count as a typed badge;
     // every other shell route shows none. Null at zero preserves the prior
@@ -189,7 +190,7 @@ class AppShell extends ConsumerWidget {
             // top-down pattern: the bar stays a pure function of route state.
             pinnedAction: location == '/inbox' ? null : captureAction(context),
             // The pinned filter slot, right of capture, on the routes the
-            // Label filter narrows.
+            // sidebar filters narrow.
             filter: isFiltered ? AppTitleBarFilter(active: filterActive) : null,
           ),
           body: Column(

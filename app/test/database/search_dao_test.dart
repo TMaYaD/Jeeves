@@ -248,6 +248,21 @@ void main() {
       expect(results.first.todo!.id, 'a');
     });
 
+    test('two energy levels return both, and one with no energy is not',
+        () async {
+      await _insertTodo(db, id: 'a', title: 'Task', energyLevel: 'low');
+      await _insertTodo(db, id: 'b', title: 'Task', energyLevel: 'medium');
+      await _insertTodo(db, id: 'c', title: 'Task');
+
+      final results = await db.searchDao
+          .search(
+            const SearchQuery(text: 'Task', energyLevels: {'low', 'medium'}),
+          )
+          .first;
+
+      expect(results.map((r) => r.todo!.id).toSet(), {'a', 'b'});
+    });
+
     test('time estimate filter excludes over-estimate and includes null', () async {
       await _insertTodo(db, id: 'a', title: 'Quick', timeEstimate: 15);
       await _insertTodo(db, id: 'b', title: 'Long', timeEstimate: 120);
@@ -412,6 +427,21 @@ void main() {
 
       final count = await db.searchDao
           .countDoneOnlyMatches(SearchQuery(text: 'task', tagIds: {tagId}))
+          .first;
+
+      expect(count, 1);
+    });
+
+    test('respects the energy filter', () async {
+      await _insertTodo(db, id: 'a', title: 'Done task', energyLevel: 'low');
+      await db.todoDao.markDone('a');
+      await _insertTodo(db, id: 'b', title: 'Done task', energyLevel: 'high');
+      await db.todoDao.markDone('b');
+
+      final count = await db.searchDao
+          .countDoneOnlyMatches(
+            const SearchQuery(text: 'task', energyLevels: {'low'}),
+          )
           .first;
 
       expect(count, 1);

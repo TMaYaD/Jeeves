@@ -256,6 +256,11 @@ abstract class ClarificationService {
   /// Done sheet's `completeCurrentAction`. A route that fails to land leaves
   /// the Action current, so the user can choose again.
   ///
+  /// [time] puts a time on the Action the route lands on (#1234) — a named
+  /// time window or a one-time Time context — in the same transaction as the
+  /// route. It needs an Action to ride on: a non-blank [actionText] or a
+  /// [promotePlannedActionId]. See [TodoDao.applyRouting].
+  ///
   /// Returns whether the routing landed. The Outcome's presence is checked
   /// inside the write's own transaction; a vanished Outcome writes nothing and
   /// returns `false`.
@@ -267,6 +272,7 @@ abstract class ClarificationService {
     String? promotePlannedActionId,
     String? replacingCurrentActionId,
     String? stopAtLimitActionId,
+    ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     String? userId,
@@ -652,6 +658,7 @@ class DaoClarificationService implements ClarificationService {
     String? promotePlannedActionId,
     String? replacingCurrentActionId,
     String? stopAtLimitActionId,
+    ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     String? userId,
@@ -664,6 +671,7 @@ class DaoClarificationService implements ClarificationService {
         promotePlannedActionId: promotePlannedActionId,
         replacingCurrentActionId: replacingCurrentActionId,
         stopAtLimitActionId: stopAtLimitActionId,
+        time: time,
         personTagIds: personTagIds,
         followUp: followUp,
         userId: userId,
