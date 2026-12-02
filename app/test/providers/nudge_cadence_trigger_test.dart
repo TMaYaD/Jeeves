@@ -22,6 +22,7 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart'
     show activeSessionProvider;
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
+import 'package:jeeves/providers/inbox_provider.dart' show inboxItemsProvider;
 import 'package:jeeves/providers/nudge_clock_provider.dart';
 import 'package:jeeves/providers/nudge_triggers.dart';
 import 'package:jeeves/providers/onboarding_provider.dart';
@@ -96,7 +97,7 @@ ProviderContainer _makeContainer({
     qualifyingSessionTodayProvider.overrideWith((ref) => Stream.value(qualifying)),
     activeSessionProvider.overrideWith((ref) => Stream.value(activeSession)),
     hasAnyItemProvider.overrideWith((ref) => Stream.value(hasItems)),
-    unfilteredInboxProvider.overrideWith((ref) => Stream.value(const [])),
+    inboxItemsProvider.overrideWith((ref) => Stream.value(const [])),
     unfilteredNextProvider
         .overrideWith((ref) => Stream.value(nextEmpty ? const [] : [_todo()])),
     ceremonyInProgressForProvider.overrideWith((ref, r) => false),

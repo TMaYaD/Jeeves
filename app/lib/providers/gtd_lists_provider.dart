@@ -120,29 +120,23 @@ final projectOutcomesProvider =
 });
 
 /// Stream of completed todos ordered by done_at descending.
+///
+/// Automatically filtered by the active context tag set from
+/// [tagFilterProvider] (AND semantics when multiple tags are selected).
 final doneProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.todoDao.watchDone();
+  final tagIds = ref.watch(tagFilterProvider);
+  return db.todoDao.watchDone(tagIds: tagIds);
 });
 
 /// Stream of trashed Outcomes (intent = 'trash'), newest-trashed first.
 ///
-/// Deliberately ignores [tagFilterProvider], like [doneProvider]: the Trash
-/// surface is a record of discarded Outcomes, not a working list.
+/// Automatically filtered by the active context tag set from
+/// [tagFilterProvider] (AND semantics when multiple tags are selected).
 final trashProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.todoDao.watchTrash();
-});
-
-/// Stream of the whole Inbox — Captures with `clarified_at IS NULL` — newest
-/// first, with no context tag filter.
-///
-/// Unlike [inboxItemsProvider], this ignores [tagFilterProvider] so it covers
-/// the user's entire Inbox. Used by the Daily Planning Cadence Trigger to
-/// decide whether there is anything to plan.
-final unfilteredInboxProvider = StreamProvider<List<Capture>>((ref) {
-  final db = ref.watch(databaseProvider);
-  return db.captureDao.watchInbox();
+  final tagIds = ref.watch(tagFilterProvider);
+  return db.todoDao.watchTrash(tagIds: tagIds);
 });
 
 /// Stream of next-action todos — no context tag filter.

@@ -346,7 +346,7 @@ Left to right:
     position on every screen that pins it; never overflows. It carries the
     reserved capture glyph, never a plain `+` (§ Icon vocabulary). The Inbox is
     the one screen that suppresses it — its `QuickAddBar` already captures.
-*   **pinned filter** — right of capture, on the shell routes the Label filter
+*   **pinned filter** — right of capture, on the screens the Label filter
     narrows; opens the filter sidebar. Never overflows. Outlined funnel with no
     filter set, filled while one is; the tooltip says which.
 *   **⋮ overflow** — renders **only** when something overflowed, rightmost of

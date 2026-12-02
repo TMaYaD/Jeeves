@@ -33,9 +33,9 @@ class GtdListScreen extends ConsumerStatefulWidget {
   final String emptyTitle;
   final String? emptySubtitle;
 
-  /// Whether to render the [ActiveFilterBar]. Screens whose stream ignores
-  /// the context-tag filter (Done, Trash) pass false — showing a filter bar
-  /// the list doesn't apply would lie to the user.
+  /// Whether to render the [ActiveFilterBar]. The Project page passes false:
+  /// its stream ignores the context-tag filter, so showing a filter bar the
+  /// list doesn't apply would lie to the user.
   final bool showFilterBar;
 
   /// Whether long-press enters multi-select. Done and Trash are read-oriented

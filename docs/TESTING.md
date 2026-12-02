@@ -547,7 +547,7 @@ Coordinates are `(x, y)` in device pixels. The drawer lives under a hamburger ic
 |---|---|---|
 | **App shell (Inbox etc.)** → hamburger / drawer | `(105, 423)` | Top-left button below the large title header; bounds `[42,360][168,486]`. |
 | **Shell list route (not Inbox)** → capture | `(890, 170)` | Left of the funnel. Computed, not measured. |
-| **Shell list route** → funnel (pinned filter) | `(1016, 170)` | Rightmost title-bar slot on Inbox, Next, Time, Places, Waiting For, Someday/Maybe. Computed from the layout (48dp slots, 411dp-wide device, dpr 2.625), not measured. An icon-only button carries no accessibility label — Flutter sends a tooltip as the node's tooltip text, not its content description — so `description=` cannot find it and the button is found by coordinate. |
+| **Shell list route** → funnel (pinned filter) | `(1016, 170)` | Rightmost title-bar slot on Next, Time, Places, Waiting For, Someday/Maybe, Done, Trash, Search. Computed from the layout (48dp slots, 411dp-wide device, dpr 2.625), not measured. An icon-only button carries no accessibility label — Flutter sends a tooltip as the node's tooltip text, not its content description — so `description=` cannot find it and the button is found by coordinate. |
 | **Drawer** → Settings row | `(250, 2280)` | Near bottom of drawer; wait ~1s after opening. |
 | **Filter sidebar** → close | `(100, 1200)` | Tap the scrim left of the sidebar. |
 | **Settings** → back arrow | `(106, 170)` | Top-left `BackButton`. |

@@ -94,31 +94,17 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
 
   // --- Inbox reads ----------------------------------------------------------
 
-  /// Stream of Inbox captures (`clarified_at IS NULL`), newest first. When
-  /// [tagIds] is non-empty only captures carrying **all** those tag hints are
-  /// returned (AND semantics).
-  Stream<List<Capture>> watchInbox({Set<String> tagIds = const {}}) {
-    if (tagIds.isEmpty) {
-      return (select(captures)
-            ..where((c) => c.clarifiedAt.isNull())
-            ..orderBy([(c) => OrderingTerm.desc(c.createdAt)]))
-          .watch();
-    }
-
-    final n = tagIds.length;
-    final placeholders = List.filled(n, '?').join(', ');
-    return customSelect(
-      'SELECT captures.* FROM captures '
-      'WHERE captures.clarified_at IS NULL '
-      'AND (SELECT COUNT(DISTINCT tag_id) FROM capture_tags '
-      '     WHERE capture_id = captures.id '
-      '       AND tag_id IN ($placeholders)) = $n '
-      'ORDER BY captures.created_at DESC',
-      variables: [...tagIds.map(Variable.new)],
-      readsFrom: {captures, captureTags},
-    ).watch().map(
-          (rows) => rows.map((row) => captures.map(row.data)).toList(),
-        );
+  /// Stream of Inbox captures (`clarified_at IS NULL`), newest first.
+  ///
+  /// The Inbox is never narrowed by the Label filter: a Capture carries no
+  /// Labels, only tag *hints*, and a hint is a suggestion rather than an
+  /// assignment. Filtering the Inbox would hide Captures the user has not
+  /// processed yet.
+  Stream<List<Capture>> watchInbox() {
+    return (select(captures)
+          ..where((c) => c.clarifiedAt.isNull())
+          ..orderBy([(c) => OrderingTerm.desc(c.createdAt)]))
+        .watch();
   }
 
   /// Emits true as soon as **any** item exists — a Capture (Inbox or clarified)

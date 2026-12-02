@@ -559,8 +559,7 @@ void main() {
 
     testWidgets('sits immediately right of the pinned capture action',
         (tester) async {
-      for (final path
-          in labelFilteredShellRoutes.where((p) => p != '/inbox')) {
+      for (final path in labelFilteredShellRoutes) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));
         await tester.pump();
 
@@ -575,10 +574,9 @@ void main() {
     testWidgets('is absent on the routes the filter does not narrow',
         (tester) async {
       for (final path in const [
+        '/inbox',
         '/focus',
         '/habits',
-        '/done',
-        '/trash',
         '/projects/p1',
       ]) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));
@@ -623,7 +621,7 @@ void main() {
 
     testWidgets('the sidebar exists only where the filter narrows',
         (tester) async {
-      await tester.pumpWidget(_buildShellOnly(initialLocation: '/done'));
+      await tester.pumpWidget(_buildShellOnly(initialLocation: '/habits'));
       await tester.pump();
 
       expect(find.byKey(sidebarKey), findsNothing);

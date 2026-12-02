@@ -31,6 +31,7 @@ import '../providers/focus_session_planning_provider.dart'
 import '../providers/focus_session_planning_settings_provider.dart'
     show focusSessionPlanningSettingsProvider;
 import '../providers/gtd_lists_provider.dart';
+import '../providers/inbox_provider.dart' show inboxItemsProvider;
 import '../providers/nudge_clock_provider.dart';
 import '../providers/nudge_provider.dart';
 import '../providers/nudge_triggers.dart';
@@ -553,7 +554,7 @@ final nudgeNotificationFactsProvider = Provider<NudgeNotificationFacts?>((ref) {
   final session = ref.watch(activeSessionProvider);
   final latestSessionStartedAt = ref.watch(latestSessionStartedAtProvider);
   final hasAnyItem = ref.watch(hasAnyItemProvider);
-  final inbox = ref.watch(unfilteredInboxProvider);
+  final inbox = ref.watch(inboxItemsProvider);
   final next = ref.watch(unfilteredNextProvider);
   if (!session.hasValue ||
       !latestSessionStartedAt.hasValue ||

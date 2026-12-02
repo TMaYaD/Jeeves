@@ -13,7 +13,9 @@ class SearchQuery {
   /// Free-text substring search across title, notes, and tag names.
   final String text;
 
-  /// When non-empty, only tasks tagged with at least one of these tag IDs.
+  /// When non-empty, only Outcomes carrying **all** of these tag IDs, as the
+  /// filtered lists do. Captures are excluded: a Capture has no Labels, only
+  /// tag hints.
   final Set<String> tagIds;
 
   /// When non-empty, only tasks whose energy level is one of these values.

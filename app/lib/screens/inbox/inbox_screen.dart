@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/database_provider.dart';
 import '../../providers/inbox_provider.dart';
-import '../../widgets/active_filter_bar.dart';
 import 'widgets/inbox_list.dart';
 import 'widgets/quick_add_bar.dart';
 
@@ -42,10 +41,6 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Active tag filter strip (shown only when filter is active).
-            // The title, drawer, and unprocessed-count badge live in the shared
-            // AppShell title bar.
-            const ActiveFilterBar(),
             // Quick add bar (pill-shaped input)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),

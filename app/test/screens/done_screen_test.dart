@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter/widgets.dart' show Widget;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,8 +18,11 @@ void main() {
     setUp(() => db = openInMemoryDb());
     tearDown(() async => db.close());
 
-    Widget buildScreen() =>
-        buildRecordSurfaceApp(db, path: '/done', screen: const DoneScreen());
+    Widget buildScreen({Set<String> selectedTagIds = const {}}) =>
+        buildRecordSurfaceApp(db,
+            path: '/done',
+            screen: const DoneScreen(),
+            selectedTagIds: selectedTagIds);
 
     testWidgets(
         'lists completed Outcomes newest-first, excluding completed-then-'
@@ -51,14 +55,34 @@ void main() {
       await disposeScreen(tester);
     });
 
-    testWidgets('shows no context-filter bar (stream is unfiltered)',
-        (tester) async {
-      await tester.pumpWidget(buildScreen());
+    testWidgets(
+        'a selected Label narrows the list, and clearing it restores the '
+        'list', (tester) async {
+      await insertContextTag(db, id: 'ctx1', name: 'Home');
+      await insertClarifiedTodo(db, id: 'a', title: 'Carrying the Label');
+      await insertClarifiedTodo(db, id: 'b', title: 'Carrying nothing');
+      await db.todoDao.markDone('a');
+      await db.todoDao.markDone('b');
+      await db.tagDao.assignTag('a', 'ctx1', 'local');
+
+      await tester.pumpWidget(buildScreen(selectedTagIds: {'ctx1'}));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.byType(ActiveFilterBar), findsNothing);
-      expect(find.text('Nothing in Done'), findsOneWidget);
+      expect(find.text('Carrying the Label'), findsOneWidget);
+      expect(find.text('Carrying nothing'), findsNothing,
+          reason: 'a completed Outcome without the Label is hidden');
+      expect(find.byType(ActiveFilterBar), findsOneWidget);
+      expect(find.text('Clear all'), findsOneWidget);
+
+      // Clearing the filter restores the whole list.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Carrying the Label'), findsOneWidget);
+      expect(find.text('Carrying nothing'), findsOneWidget);
+      expect(find.text('Clear all'), findsNothing);
 
       await disposeScreen(tester);
     });

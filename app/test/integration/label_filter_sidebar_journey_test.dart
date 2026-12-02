@@ -20,9 +20,13 @@ import 'package:jeeves/providers/current_location_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/search_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/screens/done/done_screen.dart';
+import 'package:jeeves/screens/inbox/inbox_screen.dart';
 import 'package:jeeves/screens/next/next_screen.dart';
+import 'package:jeeves/screens/search/search_screen.dart';
 import 'package:jeeves/screens/someday_maybe/someday_maybe_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
@@ -64,6 +68,13 @@ Future<void> _untilFound(
     await tester.runAsync(() => pumpEventQueue());
     await tester.pump(const Duration(milliseconds: 50));
   }
+}
+
+/// The Search screen's recent-searches list, empty. The real notifier reads
+/// the synced preferences, which this test does not stand up.
+class _EmptyRecentSearchesNotifier extends RecentSearchesNotifier {
+  @override
+  List<String> build() => const [];
 }
 
 void main() {
@@ -113,6 +124,35 @@ void main() {
     await outcome('s2', 'Learn the banjo', 'maybe');
     await outcome('n1', 'Fix the tap', 'next', label: 'home');
     await outcome('n2', 'Buy stamps', 'next', label: 'errands');
+    // An active Outcome carrying no Label, so the Search journey can tell a
+    // Label-narrowed search from an unfiltered one.
+    await outcome('n3', 'Fix the bike', 'next');
+
+    // Two completed Outcomes for the Done journey: one carrying Home, one
+    // carrying no Label.
+    await outcome('d1', 'Fix the gate', 'next', label: 'home');
+    await outcome('d2', 'Fix the car', 'next');
+    await db.todoDao.markDone('d1');
+    await db.todoDao.markDone('d2');
+
+    // Two Inbox Captures for the Search journey: one carrying a tag hint for
+    // Home, one carrying none. A hint is only a suggestion, so a Capture must
+    // not survive a Label filter that it cannot carry.
+    Future<void> capture(String id, String title, {String? hint}) async {
+      await db.captureDao.insertCapture(CapturesCompanion(
+            id: Value(id),
+            title: Value(title),
+            userId: const Value(_userId),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+      if (hint != null) {
+        await db.captureDao.assignTagHint(id, hint, _userId);
+      }
+    }
+
+    await capture('c1', 'Fix the printer', hint: 'home');
+    await capture('c2', 'Fix the radio');
   });
 
   tearDown(() async {
@@ -137,6 +177,11 @@ void main() {
         // The Nudge queue would otherwise reach into the Trigger chain and
         // build a second store; an empty queue keeps the shell quiet.
         nudgeQueueProvider.overrideWith((ref) => const <RitualId>[]),
+        // The recent-searches list would read the synced preferences; an
+        // empty list keeps the Search screen's empty state deterministic.
+        recentSearchesProvider.overrideWith(
+          () => _EmptyRecentSearchesNotifier(),
+        ),
       ],
     );
     router = GoRouter(
@@ -153,7 +198,21 @@ void main() {
               path: '/next',
               builder: (_, _) => const NextScreen(),
             ),
+            GoRoute(
+              path: '/done',
+              builder: (_, _) => const DoneScreen(),
+            ),
+            GoRoute(
+              path: '/inbox',
+              builder: (_, _) => const InboxScreen(),
+            ),
           ],
+        ),
+        // /search sits outside the shell, as in router.dart: it has its own
+        // Scaffold and its own title bar.
+        GoRoute(
+          path: '/search',
+          builder: (_, _) => const SearchScreen(),
         ),
       ],
     );
@@ -265,6 +324,229 @@ void main() {
       expect(find.text('Buy stamps'), findsOneWidget);
       expect(_filterOutlined, findsOneWidget);
       expect(_filterFilled, findsNothing);
+    } finally {
+      // Unmount, then dispose the container inside the body: the container
+      // holds the drift watchers, and the tear-down's database close waits for
+      // queries nobody will read (TESTING.md, Frontend traps).
+      await releaseApp(tester);
+    }
+  });
+
+  testWidgets(
+      'the Label filter narrows Done: only the completed Outcomes carrying '
+      'the Label are listed, and the funnel is filled', (tester) async {
+    try {
+      await openApp(tester);
+
+      // Drawer → Next.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      // Select the Home Label from the funnel.
+      await openSidebar(tester);
+      expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tag_chip_home')));
+      await _settle(tester);
+      expect(container!.read(tagFilterProvider), contains('home'));
+      await closeSidebar(tester);
+      await _settle(tester);
+
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel says a filter is active on Next');
+
+      // Drawer → Done. The Done tile is at the bottom of the drawer's list.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('Done'));
+      await _settle(tester);
+      await tester.tap(find.text('Done'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the gate'));
+      await _settle(tester);
+
+      expect(find.text('Fix the gate'), findsOneWidget);
+      expect(find.text('Fix the car'), findsNothing,
+          reason: 'a completed Outcome without the Label is hidden on Done');
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel says a filter is active on Done');
+    } finally {
+      // Unmount, then dispose the container inside the body: the container
+      // holds the drift watchers, and the tear-down's database close waits for
+      // queries nobody will read (TESTING.md, Frontend traps).
+      await releaseApp(tester);
+    }
+  });
+
+  testWidgets(
+      'Search narrows by the selected Labels on top of the term, and the '
+      'selection applies without retyping', (tester) async {
+    try {
+      await openApp(tester);
+
+      // Drawer → Next.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      // Select the Home Label from the funnel.
+      await openSidebar(tester);
+      expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tag_chip_home')));
+      await _settle(tester);
+      expect(container!.read(tagFilterProvider), contains('home'));
+      await closeSidebar(tester);
+      await _settle(tester);
+
+      // Drawer → Done, then Drawer → Search. /search sits outside the shell,
+      // so the Search screen has its own title bar and its own funnel.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('Done'));
+      await _settle(tester);
+      await tester.tap(find.text('Done'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the gate'));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Search'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Search tasks…'));
+      await _settle(tester);
+
+      // Nothing typed yet: a Label narrows a search, it does not start one,
+      // so the recent searches still stand in for the results.
+      expect(find.text('Start typing to search'), findsOneWidget);
+      expect(find.text('Fix the tap'), findsNothing);
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel says the Label selection is still active');
+
+      // Type a term. Only the Outcome carrying Home is listed: the Outcome
+      // without a Label is hidden, and so are both Captures — a tag hint is
+      // not a Label.
+      await tester.enterText(find.byType(TextField), 'Fix');
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing,
+          reason: 'an Outcome without the Label is hidden');
+      expect(find.text('Fix the printer'), findsNothing,
+          reason: 'a Capture has no Labels, only hints');
+      expect(find.text('Fix the radio'), findsNothing,
+          reason: 'a Capture has no Labels, only hints');
+
+      // Clear the Label: the same term now finds everything, Captures
+      // included.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the bike'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsOneWidget);
+      expect(find.text('Fix the printer'), findsOneWidget);
+      expect(find.text('Fix the radio'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
+
+      // Select Home again from the funnel on Search itself: the results
+      // narrow again, without the term being retyped.
+      await openSidebar(tester);
+      expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tag_chip_home')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing);
+      expect(find.text('Fix the printer'), findsNothing);
+      expect(find.text('Fix the radio'), findsNothing);
+      expect(_filterFilled, findsOneWidget);
+
+      // The "N matches in completed tasks" hint counts under the same Labels,
+      // so it never promises rows that Include Done then hides.
+      await tester.enterText(find.byType(TextField), 'car');
+      await _settle(tester);
+      await _untilFound(tester, find.textContaining('No tasks match'));
+      await _settle(tester);
+
+      expect(find.textContaining('No tasks match'), findsOneWidget);
+      expect(find.textContaining('completed tasks'), findsNothing,
+          reason: 'the completed Outcome carries no Label');
+
+      await tester.enterText(find.byType(TextField), 'gate');
+      await _settle(tester);
+      await _untilFound(tester, find.textContaining('match in completed tasks'));
+      await _settle(tester);
+
+      expect(find.textContaining('1 match in completed tasks'), findsOneWidget);
+
+      // Back to Done through the title bar's back button: /search sits
+      // outside the shell, so its bar leads with a back arrow.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the gate'));
+      await _settle(tester);
+
+      expect(find.text('Fix the gate'), findsOneWidget);
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the Label selection survived the visit to Search');
+
+      // Drawer → Inbox.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Inbox'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the printer'));
+      await _settle(tester);
+
+      // The Inbox is never filtered: both Captures show, even the one whose
+      // tag hint names the selected Label — a hint is a suggestion, not a
+      // Label, and the Inbox is never narrowed.
+      expect(find.text('Fix the printer'), findsOneWidget);
+      expect(find.text('Fix the radio'), findsOneWidget);
+      expect(find.byKey(appTitleBarFilterKey), findsNothing,
+          reason: 'the Inbox carries no funnel');
+      expect(find.byKey(const Key('active_filter_clear_all')), findsNothing,
+          reason: 'the Inbox carries no filter strip');
+
+      // The title bar still badges the Inbox with its unprocessed count.
+      expect(find.byKey(appTitleBarBadgeKey), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.descendant(
+                of: find.byKey(appTitleBarBadgeKey), matching: find.byType(Text)))
+            .data,
+        '2',
+      );
+
+      // Drawer → Next: the filter survived the visit to the Inbox and still
+      // narrows Next.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing,
+          reason: 'the Outcome without the Label is hidden');
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the Label selection survived the visit to the Inbox');
     } finally {
       // Unmount, then dispose the container inside the body: the container
       // holds the drift watchers, and the tear-down's database close waits for

@@ -16,7 +16,6 @@ class TrashScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return GtdListScreen(
       provider: trashProvider,
-      showFilterBar: false,
       selectable: false,
       emptyIcon: Icons.delete_outline,
       emptyTitle: 'Trash is empty',

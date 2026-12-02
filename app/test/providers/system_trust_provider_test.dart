@@ -13,8 +13,7 @@ import 'package:jeeves/models/shutdown_settings.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
-import 'package:jeeves/providers/gtd_lists_provider.dart'
-    show unfilteredInboxProvider;
+import 'package:jeeves/providers/inbox_provider.dart' show inboxItemsProvider;
 import 'package:jeeves/providers/nudge_clock_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
 import 'package:jeeves/providers/shutdown_settings_provider.dart';
@@ -83,16 +82,16 @@ void main() {
           .set(completedKey ?? _lastCompletedKey, lastReviewed.toIso8601String());
     }
     // Keep the streams live, as the Nudge triggers do in the app.
-    container.listen(unfilteredInboxProvider, (_, _) {});
+    container.listen(inboxItemsProvider, (_, _) {});
     container.listen(neverReviewedBaselineProvider, (_, _) {});
-    await container.read(unfilteredInboxProvider.future);
+    await container.read(inboxItemsProvider.future);
     await container.read(neverReviewedBaselineProvider.future);
   }
 
   /// Awaits the next Inbox emission after a write, rather than sleeping.
   Future<void> nextInboxEmission() {
     final next = Completer<void>();
-    final sub = container.listen(unfilteredInboxProvider, (_, _) {
+    final sub = container.listen(inboxItemsProvider, (_, _) {
       if (!next.isCompleted) next.complete();
     });
     return next.future.whenComplete(sub.close);

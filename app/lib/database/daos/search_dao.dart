@@ -64,15 +64,18 @@ class SearchDao {
   ///
   /// Captures carry no energy level, time estimate or due date — those are
   /// Outcome attributes (ADR-0006) — so any structured attribute filter
-  /// excludes them entirely rather than matching them vacuously. Text and
-  /// tag-hint search is unaffected, which is what keeps an unclarified thought
-  /// findable. `includeDone` is irrelevant: a Capture is never done.
+  /// excludes them entirely rather than matching them vacuously. A selected
+  /// Label excludes them too: a Capture has no Labels, only tag *hints*, so
+  /// it cannot carry the selected ones. Text and tag-hint search are
+  /// unaffected when no Label is selected, which is what keeps an unclarified
+  /// thought findable. `includeDone` is irrelevant: a Capture is never done.
   Stream<List<TypedResult>> _captureRows(SearchQuery query) {
-    final filtersOutcomeAttributes = query.energyLevels.isNotEmpty ||
+    final excludesCaptures = query.energyLevels.isNotEmpty ||
         query.dueDateAfter != null ||
         query.dueDateBefore != null ||
-        query.timeEstimateMaxMinutes != null;
-    if (filtersOutcomeAttributes) return Stream.value(const []);
+        query.timeEstimateMaxMinutes != null ||
+        query.tagIds.isNotEmpty;
+    if (excludesCaptures) return Stream.value(const []);
 
     final q = _db.select(_db.captures).join([
       leftOuterJoin(
@@ -259,11 +262,11 @@ class SearchDao {
       final todo = entry.todo;
       final tags = entry.tags;
 
-      // Tag-scope filter: if the caller has active tag-cloud IDs, only return
-      // todos that carry at least one of those tags.
+      // Label filter: only Outcomes carrying **every** selected Label, as the
+      // filtered lists do — not any of them.
       if (query.tagIds.isNotEmpty) {
         final todoTagIds = tags.map((t) => t.id).toSet();
-        if (!query.tagIds.any(todoTagIds.contains)) continue;
+        if (!todoTagIds.containsAll(query.tagIds)) continue;
       }
 
       // Text filter applied in Dart so the SQL query stays simple — there is no
@@ -315,8 +318,8 @@ class SearchDao {
   }
 
   /// Capture-side counterpart of [_processRows]. Groups the join rows by
-  /// Capture id and applies the same Dart-side text + tag-scope filter, so a
-  /// Capture matches on its title, its notes, or the name of a tag hint.
+  /// Capture id and applies the same Dart-side text filter, so a Capture
+  /// matches on its title, its notes, or the name of a tag hint.
   List<SearchResult> _processCaptureRows(
     List<TypedResult> rows,
     SearchQuery query,
@@ -340,11 +343,6 @@ class SearchDao {
 
     for (final id in orderedIds) {
       final (capture, tags) = grouped[id]!;
-
-      if (query.tagIds.isNotEmpty) {
-        final hintIds = tags.map((t) => t.id).toSet();
-        if (!query.tagIds.any(hintIds.contains)) continue;
-      }
 
       final notesHit = capture.notes?.toLowerCase().contains(term) ?? false;
       if (term.isNotEmpty) {

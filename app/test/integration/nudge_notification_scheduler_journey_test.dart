@@ -13,6 +13,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart'
     show activeSessionProvider, kLastSessionAvailableMinutesKey;
 import 'package:jeeves/providers/gtd_lists_provider.dart';
+import 'package:jeeves/providers/inbox_provider.dart' show inboxItemsProvider;
 import 'package:jeeves/providers/onboarding_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/periodic_review_settings_provider.dart';
@@ -92,7 +93,7 @@ void main() {
               'session=${c.read(activeSessionProvider)}, '
               'latest=${c.read(latestSessionStartedAtProvider)}, '
               'items=${c.read(hasAnyItemProvider)}, '
-              'inbox=${c.read(unfilteredInboxProvider)}, '
+              'inbox=${c.read(inboxItemsProvider)}, '
               'next=${c.read(unfilteredNextProvider)})' : 'present, plan has '
               '${planNudgeNotifications(facts).length} entries'}');
     }
