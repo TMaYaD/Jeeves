@@ -270,10 +270,19 @@ void main() {
 
       // Deleted elsewhere (another device, via sync): it is neither clarified
       // nor still waiting, so the bar must not count it as done.
-      await tester.runAsync(() => db.customStatement(
-          "DELETE FROM captures WHERE id = 'c3'"));
+      // A raw statement does not tell Drift, so notify the watched tally
+      // explicitly, as a sync write would.
+      await tester.runAsync(() async {
+        await db.customStatement("DELETE FROM captures WHERE id = 'c3'");
+        db.notifyUpdates({
+          const TableUpdate('captures', kind: UpdateKind.delete),
+        });
+      });
       await drainRealAsync(tester);
 
+      // The tally now reads one clarified and one still in the Inbox, so the
+      // bar is 1/3. Counting the Captures no longer waiting as clarified
+      // would read 2/3.
       expect(_fraction(tester), closeTo(1 / 3, 0.001));
     });
 
