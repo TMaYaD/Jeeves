@@ -280,8 +280,14 @@ void main() {
       });
       await drainRealAsync(tester);
 
-      // The tally now reads one clarified and one still in the Inbox, so the
-      // bar is 1/3. Counting the Captures no longer waiting as clarified
+      final refreshedTally = await tester.runAsync(
+        () => db.captureDao.watchClarifyTally(['c1', 'c2', 'c3']).first,
+      );
+      expect(refreshedTally!.clarifiedCount, 1);
+      expect(refreshedTally.skippedCount, 1);
+
+      // The tally now reads one clarified and one still in the Inbox (c3 is
+      // in neither), so the bar is 1/3. Counting the Captures no longer waiting as clarified
       // would read 2/3.
       expect(_fraction(tester), closeTo(1 / 3, 0.001));
     });

@@ -179,17 +179,15 @@ and renders exactly one button into it:
 
 *   **Skip** — secondary, outlined, `SKIP_GREY` (`#6B7280`) foreground. Shown
     (always enabled) while the current step's per-item cursor still has items
-    to consume. It advances the cursor by one; never crosses steps. On
-    Daily Planning's Clarify Inbox, the Weekly Review's Process Inbox and the
-    Inbox too full flow it instead sets the rest of the snapshot aside — the
-    step jumps to its last page, and Back from there returns to the
-    skipped-from Capture.
+    to consume. It advances the cursor by one; never crosses steps. On the
+    Clarify Inbox steps (Daily Planning, Weekly Review, Inbox too full) it
+    instead sets the rest aside: the step jumps to its last page, and Back
+    returns to the skipped-from Capture.
 *   **Next step** — primary `FilledButton` in the screen's accent
     (`ACCENT_WEEKLY` `#059669` for Weekly Review, `ACCENT_DAILY` `#2563EB` for
     Daily Planning). Shown when the cursor is spent, or the step has no
     per-item cursor. It crosses into the following step. It is disabled only
-    while a list-driven step's snapshot is still loading. The Inbox too full
-    flow's button reads **Done**, in ink (`#1A1A2E`).
+    while a list-driven step's snapshot is still loading. Inbox too full's reads **Done**, in ink.
 
 The two are mutually exclusive and swap inside the same fixed-width, fixed-height
 slot, so the button's shape, size, and position never shift across the swap.
