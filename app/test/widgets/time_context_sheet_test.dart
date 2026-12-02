@@ -10,8 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/outcome_peek_sheet.dart';
+import 'package:jeeves/widgets/time_context_sheet.dart';
 
 import '../test_helpers.dart';
 
@@ -77,6 +79,30 @@ Future<String?> _stored(WidgetTester tester, GtdDatabase db) async {
       .getSingle());
   return row!.timeContext;
 }
+
+/// A harness that opens the time sheet directly, so a caller can pass the
+/// sheet's own options (issue #1234).
+Widget _sheetHarness(GtdDatabase db) => ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  await showTimeContextSheet(
+                    context,
+                    current: TimeContext.create(days: {2})!,
+                    offerClear: false,
+                  );
+                },
+                child: const Text('open sheet'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -213,6 +239,22 @@ void main() {
     await _settle(tester);
 
     expect(await _stored(tester, db), '{"from":"$farIso"}');
+
+    await _unmount(tester);
+  });
+
+  testWidgets('offerClear: false hides Clear even with a current value (#1234)',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_sheetHarness(db));
+    await tester.tap(find.text('open sheet'));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('time_context_clear')), findsNothing);
+    // The rest of the sheet is offered: only the Clear is withheld.
+    expect(find.byKey(const Key('time_context_save')), findsOneWidget);
 
     await _unmount(tester);
   });
