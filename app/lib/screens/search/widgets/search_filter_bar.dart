@@ -5,6 +5,9 @@ import '../../../models/search_query.dart';
 import '../../../providers/search_provider.dart';
 
 /// Horizontal scrolling row of filter chips for structured search parameters.
+///
+/// The energy levels are not here: they belong to the filter sidebar, which
+/// narrows the search on top of the term.
 class SearchFilterBar extends ConsumerWidget {
   const SearchFilterBar({super.key, required this.query});
 
@@ -17,131 +20,10 @@ class SearchFilterBar extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
         children: [
-          _EnergyFilterChip(query: query),
-          const SizedBox(width: 8),
           _TimeFilterChip(query: query),
           const SizedBox(width: 8),
           _IncludeDoneChip(query: query),
         ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Energy filter
-// ---------------------------------------------------------------------------
-
-class _EnergyFilterChip extends ConsumerWidget {
-  const _EnergyFilterChip({required this.query});
-
-  final SearchQuery query;
-
-  void _updateQuery(WidgetRef ref, SearchQuery q) =>
-      ref.read(searchQueryProvider.notifier).update(q);
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isActive = query.energyLevels.isNotEmpty;
-    final label = isActive
-        ? query.energyLevels.map(_label).join(', ')
-        : 'Energy';
-
-    return ActionChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          color: isActive ? const Color(0xFF2563EB) : const Color(0xFF374151),
-        ),
-      ),
-      backgroundColor:
-          isActive ? const Color(0xFFEFF6FF) : const Color(0xFFF9FAFB),
-      side: BorderSide(
-        color:
-            isActive ? const Color(0xFF2563EB) : const Color(0xFFE5E7EB),
-      ),
-      onPressed: () => _showSheet(context, ref),
-    );
-  }
-
-  static String _label(String level) => switch (level) {
-        'low' => 'Low',
-        'medium' => 'Medium',
-        'high' => 'High',
-        _ => level,
-      };
-
-  void _showSheet(BuildContext context, WidgetRef ref) {
-    const levels = ['low', 'medium', 'high'];
-    var selected = Set<String>.from(query.energyLevels);
-
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Filter by Energy',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-                ...levels.map(
-                  (lvl) => CheckboxListTile(
-                    dense: true,
-                    title: Text(_label(lvl)),
-                    value: selected.contains(lvl),
-                    onChanged: (v) => setState(() {
-                      if (v == true) {
-                        selected = {...selected, lvl};
-                      } else {
-                        selected = selected.difference({lvl});
-                      }
-                    }),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          _updateQuery(
-                            ref,
-                            ref.read(searchQueryProvider).copyWith(
-                                  energyLevels: const {},
-                                ),
-                          );
-                          Navigator.pop(ctx);
-                        },
-                        child: const Text('Clear'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: () {
-                          _updateQuery(
-                            ref,
-                            ref.read(searchQueryProvider).copyWith(
-                                  energyLevels: selected,
-                                ),
-                          );
-                          Navigator.pop(ctx);
-                        },
-                        child: const Text('Apply'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

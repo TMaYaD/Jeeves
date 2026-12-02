@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/screens/common/tag_cloud.dart';
 import 'package:jeeves/screens/common/tag_management_sheet.dart';
 import 'package:jeeves/widgets/tag_text.dart';
 
@@ -165,7 +166,14 @@ void main() {
 
       expect(find.byKey(const Key('tag_chip_ctx1')), findsOneWidget);
       expect(find.byType(TagText), findsOneWidget);
-      expect(find.byType(FilterChip), findsNothing);
+      // The Label cloud renders its tags as TagText, never as chips. The
+      // energy section above the cloud does use chips — that is a different
+      // control.
+      expect(
+        find.descendant(
+            of: find.byType(TagCloud), matching: find.byType(FilterChip)),
+        findsNothing,
+      );
     });
 
     testWidgets('clear filters button deselects all tags', (tester) async {

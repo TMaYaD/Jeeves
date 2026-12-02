@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/search_query.dart';
 import '../models/search_result.dart';
 import 'database_provider.dart';
+import 'energy_filter_provider.dart';
 import 'synced_preferences_provider.dart';
 import 'tag_filter_provider.dart';
 
@@ -40,18 +41,22 @@ class SearchQueryNotifier extends Notifier<SearchQuery> {
 final searchResultsProvider =
     StreamProvider.autoDispose<List<SearchResult>>((ref) {
   final userQuery = ref.watch(searchQueryProvider);
-  // Labels narrow a search; they do not start one. Whether there is a search
-  // at all is the user's own query's business, tested before the Labels are
-  // added — so a Label selected with nothing typed still shows the recent
-  // searches rather than a full Label list.
-  if (userQuery.copyWith(tagIds: const {}).isEmpty) return Stream.value([]);
+  // The sidebar filters narrow a search; they do not start one. Whether there
+  // is a search at all is the user's own query's business, tested before the
+  // Labels and the energy levels are added — so a Label or an energy level
+  // selected with nothing typed still shows the recent searches rather than a
+  // full list.
+  if (userQuery.isEmpty) return Stream.value([]);
 
   final db = ref.watch(databaseProvider);
 
-  // The Label selection lives in tagFilterProvider only. It is combined with
-  // the query here and never copied into searchQueryProvider, so the two
-  // cannot drift.
-  final query = userQuery.copyWith(tagIds: ref.watch(tagFilterProvider));
+  // The Label and energy selections live in the filter providers only. They
+  // are combined with the query here and never copied into
+  // searchQueryProvider, so the two cannot drift.
+  final query = userQuery.copyWith(
+    tagIds: ref.watch(tagFilterProvider),
+    energyLevels: ref.watch(energyFilterProvider),
+  );
 
   return db.searchDao.search(query);
 });
@@ -66,16 +71,18 @@ final searchResultsProvider =
 final hiddenDoneMatchCountProvider =
     StreamProvider.autoDispose<int>((ref) {
   final userQuery = ref.watch(searchQueryProvider);
-  if (userQuery.includeDone ||
-      userQuery.copyWith(tagIds: const {}).isEmpty) {
+  if (userQuery.includeDone || userQuery.isEmpty) {
     return Stream.value(0);
   }
 
   final db = ref.watch(databaseProvider);
 
-  // The count is under the same Labels as the results, so the hint never
-  // promises rows that Include Done then hides.
-  final query = userQuery.copyWith(tagIds: ref.watch(tagFilterProvider));
+  // The count is under the same Labels and energy levels as the results, so
+  // the hint never promises rows that Include Done then hides.
+  final query = userQuery.copyWith(
+    tagIds: ref.watch(tagFilterProvider),
+    energyLevels: ref.watch(energyFilterProvider),
+  );
 
   return db.searchDao.countDoneOnlyMatches(query);
 });

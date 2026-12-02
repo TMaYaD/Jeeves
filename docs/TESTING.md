@@ -548,6 +548,9 @@ Coordinates are `(x, y)` in device pixels. The drawer lives under a hamburger ic
 | **App shell (Inbox etc.)** → hamburger / drawer | `(105, 423)` | Top-left button below the large title header; bounds `[42,360][168,486]`. |
 | **Shell list route (not Inbox)** → capture | `(890, 170)` | Left of the funnel. Computed, not measured. |
 | **Shell list route** → funnel (pinned filter) | `(1016, 170)` | Rightmost title-bar slot on Next, Time, Places, Waiting For, Someday/Maybe, Done, Trash, Search. Computed from the layout (48dp slots, 411dp-wide device, dpr 2.625), not measured. An icon-only button carries no accessibility label — Flutter sends a tooltip as the node's tooltip text, not its content description — so `description=` cannot find it and the button is found by coordinate. |
+| **Filter sidebar** → Energy "Low" | `(420, 349)` | First energy chip, under the Energy heading. Computed, not measured: the sidebar's own layout on the 1080×2400 / dpr 2.625 device, with the app's own font (Manrope) loaded, and the funnel's centre placed at the documented `(1016, 170)`. |
+| **Filter sidebar** → Energy "Medium" | `(620, 349)` | Second energy chip, same row. Computed, not measured, as above. |
+| **Filter sidebar** → Energy "High" | `(824, 349)` | Third energy chip, same row: in the app's own font the three chips are narrow enough to fit on one row. Computed, not measured, as above. |
 | **Drawer** → Settings row | `(250, 2280)` | Near bottom of drawer; wait ~1s after opening. |
 | **Filter sidebar** → close | `(100, 1200)` | Tap the scrim left of the sidebar. |
 | **Settings** → back arrow | `(106, 170)` | Top-left `BackButton`. |

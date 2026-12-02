@@ -21,8 +21,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/gtd_lists_provider.dart'
-    hide nextBeforeHidingProvider;
+import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/time_page_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';

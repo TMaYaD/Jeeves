@@ -18,6 +18,7 @@ import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/energy_filter_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/place_page_provider.dart';
@@ -55,12 +56,17 @@ const GeoPoint _elsewhere = (
   longitudeDegrees: 4.3000,
 );
 
-Future<String> _insertOutcome(GtdDatabase db, String id) async {
+Future<String> _insertOutcome(
+  GtdDatabase db,
+  String id, {
+  String? energyLevel,
+}) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),
         title: Value('Outcome $id'),
         intent: const Value('next'),
+        energyLevel: Value(energyLevel),
         userId: const Value(_userId),
         createdAt: Value(now),
         updatedAt: Value(now),
@@ -248,6 +254,35 @@ void main() {
     expect(section.rows.single.todo.id, 'pool-outcome');
     expect(_habitTitles(section), ['Swim']);
     expect(section.habits.single.state, HabitState.active);
+  });
+
+  test('the energy filter narrows a Place to its Outcomes, and leaves its Habit',
+      () async {
+    final pool = await _namedPlace(db, 'Pool');
+    final lowAction = await _insertOutcome(db, 'pool-low', energyLevel: 'low');
+    await db.actionDao.setNamedPlace(lowAction, pool);
+    final highAction =
+        await _insertOutcome(db, 'pool-high', energyLevel: 'high');
+    await db.actionDao.setNamedPlace(highAction, pool);
+    await _insertHabit(db, 'Swim', placeId: pool);
+    makeContainer();
+
+    // Nothing selected: both Outcomes are listed.
+    var listed = await groups(ready: habitsReady(1));
+    expect(listed.single.places.single.rows.map((r) => r.todo.id),
+        ['pool-low', 'pool-high']);
+
+    // With Low selected, only the Low Outcome is listed — and the Habit at
+    // the same Place is still there: the energy filter does not apply to
+    // Habits, as the Label filter does not.
+    container!.read(energyFilterProvider.notifier).toggle('low');
+    listed = await groups(
+      ready: (groups) =>
+          groups.single.places.single.rows.length == 1 &&
+          groups.single.places.single.habits.length == 1,
+    );
+    expect(listed.single.places.single.rows.single.todo.id, 'pool-low');
+    expect(_habitTitles(listed.single.places.single), ['Swim']);
   });
 
   test('a Place only a Habit uses is a section with no Outcomes', () async {
@@ -594,6 +629,56 @@ void main() {
       }
     });
   });
+
+  testWidgets('the page names the active energy filter, and the chip clears it',
+      (tester) async {
+    final pool = await _namedPlace(db, 'Pool');
+    final lowAction = await _insertOutcome(db, 'pool-low', energyLevel: 'low');
+    await db.actionDao.setNamedPlace(lowAction, pool);
+    final highAction =
+        await _insertOutcome(db, 'pool-high', energyLevel: 'high');
+    await db.actionDao.setNamedPlace(highAction, pool);
+
+    container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      locationSourceProvider.overrideWithValue(location),
+      notificationServiceProvider.overrideWithValue(StubNotificationService()),
+    ]);
+    container!.read(energyFilterProvider.notifier).toggle('low');
+
+    final router = GoRouter(
+      initialLocation: '/places',
+      routes: [
+        GoRoute(path: '/places', builder: (_, _) => const PlacePageScreen()),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container!,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // The strip names the active filter, so the user can see it here and
+      // clear it: Places is a filtered screen like the others.
+      expect(find.byKey(const Key('active_filter_energy')), findsOneWidget);
+      expect(find.byKey(const Key('place_page_row_pool-low')), findsOneWidget);
+      expect(find.byKey(const Key('place_page_row_pool-high')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('active_filter_energy')));
+      await _settle(tester);
+
+      expect(container!.read(energyFilterProvider), isEmpty);
+      expect(find.byKey(const Key('place_page_row_pool-high')), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      container?.dispose();
+      container = null;
+      await tester.pumpAndSettle();
+    }
+  }, timeout: const Timeout(Duration(seconds: 120)));
 
   testWidgets('the page opens at the Place it is given', (tester) async {
     final placeIds = await _seedPlaces(db);
