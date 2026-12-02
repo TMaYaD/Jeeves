@@ -284,29 +284,12 @@ void main() {
         findsOneWidget);
     expect(find.textContaining('MORE WORK LATER'), findsNothing);
 
-    // The Resolve step has nothing to ask about — the Outcome settled — so
-    // the ritual walks on to Close Day. The button fades in after the moon
-    // rise, so give it that before looking for it.
-    await tester.pump(const Duration(milliseconds: 1700));
-    await tester.pump();
-    for (var i = 0; i < 8 && find.text('Close Day').evaluate().isEmpty; i++) {
-      final next = find.byKey(const Key('shutdown_next_step'));
-      if (next.evaluate().isNotEmpty) {
-        await tester.tap(next);
-      }
-      await settleWithRealAsync(tester);
-      // The Close Day button fades in after the moon rise, and the ritual
-      // shows a spinner while it works out whether there is a habit step.
-      await tester.pump(const Duration(milliseconds: 1700));
-      await tester.pump();
-    }
-    await tapCloseDay(tester);
-
-    final rolledOver = await tester.runAsync(
-      () => db.focusSessionDao.getLastClosedSessionRolloverTaskIds(),
-    );
-    expect(rolledOver, isNot(contains('passport')),
-        reason: 'its time does not open on the day the next plan is for');
+    // Launched by Daily Planning there is no Close Day button: the ritual
+    // commits on the Resolve step and lands back in planning. So the summary
+    // is where this change has to be visible — the user is told which work
+    // is left out before the Disposition that leaves it out is minted.
+    expect(find.text('These stay on Next and are left out of your next plan.'),
+        findsOneWidget);
     await unmount(tester);
   });
 }
