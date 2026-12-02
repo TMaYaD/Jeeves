@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_tally.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
 import 'package:jeeves/screens/periodic_review/periodic_review_screen.dart';
@@ -181,6 +182,48 @@ void main() {
       expect(_stateOf(tester).inboxNav.isComplete, isTrue);
       expect(find.byKey(_nextKey), findsOneWidget);
       expect(find.byKey(_skipKey), findsNothing);
+
+      await _dispose(tester);
+    });
+
+    testWidgets('the Process Inbox header subtitle and its last page agree '
+        'on the tally', (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+      await _insertInbox(db, 'i3');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advanceToInbox(tester);
+
+      // Skip sets the rest of the inbox aside: one tap, and the walk is over.
+      await tester.tap(find.byKey(_skipKey));
+      await drainRealAsync(tester);
+
+      // The last page is showing, not a spinner waiting for the counts.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(_stateOf(tester).inboxNav.isComplete, isTrue);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PeriodicReviewScreen)),
+      );
+      final tally = container.read(periodicReviewInboxTallyProvider).asData!.value!;
+      final expected = clarifyTallySubtitle(
+        tally,
+        snapshotLength: 3,
+        onLastPage: true,
+      );
+
+      // The step's own header subtitle carries the same counts the last page
+      // does — one tally, two surfaces, so they cannot disagree.
+      final subtitles = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data)
+          .whereType<String>()
+          .where((d) => d.startsWith('Step 1 of'))
+          .toList();
+      expect(subtitles, isNotEmpty);
+      expect(subtitles.first, endsWith(expected));
 
       await _dispose(tester);
     });

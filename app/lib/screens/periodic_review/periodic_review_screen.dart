@@ -26,6 +26,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/clarify_tally.dart';
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
 import '../../providers/periodic_review_provider.dart';
@@ -138,6 +139,9 @@ class _PeriodicReviewScreenState
     final state = ref.watch(periodicReviewProvider);
     final notifier = ref.read(periodicReviewProvider.notifier);
     final step = state.currentStep;
+    // The same tally the step's last page reports, so the header and the
+    // page can never disagree.
+    final inboxTally = ref.watch(periodicReviewInboxTallyProvider).asData?.value;
 
     // Completion screen lives outside the wizard — it is a post-ritual
     // confirmation, not a step the user walks through.
@@ -164,6 +168,7 @@ class _PeriodicReviewScreenState
         previous: notifier.previousInbox,
         notifier: notifier,
         state: state,
+        subtitle: _inboxSubtitle(state, inboxTally),
       ),
       if (_hasBypassedStep(state)) _bypassedStep(state, notifier),
       _listStep(
@@ -428,6 +433,7 @@ class _PeriodicReviewScreenState
     required VoidCallback previous,
     required PeriodicReviewNotifier notifier,
     required PeriodicReviewState state,
+    String? subtitle,
   }) {
     final hasMore = _hasMoreItems(nav);
     final activeFraction = nav.isLoaded && !nav.isEmpty
@@ -438,7 +444,7 @@ class _PeriodicReviewScreenState
       title: title,
       body: body,
       activeFraction: activeFraction,
-      subtitle: _subtitle(state, nav, stepIndex, verb),
+      subtitle: subtitle ?? _subtitle(state, nav, stepIndex, verb),
       footer: ListItemFooter(
         ceremonyId: _ceremonyId,
         accentColor: _accent,
@@ -470,16 +476,37 @@ class _PeriodicReviewScreenState
     String verb, {
     int? consumed,
   }) {
-    // The intro is excluded from the progress count, so a working step's
-    // 1-based display number *is* its position among the steps shown:
-    // kStepInbox == 1 reads "Step 1 of 4".
-    final stepLabel =
-        'Step ${_position(state, stepIndex)} of ${_progressSegmentCount(state)}';
+    final stepLabel = _stepLabel(state, stepIndex);
     if (!nav.isLoaded) return '$stepLabel · Loading…';
     if (nav.isEmpty) return '$stepLabel · Nothing to review';
     final done = consumed ?? nav.index.clamp(0, nav.length);
     return '$stepLabel · $done / ${nav.length} $verb';
   }
+
+  /// The Process Inbox header subtitle.
+  ///
+  /// Built from the same tally the step's last page reports, so the header
+  /// and the page can never disagree: while the walk is on it says how many
+  /// of the snapshot's Captures are clarified, and on the last page it
+  /// reports the sitting — how many were clarified and how many were set
+  /// aside. An index-based count would read "3 / 3 processed" over a page
+  /// that says nothing was clarified.
+  String _inboxSubtitle(PeriodicReviewState state, ClarifyTally? tally) {
+    final nav = state.inboxNav;
+    final stepLabel = _stepLabel(state, PeriodicReviewNotifier.kStepInbox);
+    if (!nav.isLoaded || tally == null) return '$stepLabel · Loading…';
+    if (nav.isEmpty) return '$stepLabel · Nothing to review';
+    return '$stepLabel · ${clarifyTallySubtitle(tally,
+        snapshotLength: nav.length, onLastPage: nav.isComplete)}';
+  }
+
+  /// "Step N of M" for [stepIndex].
+  ///
+  /// The intro is excluded from the progress count, so a working step's
+  /// 1-based display number *is* its position among the steps shown:
+  /// kStepInbox == 1 reads "Step 1 of 4".
+  String _stepLabel(PeriodicReviewState state, int stepIndex) =>
+      'Step ${_position(state, stepIndex)} of ${_progressSegmentCount(state)}';
 
   /// True when the cursor is still pointing at a real item — i.e. the
   /// snapshot is loaded and the cursor has not yet reached the end.
