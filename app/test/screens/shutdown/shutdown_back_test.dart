@@ -98,34 +98,37 @@ void main() {
           .openSession(userId: _userId, taskIds: ['t1', 't2']);
 
       final (widget, container) = _app(db);
-      await tester.pumpWidget(widget);
-      await _settle(tester);
+      try {
+        await tester.pumpWidget(widget);
+        await _settle(tester);
 
-      final notifier = container.read(eveningShutdownProvider.notifier);
-      notifier.goToStep(1);
-      await _settle(tester);
-      expect(find.text('Return to Next'), findsOneWidget);
-      expect(find.text('Move to Someday/Maybe'), findsOneWidget);
-      notifier.nextUnfinishedTask();
-      await tester.pumpAndSettle();
+        final notifier = container.read(eveningShutdownProvider.notifier);
+        notifier.goToStep(1);
+        await _settle(tester);
+        expect(find.text('Return to Next'), findsOneWidget);
+        expect(find.text('Move to Someday/Maybe'), findsOneWidget);
+        notifier.nextUnfinishedTask();
+        await tester.pumpAndSettle();
 
-      expect(container.read(eveningShutdownProvider).unfinishedNav.index, 1);
-      expect(
-        container.read(eveningShutdownProvider).unfinishedNav.canGoBack,
-        isTrue,
-      );
+        expect(container.read(eveningShutdownProvider).unfinishedNav.index, 1);
+        expect(
+          container.read(eveningShutdownProvider).unfinishedNav.canGoBack,
+          isTrue,
+        );
 
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
 
-      final state = container.read(eveningShutdownProvider);
-      expect(state.unfinishedNav.index, 0,
-          reason: 'system back retreats the per-item cursor like footer Back');
-      expect(state.currentStep, 1,
-          reason: 'no step change while the cursor can retreat');
-      expect(find.byType(ShutdownRitualScreen), findsOneWidget);
-
-      await _dispose(tester, container);
+        final state = container.read(eveningShutdownProvider);
+        expect(state.unfinishedNav.index, 0,
+            reason:
+                'system back retreats the per-item cursor like footer Back');
+        expect(state.currentStep, 1,
+            reason: 'no step change while the cursor can retreat');
+        expect(find.byType(ShutdownRitualScreen), findsOneWidget);
+      } finally {
+        await _dispose(tester, container);
+      }
     });
 
     testWidgets(
@@ -138,18 +141,21 @@ void main() {
         habitHistoriesProvider
             .overrideWith((ref) => Stream<List<HabitHistory>>.error('boom')),
       ]);
-      await tester.pumpWidget(widget);
-      await _settle(tester);
+      try {
+        await tester.pumpWidget(widget);
+        await _settle(tester);
 
-      expect(find.byKey(const Key('shutdown_habit_load_error')), findsOneWidget);
+        expect(find.byKey(const Key('shutdown_habit_load_error')),
+            findsOneWidget);
 
-      await tester.binding.handlePopRoute();
-      await _settle(tester);
+        await tester.binding.handlePopRoute();
+        await _settle(tester);
 
-      expect(find.text('execution home'), findsOneWidget);
-      expect(find.byKey(const Key('shutdown_habit_load_error')), findsNothing);
-
-      await _dispose(tester, container);
+        expect(find.text('execution home'), findsOneWidget);
+        expect(find.byKey(const Key('shutdown_habit_load_error')), findsNothing);
+      } finally {
+        await _dispose(tester, container);
+      }
     });
   });
 }
