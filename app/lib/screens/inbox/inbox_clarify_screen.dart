@@ -26,7 +26,6 @@ import '../../models/habit_commitment.dart' show habitDayKey;
 import '../../providers/auth_provider.dart';
 import '../../providers/clock_provider.dart';
 import '../../providers/database_provider.dart';
-import '../../providers/inbox_provider.dart';
 import '../../services/habit_from_capture.dart';
 import '../habits/habit_routes.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
@@ -34,25 +33,18 @@ import '../../widgets/capture/capture_action.dart';
 import '../../widgets/clarify_card.dart';
 import '../../widgets/clarify_shared_widgets.dart';
 
-/// Location that opens Inbox clarification one Capture at a time, starting at
-/// [captureId].
-String inboxClarifySequenceLocation(String captureId) =>
-    '/inbox/$captureId/clarify?sequence=1';
-
+/// The standalone clarify screen for one Inbox Capture, opened from an Inbox
+/// row.
+///
+/// The over-full Inbox's own flow — one Capture at a time, over a snapshot —
+/// lives in [ClarifyInboxFlowScreen] and uses the shared clarify step.
 class InboxClarifyScreen extends ConsumerStatefulWidget {
   const InboxClarifyScreen({
     super.key,
     required this.captureId,
-    this.sequence = false,
   });
 
   final String captureId;
-
-  /// Opened by the Inbox too full Banner: Inbox clarification one Capture at a
-  /// time. A routing verdict moves on to the next oldest Capture instead of
-  /// popping, until the Inbox is empty; Back (or Skip) leaves. Opened from an
-  /// Inbox row ([sequence] false) the screen pops after a verdict.
-  final bool sequence;
 
   @override
   ConsumerState<InboxClarifyScreen> createState() => _InboxClarifyScreenState();
@@ -68,28 +60,18 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
   /// gives no feedback and a failure has nowhere to report.
   bool _routing = false;
 
-  /// After a verdict: the next oldest Capture in sequence mode, else leave.
+  /// After a verdict: leave.
+  ///
+  /// The verdict is committed and nothing here writes the Capture
+  /// (ADR-0023), so leaving is the whole of the post-verdict work.
   Future<void> _afterVerdict() async {
     if (!mounted) return;
-    if (!widget.sequence) {
-      context.pop();
-      return;
-    }
-    final nextId = await ref
-        .read(inboxNotifierProvider)
-        .oldestInboxCaptureId(excludingId: widget.captureId);
-    if (!mounted) return;
-    if (nextId == null) {
-      context.pop();
-    } else {
-      // Replace, not push, so one Back leaves the sequence.
-      context.pushReplacement(inboxClarifySequenceLocation(nextId));
-    }
+    context.pop();
   }
 
   /// Makes a Habit from the Capture and replaces this screen with its detail,
-  /// so one Back from the Habit lands on the Inbox. Making a Habit ends a
-  /// sequence: the Capture is clarified, and the Habit is where the user is.
+  /// so one Back from the Habit lands on the Inbox. Making a Habit ends the
+  /// clarify: the Capture is clarified, and the Habit is where the user is.
   Future<void> _makeHabit({required String title, String? notes}) async {
     final now = ref.read(clockProvider)();
     final habitId = await makeHabitFromCapture(
