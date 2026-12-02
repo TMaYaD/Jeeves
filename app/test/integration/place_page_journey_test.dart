@@ -18,6 +18,7 @@ import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/energy_filter_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/place_page_provider.dart';
@@ -55,12 +56,17 @@ const GeoPoint _elsewhere = (
   longitudeDegrees: 4.3000,
 );
 
-Future<String> _insertOutcome(GtdDatabase db, String id) async {
+Future<String> _insertOutcome(
+  GtdDatabase db,
+  String id, {
+  String? energyLevel,
+}) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),
         title: Value('Outcome $id'),
         intent: const Value('next'),
+        energyLevel: Value(energyLevel),
         userId: const Value(_userId),
         createdAt: Value(now),
         updatedAt: Value(now),
@@ -248,6 +254,35 @@ void main() {
     expect(section.rows.single.todo.id, 'pool-outcome');
     expect(_habitTitles(section), ['Swim']);
     expect(section.habits.single.state, HabitState.active);
+  });
+
+  test('the energy filter narrows a Place to its Outcomes, and leaves its Habit',
+      () async {
+    final pool = await _namedPlace(db, 'Pool');
+    final lowAction = await _insertOutcome(db, 'pool-low', energyLevel: 'low');
+    await db.actionDao.setNamedPlace(lowAction, pool);
+    final highAction =
+        await _insertOutcome(db, 'pool-high', energyLevel: 'high');
+    await db.actionDao.setNamedPlace(highAction, pool);
+    await _insertHabit(db, 'Swim', placeId: pool);
+    makeContainer();
+
+    // Nothing selected: both Outcomes are listed.
+    var listed = await groups(ready: habitsReady(1));
+    expect(listed.single.places.single.rows.map((r) => r.todo.id),
+        ['pool-low', 'pool-high']);
+
+    // With Low selected, only the Low Outcome is listed — and the Habit at
+    // the same Place is still there: the energy filter does not apply to
+    // Habits, as the Label filter does not.
+    container!.read(energyFilterProvider.notifier).toggle('low');
+    listed = await groups(
+      ready: (groups) =>
+          groups.single.places.single.rows.length == 1 &&
+          groups.single.places.single.habits.length == 1,
+    );
+    expect(listed.single.places.single.rows.single.todo.id, 'pool-low');
+    expect(_habitTitles(listed.single.places.single), ['Swim']);
   });
 
   test('a Place only a Habit uses is a section with no Outcomes', () async {
