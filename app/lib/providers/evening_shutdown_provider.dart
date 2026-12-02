@@ -705,8 +705,11 @@ List<DateTime> ordinaryNextPlanDays({
   required String closingDay,
   required DateTime now,
 }) {
-  final today = DateTime(now.year, now.month, now.day);
-  final tomorrow = DateTime(now.year, now.month, now.day + 1);
-  if (closingDay < habitDayKey(now)) return [today, tomorrow];
+  // Local time, as everywhere a day is compared: the phone's calendar day is
+  // the one the user means.
+  final local = now.toLocal();
+  final today = DateTime(local.year, local.month, local.day);
+  final tomorrow = DateTime(local.year, local.month, local.day + 1);
+  if (closingDay < habitDayKey(local)) return [today, tomorrow];
   return [tomorrow];
 }
