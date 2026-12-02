@@ -656,7 +656,12 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
   if (ref.watch(shutdownThenPlanProvider)) {
     return AsyncData(ref.watch(plannedDayTimeProvider).notInPlannedDay);
   }
-  final closingDay = ref.watch(shutdownClosingDayProvider).value;
+  final closingDayAsync = ref.watch(shutdownClosingDayProvider);
+  if (closingDayAsync.hasError) {
+    return AsyncError(closingDayAsync.error!,
+        closingDayAsync.stackTrace ?? StackTrace.current);
+  }
+  final closingDay = closingDayAsync.value;
   if (closingDay == null) return const AsyncLoading();
   return AsyncData(
     outcomeIdsNotOpenOnAnyOf(
