@@ -213,6 +213,9 @@ void main() {
       ),
       'Draft the outline',
     );
+    // The Save button follows the text, so let the dialog rebuild before
+    // tapping it.
+    await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
@@ -314,6 +317,9 @@ void main() {
       ),
       'Draft the outline',
     );
+    // The Save button follows the text, so let the dialog rebuild before
+    // tapping it.
+    await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
 
@@ -368,6 +374,9 @@ void main() {
       ),
       'Draft the outline',
     );
+    // The Save button follows the text, so let the dialog rebuild before
+    // tapping it.
+    await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(400, 20));

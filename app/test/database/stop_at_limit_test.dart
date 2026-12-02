@@ -304,7 +304,9 @@ void main() {
     final action = await _action(db, 'a1');
     expect(action!.role, 'current');
     expect(action.stoppedAtLimitAt, isNull);
-    expect(await db.actionDao.getCurrentAction('o1'), isNull);
+    // The stop rolled back with the rest of the write, so the Action the user
+    // was working on is still the Outcome's current one.
+    expect((await db.actionDao.getCurrentAction('o1'))?.id, 'a1');
   });
 
   test('the Outcome\'s history reads the stopped Action back', () async {

@@ -357,6 +357,9 @@ void main() {
         ),
         'Send the draft',
       );
+      // The Save button follows the text, so let the dialog rebuild before
+      // tapping it.
+      await tester.pump();
       await tester.tap(find.text('Save'));
       await settleWithRealAsync(tester);
 

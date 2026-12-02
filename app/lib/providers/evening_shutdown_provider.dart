@@ -670,7 +670,8 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
   );
 });
 
-/// The Outcome ids whose time does not open on **any** of [days].
+/// The Outcome ids whose time does not open on **any** of [days] — that is,
+/// whose time opens on neither of them.
 ///
 /// A named window and a one-time Time context are the same rule; an Outcome
 /// with no time, or whose time cannot be read, is never in the set. A Place's
@@ -682,11 +683,11 @@ Set<String> outcomeIdsNotOpenOnAnyOf({
 }) =>
     {
       for (final entry in windows.entries)
-        if (days.any(
+        if (days.every(
             (day) => !timeOpensOnDay(windowHours: entry.value.hours, day: day)))
           entry.key,
       for (final entry in contexts.entries)
-        if (days.any(
+        if (days.every(
             (day) => !timeOpensOnDay(timeContext: entry.value, day: day)))
           entry.key,
     };

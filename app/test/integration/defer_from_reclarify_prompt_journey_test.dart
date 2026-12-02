@@ -92,16 +92,23 @@ Future<void> _flush(WidgetTester tester) async {
 /// stream keeps running (docs/TESTING.md § Frontend).
 Future<Set<String>> _idsOf(
   ProviderContainer c,
-  StreamProvider<List<Todo>> provider,
-) async {
+  StreamProvider<List<Todo>> provider, {
+  bool Function(Set<String> ids)? done,
+}) async {
   final sub = c.listen(provider, (_, _) {});
   try {
     for (var i = 0; i < 200; i++) {
       final value = sub.read();
-      if (value.hasValue) return {for (final t in value.value!) t.id};
+      if (value.hasValue) {
+        final ids = {for (final t in value.value!) t.id};
+        // A stream provider keeps its last value, so "has a value" is not
+        // "has the value we are waiting for": wait for the content.
+        if (done == null || done(ids)) return ids;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    return const {};
+    final value = sub.read();
+    return value.hasValue ? {for (final t in value.value!) t.id} : <String>{};
   } finally {
     sub.close();
   }
@@ -262,25 +269,27 @@ void main() {
         // The session advances: the other Outcome is next up.
         expect(find.text('Done! Next up: $_titleB'), findsOneWidget);
 
-        // Until Thursday it is off the Next List and off Up Next.
-        expect(
-          await tester.runAsync(() => _idsOf(c, nextProvider)),
-          isNot(contains(_outcomeA)),
+        // Until Thursday it is off the Next List and off Up Next. The read
+        // waits for the other Outcome to appear, so the list is loaded before
+        // the absence is read.
+        final nextIds = await tester.runAsync(
+          () => _idsOf(c, nextProvider,
+              done: (ids) => ids.contains(_outcomeB)),
         );
-        expect(
-          await tester.runAsync(
-            () => _idsOf(c, nextForFocusSessionPlanningProvider),
-          ),
-          isNot(contains(_outcomeA)),
+        expect(nextIds, isNot(contains(_outcomeA)));
+        final upNextIds = await tester.runAsync(
+          () => _idsOf(c, nextForFocusSessionPlanningProvider,
+              done: (ids) => ids.contains(_outcomeB)),
         );
+        expect(upNextIds, isNot(contains(_outcomeA)));
 
         // On Thursday its time opens and it is back.
         clock = _thursday;
         c.invalidate(timeContextBoundaryTickProvider);
-        expect(
-          await tester.runAsync(() => _idsOf(c, nextProvider)),
-          contains(_outcomeA),
+        final backIds = await tester.runAsync(
+          () => _idsOf(c, nextProvider, done: (ids) => ids.contains(_outcomeA)),
         );
+        expect(backIds, contains(_outcomeA));
       } finally {
         await tearDownApp(tester);
       }
