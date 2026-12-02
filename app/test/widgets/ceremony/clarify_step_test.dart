@@ -7,8 +7,8 @@
 /// no-op provider scope so the widget can render without crashing, verifying:
 ///
 /// 1. The loading branch (spinner) is shown while [nav] is not loaded.
-/// 2. The canonical "Inbox is clear" completion widget is shown once
-///    [nav.isComplete] or [nav.isEmpty].
+/// 2. The empty-Inbox line is shown once [nav.isEmpty], and the last page
+///    reports the snapshot's tally once [nav.isComplete].
 /// 3. [onLoad] is called once on the first frame when the snapshot is not yet
 ///    loaded.
 library;
@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_tally.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
@@ -70,7 +71,7 @@ void main() {
   });
 
   group('ClarifyStep — completion branch', () {
-    testWidgets('shows canonical completion widget when nav.isEmpty',
+    testWidgets('shows the empty-Inbox line when nav.isEmpty',
         (tester) async {
       final emptyNav = SnapshotNav<String>(items: [], index: 0);
       await tester.pumpWidget(_wrap(ClarifyStep(
@@ -80,25 +81,243 @@ void main() {
       )));
       await tester.pumpAndSettle();
 
-      // Both ceremonies show the same hardcoded "Inbox is clear" frame.
-      // The line stands alone — no subtitle (dropped in c002900 because
-      // the wizard footer already tells the user what to do next).
+      // Both ceremonies show the same empty-Inbox frame. The line stands
+      // alone — there is nothing to count when the snapshot held no Captures.
       expect(find.text('Inbox is clear'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
-    testWidgets('shows canonical completion widget when nav.isComplete',
+    testWidgets('a walked snapshot reports the tally and leaves no remaining '
+        'line when nothing was set aside', (tester) async {
+      final completeNav =
+          SnapshotNav<String>(items: ['id1', 'id2', 'id3'], index: 3);
+      await tester.pumpWidget(_wrap(ClarifyStep(
+        nav: completeNav,
+        routings: const {},
+        onAfterRoute: (_) async {},
+        tally: const ClarifyTally(clarifiedCount: 3, skippedCount: 0),
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.byKey(const Key('clarify_last_page_remaining')),
+        findsNothing,
+        reason: 'nothing was set aside, so there is nothing to reassure about',
+      );
+    });
+
+    testWidgets('a walked snapshot reassures about the Captures set aside',
         (tester) async {
-      // One item, cursor at index 1 (past the end) → isComplete.
+      final completeNav =
+          SnapshotNav<String>(items: ['id1', 'id2', 'id3'], index: 3);
+      await tester.pumpWidget(_wrap(ClarifyStep(
+        nav: completeNav,
+        routings: const {},
+        onAfterRoute: (_) async {},
+        tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.byKey(const Key('clarify_last_page_remaining')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a walked snapshot waits for the tally rather than guessing '
+        'one', (tester) async {
       final completeNav = SnapshotNav<String>(items: ['id1'], index: 1);
       await tester.pumpWidget(_wrap(ClarifyStep(
         nav: completeNav,
         routings: const {},
         onAfterRoute: (_) async {},
       )));
+      // pump (not pumpAndSettle) — the spinner is animated.
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    });
+
+    testWidgets('a tally that could not be read says so instead of spinning',
+        (tester) async {
+      final completeNav = SnapshotNav<String>(items: ['id1'], index: 1);
+      await tester.pumpWidget(_wrap(ClarifyStep(
+        nav: completeNav,
+        routings: const {},
+        onAfterRoute: (_) async {},
+        tally: const ClarifyTally.unavailable(),
+      )));
       await tester.pumpAndSettle();
 
-      expect(find.text('Inbox is clear'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final unavailableLine =
+          clarifyLastPageCopyLines(const ClarifyTally.unavailable()).single;
+      expect(find.text(unavailableLine), findsOneWidget);
+      expect(
+        find.byKey(const Key('clarify_last_page_remaining')),
+        findsNothing,
+        reason: 'there is no count to reassure about',
+      );
+    });
+  });
+
+  // The wizard hosts the step body in a page view that does not scroll, so
+  // the last page has to cope with the space it is given: too little and the
+  // reassurance line would be clipped, too much and the copy must still sit
+  // in the middle of the page rather than be crammed against the top.
+  group('ClarifyStep — the last page fits the page it is given', () {
+    testWidgets('the copy stays readable on a page too short for it',
+        (tester) async {
+      final completeNav =
+          SnapshotNav<String>(items: ['id1', 'id2', 'id3'], index: 3);
+      await tester.pumpWidget(_wrap(SizedBox(
+        height: 100,
+        child: ClarifyStep(
+          nav: completeNav,
+          routings: const {},
+          onAfterRoute: (_) async {},
+          tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
+        ),
+      )));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull,
+          reason: 'the last page must not overflow the page it is given');
+      expect(
+        find.byKey(const Key('clarify_last_page_remaining')),
+        findsOneWidget,
+        reason: 'the reassurance line must survive a short page',
+      );
+    });
+
+    testWidgets('the copy keeps to the middle of a roomy page', (tester) async {
+      final completeNav =
+          SnapshotNav<String>(items: ['id1', 'id2', 'id3'], index: 3);
+      await tester.pumpWidget(_wrap(ClarifyStep(
+        nav: completeNav,
+        routings: const {},
+        onAfterRoute: (_) async {},
+        tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
+      )));
+      await tester.pumpAndSettle();
+
+      // The default test page is 600 tall. A page that scrolls but packs its
+      // copy against the top would put the reassurance line near the header
+      // instead of in the middle of the page.
+      expect(
+        tester.getTopLeft(find.byKey(const Key('clarify_last_page_remaining')))
+            .dy,
+        greaterThan(150),
+      );
+    });
+  });
+
+  group('ClarifyStep — the last page copy', () {
+    test('a seeded draw is stable', () {
+      const tally = ClarifyTally(clarifiedCount: 2, skippedCount: 1);
+      final first = clarifyLastPageLine(tally, clarifyLastPageDraw(seed: 7));
+      final second = clarifyLastPageLine(tally, clarifyLastPageDraw(seed: 7));
+
+      expect(first, second);
+      expect(first, contains('2'));
+      expect(first, contains('1'));
+    });
+
+    test('the remaining line is null when nothing was set aside', () {
+      const tally = ClarifyTally(clarifiedCount: 3, skippedCount: 0);
+      expect(clarifyLastPageRemainingLine(tally, 1), isNull);
+    });
+
+    test('the remaining line names the Captures that wait', () {
+      const tally = ClarifyTally(clarifiedCount: 2, skippedCount: 3);
+      final line = clarifyLastPageRemainingLine(tally, 1);
+      expect(line, isNotNull);
+      expect(line, contains('3'));
+    });
+
+    // A single Capture is the everyday case for Daily Planning, so every
+    // wording of a count of one has to read in the singular. The pools are
+    // walked whole, not sampled: a plural that hides in one entry of one pool
+    // is still copy the user reads.
+    group('a count of one reads in the singular', () {
+      final oneClarified = <ClarifyTally>[
+        const ClarifyTally(clarifiedCount: 1, skippedCount: 0),
+        const ClarifyTally(clarifiedCount: 1, skippedCount: 1),
+        const ClarifyTally(clarifiedCount: 1, skippedCount: 3),
+      ];
+
+      final oneSetAside = <ClarifyTally>[
+        const ClarifyTally(clarifiedCount: 0, skippedCount: 1),
+        const ClarifyTally(clarifiedCount: 1, skippedCount: 1),
+        const ClarifyTally(clarifiedCount: 3, skippedCount: 1),
+      ];
+
+      test('no opening line calls one Capture a plural', () {
+        for (final tally in oneClarified) {
+          for (final line in clarifyLastPageCopyLines(tally)) {
+            expect(line, isNot(contains('1 Captures')), reason: line);
+            // The only noun an opening line can carry is the clarified
+            // count's, so a plural word there would be that count.
+            expect(line, isNot(contains('Captures')), reason: line);
+          }
+        }
+      });
+
+      test('no reassurance line calls one Capture a plural', () {
+        for (final tally in oneSetAside) {
+          for (final line in clarifyLastPageRemainingCopyLines(tally)) {
+            expect(line, isNot(contains('1 Captures')), reason: line);
+            // The reassurance line's only noun is the set-aside count's.
+            expect(line, isNot(contains('Captures')), reason: line);
+            expect(line, contains('Capture'), reason: line);
+          }
+        }
+      });
+    });
+
+    test('a sitting whose Captures are all gone claims no count', () {
+      final lines = clarifyLastPageCopyLines(
+          const ClarifyTally(clarifiedCount: 0, skippedCount: 0));
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(line, isNot(contains('0 Captures')), reason: line);
+        expect(line, isNot(contains('clarified')), reason: line);
+      }
+    });
+
+    test('a sitting that clarified nothing says so, rather than counting '
+        'zero Captures', () {
+      // Skip on the first Capture: nothing clarified, everything set aside.
+      final lines = clarifyLastPageCopyLines(
+          const ClarifyTally(clarifiedCount: 0, skippedCount: 3));
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(line, isNot(contains('0 Captures')), reason: line);
+        expect(line, contains('3'), reason: line);
+      }
+    });
+
+    test('the all-done lines do not claim the Inbox is empty', () {
+      final lines = clarifyLastPageCopyLines(
+          const ClarifyTally(clarifiedCount: 3, skippedCount: 0));
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(line, isNot(contains('stands empty')), reason: line);
+        expect(line, isNot(contains('Inbox is clear')), reason: line);
+        expect(line, isNot(contains('Nothing waits')), reason: line);
+      }
+    });
+
+    test('the last page says so when the count could not be read', () {
+      final lines =
+          clarifyLastPageCopyLines(const ClarifyTally.unavailable());
+      expect(lines, hasLength(1));
+      expect(
+        clarifyLastPageRemainingCopyLines(const ClarifyTally.unavailable()),
+        isEmpty,
+      );
     });
   });
 

@@ -4,9 +4,8 @@
 /// Both ceremonies walk through the inbox one item at a time using a
 /// [SnapshotNav<String>] of todo IDs. The step body is identical in both
 /// contexts: show a loading spinner while the snapshot loads, show the
-/// shared [_InboxCleared] completion widget once all items have been processed
-/// or the inbox is empty, and show a [ClarifyCard] for the current item
-/// otherwise.
+/// shared [_ClarifyLastPage] once all items have been processed or the inbox
+/// is empty, and show a [ClarifyCard] for the current item otherwise.
 ///
 /// Caller responsibilities:
 ///
@@ -17,29 +16,185 @@
 ///   The callee records the routing in ceremony state and advances the cursor.
 /// - Provide [onLoad] — called on the first frame when the snapshot is not
 ///   yet loaded; the callee kicks the load from the relevant notifier.
+/// - Provide [tally] — the clarified / skipped count of the snapshot, read
+///   from the database. The last page reports it.
 ///
 /// The widget has **no** hard-coded Riverpod provider dependency — it takes
 /// all ceremony-specific state as constructor arguments so both DPR and WR can
 /// pass their respective provider slices.
 ///
-/// The completion widget is intentionally **not** a constructor parameter —
-/// both ceremonies show the same "Inbox is clear" copy per
-/// CONTEXT.md ("almost no customisability" invariant). Any discrepancy between
-/// ceremonies in this step is a bug, not a feature.
+/// The last page is intentionally **not** a constructor parameter beyond its
+/// tally — both ceremonies show the same copy per CONTEXT.md ("almost no
+/// customisability" invariant). Any discrepancy between ceremonies in this
+/// step is a bug, not a feature.
 library;
+
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../models/clarify_tally.dart';
 import '../../utils/snapshot_nav.dart';
 import '../../widgets/clarify_card.dart';
 import '../../widgets/clarify_retention.dart';
 import '../../widgets/process_to_handlers.dart';
 
+/// Copy pools for the Clarify Inbox last page — Jeeves speak (DESIGN.md
+/// § Voice): first person, "sir", dry understatement, no exclamation marks.
+///
+/// Pooled so the app does not repeat itself. The line is drawn once per
+/// mount from a seedable [Random], the `intro_step.dart` idiom; the raw draw
+/// is kept rather than a pool index, so the line stays stable when the pool
+/// it indexes into changes under it.
+///
+/// Every pool has a **singular** variant, because one Capture is the everyday
+/// case and "1 Captures" is not English. The draw indexes the singular and
+/// the plural pool at the same position, so one draw reads as the same
+/// sentence either way.
+///
+/// The all-done lines speak of *this sitting's* Captures and no others. The
+/// tally counts the snapshot, so the page cannot know what else has arrived
+/// in the Inbox since; claiming the Inbox is empty would be a claim it
+/// cannot make.
+///
+/// Jeeves keeps the Captures he was handed — that is the valet's job — so
+/// "I have set them aside" is his to claim. The clarifying is the user's,
+/// and the lines do not hand it to him.
+const _clarifyAllDonePool = <String>[
+  'All {n} Captures of this sitting are clarified, sir.',
+  'Every one of the {n} Captures is clarified, sir. None of this sitting '
+      'waits in the Inbox.',
+  '{n} Captures of this sitting are clarified, sir.',
+];
+
+const _clarifyAllDoneSinglePool = <String>[
+  'The one Capture of this sitting is clarified, sir.',
+  'That Capture is clarified, sir. None of this sitting waits in the Inbox.',
+  '1 Capture of this sitting is clarified, sir.',
+];
+
+/// The Captures of the sitting are gone — every one of them deleted while
+/// the sitting ran. There is nothing to count and nothing to congratulate.
+const _clarifyNoneLeftPool = <String>[
+  'Nothing of this sitting is left to clarify, sir.',
+  'Every Capture of this sitting has left the Inbox, sir.',
+  'This sitting has no Captures left to clarify, sir.',
+];
+
+/// Nothing was clarified — the user set the whole snapshot aside. Saying
+/// "0 Captures clarified" would be a count of nothing; these lines say what
+/// happened instead.
+const _clarifyNoneClarifiedPool = <String>[
+  'Nothing was clarified, {s} set aside, sir.',
+  'I have set {s} aside, sir. Nothing was clarified.',
+  '{s} set aside, sir, and nothing clarified.',
+];
+
+const _clarifyWithSkippedPool = <String>[
+  '{c} Captures clarified and {s} set aside, sir.',
+  'I have set {s} aside, sir. The other {c} are clarified.',
+  'The sitting stands at {c} clarified and {s} set aside, sir.',
+];
+
+const _clarifyWithSkippedSinglePool = <String>[
+  '1 Capture clarified and {s} set aside, sir.',
+  'I have set {s} aside, sir. The Capture is clarified.',
+  'The sitting stands at 1 clarified and {s} set aside, sir.',
+];
+
+const _clarifyRemainingPool = <String>[
+  'The {s} Captures set aside stay in the Inbox until the next sitting, sir. '
+      'Nothing is lost.',
+  'The {s} Captures set aside will be waiting for you at the next sitting, '
+      'sir. Nothing is lost.',
+  'The {s} Captures set aside keep their place in the Inbox, sir. They wait '
+      'for the next sitting.',
+];
+
+const _clarifyRemainingSinglePool = <String>[
+  'The Capture set aside stays in the Inbox until the next sitting, sir. '
+      'Nothing is lost.',
+  'The Capture set aside will be waiting for you at the next sitting, sir. '
+      'Nothing is lost.',
+  'The Capture set aside keeps its place in the Inbox, sir. It waits for the '
+      'next sitting.',
+];
+
+/// The count could not be read. The page says so instead of spinning for
+/// ever on a number that will never arrive.
+const _clarifyUnavailableLine = 'I could not read the Inbox counts, sir.';
+
+/// The draw for the last page's copy line — a raw random draw, not a pool
+/// index. Pass [seed] for a deterministic draw in tests.
+int clarifyLastPageDraw({int? seed}) =>
+    (seed == null ? Random() : Random(seed)).nextInt(1 << 31);
+
+/// Every opening line the last page can draw for [tally], in pool order.
+///
+/// The counts are already substituted. The list is public so a test can walk
+/// every wording of a given count — the singular and the plural variant
+/// both — without asserting on the exact sentence.
+List<String> clarifyLastPageCopyLines(ClarifyTally tally) {
+  if (tally.unavailable) return const [_clarifyUnavailableLine];
+
+  if (tally.skippedCount == 0) {
+    if (tally.clarifiedCount == 0) return _clarifyNoneLeftPool;
+    final pool = tally.clarifiedCount == 1
+        ? _clarifyAllDoneSinglePool
+        : _clarifyAllDonePool;
+    return pool
+        .map((line) => line.replaceAll('{n}', '${tally.clarifiedCount}'))
+        .toList();
+  }
+
+  if (tally.clarifiedCount == 0) {
+    return _clarifyNoneClarifiedPool
+        .map((line) => line.replaceAll('{s}', '${tally.skippedCount}'))
+        .toList();
+  }
+
+  final pool = tally.clarifiedCount == 1
+      ? _clarifyWithSkippedSinglePool
+      : _clarifyWithSkippedPool;
+  return pool
+      .map((line) => line
+          .replaceAll('{c}', '${tally.clarifiedCount}')
+          .replaceAll('{s}', '${tally.skippedCount}'))
+      .toList();
+}
+
+/// The last page's opening line for [tally], taken from the pool at [draw].
+String clarifyLastPageLine(ClarifyTally tally, int draw) {
+  final lines = clarifyLastPageCopyLines(tally);
+  return lines[draw % lines.length];
+}
+
+/// Every reassurance line the last page can draw for [tally], in pool order.
+/// Empty when there is nothing to reassure about.
+List<String> clarifyLastPageRemainingCopyLines(ClarifyTally tally) {
+  if (tally.unavailable || tally.skippedCount == 0) return const [];
+  final pool = tally.skippedCount == 1
+      ? _clarifyRemainingSinglePool
+      : _clarifyRemainingPool;
+  return pool
+      .map((line) => line.replaceAll('{s}', '${tally.skippedCount}'))
+      .toList();
+}
+
+/// The last page's reassurance line: the Captures set aside keep their place
+/// until the next sitting. Null when nothing was set aside — there is then
+/// nothing left to reassure the user about.
+String? clarifyLastPageRemainingLine(ClarifyTally tally, int draw) {
+  final lines = clarifyLastPageRemainingCopyLines(tally);
+  if (lines.isEmpty) return null;
+  return lines[draw % lines.length];
+}
+
 /// Shared "Clarify Inbox" step body widget.
 ///
 /// Used by both [FocusSessionPlanningScreen] (DPR, step 0) and
 /// [PeriodicReviewScreen] (WR, step 0) so the per-item UI, load-spinner, and
-/// completion-placeholder are literally the same code across both ceremonies.
+/// last page are literally the same code across both ceremonies.
 class ClarifyStep extends StatefulWidget {
   const ClarifyStep({
     super.key,
@@ -49,6 +204,8 @@ class ClarifyStep extends StatefulWidget {
     this.onAfterComplete,
     this.onLoad,
     this.retention,
+    this.tally,
+    this.seed,
   });
 
   /// The inbox snapshot cursor for this ceremony.
@@ -82,6 +239,15 @@ class ClarifyStep extends StatefulWidget {
   /// Capture's text either (ADR-0023), which is what makes the store the only
   /// thing standing between Back and lost typing.
   final ClarifyRetention? retention;
+
+  /// The clarified / skipped count of the snapshot, read from the database by
+  /// the caller. Null while the database has not answered yet — the last page
+  /// waits for it rather than reporting a count it does not have.
+  final ClarifyTally? tally;
+
+  /// Deterministic seed for the last page's copy draw, used by tests. Null in
+  /// production.
+  final int? seed;
 
   @override
   State<ClarifyStep> createState() => _ClarifyStepState();
@@ -129,7 +295,11 @@ class _ClarifyStepState extends State<ClarifyStep> {
     }
 
     if (nav.isEmpty || nav.isComplete) {
-      return const _InboxCleared();
+      return _ClarifyLastPage(
+        snapshotLength: nav.length,
+        tally: widget.tally,
+        seed: widget.seed,
+      );
     }
 
     final index = nav.index;
@@ -153,30 +323,118 @@ class _ClarifyStepState extends State<ClarifyStep> {
   }
 }
 
-/// Canonical "Inbox is clear" completion placeholder — shown by both DPR and
-/// WR once the inbox snapshot is exhausted. Both ceremonies show the same
-/// copy because functionally there is zero difference between them at this
-/// step (same drift query, same routing choices, same next action).
-class _InboxCleared extends StatelessWidget {
-  const _InboxCleared();
+/// The Clarify Inbox step's last page — shown by both DPR and WR once the
+/// snapshot is exhausted (or empty).
+///
+/// The copy is the same in both ceremonies: what the sitting amounted to,
+/// and — only when Captures were set aside — the reassurance that they keep
+/// their place until the next sitting. The counts come from the database, so
+/// the page reports the Captures that will actually come back rather than
+/// what the ceremony believes it did.
+class _ClarifyLastPage extends StatefulWidget {
+  const _ClarifyLastPage({
+    required this.snapshotLength,
+    required this.tally,
+    this.seed,
+  });
+
+  /// How many Captures the snapshot held.
+  final int snapshotLength;
+
+  /// The clarified / skipped count of the snapshot, or null while the
+  /// database has not answered yet.
+  final ClarifyTally? tally;
+
+  /// Deterministic seed for the copy draw, used by tests. Null in production.
+  final int? seed;
+
+  @override
+  State<_ClarifyLastPage> createState() => _ClarifyLastPageState();
+}
+
+class _ClarifyLastPageState extends State<_ClarifyLastPage> {
+  /// The raw draw for this mount's copy line. Taken once, so the line does
+  /// not change under the user as the page rebuilds.
+  late final int _draw = clarifyLastPageDraw(seed: widget.seed);
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.inbox_outlined, size: 56, color: Colors.grey[300]),
-          const SizedBox(height: 16),
-          Text(
-            'Inbox is clear',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: Colors.grey[600],
+    final tally = widget.tally;
+
+    // An empty inbox has nothing to count: the line stands on its own.
+    if (widget.snapshotLength == 0) {
+      return const _LastPageBody(headline: 'Inbox is clear');
+    }
+
+    // The database has not answered yet — the page waits for the counts
+    // rather than reporting a number it does not have.
+    if (tally == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return _LastPageBody(
+      headline: clarifyLastPageLine(tally, _draw),
+      remaining: clarifyLastPageRemainingLine(tally, _draw + 1),
+    );
+  }
+}
+
+/// The last page's layout: an icon over its headline, and — when the user set
+/// Captures aside — a reassurance line under it.
+///
+/// The body scrolls, because the wizard's page view does not: on a short
+/// page, or at a large text scale, the reassurance line needs more height
+/// than the page area gives it and would otherwise be clipped. The copy keeps
+/// to the middle of the page when there is room for it.
+class _LastPageBody extends StatelessWidget {
+  const _LastPageBody({required this.headline, this.remaining});
+
+  final String headline;
+
+  /// The reassurance line, when the page has one.
+  final String? remaining;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        // At least the height of the page, so the copy sits in the middle of
+        // it rather than against the top of the scroll area.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.inbox_outlined, size: 56, color: Colors.grey[300]),
+                const SizedBox(height: 16),
+                Text(
+                  headline,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey[600],
+                  ),
+                ),
+                if (remaining != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    remaining!,
+                    key: const Key('clarify_last_page_remaining'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.grey[500],
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

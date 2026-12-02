@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_tally.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
@@ -134,8 +135,19 @@ void main() {
 
       expect(_stateOf(tester).currentStep, 1);
       expect(find.text('Clarify Inbox'), findsOneWidget);
-      expect(find.text('Step 1 of 5 · 0 / 1 processed (skipped 0)'),
-          findsOneWidget);
+      // The Clarify Inbox header subtitle reports the snapshot's tally — the
+      // same counts the step's last page shows.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FocusSessionPlanningScreen)),
+      );
+      final tally = container.read(planningInboxTallyProvider).asData!.value!;
+      expect(
+        find.text(
+          'Step 1 of 5 · '
+          '${clarifyTallySubtitle(tally, snapshotLength: 1, onLastPage: false)}',
+        ),
+        findsOneWidget,
+      );
 
       await _dispose(tester);
     });

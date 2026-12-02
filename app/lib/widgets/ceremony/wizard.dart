@@ -543,7 +543,8 @@ class ListItemFooter extends StatelessWidget {
   /// crossing to the previous step once the cursor is at the first item.
   final VoidCallback? onBack;
 
-  /// Skip handler. Should advance the per-item cursor by one.
+  /// Skip handler. Advances the per-item cursor — or, on a step whose Skip
+  /// ends the walk, sets the rest of the snapshot aside.
   final VoidCallback onSkip;
 
   /// Forward handler — crosses into the next wizard step. Null renders a

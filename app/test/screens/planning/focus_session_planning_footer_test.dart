@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_tally.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
@@ -32,6 +33,17 @@ import '../../test_helpers.dart';
 const _skipKey = Key('planning_skip');
 const _nextKey = Key('planning_next_step');
 const _slotKey = Key('planning_footer_slot');
+
+/// A clarified, actionless task — surfaces in the needs-review snapshot.
+Future<void> _insertNeedsReview(GtdDatabase db, String id) async {
+  final now = DateTime.now();
+  await db.into(db.todos).insert(TodosCompanion(
+        id: Value(id),
+        title: Value('Review $id'),
+        userId: const Value('local'),
+        createdAt: Value(now),
+      ));
+}
 
 /// An Inbox item is a Capture with `clarified_at IS NULL` (ADR-0006).
 Future<void> _insertInbox(GtdDatabase db, String id) async {
@@ -130,7 +142,7 @@ void main() {
       expect(find.byKey(_skipKey), findsOneWidget);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
 
       // Cursor is now past the end (isComplete) — footer swaps to Next step.
       expect(_stateOf(tester).inboxNav.isComplete, isTrue);
@@ -141,6 +153,100 @@ void main() {
         tester.widget<FilledButton>(find.byKey(_nextKey)).onPressed,
         isNotNull,
       );
+
+      await _dispose(tester);
+    });
+
+    testWidgets('the header subtitle and the last page agree on the tally',
+        (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advancePastIntro(tester);
+
+      // Skip sets the rest of the inbox aside: one tap, and the walk is over.
+      await tester.tap(find.byKey(_skipKey));
+      await drainRealAsync(tester);
+
+      // The last page is showing, not a spinner waiting for the counts.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(_stateOf(tester).inboxNav.isComplete, isTrue);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FocusSessionPlanningScreen)),
+      );
+      final tally = container.read(planningInboxTallyProvider).asData!.value!;
+      final expected = clarifyTallySubtitle(
+        tally,
+        snapshotLength: 2,
+        onLastPage: true,
+      );
+
+      // The step's own header subtitle carries the same counts the last page
+      // does — one tally, two surfaces, so they cannot disagree.
+      final subtitles = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data)
+          .whereType<String>()
+          .where((d) => d.startsWith('Step 1 of'))
+          .toList();
+      expect(subtitles, isNotEmpty);
+      expect(subtitles.first, endsWith(expected));
+
+      await _dispose(tester);
+    });
+
+    testWidgets('Skip on the first of three Captures shows Next step at once',
+        (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+      await _insertInbox(db, 'i3');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advancePastIntro(tester);
+
+      expect(find.byKey(_skipKey), findsOneWidget);
+
+      await tester.tap(find.byKey(_skipKey));
+      await drainRealAsync(tester);
+
+      // Skip sets the rest of the inbox aside: the walk is over, so the
+      // footer offers Next step rather than another Skip.
+      expect(_stateOf(tester).inboxNav.isComplete, isTrue);
+      expect(find.byKey(_nextKey), findsOneWidget);
+      expect(find.byKey(_skipKey), findsNothing);
+
+      await _dispose(tester);
+    });
+
+    testWidgets('Review Tasks keeps its per-item Skip', (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertNeedsReview(db, 'r1');
+      await _insertNeedsReview(db, 'r2');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advancePastIntro(tester);
+
+      // Past the inbox, into Review Tasks.
+      await tester.tap(find.byKey(_skipKey));
+      await drainRealAsync(tester);
+      await tester.tap(find.byKey(_nextKey));
+      await drainRealAsync(tester);
+
+      expect(_stateOf(tester).currentStep, 2);
+      expect(_stateOf(tester).reviewNav.length, 2);
+      expect(find.byKey(_skipKey), findsOneWidget);
+
+      await tester.tap(find.byKey(_skipKey));
+      await drainRealAsync(tester);
+
+      // Review Tasks' Skip still advances one item — it does not end the step.
+      expect(_stateOf(tester).reviewNav.index, 1);
+      expect(_stateOf(tester).reviewNav.isComplete, isFalse);
 
       await _dispose(tester);
     });
@@ -233,7 +339,7 @@ void main() {
       await _advancePastIntro(tester);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
 
       // Cross from Clarify Inbox into Review Tasks. Nothing needs review,
       // but the step still renders (CONTEXT.md § Wizard: no auto-skip).
@@ -272,7 +378,7 @@ void main() {
       final skipSlotSize = tester.getSize(find.byKey(_slotKey));
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
 
       // Next step is showing — the OutlinedButton ↔ FilledButton swap must not
       // change the slot's size.

@@ -24,12 +24,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/daos/focus_session_dao.dart' show SessionSettlement;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
+import '../models/clarify_tally.dart';
 import '../models/planned_day.dart';
 import '../models/routing_kind.dart';
 import '../services/clarification_service.dart';
 import '../utils/snapshot_nav.dart';
 import 'auth_provider.dart';
 import 'clarify_retention_provider.dart';
+import 'clarify_tally_stream.dart';
 import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'nudge_triggers.dart' show lastAnchorBefore;
@@ -535,6 +537,23 @@ final focusSessionPlanningIntroCountsProvider =
   return (inboxCount: inbox.length, reviewCount: review.length);
 });
 
+/// The clarified / skipped count of Daily Planning's inbox snapshot.
+///
+/// Reads the very snapshot the Clarify Inbox step walks
+/// ([FocusSessionPlanningState.inboxNav]), so the step's subtitle and its last
+/// page can never disagree about what was clarified and what was set aside.
+/// The counts come from the database, not from the session's routing
+/// bookkeeping, so they stay true after a Back and a re-route.
+///
+/// Null while the snapshot has not loaded — there is nothing to count yet.
+final planningInboxTallyProvider = StreamProvider<ClarifyTally?>((ref) {
+  final items = ref.watch(
+      focusSessionPlanningProvider.select((s) => s.inboxNav.items));
+  if (items == null) return Stream.value(null);
+  final db = ref.watch(databaseProvider);
+  return clarifyTallyStream(db.captureDao.watchClarifyTally(items));
+});
+
 // ---------------------------------------------------------------------------
 // Review action tracking — used to show affordances when going back
 // ---------------------------------------------------------------------------
@@ -962,8 +981,15 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     state = state.copyWith(inboxNav: state.inboxNav.previous());
   }
 
-  /// Advances the cursor without writing to the DB or recording a routing.
-  void skipInboxItem() => nextInboxItem();
+  /// Sets the rest of the inbox snapshot aside: the cursor jumps to the end
+  /// of the snapshot and the walk is over.
+  ///
+  /// Writes nothing and records no routing — the Captures that were not
+  /// reached keep their place in the Inbox and come back at the next sitting.
+  /// Back from the step's last page returns to the Capture the user skipped
+  /// from, with its draft intact.
+  void skipInboxItem() =>
+      state = state.copyWith(inboxNav: state.inboxNav.skipRest());
 
   /// State-only sibling to [_routeInboxItem]. Used by callsites where the
   /// DAO write has already happened inside the action widget

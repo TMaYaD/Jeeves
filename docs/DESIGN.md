@@ -179,7 +179,10 @@ and renders exactly one button into it:
 
 *   **Skip** — secondary, outlined, `SKIP_GREY` (`#6B7280`) foreground. Shown
     (always enabled) while the current step's per-item cursor still has items
-    to consume. It advances the cursor by one; it never crosses steps.
+    to consume. It advances the cursor by one; it never crosses steps. On
+    Daily Planning's Clarify Inbox it instead sets the rest of the snapshot
+    aside — the step jumps to its last page, and Back from there returns to
+    the skipped-from Capture.
 *   **Next step** — primary `FilledButton` in the screen's accent
     (`ACCENT_WEEKLY` `#059669` for Weekly Review, `ACCENT_DAILY` `#2563EB` for
     Daily Planning). Shown when the cursor is spent, or the step has no
@@ -195,8 +198,7 @@ While the wizard's page transition is animating, the footer slot absorbs taps.
 The footer swaps to the incoming step's widget the moment the step index
 changes, which would otherwise put an identically-positioned forward button
 under the user's finger mid-transition — a double-tap must advance exactly
-one step. This absorption is part of the Wizard contract, owned by the
-`Wizard` widget itself.
+one step. This absorption is owned by the `Wizard` widget.
 
 ### Ceremony intro step — the duration-estimate briefing
 The Daily Planning and Weekly Review wizards open on a shared intro step
@@ -245,8 +247,8 @@ clarification verdict, not a destructive escape hatch, so it earns that slot
 rather than sitting permanently beside the happy path where it would read as a
 warning. Neither verdict opens a confirmation dialog.
 
-This is the same principle as the wizard footer above — one affordance in one
-slot — applied to a terminal verdict rather than to forward progress.
+This is the wizard footer one-affordance-in-one-slot principle, applied to a
+terminal verdict.
 
 ## Voice
 

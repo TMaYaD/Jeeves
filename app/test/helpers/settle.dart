@@ -38,3 +38,22 @@ Future<void> settleWithRealAsync(WidgetTester tester, {int rounds = 1}) async {
   }
   await tester.pumpAndSettle();
 }
+
+/// Drains the real event queue and pumps frames **without** asking the tree
+/// to settle.
+///
+/// The Clarify Inbox's last page shows a spinner until the database answers
+/// with the snapshot's tally, and `pumpAndSettle` would wait for that
+/// animation to end — forever — instead of letting the real-async emission
+/// land. The pumped clock still carries the footer's button swap to its end.
+Future<void> drainRealAsync(WidgetTester tester, {int rounds = 12}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  // The wizard's page transition absorbs footer taps until it settles, and
+  // its completion callback clears that guard in a microtask — let it land
+  // before the next tap.
+  await tester.runAsync(() => pumpEventQueue());
+  await tester.pump();
+}

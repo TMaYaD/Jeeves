@@ -137,7 +137,7 @@ void main() {
       );
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
 
       // Cursor is now past the end (isComplete) — step body shows completion
       // placeholder and footer swaps to Next step.
@@ -173,7 +173,7 @@ void main() {
       );
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
 
       // Cursor is on the last real item (index=1) — Skip still shows,
       // not Next step. The DPR contract: "Next step" only after isComplete.
@@ -182,7 +182,7 @@ void main() {
       expect(find.byKey(_nextKey), findsNothing);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
 
       // Cursor is now past the end (isComplete) — footer swaps to Next step.
       expect(_stateOf(tester).inboxNav.isComplete, isTrue);
@@ -221,7 +221,7 @@ void main() {
       expect(find.byKey(_skipKey), findsOneWidget);
 
       await tester.tap(find.byKey(_skipKey));
-      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
 
       final after = _stateOf(tester);
       // Skip is pure cursor navigation: the snapshot is untouched, only the

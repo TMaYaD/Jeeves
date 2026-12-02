@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/daos/capture_dao.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_tally.dart';
+import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import '../test_helpers.dart';
 
@@ -339,6 +341,72 @@ void main() {
       expect(await db.select(db.captures).get(), hasLength(1));
       expect(await db.select(db.captureAttachments).get(), hasLength(1));
       expect(recording.keys, ['captures/c1']);
+    });
+  });
+
+  group('watchClarifyTally', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() => db.close());
+
+    test('an untouched snapshot counts as all skipped', () async {
+      await db.captureDao.insertCapture(_capture(id: 'c1', title: 'One'));
+      await db.captureDao.insertCapture(_capture(id: 'c2', title: 'Two'));
+      await db.captureDao.insertCapture(_capture(id: 'c3', title: 'Three'));
+
+      final tally =
+          await db.captureDao.watchClarifyTally(['c1', 'c2', 'c3']).first;
+      expect(tally.clarifiedCount, 0);
+      expect(tally.skippedCount, 3);
+    });
+
+    test('a routed and a discarded Capture count as clarified', () async {
+      await db.captureDao.insertCapture(_capture(id: 'c1', title: 'One'));
+      await db.captureDao.insertCapture(_capture(id: 'c2', title: 'Two'));
+      await db.captureDao.insertCapture(_capture(id: 'c3', title: 'Three'));
+
+      // A routing stamps `clarified_at`...
+      await db.captureDao.stampClarified('c1');
+      // ...and so does the zero-Outcome discard verdict.
+      await DaoClarificationService(db).discardCapture('c2');
+
+      final tally =
+          await db.captureDao.watchClarifyTally(['c1', 'c2', 'c3']).first;
+      expect(tally.clarifiedCount, 2);
+      expect(tally.skippedCount, 1);
+    });
+
+    test('the tally re-emits when a Capture is clarified', () async {
+      await db.captureDao.insertCapture(_capture(id: 'c1', title: 'One'));
+      await db.captureDao.insertCapture(_capture(id: 'c2', title: 'Two'));
+
+      final emissions = <ClarifyTally>[];
+      final sub = db.captureDao.watchClarifyTally(['c1', 'c2']).listen(emissions.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      await db.captureDao.stampClarified('c1');
+      await pumpEventQueue();
+
+      expect(emissions.first.clarifiedCount, 0);
+      expect(emissions.last.clarifiedCount, 1);
+      expect(emissions.last.skippedCount, 1);
+    });
+
+    test('an id that is not in the table counts in neither column', () async {
+      await db.captureDao.insertCapture(_capture(id: 'c1', title: 'One'));
+
+      final tally = await db.captureDao
+          .watchClarifyTally(['c1', 'c-gone']).first;
+      expect(tally.clarifiedCount, 0);
+      expect(tally.skippedCount, 1);
+    });
+
+    test('an empty snapshot tallies zero and zero', () async {
+      final tally = await db.captureDao.watchClarifyTally([]).first;
+      expect(tally.clarifiedCount, 0);
+      expect(tally.skippedCount, 0);
     });
   });
 }

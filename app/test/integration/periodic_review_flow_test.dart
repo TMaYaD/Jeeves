@@ -106,8 +106,9 @@ void main() {
 
       await notifier.goToStep(PeriodicReviewNotifier.kStepInbox);
       // Single inbox item: skipping it past the cursor moves the wizard into
-      // the "Inbox is clear" terminal state. The next advanceStep crosses
-      // out of Inbox. Empty steps (Waiting For, Next, Someday/Maybe)
+      // the Clarify Inbox's last page, which reports the sitting's tally.
+      // The next advanceStep crosses out of Inbox. Empty steps (Waiting For,
+      // Next, Someday/Maybe)
       // no longer auto-skip — they show an inline empty-state; the user
       // clicks Next to proceed. Walk each one manually.
       notifier.advanceInbox();
