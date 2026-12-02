@@ -29,7 +29,6 @@ import '../providers/nudge_triggers.dart'
     show unfinishedCeremonyTriggerProvider, unfinishedReviewTriggerProvider;
 import '../providers/periodic_review_settings_provider.dart'
     show periodicReviewBannerEnabledProvider;
-import '../providers/inbox_provider.dart' show inboxNotifierProvider;
 import '../providers/shutdown_settings_provider.dart';
 import '../providers/task_detail_provider.dart' show taskDetailTodoProvider;
 import '../providers/system_trust_provider.dart'
@@ -37,8 +36,8 @@ import '../providers/system_trust_provider.dart'
         inboxTooFullProvider,
         unprocessedCaptureCountProvider,
         weeklyReviewDaysLateProvider;
-import '../screens/inbox/inbox_clarify_screen.dart'
-    show inboxClarifySequenceLocation;
+import '../screens/inbox/clarify_inbox_flow_screen.dart'
+    show ClarifyInboxFlowScreen;
 
 /// True iff the in-app Banner for [ritual] is enabled in user settings.
 /// Each Ritual has its own enabled flag because the user might want to
@@ -130,12 +129,10 @@ class NudgeSurfaceContent {
   final Color inkMuted;
   final IconData icon;
 
-  /// Opens the Ceremony, for Inbox too full the oldest Capture, or for a live
-  /// Focus, Focus Mode.
+  /// Opens the Ceremony, for Inbox too full the Clarify Inbox flow, or for a
+  /// live Focus, Focus Mode.
   final Future<void> Function(BuildContext context) open;
 }
-
-bool _openingInboxClarification = false;
 
 NudgeSurfaceContent nudgeSurfaceContent(WidgetRef ref, NudgeSurfaceHead head) {
   switch (head) {
@@ -179,20 +176,12 @@ NudgeSurfaceContent nudgeSurfaceContent(WidgetRef ref, NudgeSurfaceHead head) {
         inkMuted: skin.inkMuted,
         icon: skin.icon,
         open: (context) async {
-          // The Banner and the Now screen's button share this operation; a
-          // second tap while the lookup is pending must not push a second
-          // clarification route.
-          if (_openingInboxClarification) return;
-          _openingInboxClarification = true;
-          try {
-            final id =
-                await ref.read(inboxNotifierProvider).oldestInboxCaptureId();
-            if (!context.mounted) return;
-            context
-                .push(id == null ? '/inbox' : inboxClarifySequenceLocation(id));
-          } finally {
-            _openingInboxClarification = false;
-          }
+          // The Banner and the Now screen's button share this operation: the
+          // one-step flow opens on the oldest Capture itself, so there is no
+          // lookup to race here. The route is pushed the moment the button is
+          // tapped, so the flow covers the Banner before a second tap could
+          // reach it.
+          await context.push(ClarifyInboxFlowScreen.routePath);
         },
       );
     case RitualHead(:final ritual):
