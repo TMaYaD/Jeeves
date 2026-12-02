@@ -1,0 +1,452 @@
+/// Journey: Evening Shutdown's Defer, end to end over a real store (issue
+/// #1235).
+///
+/// On the Resolve Unfinished card, **Defer** opens the same chooser the
+/// re-clarify prompt opens: a **Time context** on the Outcome's current
+/// Action, or **Someday/Maybe**. The time is held in memory until Close Day
+/// and written there, in the same transaction as the Disposition.
+///
+/// The journey runs on the real screen against a real in-memory database, so
+/// every assertion is a statement about the rows the app reads.
+///
+/// The clock is fixed: Monday 23 November 2026, so the time the user picks —
+/// Thursday — is a day away, and moving the clock to Thursday is what brings
+/// the Outcome back.
+@TestOn('!browser')
+library;
+
+import 'package:drift/drift.dart' show Variable;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart' hide Action;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/clock_provider.dart';
+import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/evening_shutdown_provider.dart';
+import 'package:jeeves/providers/focus_session_planning_provider.dart';
+import 'package:jeeves/providers/gtd_lists_provider.dart';
+import 'package:jeeves/providers/time_context_provider.dart';
+import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
+import 'package:jeeves/services/notification_service.dart';
+
+import '../helpers/settle.dart';
+import '../test_helpers.dart';
+
+const _userId = 'local';
+
+/// The Outcomes on the session's Plan, in the order the card shows them.
+const _first = 'first';
+const _second = 'second';
+const _third = 'third';
+
+/// An Outcome on Next that is **not** in the session: the control the list
+/// checks read against, because the rolled-over one cannot be — being
+/// preselected takes it out of Up Next.
+const _control = 'control';
+
+/// Monday 23 November 2026, 20:00 — the day the session starts and closes.
+final _monday = DateTime(2026, 11, 23, 20);
+
+/// Thursday 26 November 2026, 09:00 — the day the deferred time opens.
+final _thursday = DateTime(2026, 11, 26, 9);
+
+const _nextStep = Key('shutdown_next_step');
+const _back = Key('shutdown_back');
+
+/// The ids a stream provider currently holds, read with a listener open so the
+/// stream keeps running (docs/TESTING.md § Frontend).
+///
+/// [done] is the content the caller waits for — a **positive** condition, as
+/// in "the list holds this Outcome". When it is given and never arrives, the
+/// read fails: a list that never loaded has no ids, and an absence check on an
+/// empty list passes without ever having looked at anything.
+Future<Set<String>> _idsOf(
+  ProviderContainer c,
+  StreamProvider<List<Todo>> provider, {
+  bool Function(Set<String> ids)? done,
+}) async {
+  final sub = c.listen(provider, (_, _) {});
+  try {
+    for (var i = 0; i < 200; i++) {
+      final value = sub.read();
+      if (value.hasValue) {
+        final ids = {for (final t in value.value!) t.id};
+        // A stream provider keeps its last value, so "has a value" is not
+        // "has the value we are waiting for": wait for the content.
+        if (done == null || done(ids)) return ids;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    final value = sub.read();
+    if (value.hasValue) {
+      final ids = {for (final t in value.value!) t.id};
+      if (done == null || done(ids)) return ids;
+    }
+    if (done != null) {
+      fail('The list did not reach the awaited content before the timeout.');
+    }
+    return <String>{};
+  } finally {
+    sub.close();
+  }
+}
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  late GtdDatabase db;
+  late String sessionId;
+  late ProviderContainer container;
+  late DateTime clock;
+
+  /// Stages the Outcomes and opens the session over [planIds].
+  ///
+  /// [withoutCurrentAction] names Outcomes that are given no current Action,
+  /// and [offPlan] names Outcomes that are on Next but were never in the
+  /// session.
+  Future<void> stage(
+    List<String> planIds, {
+    List<String> withoutCurrentAction = const [],
+    List<String> offPlan = const [],
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    db = GtdDatabase(NativeDatabase.memory());
+    clock = _monday;
+
+    for (final id in [...planIds, ...offPlan]) {
+      await db.todoDao.insertOutcome(
+        id: id,
+        title: 'Outcome $id',
+        userId: _userId,
+        now: _monday,
+      );
+      if (withoutCurrentAction.contains(id)) continue;
+      await db.actionDao.setCurrentAction(
+        id,
+        'the next move for $id',
+        now: _monday,
+      );
+    }
+
+    // The session starts on the journey's Monday, so the day Evening
+    // Shutdown closes is pinned too.
+    sessionId = await db.focusSessionDao.openSession(
+      userId: _userId,
+      taskIds: planIds,
+      now: _monday,
+    );
+
+    container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      clockProvider.overrideWith((ref) => () => clock),
+      notificationServiceProvider
+          .overrideWithValue(StubNotificationService()),
+    ]);
+  }
+
+  /// Mounts the real ritual and crosses to "Resolve Unfinished" with the
+  /// footer's Next button.
+  Future<void> mount(WidgetTester tester) async {
+    final router = GoRouter(
+      initialLocation: '/shutdown',
+      routes: [
+        GoRoute(
+          path: '/shutdown',
+          builder: (_, _) => const ShutdownRitualScreen(),
+        ),
+        GoRoute(
+          path: '/focus',
+          builder: (_, _) => const Scaffold(body: Text('execution home')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    await settleWithRealAsync(tester);
+    await tester.tap(find.byKey(_nextStep));
+    await settleWithRealAsync(tester);
+  }
+
+  /// Takes the tree and the container down, inside the test body: the
+  /// shutdown rule arms a timer, and Flutter checks for pending timers before
+  /// `tearDown` runs.
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      container.dispose();
+      await pumpEventQueue();
+    });
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  /// Taps a label on the Resolve Unfinished card.
+  ///
+  /// The card is taller than the test surface, so the target is scrolled into
+  /// view first.
+  Future<void> tapCard(WidgetTester tester, String label) async {
+    final finder = find.text(label);
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await settleWithRealAsync(tester);
+  }
+
+  /// Taps a row of the Defer chooser.
+  Future<void> tapChooser(WidgetTester tester, String key) async {
+    await tester.tap(find.byKey(Key(key)));
+    await settleWithRealAsync(tester);
+  }
+
+  /// Picks Thursday in the time sheet and saves it.
+  Future<void> pickThursday(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('time_context_day_4')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('time_context_save')));
+    await settleWithRealAsync(tester);
+  }
+
+  /// Whether the resolution button with [label] shows as previously
+  /// selected: the thicker, tinted border is how the card says so.
+  bool isPreviouslySelected(WidgetTester tester, String label) {
+    final container = tester.widget<Container>(
+      find
+          .ancestor(of: find.text(label), matching: find.byType(Container))
+          .first,
+    );
+    final decoration = container.decoration as BoxDecoration;
+    final border = decoration.border! as Border;
+    return border.top.color != Colors.transparent;
+  }
+
+  /// The Disposition the closed session recorded for [outcomeId].
+  Future<String?> disposition(WidgetTester tester, String outcomeId) async {
+    final rows = await tester.runAsync(() => db.customSelect(
+          'SELECT disposition FROM focus_session_tasks '
+          'WHERE focus_session_id = ? AND task_id = ?',
+          variables: [
+            Variable<String>(sessionId),
+            Variable<String>(outcomeId),
+          ],
+        ).get());
+    return rows!.single.read<String?>('disposition');
+  }
+
+  /// The current Action of [outcomeId].
+  Future<Action?> currentAction(WidgetTester tester, String outcomeId) async {
+    final action = await tester
+        .runAsync<Action?>(() => db.actionDao.getCurrentAction(outcomeId));
+    return action;
+  }
+
+  /// Closes the day.
+  Future<void> closeDay(WidgetTester tester) async {
+    expect(container.read(eveningShutdownProvider).currentStep, 2);
+    // The button fades in after the moon-rise animation.
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.text('Close Day'));
+    await settleWithRealAsync(tester);
+  }
+
+  group('Defer on Resolve Unfinished', () {
+    setUp(() => stage([_first, _second, _third], offPlan: [_control]));
+    tearDown(() async => db.close());
+
+    testWidgets(
+        'all three choices reach Close Day: the time is written there, the '
+        'Someday/Maybe Intent changes there, and the rolled-over Outcome is '
+        'the only one preselected', (tester) async {
+      try {
+        await mount(tester);
+
+        // The first Outcome: Defer → Set a Time context → Thursday.
+        await tapCard(tester, 'Defer');
+        await tapChooser(tester, 'defer_chooser_time_context');
+        await pickThursday(tester);
+
+        // The second: Defer → Someday/Maybe.
+        await tapCard(tester, 'Defer');
+        await tapChooser(tester, 'defer_chooser_someday');
+
+        // The third: Roll Over to Tomorrow.
+        await tapCard(tester, 'Roll Over to Tomorrow');
+
+        // Before Close Day nothing has been written: the time is held, and
+        // no Intent has changed.
+        expect((await currentAction(tester, _first))!.timeContext, isNull);
+        for (final id in [_first, _second, _third]) {
+          final row = await tester.runAsync(() => db.todoDao.getTodo(id));
+          expect(row!.intent, 'next');
+        }
+
+        await closeDay(tester);
+
+        // The first: still on Next, with the time on the same Action.
+        final first = await currentAction(tester, _first);
+        expect(first!.actionText, 'the next move for $_first');
+        expect(first.timeContext, '{"days":[4]}');
+        expect((await tester.runAsync(() => db.todoDao.getTodo(_first)))!.intent,
+            'next');
+        expect(await disposition(tester, _first), 'leave');
+
+        // The second: Someday/Maybe.
+        expect((await tester.runAsync(() => db.todoDao.getTodo(_second)))!.intent,
+            'maybe');
+        expect(await disposition(tester, _second), 'maybe');
+
+        // The third: the only one preselected in the next plan.
+        final rolloverIds =
+            await tester.runAsync(db.focusSessionDao.getLastClosedSessionRolloverTaskIds);
+        expect(rolloverIds, unorderedEquals([_third]));
+
+        // The Outcome deferred to a time stays on Next, but its time is not
+        // open until Thursday, so it is off the Next List and off Up Next.
+        final nextIds = await tester.runAsync(
+          () => _idsOf(container, nextProvider,
+              done: (ids) => ids.contains(_control)),
+        );
+        expect(nextIds, contains(_control));
+        expect(nextIds, isNot(contains(_first)));
+        final upNextIds = await tester.runAsync(
+          () => _idsOf(container, nextForFocusSessionPlanningProvider,
+              done: (ids) => ids.contains(_control)),
+        );
+        expect(upNextIds, contains(_control));
+        expect(upNextIds, isNot(contains(_first)));
+
+        // On Thursday its time opens and it is back.
+        clock = _thursday;
+        container.invalidate(timeContextBoundaryTickProvider);
+        container.invalidate(plannedDayTimeProvider);
+        final backIds = await tester.runAsync(
+          () => _idsOf(container, nextProvider,
+              done: (ids) => ids.contains(_first)),
+        );
+        expect(backIds, contains(_first));
+        final backUpNextIds = await tester.runAsync(
+          () => _idsOf(container, nextForFocusSessionPlanningProvider,
+              done: (ids) => ids.contains(_first)),
+        );
+        expect(backUpNextIds, contains(_first));
+      } finally {
+        await unmount(tester);
+      }
+    });
+
+    testWidgets('backing out of either sheet leaves the card as it was',
+        (tester) async {
+      try {
+        await mount(tester);
+
+        // Dismiss the chooser.
+        await tapCard(tester, 'Defer');
+        await tester.tapAt(const Offset(10, 10));
+        await settleWithRealAsync(tester);
+
+        expect(find.text('the next move for $_first'), findsOneWidget);
+        expect(container.read(eveningShutdownProvider).dispositions, isEmpty);
+        expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);
+        expect((await currentAction(tester, _first))!.timeContext, isNull);
+
+        // Open it again and dismiss the time sheet.
+        await tapCard(tester, 'Defer');
+        await tapChooser(tester, 'defer_chooser_time_context');
+        await tester.tapAt(const Offset(10, 10));
+        await settleWithRealAsync(tester);
+
+        expect(find.text('the next move for $_first'), findsOneWidget);
+        expect(container.read(eveningShutdownProvider).dispositions, isEmpty);
+        expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);
+        expect((await currentAction(tester, _first))!.timeContext, isNull);
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
+  group('Going back and choosing again', () {
+    setUp(() => stage([_first, _second]));
+    tearDown(() async => db.close());
+
+    /// Defers the first Outcome to Thursday, goes back to it, and chooses
+    /// [choice] instead: the time is gone, and the Outcome takes the
+    /// Disposition the new choice means.
+    Future<void> changeYourMind(WidgetTester tester, String choice) async {
+      await mount(tester);
+
+      await tapCard(tester, 'Defer');
+      await tapChooser(tester, 'defer_chooser_time_context');
+      await pickThursday(tester);
+
+      // Back returns to the card the time was chosen on.
+      await tester.tap(find.byKey(_back));
+      await settleWithRealAsync(tester);
+      expect(find.text('the next move for $_first'), findsOneWidget);
+      expect(isPreviouslySelected(tester, 'Defer'), isTrue,
+          reason: 'Defer is the choice the user made');
+      expect(isPreviouslySelected(tester, 'Return to Next'), isFalse);
+
+      await tapCard(tester, choice);
+
+      // Resolve the second Outcome, so the ritual reaches Close Day.
+      await tapCard(tester, 'Return to Next');
+
+      await closeDay(tester);
+    }
+
+    testWidgets('choosing Roll Over leaves no time behind', (tester) async {
+      try {
+        await changeYourMind(tester, 'Roll Over to Tomorrow');
+
+        expect(await disposition(tester, _first), 'rollover');
+        expect((await currentAction(tester, _first))!.timeContext, isNull);
+      } finally {
+        await unmount(tester);
+      }
+    });
+
+    testWidgets('choosing Return to Next leaves no time behind',
+        (tester) async {
+      try {
+        await changeYourMind(tester, 'Return to Next');
+
+        expect(await disposition(tester, _first), 'leave');
+        expect((await currentAction(tester, _first))!.timeContext, isNull);
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
+  group('Defer with no current Action', () {
+    setUp(() => stage([_first], withoutCurrentAction: [_first]));
+    tearDown(() async => db.close());
+
+    testWidgets('only Someday/Maybe is on offer, and it sets the Intent at '
+        'Close Day', (tester) async {
+      try {
+        await mount(tester);
+
+        await tapCard(tester, 'Defer');
+        expect(find.text('Set a Time context'), findsNothing);
+        expect(find.text('Someday/Maybe'), findsOneWidget);
+
+        await tapChooser(tester, 'defer_chooser_someday');
+        await closeDay(tester);
+
+        expect((await tester.runAsync(() => db.todoDao.getTodo(_first)))!.intent,
+            'maybe');
+        expect(await disposition(tester, _first), 'maybe');
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+}
