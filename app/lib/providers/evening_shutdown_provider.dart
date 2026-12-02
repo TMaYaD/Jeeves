@@ -641,10 +641,12 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
   final windowsAsync = ref.watch(currentTimeWindowsProvider);
   final contextsAsync = ref.watch(currentTimeContextsProvider);
   if (windowsAsync.hasError) {
-    return AsyncError(windowsAsync.error!, windowsAsync.stackTrace);
+    return AsyncError(
+        windowsAsync.error!, windowsAsync.stackTrace ?? StackTrace.current);
   }
   if (contextsAsync.hasError) {
-    return AsyncError(contextsAsync.error!, contextsAsync.stackTrace);
+    return AsyncError(
+        contextsAsync.error!, contextsAsync.stackTrace ?? StackTrace.current);
   }
   final windows = windowsAsync.value;
   final contexts = contextsAsync.value;
@@ -710,6 +712,6 @@ List<DateTime> ordinaryNextPlanDays({
   final local = now.toLocal();
   final today = DateTime(local.year, local.month, local.day);
   final tomorrow = DateTime(local.year, local.month, local.day + 1);
-  if (closingDay < habitDayKey(local)) return [today, tomorrow];
+  if (closingDay.compareTo(habitDayKey(local)) < 0) return [today, tomorrow];
   return [tomorrow];
 }

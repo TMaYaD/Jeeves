@@ -1184,7 +1184,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {  bool _
             break;
           }
         }
-      case NextActionPhrase(:final phrase):
+      case NextActionPhrase(text: final phrase):
         actionText = phrase;
     }
     if (picked == null && actionText == null) return;
@@ -1202,6 +1202,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {  bool _
       }
     }
 
+    if (!mounted) return;
     // The time sheet opens on the picked Action's own time, so a time is
     // edited rather than retyped. "Clear" is not offered: there is nothing
     // here to clear — the user is setting a time, not removing one.

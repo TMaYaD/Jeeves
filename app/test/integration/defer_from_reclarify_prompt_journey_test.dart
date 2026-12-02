@@ -26,8 +26,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:jeeves/database/daos/focus_session_dao.dart'
-    show SessionSettlement;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -105,7 +103,7 @@ Future<Set<String>> _idsOf(
     }
     return const {};
   } finally {
-    await sub.close();
+    sub.close();
   }
 }
 
