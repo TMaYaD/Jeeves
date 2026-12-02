@@ -6,22 +6,35 @@ import 'package:flutter/material.dart';
 /// side by side. Below it they stack, timeline first.
 const double planTimelineWideBreakpointWidth = 840;
 
+/// The width, in logical pixels, of the Plan's pane when the two sit side by
+/// side. The Plan's rows are built for a 360 dp phone, so they keep that
+/// width and the timeline takes the rest.
+const double planTimelinePlanPaneWidth = 360;
+
 /// The Plan rows and the day timeline, each under its own heading.
 ///
 /// Stacked on a narrow screen (timeline, divider, Plan rows); two panes on a
 /// wide one (Plan rows left, timeline right). There is no third panel. Meant
 /// to sit inside a scroll view: it never expands vertically.
+///
+/// The timeline is built by [timelineBuilder], which is told whether the
+/// layout is the wide one: the day is drawn at a different scale in the two
+/// panes.
 class PlanAndTimelineLayout extends StatelessWidget {
   const PlanAndTimelineLayout({
     super.key,
     required this.timelineHeading,
-    required this.timeline,
+    required this.timelineBuilder,
     required this.planHeading,
     required this.planChildren,
   });
 
   final String timelineHeading;
-  final Widget timeline;
+
+  /// Builds the timeline for the layout it is drawn in: the wide one gives
+  /// the day more room, and the day is drawn at a larger scale there.
+  final Widget Function(bool isWide) timelineBuilder;
+
   final String planHeading;
   final List<Widget> planChildren;
 
@@ -39,7 +52,7 @@ class PlanAndTimelineLayout extends StatelessWidget {
         final timelinePane = <Widget>[
           Text(timelineHeading, style: _headingStyle),
           const SizedBox(height: 16),
-          timeline,
+          timelineBuilder(isWide),
         ];
         final planPane = <Widget>[
           Text(planHeading, style: _headingStyle),
@@ -51,7 +64,8 @@ class PlanAndTimelineLayout extends StatelessWidget {
             key: const ValueKey('plan-timeline-two-panes'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
+              SizedBox(
+                width: planTimelinePlanPaneWidth,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: planPane,

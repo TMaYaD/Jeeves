@@ -135,19 +135,24 @@ class FocusScreen extends ConsumerWidget {
                         children: [
                           PlanAndTimelineLayout(
                             timelineHeading: "Today's Schedule",
-                            timeline: planningDone && sortedTasks.isNotEmpty
-                                ? _NowTimeline(
-                                    session: activeSession,
-                                    // Plan order, not the due-date order of the
-                                    // rows: Autoflow places in Plan position
-                                    // order.
-                                    tasks: tasks,
-                                  )
-                                : Text(
-                                    'Nothing is planned for today yet.',
-                                    style: TextStyle(
-                                        fontSize: 14, color: Colors.grey[400]),
-                                  ),
+                            timelineBuilder: (isWide) =>
+                                planningDone && sortedTasks.isNotEmpty
+                                    ? _NowTimeline(
+                                        session: activeSession,
+                                        // Plan order, not the due-date order of
+                                        // the rows: Autoflow places in Plan
+                                        // position order.
+                                        tasks: tasks,
+                                        pixelsPerMinute: isWide
+                                            ? dayTimelineWidePixelsPerMinute
+                                            : dayTimelinePhonePixelsPerMinute,
+                                      )
+                                    : Text(
+                                        'Nothing is planned for today yet.',
+                                        style: TextStyle(
+                                            fontSize: 14,
+                                            color: Colors.grey[400]),
+                                      ),
                             // Re-plan lives in the shared title bar's
                             // page-action slot now (AppShell, #499), not in a
                             // bespoke ⋮ here.
@@ -609,10 +614,18 @@ class _PrimaryCallout extends StatelessWidget {
 /// The day timeline on the Now screen: the open session's Plan at its suggested
 /// times, with the times the user set. Starts from the session's own start.
 class _NowTimeline extends ConsumerWidget {
-  const _NowTimeline({required this.session, required this.tasks});
+  const _NowTimeline({
+    required this.session,
+    required this.tasks,
+    required this.pixelsPerMinute,
+  });
 
   final FocusSession session;
   final List<Todo> tasks;
+
+  /// The pixels one minute of the day takes: the day is drawn at a larger
+  /// scale in the wide layout, where it has the room.
+  final double pixelsPerMinute;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -679,6 +692,7 @@ class _NowTimeline extends ConsumerWidget {
             taskId: outcomeId,
             pinnedStartAt: startAt,
           ),
+      pixelsPerMinute: pixelsPerMinute,
     );
   }
 }

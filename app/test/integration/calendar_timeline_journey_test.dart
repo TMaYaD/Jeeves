@@ -12,6 +12,7 @@ import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/services/calendar/calendar_types.dart';
 import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
@@ -121,10 +122,11 @@ void main() {
   /// notices above the timeline shift it on screen, so a tile is measured from
   /// the timeline's own top.
   double tileMinute(WidgetTester tester, String outcomeId) =>
-      tester
-          .getTopLeft(find.byKey(Key('day_timeline_tile_${outcomeId}_1')))
-          .dy -
-      tester.getTopLeft(find.byType(DragTarget<String>)).dy;
+      (tester
+              .getTopLeft(find.byKey(Key('day_timeline_tile_${outcomeId}_1')))
+              .dy -
+          tester.getTopLeft(find.byType(DragTarget<String>)).dy) /
+      dayTimelinePhonePixelsPerMinute;
 
   testWidgets('events are drawn and the Plan is laid out around them',
       (tester) async {

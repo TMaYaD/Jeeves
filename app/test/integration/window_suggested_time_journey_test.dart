@@ -24,6 +24,7 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
@@ -142,10 +143,11 @@ void main() {
 
   /// Minutes from the top of the timeline to a tile's start.
   double tileMinute(WidgetTester tester, String outcomeId) =>
-      tester
-          .getTopLeft(find.byKey(Key('day_timeline_tile_${outcomeId}_1')))
-          .dy -
-      tester.getTopLeft(find.byType(DragTarget<String>)).dy;
+      (tester
+              .getTopLeft(find.byKey(Key('day_timeline_tile_${outcomeId}_1')))
+              .dy -
+          tester.getTopLeft(find.byType(DragTarget<String>)).dy) /
+      dayTimelinePhonePixelsPerMinute;
 
   testWidgets('an Outcome on a named window, picked into an empty plan, '
       'is suggested inside the window', (tester) async {

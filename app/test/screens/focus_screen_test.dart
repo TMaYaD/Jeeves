@@ -827,6 +827,8 @@ void main() {
       addTearDown(db.close);
       await pumpPastLimit(tester, db);
 
+      // The day timeline is taller now, so the row may be below the fold.
+      await tester.ensureVisible(startButton());
       await tester.tap(startButton());
       await settle(tester);
 
@@ -840,6 +842,8 @@ void main() {
       addTearDown(db.close);
       await pumpPastLimit(tester, db);
 
+      // The day timeline is taller now, so the row may be below the fold.
+      await tester.ensureVisible(startButton());
       await tester.tap(startButton());
       await settle(tester);
       await tester.tap(find.byKey(const Key('timeboxed_gate_stop')));
@@ -855,6 +859,8 @@ void main() {
       addTearDown(db.close);
       await pumpPastLimit(tester, db);
 
+      // The day timeline is taller now, so the row may be below the fold.
+      await tester.ensureVisible(startButton());
       await tester.tap(startButton());
       await settle(tester);
       await tester.tap(find.byKey(const Key('timeboxed_gate_regardless')));
@@ -888,8 +894,11 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      await tester.tap(find.descendant(
-          of: find.byType(OutcomeRow), matching: find.byType(FilledButton)));
+      final start = find.descendant(
+          of: find.byType(OutcomeRow), matching: find.byType(FilledButton));
+      // The day timeline is taller now, so the row may be below the fold.
+      await tester.ensureVisible(start);
+      await tester.tap(start);
       await tester.pump();
       await tester.runAsync(() => pumpEventQueue());
       await tester.pumpAndSettle();
