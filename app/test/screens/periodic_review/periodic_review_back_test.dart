@@ -131,5 +131,41 @@ void main() {
       await _dispose(tester);
     });
 
+    testWidgets(
+        'system back after Skip on Process Inbox returns to the Capture the '
+        'user skipped from', (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+      await _insertInbox(db, 'i3');
+      final (widget, container) = _app(db);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(widget);
+      await _settle(tester);
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.goToStep(PeriodicReviewNotifier.kStepInbox);
+      await tester.pumpAndSettle();
+
+      // Move to the second Capture, then Skip from there: the walk ends and
+      // the cursor jumps past the last Capture.
+      notifier.advanceInbox();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('periodic_review_skip')));
+      await tester.pumpAndSettle();
+      expect(container.read(periodicReviewProvider).inboxNav.isComplete, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      final state = container.read(periodicReviewProvider);
+      expect(state.inboxNav.index, 1,
+          reason: 'Back returns to the Capture the user skipped from, not to '
+              'the last one in the snapshot');
+      expect(state.currentStep, PeriodicReviewNotifier.kStepInbox,
+          reason: 'no step change while the cursor can retreat');
+
+      await _dispose(tester);
+    });
+
   });
 }

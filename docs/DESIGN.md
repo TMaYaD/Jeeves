@@ -180,9 +180,9 @@ and renders exactly one button into it:
 *   **Skip** — secondary, outlined, `SKIP_GREY` (`#6B7280`) foreground. Shown
     (always enabled) while the current step's per-item cursor still has items
     to consume. It advances the cursor by one; it never crosses steps. On
-    Daily Planning's Clarify Inbox it instead sets the rest of the snapshot
-    aside — the step jumps to its last page, and Back from there returns to
-    the skipped-from Capture.
+    Daily Planning's Clarify Inbox and the Weekly Review's Process Inbox it
+    instead sets the rest of the snapshot aside — the step jumps to its last
+    page, and Back from there returns to the skipped-from Capture.
 *   **Next step** — primary `FilledButton` in the screen's accent
     (`ACCENT_WEEKLY` `#059669` for Weekly Review, `ACCENT_DAILY` `#2563EB` for
     Daily Planning). Shown when the cursor is spent, or the step has no

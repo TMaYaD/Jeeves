@@ -154,5 +154,42 @@ void main() {
       notifier.previousSomeday();
       expect(container.read(periodicReviewProvider).somedayNav.index, 0);
     });
+
+    test('skipInbox sets the rest of the snapshot aside without a routing',
+        () async {
+      await _insertInbox(db, 'a');
+      await _insertInbox(db, 'b');
+      await _insertInbox(db, 'c');
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.loadInboxSnapshot();
+      notifier.advanceInbox();
+      expect(container.read(periodicReviewProvider).inboxNav.index, 1);
+
+      notifier.skipInbox();
+
+      final state = container.read(periodicReviewProvider);
+      expect(state.inboxNav.index, 3,
+          reason: 'Skip jumps the cursor to the end of the snapshot');
+      expect(state.inboxNav.isComplete, isTrue);
+      expect(state.inboxNav.skippedFromIndex, 1,
+          reason: 'Back returns to the Capture the user skipped from');
+      expect(state.inboxRoutings, isEmpty,
+          reason: 'a set-aside Capture is not a routed one');
+    });
+
+    test('advanceInbox still advances one Capture at a time', () async {
+      await _insertInbox(db, 'a');
+      await _insertInbox(db, 'b');
+      await _insertInbox(db, 'c');
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.loadInboxSnapshot();
+
+      notifier.advanceInbox();
+
+      expect(container.read(periodicReviewProvider).inboxNav.index, 1);
+      expect(container.read(periodicReviewProvider).inboxNav.isComplete, isFalse);
+    });
   });
 }
