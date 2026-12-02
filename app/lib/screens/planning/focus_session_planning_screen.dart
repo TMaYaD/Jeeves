@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/ceremony_item_cost.dart';
 import '../../models/clarify_tally.dart';
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
@@ -176,11 +177,11 @@ class _FocusSessionPlanningScreenState
   // ---------------------------------------------------------------------------
 
   /// The duration-estimate intro (#486): a real first step excluded from the
-  /// progress count. The estimate is `2 min × (inbox + review counts) + 5 min`
-  /// (the flat covers the Energy/Time checks and task selection), sourced
-  /// from [focusSessionPlanningIntroCountsProvider] — count-only reads that
-  /// leave the inbox/review snapshot lifecycles untouched. Loading until the
-  /// counts resolve; the CTA proceeds regardless.
+  /// progress count. The estimate is `2 min × inbox Captures + 30 s × review
+  /// Outcomes + 5 min` (the flat covers the Energy/Time checks and task
+  /// selection), sourced from [focusSessionPlanningIntroCountsProvider] —
+  /// count-only reads that leave the inbox/review snapshot lifecycles
+  /// untouched. Loading until the counts resolve; the CTA proceeds regardless.
   WizardStep _buildIntroStep(
     FocusSessionPlanningState state,
     FocusSessionPlanningNotifier notifier,
@@ -190,7 +191,11 @@ class _FocusSessionPlanningScreenState
       data: (c) {
         final itemCount = c.inboxCount + c.reviewCount;
         return IntroEstimateReady(
-          rawMinutes: 2 * itemCount + 5,
+          rawMinutes: ceremonyCostMinutesRoundedUp(ceremonyItemsCost(
+                captureCount: c.inboxCount,
+                outcomeCount: c.reviewCount,
+              )) +
+              5,
           itemCount: itemCount,
         );
       },
