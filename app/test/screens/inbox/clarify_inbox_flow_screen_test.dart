@@ -257,6 +257,26 @@ void main() {
       expect(_titleText(tester), 'Capture c3');
     });
 
+    flowTest('a Capture deleted during the sitting does not fill the bar',
+        (tester) async {
+      await insertCapture('c1');
+      await insertCapture('c2');
+      await insertCapture('c3');
+      await pumpApp(tester);
+      await openFlow(tester);
+
+      await _tapInCard(tester, 'Someday');
+      expect(_fraction(tester), closeTo(1 / 3, 0.001));
+
+      // Deleted elsewhere (another device, via sync): it is neither clarified
+      // nor still waiting, so the bar must not count it as done.
+      await tester.runAsync(() => db.customStatement(
+          "DELETE FROM captures WHERE id = 'c3'"));
+      await drainRealAsync(tester);
+
+      expect(_fraction(tester), closeTo(1 / 3, 0.001));
+    });
+
     flowTest('Skip sets the rest aside, and Back returns to it',
         (tester) async {
       await insertCapture('c1');

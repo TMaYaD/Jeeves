@@ -16,8 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/clarify_tally.dart';
-import '../../providers/clarify_tally_stream.dart';
-import '../../providers/database_provider.dart';
+import '../../providers/inbox_provider.dart';
 import '../../utils/snapshot_nav.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
 import '../../widgets/ceremony/clarify_step.dart';
@@ -95,15 +94,14 @@ class _ClarifyInboxFlowScreenState
   /// The oldest Capture first, as the wizards' snapshots are: the user works
   /// through the Inbox in the order it filled up.
   Future<void> _loadSnapshot() async {
-    final db = ref.read(databaseProvider);
+    final loadSnapshot = ref.read(inboxSnapshotLoaderProvider);
+    final tallyOf = ref.read(inboxSnapshotTallyProvider);
     try {
-      final captures = await db.captureDao.watchInbox().first;
-      final ids = captures.reversed.map((c) => c.id).toList();
+      final ids = await loadSnapshot();
       if (!mounted) return;
       setState(() {
         _nav = _nav.withItems(ids);
-        _tallyStream =
-            clarifyTallyStream(db.captureDao.watchClarifyTally(ids));
+        _tallyStream = tallyOf(ids);
         _loadError = null;
       });
     } catch (e) {
@@ -201,7 +199,7 @@ class _ClarifyInboxFlowScreenState
   double _activeFraction(ClarifyTally? tally) {
     if (!_nav.isLoaded || _nav.length == 0) return 0.0;
     if (tally == null || tally.unavailable) return 0.0;
-    return ((_nav.length - tally.skippedCount) / _nav.length).clamp(0.0, 1.0);
+    return (tally.clarifiedCount / _nav.length).clamp(0.0, 1.0);
   }
 
   Widget _body(ClarifyTally? tally) {
