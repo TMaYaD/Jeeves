@@ -77,9 +77,19 @@ Future<void> _insertClosedLog(
   );
 }
 
-Future<void> _dispose(WidgetTester tester) async {
+/// Takes the tree and the container down, inside the test body.
+///
+/// The shutdown rule re-reads the clock at the local midnight, so it arms a
+/// timer; Flutter checks for pending timers before `tearDown` runs, so the
+/// container has to go while the body is still running, and in the real-async
+/// zone so Drift's cleanup timers can finish (docs/TESTING.md § Frontend).
+Future<void> _dispose(WidgetTester tester, ProviderContainer container) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
+  await tester.runAsync(() async {
+    container.dispose();
+    await pumpEventQueue();
+  });
 }
 
 void main() {
@@ -113,7 +123,6 @@ void main() {
     await db.todoDao.markDone('t1');
 
     final (widget, container) = _host(db, const SettledReviewStep());
-    addTearDown(container.dispose);
     await tester.pumpWidget(widget);
     await settleWithRealAsync(tester);
 
@@ -124,7 +133,7 @@ void main() {
     expect(find.text('35m'), findsOneWidget);
     expect(find.text('Est 30m'), findsOneWidget);
 
-    await _dispose(tester);
+    await _dispose(tester, container);
   });
 
   testWidgets('Resolve Unfinished shows the logged total from time_logs',
@@ -140,7 +149,6 @@ void main() {
         minutes: 90);
 
     final (widget, container) = _host(db, const UnfinishedTasksStep());
-    addTearDown(container.dispose);
     await tester.pumpWidget(widget);
     await settleWithRealAsync(tester);
 
@@ -149,7 +157,7 @@ void main() {
         reason: 'derived from time_logs, formatted h/m');
     expect(find.text('1h'), findsOneWidget);
 
-    await _dispose(tester);
+    await _dispose(tester, container);
   });
 
   testWidgets(
@@ -159,13 +167,12 @@ void main() {
     await db.focusSessionDao.openSession(userId: _userId, taskIds: ['t3']);
 
     final (widget, container) = _host(db, const UnfinishedTasksStep());
-    addTearDown(container.dispose);
     await tester.pumpWidget(widget);
     await settleWithRealAsync(tester);
 
     expect(find.byIcon(Icons.history_toggle_off_outlined), findsNothing);
 
-    await _dispose(tester);
+    await _dispose(tester, container);
   });
 
   testWidgets(
@@ -199,13 +206,12 @@ void main() {
         minutes: 15);
 
     final (widget, container) = _host(db, const UnfinishedTasksStep());
-    addTearDown(container.dispose);
     await tester.pumpWidget(widget);
     await settleWithRealAsync(tester);
 
     expect(find.text('35m'), findsOneWidget,
         reason: '20m from the prior session + 15m today (cumulative)');
 
-    await _dispose(tester);
+    await _dispose(tester, container);
   });
 }

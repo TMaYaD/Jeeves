@@ -64,9 +64,19 @@ Future<void> _insertTodo(GtdDatabase db, String id) async {
 
 Future<void> _settle(WidgetTester tester) => settleWithRealAsync(tester);
 
-Future<void> _dispose(WidgetTester tester) async {
+/// Takes the tree and the container down, inside the test body.
+///
+/// The shutdown rule re-reads the clock at the local midnight, so it arms a
+/// timer; Flutter checks for pending timers before `tearDown` runs, so the
+/// container has to go while the body is still running, and in the real-async
+/// zone so Drift's cleanup timers can finish (docs/TESTING.md § Frontend).
+Future<void> _dispose(WidgetTester tester, ProviderContainer container) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
+  await tester.runAsync(() async {
+    container.dispose();
+    await pumpEventQueue();
+  });
 }
 
 void main() {
@@ -88,7 +98,6 @@ void main() {
           .openSession(userId: _userId, taskIds: ['t1', 't2']);
 
       final (widget, container) = _app(db);
-      addTearDown(container.dispose);
       await tester.pumpWidget(widget);
       await _settle(tester);
 
@@ -116,7 +125,7 @@ void main() {
           reason: 'no step change while the cursor can retreat');
       expect(find.byType(ShutdownRitualScreen), findsOneWidget);
 
-      await _dispose(tester);
+      await _dispose(tester, container);
     });
 
     testWidgets(
@@ -129,7 +138,6 @@ void main() {
         habitHistoriesProvider
             .overrideWith((ref) => Stream<List<HabitHistory>>.error('boom')),
       ]);
-      addTearDown(container.dispose);
       await tester.pumpWidget(widget);
       await _settle(tester);
 
@@ -141,7 +149,7 @@ void main() {
       expect(find.text('execution home'), findsOneWidget);
       expect(find.byKey(const Key('shutdown_habit_load_error')), findsNothing);
 
-      await _dispose(tester);
+      await _dispose(tester, container);
     });
   });
 }

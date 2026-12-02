@@ -18,11 +18,10 @@ import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
+import 'package:jeeves/providers/current_action_provider.dart';
 import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart'
     show shutdownThenPlanProvider, activeSessionSettlementsProvider;
-import 'package:jeeves/providers/time_context_provider.dart';
-import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/services/notification_service.dart';
 import '../test_helpers.dart';
 
@@ -1166,15 +1165,13 @@ void main() {
       final sub = container.listen(rolloverTimeNotOpenOutcomeIdsProvider,
           (_, _) {});
       addTearDown(sub.close);
-      container.listen(currentTimeWindowsProvider, (_, _) {});
-      container.listen(currentTimeContextsProvider, (_, _) {});
+      container.listen(currentTimesProvider, (_, _) {});
       container.listen(shutdownClosingDayProvider, (_, _) {});
       await Future.wait([
-        firstValue(currentTimeWindowsProvider),
-        firstValue(currentTimeContextsProvider),
+        firstValue(currentTimesProvider),
         firstValue(shutdownClosingDayProvider),
       ]);
-      // The rule waits for three live sources, so it says it does not know yet
+      // The rule waits for its live sources, so it says it does not know yet
       // until they have all answered. A loading answer is not an empty set.
       for (var i = 0; i < 200; i++) {
         final value = sub.read();
@@ -1248,6 +1245,59 @@ void main() {
     test('is empty when no Outcome has a time', () async {
       await outcomeWithAction('plain');
       expect(await read(), isEmpty);
+    });
+
+    test('re-answers at midnight, when the day the next plan is for changes',
+        () async {
+      // A session that started on the Monday morning: the closing day is the
+      // Monday, so the next plan is for the Tuesday.
+      final wednesdayOnly = await outcomeWithAction('wed');
+      await attachWindow(
+          wednesdayOnly, {3: (startMinute: 16 * 60, endMinute: 20 * 60)});
+      await db.focusSessionDao.openSession(
+        userId: _uid,
+        taskIds: const ['wed'],
+        now: DateTime(2026, 11, 23, 9),
+      );
+
+      // One second before the Monday is over.
+      var clock = DateTime(2026, 11, 23, 23, 59, 59);
+      final midnight = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWith((ref) => () => clock),
+      ]);
+      addTearDown(midnight.dispose);
+
+      final sub =
+          midnight.listen(rolloverTimeNotOpenOutcomeIdsProvider, (_, _) {});
+      addTearDown(sub.close);
+      midnight.listen(currentTimesProvider, (_, _) {});
+
+      // Before midnight the next plan is for the Tuesday, and the Wednesday
+      // window does not open on it.
+      Set<String>? beforeMidnight;
+      for (var i = 0; i < 200; i++) {
+        beforeMidnight = sub.read().value;
+        if (beforeMidnight != null) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(beforeMidnight, {'wed'});
+
+      // Midnight: the day that has just begun counts as well, so the window
+      // opens on one of the two days and the Outcome is no longer left out.
+      // The rule re-reads the clock at the local midnight, so the answer
+      // changes without anything else happening.
+      clock = DateTime(2026, 11, 24, 0, 0, 1);
+      Set<String>? afterMidnight;
+      for (var i = 0; i < 300; i++) {
+        afterMidnight = sub.read().value;
+        if (afterMidnight != null && afterMidnight.isEmpty) break;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(afterMidnight, isEmpty,
+          reason: 'the rule re-answers when the day changes');
     });
 
     test('follows Daily Planning\'s day when it launched the shutdown',

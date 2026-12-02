@@ -14,3 +14,14 @@ final currentActionsProvider =
     StreamProvider<Map<String, CurrentAction>>((ref) {
   return ref.watch(databaseProvider).actionDao.watchCurrentActions();
 });
+
+/// The time every Outcome's current Action carries: its named window, or its
+/// Time context.
+///
+/// One read, like [currentActionsProvider], so the two maps describe the same
+/// Actions. A rule that reads both halves has to read them from one snapshot:
+/// the current Action of an Outcome can change between two reads, and the two
+/// halves would then describe different Actions.
+final currentTimesProvider = StreamProvider<CurrentActionTimes>((ref) {
+  return ref.watch(databaseProvider).actionDao.watchCurrentTimes();
+});

@@ -83,6 +83,13 @@ class SettledReviewStep extends ConsumerWidget {
       }
       notOpenIds.addAll(notOpen.requireValue);
     }
+    // What the user tapped in the ritual, and which of those taps were a
+    // "more work later" verdict rather than a Disposition: the first wins over
+    // the rule, the second is subject to it.
+    final dispositions =
+        ref.watch(eveningShutdownProvider.select((s) => s.dispositions));
+    final moreWorkVerdictOutcomeIds = ref.watch(
+        eveningShutdownProvider.select((s) => s.moreWorkVerdictOutcomeIds));
 
     final sections = <_Section>[];
     for (final bucket in sessionSettlementRenderOrder) {
@@ -92,16 +99,20 @@ class SettledReviewStep extends ConsumerWidget {
         sections.add(_Section(bucket: bucket, items: items));
         continue;
       }
-      final later = items.where((t) => !notOpenIds.contains(t.id)).toList();
-      final whenItOpens = items.where((t) => notOpenIds.contains(t.id)).toList();
-      if (later.isNotEmpty) {
-        sections.add(_Section(bucket: bucket, items: later));
+      final split = splitMoreWorkOutcomes(
+        items,
+        notOpenOutcomeIds: notOpenIds,
+        dispositions: dispositions,
+        moreWorkVerdictOutcomeIds: moreWorkVerdictOutcomeIds,
+      );
+      if (split.later.isNotEmpty) {
+        sections.add(_Section(bucket: bucket, items: split.later));
       }
-      if (whenItOpens.isNotEmpty) {
+      if (split.whenItOpens.isNotEmpty) {
         sections.add(
           _Section(
             bucket: bucket,
-            items: whenItOpens,
+            items: split.whenItOpens,
             heading: 'MORE WORK WHEN ITS TIME OPENS',
             note: 'These stay on Next and are left out of your next plan.',
             icon: Icons.event_repeat_outlined,
