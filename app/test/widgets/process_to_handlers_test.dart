@@ -1834,6 +1834,77 @@ void main() {
     });
   });
 
+  group('ProcessToHandlers — Defer (#1234)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    /// The full Defer → time path: the chooser, the next Action and the time
+    /// sheet, then the one routing write. The sheets are tall, so the viewport
+    /// is enlarged the way the reclarify sub-flow does it.
+    Future<void> useTallViewport(WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      addTearDown(() async => tester.binding.setSurfaceSize(null));
+    }
+
+    testWidgets('a failed write on the Defer → time path reports the error '
+        'and does NOT fire', (tester) async {
+      await useTallViewport(tester);
+      final todo = await _insertTodo(db, id: 'd1');
+      final fired = <ProcessAction>[];
+      await tester.pumpWidget(_harness(
+        db,
+        todo: todo,
+        include: const {ProcessAction.deferUntilTime},
+        labels: const {ProcessAction.someday: 'Defer'},
+        clarificationService: _FailingClarificationService(db),
+        onAfterRoute: (action) async => fired.add(action),
+      ));
+
+      await tester.tap(find.text('Defer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
+      await tester.pumpAndSettle();
+
+      // The next Action is named — the dialog will not save a blank one.
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(NextActionDialog),
+          matching: find.byType(TextField),
+        ),
+        'Draft the outline',
+      );
+      // The Save button follows the text, so let the dialog rebuild before
+      // tapping it.
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      // The time sheet: Thursday.
+      await tester.tap(find.byKey(const Key('time_context_day_4')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('time_context_save')));
+      await tester.pumpAndSettle();
+
+      // The write failed. This widget owns the tap handler, so without the
+      // report the failure would escape as an unhandled async error and the
+      // tap would silently do nothing.
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+      expect(fired, isEmpty,
+          reason: 'the write did not land, so nothing may be recorded');
+      // Nothing was written either: the Outcome has no Action and no stamp.
+      expect(await db.actionDao.getCurrentAction('d1'), isNull);
+      expect((await db.todoDao.getTodo('d1'))?.lastClarifiedAt, isNull);
+
+      // Unmount the tree and let the pending timers of the disposed Drift
+      // streams run, so the test does not end with one still pending.
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
+  });
+
   group('ProcessToHandlers — reclarify sub-flow', () {
     late GtdDatabase db;
 

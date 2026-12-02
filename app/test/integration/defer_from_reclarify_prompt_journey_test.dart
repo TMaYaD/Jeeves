@@ -159,9 +159,13 @@ void main() {
     await db.actionDao.addPlannedAction(_outcomeA, _queuedAction, now: now);
 
     // A Focus session with both Outcomes, the first one current: the second
-    // is what the session advances to.
-    final sessionId = await db.focusSessionDao
-        .openSession(userId: _userId, taskIds: [_outcomeA, _outcomeB]);
+    // is what the session advances to. It starts on the journey's Monday, so
+    // the day Evening Shutdown closes is pinned too.
+    final sessionId = await db.focusSessionDao.openSession(
+      userId: _userId,
+      taskIds: [_outcomeA, _outcomeB],
+      now: _monday,
+    );
     await db.focusSessionDao
         .setCurrentTask(sessionId: sessionId, taskId: _outcomeA);
 
@@ -219,6 +223,50 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Done'));
     await _flush(tester);
     expect(find.text('Defer'), findsOneWidget);
+  }
+
+  /// Gives the queued Action a named window open only on [weekday] — the
+  /// shape "More to do…" promotes.
+  Future<void> giveQueuedWindow(int weekday) async {
+    final windowId = await db.timeWindowDao.createTimeWindow(
+      name: 'Office hours',
+      hours: {weekday: (startMinute: 16 * 60, endMinute: 20 * 60)},
+      userId: _userId,
+    );
+    final planned = await db.actionDao.getPlannedActions(_outcomeA);
+    await db.actionDao.setTimeWindow(planned.single.id, windowId);
+  }
+
+  /// Advances the clock across several frames.
+  ///
+  /// A SnackBar from the Focus screen, a sheet on its way out and the route
+  /// transition all sit over the ritual's footer, and a tap under any of them
+  /// lands on nothing. Six seconds clears the SnackBar's own timeout, the
+  /// sheet's dismissal and the route's transition.
+  Future<void> settleOverlays(WidgetTester tester) async {
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  }
+
+  /// Opens Evening Shutdown on the ordinary path.
+  Future<void> openShutdown(WidgetTester tester) async {
+    await settleOverlays(tester);
+    appRouter.go('/shutdown');
+    await _flush(tester);
+    await settleOverlays(tester);
+  }
+
+  /// Taps inside the shutdown ritual, draining the real database work a frame
+  /// at a time: `pumpAndSettle` never settles while a Focus screen's sprint
+  /// ring is on screen.
+  ///
+  /// No scrolling: the wizard's Next button lives in the footer's fixed slot,
+  /// not in a scrollable.
+  Future<void> tapInShutdown(WidgetTester tester, Finder finder) async {
+    await settleOverlays(tester);
+    await tester.tap(finder);
+    await _flush(tester);
   }
 
   testWidgets(
@@ -327,6 +375,189 @@ void main() {
 
         // The session advances: the other Outcome is next up.
         expect(find.text('Done! Next up: $_titleB'), findsOneWidget);
+      } finally {
+        await tearDownApp(tester);
+      }
+    },
+  );
+
+  testWidgets(
+    'Defer → Set a Time context: Evening Shutdown names the work that is left '
+    'out until its time opens, and Close Day leaves it out of the next plan',
+    (tester) async {
+      try {
+        await startFocusAndTapDone(tester);
+
+        // Defer → Set a Time context → the queued Action → Thursday.
+        await tester.tap(find.text('Defer'));
+        await _flush(tester);
+        await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
+        await _flush(tester);
+        await tester.tap(find.text(_queuedAction));
+        await _flush(tester);
+        await tester.tap(find.byKey(const Key('time_context_day_4')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('time_context_save')));
+        await _flush(tester);
+
+        // Evening Shutdown, on the ordinary path: the next plan is for
+        // Tuesday, and the work's time opens on Thursday.
+        await openShutdown(tester);
+
+        // The summary says which work is left out until its time opens, so the
+        // Disposition that leaves it out is not a surprise.
+        expect(
+            find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsOneWidget);
+        expect(find.textContaining('MORE WORK LATER'), findsNothing);
+        expect(
+          find.text('These stay on Next and are left out of your next plan.'),
+          findsOneWidget,
+        );
+
+        // The other Outcome is still open, so the Resolve step asks about it.
+        await tapInShutdown(tester, find.byKey(const Key('shutdown_next_step')));
+        expect(find.text('Roll Over to Tomorrow'), findsOneWidget);
+        await tapInShutdown(tester, find.text('Roll Over to Tomorrow'));
+
+        // Close Day: the button fades in after the moon-rise animation.
+        await tester.pump(const Duration(seconds: 2));
+        await tester.tap(find.text('Close Day'));
+        await _flush(tester);
+
+        // The session is closed, and the deferred work is not carried over:
+        // it stays on Next, out of the next plan.
+        expect(
+            await tester.runAsync(() => db.focusSessionDao.getActiveSession()),
+            isNull,
+            reason: 'the ritual committed');
+        final rolledOver = await tester.runAsync(
+            () => db.focusSessionDao.getLastClosedSessionRolloverTaskIds());
+        expect(rolledOver, isNot(contains(_outcomeA)),
+            reason: 'its time does not open on the day the next plan is for');
+        expect(rolledOver, contains(_outcomeB));
+      } finally {
+        await tearDownApp(tester);
+      }
+    },
+  );
+
+  testWidgets(
+    'Defer → Set a Time context: a time that opens on the next plan\'s day '
+    'carries the work over',
+    (tester) async {
+      try {
+        await startFocusAndTapDone(tester);
+
+        // Defer → Set a Time context → the queued Action → Tuesday.
+        await tester.tap(find.text('Defer'));
+        await _flush(tester);
+        await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
+        await _flush(tester);
+        await tester.tap(find.text(_queuedAction));
+        await _flush(tester);
+        await tester.tap(find.byKey(const Key('time_context_day_2')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('time_context_save')));
+        await _flush(tester);
+
+        // The next plan is for Tuesday, and the time opens on Tuesday.
+        await openShutdown(tester);
+
+        expect(find.textContaining('MORE WORK LATER'), findsOneWidget);
+        expect(
+            find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsNothing);
+
+        await tapInShutdown(tester, find.byKey(const Key('shutdown_next_step')));
+        await tapInShutdown(tester, find.text('Roll Over to Tomorrow'));
+        await tester.pump(const Duration(seconds: 2));
+        await tester.tap(find.text('Close Day'));
+        await _flush(tester);
+
+        final rolledOver = await tester.runAsync(
+            () => db.focusSessionDao.getLastClosedSessionRolloverTaskIds());
+        expect(rolledOver, contains(_outcomeA),
+            reason: 'the time opens on the day the next plan is for');
+      } finally {
+        await tearDownApp(tester);
+      }
+    },
+  );
+
+  testWidgets(
+    'More to do… with a named window: the work carries over when the window '
+    'opens on the next plan\'s day, and is left out when it does not',
+    (tester) async {
+      try {
+        // The queued Action already carries a window that opens only on
+        // Tuesday — the day after the plan this Evening Shutdown closes.
+        await tester.runAsync(() => giveQueuedWindow(DateTime.tuesday));
+
+        await startFocusAndTapDone(tester);
+
+        await tester.tap(find.text('More to do…'));
+        await _flush(tester);
+        await tester.tap(find.text(_queuedAction));
+        await _flush(tester);
+
+        // The promoted Action is current, and it carries the window.
+        final current = await db.actionDao.getCurrentAction(_outcomeA);
+        expect(current?.actionText, _queuedAction);
+        expect(current?.timeWindowId, isNotNull);
+
+        await openShutdown(tester);
+
+        // Tuesday opens, so the work carries over to the next session.
+        expect(find.textContaining('MORE WORK LATER'), findsOneWidget);
+        expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsNothing);
+
+        await tapInShutdown(tester, find.byKey(const Key('shutdown_next_step')));
+        await tapInShutdown(tester, find.text('Roll Over to Tomorrow'));
+        await tester.pump(const Duration(seconds: 2));
+        await tester.tap(find.text('Close Day'));
+        await _flush(tester);
+
+        final rolledOver = await tester.runAsync(
+            () => db.focusSessionDao.getLastClosedSessionRolloverTaskIds());
+        expect(rolledOver, contains(_outcomeA),
+            reason: 'the window opens on the day the next plan is for');
+      } finally {
+        await tearDownApp(tester);
+      }
+    },
+  );
+
+  testWidgets(
+    'More to do… with a window that opens later: the work is left out of the '
+    'next plan',
+    (tester) async {
+      try {
+        // The window opens only on Wednesday, so it does not open on the
+        // Tuesday the next plan is for.
+        await tester.runAsync(() => giveQueuedWindow(DateTime.wednesday));
+
+        await startFocusAndTapDone(tester);
+
+        await tester.tap(find.text('More to do…'));
+        await _flush(tester);
+        await tester.tap(find.text(_queuedAction));
+        await _flush(tester);
+
+        await openShutdown(tester);
+
+        expect(
+            find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsOneWidget);
+        expect(find.textContaining('MORE WORK LATER'), findsNothing);
+
+        await tapInShutdown(tester, find.byKey(const Key('shutdown_next_step')));
+        await tapInShutdown(tester, find.text('Roll Over to Tomorrow'));
+        await tester.pump(const Duration(seconds: 2));
+        await tester.tap(find.text('Close Day'));
+        await _flush(tester);
+
+        final rolledOver = await tester.runAsync(
+            () => db.focusSessionDao.getLastClosedSessionRolloverTaskIds());
+        expect(rolledOver, isNot(contains(_outcomeA)),
+            reason: 'the window does not open on the day the next plan is for');
       } finally {
         await tearDownApp(tester);
       }

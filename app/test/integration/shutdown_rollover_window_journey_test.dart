@@ -175,42 +175,68 @@ void main() {
       ..invalidate(timeContextBoundaryTickProvider);
   }
 
+  /// An Action completed inside the session and a re-clarification stamp
+  /// after it: the two facts that make the Outcome **Settled**.
+  Future<void> settleOutcome() async {
+    final session = await db.focusSessionDao.getActiveSession();
+    final doneAt = DateTime.utc(2026, 11, 22, 10);
+    await db.into(db.actions).insert(ActionsCompanion(
+          id: const Value('act-done'),
+          outcomeId: const Value('passport'),
+          userId: const Value('local'),
+          actionText: const Value('Ask for the forms'),
+          role: const Value('done'),
+          doneAt: Value(doneAt),
+          createdAt: Value(doneAt.subtract(const Duration(hours: 1))),
+        ));
+    await db.into(db.timeLogs).insert(TimeLogsCompanion(
+          id: const Value('tl-act-done'),
+          userId: const Value('local'),
+          taskId: const Value('passport'),
+          actionId: const Value('act-done'),
+          startedAt: Value(
+              doneAt.subtract(const Duration(minutes: 25)).toIso8601String()),
+          endedAt: Value(doneAt.toIso8601String()),
+          focusSessionId: Value(session!.id),
+        ));
+    await (db.update(db.todos)..where((t) => t.id.equals('passport')))
+        .write(TodosCompanion(
+          lastClarifiedAt: Value(doneAt.add(const Duration(seconds: 5))),
+        ));
+  }
+
   /// Stages the Outcome as **Settled**: an Action completed inside the
   /// session, a re-clarification stamp after it, and a current Action
   /// carrying a one-time Time context on [weekday].
   Future<void> settleWithTimeContext(WidgetTester tester, int weekday) async {
     await tester.runAsync(() async {
-      final session = await db.focusSessionDao.getActiveSession();
-      final doneAt = DateTime.utc(2026, 11, 22, 10);
-      await db.into(db.actions).insert(ActionsCompanion(
-            id: const Value('act-done'),
-            outcomeId: const Value('passport'),
-            userId: const Value('local'),
-            actionText: const Value('Ask for the forms'),
-            role: const Value('done'),
-            doneAt: Value(doneAt),
-            createdAt: Value(doneAt.subtract(const Duration(hours: 1))),
-          ));
-      await db.into(db.timeLogs).insert(TimeLogsCompanion(
-            id: const Value('tl-act-done'),
-            userId: const Value('local'),
-            taskId: const Value('passport'),
-            actionId: const Value('act-done'),
-            startedAt: Value(
-                doneAt.subtract(const Duration(minutes: 25)).toIso8601String()),
-            endedAt: Value(doneAt.toIso8601String()),
-            focusSessionId: Value(session!.id),
-          ));
-      await (db.update(db.todos)
-            ..where((t) => t.id.equals('passport')))
-          .write(TodosCompanion(
-            lastClarifiedAt: Value(doneAt.add(const Duration(seconds: 5))),
-          ));
+      await settleOutcome();
       final action = await db.actionDao.getCurrentAction('passport');
       await db.actionDao
           .setTimeContext(action!.id, TimeContext.create(days: {weekday})!);
     });
   }
+
+  /// The same, but the current Action carries a named window open on
+  /// [weekday] — the shape a promoted planned Action already has.
+  Future<void> settleWithWindow(WidgetTester tester, int weekday) async {
+    await tester.runAsync(() async {
+      await settleOutcome();
+      final windowId = await db.timeWindowDao.createTimeWindow(
+        name: 'Office hours',
+        hours: {weekday: (startMinute: 16 * 60, endMinute: 20 * 60)},
+        userId: 'local',
+      );
+      final action = await db.actionDao.getCurrentAction('passport');
+      await db.actionDao.setTimeWindow(action!.id, windowId);
+    });
+  }
+
+  /// The Dispositions the ritual committed, read the way the app reads them.
+  Future<List<String>?> rolloverIds(WidgetTester tester) async =>
+      await tester.runAsync(
+        () => db.focusSessionDao.getLastClosedSessionRolloverTaskIds(),
+      );
 
   testWidgets('a window only on Wednesday: Roll Over says so and still rolls over',
       (tester) async {
@@ -290,6 +316,69 @@ void main() {
     // is left out before the Disposition that leaves it out is minted.
     expect(find.text('These stay on Next and are left out of your next plan.'),
         findsOneWidget);
+
+    // Walk on to the end of the ritual: there is nothing left to resolve (the
+    // Outcome is Settled), so the wizard goes straight to Close Day — which
+    // commits by itself on this path, without a button.
+    await tapNextStep(tester);
+    await settleWithRealAsync(tester);
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pump();
+    }
+
+    // The session is closed, and the work is not carried over.
+    expect(await tester.runAsync(() => db.focusSessionDao.getActiveSession()),
+        isNull,
+        reason: 'the ritual committed');
+    expect(await rolloverIds(tester), isNot(contains('passport')),
+        reason: 'its time does not open on the day the next plan is for');
+    await unmount(tester);
+  });
+
+  testWidgets('an ordinary shutdown names the work that is left out until '
+      'its time opens, and leaves it out of the next plan', (tester) async {
+    await settleWithTimeContext(tester, DateTime.thursday);
+    await pumpApp(tester, '/shutdown');
+
+    // The summary splits the work: what carries over, and what does not.
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsOneWidget);
+    expect(find.textContaining('MORE WORK LATER'), findsNothing);
+    expect(find.text('These stay on Next and are left out of your next plan.'),
+        findsOneWidget);
+
+    // Walk on to the end: the Outcome is Settled, so there is nothing left to
+    // resolve and the wizard goes straight to Close Day.
+    await tapNextStep(tester);
+    await settleWithRealAsync(tester);
+    await tapCloseDay(tester);
+
+    expect(await tester.runAsync(() => db.focusSessionDao.getActiveSession()),
+        isNull,
+        reason: 'the ritual committed');
+    expect(await rolloverIds(tester), isNot(contains('passport')),
+        reason: 'its time does not open on the day the next plan is for');
+    await unmount(tester);
+  });
+
+  testWidgets('an ordinary shutdown says which work carries over, and carries '
+      'it over', (tester) async {
+    await settleWithWindow(tester, DateTime.tuesday);
+    await pumpApp(tester, '/shutdown');
+
+    // Tuesday is the next plan's day, so the work carries over.
+    expect(find.textContaining('MORE WORK LATER'), findsOneWidget);
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsNothing);
+    expect(find.text('These carry over to your next session.'), findsOneWidget);
+
+    await tapNextStep(tester);
+    await settleWithRealAsync(tester);
+    await tapCloseDay(tester);
+
+    expect(await tester.runAsync(() => db.focusSessionDao.getActiveSession()),
+        isNull,
+        reason: 'the ritual committed');
+    expect(await rolloverIds(tester), contains('passport'));
     await unmount(tester);
   });
 }

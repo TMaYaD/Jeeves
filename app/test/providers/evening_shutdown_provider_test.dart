@@ -164,6 +164,11 @@ Future<void> _projectOpenSession(
           endedAt: const Value(null),
         ));
 
+/// The active-session read fails, so the rule's third source is an error.
+class _SessionReadFailed implements Exception {
+  const _SessionReadFailed();
+}
+
 /// Makes the active-session winner change *between* two awaits, deterministically.
 ///
 /// `closeDay` picks the session to close, then reads the Settlements it will
@@ -1179,6 +1184,52 @@ void main() {
       return sub.read().requireValue;
     }
 
+    test('is loading until the time streams have a value', () async {
+      final sub = container.listen(rolloverTimeNotOpenOutcomeIdsProvider,
+          (_, _) {});
+      addTearDown(sub.close);
+
+      // Nothing has answered yet. The rule says it does not know, rather than
+      // answering "no Outcome is left out" — which would be a wrong answer
+      // wearing the shape of a right one.
+      expect(sub.read().isLoading, isTrue);
+      expect(sub.read().hasValue, isFalse);
+
+      // …and once they have, it answers.
+      await outcomeWithAction('plain');
+      expect(await read(), isEmpty);
+    });
+
+    test('is an error when the closing day cannot be read', () async {
+      // The closing day is one of the rule's three sources, and a source that
+      // failed is an error, not a spinner that never resolves: the summary
+      // says "Could not load today's summary" instead of waiting for an answer
+      // that will never come.
+      final failing = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWithValue(() => DateTime(2026, 11, 23, 20)),
+        shutdownClosingDayProvider.overrideWith(
+          (ref) => Future<String>.error(const _SessionReadFailed()),
+        ),
+      ]);
+      addTearDown(failing.dispose);
+
+      final sub =
+          failing.listen(rolloverTimeNotOpenOutcomeIdsProvider, (_, _) {});
+      addTearDown(sub.close);
+
+      for (var i = 0; i < 200; i++) {
+        if (sub.read().hasError) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final value = sub.read();
+      expect(value.hasError, isTrue);
+      expect(value.error, isA<_SessionReadFailed>(),
+          reason: 'the closing-day read is what failed');
+    });
+
     test('names the Outcomes whose time does not open tomorrow', () async {
       final wednesdayOnly = await outcomeWithAction('wed');
       await attachWindow(
@@ -1342,26 +1393,75 @@ void main() {
       expect(await rolloverIds(), isNot(contains('wed')));
     });
 
-    test('a "more work later" verdict holds its rollover until Close Day, and '
-        'a tapped Roll Over is never changed', () async {
+    test('a "more work later" verdict holds its rollover until Close Day, '
+        'where its time decides', () async {
       await _insertTodo(db, id: 'thu');
-      await _insertTodo(db, id: 'tue');
-      final sessionId = await session(['thu', 'tue']);
+      final sessionId = await session(['thu']);
       await settledNext(sessionId, id: 'thu', windowDay: 4);
-      await settledNext(sessionId, id: 'tue', windowDay: 2);
 
       final notifier = container.read(eveningShutdownProvider.notifier);
       // The user answers for the Thursday one during the day.
       notifier.recordVerdict('thu', RoutingKind.nextAction);
-      // …and reaches the Tuesday one and taps Roll Over.
-      notifier.rolloverTask('tue');
 
       await notifier.closeDay();
 
-      final rollover = await rolloverIds();
-      expect(rollover, isNot(contains('thu')),
+      expect(await rolloverIds(), isNot(contains('thu')),
           reason: 'its time does not open on the day the next plan is for');
-      expect(rollover, contains('tue'));
+    });
+
+    test('a tapped Roll Over is never changed, even when its time does not '
+        'open that day', () async {
+      await _insertTodo(db, id: 'thu');
+      final sessionId = await session(['thu']);
+      await settledNext(sessionId, id: 'thu', windowDay: 4);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      // The user reaches the card and taps Roll Over.
+      notifier.rolloverTask('thu');
+
+      await notifier.closeDay();
+
+      expect(await rolloverIds(), contains('thu'),
+          reason: 'an explicit choice always wins over the implied one');
+    });
+
+    test('a tapped Roll Over after a "more work later" verdict is never '
+        'changed either', () async {
+      await _insertTodo(db, id: 'thu');
+      final sessionId = await session(['thu']);
+      await settledNext(sessionId, id: 'thu', windowDay: 4);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      // The user answers for it during the day…
+      notifier.recordVerdict('thu', RoutingKind.nextAction);
+      // …and then taps Roll Over on the card.
+      notifier.rolloverTask('thu');
+
+      await notifier.closeDay();
+
+      expect(await rolloverIds(), contains('thu'),
+          reason: 'the tap took the verdict out of the held set');
+    });
+
+    test('a follow-up date on "Waiting on someone…" given during the day '
+        'leaves the work out of the next plan', () async {
+      await _insertTodo(db, id: 'asked');
+      final sessionId = await session(['asked']);
+      await _settleInSession(db, sessionId: sessionId, taskId: 'asked');
+      // The user is waiting on someone, with a date to follow up on. The date
+      // needs an Action to live on, so the Outcome gets one — and an Outcome
+      // with a current Action settles as "more work later", not as blocked.
+      await _delegate(db, 'asked');
+      await _seedNextMove(db, 'asked');
+      await db.actionDao.setTimeContext(
+        'cur-asked',
+        TimeContext.create(fromDate: DateTime(2026, 11, 26))!,
+      );
+
+      await container.read(eveningShutdownProvider.notifier).closeDay();
+
+      expect(await rolloverIds(), isNot(contains('asked')),
+          reason: 'the follow-up date does not open on the next plan\'s day');
     });
 
     test('a session closed after midnight counts today as well, so the work '
