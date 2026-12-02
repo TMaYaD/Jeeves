@@ -530,6 +530,34 @@ void main() {
       expect(planned.map((a) => a.id), ['p1', 'p2']);
     });
 
+    test('a window a peer deleted is refused, even when the Action still '
+        'points at it', () async {
+      await _insertTodo(db, id: 'o1', title: 'Outcome o1');
+      await seedPlanned('p1', 'Step one', 0);
+      // The window the queued Action points at is gone: a peer deleted it, so
+      // the row the Action still names is not there.
+      await db.customStatement(
+        "UPDATE actions SET time_window_id = ? WHERE id = 'p1'",
+        ['gone'],
+      );
+
+      await expectLater(
+        db.todoDao.applyRouting('o1',
+            to: RoutingKind.nextAction,
+            promotePlannedActionId: 'p1',
+            time: TimeWindowDraft('gone'),
+            now: t1),
+        throwsStateError,
+      );
+
+      // Nothing landed: the Outcome is unstamped and no Action is current.
+      final row = await db.todoDao.getTodo('o1');
+      expect(row?.lastClarifiedAt, isNull);
+      expect(await db.actionDao.getCurrentAction('o1'), isNull);
+      final planned = await db.actionDao.getPlannedActions('o1');
+      expect(planned.map((a) => a.id), ['p1']);
+    });
+
     test('a time is refused without a next Action to carry it', () async {
       await _insertTodo(db, id: 'o1', title: 'Outcome o1');
 

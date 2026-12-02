@@ -1590,11 +1590,11 @@ AND (
   /// routing transaction (#1234).
   ///
   /// A named window that no longer exists is refused rather than stored as a
-  /// reference to nothing. `applySetTimeWindow` answers `false` for two
-  /// different things — "the Action already carries that window" and "that
-  /// window is gone" — so the Action is re-read to tell them apart, and a
-  /// window that is not there throws. The throw rolls the whole write back, so
-  /// the Outcome is never routed to a time it does not have.
+  /// reference to nothing. The window row itself is what is checked: an Action
+  /// can already point at a window that a peer has since deleted, and then the
+  /// ids on the Action still match while the window is gone. The throw rolls
+  /// the whole write back, so the Outcome is never routed to a time it does not
+  /// have.
   Future<void> _applyActionTime(
     String todoId,
     ActionTimeDraft time, {
@@ -1615,12 +1615,16 @@ AND (
           effects.timeContextChanged = true;
         }
       case TimeWindowDraft(:final windowId):
+        if (!await attachedDatabase.timeWindowDao.timeWindowExists(windowId)) {
+          throw StateError(
+              'applyRouting: time window $windowId does not exist');
+        }
         final wrote =
             await actionDao.applySetTimeWindow(current.id, windowId, ts: ts);
         final after = await actionDao.getCurrentAction(todoId);
         if (after?.timeWindowId != windowId) {
           throw StateError(
-              'applyRouting: time window $windowId does not exist');
+              'applyRouting: time window $windowId did not land on the Action');
         }
         if (wrote) effects.timeContextChanged = true;
     }
