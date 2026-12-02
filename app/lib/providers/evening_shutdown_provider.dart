@@ -39,6 +39,8 @@ import 'focus_session_planning_provider.dart'
         shutdownThenPlanProvider;
 import 'shutdown_settings_provider.dart' show shutdownSettingsProvider;
 import 'synced_preferences_provider.dart';
+import 'time_context_provider.dart' show timeContextBoundaryTickProvider;
+import 'time_window_provider.dart' show timeWindowBoundaryTickProvider;
 
 // Re-export Todo so UI consumers (e.g. unfinished_tasks_step.dart) can use
 // the type without taking a direct dependency on the database layer.
@@ -697,9 +699,11 @@ String effectiveDisposition(
 /// same rule; an Outcome with no time, or whose time cannot be read, is never
 /// in the set. A Place's hours are not counted, as in Daily Planning.
 ///
-/// The clock is re-read at the local midnight, because the days the next plan
-/// is for are the phone's calendar days: a shutdown left open across midnight
-/// would otherwise keep showing the previous day's split.
+/// The clock is re-read whenever it can change the answer: at the local
+/// midnight, because the days the next plan is for are the phone's calendar
+/// days; at the boundary of a Time context or a named window, because the
+/// time may open or close inside the day being planned; and at the end of
+/// that day, because that day is the one Daily Planning's rule reads.
 ///
 /// An [AsyncValue], because the answer depends on live sources — the current
 /// Actions' times and the closing day — and none of them is available at first
@@ -727,15 +731,27 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
     // Daily Planning launched the shutdown: the next plan is minutes away, not
     // tomorrow's, so the day being planned is the only answer. The same
     // function Close Day runs, on the same facts.
+    final dayEnd = plannedDayEnd(
+      now: now,
+      shutdownTime: ref.watch(shutdownSettingsProvider).shutdownTime,
+    );
+    // This rule reads the clock, and the clock moves on its own: a window
+    // closes inside the day being planned, and the day ends at the Evening
+    // Shutdown time. The boundary ticks re-read the times when a window or a
+    // Time context opens or closes; the timer re-reads the rule when the day
+    // being planned ends. Without them the summary would keep the answer it
+    // gave when the shutdown was launched, while Close Day, which reads the
+    // clock fresh, writes another.
+    ref.watch(timeContextBoundaryTickProvider);
+    ref.watch(timeWindowBoundaryTickProvider);
+    final dayEndTimer = Timer(dayEnd.difference(now), ref.invalidateSelf);
+    ref.onDispose(dayEndTimer.cancel);
     return AsyncData(
       plannedDayTimesFor(
         contexts: times.contexts,
         windows: times.windows,
         now: now,
-        dayEnd: plannedDayEnd(
-          now: now,
-          shutdownTime: ref.watch(shutdownSettingsProvider).shutdownTime,
-        ),
+        dayEnd: dayEnd,
       ).notInPlannedDay,
     );
   }

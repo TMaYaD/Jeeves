@@ -1317,6 +1317,54 @@ void main() {
       container.read(shutdownThenPlanProvider.notifier).set(true);
       expect(await read(), {'wed'});
     });
+
+    test('re-answers when the clock passes the end of a window, when Daily '
+        'Planning launched the shutdown', () async {
+      // A window that closes inside the day being planned. Daily Planning's
+      // rule asks whether the time opens in that day, so the window's end
+      // moves the Outcome from "carries over" to "left out".
+      final mondayOnly = await outcomeWithAction('mon');
+      await attachWindow(
+          mondayOnly, {1: (startMinute: 12 * 60, endMinute: 14 * 60)});
+
+      // One second before the window closes.
+      var clock = DateTime(2026, 11, 23, 13, 59, 59);
+      final planning = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWith((ref) => () => clock),
+      ]);
+      addTearDown(planning.dispose);
+
+      planning.read(shutdownThenPlanProvider.notifier).set(true);
+      final sub =
+          planning.listen(rolloverTimeNotOpenOutcomeIdsProvider, (_, _) {});
+      addTearDown(sub.close);
+      planning.listen(currentTimesProvider, (_, _) {});
+
+      // The window is open, so the Outcome carries over to the plan.
+      Set<String>? before;
+      for (var i = 0; i < 200; i++) {
+        before = sub.read().value;
+        if (before != null) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(before, isEmpty,
+          reason: 'the window is open, so the Outcome carries over');
+
+      // The window closes. The rule re-reads the clock, so the Outcome is left
+      // out of the plan being made, without anything else happening.
+      clock = DateTime(2026, 11, 23, 14, 0, 1);
+      Set<String>? after;
+      for (var i = 0; i < 300; i++) {
+        after = sub.read().value;
+        if (after != null && after.contains('mon')) break;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(after, {'mon'},
+          reason: 'the rule re-answers when the window closes');
+    });
   });
   group('Close Day leaves work out of the next plan when its time is not open',
       () {
