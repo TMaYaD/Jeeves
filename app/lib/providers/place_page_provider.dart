@@ -19,9 +19,9 @@ import '../models/errand_route.dart';
 import '../models/nearby_places.dart';
 import '../models/place_area.dart';
 import 'database_provider.dart';
-import 'outcome_filter_provider.dart';
 import 'gtd_lists_provider.dart';
 import 'habits_provider.dart';
+import 'outcome_filter_provider.dart';
 import 'place_gate_provider.dart';
 import 'tag_filter_provider.dart';
 
