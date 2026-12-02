@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/search_result.dart';
-import '../../providers/energy_filter_provider.dart';
+import '../../providers/outcome_filter_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../widgets/active_filter_bar.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';

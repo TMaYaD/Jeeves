@@ -18,7 +18,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/current_location_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/energy_filter_provider.dart';
+import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/search_provider.dart';

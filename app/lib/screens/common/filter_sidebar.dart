@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../providers/energy_filter_provider.dart';
+import '../../providers/outcome_filter_provider.dart';
 import '../../widgets/meta_chip.dart';
 import 'tag_cloud.dart';
 

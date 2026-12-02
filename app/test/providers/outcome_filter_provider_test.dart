@@ -1,5 +1,8 @@
-/// The energy filter of the filter sidebar (issue #1216), over a real
-/// in-memory store.
+/// The energy and time-estimate filters of the filter sidebar (issues #1216
+/// and #1217), over a real in-memory store.
+///
+/// The time-estimate filter is a ceiling: an Outcome shows if its estimate is
+/// at or under it, and an Outcome with no estimate is hidden while it is set.
 ///
 /// The filter narrows the lists the way the Label filter does: an Outcome
 /// shows if its energy is any selected level, and an Outcome with no energy
@@ -15,7 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/energy_filter_provider.dart';
+import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 
@@ -49,6 +52,7 @@ Future<void> _insertOutcome(
   String id, {
   String intent = 'next',
   String? energyLevel,
+  int? timeEstimate,
   String? label,
   String? person,
 }) async {
@@ -58,6 +62,7 @@ Future<void> _insertOutcome(
         title: Value(id),
         intent: Value(intent),
         energyLevel: Value(energyLevel),
+        timeEstimate: Value(timeEstimate),
         userId: const Value(_userId),
         createdAt: Value(now),
         updatedAt: Value(now),
@@ -70,13 +75,14 @@ Future<void> _insertOutcome(
   }
 }
 
-/// Seeds a `current` Action carrying its own energy level, without touching
-/// the Outcome's own column — so the two can disagree.
-Future<void> _insertActionWithEnergy(
+/// Seeds a `current` Action carrying its own energy level and time estimate,
+/// without touching the Outcome's own columns — so they can disagree.
+Future<void> _insertActionWithEffort(
   GtdDatabase db,
-  String outcomeId,
-  String energyLevel,
-) async {
+  String outcomeId, {
+  String? energyLevel,
+  int? timeEstimate,
+}) async {
   final now = DateTime.now();
   await db.into(db.actions).insert(ActionsCompanion(
         id: Value('action-$outcomeId'),
@@ -85,6 +91,7 @@ Future<void> _insertActionWithEnergy(
         actionText: Value('work on $outcomeId'),
         role: const Value('current'),
         energyLevel: Value(energyLevel),
+        timeEstimate: Value(timeEstimate),
         createdAt: Value(now),
         updatedAt: Value(now),
       ));
@@ -132,51 +139,54 @@ void main() {
     }
 
     // Next: no person tag, so every one of them is on Next.
-    for (final (id, level) in const [
-      ('n-low', 'low'),
-      ('n-medium', 'medium'),
-      ('n-high', 'high'),
-      ('n-none', null),
+    for (final (id, level, estimate) in const [
+      ('n-low', 'low', 5),
+      ('n-medium', 'medium', 15),
+      ('n-high', 'high', 60),
+      ('n-none', null, null),
     ]) {
-      await _insertOutcome(db, id, energyLevel: level);
+      await _insertOutcome(db, id, energyLevel: level, timeEstimate: estimate);
     }
 
     // Waiting For: a person tag each, so each is on Waiting For and, being
     // Actionless, off Next.
-    for (final (id, level, person) in const [
-      ('w-low', 'low', 'alice'),
-      ('w-medium', 'medium', 'bob'),
-      ('w-high', 'high', 'carol'),
-      ('w-none', null, 'dave'),
+    for (final (id, level, estimate, person) in const [
+      ('w-low', 'low', 5, 'alice'),
+      ('w-medium', 'medium', 15, 'bob'),
+      ('w-high', 'high', 60, 'carol'),
+      ('w-none', null, null, 'dave'),
     ]) {
-      await _insertOutcome(db, id, energyLevel: level, person: person);
+      await _insertOutcome(db, id,
+          energyLevel: level, timeEstimate: estimate, person: person);
     }
 
     // Someday/Maybe, Done and Trash.
-    for (final (id, level) in const [
-      ('s-low', 'low'),
-      ('s-medium', 'medium'),
-      ('s-high', 'high'),
-      ('s-none', null),
+    for (final (id, level, estimate) in const [
+      ('s-low', 'low', 5),
+      ('s-medium', 'medium', 15),
+      ('s-high', 'high', 60),
+      ('s-none', null, null),
     ]) {
-      await _insertOutcome(db, id, intent: 'maybe', energyLevel: level);
+      await _insertOutcome(db, id,
+          intent: 'maybe', energyLevel: level, timeEstimate: estimate);
     }
-    for (final (id, level) in const [
-      ('d-low', 'low'),
-      ('d-medium', 'medium'),
-      ('d-high', 'high'),
-      ('d-none', null),
+    for (final (id, level, estimate) in const [
+      ('d-low', 'low', 5),
+      ('d-medium', 'medium', 15),
+      ('d-high', 'high', 60),
+      ('d-none', null, null),
     ]) {
-      await _insertOutcome(db, id, energyLevel: level);
+      await _insertOutcome(db, id, energyLevel: level, timeEstimate: estimate);
       await db.todoDao.markDone(id);
     }
-    for (final (id, level) in const [
-      ('t-low', 'low'),
-      ('t-medium', 'medium'),
-      ('t-high', 'high'),
-      ('t-none', null),
+    for (final (id, level, estimate) in const [
+      ('t-low', 'low', 5),
+      ('t-medium', 'medium', 15),
+      ('t-high', 'high', 60),
+      ('t-none', null, null),
     ]) {
-      await _insertOutcome(db, id, intent: 'trash', energyLevel: level);
+      await _insertOutcome(db, id,
+          intent: 'trash', energyLevel: level, timeEstimate: estimate);
     }
   });
 
@@ -350,7 +360,7 @@ void main() {
   test("an Outcome's current Action carries the energy that counts", () async {
     // The Outcome's own energy is low, but its current Action's is high.
     await _insertOutcome(db, 'acted', energyLevel: 'low');
-    await _insertActionWithEnergy(db, 'acted', 'high');
+    await _insertActionWithEffort(db, 'acted', energyLevel: 'high');
 
     container.read(energyFilterProvider.notifier).toggle('low');
     await expectIds(nextProvider, ['n-low']);
@@ -358,5 +368,107 @@ void main() {
     container.read(energyFilterProvider.notifier).clear();
     container.read(energyFilterProvider.notifier).toggle('high');
     await expectIds(nextProvider, ['n-high', 'acted']);
+  });
+
+  group('the time-estimate ceiling', () {
+    final ceiling = timeEstimateCeilingMinutesProvider;
+
+    test('toggling sets it, replaces it, and clears it on the same value', () {
+      final notifier = container.read(ceiling.notifier);
+      expect(container.read(ceiling), isNull);
+
+      notifier.toggle(15);
+      expect(container.read(ceiling), 15);
+
+      notifier.toggle(30);
+      expect(container.read(ceiling), 30);
+
+      notifier.toggle(30);
+      expect(container.read(ceiling), isNull);
+
+      notifier.toggle(15);
+      notifier.clear();
+      expect(container.read(ceiling), isNull);
+    });
+
+    test('a filter is active with only a ceiling', () {
+      expect(container.read(outcomeFilterActiveProvider), isFalse);
+      container.read(ceiling.notifier).toggle(15);
+      expect(container.read(outcomeFilterActiveProvider), isTrue);
+    });
+
+    test('Next and Next before hiding keep estimates at or under it',
+        () async {
+      container.read(ceiling.notifier).toggle(15);
+      await expectIds(nextProvider, ['n-low', 'n-medium']);
+      await expectIds(nextBeforeHidingProvider, ['n-low', 'n-medium']);
+
+      container.read(ceiling.notifier).clear();
+      await expectIds(nextProvider, _nextIds);
+      await expectIds(nextBeforeHidingProvider, _nextIds);
+    });
+
+    test('Waiting For narrows, and a person with none left has no group',
+        () async {
+      container.read(ceiling.notifier).toggle(15);
+      await expectIds(waitingForProvider, ['w-low', 'w-medium']);
+
+      Map<Tag, List<Todo>>? grouped;
+      for (var attempt = 0; attempt < 100; attempt++) {
+        grouped = container.read(waitingListGroupedProvider).value;
+        if (grouped != null && grouped.length == 2) break;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(grouped?.keys.map((t) => t.name).toList(), ['Alice', 'Bob']);
+
+      container.read(ceiling.notifier).clear();
+      await expectIds(waitingForProvider, _waitingIds);
+    });
+
+    test('Someday/Maybe, Done and Trash narrow', () async {
+      container.read(ceiling.notifier).toggle(15);
+      await expectIds(somedayMaybeProvider, ['s-low', 's-medium']);
+      await expectIds(doneProvider, ['d-low', 'd-medium'], ordered: false);
+      await expectIds(trashProvider, ['t-low', 't-medium'], ordered: false);
+
+      container.read(ceiling.notifier).clear();
+      await expectIds(somedayMaybeProvider, _somedayIds);
+      await expectIds(doneProvider, _doneIds, ordered: false);
+      await expectIds(trashProvider, _trashIds, ordered: false);
+    });
+
+    test('the unfiltered Next list keeps everything', () async {
+      container.read(ceiling.notifier).toggle(15);
+      await expectIds(unfilteredNextProvider, _nextIds);
+    });
+
+    test('ceiling, energy and a Label all have to match', () async {
+      await _insertOutcome(db, 'all-three',
+          energyLevel: 'low', timeEstimate: 15, label: 'home');
+      await _insertOutcome(db, 'wrong-energy',
+          energyLevel: 'high', timeEstimate: 15, label: 'home');
+      await _insertOutcome(db, 'too-long',
+          energyLevel: 'low', timeEstimate: 60, label: 'home');
+      await _insertOutcome(db, 'no-label', energyLevel: 'low', timeEstimate: 15);
+
+      container.read(tagFilterProvider.notifier).toggle('home');
+      container.read(energyFilterProvider.notifier).toggle('low');
+      container.read(ceiling.notifier).toggle(15);
+
+      await expectIds(nextProvider, ['all-three']);
+    });
+
+    test("an Outcome's current Action carries the estimate that counts",
+        () async {
+      // The Outcome's own estimate is 5, but its current Action's is 60.
+      await _insertOutcome(db, 'acted', timeEstimate: 5);
+      await _insertActionWithEffort(db, 'acted', timeEstimate: 60);
+
+      container.read(ceiling.notifier).toggle(15);
+      await expectIds(nextProvider, ['n-low', 'n-medium']);
+
+      container.read(ceiling.notifier).toggle(60);
+      await expectIds(nextProvider, ['n-low', 'n-medium', 'n-high', 'acted']);
+    });
   });
 }

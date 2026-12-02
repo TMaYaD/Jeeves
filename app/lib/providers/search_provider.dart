@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/search_query.dart';
 import '../models/search_result.dart';
 import 'database_provider.dart';
-import 'energy_filter_provider.dart';
+import 'outcome_filter_provider.dart';
 import 'synced_preferences_provider.dart';
 import 'tag_filter_provider.dart';
 
