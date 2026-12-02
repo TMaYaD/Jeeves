@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -78,6 +79,7 @@ class _FailingClarificationService extends DaoClarificationService {
     String? promotePlannedActionId,
     String? replacingCurrentActionId,
     String? stopAtLimitActionId,
+    ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     String? userId,
@@ -426,7 +428,8 @@ void main() {
     test('keep and reclarify do not', () {
       // `keep` on a Capture is an explicit no-op — the whole point is that the
       // item stays in the Inbox with `clarified_at` NULL. `reclarify` throws
-      // on a Capture, so it can never report one.
+      // on a Capture, so it can never report one. `deferUntilTime` defers an
+      // Outcome's current Action, and a Capture has no Outcome yet.
       for (final action in const [
         ProcessAction.keep,
         ProcessAction.reclarify,

@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/action_dao.dart' show ActionDao;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_choice.dart';
+import 'package:jeeves/models/time_context.dart';
 
 import '../test_helpers.dart';
 
@@ -256,6 +258,53 @@ void main() {
       ),
       throwsArgumentError,
     );
+  });
+
+  test('the new Action carries the time while the old one is stopped at its '
+      'limit (#1234)', () async {
+    await _seed(db);
+    final context = TimeContext.create(fromDate: DateTime(2026, 7, 2))!;
+
+    final landed = await db.todoDao.applyRouting(
+      'o1',
+      to: RoutingKind.nextAction,
+      actionText: 'Carry on with the summary',
+      stopAtLimitActionId: 'a1',
+      time: OneTimeDraft(context),
+      now: _t2,
+    );
+
+    expect(landed, isTrue);
+    final stopped = await _action(db, 'a1');
+    expect(stopped!.role, 'superseded');
+    expect(stopped.stoppedAtLimitAt, isNotNull);
+    final current = await db.actionDao.getCurrentAction('o1');
+    expect(current!.actionText, 'Carry on with the summary');
+    expect(current.timeContext, context.encode());
+  });
+
+  test('a time that cannot be set leaves the stopped Action current (#1234)',
+      () async {
+    await _seed(db);
+
+    // The named window does not exist, so the time cannot be applied — and the
+    // whole write rolls back, the stop included.
+    await expectLater(
+      db.todoDao.applyRouting(
+        'o1',
+        to: RoutingKind.nextAction,
+        actionText: 'Carry on with the summary',
+        stopAtLimitActionId: 'a1',
+        time: TimeWindowDraft('gone'),
+        now: _t2,
+      ),
+      throwsStateError,
+    );
+
+    final action = await _action(db, 'a1');
+    expect(action!.role, 'current');
+    expect(action.stoppedAtLimitAt, isNull);
+    expect(await db.actionDao.getCurrentAction('o1'), isNull);
   });
 
   test('the Outcome\'s history reads the stopped Action back', () async {

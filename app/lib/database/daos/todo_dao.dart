@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 
 import '../../models/follow_up_change.dart';
 import '../../models/intent.dart';
+import '../../models/time_choice.dart';
 import '../../models/time_context.dart';
 import '../../models/routing_kind.dart';
 import '../../sync/collection_codecs.dart';
@@ -1196,6 +1197,13 @@ AND (
   /// lands only if the chosen Action ends up the Outcome's current one; if the
   /// planned row vanished, nothing is written and this returns `false`.
   ///
+  /// [time] puts a time on the Action the route lands on (#1234): a named time
+  /// window or a one-time Time context, applied in the same transaction as the
+  /// route, so the Outcome is never routed without the time it was deferred
+  /// for. It needs an Action to ride on — a non-blank [actionText] or a
+  /// [promotePlannedActionId] — and a `nextAction` destination; anything else
+  /// throws [ArgumentError].
+  ///
   /// Returns `true` iff the routing landed. The Outcome's presence is checked
   /// inside that transaction; an absent row (hard-deleted since the caller
   /// looked) writes nothing — no Action, no person tags, no notifies — and
@@ -1208,6 +1216,7 @@ AND (
     String? promotePlannedActionId,
     String? replacingCurrentActionId,
     String? stopAtLimitActionId,
+    ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     String? userId,
@@ -1254,6 +1263,18 @@ AND (
             'actionTextIfActionless', 'requires non-blank text');
       }
     }
+    if (time != null) {
+      if (to != RoutingKind.nextAction) {
+        throw ArgumentError.value(to, 'to', 'time is only valid for nextAction');
+      }
+      // A time rides on an Action, so there has to be one: either a phrase the
+      // user typed, or a queued Action to promote. The title-as-action fallback
+      // is not one — it is a mirror, not a chosen next move.
+      if (promotePlannedActionId == null &&
+          (actionText == null || actionText.trim().isEmpty)) {
+        throw ArgumentError('time requires a next Action to carry it');
+      }
+    }
     final ts = (now ?? DateTime.now()).toUtc();
     final effects = _RoutingEffects(
       // Only the Next / Waiting For arms carry a next-action phrase, and only
@@ -1274,6 +1295,7 @@ AND (
         promotePlannedActionId: promotePlannedActionId,
         replacingCurrentActionId: replacingCurrentActionId,
         stopAtLimitActionId: stopAtLimitActionId,
+        time: time,
         personTagIds: personTagIds,
         followUp: followUp,
         userId: userId,
@@ -1351,6 +1373,7 @@ AND (
     String? promotePlannedActionId,
     String? replacingCurrentActionId,
     String? stopAtLimitActionId,
+    ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     String? userId,
@@ -1488,6 +1511,12 @@ AND (
       await _applyFollowUp(todoId, followUp, ts: ts, effects: effects);
     }
 
+    if (time != null) {
+      // Last, so the time lands on the Action the route actually installed:
+      // the promote, the typed phrase and the fallback all run above.
+      await _applyActionTime(todoId, time, ts: ts, effects: effects);
+    }
+
     if (to == RoutingKind.done) {
       // Achieving the Outcome closes the current Action (ADR-0001 story 4) —
       // the same cascade markDone runs, sharing one apply-variant.
@@ -1554,6 +1583,46 @@ AND (
     }
     if (await actionDao.applySetTimeContext(current.id, next, ts: ts)) {
       effects.timeContextChanged = true;
+    }
+  }
+
+  /// Puts the chosen [time] on the Outcome's current Action, inside the
+  /// routing transaction (#1234).
+  ///
+  /// A named window that no longer exists is refused rather than stored as a
+  /// reference to nothing. `applySetTimeWindow` answers `false` for two
+  /// different things — "the Action already carries that window" and "that
+  /// window is gone" — so the Action is re-read to tell them apart, and a
+  /// window that is not there throws. The throw rolls the whole write back, so
+  /// the Outcome is never routed to a time it does not have.
+  Future<void> _applyActionTime(
+    String todoId,
+    ActionTimeDraft time, {
+    required DateTime ts,
+    required _RoutingEffects effects,
+  }) async {
+    final actionDao = attachedDatabase.actionDao;
+    final current = await actionDao.getCurrentAction(todoId);
+    if (current == null) {
+      throw StateError(
+          'applyRouting: no current Action to carry the time on Outcome $todoId');
+    }
+    switch (time) {
+      case OneTimeDraft(:final value):
+        // A one-time Time context and a named window are exclusive, so
+        // setting one clears the other in the same write.
+        if (await actionDao.applySetTimeContext(current.id, value, ts: ts)) {
+          effects.timeContextChanged = true;
+        }
+      case TimeWindowDraft(:final windowId):
+        final wrote =
+            await actionDao.applySetTimeWindow(current.id, windowId, ts: ts);
+        final after = await actionDao.getCurrentAction(todoId);
+        if (after?.timeWindowId != windowId) {
+          throw StateError(
+              'applyRouting: time window $windowId does not exist');
+        }
+        if (wrote) effects.timeContextChanged = true;
     }
   }
 
