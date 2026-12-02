@@ -133,6 +133,8 @@ jobs:
         run: ./infra/ci/tests/test-compute-server-version.sh
       - name: backend-cd-target.sh tests
         run: ./infra/ci/tests/test-backend-cd-target.sh
+      - name: android-start-check.sh tests
+        run: ./infra/ci/tests/test-android-start-check.sh
       - name: pre-commit hook tests
         run: ./.githooks/tests/test-pre-commit-hook.sh
       - name: prepare-commit-msg hook tests

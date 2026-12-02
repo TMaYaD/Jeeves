@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "infra/ci/android-start-check.sh"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
       - ".github/workflows/flutter-ci.yml"
@@ -17,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "infra/ci/android-start-check.sh"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
       - ".github/workflows/flutter-ci.yml"
@@ -59,6 +61,7 @@ jobs:
               - 'app/pubspec.yaml'
               - 'app/pubspec.lock'
               - 'app/.fvmrc'
+              - 'infra/ci/android-start-check.sh'
               - '.github/workflows/flutter-ci.yml'
             app:
               - 'app/**'
@@ -249,6 +252,9 @@ jobs:
     needs: android-build-changes
     if: needs.android-build-changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
+    # Bounds the release build and the emulator session below, so a hung
+    # emulator cannot hold a runner for the 360-minute default.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: app
@@ -289,10 +295,16 @@ jobs:
 
       # Exercises the full Gradle/AGP/Kotlin plugin chain so toolchain-incompatible
       # version bumps (e.g. Dependabot AGP majors) fail this PR check instead of
-      # slipping through and breaking main. Debug + single ABI keeps it fast and
-      # avoids any signing/secret requirements: debug builds are signed by AGP's
-      # auto-managed ~/.android/debug.keystore regardless of signingConfigs, so
-      # the setup-android-signing action is intentionally not invoked here.
+      # slipping through and breaking main. The build is a *release* build
+      # because the code shrinker runs on release builds only, and the fault
+      # that stopped the app opening on 28 November was a shrinker fault: a
+      # debug build does not shrink, so it could never have caught it (#1138).
+      # The emulator step below starts what this step builds.
+      #
+      # A single ABI (x64) keeps it fast and lets it run on the x86_64
+      # emulator. No signing secrets are needed: without key.properties the
+      # production flavor falls back to debug signing, so the
+      # setup-android-signing action is intentionally not invoked here.
       #
       # The build also provisions the Android NDK that Flutter's default
       # `ndkVersion` names, and the runner image does not carry that version, so
@@ -302,12 +314,12 @@ jobs:
       # failure is retried — the download starts over, so the corrupt archive is
       # never reused — and every other failure fails on the first attempt, so a
       # real build error is not paid for three times over.
-      - name: Build the debug APK
+      - name: Build the release APK
         run: |
           set -o pipefail
           log="${RUNNER_TEMP:-/tmp}/gradle-build.log"
           for attempt in 1 2 3; do
-            if flutter build apk --debug --flavor production --target-platform android-arm64 2>&1 | tee "$log"; then
+            if flutter build apk --release --flavor production --target-platform android-x64 2>&1 | tee "$log"; then
               exit 0
             fi
             if ! grep -qF "Error reading Zip content" "$log"; then
@@ -324,3 +336,28 @@ jobs:
             fi
           done
           exit 1
+
+      # The emulator needs /dev/kvm, which the runner image exposes but leaves
+      # with permissions the runner user cannot use; the udev rule below is
+      # what grants them.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Start the APK this job just built, and fail if it does not stay
+      # running. Nothing else in CI starts a release build, so this is the only
+      # place a shrinker fault can be caught before it reaches a phone.
+      # The script path is relative to the repository root: the action runs
+      # its script outside the job's working-directory (app/).
+      - name: Start the release APK on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: ./infra/ci/android-start-check.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves
