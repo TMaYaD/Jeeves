@@ -284,7 +284,19 @@ void main() {
         findsOneWidget);
     expect(find.textContaining('MORE WORK LATER'), findsNothing);
 
-    await tapNextStep(tester);
+    // The Resolve step has nothing to ask about — the Outcome settled — so
+    // the ritual walks on to Close Day. The button fades in after the moon
+    // rise, so give it that before looking for it.
+    await tester.pump(const Duration(milliseconds: 1700));
+    await tester.pump();
+    for (var i = 0; i < 4 && find.text('Close Day').evaluate().isEmpty; i++) {
+      final next = find.byKey(const Key('shutdown_next_step'));
+      if (next.evaluate().isEmpty) break;
+      await tester.tap(next);
+      await settleWithRealAsync(tester);
+      await tester.pump(const Duration(milliseconds: 1700));
+      await tester.pump();
+    }
     await tapCloseDay(tester);
 
     final rolledOver = await tester.runAsync(

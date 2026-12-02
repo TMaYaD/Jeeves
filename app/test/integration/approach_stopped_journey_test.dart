@@ -474,7 +474,11 @@ void main() {
       await tester.runAsync(() => held.future);
 
       await tester.tap(find.text('Defer'));
-      await tester.pump(const Duration(milliseconds: 150));
+      // The chooser slides in; let it finish before its row is tapped, or the
+      // tap lands below the screen.
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
       await tester.tap(find.byKey(const Key('defer_chooser_someday')));
       // The chooser pops and the verdict's write starts behind the held
       // transaction; let both settle before the sheet is dismissed.
