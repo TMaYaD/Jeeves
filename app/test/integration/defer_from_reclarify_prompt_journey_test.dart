@@ -90,6 +90,11 @@ Future<void> _flush(WidgetTester tester) async {
 
 /// The ids a stream provider currently holds, read with a listener open so the
 /// stream keeps running (docs/TESTING.md § Frontend).
+///
+/// [done] is the content the caller waits for — a **positive** condition, as
+/// in "the list holds this Outcome". When it is given and never arrives, the
+/// read fails: a list that never loaded has no ids, and an absence check on an
+/// empty list passes without ever having looked at anything.
 Future<Set<String>> _idsOf(
   ProviderContainer c,
   StreamProvider<List<Todo>> provider, {
@@ -108,7 +113,14 @@ Future<Set<String>> _idsOf(
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     final value = sub.read();
-    return value.hasValue ? {for (final t in value.value!) t.id} : <String>{};
+    if (value.hasValue) {
+      final ids = {for (final t in value.value!) t.id};
+      if (done == null || done(ids)) return ids;
+    }
+    if (done != null) {
+      fail('The list did not reach the awaited content before the timeout.');
+    }
+    return <String>{};
   } finally {
     sub.close();
   }
