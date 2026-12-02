@@ -18,10 +18,12 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart' show personTagsProvider;
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
+import 'package:jeeves/widgets/next_action_dialog.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -76,6 +78,22 @@ class _HoldCompletionWrite extends QueryInterceptor {
       _maybeHold(statement, () => super.runCustom(executor, statement, args));
 }
 
+/// Queues an Action for the Outcome and gives it a named window that opens
+/// only on [weekday].
+Future<void> _stageQueuedActionWithWindow(
+  GtdDatabase db, {
+  required int weekday,
+}) async {
+  final windowId = await db.timeWindowDao.createTimeWindow(
+    name: 'Office hours',
+    hours: {weekday: (startMinute: 16 * 60, endMinute: 20 * 60)},
+    userId: _userId,
+  );
+  await db.actionDao.addPlannedAction('only', 'Send the draft');
+  final planned = await db.actionDao.getPlannedActions('only');
+  await db.actionDao.setTimeWindow(planned.single.id, windowId);
+}
+
 Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
@@ -114,8 +132,8 @@ void main() {
           userId: const Value(_userId),
         ));
         await stage?.call(db);
-        sessionId =
-            await db.focusSessionDao.openSession(userId: _userId, taskIds: ids);
+        sessionId = await db.focusSessionDao
+            .openSession(userId: _userId, taskIds: ids, now: clock);
       });
       tearDown(() async => db.close());
       body();
@@ -124,7 +142,7 @@ void main() {
 
   /// Mounts the real ritual and crosses to "Resolve Unfinished" with the
   /// footer's Next button.
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(WidgetTester tester, {DateTime? clock}) async {
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       personTagsProvider.overrideWith(
@@ -132,6 +150,7 @@ void main() {
           Tag(id: 'alice', name: 'Alice', type: 'person', userId: _userId),
         ]),
       ),
+      if (clock != null) clockProvider.overrideWithValue(() => clock),
     ]);
     final router = GoRouter(
       initialLocation: '/shutdown',
@@ -315,6 +334,92 @@ void main() {
       expect(after.lastClarifiedAt, before.lastClarifiedAt);
       await unmount(tester);
     });
+  });
+
+  scenario('Defer \u2192 Set a Time context', ['only'], () {
+    testWidgets(
+        'puts the time on the next Action, and leaves the work out of the '
+        'next plan when the time does not open that day', (tester) async {
+      // Monday 23 November 2026: the next plan is for Tuesday.
+      await mount(tester, clock: DateTime(2026, 11, 23, 20));
+      await openSheet(tester);
+
+      await tester.tap(find.text('Defer'));
+      await settleWithRealAsync(tester);
+      await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
+      await settleWithRealAsync(tester);
+
+      // The next Action is named: a blank one cannot be saved here.
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(NextActionDialog),
+          matching: find.byType(TextField),
+        ),
+        'Send the draft',
+      );
+      await tester.tap(find.text('Save'));
+      await settleWithRealAsync(tester);
+
+      // Thursday — the next plan is for Tuesday, so this work is left out.
+      await tester.tap(find.byKey(const Key('time_context_day_4')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('time_context_save')));
+      await settleWithRealAsync(tester);
+
+      final after = await todo(tester, 'only');
+      expect(after.intent, 'next');
+      expect(after.lastClarifiedAt, isNotNull);
+      final action = (await tester.runAsync(
+          () => db.actionDao.getCurrentAction('only')))!;
+      expect(action.actionText, 'Send the draft');
+      expect(action.timeContext, '{"days":[4]}');
+
+      await closeDay(tester);
+      expect(await disposition(tester, 'only'), 'leave',
+          reason: 'its time does not open on the day the next plan is for');
+      await unmount(tester);
+    });
+  });
+
+  scenario('More to do\u2026 with a time', ['only'], () {
+    testWidgets(
+        'work whose time opens on the next plan\'s day carries over, and work '
+        'whose time does not is left out', (tester) async {
+      // Monday 23 November 2026: the next plan is for Tuesday.
+      await mount(tester, clock: DateTime(2026, 11, 23, 20));
+      await openSheet(tester);
+
+      await tester.tap(find.text('More to do\u2026'));
+      await settleWithRealAsync(tester);
+      // The planned queue is offered, and its head is promoted.
+      await tester.tap(find.text('Send the draft'));
+      await settleWithRealAsync(tester);
+
+      await closeDay(tester);
+      expect(await disposition(tester, 'only'), 'leave',
+          reason: 'its time does not open on the day the next plan is for');
+      await unmount(tester);
+    });
+  }, stage: (db) async {
+    await _stageQueuedActionWithWindow(db, weekday: DateTime.wednesday);
+  });
+
+  scenario('More to do\u2026 with a time that opens tomorrow', ['only'], () {
+    testWidgets('the work carries over', (tester) async {
+      await mount(tester, clock: DateTime(2026, 11, 23, 20));
+      await openSheet(tester);
+
+      await tester.tap(find.text('More to do\u2026'));
+      await settleWithRealAsync(tester);
+      await tester.tap(find.text('Send the draft'));
+      await settleWithRealAsync(tester);
+
+      await closeDay(tester);
+      expect(await disposition(tester, 'only'), 'rollover');
+      await unmount(tester);
+    });
+  }, stage: (db) async {
+    await _stageQueuedActionWithWindow(db, weekday: DateTime.tuesday);
   });
 
   scenario('Dismissed sheet', ['only'], () {

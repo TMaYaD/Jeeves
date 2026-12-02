@@ -175,6 +175,43 @@ void main() {
       ..invalidate(timeContextBoundaryTickProvider);
   }
 
+  /// Stages the Outcome as **Settled**: an Action completed inside the
+  /// session, a re-clarification stamp after it, and a current Action
+  /// carrying a one-time Time context on [weekday].
+  Future<void> settleWithTimeContext(WidgetTester tester, int weekday) async {
+    await tester.runAsync(() async {
+      final session = await db.focusSessionDao.getActiveSession();
+      final doneAt = DateTime.utc(2026, 11, 22, 10);
+      await db.into(db.actions).insert(ActionsCompanion(
+            id: const Value('act-done'),
+            outcomeId: const Value('passport'),
+            userId: const Value('local'),
+            actionText: const Value('Ask for the forms'),
+            role: const Value('done'),
+            doneAt: Value(doneAt),
+            createdAt: Value(doneAt.subtract(const Duration(hours: 1))),
+          ));
+      await db.into(db.timeLogs).insert(TimeLogsCompanion(
+            id: const Value('tl-act-done'),
+            userId: const Value('local'),
+            taskId: const Value('passport'),
+            actionId: const Value('act-done'),
+            startedAt: Value(
+                doneAt.subtract(const Duration(minutes: 25)).toIso8601String()),
+            endedAt: Value(doneAt.toIso8601String()),
+            focusSessionId: Value(session!.id),
+          ));
+      await (db.update(db.todos)
+            ..where((t) => t.id.equals('passport')))
+          .write(TodosCompanion(
+            lastClarifiedAt: Value(doneAt.add(const Duration(seconds: 5))),
+          ));
+      final action = await db.actionDao.getCurrentAction('passport');
+      await db.actionDao
+          .setTimeContext(action!.id, TimeContext.create(days: {weekday})!);
+    });
+  }
+
   testWidgets('a window only on Wednesday: Roll Over says so and still rolls over',
       (tester) async {
     await giveWindow(tester, DateTime.wednesday);
@@ -231,6 +268,30 @@ void main() {
     expect(find.text('Roll Over'), findsOneWidget);
     expect(find.text(_notBeforeShutdown), findsOneWidget);
     expect(find.text(_notTomorrow), findsNothing);
+    await unmount(tester);
+  });
+  testWidgets(
+      'launched by Daily Planning: work whose time does not open today is '
+      'named in the summary and left out of the next plan', (tester) async {
+    await settleWithTimeContext(tester, DateTime.thursday);
+    await pumpApp(tester, '/focus-session-planning',
+        clock: DateTime(2026, 11, 23, 9));
+    await tapText(tester, 'Begin Evening Shutdown');
+
+    // The summary says which work is left out until its time opens, so the
+    // Disposition it mints is not a surprise.
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'),
+        findsOneWidget);
+    expect(find.textContaining('MORE WORK LATER'), findsNothing);
+
+    await tapNextStep(tester);
+    await tapCloseDay(tester);
+
+    final rolledOver = await tester.runAsync(
+      () => db.focusSessionDao.getLastClosedSessionRolloverTaskIds(),
+    );
+    expect(rolledOver, isNot(contains('passport')),
+        reason: 'its time does not open on the day the next plan is for');
     await unmount(tester);
   });
 }

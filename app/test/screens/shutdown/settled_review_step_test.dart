@@ -27,7 +27,14 @@ Todo _todo(String id, String title) => Todo(
       userId: 'local',
     );
 
-Widget _step(Map<SessionSettlement, List<Todo>> groups) => ProviderScope(
+/// The step under test. [notOpen] stands in for the rule that decides which
+/// of the "more work later" Outcomes are left out of the next plan; it is
+/// empty by default, so every one of them carries over.
+Widget _step(
+  Map<SessionSettlement, List<Todo>> groups, {
+  AsyncValue<Set<String>>? notOpen,
+}) =>
+    ProviderScope(
       overrides: [
         sessionSettlementGroupsProvider.overrideWith(
           (_) => Stream.value(groups),
@@ -37,6 +44,9 @@ Widget _step(Map<SessionSettlement, List<Todo>> groups) => ProviderScope(
         ),
         activeSessionAddedDuringExecutionTaskIdsProvider.overrideWith(
           (_) => Stream.value(const <String>{}),
+        ),
+        rolloverTimeNotOpenOutcomeIdsProvider.overrideWith(
+          (ref) => notOpen ?? const AsyncData(<String>{}),
         ),
       ],
       child: const MaterialApp(
@@ -150,5 +160,79 @@ void main() {
     expect(find.text('3'), findsOneWidget);
     expect(find.text('DONE'), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
+  });
+  testWidgets('the "more work later" group splits in two, each half with its '
+      'own note (#1234)', (tester) async {
+    await tester.pumpWidget(
+      _step(
+        {
+          SessionSettlement.next: [
+            _todo('n1', 'Half-drafted it'),
+            _todo('n2', 'Waiting for Thursday'),
+          ],
+        },
+        notOpen: const AsyncData(<String>{'n2'}),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('MORE WORK LATER'), findsOneWidget);
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsOneWidget);
+    expect(find.textContaining('carry over to your next session'),
+        findsOneWidget);
+    expect(find.textContaining('left out of your next plan'), findsOneWidget);
+    // Each Outcome is under the heading it belongs to.
+    expect(find.text('Half-drafted it'), findsOneWidget);
+    expect(find.text('Waiting for Thursday'), findsOneWidget);
+  });
+
+  testWidgets('only the second half present makes no carry-over claim (#1234)',
+      (tester) async {
+    await tester.pumpWidget(
+      _step(
+        {
+          SessionSettlement.next: [_todo('n2', 'Waiting for Thursday')],
+        },
+        notOpen: const AsyncData(<String>{'n2'}),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsOneWidget);
+    expect(find.textContaining('MORE WORK LATER'), findsNothing);
+    expect(find.textContaining('carry over'), findsNothing);
+  });
+
+  testWidgets('the step waits for the rule rather than guessing (#1234)',
+      (tester) async {
+    await tester.pumpWidget(
+      _step(
+        {
+          SessionSettlement.next: [_todo('n1', 'Half-drafted it')],
+        },
+        notOpen: const AsyncLoading(),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.textContaining('carry over'), findsNothing);
+    expect(find.text('Half-drafted it'), findsNothing);
+  });
+
+  testWidgets('a day with no "more work later" group does not wait for the '
+      'rule (#1234)', (tester) async {
+    await tester.pumpWidget(
+      _step(
+        {
+          SessionSettlement.done: [_todo('d', 'Shipped it')],
+        },
+        notOpen: const AsyncLoading(),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Shipped it'), findsOneWidget);
   });
 }
