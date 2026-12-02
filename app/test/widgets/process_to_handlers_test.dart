@@ -433,6 +433,7 @@ void main() {
       for (final action in const [
         ProcessAction.keep,
         ProcessAction.reclarify,
+        ProcessAction.deferUntilTime,
       ]) {
         expect(action.endsCaptureClarification, isFalse, reason: '$action');
       }
@@ -442,7 +443,7 @@ void main() {
       // The switch is exhaustive, so a new action fails to compile rather than
       // defaulting into either answer — this pins that the enum and the two
       // lists above stay in step.
-      expect(ProcessAction.values.length, 9);
+      expect(ProcessAction.values.length, 10);
     });
   });
 

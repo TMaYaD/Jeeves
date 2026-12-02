@@ -162,7 +162,10 @@ void main() {
     expect(find.text('Outcome achieved'), findsOneWidget);
     expect(find.text('More to do…'), findsOneWidget);
     expect(find.text('Waiting on someone…'), findsOneWidget);
-    expect(find.text('Defer to Someday'), findsOneWidget);
+    expect(find.text('Defer'), findsOneWidget);
+    // "Defer" is the whole label now: it opens the chooser, so it does not
+    // name a destination (issue #1234).
+    expect(find.text('Defer to Someday'), findsNothing);
     // Trash is not one of the ruled verdicts.
     expect(find.text('Trash'), findsNothing);
     // The Action-Done vs Outcome-Done disambiguation: no plain "Done".
@@ -275,18 +278,103 @@ void main() {
     expect(results, [ProcessAction.waitingFor]);
   });
 
-  testWidgets('Defer to Someday sets intent maybe and resolves someday',
+  testWidgets('Defer → Someday/Maybe sets intent maybe and resolves someday',
       (tester) async {
     final todo = await _insertTodo(db, id: 'r6');
     final results = await _pumpAndOpen(tester, db, todo: todo);
 
-    await tester.tap(find.text('Defer to Someday'));
+    await tester.tap(find.text('Defer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Defer until when?'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('defer_chooser_someday')));
     await tester.pumpAndSettle();
 
     final row = await db.todoDao.getTodo('r6');
     expect(row?.intent, 'maybe');
     expect(row?.lastClarifiedAt, isNotNull);
     expect(results, [ProcessAction.someday]);
+  });
+
+  testWidgets('Defer → a Time context puts the time on the next Action '
+      'and resolves deferUntilTime (#1234)', (tester) async {
+    final todo = await _insertTodo(db, id: 'r8');
+    final results = await _pumpAndOpen(tester, db, todo: todo);
+
+    await tester.tap(find.text('Defer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
+    await tester.pumpAndSettle();
+
+    // The next Action is named — the dialog will not save a blank one.
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(NextActionDialog),
+        matching: find.byType(TextField),
+      ),
+      'Draft the outline',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    // The time sheet: Thursday.
+    await tester.tap(find.byKey(const Key('time_context_day_4')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('time_context_save')));
+    await tester.pumpAndSettle();
+
+    final current = await db.actionDao.getCurrentAction('r8');
+    expect(current?.actionText, 'Draft the outline');
+    expect(current?.timeContext, '{"days":[4]}');
+    final row = await db.todoDao.getTodo('r8');
+    expect(row?.intent, 'next');
+    expect(results, [ProcessAction.deferUntilTime]);
+  });
+
+  testWidgets('backing out of the Defer path writes nothing (#1234)',
+      (tester) async {
+    final todo = await _insertTodo(db, id: 'r9');
+    await _pumpAndOpen(tester, db, todo: todo);
+
+    // 1. The chooser.
+    await tester.tap(find.text('Defer'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(400, 20));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReclarifyPromptSheet), findsOneWidget);
+    expect(await db.actionDao.getCurrentAction('r9'), isNull);
+    expect((await db.todoDao.getTodo('r9'))?.lastClarifiedAt, isNull);
+
+    // 2. The next-action dialog.
+    await tester.tap(find.text('Defer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReclarifyPromptSheet), findsOneWidget);
+    expect(await db.actionDao.getCurrentAction('r9'), isNull);
+    expect((await db.todoDao.getTodo('r9'))?.lastClarifiedAt, isNull);
+
+    // 3. The time sheet.
+    await tester.tap(find.text('Defer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(NextActionDialog),
+        matching: find.byType(TextField),
+      ),
+      'Draft the outline',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(400, 20));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReclarifyPromptSheet), findsOneWidget);
+    expect(await db.actionDao.getCurrentAction('r9'), isNull);
+    expect((await db.todoDao.getTodo('r9'))?.lastClarifiedAt, isNull);
   });
 
   testWidgets('dismissing the sheet writes nothing and resolves null',
@@ -357,7 +445,8 @@ void main() {
       expect(find.text('Outcome achieved'), findsOneWidget);
       expect(find.text('More to do…'), findsOneWidget);
       expect(find.text('Waiting on someone…'), findsOneWidget);
-      expect(find.text('Defer to Someday'), findsOneWidget);
+      expect(find.text('Defer'), findsOneWidget);
+      expect(find.text('Defer to Someday'), findsNothing);
       expect(find.text('Trash'), findsNothing);
     });
 
@@ -386,7 +475,7 @@ void main() {
       await expectChoice(
           'Waiting on someone…', Icons.person_outlined, const Color(0xFF7C3AED));
       await expectChoice(
-          'Defer to Someday', Icons.star_border, const Color(0xFF6B7280));
+          'Defer', Icons.star_border, const Color(0xFF6B7280));
     });
 
     testWidgets('the sheet announces itself to a screen reader',
@@ -428,7 +517,7 @@ void main() {
         'Outcome achieved',
         'More to do…',
         'Waiting on someone…',
-        'Defer to Someday',
+        'Defer',
       ]) {
         final paragraph = tester.renderObject<RenderParagraph>(
           find.text(label),

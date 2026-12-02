@@ -92,7 +92,13 @@ void main() {
   late _HoldCompletionWrite hold;
 
   /// Stages [ids] as the session Plan, all unengaged, in `setUp`.
-  void scenario(String name, List<String> ids, void Function() body) {
+  void scenario(
+    String name,
+    List<String> ids,
+    void Function() body, {
+    DateTime? clock,
+    Future<void> Function(GtdDatabase db)? stage,
+  }) {
     group(name, () {
       setUp(() async {
         SharedPreferences.setMockInitialValues({});
@@ -107,6 +113,7 @@ void main() {
           type: const Value('person'),
           userId: const Value(_userId),
         ));
+        await stage?.call(db);
         sessionId =
             await db.focusSessionDao.openSession(userId: _userId, taskIds: ids);
       });
@@ -199,7 +206,7 @@ void main() {
     expect(find.text('Outcome achieved'), findsOneWidget);
     expect(find.text('More to do…'), findsOneWidget);
     expect(find.text('Waiting on someone…'), findsOneWidget);
-    expect(find.text('Defer to Someday'), findsOneWidget);
+    expect(find.text('Defer'), findsOneWidget);
     expect(find.textContaining('Trash'), findsNothing);
   }
 
@@ -287,12 +294,14 @@ void main() {
     });
   });
 
-  scenario('Defer to Someday', ['only'], () {
+  scenario('Defer \u2192 Someday/Maybe', ['only'], () {
     testWidgets('moves to Someday and Close Day does not re-stamp it',
         (tester) async {
       await mount(tester);
       await openSheet(tester);
-      await tester.tap(find.text('Defer to Someday'));
+      await tester.tap(find.text('Defer'));
+      await settleWithRealAsync(tester);
+      await tester.tap(find.byKey(const Key('defer_chooser_someday')));
       await settleWithRealAsync(tester);
 
       final before = await todo(tester, 'only');

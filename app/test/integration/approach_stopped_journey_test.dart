@@ -210,7 +210,7 @@ void main() {
       expect(find.text('Outcome achieved'), findsOneWidget);
       expect(find.text('More to do…'), findsOneWidget);
       expect(find.text('Waiting on someone…'), findsOneWidget);
-      expect(find.text('Defer to Someday'), findsOneWidget);
+      expect(find.text('Defer'), findsOneWidget);
 
       // Nothing has been written yet: the Action is still current.
       expect(await tester.runAsync(() => _current(db)), isNotNull);
@@ -249,14 +249,16 @@ void main() {
     }, sessionTasks: sessionTasks);
   });
 
-  testWidgets('"Defer to Someday" closes the Action at its limit and says '
+  testWidgets('"Defer" closes the Action at its limit and says '
       'what is next', (tester) async {
     final sessionTasks = (await tester.runAsync(() => _seed(db)))!;
 
     await _withApp(tester, db, () async {
       await _settle(tester);
       await _rightHo(tester);
-      await tester.tap(find.text('Defer to Someday'));
+      await tester.tap(find.text('Defer'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('defer_chooser_someday')));
       await _settle(tester);
 
       final history = await tester.runAsync(() => _history(db));
@@ -398,7 +400,9 @@ void main() {
     await _withApp(tester, db, () async {
       await _settle(tester);
       await _rightHo(tester);
-      await tester.tap(find.text('Defer to Someday'));
+      await tester.tap(find.text('Defer'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('defer_chooser_someday')));
       await _settle(tester);
 
       // Both stints are still the Action's own time.
@@ -469,8 +473,14 @@ void main() {
       });
       await tester.runAsync(() => held.future);
 
-      await tester.tap(find.text('Defer to Someday'));
+      await tester.tap(find.text('Defer'));
       await tester.pump(const Duration(milliseconds: 150));
+      await tester.tap(find.byKey(const Key('defer_chooser_someday')));
+      // The chooser pops and the verdict's write starts behind the held
+      // transaction; let both settle before the sheet is dismissed.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
       // Dismiss while the write is pending: tap the barrier above the sheet.
       await tester.tapAt(const Offset(400, 20));
       await tester.pump(const Duration(milliseconds: 150));
