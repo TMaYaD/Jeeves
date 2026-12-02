@@ -1,9 +1,9 @@
 /// Screen tests for the Weekly Review duration-estimate intro (#486).
 ///
 /// The intro is step 0 of the wizard, excluded from the progress count. Its
-/// estimate is `2 min × (inbox + waiting-for + next + someday counts)` — no
-/// flat add — rounded up to the nearest 5 and floored at 5, sourced from the
-/// four navs the mount preloads via loadAllSnapshots.
+/// estimate is `2 min × inbox Captures + 30 s × Outcomes` — no flat add —
+/// rounded up to the nearest 5 and floored at 5, sourced from the navs the
+/// mount preloads via loadAllSnapshots.
 library;
 
 import 'package:drift/drift.dart' show Value;
@@ -82,9 +82,9 @@ void main() {
       await _dispose(tester);
     });
 
-    testWidgets('estimate reflects 2×(sum of the four navs), no flat, '
+    testWidgets('estimate reflects what each item asks, no flat, '
         'rounded up to 5', (tester) async {
-      // 3 inbox items, all other lists empty → raw 2×3 = 6 → rounds up to 10.
+      // 3 inbox Captures, all other lists empty → raw 3×2 = 6 → rounds up to 10.
       await _insertInbox(db, 'i1');
       await _insertInbox(db, 'i2');
       await _insertInbox(db, 'i3');

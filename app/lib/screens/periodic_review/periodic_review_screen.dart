@@ -26,6 +26,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/ceremony_item_cost.dart';
 import '../../models/clarify_tally.dart';
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
@@ -226,9 +227,9 @@ class _PeriodicReviewScreenState
   }
 
   /// The duration-estimate intro (#486): a real first step excluded from the
-  /// progress count. The estimate is `2 min × (inbox + Bypassed + waiting-for +
-  /// next + someday counts)`, sourced from the navs the mount preloads —
-  /// loading until all report `isLoaded`.
+  /// progress count. The estimate is `2 min × inbox Captures + 30 s ×
+  /// Outcomes`, sourced from the navs the mount preloads — loading until all
+  /// report `isLoaded`.
   WizardStep _introStep(
     PeriodicReviewState state,
     PeriodicReviewNotifier notifier,
@@ -238,16 +239,16 @@ class _PeriodicReviewScreenState
         state.waitingForNav.isLoaded &&
         state.nextNav.isLoaded &&
         state.somedayNav.isLoaded;
-    final itemCount = state.inboxNav.length +
-        state.bypassedNav.length +
-        state.waitingForNav.length +
-        state.nextNav.length +
-        state.somedayNav.length;
+    final itemCount = state.itemCount;
+    final itemsCost = state.itemsCost;
     final estimate = allLoaded
-        ? IntroEstimateReady(rawMinutes: kWeeklyReviewMinutesPerItem * itemCount, itemCount: itemCount)
+        ? IntroEstimateReady(
+            rawMinutes: ceremonyCostMinutesRoundedUp(itemsCost),
+            itemCount: itemCount,
+          )
         : const IntroEstimateLoading();
 
-    final budgets = weeklyReviewBudgetOptions(itemCount);
+    final budgets = weeklyReviewBudgetOptions(itemsCost);
     final continuing = ref.watch(periodicReviewOpenSinceProvider) != null;
     final intro = CeremonyIntroBody(
       accentColor: _accent,
@@ -291,7 +292,7 @@ class _PeriodicReviewScreenState
                           ),
                         ClarifyEstimateChip(
                           label: 'Everything (${formatMinutesLabel(introDisplayMinutes(
-                              kWeeklyReviewMinutesPerItem * itemCount))})',
+                              ceremonyCostMinutesRoundedUp(itemsCost)))})',
                           selected: _budgetMinutes == null,
                           onTap: () {
                             if (!_starting) setState(() => _budgetMinutes = null);

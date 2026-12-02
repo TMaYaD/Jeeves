@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/focus_session_dao.dart' show BypassedOutcome;
 import '../database/gtd_database.dart';
+import '../models/ceremony_item_cost.dart';
 import '../models/clarify_tally.dart';
 import '../models/routing_kind.dart';
 import '../utils/snapshot_nav.dart';
@@ -100,6 +101,25 @@ class PeriodicReviewState {
   final SnapshotNav<Todo> waitingForNav;
   final SnapshotNav<Todo> nextNav;
   final SnapshotNav<Todo> somedayNav;
+
+  /// How many items this review holds: the Captures to clarify plus the
+  /// Outcomes to review, Bypassed Outcomes included.
+  int get itemCount =>
+      inboxNav.length +
+      bypassedNav.length +
+      waitingForNav.length +
+      nextNav.length +
+      somedayNav.length;
+
+  /// What those items ask of the user: a Capture costs more than an Outcome
+  /// to review.
+  Duration get itemsCost => ceremonyItemsCost(
+        captureCount: inboxNav.length,
+        outcomeCount: bypassedNav.length +
+            waitingForNav.length +
+            nextNav.length +
+            somedayNav.length,
+      );
 
   /// Person tags attached to each todo in [waitingForNav], keyed by todo id.
   /// Loaded once with the snapshot so the Waiting For card can render the
@@ -465,26 +485,37 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
           !state.nextNav.isLoaded || !state.somedayNav.isLoaded) {
         throw StateError('Could not load the review. Please try again.');
       }
-      final count = state.inboxNav.length + state.bypassedNav.length +
-          state.waitingForNav.length +
-          state.nextNav.length + state.somedayNav.length;
-      final budget = budgetMinutes == null ? count : weeklyReviewItemBudget(budgetMinutes);
-      if (budgetMinutes != null && budget <= 0) {
+      if (budgetMinutes != null &&
+          Duration(minutes: budgetMinutes) < kCaptureClarifyCost) {
         throw ArgumentError.value(budgetMinutes, 'budgetMinutes');
       }
-      if (budget < count) {
+      final isPartial = budgetMinutes != null &&
+          Duration(minutes: budgetMinutes) < state.itemsCost;
+      if (isPartial) {
         final candidates = _candidates();
         final ranked = await ref.read(periodicReviewRankerProvider)
             .rank(List.unmodifiable(candidates));
         // The strategy supplies only an ordering. Canonical candidates supply
         // membership: ignore foreign keys, dedupe, and append any omissions.
         final validKeys = {for (final candidate in candidates) (candidate.step, candidate.id)};
-        final selected = <(PeriodicReviewStepKind, String)>{};
+        final canonicalByKey = {
+          for (final candidate in candidates)
+            (candidate.step, candidate.id): candidate,
+        };
+        final ordered = <PeriodicReviewCandidate>[];
+        final seen = <(PeriodicReviewStepKind, String)>{};
         for (final candidate in [...ranked, ...candidates]) {
           final key = (candidate.step, candidate.id);
-          if (validKeys.contains(key)) selected.add(key);
-          if (selected.length == budget) break;
+          if (!validKeys.contains(key) || !seen.add(key)) continue;
+          ordered.add(canonicalByKey[key]!);
         }
+        // The session is filled from the top of that order, by what each item
+        // asks, and stops at the first item that does not fit.
+        final filled = fillWeeklyReviewBudget(
+            ordered, Duration(minutes: budgetMinutes));
+        final selected = {
+          for (final candidate in filled) (candidate.step, candidate.id),
+        };
         if (ref.read(periodicReviewOpenSinceProvider) == null) {
           await syncedPrefs(ref).set(kPeriodicReviewOpenSinceKey,
               ref.read(clockProvider)().toUtc().toIso8601String());

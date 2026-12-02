@@ -224,10 +224,12 @@ void main() {
         await outcome('extra-$i');
       }
       await review().loadAllSnapshots();
-      // A 15-minute session holds 7 items; both Bypassed Outcomes rank first.
-      await review().startSession(budgetMinutes: 15);
+      // A three-minute session holds 6 Outcomes; both Bypassed Outcomes rank
+      // first.
+      await review().startSession(budgetMinutes: 3);
       expect(state().bypassedNav.length, 2);
       expect(state().bypassedDeferredCount, 0);
+      expect(state().isFinalSession, isFalse);
     });
 
     test('a session too short for every Bypassed Outcome defers the rest',
@@ -240,10 +242,10 @@ void main() {
       await outcome('h');
       await passOver({'c', 'd', 'e', 'f', 'g', 'h'});
       await review().loadAllSnapshots();
-      // 8 Bypassed Outcomes; a 15-minute session holds 7 items.
-      await review().startSession(budgetMinutes: 15);
-      expect(state().bypassedNav.length, 7);
-      expect(state().bypassedDeferredCount, 1);
+      // 8 Bypassed Outcomes; a three-minute session holds 6 items.
+      await review().startSession(budgetMinutes: 3);
+      expect(state().bypassedNav.length, 6);
+      expect(state().bypassedDeferredCount, 2);
       expect(state().nextNav.items!.map((t) => t.id), isNot(contains('c')),
           reason: 'a deferred Bypassed Outcome is not a Next item either');
     });

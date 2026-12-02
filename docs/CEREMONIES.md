@@ -35,8 +35,10 @@ The current Ceremonies are `focus_session_planning`, `focus_session_review`,
 ## Weekly Review sessions
 
 The intro offers Everything by default, plus 15, 30 and 60-minute budgets when
-strictly shorter than the full estimate. At two minutes per item, 15 minutes
-selects seven items from one pool across all steps. Selection preserves the
+strictly shorter than the full estimate. A Capture costs two minutes and an
+Outcome 30 seconds, as in Daily Planning. A budget is filled from one pool
+across all steps, in rank order, and stops at the first item that does not
+fit: 30 minutes holds 10 Captures and 20 Outcomes. Selection preserves the
 existing order within each step. The ranker is replaceable through
 `periodicReviewRankerProvider`.
 

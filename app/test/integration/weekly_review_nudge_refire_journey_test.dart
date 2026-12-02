@@ -147,8 +147,12 @@ void main() {
       'leaving a started 15-minute session on step 2 brings the Banner back at '
       'once, in continue wording, even after a swipe earlier that day; the '
       'Banner reopens the review at that step', (tester) async {
-    await insertCapture('inbox', startedAt.subtract(const Duration(days: 20)));
-    // Ten Next Outcomes make a 15-minute session a partial one.
+    // Six Captures and ten Next Outcomes make seventeen minutes, so a
+    // 15-minute session is a partial one.
+    for (var index = 0; index < 6; index++) {
+      await insertCapture(
+          'inbox-$index', startedAt.subtract(const Duration(days: 20)));
+    }
     for (var index = 0; index < 10; index++) {
       await db.into(db.todos).insert(TodosCompanion(
             id: Value('outcome-$index'),
