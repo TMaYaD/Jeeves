@@ -24,9 +24,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/daos/focus_session_dao.dart' show SessionSettlement;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
+import '../models/action_place_and_time_window.dart';
 import '../models/clarify_tally.dart';
 import '../models/planned_day.dart';
 import '../models/routing_kind.dart';
+import '../models/time_context.dart';
 import '../services/clarification_service.dart';
 import '../utils/snapshot_nav.dart';
 import 'auth_provider.dart';
@@ -282,6 +284,30 @@ final plannedDayTimeProvider =
   // shows wrong data.
   final dayEndTimer = Timer(dayEnd.difference(now), ref.invalidateSelf);
   ref.onDispose(dayEndTimer.cancel);
+  return plannedDayTimesFor(
+    contexts: contexts,
+    windows: windows,
+    now: now,
+    dayEnd: dayEnd,
+  );
+});
+
+/// The day being planned, and when each Outcome's time opens inside it.
+///
+/// [notInPlannedDay] holds the Outcome ids whose time does not open in that
+/// day: they stay out of Up Next. [opensLaterAt] holds the ids whose time
+/// opens later in that day, with the instant it opens.
+///
+/// A top-level function, so the live provider and Close Day run the same
+/// calculation on the same facts. A second version of this rule would drift
+/// from the first, and the summary and the Disposition would disagree.
+({Set<String> notInPlannedDay, Map<String, DateTime> opensLaterAt})
+    plannedDayTimesFor({
+  required Map<String, TimeContext> contexts,
+  required Map<String, ActionTimeWindow> windows,
+  required DateTime now,
+  required DateTime dayEnd,
+}) {
   final notInPlannedDay = <String>{};
   final opensLaterAt = <String, DateTime>{};
   for (final entry in contexts.entries) {
@@ -309,7 +335,7 @@ final plannedDayTimeProvider =
     );
   }
   return (notInPlannedDay: notInPlannedDay, opensLaterAt: opensLaterAt);
-});
+}
 
 /// Puts one Outcome's time into the planned-day sets.
 ///

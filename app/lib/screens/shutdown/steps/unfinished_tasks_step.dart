@@ -141,7 +141,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     // unchanged.
     final rolloverTimeNotOpen = ref
         .watch(rolloverTimeNotOpenOutcomeIdsProvider)
-        .contains(current.id);
+        .value
+        ?.contains(current.id) ??
+        false;
     return OutcomeReviewCard(
       key: ValueKey(current.id),
       todo: current,

@@ -281,7 +281,7 @@ Where an Outcome that did not complete during the FocusSession stands at the end
 
 A Disposition is recorded per-(FocusSession, Outcome) pair — it is a property of the relationship between the session and the Outcome, not of either standalone. Applied to every non-completed Outcome surfaced in Review (the union of Plan members and off-Plan engaged Outcomes). Completed Outcomes need no Disposition.
 
-**A Disposition may be implied rather than chosen.** A **Settled** Outcome was answered for during the session, so Review shows it in the summary instead of asking again — but it still leaves Review with a Disposition, minted at close from how it settled: `next → rollover`, `waitingFor | someday → leave`, `done → none`. An explicit choice always wins over an implied one. So a future reader of the record may find a `rollover` the user never tapped (ADR-0048).
+**A Disposition may be implied rather than chosen.** A **Settled** Outcome was answered for during the session, so Review shows it in the summary instead of asking again — but it still leaves Review with a Disposition, minted at close from how it settled: `next → rollover`, or `leave` when its time does not open on the day the next Plan is for; `waitingFor | someday → leave`; `done → none`. An explicit choice always wins over an implied one (ADR-0048).
 _Avoid_: Resolution, Decision, Handling, Action (overloaded)
 
 #### Relationships

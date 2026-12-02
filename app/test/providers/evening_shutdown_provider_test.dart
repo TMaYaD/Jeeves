@@ -1144,9 +1144,10 @@ void main() {
       await db.actionDao.setTimeWindow(actionId, windowId);
     }
 
-    // Waits for the stream's first value, keeping the listener open (awaiting
-    // `.future` through `container.read` can hang; see docs/TESTING.md).
-    Future<void> firstValue<T>(StreamProvider<T> provider) {
+    // Waits for the provider's first value, keeping the listener open
+    // (awaiting `.future` through `container.read` can hang; see
+    // docs/TESTING.md).
+    Future<void> firstValue<T>(ProviderListenable<AsyncValue<T>> provider) {
       final ready = Completer<void>();
       final sub = container.listen(provider, (_, next) {
         if (next.hasValue && !ready.isCompleted) ready.complete();
@@ -1161,11 +1162,20 @@ void main() {
       addTearDown(sub.close);
       container.listen(currentTimeWindowsProvider, (_, _) {});
       container.listen(currentTimeContextsProvider, (_, _) {});
+      container.listen(shutdownClosingDayProvider, (_, _) {});
       await Future.wait([
         firstValue(currentTimeWindowsProvider),
         firstValue(currentTimeContextsProvider),
+        firstValue(shutdownClosingDayProvider),
       ]);
-      return sub.read();
+      // The rule waits for three live sources, so it says it does not know yet
+      // until they have all answered. A loading answer is not an empty set.
+      for (var i = 0; i < 200; i++) {
+        final value = sub.read();
+        if (value.hasValue) return value.requireValue;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      return sub.read().requireValue;
     }
 
     test('names the Outcomes whose time does not open tomorrow', () async {
@@ -1204,6 +1214,217 @@ void main() {
       expect(await read(), {'mon', 'wed'});
       container.read(shutdownThenPlanProvider.notifier).set(true);
       expect(await read(), {'wed'});
+    });
+  });
+  group('Close Day leaves work out of the next plan when its time is not open',
+      () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+
+    /// Monday 23 November 2026, 20:00. An ordinary shutdown, so the next plan
+    /// is for Tuesday.
+    final monday = DateTime(2026, 11, 23, 20);
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      db = GtdDatabase(NativeDatabase.memory());
+      container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWithValue(() => monday),
+      ]);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    /// A session that started on the Monday morning, so an ordinary shutdown
+    /// closes the Monday and rolls over to Tuesday.
+    Future<String> _session(List<String> taskIds) =>
+        db.focusSessionDao.openSession(
+          userId: _uid,
+          taskIds: taskIds,
+          now: DateTime(2026, 11, 23, 9),
+        );
+
+    /// Settles [id] as "more work later" and gives its current Action a time:
+    /// a named window open on [windowDay], or a one-time Time context.
+    Future<void> _settledNext(
+      String sessionId, {
+      required String id,
+      int? windowDay,
+      TimeContext? context,
+    }) async {
+      await _settleInSession(db, sessionId: sessionId, taskId: id);
+      await _seedNextMove(db, id);
+      final actionId = 'cur-$id';
+      if (windowDay != null) {
+        final windowId = await db.timeWindowDao.createTimeWindow(
+          name: 'W$id',
+          hours: {windowDay: (startMinute: 9 * 60, endMinute: 17 * 60)},
+          userId: _uid,
+        );
+        await db.actionDao.setTimeWindow(actionId, windowId);
+      }
+      if (context != null) {
+        await db.actionDao.setTimeContext(actionId, context);
+      }
+    }
+
+    Future<Set<String>> _rolloverIds() =>
+        db.focusSessionDao.getLastClosedSessionRolloverTaskIds();
+
+    test('a window open on the next plan\'s day carries over; one that opens '
+        'later is left out', () async {
+      await _insertTodo(db, id: 'tue');
+      await _insertTodo(db, id: 'wed');
+      final sessionId = await _session(['tue', 'wed']);
+      await _settledNext(sessionId, id: 'tue', windowDay: 2);
+      await _settledNext(sessionId, id: 'wed', windowDay: 3);
+
+      await container.read(eveningShutdownProvider.notifier).closeDay();
+
+      final rollover = await _rolloverIds();
+      expect(rollover, contains('tue'));
+      expect(rollover, isNot(contains('wed')),
+          reason: 'its time does not open on the day the next plan is for');
+    });
+
+    test('a Time context for the next plan\'s day carries over; one for a '
+        'later day is left out', () async {
+      await _insertTodo(db, id: 'tue');
+      await _insertTodo(db, id: 'thu');
+      final sessionId = await _session(['tue', 'thu']);
+      await _settledNext(sessionId, id: 'tue',
+          context: TimeContext.create(days: {2})!);
+      await _settledNext(sessionId, id: 'thu',
+          context: TimeContext.create(days: {4})!);
+
+      await container.read(eveningShutdownProvider.notifier).closeDay();
+
+      final rollover = await _rolloverIds();
+      expect(rollover, contains('tue'));
+      expect(rollover, isNot(contains('thu')));
+    });
+
+    test('an Outcome with no time still carries over', () async {
+      await _insertTodo(db, id: 'plain');
+      final sessionId = await _session(['plain']);
+      await _settledNext(sessionId, id: 'plain');
+
+      await container.read(eveningShutdownProvider.notifier).closeDay();
+
+      expect(await _rolloverIds(), contains('plain'));
+    });
+
+    test('a cold container still leaves the work out: the rule reads the '
+        'store, not a provider nobody has listened to', () async {
+      await _insertTodo(db, id: 'wed');
+      final sessionId = await _session(['wed']);
+      await _settledNext(sessionId, id: 'wed', windowDay: 3);
+
+      // A fresh container: nothing has listened to the time streams, so the
+      // live provider would answer with empty maps — and every Outcome would
+      // wrongly carry over.
+      final cold = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWithValue(() => monday),
+      ]);
+      await cold.read(eveningShutdownProvider.notifier).closeDay();
+      cold.dispose();
+
+      expect(await _rolloverIds(), isNot(contains('wed')));
+    });
+
+    test('a "more work later" verdict holds its rollover until Close Day, and '
+        'a tapped Roll Over is never changed', () async {
+      await _insertTodo(db, id: 'thu');
+      await _insertTodo(db, id: 'tue');
+      final sessionId = await _session(['thu', 'tue']);
+      await _settledNext(sessionId, id: 'thu', windowDay: 4);
+      await _settledNext(sessionId, id: 'tue', windowDay: 2);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      // The user answers for the Thursday one during the day.
+      notifier.recordVerdict('thu', RoutingKind.nextAction);
+      // …and reaches the Tuesday one and taps Roll Over.
+      notifier.rolloverTask('tue');
+
+      await notifier.closeDay();
+
+      final rollover = await _rolloverIds();
+      expect(rollover, isNot(contains('thu')),
+          reason: 'its time does not open on the day the next plan is for');
+      expect(rollover, contains('tue'));
+    });
+
+    test('a session closed after midnight counts today as well, so the work '
+        'is not dropped from the day that has just begun', () async {
+      // Tuesday 00:30, closing the Monday's session.
+      final afterMidnight = DateTime(2026, 11, 24, 0, 30);
+      await _insertTodo(db, id: 'tue');
+      await _insertTodo(db, id: 'wed');
+      await _insertTodo(db, id: 'thu');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _uid,
+        taskIds: ['tue', 'wed', 'thu'],
+        now: DateTime(2026, 11, 23, 9),
+      );
+      await _settledNext(sessionId, id: 'tue', windowDay: 2);
+      await _settledNext(sessionId, id: 'wed', windowDay: 3);
+      await _settledNext(sessionId, id: 'thu', windowDay: 4);
+
+      final late = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWithValue(() => afterMidnight),
+      ]);
+      await late.read(eveningShutdownProvider.notifier).closeDay();
+      late.dispose();
+
+      final rollover = await _rolloverIds();
+      expect(rollover, contains('tue'));
+      expect(rollover, contains('wed'));
+      expect(rollover, isNot(contains('thu')));
+    });
+
+    test('Daily Planning\'s own day answers when it launched the shutdown',
+        () async {
+      // The shutdown runs at 18:00 on the Monday, and the next plan is
+      // minutes away: the day being planned is the Monday, so a window that
+      // opens this afternoon still counts, and one that opens on Tuesday does
+      // not.
+      await _insertTodo(db, id: 'thisAfternoon');
+      await _insertTodo(db, id: 'tomorrow');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _uid,
+        taskIds: ['thisAfternoon', 'tomorrow'],
+        now: DateTime(2026, 11, 22, 9),
+      );
+      await _settledNext(sessionId, id: 'thisAfternoon', windowDay: 1);
+      await _settledNext(sessionId, id: 'tomorrow', windowDay: 2);
+
+      final planning = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWithValue(() => DateTime(2026, 11, 23, 9)),
+      ]);
+      planning
+          .read(shutdownThenPlanProvider.notifier)
+          .set(true);
+      await planning.read(eveningShutdownProvider.notifier).closeDay();
+      planning.dispose();
+
+      final rollover = await _rolloverIds();
+      expect(rollover, contains('thisAfternoon'));
+      expect(rollover, isNot(contains('tomorrow')));
     });
   });
 }
