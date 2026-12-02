@@ -18,6 +18,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/current_location_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/energy_filter_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/search_provider.dart';
@@ -106,11 +107,13 @@ void main() {
       String title,
       String intent, {
       String? label,
+      String? energyLevel,
     }) async {
       await db.into(db.todos).insert(TodosCompanion(
             id: Value(id),
             title: Value(title),
             intent: Value(intent),
+            energyLevel: Value(energyLevel),
             userId: const Value(_userId),
             createdAt: Value(now),
             updatedAt: Value(now),
@@ -122,11 +125,18 @@ void main() {
 
     await outcome('s1', 'Paint the fence', 'maybe', label: 'home');
     await outcome('s2', 'Learn the banjo', 'maybe');
-    await outcome('n1', 'Fix the tap', 'next', label: 'home');
-    await outcome('n2', 'Buy stamps', 'next', label: 'errands');
+    await outcome('n1', 'Fix the tap', 'next', label: 'home', energyLevel: 'low');
+    await outcome('n2', 'Buy stamps', 'next',
+        label: 'errands', energyLevel: 'medium');
     // An active Outcome carrying no Label, so the Search journey can tell a
     // Label-narrowed search from an unfiltered one.
     await outcome('n3', 'Fix the bike', 'next');
+    // Two more Next Outcomes, one High and one Low, so the energy journey can
+    // tell the levels apart and can tell an Outcome with no energy from one
+    // with a level the user did not pick.
+    await outcome('n4', 'Replace the roof', 'next',
+        label: 'home', energyLevel: 'high');
+    await outcome('n5', 'Sweep the hall', 'next', energyLevel: 'low');
 
     // Two completed Outcomes for the Done journey: one carrying Home, one
     // carrying no Label.
@@ -547,6 +557,175 @@ void main() {
           reason: 'the Outcome without the Label is hidden');
       expect(_filterFilled, findsOneWidget,
           reason: 'the Label selection survived the visit to the Inbox');
+    } finally {
+      // Unmount, then dispose the container inside the body: the container
+      // holds the drift watchers, and the tear-down's database close waits for
+      // queries nobody will read (TESTING.md, Frontend traps).
+      await releaseApp(tester);
+    }
+  });
+
+  testWidgets(
+      'the Energy section narrows the list, the strip names the filter and '
+      'clears it, and the filter works together with a Label',
+      (tester) async {
+    try {
+      await openApp(tester);
+
+      // Drawer → Next.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      // Select Low from the sidebar's Energy section.
+      await openSidebar(tester);
+      expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('energy_filter_low')));
+      await _settle(tester);
+      expect(container!.read(energyFilterProvider), contains('low'));
+      await closeSidebar(tester);
+      await _settle(tester);
+
+      // Only the Low Outcomes are listed: the Medium one, the High one and
+      // the one with no energy at all are hidden.
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Sweep the hall'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsNothing);
+      expect(find.text('Replace the roof'), findsNothing);
+      expect(find.text('Fix the bike'), findsNothing);
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel says a filter is active');
+
+      // The strip names the energy filter, so it can be dismissed.
+      expect(find.byKey(const Key('active_filter_energy')), findsOneWidget);
+
+      // Medium joins Low.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('energy_filter_medium')));
+      await _settle(tester);
+      expect(container!.read(energyFilterProvider), contains('medium'));
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Buy stamps'));
+      await _settle(tester);
+
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Replace the roof'), findsNothing);
+
+      // Dismissing the strip's energy chip clears the energy filter only.
+      await tester.tap(find.byKey(const Key('active_filter_energy')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Replace the roof'));
+      await _settle(tester);
+
+      expect(container!.read(energyFilterProvider), isEmpty);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.text('Replace the roof'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
+
+      // Low together with the Home Label: only the Outcome carrying both is
+      // listed.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('energy_filter_low')));
+      await _settle(tester);
+      // The Energy section sits above the Label cloud, so the chip may need
+      // scrolling into reach.
+      await tester.ensureVisible(find.byKey(const Key('tag_chip_home')));
+      await tester.tap(find.byKey(const Key('tag_chip_home')));
+      await _settle(tester);
+      expect(container!.read(tagFilterProvider), contains('home'));
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Replace the roof'), findsNothing,
+          reason: 'the High Outcome does not match the Low filter');
+      expect(find.text('Sweep the hall'), findsNothing,
+          reason: 'the Low Outcome carries no Home Label');
+
+      // Dismissing the energy chip leaves the Label filter standing: the
+      // Home Outcome is back, the one without the Label is not.
+      await tester.tap(find.byKey(const Key('active_filter_energy')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Replace the roof'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Replace the roof'), findsOneWidget);
+      expect(find.text('Sweep the hall'), findsNothing);
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the Label filter is still active');
+
+      // Low again, on Someday/Maybe: both Outcomes there carry no energy, so
+      // the list is empty.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('energy_filter_low')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Someday/Maybe'));
+      await _settle(tester);
+      await _settle(tester);
+
+      expect(find.text('Paint the fence'), findsNothing);
+      expect(find.text('Learn the banjo'), findsNothing);
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel says the energy filter is still active');
+
+      // Back to Next, and Clear all from the list's own filter strip: every
+      // Outcome is back and both filters are empty.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Replace the roof'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsOneWidget);
+      expect(find.text('Replace the roof'), findsOneWidget);
+      expect(find.text('Sweep the hall'), findsOneWidget);
+      expect(container!.read(energyFilterProvider), isEmpty);
+      expect(container!.read(tagFilterProvider), isEmpty);
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
+
+      // Select Low once more and clear it from the sidebar this time.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('energy_filter_low')));
+      await _settle(tester);
+      expect(container!.read(energyFilterProvider), contains('low'));
+      expect(find.byKey(const Key('filter_sidebar_clear_all')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
+      await _settle(tester);
+      expect(container!.read(energyFilterProvider), isEmpty);
+      await closeSidebar(tester);
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Replace the roof'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
     } finally {
       // Unmount, then dispose the container inside the body: the container
       // holds the drift watchers, and the tear-down's database close waits for

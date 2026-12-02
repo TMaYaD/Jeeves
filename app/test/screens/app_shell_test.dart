@@ -11,6 +11,7 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
+import 'package:jeeves/providers/energy_filter_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -538,7 +539,7 @@ void main() {
 
     testWidgets('is present on every route the Label filter narrows',
         (tester) async {
-      for (final path in labelFilteredShellRoutes) {
+      for (final path in filteredShellRoutes) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));
         await tester.pump();
 
@@ -559,7 +560,7 @@ void main() {
 
     testWidgets('sits immediately right of the pinned capture action',
         (tester) async {
-      for (final path in labelFilteredShellRoutes) {
+      for (final path in filteredShellRoutes) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));
         await tester.pump();
 
@@ -601,6 +602,25 @@ void main() {
       expect(find.byTooltip('Filter'), findsOneWidget);
 
       capturedRef.read(tagFilterProvider.notifier).toggle('ctx1');
+      await tester.pump();
+
+      expect(find.byIcon(Icons.filter_alt), findsOneWidget);
+      expect(find.byIcon(Icons.filter_alt_outlined), findsNothing);
+      expect(find.byTooltip('Filter (active)'), findsOneWidget);
+    });
+
+    testWidgets('is filled when only an energy level is selected',
+        (tester) async {
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(_buildShellOnly(
+        initialLocation: '/next',
+        captureRef: (ref) => capturedRef = ref,
+      ));
+      await tester.pump();
+
+      expect(find.byIcon(Icons.filter_alt_outlined), findsOneWidget);
+
+      capturedRef.read(energyFilterProvider.notifier).toggle('low');
       await tester.pump();
 
       expect(find.byIcon(Icons.filter_alt), findsOneWidget);

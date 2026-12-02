@@ -630,6 +630,56 @@ void main() {
     });
   });
 
+  testWidgets('the page names the active energy filter, and the chip clears it',
+      (tester) async {
+    final pool = await _namedPlace(db, 'Pool');
+    final lowAction = await _insertOutcome(db, 'pool-low', energyLevel: 'low');
+    await db.actionDao.setNamedPlace(lowAction, pool);
+    final highAction =
+        await _insertOutcome(db, 'pool-high', energyLevel: 'high');
+    await db.actionDao.setNamedPlace(highAction, pool);
+
+    container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      locationSourceProvider.overrideWithValue(location),
+      notificationServiceProvider.overrideWithValue(StubNotificationService()),
+    ]);
+    container!.read(energyFilterProvider.notifier).toggle('low');
+
+    final router = GoRouter(
+      initialLocation: '/places',
+      routes: [
+        GoRoute(path: '/places', builder: (_, _) => const PlacePageScreen()),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container!,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // The strip names the active filter, so the user can see it here and
+      // clear it: Places is a filtered screen like the others.
+      expect(find.byKey(const Key('active_filter_energy')), findsOneWidget);
+      expect(find.byKey(const Key('place_page_row_pool-low')), findsOneWidget);
+      expect(find.byKey(const Key('place_page_row_pool-high')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('active_filter_energy')));
+      await _settle(tester);
+
+      expect(container!.read(energyFilterProvider), isEmpty);
+      expect(find.byKey(const Key('place_page_row_pool-high')), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      container?.dispose();
+      container = null;
+      await tester.pumpAndSettle();
+    }
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
   testWidgets('the page opens at the Place it is given', (tester) async {
     final placeIds = await _seedPlaces(db);
     container = ProviderContainer(overrides: [
