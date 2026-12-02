@@ -94,13 +94,13 @@ Widget _buildShell({
     child: MaterialApp(
       home: Builder(builder: (ctx) {
         final router = GoRouter(
-          initialLocation: '/inbox',
+          initialLocation: '/next',
           routes: [
             ShellRoute(
               builder: (context, state, child) => AppShell(child: child),
               routes: [
                 GoRoute(
-                  path: '/inbox',
+                  path: '/next',
                   builder: (_, _) => Scaffold(
                     body: Builder(
                       builder: (innerCtx) => IconButton(
@@ -473,14 +473,14 @@ void main() {
         child: Consumer(builder: (ctx, ref, _) {
           capturedRef = ref;
           final router = GoRouter(
-            initialLocation: '/inbox',
+            initialLocation: '/next',
             routes: [
               ShellRoute(
                 builder: (context, state, child) =>
                     AppShell(child: child),
                 routes: [
                   GoRoute(
-                    path: '/inbox',
+                    path: '/next',
                     builder: (_, _) => Scaffold(
                       body: Builder(
                         builder: (innerCtx) => IconButton(

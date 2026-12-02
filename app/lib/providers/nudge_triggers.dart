@@ -42,6 +42,7 @@ import 'focus_session_planning_provider.dart'
 import 'focus_session_planning_settings_provider.dart'
     show focusSessionPlanningSettingsProvider;
 import 'gtd_lists_provider.dart';
+import 'inbox_provider.dart' show inboxItemsProvider;
 import 'nudge_clock_provider.dart';
 import 'onboarding_provider.dart';
 import 'periodic_review_provider.dart' show periodicReviewProvider;
@@ -178,7 +179,7 @@ TriggerState _dprCadenceTrigger(Ref ref) {
   final qualifying = ref.watch(qualifyingSessionTodayProvider);
   final session = ref.watch(activeSessionProvider);
   final hasAnyItem = ref.watch(hasAnyItemProvider);
-  final inbox = ref.watch(unfilteredInboxProvider);
+  final inbox = ref.watch(inboxItemsProvider);
   final next = ref.watch(unfilteredNextProvider);
   // Loading is not an empty database: avoid flashing a firing state at startup.
   if (!qualifying.hasValue ||
@@ -257,7 +258,7 @@ final contentStateTriggerProvider =
 /// loading→firing edge on startup for a re-fire).
 final wrContentFiringProvider = Provider<bool?>((ref) {
   final hasAnyItem = ref.watch(hasAnyItemProvider);
-  final inbox = ref.watch(unfilteredInboxProvider);
+  final inbox = ref.watch(inboxItemsProvider);
   final next = ref.watch(unfilteredNextProvider);
   final waiting = ref.watch(unfilteredWaitingForProvider);
   final maybe = ref.watch(unfilteredSomedayMaybeProvider);

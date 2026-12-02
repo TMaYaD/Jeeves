@@ -139,17 +139,6 @@ final trashProvider = StreamProvider<List<Todo>>((ref) {
   return db.todoDao.watchTrash(tagIds: tagIds);
 });
 
-/// Stream of the whole Inbox — Captures with `clarified_at IS NULL` — newest
-/// first, with no context tag filter.
-///
-/// Unlike [inboxItemsProvider], this ignores [tagFilterProvider] so it covers
-/// the user's entire Inbox. Used by the Daily Planning Cadence Trigger to
-/// decide whether there is anything to plan.
-final unfilteredInboxProvider = StreamProvider<List<Capture>>((ref) {
-  final db = ref.watch(databaseProvider);
-  return db.captureDao.watchInbox();
-});
-
 /// Stream of next-action todos — no context tag filter.
 ///
 /// Unlike [nextProvider], this ignores [tagFilterProvider] so it covers

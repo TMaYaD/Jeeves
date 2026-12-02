@@ -24,6 +24,7 @@ import 'package:jeeves/providers/search_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/done/done_screen.dart';
+import 'package:jeeves/screens/inbox/inbox_screen.dart';
 import 'package:jeeves/screens/next/next_screen.dart';
 import 'package:jeeves/screens/search/search_screen.dart';
 import 'package:jeeves/screens/someday_maybe/someday_maybe_screen.dart';
@@ -200,6 +201,10 @@ void main() {
             GoRoute(
               path: '/done',
               builder: (_, _) => const DoneScreen(),
+            ),
+            GoRoute(
+              path: '/inbox',
+              builder: (_, _) => const InboxScreen(),
             ),
           ],
         ),
@@ -488,6 +493,60 @@ void main() {
       await _settle(tester);
 
       expect(find.textContaining('1 match in completed tasks'), findsOneWidget);
+
+      // Back to Done through the title bar's back button: /search sits
+      // outside the shell, so its bar leads with a back arrow.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the gate'));
+      await _settle(tester);
+
+      expect(find.text('Fix the gate'), findsOneWidget);
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the Label selection survived the visit to Search');
+
+      // Drawer → Inbox.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Inbox'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the printer'));
+      await _settle(tester);
+
+      // The Inbox is never filtered: both Captures show, even the one whose
+      // tag hint names the selected Label — a hint is a suggestion, not a
+      // Label, and the Inbox is never narrowed.
+      expect(find.text('Fix the printer'), findsOneWidget);
+      expect(find.text('Fix the radio'), findsOneWidget);
+      expect(find.byKey(appTitleBarFilterKey), findsNothing,
+          reason: 'the Inbox carries no funnel');
+      expect(find.byKey(const Key('active_filter_clear_all')), findsNothing,
+          reason: 'the Inbox carries no filter strip');
+
+      // The title bar still badges the Inbox with its unprocessed count.
+      expect(find.byKey(appTitleBarBadgeKey), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.descendant(
+                of: find.byKey(appTitleBarBadgeKey), matching: find.byType(Text)))
+            .data,
+        '2',
+      );
+
+      // Drawer → Next: the filter survived the visit to the Inbox and still
+      // narrows Next.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing,
+          reason: 'the Outcome without the Label is hidden');
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the Label selection survived the visit to the Inbox');
     } finally {
       // Unmount, then dispose the container inside the body: the container
       // holds the drift watchers, and the tear-down's database close waits for

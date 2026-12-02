@@ -4,21 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
-import 'tag_filter_provider.dart';
 
 export 'user_constants.dart' show kLocalUserId;
 
 /// Stream of the Inbox — Captures with `clarified_at IS NULL` (ADR-0006),
 /// newest first.
 ///
-/// Automatically filtered by the active context tag set from
-/// [tagFilterProvider], matched against each Capture's *tag hints* (AND
-/// semantics when multiple tags are selected). Tag hints are not Organising:
-/// they only narrow what the user is looking at while clearing the Inbox.
+/// The Inbox is never narrowed by the Label filter: a Capture carries no
+/// Labels, only tag *hints*, and a hint is a suggestion rather than an
+/// assignment. The Inbox is where the user parks what is on their mind, so
+/// every Capture still to be processed shows, whatever Labels are selected
+/// elsewhere.
 final inboxItemsProvider = StreamProvider<List<Capture>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  return db.captureDao.watchInbox(tagIds: tagIds);
+  return db.captureDao.watchInbox();
 });
 
 /// Notifier exposing inbox mutation operations.

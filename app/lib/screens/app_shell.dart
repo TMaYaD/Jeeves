@@ -45,8 +45,10 @@ String? projectIdFromLocation(String location) {
 
 /// The shell routes whose list the Label filter narrows; the funnel and the
 /// filter sidebar appear on exactly these.
+///
+/// The Inbox is not one of them: a Capture carries no Labels, only tag hints,
+/// so narrowing the Inbox would hide Captures the user has yet to process.
 const Set<String> labelFilteredShellRoutes = {
-  '/inbox',
   '/next',
   '/time',
   '/places',

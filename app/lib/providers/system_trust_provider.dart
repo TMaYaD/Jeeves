@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../sync/collection_codecs.dart' show decodeInstant;
 import 'clock_provider.dart';
 import 'database_provider.dart';
-import 'gtd_lists_provider.dart' show unfilteredInboxProvider;
+import 'inbox_provider.dart' show inboxItemsProvider;
 import 'nudge_clock_provider.dart' show nudgeBoundaryTickProvider;
 import 'periodic_review_settings_provider.dart'
     show
@@ -73,7 +73,7 @@ final weeklyReviewDaysLateProvider = Provider<int?>((ref) {
 
 /// Count of Captures with `clarified_at IS NULL`. Zero until the stream loads.
 final unprocessedCaptureCountProvider = Provider<int>((ref) {
-  return ref.watch(unfilteredInboxProvider).asData?.value.length ?? 0;
+  return ref.watch(inboxItemsProvider).asData?.value.length ?? 0;
 });
 
 /// True while the Inbox holds more than [kInboxTooFullCaptureLimit] Captures.

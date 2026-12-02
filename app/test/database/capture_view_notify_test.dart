@@ -4,12 +4,13 @@
 /// `sqlite_async`, every synced name a real table Drift created (#595). The
 /// PowerSync-view emulation this file used to install went with the engine.
 ///
-/// What it still proves is that the Inbox stays live across writes Drift's own
-/// invalidation does not cover: `watchInbox` reads across `captures` and
-/// `capture_tags`, and provenance reads `capture_outcomes`, so a write to one has
-/// to refresh watchers naming another. [GtdDatabase.notifyCapturesViewWrite]
-/// notifies all three as one group, and a new `CaptureDao` write that forgets the
-/// call is the foot-gun this notify exists for.
+/// What it still proves is that the Capture-side watchers stay live across
+/// writes Drift's own invalidation does not cover: the search leg reads across
+/// `captures`, `capture_tags` and `tags`, and provenance reads
+/// `capture_outcomes`, so a write to one has to refresh watchers naming
+/// another. [GtdDatabase.notifyCapturesViewWrite] notifies all three as one
+/// group, and a new `CaptureDao` write that forgets the call is the foot-gun
+/// this notify exists for.
 @TestOn('!browser')
 library;
 
@@ -22,6 +23,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/search_query.dart';
+import 'package:jeeves/models/search_result.dart';
 
 Future<void> _waitUntil(
   bool Function() condition, {
@@ -81,9 +84,9 @@ void main() {
         userId: const Value('user-1'),
       ));
 
-      // `watchInbox` reads across `captures` and `capture_tags`, which is why
-      // the group notify rather than Drift's per-table invalidation is the
-      // contract here.
+      // `watchInbox` reads `captures`, and the group notify covers the Capture
+      // tables as one — which is why the notify rather than Drift's per-table
+      // invalidation is the contract here.
       await _waitUntil(() => inbox.last.length == 1);
       expect(inbox.last.map((c) => c.id), ['c1']);
 
@@ -105,19 +108,23 @@ void main() {
         userId: const Value('user-1'),
       ));
 
-      // Reads `captures` joined to `capture_tags`: Inbox filtered by a hint.
-      final tagged = <List<Capture>>[];
-      final subTag =
-          db.captureDao.watchInbox(tagIds: {'tag-1'}).listen(tagged.add);
+      // Reads `captures` joined to `capture_tags`: a search that finds the
+      // Capture by the name of one of its tag hints.
+      final tagId =
+          await db.tagDao.findOrCreateTag('errands', 'context', 'user-1');
+      final tagged = <List<SearchResult>>[];
+      final subTag = db.searchDao
+          .search(const SearchQuery(text: 'errands'))
+          .listen(tagged.add);
       addTearDown(subTag.cancel);
       await _waitUntil(() => tagged.isNotEmpty);
       expect(tagged.last, isEmpty);
 
-      await db.captureDao.assignTagHint('c1', 'tag-1', 'user-1');
+      await db.captureDao.assignTagHint('c1', tagId, 'user-1');
       await _waitUntil(() => tagged.last.length == 1);
-      expect(tagged.last.map((c) => c.id), ['c1']);
+      expect(tagged.last.map((r) => r.capture!.id), ['c1']);
 
-      await db.captureDao.removeTagHint('c1', 'tag-1');
+      await db.captureDao.removeTagHint('c1', tagId);
       await _waitUntil(() => tagged.last.isEmpty);
       expect(tagged.last, isEmpty);
 

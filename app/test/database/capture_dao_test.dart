@@ -190,24 +190,6 @@ void main() {
       expect(links.single.createdAt, DateTime.utc(2026, 1, 1));
     });
 
-    test('watchInbox tag-hint filter uses AND semantics', () async {
-      await db.captureDao.insertCapture(_capture(id: 'c1', title: 'One'));
-      await db.captureDao.insertCapture(_capture(id: 'c2', title: 'Two'));
-      final work = await _insertTag(db, 'work');
-      final home = await _insertTag(db, 'home');
-
-      await db.captureDao.assignTagHint('c1', work, _userId);
-      await db.captureDao.assignTagHint('c1', home, _userId);
-      await db.captureDao.assignTagHint('c2', work, _userId);
-
-      final both =
-          await db.captureDao.watchInbox(tagIds: {work, home}).first;
-      expect(both.map((c) => c.id), ['c1']);
-
-      final workOnly = await db.captureDao.watchInbox(tagIds: {work}).first;
-      expect(workOnly.map((c) => c.id).toSet(), {'c1', 'c2'});
-    });
-
     test('tag hints round-trip and are removable', () async {
       await db.captureDao.insertCapture(_capture(id: 'c1', title: 'One'));
       final work = await _insertTag(db, 'work');
