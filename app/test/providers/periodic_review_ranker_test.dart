@@ -73,15 +73,84 @@ void main() {
   });
 
   test('time options appear only below the full estimate', () {
-    expect(weeklyReviewBudgetOptions(0), isEmpty);
-    expect(weeklyReviewBudgetOptions(7), isEmpty);
-    expect(weeklyReviewBudgetOptions(8), [15]);
-    expect(weeklyReviewBudgetOptions(15), [15]);
-    expect(weeklyReviewBudgetOptions(16), [15, 30]);
-    expect(weeklyReviewBudgetOptions(30), [15, 30]);
-    expect(weeklyReviewBudgetOptions(31), [15, 30, 60]);
-    expect(weeklyReviewItemBudget(15), 7);
-    expect(weeklyReviewItemBudget(30), 15);
-    expect(weeklyReviewItemBudget(60), 30);
+    expect(weeklyReviewBudgetOptions(Duration.zero), isEmpty);
+    expect(weeklyReviewBudgetOptions(const Duration(minutes: 15)), isEmpty);
+    expect(
+        weeklyReviewBudgetOptions(const Duration(minutes: 15, seconds: 30)),
+        [15]);
+    expect(weeklyReviewBudgetOptions(const Duration(minutes: 30)), [15]);
+    expect(
+        weeklyReviewBudgetOptions(const Duration(minutes: 30, seconds: 30)),
+        [15, 30]);
+    expect(weeklyReviewBudgetOptions(const Duration(minutes: 60)), [15, 30]);
+    expect(
+        weeklyReviewBudgetOptions(const Duration(minutes: 60, seconds: 30)),
+        [15, 30, 60]);
+  });
+
+  group('fillWeeklyReviewBudget', () {
+    test('30 Captures in 30 minutes hold the first 15', () {
+      final ranked = [
+        for (var index = 0; index < 30; index++)
+          candidate('c$index', step: PeriodicReviewStepKind.inbox),
+      ];
+      final filled =
+          fillWeeklyReviewBudget(ranked, const Duration(minutes: 30));
+      expect(filled.map((c) => c.id),
+          [for (var index = 0; index < 15; index++) 'c$index']);
+    });
+
+    test('10 Captures and 100 Outcomes in 30 minutes hold the 10 and the '
+        'first 20', () {
+      final ranked = [
+        for (var index = 0; index < 10; index++)
+          candidate('c$index', step: PeriodicReviewStepKind.inbox),
+        for (var index = 0; index < 100; index++) candidate('o$index'),
+      ];
+      final filled =
+          fillWeeklyReviewBudget(ranked, const Duration(minutes: 30));
+      expect(filled.map((c) => c.id), [
+        for (var index = 0; index < 10; index++) 'c$index',
+        for (var index = 0; index < 20; index++) 'o$index',
+      ]);
+    });
+
+    test('a Capture that does not fit ends the run, and no cheaper Outcome '
+        'takes its place', () {
+      final ranked = [
+        for (var index = 0; index < 8; index++)
+          candidate('c$index', step: PeriodicReviewStepKind.inbox),
+        for (var index = 0; index < 5; index++) candidate('o$index'),
+      ];
+      final filled =
+          fillWeeklyReviewBudget(ranked, const Duration(minutes: 15));
+      expect(filled.map((c) => c.id),
+          [for (var index = 0; index < 7; index++) 'c$index']);
+    });
+
+    test('every Outcome step kind costs 30 seconds', () {
+      final ranked = [
+        candidate('b', step: PeriodicReviewStepKind.bypassed),
+        candidate('w', step: PeriodicReviewStepKind.waitingFor),
+        candidate('n', step: PeriodicReviewStepKind.next),
+        candidate('s', step: PeriodicReviewStepKind.someday),
+      ];
+      final filled =
+          fillWeeklyReviewBudget(ranked, const Duration(minutes: 1));
+      expect(filled.map((c) => c.id), ['b', 'w']);
+    });
+
+    test('a Capture costs two minutes', () {
+      final ranked = [
+        candidate('c', step: PeriodicReviewStepKind.inbox),
+        candidate('n', step: PeriodicReviewStepKind.next),
+      ];
+      expect(fillWeeklyReviewBudget(ranked, const Duration(minutes: 1)),
+          isEmpty);
+      expect(
+          fillWeeklyReviewBudget(ranked, const Duration(minutes: 2))
+              .map((c) => c.id),
+          ['c']);
+    });
   });
 }

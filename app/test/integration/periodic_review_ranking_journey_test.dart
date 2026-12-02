@@ -47,14 +47,18 @@ void main() {
       ));
     }
 
-    // Newest row of all, yet Inbox Captures always come first.
-    await db.captureDao.insertCapture(CapturesCompanion(
-      id: const Value('capture'),
-      title: const Value('Unprocessed Capture'),
-      userId: const Value('local'),
-      createdAt: Value(now),
-      updatedAt: Value(now),
-    ));
+    // Newest rows of all, yet Inbox Captures always come first. Six Captures
+    // and twelve Outcomes make eighteen minutes, so a fifteen-minute session
+    // holds the Captures and the six longest-unclarified Outcomes.
+    for (var index = 0; index < 6; index++) {
+      await db.captureDao.insertCapture(CapturesCompanion(
+        id: Value(index == 0 ? 'capture' : 'capture-$index'),
+        title: const Value('Unprocessed Capture'),
+        userId: const Value('local'),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+    }
     const recent = Duration(days: 1);
     final clarifiedAgo = <String, Duration>{};
     for (var index = 0; index < 5; index++) {
@@ -98,8 +102,8 @@ void main() {
     await storeDirectory.delete(recursive: true);
   });
 
-  testWidgets('a 15-minute review takes the Capture, then the longest-unclarified '
-      'Outcomes from any step', (tester) async {
+  testWidgets('a 15-minute review takes the Captures, then the '
+      'longest-unclarified Outcomes from any step', (tester) async {
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: MaterialApp.router(routerConfig: router),
@@ -116,7 +120,10 @@ void main() {
     }
 
     final selected = container.read(periodicReviewProvider);
-    expect(selected.inboxNav.items, ['capture']);
+    expect(selected.inboxNav.items!.toSet(), {
+      'capture',
+      for (var index = 1; index < 6; index++) 'capture-$index',
+    });
     expect(selected.somedayNav.items!.map((t) => t.id), ['old-someday']);
     expect(selected.nextNav.items!.map((t) => t.id).toSet(),
         {'oldest-planless', 'old-with-action',

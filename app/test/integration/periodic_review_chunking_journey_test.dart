@@ -35,13 +35,17 @@ void main() {
     container = createPeriodicReviewTestContainer(db);
     await container.read(syncedPreferencesProvider.future);
     final createdAt = DateTime.utc(2026, 1, 1);
-    await db.captureDao.insertCapture(CapturesCompanion(
-      id: const Value('capture'),
-      title: const Value('Unprocessed Capture'),
-      userId: const Value('local'),
-      createdAt: Value(createdAt),
-      updatedAt: Value(createdAt),
-    ));
+    // Six Captures and twelve Outcomes make eighteen minutes, so a
+    // fifteen-minute session holds the Captures and six Outcomes.
+    for (var index = 0; index < 6; index++) {
+      await db.captureDao.insertCapture(CapturesCompanion(
+        id: Value(index == 0 ? 'capture' : 'capture-$index'),
+        title: const Value('Unprocessed Capture'),
+        userId: const Value('local'),
+        createdAt: Value(createdAt.add(Duration(days: index))),
+        updatedAt: Value(createdAt),
+      ));
+    }
     for (var index = 0; index < 12; index++) {
       await db.into(db.todos).insert(TodosCompanion(
         id: Value('outcome-${index.toString().padLeft(2, '0')}'),
@@ -134,7 +138,10 @@ void main() {
       await container.read(syncedPreferencesProvider.future);
       await container.read(periodicReviewProvider.notifier).loadAllSnapshots();
     });
-    expect(container.read(periodicReviewProvider).inboxNav.items, ['capture']);
+    expect(container.read(periodicReviewProvider).inboxNav.items!.toSet(), {
+      'capture',
+      for (var index = 1; index < 6; index++) 'capture-$index',
+    });
   });
 
   testWidgets('partial review keeps progress through process death, then '
@@ -148,7 +155,10 @@ void main() {
     await tap(tester, find.byKey(const Key('periodic_review_next_step')));
 
     final selected = container.read(periodicReviewProvider);
-    expect(selected.inboxNav.items, ['capture']);
+    expect(selected.inboxNav.items!.toSet(), {
+      'capture',
+      for (var index = 1; index < 6; index++) 'capture-$index',
+    });
     expect(selected.nextNav.items!.map((todo) => todo.id).toSet(),
         {for (var index = 0; index < 6; index++) 'outcome-0$index'});
     expect(selected.waitingForNav.length + selected.somedayNav.length, 0);
@@ -189,7 +199,10 @@ void main() {
     expect(remainingIds.intersection(keptIds.toSet()), isEmpty);
     expect(remainingIds, contains(skippedId));
     expect(remainingIds.length, 10);
-    expect(resumed.inboxNav.items, ['capture']);
+    expect(resumed.inboxNav.items!.toSet(), {
+      'capture',
+      for (var index = 1; index < 6; index++) 'capture-$index',
+    });
 
     router.go('/review');
     await tester.pumpWidget(UncontrolledProviderScope(

@@ -1,8 +1,8 @@
 /// Screen tests for the Daily Planning duration-estimate intro (#486).
 ///
 /// The intro is step 0 of the wizard, excluded from the progress count. Its
-/// estimate is `2 min × (inbox + needs-review counts) + 5`, rounded up to the
-/// nearest 5 and floored at 5, sourced from
+/// estimate is `2 min × inbox Captures + 30 s × needs-review Outcomes + 5`,
+/// rounded up to the nearest 5 and floored at 5, sourced from
 /// [focusSessionPlanningIntroCountsProvider] (count-only reads).
 library;
 
@@ -98,17 +98,20 @@ void main() {
       await _dispose(tester);
     });
 
-    testWidgets('estimate reflects 2×(inbox + review) + 5, rounded up to 5',
+    testWidgets('estimate reflects what each item asks, rounded up to 5',
         (tester) async {
-      // 2 inbox + 1 review → raw 2×3 + 5 = 11 → rounds up to 15.
-      await _insertInbox(db, 'i1');
-      await _insertInbox(db, 'i2');
-      await _insertNeedsReview(db, 'r1');
+      // 4 inbox + 20 review → 4×2 min + 20×30 s = 18 min, + 5 = 23 → 25.
+      for (var i = 1; i <= 4; i++) {
+        await _insertInbox(db, 'i$i');
+      }
+      for (var i = 1; i <= 20; i++) {
+        await _insertNeedsReview(db, 'r$i');
+      }
 
       await tester.pumpWidget(_screen(db));
       await _settle(tester);
 
-      expect(find.textContaining('about 15m'), findsOneWidget);
+      expect(find.textContaining('about 25m'), findsOneWidget);
 
       await _dispose(tester);
     });

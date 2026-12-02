@@ -170,7 +170,7 @@ void main() {
       'a short session shows only the ranked Bypassed Outcomes and the '
       'completion line counts the rest', (tester) async {
     final ids = [for (var i = 0; i < 10; i++) 'o$i'];
-    await mount(tester, ids, budgetMinutes: 15);
+    await mount(tester, ids, budgetMinutes: 3);
 
     final inSession = state().bypassedNav.length;
     final deferred = state().bypassedDeferredCount;

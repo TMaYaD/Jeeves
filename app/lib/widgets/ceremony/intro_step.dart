@@ -8,12 +8,13 @@
 /// rendered inline as a bold, larger, accent-coloured run — the scannable
 /// focal point lives *inside* the sentence, not stacked above it.
 ///
-/// The estimate is an approximation by design: 2 minutes per item to be
-/// walked, plus (Daily Planning only) a flat 5 minutes for the Energy/Time
-/// checks and task selection. It is rounded up to the nearest 5 and floored
-/// at 5, so the intro always shows a scannable time — a zero-item Weekly
-/// Review reads "about 5m", never "0". The counts recompute run-to-run
-/// from the current lists.
+/// The estimate is an approximation by design: each item is costed by what
+/// it asks (2 minutes for a Capture, 30 seconds for an Outcome — see
+/// `models/ceremony_item_cost.dart`), plus (Daily Planning only) a flat 5
+/// minutes for the Energy/Time checks and task selection. It is rounded up to
+/// the nearest 5 and floored at 5, so the intro always shows a scannable
+/// time — a zero-item Weekly Review reads "about 5m", never "0". The counts
+/// recompute run-to-run from the current lists.
 ///
 /// The proceed CTA is Bertie speak (the user answering Jeeves) — see
 /// [introCtaLabel]; it rides [WizardFooter.nextLabel] and is always enabled,
@@ -60,7 +61,7 @@ class IntroEstimateReady extends IntroEstimate {
 /// The display duration in minutes: [rawMinutes] rounded **up** to the nearest
 /// 5, floored at 5. The floor guarantees the intro always shows a scannable
 /// time (a zero-item Weekly Review reads "about 5m"); the round-up
-/// hides the falsely-precise odd numbers `2×n (+5)` produces.
+/// hides the falsely-precise odd numbers a mixed-cost estimate produces.
 int introDisplayMinutes(int rawMinutes) {
   final roundedUpToNearest5 = ((rawMinutes + 4) ~/ 5) * 5;
   return roundedUpToNearest5 < 5 ? 5 : roundedUpToNearest5;

@@ -77,11 +77,13 @@ void main() {
     final notifier = container.read(periodicReviewProvider.notifier);
     await notifier.loadAllSnapshots();
     final original = container.read(periodicReviewProvider).nextNav.items!;
-    await notifier.startSession(budgetMinutes: 15);
+    // Ten Outcomes at 30 seconds each make five minutes: a three-minute
+    // session holds the first six.
+    await notifier.startSession(budgetMinutes: 3);
     final selected = container.read(periodicReviewProvider);
     expect(selected.nextNav.items!.map((t) => t.id),
-        original.where((t) => int.parse(t.id.substring(1)) < 7).map((t) => t.id));
-    expect(selected.nextNav.length, 7);
+        original.where((t) => int.parse(t.id.substring(1)) < 6).map((t) => t.id));
+    expect(selected.nextNav.length, 6);
     expect(selected.isFinalSession, isFalse);
     expect(container.read(periodicReviewOpenSinceProvider), now);
     expect(await notifier.remainingItemCount(), 10);
@@ -105,9 +107,9 @@ void main() {
     final notifier = container.read(periodicReviewProvider.notifier);
     await notifier.loadAllSnapshots();
     final original = container.read(periodicReviewProvider).nextNav.items!;
-    await notifier.startSession(budgetMinutes: 15);
+    await notifier.startSession(budgetMinutes: 3);
     expect(container.read(periodicReviewProvider).nextNav.items,
-        original.skip(3).toList());
+        original.skip(4).toList());
   });
 
   test('omitted and duplicate ranker results cannot lose candidates', () async {
@@ -121,9 +123,9 @@ void main() {
     final notifier = container.read(periodicReviewProvider.notifier);
     await notifier.loadAllSnapshots();
     final original = container.read(periodicReviewProvider).nextNav.items!;
-    await notifier.startSession(budgetMinutes: 15);
+    await notifier.startSession(budgetMinutes: 3);
     expect(container.read(periodicReviewProvider).nextNav.items!.map((t) => t.id).toSet(),
-        {...original.take(6).map((t) => t.id), original.last.id});
+        {...original.take(5).map((t) => t.id), original.last.id});
   });
 
   test('open timestamp is bounded by completion and seven-day expiry', () async {
@@ -155,7 +157,9 @@ void main() {
     ));
     final notifier = container.read(periodicReviewProvider.notifier);
     await notifier.loadAllSnapshots();
-    await notifier.startSession(budgetMinutes: 15);
+    // One Capture and six Outcomes make five minutes, so a five-minute
+    // session covers exactly them.
+    await notifier.startSession(budgetMinutes: 5);
     final state = container.read(periodicReviewProvider);
     expect(state.inboxNav.items, ['capture']);
     expect(state.waitingForNav.items!.map((t) => t.id), ['o0']);

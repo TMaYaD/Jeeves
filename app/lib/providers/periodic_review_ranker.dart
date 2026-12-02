@@ -1,13 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const kWeeklyReviewMinutesPerItem = 2;
-
-int weeklyReviewItemBudget(int minutes) => minutes ~/ kWeeklyReviewMinutesPerItem;
-
-List<int> weeklyReviewBudgetOptions(int itemCount) => [
-  for (final minutes in const [15, 30, 60])
-    if (minutes < itemCount * kWeeklyReviewMinutesPerItem) minutes,
-];
+import '../models/ceremony_item_cost.dart';
 
 enum PeriodicReviewStepKind { inbox, bypassed, waitingFor, next, someday }
 
@@ -23,6 +16,40 @@ class PeriodicReviewCandidate {
   final String id;
   final DateTime? lastClarifiedAt;
   final DateTime createdAt;
+}
+
+/// What reviewing one candidate asks of the user: a Capture costs a
+/// clarification, an Outcome a quick look.
+Duration periodicReviewCandidateCost(PeriodicReviewCandidate candidate) =>
+    candidate.step == PeriodicReviewStepKind.inbox
+        ? kCaptureClarifyCost
+        : kOutcomeReviewCost;
+
+/// The session lengths worth offering when the whole review would take
+/// [totalCost]: each one shorter than the whole.
+List<int> weeklyReviewBudgetOptions(Duration totalCost) => [
+  for (final minutes in const [15, 30, 60])
+    if (Duration(minutes: minutes) < totalCost) minutes,
+];
+
+/// The longest run of [ranked], from the top, whose costs fit in [budget].
+///
+/// The run stops at the first item that does not fit: a cheaper item further
+/// down never takes its place, so a session keeps the rank order it was
+/// given.
+List<PeriodicReviewCandidate> fillWeeklyReviewBudget(
+  Iterable<PeriodicReviewCandidate> ranked,
+  Duration budget,
+) {
+  final selected = <PeriodicReviewCandidate>[];
+  var spent = Duration.zero;
+  for (final candidate in ranked) {
+    final cost = periodicReviewCandidateCost(candidate);
+    if (spent + cost > budget) break;
+    selected.add(candidate);
+    spent += cost;
+  }
+  return selected;
 }
 
 abstract interface class PeriodicReviewRanker {
