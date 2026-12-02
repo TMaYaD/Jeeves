@@ -70,6 +70,7 @@ enum ProcessAction {
   completeCapture,
   nextActionDialog,
   reclarify,
+
   /// Defer the Outcome until a time, or with no date at all (issue #1234).
   ///
   /// A **modifier**, like [ProcessAction.nextActionDialog]: it never renders a
@@ -625,7 +626,8 @@ final class _ReplaceDeclined extends _ReplaceOutcome {
   const _ReplaceDeclined();
 }
 
-class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {  bool _processing = false;
+class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
+  bool _processing = false;
 
   /// Cached result of [_computeResolvedActions]: the default actions plus
   /// [ProcessToHandlers.include], minus [ProcessToHandlers.except]. Recomputed
