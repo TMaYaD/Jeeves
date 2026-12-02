@@ -8,6 +8,7 @@ import 'package:uuid/enums.dart' show Namespace;
 
 import '../../sync/collection_codecs.dart';
 import '../../sync/ids.dart' show focusSessionTaskIdFor;
+import '../../models/time_choice.dart';
 import '../gtd_database.dart';
 import 'action_dao.dart';
 import 'sprint_dao.dart' show SprintDao;
@@ -752,12 +753,18 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// Done tasks (those with doneAt != null) must not appear in this map —
   /// the caller is responsible for filtering them out.
   ///
+  /// [deferredTimes] maps task IDs to a time chosen for that Outcome's
+  /// current Action, held in memory until now (issue #1235). The time is
+  /// written here, in the same transaction as the Disposition it belongs to.
+  ///
   /// Side effects:
   /// - Each 'maybe' task has its intent updated to 'maybe' on [todos].
   /// - Disposition values are persisted by membership class: Plan members to
   ///   [focus_session_tasks], off-Plan engaged Outcomes to
   ///   [focus_session_dispositions]. The Plan never auto-grows from
   ///   an off-Plan disposition (ADR-0002).
+  /// - A deferred time is written on the Outcome's current Action, when the
+  ///   Disposition is a 'leave' and that Action is still the current one.
   /// - The session is closed (ended_at set, current_task_id cleared).
   /// - Any open time log for the session is closed.
   ///
@@ -765,6 +772,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   Future<void> reviewAndCloseSession({
     required String sessionId,
     required Map<String, String> dispositions,
+    Map<String, DeferredActionTime> deferredTimes = const {},
     DateTime? now,
   }) async {
     final tsInstant = (now ?? DateTime.now()).toUtc();
@@ -775,6 +783,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     // rewrote it. The TEXT timestamp columns below (`focus_sessions.ended_at`,
     // the time logs) pass through opaque and keep [ts].
     final tsCanonical = encodeInstant(tsInstant)!;
+
+    // Whether a deferred time was written, so the views that read the Actions
+    // are notified once the transaction has committed.
+    var wroteDeferredTime = false;
 
     await attachedDatabase.capturing(() async {
       final session = await (select(focusSessions)
@@ -877,6 +889,34 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         }
       }
 
+      // A time chosen with a Disposition is written here, in the same
+      // transaction as the Disposition it belongs to (issue #1235): the
+      // Outcome leaves the session with the time the user gave it, or with
+      // none.
+      //
+      // It is written only when all three hold: the Outcome is on the Review
+      // surface, its Disposition is a 'leave' — a time is what a 'leave' means
+      // here — and the Action the user chose is still the Outcome's current
+      // one. A replaced Action, an Outcome that has lost its current Action,
+      // or a named window that has been deleted all leave the Outcome
+      // plainly 'leave': still on Next, held back by no time. The session
+      // still closes; the user is never held up.
+      for (final entry in deferredTimes.entries) {
+        if (!surfaceTaskIds.contains(entry.key)) continue;
+        if (dispositions[entry.key] != 'leave') continue;
+        final current =
+            await attachedDatabase.actionDao.getCurrentAction(entry.key);
+        if (current == null || current.id != entry.value.actionId) continue;
+        final draft = entry.value.time;
+        final wrote = switch (draft) {
+          OneTimeDraft(:final value) => await attachedDatabase.actionDao
+              .applySetTimeContext(current.id, value, ts: tsInstant),
+          TimeWindowDraft(:final windowId) => await attachedDatabase.actionDao
+              .applySetTimeWindow(current.id, windowId, ts: tsInstant),
+        };
+        if (wrote) wroteDeferredTime = true;
+      }
+
       // Close any open time log for this session.
       await _closeSessionLogs(sessionId, ts);
 
@@ -892,6 +932,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         fields: {'ended_at': ts, 'current_task_id': null},
       );
     });
+    if (wroteDeferredTime) {
+      attachedDatabase.notifyActionsViewWrite();
+      attachedDatabase.notifyTodosViewWrite();
+    }
   }
 
   /// Returns the task IDs with [disposition] = 'rollover' from the most

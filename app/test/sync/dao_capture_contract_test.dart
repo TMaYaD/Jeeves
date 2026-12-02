@@ -1354,6 +1354,31 @@ void main() {
       expect(byKey['$focusSessionsCollection/$sessionId']!.fields['ended_at'],
           isNotNull);
     });
+
+    test('a deferred time rides the same close as its Disposition', () async {
+      final outcome =
+          await seedOutcome(id: 'deferred-1', title: 'Deferred');
+      await db.actionDao.setCurrentAction(outcome, 'Draft', now: _ts);
+      final actionId = only(actionsCollection).entityId;
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: [outcome], now: _ts);
+      capture.clear();
+
+      final time = TimeContext.create(days: {4})!;
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {outcome: 'leave'},
+        deferredTimes: {
+          outcome: (actionId: actionId, time: OneTimeDraft(time)),
+        },
+        now: _ts,
+      );
+
+      final op = only(actionsCollection);
+      expect(op.fields['time_context'], time.encode());
+      expect(op.fields['time_window_id'], isNull);
+      expect(op.fields.containsKey('updated_at'), isTrue);
+    });
   });
 
   group('time_log_dao and user_preferences_dao', () {
