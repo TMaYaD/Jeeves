@@ -733,4 +733,102 @@ void main() {
       await releaseApp(tester);
     }
   });
+
+  testWidgets(
+      'Search narrows by the energy levels on top of the term, and the '
+      'selection applies without retyping', (tester) async {
+    try {
+      await openApp(tester);
+
+      // Drawer → Next, and select Low from the sidebar's Energy section.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('energy_filter_low')));
+      await _settle(tester);
+      expect(container!.read(energyFilterProvider), contains('low'));
+      await closeSidebar(tester);
+      await _settle(tester);
+
+      // Drawer → Search. /search sits outside the shell, so the Search screen
+      // has its own title bar and its own funnel.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Search'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Search tasks…'));
+      await _settle(tester);
+
+      // Nothing typed yet: an energy level narrows a search, it does not
+      // start one, so the recent searches still stand in for the results.
+      expect(find.text('Start typing to search'), findsOneWidget);
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel says the energy selection is still active');
+
+      // Type a term. Only the Low Outcome is listed: the Outcome with no
+      // energy is hidden, and so are both Captures — a Capture carries no
+      // energy at all.
+      await tester.enterText(find.byType(TextField), 'Fix');
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing,
+          reason: 'an Outcome with no energy is hidden');
+      expect(find.text('Fix the printer'), findsNothing,
+          reason: 'a Capture carries no energy');
+      expect(find.text('Fix the radio'), findsNothing,
+          reason: 'a Capture carries no energy');
+
+      // Clear the filter: the same term now finds everything, Captures
+      // included.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the bike'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsOneWidget);
+      expect(find.text('Fix the printer'), findsOneWidget);
+      expect(find.text('Fix the radio'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
+
+      // Select Low again from the funnel on Search itself: the results
+      // narrow again, without the term being retyped.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('energy_filter_low')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing);
+      expect(find.text('Fix the printer'), findsNothing);
+      expect(_filterFilled, findsOneWidget);
+
+      // The completed Outcome carries no energy, so the hint never offers it.
+      await tester.enterText(find.byType(TextField), 'gate');
+      await _settle(tester);
+      await _untilFound(tester, find.textContaining('No tasks match'));
+      await _settle(tester);
+
+      expect(find.textContaining('No tasks match'), findsOneWidget);
+      expect(find.textContaining('completed tasks'), findsNothing,
+          reason: 'the completed Outcome carries no energy');
+    } finally {
+      // Unmount, then dispose the container inside the body: the container
+      // holds the drift watchers, and the tear-down's database close waits for
+      // queries nobody will read (TESTING.md, Frontend traps).
+      await releaseApp(tester);
+    }
+  });
 }
