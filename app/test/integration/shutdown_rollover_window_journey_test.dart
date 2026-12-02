@@ -289,11 +289,14 @@ void main() {
     // rise, so give it that before looking for it.
     await tester.pump(const Duration(milliseconds: 1700));
     await tester.pump();
-    for (var i = 0; i < 4 && find.text('Close Day').evaluate().isEmpty; i++) {
+    for (var i = 0; i < 8 && find.text('Close Day').evaluate().isEmpty; i++) {
       final next = find.byKey(const Key('shutdown_next_step'));
-      if (next.evaluate().isEmpty) break;
-      await tester.tap(next);
+      if (next.evaluate().isNotEmpty) {
+        await tester.tap(next);
+      }
       await settleWithRealAsync(tester);
+      // The Close Day button fades in after the moon rise, and the ritual
+      // shows a spinner while it works out whether there is a habit step.
       await tester.pump(const Duration(milliseconds: 1700));
       await tester.pump();
     }
