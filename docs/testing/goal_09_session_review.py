@@ -26,7 +26,11 @@ PKG = "loonyb.in.jeeves"
 # Disposition names as they appear in the resolution buttons.
 ROLL_OVER = "Roll Over to Tomorrow"
 LEAVE     = "Return to Next"
-MAYBE     = "Defer until a later day"
+MAYBE     = "Defer"
+
+# The row Defer opens: the chooser offers a Time context or Someday/Maybe,
+# and this goal exercises the one that needs no further input.
+SOMEDAY = "Someday/Maybe"
 
 
 def _wait_desc(d, text, timeout=8):
@@ -70,6 +74,9 @@ def main():
         choice = rotation[i % len(rotation)]
         i += 1
         _tap_desc(d, choice)
+        if choice == MAYBE:
+            # Defer opens the chooser; this goal takes the Someday/Maybe row.
+            _tap_desc(d, SOMEDAY)
         time.sleep(0.6)
     assert i >= 1, "no unfinished tasks were resolved"
     print(f"resolved {i} task(s)")

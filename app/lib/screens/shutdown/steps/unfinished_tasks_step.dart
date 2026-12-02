@@ -4,10 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/clarification_service.dart';
+import '../../../models/time_choice.dart';
+import '../../../models/time_context.dart';
 import '../../../providers/evening_shutdown_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart';
+import '../../../widgets/defer_chooser_sheet.dart';
 import '../../../widgets/process_to_handlers.dart';
 import '../../../widgets/reclarify_prompt_sheet.dart';
+import '../../../widgets/time_context_sheet.dart';
 import '../../../widgets/added_during_the_day_tag.dart';
 import '../../../widgets/meta_chip.dart';
 import '../../../widgets/outcome_review_card.dart';
@@ -33,7 +37,9 @@ import '../../../providers/task_detail_provider.dart';
 ///   unchanged.
 /// - Return to Next → clears the daily selection; task reappears in
 ///   tomorrow's planning session.
-/// - Defer until a later day → moves the task to Someday/Maybe.
+/// - Defer → opens the chooser: to a Time context on the Outcome's current
+///   Action, or to Someday/Maybe. With no current Action, only Someday/Maybe
+///   is on offer.
 ///
 /// Back navigation returns to the previous task and clears its in-memory
 /// disposition so the user can re-choose. Disposition writes are deferred to
@@ -50,13 +56,16 @@ class UnfinishedTasksStep extends ConsumerStatefulWidget {
 }
 
 class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
-  bool _doneInFlight = false;
+  /// Whether a resolution is already under way. Done and Defer both open a
+  /// sheet, and one sheet at a time is the contract: a double tap cannot open
+  /// two.
+  bool _resolutionInFlight = false;
 
   /// Same two writes as the session screen's Done: complete the current Action,
   /// then float the verdict sheet. A dismissed sheet leaves the card as it was.
   Future<void> _done(Todo todo) async {
-    if (_doneInFlight) return;
-    _doneInFlight = true;
+    if (_resolutionInFlight) return;
+    _resolutionInFlight = true;
     try {
       await ref.read(clarificationServiceProvider).completeCurrentAction(todo.id);
       if (!mounted) return;
@@ -73,7 +82,75 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         },
       );
     } finally {
-      _doneInFlight = false;
+      _resolutionInFlight = false;
+    }
+  }
+
+  /// Defer: put the Outcome down until a time, or with no date at all
+  /// (issue #1235).
+  ///
+  /// Every step before the last is a dialog, so backing out of any of them
+  /// changes nothing: the chooser writes nothing, and the time sheet writes
+  /// nothing. Only the last step holds anything, and it holds it in memory
+  /// until Close Day.
+  Future<void> _defer(Todo todo) async {
+    if (_resolutionInFlight) return;
+    _resolutionInFlight = true;
+    try {
+      // The current Action is read fresh, not taken from the watched
+      // provider: that one can still be loading, and the choice depends on
+      // whether there is an Action to put a time on at all.
+      final action =
+          await ref.read(clarificationServiceProvider).getCurrentAction(todo.id);
+      if (!mounted) return;
+
+      final choice = await showDeferChooser(
+        context,
+        offerTimeContext: action != null,
+      );
+      if (!mounted) return;
+      if (choice == null) return; // dismissed — nothing changed
+      final notifier = ref.read(eveningShutdownProvider.notifier);
+
+      if (choice == DeferChoice.someday) {
+        notifier.deferTask(todo.id);
+        return;
+      }
+
+      // The chooser only offers a Time context when the Outcome has a current
+      // Action to put it on.
+      final current = action!;
+
+      // The sheet opens on the time the Outcome already holds: the one held
+      // for this Outcome when it is for this Action, and else the Action's
+      // own, so a time is edited rather than retyped. "Clear" is not offered:
+      // the user is setting a time, not removing one.
+      final held = ref.read(eveningShutdownProvider).deferredTimes[todo.id];
+      final heldTime =
+          held != null && held.actionId == current.id ? held.time : null;
+      final existingTime = switch (heldTime) {
+        OneTimeDraft(:final value) => value,
+        TimeWindowDraft() => null,
+        null => TimeContext.tryParse(current.timeContext),
+      };
+      final existingWindow = switch (heldTime) {
+        OneTimeDraft() => null,
+        TimeWindowDraft(:final windowId) => windowId,
+        null => current.timeWindowId,
+      };
+
+      final draft = await showTimeContextSheet(
+        context,
+        current: existingTime,
+        selectedWindowId: existingWindow,
+        offerClear: false,
+      );
+      if (!mounted) return;
+      if (draft is! ActionTimeDraft) return; // dismissed — nothing changed
+
+      notifier.deferUntilTime(todo.id, actionId: current.id, time: draft);
+    } finally {
+      _resolutionInFlight = false;
     }
   }
 
@@ -123,6 +200,11 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     final notifier = ref.read(eveningShutdownProvider.notifier);
     final dispositions = ref.watch(
       eveningShutdownProvider.select((s) => s.dispositions),
+    );
+    // The times chosen with a Disposition: an Outcome deferred to a time is
+    // shown as previously selected on Defer, not on Return to Next.
+    final deferredTimes = ref.watch(
+      eveningShutdownProvider.select((s) => s.deferredTimes),
     );
     // Derived from time_logs; absent (→ 0) while the first emission is in
     // flight and for an Outcome with no stints.
@@ -193,16 +275,18 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             icon: Icons.check_circle_outline,
             color: const Color(0xFF6B7280),
             onTap: () => notifier.returnToNext(current.id),
-            isPreviouslySelected: dispositions[current.id] == 'leave',
+            isPreviouslySelected: dispositions[current.id] == 'leave' &&
+                !deferredTimes.containsKey(current.id),
           ),
           const SizedBox(height: 10),
           _ResolutionButton(
-            label: 'Defer until a later day',
-            subtitle: 'Move to Someday/Maybe',
+            label: 'Defer',
+            subtitle: 'Put it down for now',
             icon: Icons.star_border,
             color: const Color(0xFF6B7280),
-            onTap: () => notifier.deferTask(current.id),
-            isPreviouslySelected: dispositions[current.id] == 'maybe',
+            onTap: () => _defer(current),
+            isPreviouslySelected: dispositions[current.id] == 'maybe' ||
+                deferredTimes.containsKey(current.id),
           ),
         ],
       ),

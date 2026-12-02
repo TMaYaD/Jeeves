@@ -14,6 +14,7 @@ import 'package:jeeves/widgets/defer_chooser_sheet.dart';
 Future<List<DeferChoice?>> _pumpAndOpen(
   WidgetTester tester, {
   TextScaler textScaler = TextScaler.noScaling,
+  bool offerTimeContext = true,
 }) async {
   final results = <DeferChoice?>[];
   await tester.pumpWidget(
@@ -29,7 +30,12 @@ Future<List<DeferChoice?>> _pumpAndOpen(
           builder: (context) => Center(
             child: ElevatedButton(
               onPressed: () async {
-                results.add(await showDeferChooser(context));
+                results.add(
+                  await showDeferChooser(
+                    context,
+                    offerTimeContext: offerTimeContext,
+                  ),
+                );
               },
               child: const Text('open'),
             ),
@@ -59,6 +65,19 @@ void main() {
 
   testWidgets('the Someday/Maybe row answers with its choice', (tester) async {
     final results = await _pumpAndOpen(tester);
+
+    await tester.tap(find.byKey(const Key('defer_chooser_someday')));
+    await tester.pumpAndSettle();
+
+    expect(results.single, DeferChoice.someday);
+  });
+
+  testWidgets('without a Time context there is only the Someday/Maybe row',
+      (tester) async {
+    final results = await _pumpAndOpen(tester, offerTimeContext: false);
+
+    expect(find.text('Set a Time context'), findsNothing);
+    expect(find.text('Someday/Maybe'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('defer_chooser_someday')));
     await tester.pumpAndSettle();

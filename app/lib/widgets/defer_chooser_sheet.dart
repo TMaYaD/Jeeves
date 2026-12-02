@@ -1,14 +1,15 @@
-/// The chooser behind the re-clarify prompt's **Defer** (issue #1234).
+/// The chooser behind **Defer** (issues #1234 and #1235).
 ///
 /// Deferring used to mean one thing: put the Outcome on Someday/Maybe, where
 /// it is easily lost. Now it is a choice between the two ways a user can put
-/// work aside — until a time, or with no date at all — so the prompt opens
-/// this sheet and the sheet answers with the choice.
+/// work aside — until a time, or with no date at all — so the re-clarify
+/// prompt opens this sheet, and so does Evening Shutdown's Resolve Unfinished
+/// card; the sheet answers with the choice.
 ///
 /// The sheet **writes nothing**. It knows no routing type and no Action: it
 /// hands back a [DeferChoice] and the surface that opened it applies the
-/// answer its own way. That is what lets the Evening Shutdown flow (#1235)
-/// open the same sheet and mean something slightly different by it.
+/// answer its own way. That is what lets the two callers mean something
+/// slightly different by the same sheet.
 library;
 
 import 'package:flutter/material.dart';
@@ -27,7 +28,14 @@ enum DeferChoice {
 ///
 /// Null when the sheet was dismissed — barrier tap, swipe or system back.
 /// Nothing is written either way.
-Future<DeferChoice?> showDeferChooser(BuildContext context) {
+///
+/// [offerTimeContext] is false when the Outcome has no current Action to put
+/// a time on: there would be nothing to time, so only Someday/Maybe is on
+/// offer.
+Future<DeferChoice?> showDeferChooser(
+  BuildContext context, {
+  bool offerTimeContext = true,
+}) {
   return showModalBottomSheet<DeferChoice>(
     context: context,
     isScrollControlled: true,
@@ -36,14 +44,18 @@ Future<DeferChoice?> showDeferChooser(BuildContext context) {
       // Sheets sit at 6px on the canonical 2/4/6 scale (DESIGN.md §Roundedness).
       borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
     ),
-    builder: (_) => const DeferChooserSheet(),
+    builder: (_) => DeferChooserSheet(offerTimeContext: offerTimeContext),
   );
 }
 
 /// The chooser's body. Split from [showDeferChooser] so a test can mount it
 /// without a Navigator.
 class DeferChooserSheet extends StatelessWidget {
-  const DeferChooserSheet({super.key});
+  const DeferChooserSheet({super.key, this.offerTimeContext = true});
+
+  /// Whether the "Set a Time context" row is offered. False when there is no
+  /// current Action to put a time on.
+  final bool offerTimeContext;
 
   @override
   Widget build(BuildContext context) {
@@ -76,16 +88,18 @@ class DeferChooserSheet extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              _DeferRow(
-                key: const Key('defer_chooser_time_context'),
-                icon: Icons.event_repeat_outlined,
-                color: const Color(0xFF0F766E),
-                label: 'Set a Time context',
-                subtitle: 'Stays on Next, hidden until its time opens',
-                onTap: () =>
-                    Navigator.pop(context, DeferChoice.timeContext),
-              ),
-              const SizedBox(height: 8),
+              if (offerTimeContext) ...[
+                _DeferRow(
+                  key: const Key('defer_chooser_time_context'),
+                  icon: Icons.event_repeat_outlined,
+                  color: const Color(0xFF0F766E),
+                  label: 'Set a Time context',
+                  subtitle: 'Stays on Next, hidden until its time opens',
+                  onTap: () =>
+                      Navigator.pop(context, DeferChoice.timeContext),
+                ),
+                const SizedBox(height: 8),
+              ],
               _DeferRow(
                 key: const Key('defer_chooser_someday'),
                 icon: Icons.star_border,

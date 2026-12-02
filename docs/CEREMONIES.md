@@ -104,6 +104,17 @@ incoherent. Triggers stay autonomous about content; this rule is content-indepen
 and applies uniformly, which is why it lives at the Nudge level rather than being
 duplicated into each Trigger.
 
+## Deferring in Evening Shutdown
+
+- **Defer** on Resolve Unfinished offers the same two ways to put work aside as
+  the re-clarify prompt: a **Time context** on the Outcome's current Action, or
+  **Someday/Maybe**. With no current Action there is nothing to time, so only
+  Someday/Maybe is offered.
+- A Time context leaves the Outcome on Next with the `leave` Disposition;
+  Someday/Maybe gives it `maybe`. Both are held until Close Day, so going back
+  and choosing again replaces them and leaves nothing behind. For what the
+  values mean, [CONTEXT.md § Engagement](../CONTEXT.md#engagement).
+
 ## Habits in Evening Shutdown
 
 - **The day being closed** is the local day the open FocusSession started, so
