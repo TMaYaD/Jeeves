@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter/widgets.dart' show Widget;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/screens/trash/trash_screen.dart';
+import 'package:jeeves/widgets/active_filter_bar.dart';
 import '../helpers/record_surface_test_helpers.dart';
 import '../test_helpers.dart';
 
@@ -16,8 +18,11 @@ void main() {
     setUp(() => db = openInMemoryDb());
     tearDown(() async => db.close());
 
-    Widget buildScreen() =>
-        buildRecordSurfaceApp(db, path: '/trash', screen: const TrashScreen());
+    Widget buildScreen({Set<String> selectedTagIds = const {}}) =>
+        buildRecordSurfaceApp(db,
+            path: '/trash',
+            screen: const TrashScreen(),
+            selectedTagIds: selectedTagIds);
 
     testWidgets(
         'lists exactly the trashed Outcomes — including completed-then-'
@@ -56,6 +61,38 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.text('Trash is empty'), findsOneWidget);
+
+      await disposeScreen(tester);
+    });
+
+    testWidgets(
+        'a selected Label narrows the list, and clearing it restores the '
+        'list', (tester) async {
+      await insertContextTag(db, id: 'ctx1', name: 'Home');
+      await insertClarifiedTodo(db, id: 'a', title: 'Carrying the Label');
+      await insertClarifiedTodo(db, id: 'b', title: 'Carrying nothing');
+      await db.todoDao.setIntent('a', Intent.trash);
+      await db.todoDao.setIntent('b', Intent.trash);
+      await db.tagDao.assignTag('a', 'ctx1', 'local');
+
+      await tester.pumpWidget(buildScreen(selectedTagIds: {'ctx1'}));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Carrying the Label'), findsOneWidget);
+      expect(find.text('Carrying nothing'), findsNothing,
+          reason: 'a trashed Outcome without the Label is hidden');
+      expect(find.byType(ActiveFilterBar), findsOneWidget);
+      expect(find.text('Clear all'), findsOneWidget);
+
+      // Clearing the filter restores the whole list.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Carrying the Label'), findsOneWidget);
+      expect(find.text('Carrying nothing'), findsOneWidget);
+      expect(find.text('Clear all'), findsNothing);
 
       await disposeScreen(tester);
     });

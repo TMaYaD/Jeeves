@@ -577,8 +577,6 @@ void main() {
       for (final path in const [
         '/focus',
         '/habits',
-        '/done',
-        '/trash',
         '/projects/p1',
       ]) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));
@@ -623,7 +621,7 @@ void main() {
 
     testWidgets('the sidebar exists only where the filter narrows',
         (tester) async {
-      await tester.pumpWidget(_buildShellOnly(initialLocation: '/done'));
+      await tester.pumpWidget(_buildShellOnly(initialLocation: '/habits'));
       await tester.pump();
 
       expect(find.byKey(sidebarKey), findsNothing);

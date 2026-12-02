@@ -52,6 +52,8 @@ const Set<String> labelFilteredShellRoutes = {
   '/places',
   '/waiting-for',
   '/someday-maybe',
+  '/done',
+  '/trash',
 };
 
 /// Intent dispatched by the search keyboard shortcut (Ctrl+K or /).
@@ -86,9 +88,8 @@ class AppShell extends ConsumerWidget {
             .firstOrNull;
     final title = projectName ?? shellRouteTitles[location] ?? '';
 
-    // The Label filter narrows these routes' lists today, so these are the
-    // routes that carry the funnel and the filter sidebar. Which screens are
-    // filtered is #1215's business, not this one's.
+    // The Label filter narrows these routes' lists, so these are the routes
+    // that carry the funnel and the filter sidebar.
     final isFiltered = labelFilteredShellRoutes.contains(location);
     final filterActive = ref.watch(tagFilterProvider).isNotEmpty;
 

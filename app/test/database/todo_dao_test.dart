@@ -44,6 +44,20 @@ Future<String> _insertTodo(
   return id;
 }
 
+Future<String> _insertContextTag(
+  GtdDatabase db, {
+  required String id,
+  required String name,
+}) async {
+  await db.tagDao.upsertTag(TagsCompanion(
+    id: Value(id),
+    name: Value(name),
+    type: const Value('context'),
+    userId: const Value(_userId),
+  ));
+  return id;
+}
+
 Future<String> _insertPersonTag(
   GtdDatabase db, {
   required String id,
@@ -945,6 +959,71 @@ void main() {
       final items = await db.todoDao.watchDone().first;
       expect(items.map((t) => t.id), ['td1']);
     });
+
+    test('watchDone with one tagId returns only the Outcomes carrying it',
+        () async {
+      await _insertContextTag(db, id: 'ctx1', name: 'Home');
+      await _insertTodo(db, id: 'wdt1', title: 'Carrying the Label');
+      await _insertTodo(db, id: 'wdt2', title: 'Carrying nothing');
+      await db.todoDao.markDone('wdt1');
+      await db.todoDao.markDone('wdt2');
+      await db.tagDao.assignTag('wdt1', 'ctx1', _userId);
+
+      final items = await db.todoDao.watchDone(tagIds: {'ctx1'}).first;
+      expect(items.map((t) => t.id), ['wdt1']);
+    });
+
+    test('watchDone with two tagIds uses AND semantics', () async {
+      await _insertContextTag(db, id: 'ctx1', name: 'Home');
+      await _insertContextTag(db, id: 'ctx2', name: 'Errands');
+      await _insertTodo(db, id: 'wdt3', title: 'Carrying both');
+      await _insertTodo(db, id: 'wdt4', title: 'Carrying one');
+      await db.todoDao.markDone('wdt3');
+      await db.todoDao.markDone('wdt4');
+      await db.tagDao.assignTag('wdt3', 'ctx1', _userId);
+      await db.tagDao.assignTag('wdt3', 'ctx2', _userId);
+      await db.tagDao.assignTag('wdt4', 'ctx1', _userId);
+
+      final items =
+          await db.todoDao.watchDone(tagIds: {'ctx1', 'ctx2'}).first;
+      expect(items.map((t) => t.id), ['wdt3']);
+    });
+
+    test('watchDone with a tagId keeps the newest-completed-first order',
+        () async {
+      await _insertContextTag(db, id: 'ctx1', name: 'Home');
+      await _insertTodo(db, id: 'wdt5', title: 'Carrying, done first');
+      await _insertTodo(db, id: 'wdt6', title: 'Carrying, done last');
+      await db.todoDao
+          .markDone('wdt5', now: DateTime.utc(2024, 6, 1, 10));
+      await db.todoDao
+          .markDone('wdt6', now: DateTime.utc(2024, 6, 2, 10));
+      await db.tagDao.assignTag('wdt5', 'ctx1', _userId);
+      await db.tagDao.assignTag('wdt6', 'ctx1', _userId);
+
+      final items = await db.todoDao.watchDone(tagIds: {'ctx1'}).first;
+      expect(items.map((t) => t.id).toList(), ['wdt6', 'wdt5']);
+    });
+
+    test('watchDone re-emits when a Label is added to an Outcome', () async {
+      await _insertContextTag(db, id: 'ctx1', name: 'Home');
+      await _insertTodo(db, id: 'wdt7', title: 'Done, untagged for now');
+      await db.todoDao.markDone('wdt7');
+
+      // One subscription: two `.first` calls would build fresh streams and
+      // hide any reactivity bug.
+      final ids = db.todoDao
+          .watchDone(tagIds: {'ctx1'})
+          .map((rows) => rows.map((t) => t.id).toList());
+      final expectation = expectLater(ids, emitsInOrder([<String>[], ['wdt7']]));
+
+      // Let the opening SELECT emit before the write.
+      await pumpEventQueue();
+
+      await db.tagDao.assignTag('wdt7', 'ctx1', _userId);
+
+      await expectation;
+    });
   });
 
   group('TodoDao — watchTrash', () {
@@ -1011,6 +1090,71 @@ void main() {
 
       final items = await db.todoDao.watchTrash().first;
       expect(items.map((t) => t.id).toList(), ['tr9', 'tr8']);
+    });
+
+    test('watchTrash with one tagId returns only the Outcomes carrying it',
+        () async {
+      await _insertContextTag(db, id: 'ctx1', name: 'Home');
+      await _insertTodo(db, id: 'trt1', title: 'Carrying the Label');
+      await _insertTodo(db, id: 'trt2', title: 'Carrying nothing');
+      await db.todoDao.setIntent('trt1', Intent.trash);
+      await db.todoDao.setIntent('trt2', Intent.trash);
+      await db.tagDao.assignTag('trt1', 'ctx1', _userId);
+
+      final items = await db.todoDao.watchTrash(tagIds: {'ctx1'}).first;
+      expect(items.map((t) => t.id), ['trt1']);
+    });
+
+    test('watchTrash with two tagIds uses AND semantics', () async {
+      await _insertContextTag(db, id: 'ctx1', name: 'Home');
+      await _insertContextTag(db, id: 'ctx2', name: 'Errands');
+      await _insertTodo(db, id: 'trt3', title: 'Carrying both');
+      await _insertTodo(db, id: 'trt4', title: 'Carrying one');
+      await db.todoDao.setIntent('trt3', Intent.trash);
+      await db.todoDao.setIntent('trt4', Intent.trash);
+      await db.tagDao.assignTag('trt3', 'ctx1', _userId);
+      await db.tagDao.assignTag('trt3', 'ctx2', _userId);
+      await db.tagDao.assignTag('trt4', 'ctx1', _userId);
+
+      final items =
+          await db.todoDao.watchTrash(tagIds: {'ctx1', 'ctx2'}).first;
+      expect(items.map((t) => t.id), ['trt3']);
+    });
+
+    test('watchTrash with a tagId keeps the newest-trashed-first order',
+        () async {
+      await _insertContextTag(db, id: 'ctx1', name: 'Home');
+      await _insertTodo(db, id: 'trt5', title: 'Carrying, trashed first');
+      await _insertTodo(db, id: 'trt6', title: 'Carrying, trashed last');
+      await db.todoDao
+          .setIntent('trt5', Intent.trash, now: DateTime.utc(2026, 6, 1));
+      await db.todoDao
+          .setIntent('trt6', Intent.trash, now: DateTime.utc(2026, 6, 2));
+      await db.tagDao.assignTag('trt5', 'ctx1', _userId);
+      await db.tagDao.assignTag('trt6', 'ctx1', _userId);
+
+      final items = await db.todoDao.watchTrash(tagIds: {'ctx1'}).first;
+      expect(items.map((t) => t.id).toList(), ['trt6', 'trt5']);
+    });
+
+    test('watchTrash re-emits when a Label is added to an Outcome', () async {
+      await _insertContextTag(db, id: 'ctx1', name: 'Home');
+      await _insertTodo(db, id: 'trt7', title: 'Trashed, untagged for now');
+      await db.todoDao.setIntent('trt7', Intent.trash);
+
+      // One subscription: two `.first` calls would build fresh streams and
+      // hide any reactivity bug.
+      final ids = db.todoDao
+          .watchTrash(tagIds: {'ctx1'})
+          .map((rows) => rows.map((t) => t.id).toList());
+      final expectation = expectLater(ids, emitsInOrder([<String>[], ['trt7']]));
+
+      // Let the opening SELECT emit before the write.
+      await pumpEventQueue();
+
+      await db.tagDao.assignTag('trt7', 'ctx1', _userId);
+
+      await expectation;
     });
   });
 

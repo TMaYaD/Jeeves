@@ -247,6 +247,23 @@ EXISTS (
   )
 )''';
 
+  /// SQL fragment for "the Outcome carries **all** of these Labels".
+  ///
+  /// The `COUNT(DISTINCT tag_id) = n` shape over `todo_tags` is the single
+  /// source of truth for AND semantics: the Outcome must carry every tag in
+  /// [tagIds], not one of them. An empty set yields '', so a caller can
+  /// interpolate the fragment unconditionally.
+  ///
+  /// The clause names `todos.id`, so it needs a `FROM todos` query around it,
+  /// and its placeholders come after that query's own variables.
+  static String _carriesAllTagsSql(Set<String> tagIds) {
+    if (tagIds.isEmpty) return '';
+    final placeholders = List.filled(tagIds.length, '?').join(', ');
+    return 'AND (SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
+        'WHERE todo_id = todos.id '
+        'AND tag_id IN ($placeholders)) = ${tagIds.length} ';
+  }
+
   /// Stream of non-done todos filtered by [intent] and, optionally,
   /// by an AND-set of [tagIds].
   ///
@@ -442,12 +459,7 @@ EXISTS (
   Stream<Map<Tag, List<Todo>>> watchPersonTaggedGrouped({
     Set<String> tagIds = const {},
   }) {
-    final tagFilterSql = tagIds.isEmpty
-        ? ''
-        : 'AND (SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
-            '     WHERE todo_id = todos.id '
-            '       AND tag_id IN (${List.filled(tagIds.length, '?').join(', ')})'
-            ') = ${tagIds.length} ';
+    final tagFilterSql = _carriesAllTagsSql(tagIds);
     return customSelect(
       // Shared Todo projection (Action-grain energy/time via D2) plus the
       // person-tag columns this grouped view needs.
@@ -565,13 +577,19 @@ EXISTS (
         .watch();
   }
 
-  Stream<List<Todo>> watchDone() {
+  /// Stream of completed Outcomes — the Done record surface.
+  ///
+  /// When [tagIds] is non-empty only Outcomes carrying **all** specified
+  /// Labels are included (AND semantics), as on the other filtered lists.
+  Stream<List<Todo>> watchDone({Set<String> tagIds = const {}}) {
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE done_at IS NOT NULL AND intent != 'trash' "
+      '${_carriesAllTagsSql(tagIds)}'
       'ORDER BY done_at DESC',
-      variables: [],
-      readsFrom: {todos, actions},
+      variables: tagIds.map(Variable.new).toList(),
+      readsFrom:
+          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -594,13 +612,18 @@ EXISTS (
   /// act. `updated_at` / `created_at` are fallbacks for legacy rows that
   /// predate the stamp. All three columns store ISO-8601 text, so
   /// lexicographic DESC is chronological.
-  Stream<List<Todo>> watchTrash() {
+  ///
+  /// When [tagIds] is non-empty only Outcomes carrying **all** specified
+  /// Labels are included (AND semantics), as on the other filtered lists.
+  Stream<List<Todo>> watchTrash({Set<String> tagIds = const {}}) {
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE intent = 'trash' "
+      '${_carriesAllTagsSql(tagIds)}'
       'ORDER BY COALESCE(last_clarified_at, updated_at, created_at) DESC',
-      variables: [],
-      readsFrom: {todos, actions},
+      variables: tagIds.map(Variable.new).toList(),
+      readsFrom:
+          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 

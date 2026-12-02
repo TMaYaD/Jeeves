@@ -120,18 +120,23 @@ final projectOutcomesProvider =
 });
 
 /// Stream of completed todos ordered by done_at descending.
+///
+/// Automatically filtered by the active context tag set from
+/// [tagFilterProvider] (AND semantics when multiple tags are selected).
 final doneProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.todoDao.watchDone();
+  final tagIds = ref.watch(tagFilterProvider);
+  return db.todoDao.watchDone(tagIds: tagIds);
 });
 
 /// Stream of trashed Outcomes (intent = 'trash'), newest-trashed first.
 ///
-/// Deliberately ignores [tagFilterProvider], like [doneProvider]: the Trash
-/// surface is a record of discarded Outcomes, not a working list.
+/// Automatically filtered by the active context tag set from
+/// [tagFilterProvider] (AND semantics when multiple tags are selected).
 final trashProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.todoDao.watchTrash();
+  final tagIds = ref.watch(tagFilterProvider);
+  return db.todoDao.watchTrash(tagIds: tagIds);
 });
 
 /// Stream of the whole Inbox — Captures with `clarified_at IS NULL` — newest

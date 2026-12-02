@@ -1,6 +1,6 @@
 /// Shared harness for the record-surface screen tests (Done, Trash).
 ///
-/// Both screens are thin [GtdListScreen] wrappers over an unfiltered DAO
+/// Both screens are thin [GtdListScreen] wrappers over a Label-filtered DAO
 /// stream, so their tests share the same wiring: an in-memory database, a
 /// clarified seed row, and a two-route router (the surface under test plus a
 /// stub task-detail route for tap-through asserts).
@@ -15,10 +15,22 @@ import 'package:go_router/go_router.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/tag_filter_provider.dart';
 
 const _userId = 'local';
 
 GtdDatabase openInMemoryDb() => GtdDatabase(NativeDatabase.memory());
+
+/// A Label filter that starts with [seed] selected but is otherwise the real
+/// one, so the surface under test can still clear it.
+class _SeededTagFilterNotifier extends TagFilterNotifier {
+  _SeededTagFilterNotifier(this._seed);
+
+  final Set<String> _seed;
+
+  @override
+  Set<String> build() => _seed;
+}
 
 /// Inserts a clarified, active todo — the neutral starting state the
 /// record-surface tests mutate into done/trashed via DAO calls.
@@ -37,12 +49,30 @@ Future<void> insertClarifiedTodo(
   ));
 }
 
+/// Inserts a context Label, so a surface's list can be narrowed by it.
+Future<void> insertContextTag(
+  GtdDatabase db, {
+  required String id,
+  required String name,
+}) async {
+  await db.tagDao.upsertTag(TagsCompanion(
+    id: Value(id),
+    name: Value(name),
+    type: const Value('context'),
+    userId: const Value(_userId),
+  ));
+}
+
 /// Builds a record-surface [screen] hosted at [path], with a stub
 /// `/task/:id` route that renders `Detail <id>` for tap-through asserts.
+///
+/// [selectedTagIds] seeds the Label filter, so the surface under test starts
+/// with those Labels narrowing its list.
 Widget buildRecordSurfaceApp(
   GtdDatabase db, {
   required String path,
   required Widget screen,
+  Set<String> selectedTagIds = const {},
 }) {
   final router = GoRouter(
     initialLocation: path,
@@ -60,7 +90,11 @@ Widget buildRecordSurfaceApp(
     ],
   );
   return ProviderScope(
-    overrides: [databaseProvider.overrideWithValue(db)],
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      tagFilterProvider
+          .overrideWith(() => _SeededTagFilterNotifier(selectedTagIds)),
+    ],
     child: MaterialApp.router(routerConfig: router),
   );
 }

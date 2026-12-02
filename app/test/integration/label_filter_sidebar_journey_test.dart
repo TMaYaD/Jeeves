@@ -22,6 +22,7 @@ import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/screens/done/done_screen.dart';
 import 'package:jeeves/screens/next/next_screen.dart';
 import 'package:jeeves/screens/someday_maybe/someday_maybe_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
@@ -113,6 +114,13 @@ void main() {
     await outcome('s2', 'Learn the banjo', 'maybe');
     await outcome('n1', 'Fix the tap', 'next', label: 'home');
     await outcome('n2', 'Buy stamps', 'next', label: 'errands');
+
+    // Two completed Outcomes for the Done journey: one carrying Home, one
+    // carrying no Label.
+    await outcome('d1', 'Fix the gate', 'next', label: 'home');
+    await outcome('d2', 'Fix the car', 'next');
+    await db.todoDao.markDone('d1');
+    await db.todoDao.markDone('d2');
   });
 
   tearDown(() async {
@@ -152,6 +160,10 @@ void main() {
             GoRoute(
               path: '/next',
               builder: (_, _) => const NextScreen(),
+            ),
+            GoRoute(
+              path: '/done',
+              builder: (_, _) => const DoneScreen(),
             ),
           ],
         ),
@@ -265,6 +277,55 @@ void main() {
       expect(find.text('Buy stamps'), findsOneWidget);
       expect(_filterOutlined, findsOneWidget);
       expect(_filterFilled, findsNothing);
+    } finally {
+      // Unmount, then dispose the container inside the body: the container
+      // holds the drift watchers, and the tear-down's database close waits for
+      // queries nobody will read (TESTING.md, Frontend traps).
+      await releaseApp(tester);
+    }
+  });
+
+  testWidgets(
+      'the Label filter narrows Done: only the completed Outcomes carrying '
+      'the Label are listed, and the funnel is filled', (tester) async {
+    try {
+      await openApp(tester);
+
+      // Drawer → Next.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      // Select the Home Label from the funnel.
+      await openSidebar(tester);
+      expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tag_chip_home')));
+      await _settle(tester);
+      expect(container!.read(tagFilterProvider), contains('home'));
+      await closeSidebar(tester);
+      await _settle(tester);
+
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel says a filter is active on Next');
+
+      // Drawer → Done. The Done tile is at the bottom of the drawer's list.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('Done'));
+      await _settle(tester);
+      await tester.tap(find.text('Done'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the gate'));
+      await _settle(tester);
+
+      expect(find.text('Fix the gate'), findsOneWidget);
+      expect(find.text('Fix the car'), findsNothing,
+          reason: 'a completed Outcome without the Label is hidden on Done');
+      expect(_filterFilled, findsOneWidget,
+          reason: 'the funnel says a filter is active on Done');
     } finally {
       // Unmount, then dispose the container inside the body: the container
       // holds the drift watchers, and the tear-down's database close waits for
