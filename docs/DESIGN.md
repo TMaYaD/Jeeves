@@ -159,6 +159,9 @@ a different meaning uses a different glyph.
 *   **`Icons.inbox_outlined`** — the **Inbox as a destination**: drawer nav,
     empty states, and "Captured from" provenance. An action and the place it
     delivers to must not share a glyph.
+*   **`Icons.filter_alt_outlined` / `Icons.filter_alt`** — the **filter**
+    sidebar's pinned title-bar slot: outlined with no filter set, filled while
+    one is.
 *   **`Icons.bolt` / `Icons.bolt_outlined`** — **energy**, wherever an energy
     level is shown or set.
 
@@ -302,17 +305,13 @@ state), task detail, clarify, settings, import, search, active focus, the
 three ceremonies (via the shared `Wizard`), and the Re-clarify sub-flow
 (`ReclarifyRoute`, pushed by `ProcessToHandlers._reclarify`, #519) — the one
 adopter reached via `Navigator.push` rather than a `router.dart` route. The
-auth routes keep their own minimal chrome. Capture rides the bar's pinned slot
-(`pinnedAction`, #458) on
-every bar-adopting screen except the Inbox, whose `QuickAddBar` already serves
-capture — the bar suppresses the pinned action there rather than present a
-second, competing affordance.
+auth routes keep their own minimal chrome.
 
 ### Anatomy
 
 Left to right:
 
-    [leading] [overline / title] [badge] … [page actions] [pinned capture] [⋮]
+    [leading] [overline / title] [badge] … [page actions] [pinned capture] [pinned filter] [⋮]
 
 *   **leading** — `drawer` on the shell list routes, `back` on pushed routes,
     `none` inside a ceremony (which has no unguarded exit). The screen names
@@ -341,10 +340,13 @@ Left to right:
     route can supply page actions too, derived from route state and passed down
     by `AppShell` — the Now route's Re-plan action (shown only while an open
     session carries tasks) is the precedent, with "Add" beside it.
-*   **pinned capture** — the fixed rightmost action slot, reserved for capture.
-    Identical position on every screen that pins it; never overflows. It carries
-    the reserved capture glyph, never a plain `+` (§ Icon vocabulary). The Inbox
-    is the one screen that suppresses it — its `QuickAddBar` already captures.
+*   **pinned capture** — the fixed action slot reserved for capture. Identical
+    position on every screen that pins it; never overflows. It carries the
+    reserved capture glyph, never a plain `+` (§ Icon vocabulary). The Inbox is
+    the one screen that suppresses it — its `QuickAddBar` already captures.
+*   **pinned filter** — right of capture, on the shell routes the Label filter
+    narrows; opens the filter sidebar. Never overflows. Outlined funnel with no
+    filter set, filled while one is; the tooltip says which.
 *   **⋮ overflow** — renders **only** when something overflowed, rightmost of
     all.
 
@@ -360,14 +362,12 @@ measuring creates layout feedback loops and per-device surprises.
 | 600–1023 px | 4 |
 | ≥ 1024 px (desktop) | 5 |
 
-When the page actions plus the pinned action fit the budget, everything renders
-and there is **no ⋮**. When they do not, the ⋮ claims a slot too, and how many
-page actions stay in the bar depends on whether the screen pins a capture
-action: with a pinned action the bar holds `budget − 2` page actions (one slot
-each to the pinned action and the ⋮); without one it holds `budget − 1` (only
-the ⋮ costs a slot). Either way the rest — always the lowest-priority tail —
-move into the ⋮ menu in priority order. On a phone with a pinned capture: two
-actions render `[Action 2][Action 1][Capture]`; three render
+When the page actions plus the pinned actions fit the budget, everything
+renders and there is **no ⋮**. When they do not, the ⋮ claims a slot too, and
+the bar holds `budget − 1 − pinned` page actions, where `pinned` counts capture
+and filter. Either way the rest — always the lowest-priority tail — move into
+the ⋮ menu in priority order. On a phone with a pinned capture: two actions
+render `[Action 2][Action 1][Capture]`; three render
 `[Action 1][Capture][⋮ → Action 2, Action 3]`.
 
 Because placement moves with the breakpoint, tests never `find.byKey` a bar
@@ -408,8 +408,8 @@ every launch path (button, nudge banner, notification deep-link). Implemented
 by `CeremonyPopScope` (`app/lib/widgets/ceremony/ceremony_pop_scope.dart`),
 which wraps each ceremony screen.
 
-### Tag cloud
-The drawer tag cloud has no heading noun. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for a name no tag has. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
+### Filter sidebar
+A right-side end drawer headed Filter, with Clear all beside it; the Label cloud sits under Labels. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for a name no tag has. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
 
 ### Long-press multi-select
 Lists that surface batchable actions enter a multi-select mode on **long-press**, mirroring the long-press affordance the tag cloud uses for tag management. Once selection mode is active, a **contextual bar** appears immediately above the list (not in the screen-level app bar, which the shared title bar owns) showing the selected count, a per-batch preview where relevant (e.g. total planned time), a "Select all" shortcut, a Clear (×) button, and a primary commit button. Cards in selection mode replace per-row trailing actions with a leading checkbox; tapping a card toggles its membership. Deselecting the last item auto-exits the mode. Each selection toggle fires a light haptic.

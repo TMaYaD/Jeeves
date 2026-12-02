@@ -17,11 +17,12 @@ export 'app_title_bar_action.dart';
 ///
 /// Layout, left to right:
 ///
-///     [leading] [overline / title] [badge] … [page actions] [pinned] [⋮]
+///     [leading] [overline / title] [badge] … [page actions] [pinned capture]
+///     [pinned filter] [⋮]
 ///
 /// Page actions ascend in priority towards the pinned slot, so the
 /// highest-priority action is the one nearest the pinned capture affordance.
-/// The pinned slot never overflows and never moves. The ⋮ renders **only**
+/// The pinned slots never overflow and never move. The ⋮ renders **only**
 /// when something actually overflowed. See [actionBudget] / [splitActions] for
 /// the arithmetic.
 class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
@@ -35,6 +36,7 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
     this.leadingEnabled = true,
     this.onLeadingPressed,
     this.pinnedAction,
+    this.filter,
   });
 
   /// Ellipsised on one line; gets whatever width the actions leave.
@@ -68,6 +70,12 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
   /// position on every screen. `null` renders nothing and frees the slot.
   final AppTitleBarAction? pinnedAction;
 
+  /// The reserved filter slot, immediately right of the pinned capture slot.
+  /// It opens the filter sidebar, so the bar's own context is what opens it —
+  /// the bar lives in the hosting Scaffold's `appBar` slot. `null` renders
+  /// nothing and frees the slot.
+  final AppTitleBarFilter? filter;
+
   static const double _titleRowHeight = kToolbarHeight;
   static const double _overlineHeight = 20;
 
@@ -87,7 +95,8 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
     final split = splitActions(
       budget: actionBudget(MediaQuery.sizeOf(context).width),
       actionCount: pageActions.length,
-      hasPinned: pinnedAction != null,
+      pinnedCount:
+          (pinnedAction != null ? 1 : 0) + (filter != null ? 1 : 0),
     );
     final overflowed = pageActions.sublist(split.visible);
 
@@ -107,6 +116,7 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
                     (action) => _buildActionButton(action),
                   ),
               if (pinnedAction != null) _buildActionButton(pinnedAction!),
+              if (filter != null) _buildFilterButton(context, filter!),
               if (split.hasOverflow) _buildOverflowButton(overflowed),
             ],
           ),
@@ -232,6 +242,22 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
         onPressed: action.onPressed,
       );
 
+  /// The pinned filter slot's funnel. Outlined with no filter set, filled
+  /// while one is, so the state reads with no colour at all. The tooltip is
+  /// also the screen-reader label, and says which of the two it is.
+  Widget _buildFilterButton(BuildContext context, AppTitleBarFilter filter) =>
+      IconButton(
+        key: appTitleBarFilterKey,
+        icon: Icon(
+          filter.active ? Icons.filter_alt : Icons.filter_alt_outlined,
+          color: _iconColor,
+        ),
+        tooltip: filter.active ? 'Filter (active)' : 'Filter',
+        // The bar lives in the hosting Scaffold's own appBar slot, so this
+        // resolves to that Scaffold — the same lookup the drawer leading does.
+        onPressed: () => Scaffold.of(context).openEndDrawer(),
+      );
+
   Widget _buildOverflowButton(List<AppTitleBarAction> overflowed) =>
       PopupMenuButton<AppTitleBarAction>(
         key: appTitleBarOverflowKey,
@@ -259,3 +285,4 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
 const Key appTitleBarLeadingKey = Key('app_title_bar_leading');
 const Key appTitleBarOverflowKey = Key('app_title_bar_overflow');
 const Key appTitleBarBadgeKey = Key('app_title_bar_badge');
+const Key appTitleBarFilterKey = Key('app_title_bar_filter');

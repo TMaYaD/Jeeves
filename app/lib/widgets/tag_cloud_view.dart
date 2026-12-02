@@ -81,7 +81,7 @@ TagCloudLayout organiseTagCloud({
   );
 }
 
-/// Presentational tag cloud shared by the navigation drawer and the Outcome
+/// Presentational tag cloud shared by the filter sidebar and the Outcome
 /// context-tag editor. Owns the find query; takes its data and callbacks from
 /// the host and reads no providers.
 class TagCloudView extends StatefulWidget {
@@ -101,8 +101,8 @@ class TagCloudView extends StatefulWidget {
   final void Function(Tag tag)? onTap;
   final void Function(Tag tag)? onLongPress;
 
-  /// Show tags no active Outcome carries (the editor needs them; the drawer
-  /// filter does not).
+  /// Show tags no active Outcome carries (the editor needs them; the filter
+  /// sidebar does not).
   final bool includeUnusedTags;
 
   /// Show `Find…` even when few tags are eligible.

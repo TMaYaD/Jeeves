@@ -1,4 +1,4 @@
-"""Goal 14 — Filter tasks by context tag using the tag cloud.
+"""Goal 14 — Filter tasks by context tag using the Label cloud in the filter sidebar.
 
 Drives the running emulator via uiautomator2.
 
@@ -14,13 +14,15 @@ Flow:
   3. Tap "+ context", type a unique context name, and submit. Tag is
      created and assigned to the task.
   4. Close the sheet, navigate back to the inbox.
-  5. Open drawer → Focus → "Plan the Day". Process the inbox item to
-     "Next Action" so it becomes clarified (the tag cloud only shows
+  5. Open drawer → Now → "Plan the Day". Process the inbox item to
+     "Next Action" so it becomes clarified (the Label cloud only shows
      tags whose count of clarified, not-done tasks is > 0). Step through
      Energy, Time, Review, finishing planning to return to /focus.
-  6. Open drawer.
-  7. ASSERT: tag chip "@<name> (1)" is visible in the tag cloud.
-  8. Tap the chip (selects the filter). Tap "Next" in the drawer.
+  6. Open drawer → Next. Next is one of the routes the Label filter
+     narrows, so it carries the filter funnel.
+  7. Open the filter sidebar from the funnel. ASSERT: tag chip "@<name> (1)"
+     is visible in the sidebar's Label cloud.
+  8. Tap the chip (selects the filter). Close the sidebar by its scrim.
   9. ASSERT: only "CtxFilter_G14" is shown; "Clear all" / "@<name>"
      filter chip is visible above the list.
  10. Tap "Clear all" and ASSERT the list shows more than one item again.
@@ -34,6 +36,9 @@ Findings (2026-05-03 manual run):
     items have `clarified = 0`, so the cloud will hide a freshly tagged
     inbox-only task. Going through the planning ritual (or any other
     code path that flips clarified) is required for the tag to surface.
+  - The Label cloud no longer lives in the navigation drawer: it sits in the
+    right-side filter sidebar, opened from the funnel in the title bar. The
+    drawer only navigates now, so steps 7-8 drive the sidebar.
 """
 
 import time
@@ -53,6 +58,74 @@ def assert_present(d, text, timeout=5):
     assert d(textContains=text).wait(timeout=timeout) or \
         d(descriptionContains=text).wait(timeout=timeout), \
         f"Expected to find '{text}' on screen"
+
+
+def open_drawer(d):
+    """Open the navigation drawer with the hamburger.
+
+    The hamburger is the shared title bar's leading button. Its position is
+    computed from the layout, not measured: the title bar's row sits at
+    y 170 and the leading's centre is 40dp from the left edge (105px on a
+    1080-wide screen at dpr 2.625); the older large-header row at y 423 is
+    tried second. The drawer is open when its Search row is on screen.
+    """
+    for x, y in ((105, 170), (105, 423)):
+        d.click(x, y)
+        time.sleep(1.2)
+        if d(textContains="Search").exists or d(descriptionContains="Search").exists:
+            return
+    raise AssertionError("could not open drawer")
+
+
+def open_filter_sidebar(d):
+    """Open the right-side filter sidebar from the title bar's funnel.
+
+    The funnel is the title bar's rightmost pinned slot, so its x is fixed:
+    48dp slots on a 411dp-wide screen put its centre 24dp from the right
+    edge (1016px at dpr 2.625), on the title bar's row at y 170. Computed
+    from the layout, not measured — see docs/TESTING.md. The open is
+    confirmed by the sidebar's "Labels" heading.
+    """
+    if d(descriptionContains="Labels").exists:
+        return
+    for x, y in ((1016, 170), (1016, 423)):
+        d.click(x, y)
+        time.sleep(1.2)
+        if d(descriptionContains="Labels").exists:
+            return
+    raise AssertionError("filter sidebar did not open")
+
+
+def close_filter_sidebar(d):
+    """Dismiss the filter sidebar by tapping the scrim to its left."""
+    d.click(100, 1200)
+    time.sleep(1.0)
+
+
+def tap_drawer_entry(d, *labels):
+    """Tap a navigation-drawer entry by any of the names it has carried.
+
+    The Now entry used to be called Focus; either name finds it. The drawer
+    entry is the only node with that label while the drawer is open, unless
+    the current route's title bar repeats it.
+    """
+    for label in labels:
+        if d(description=label).exists:
+            d(description=label).click()
+            time.sleep(1.5)
+            return
+    raise AssertionError(f"no drawer entry named {' or '.join(labels)}")
+
+
+def goto_filtered_route(d):
+    """Get to the Next list — a route the Label filter narrows.
+
+    The drawer's "Next" entry shares its label with the Next screen's own
+    title, so the drawer is only used when the list is not already up.
+    """
+    if not d(description="Next").exists:
+        open_drawer(d)
+        tap_drawer_entry(d, "Next")
 
 
 def main():
@@ -90,9 +163,8 @@ def main():
     time.sleep(1.0)
 
     # 6. Run planning ritual to clarify the new item
-    tap(d, 105, 423, wait=1.2)            # hamburger
-    d(descriptionContains="Focus").click()
-    time.sleep(1.5)
+    open_drawer(d)
+    tap_drawer_entry(d, "Now", "Focus")
     d(descriptionContains="Plan the Day").click()
     time.sleep(2.0)
 
@@ -110,16 +182,17 @@ def main():
         if d(descriptionContains="Next").exists:
             tap(d, 902, 2222, wait=1.5)
 
-    # 7. Open drawer; assert tag chip visible
-    tap(d, 105, 423, wait=1.5)
+    # 7. Go to Next — a route the Label filter narrows — and open the filter
+    #    sidebar; assert the tag chip is visible in the sidebar's cloud.
+    goto_filtered_route(d)
+    open_filter_sidebar(d)
     chip = d(descriptionMatches=rf"@{CTX} \(\d+\)")
-    assert chip.exists, f"Expected @{CTX} chip in tag cloud"
+    assert chip.exists, f"Expected @{CTX} chip in the filter sidebar"
 
-    # 8. Tap chip → tap Next
+    # 8. Tap the chip, then close the sidebar by its scrim.
     chip.click()
     time.sleep(0.6)
-    d(description="Next").click()
-    time.sleep(1.5)
+    close_filter_sidebar(d)
 
     # 9. ASSERT only the filtered task is visible
     assert d(descriptionContains=TITLE).exists, \

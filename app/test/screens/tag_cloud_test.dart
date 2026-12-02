@@ -122,14 +122,14 @@ Widget _buildShell({
   );
 }
 
-Future<void> _openDrawer(WidgetTester tester) async {
-  // The drawer opens from the shared title bar's leading (drawer) slot.
-  await tester.tap(find.byKey(appTitleBarLeadingKey));
+Future<void> _openFilterSidebar(WidgetTester tester) async {
+  // The filter sidebar opens from the shared title bar's pinned filter slot.
+  await tester.tap(find.byKey(appTitleBarFilterKey));
   await tester.pumpAndSettle();
 }
 
-/// The names of the tag chips in the drawer cloud, in the order they are
-/// rendered.
+/// The names of the tag chips in the filter sidebar's cloud, in the order
+/// they are rendered.
 List<String> _cloudNames(WidgetTester tester) => tester
     .widgetList<TagText>(find.byType(TagText, skipOffstage: false))
     .map((t) => t.tag.name)
@@ -142,13 +142,16 @@ List<String> _cloudNames(WidgetTester tester) => tester
 void main() {
   setUpAll(configureSqliteForTests);
 
-  group('TagCloud in drawer', () {
+  group('TagCloud in filter sidebar', () {
     testWidgets('renders no chips when tag list is empty', (tester) async {
       await tester.pumpWidget(_buildShell());
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
-      expect(find.byKey(const Key('tag_cloud_clear_filters')), findsNothing);
+      expect(find.byKey(const Key('filter_sidebar_clear_all')), findsNothing);
+      // A sidebar opened on purpose says so, rather than showing a heading
+      // over nothing.
+      expect(find.byKey(const Key('label_filter_empty')), findsOneWidget);
     });
 
     testWidgets('renders tags for tags with active tasks', (tester) async {
@@ -158,7 +161,7 @@ void main() {
         contextTags: [tag],
       ));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       expect(find.byKey(const Key('tag_chip_ctx1')), findsOneWidget);
       expect(find.byType(TagText), findsOneWidget);
@@ -172,7 +175,7 @@ void main() {
         contextTags: [tag],
       ));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       // Select tag
       await tester.ensureVisible(find.byKey(const Key('tag_chip_ctx1')));
@@ -180,13 +183,13 @@ void main() {
       await tester.tap(find.byKey(const Key('tag_chip_ctx1')));
       await tester.pumpAndSettle();
       expect(
-          find.byKey(const Key('tag_cloud_clear_filters')), findsOneWidget);
+          find.byKey(const Key('filter_sidebar_clear_all')), findsOneWidget);
 
       // Clear
-      await tester.tap(find.byKey(const Key('tag_cloud_clear_filters')));
+      await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
       await tester.pumpAndSettle();
       expect(
-          find.byKey(const Key('tag_cloud_clear_filters')), findsNothing);
+          find.byKey(const Key('filter_sidebar_clear_all')), findsNothing);
     });
   });
 
@@ -203,7 +206,7 @@ void main() {
         contextTagsWithCount: twenty().take(12).toList(),
       ));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       expect(find.byKey(const Key('tag_cloud_find_field')), findsNothing);
       expect(find.byKey(const Key('tag_cloud_show_more')), findsNothing);
@@ -215,7 +218,7 @@ void main() {
         (tester) async {
       await tester.pumpWidget(_buildShell(contextTagsWithCount: twenty()));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       // Every tag is shown; the cloud no longer collapses.
       expect(find.byType(TagText, skipOffstage: false), findsNWidgets(20));
@@ -232,7 +235,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('tag_chip_t19')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('tag_cloud_clear_filters')), findsOneWidget);
+      expect(find.byKey(const Key('filter_sidebar_clear_all')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('tag_cloud_find_clear')));
       await tester.pumpAndSettle();
@@ -243,15 +246,15 @@ void main() {
       final firstChip = tester.widget<TagText>(find.byType(TagText).first);
       expect(firstChip.tag.id, 't0');
 
-      await tester.tap(find.byKey(const Key('tag_cloud_clear_filters')));
+      await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('tag_cloud_clear_filters')), findsNothing);
+      expect(find.byKey(const Key('filter_sidebar_clear_all')), findsNothing);
     });
 
     testWidgets('shows No matches for an unmatched query', (tester) async {
       await tester.pumpWidget(_buildShell(contextTagsWithCount: twenty()));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       expect(find.byType(TagText, skipOffstage: false), findsNWidgets(20));
       expect(find.byKey(const Key('tag_cloud_show_more')), findsNothing);
@@ -265,7 +268,7 @@ void main() {
     testWidgets('applies size steps by relative count', (tester) async {
       await tester.pumpWidget(_buildShell(contextTagsWithCount: twenty()));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       expect(find.byType(TagText, skipOffstage: false), findsNWidgets(20));
       expect(find.byKey(const Key('tag_cloud_show_more')), findsNothing);
@@ -285,12 +288,12 @@ void main() {
         contextTags: [for (final t in tags) t.tag],
       ));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       expect(find.byType(TagText, skipOffstage: false), findsNWidgets(20));
       expect(find.byKey(const Key('tag_cloud_show_more')), findsNothing);
 
-      // The Habits item above the cloud pushes the first chip below the fold.
+      // Scroll the chip into view before the long-press.
       await tester.ensureVisible(find.byKey(const Key('tag_chip_t0')));
       await tester.pumpAndSettle();
       await tester.longPress(find.byKey(const Key('tag_chip_t0')));
@@ -299,7 +302,7 @@ void main() {
     });
   });
 
-  group('TagCloud drawer close', () {
+  group('TagCloud filter sidebar close', () {
     List<TagWithCount> twenty() => [
           for (var i = 0; i < 20; i++)
             _twc(_tag('t$i', 'tag${i.toString().padLeft(2, '0')}'), 20 - i),
@@ -308,16 +311,17 @@ void main() {
     testWidgets('a find query is cleared on reopen', (tester) async {
       await tester.pumpWidget(_buildShell(contextTagsWithCount: twenty()));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       await tester.enterText(
           find.byKey(const Key('tag_cloud_find_field')), 'tag19');
       await tester.pumpAndSettle();
       expect(find.byType(TagText), findsOneWidget);
 
-      await tester.tapAt(const Offset(780, 300));
+      // The sidebar is on the right, so its scrim is on the left.
+      await tester.tapAt(const Offset(20, 300));
       await tester.pumpAndSettle();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       final field = tester.widget<TextField>(
           find.byKey(const Key('tag_cloud_find_field')));
@@ -379,7 +383,7 @@ void main() {
         (tester) async {
       await tester.pumpWidget(_buildShell(contextTagsWithCount: counted));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       expect(find.byType(TagText, skipOffstage: false), findsNWidgets(21));
       expect(find.byKey(const Key('tag_cloud_show_more')), findsNothing);
@@ -404,7 +408,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('tag_chip_t19')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('tag_cloud_clear_filters')), findsOneWidget);
+      expect(find.byKey(const Key('filter_sidebar_clear_all')), findsOneWidget);
       // A selected tag is a badge.
       expect(
           tester.widget<TagText>(find.byKey(const Key('tag_chip_t19'))).selected,
@@ -416,9 +420,9 @@ void main() {
       // Selecting a tag does not move it: the cloud stays alphabetical.
       expect(_cloudNames(tester), expectedOrder);
 
-      await tester.tap(find.byKey(const Key('tag_cloud_clear_filters')));
+      await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('tag_cloud_clear_filters')), findsNothing);
+      expect(find.byKey(const Key('filter_sidebar_clear_all')), findsNothing);
       expect(
           tester.widget<TagText>(find.byKey(const Key('tag_chip_t19'))).selected,
           isFalse);
@@ -496,7 +500,7 @@ void main() {
         }),
       ));
       await tester.pump();
-      await _openDrawer(tester);
+      await _openFilterSidebar(tester);
 
       expect(capturedRef.read(tagFilterProvider), isEmpty);
 
@@ -507,7 +511,7 @@ void main() {
 
       expect(capturedRef.read(tagFilterProvider), contains('ctx1'));
       // Selecting a tag also surfaces the clear-filters affordance.
-      expect(find.byKey(const Key('tag_cloud_clear_filters')), findsOneWidget);
+      expect(find.byKey(const Key('filter_sidebar_clear_all')), findsOneWidget);
     });
   });
 }

@@ -14,9 +14,9 @@ export '../../widgets/tag_cloud_view.dart'
         TagCloudLayout,
         tagCloudFindFieldThreshold;
 
-/// Bumped by the shell each time the drawer closes. The drawer keeps its
-/// child mounted while closed, so [TagCloud] listens to this to drop its find
-/// query instead of relying on disposal.
+/// Bumped by the shell each time the filter sidebar closes. The sidebar keeps
+/// its child mounted while closed, so [TagCloud] listens to this to drop its
+/// find query instead of relying on disposal.
 final tagCloudDrawerClosedCountProvider =
     NotifierProvider<TagCloudDrawerClosedCount, int>(
         TagCloudDrawerClosedCount.new);
@@ -28,7 +28,7 @@ class TagCloudDrawerClosedCount extends Notifier<int> {
   void recordClose() => state++;
 }
 
-/// Interactive tag cloud rendered in the navigation drawer.
+/// Interactive tag cloud rendered in the filter sidebar.
 ///
 /// Tapping a tag toggles it in the sticky [tagFilterProvider] filter;
 /// long-pressing opens [TagManagementSheet].  Tags with active tasks show a
@@ -45,8 +45,8 @@ class _TagCloudState extends ConsumerState<TagCloud> {
 
   @override
   Widget build(BuildContext context) {
-    // The drawer keeps its child mounted while closed; a new key on each close
-    // drops the view's find query.
+    // The sidebar keeps its child mounted while closed; a new key on each
+    // close drops the view's find query.
     ref.listen<int>(tagCloudDrawerClosedCountProvider,
         (_, _) => setState(() => _viewGeneration++));
     final tagsAsync = ref.watch(contextTagsWithCountProvider);
@@ -60,43 +60,26 @@ class _TagCloudState extends ConsumerState<TagCloud> {
         if (tagsWithCount.every(
                 (t) => t.count == 0 && !selectedIds.contains(t.tag.id)) &&
             selectedIds.isEmpty) {
-          return const SizedBox.shrink();
+          // A sidebar opened on purpose and showing nothing looks broken, so
+          // the empty case says so.
+          return const Padding(
+            padding: EdgeInsets.fromLTRB(24, 4, 24, 8),
+            child: Text(
+              'No Labels yet.',
+              key: Key('label_filter_empty'),
+              style: TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+            ),
+          );
         }
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (selectedIds.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: TextButton(
-                    key: const Key('tag_cloud_clear_filters'),
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: notifier.clear,
-                    child: const Text(
-                      'Clear filters',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF6B7280),
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ),
-                ),
-              TagCloudView(
-                key: ValueKey(_viewGeneration),
-                tags: tagsWithCount,
-                selectedIds: selectedIds,
-                onTap: (tag) => notifier.toggle(tag.id),
-                onLongPress: (tag) => _openManagement(context, ref, tag),
-              ),
-            ],
+          child: TagCloudView(
+            key: ValueKey(_viewGeneration),
+            tags: tagsWithCount,
+            selectedIds: selectedIds,
+            onTap: (tag) => notifier.toggle(tag.id),
+            onLongPress: (tag) => _openManagement(context, ref, tag),
           ),
         );
       },

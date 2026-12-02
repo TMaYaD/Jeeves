@@ -2,9 +2,9 @@
 /// stored color (or a deterministic palette fallback when color is null).
 ///
 /// This is the single source-of-truth for how a tag looks across the app —
-/// nav drawer, task detail, list items, clarify flow, etc.  No background,
+/// filter sidebar, task detail, list items, clarify flow, etc.  No background,
 /// no border, no chip shape — except a selected tag, which renders as a
-/// badge (see `docs/DESIGN.md` § Tag cloud).
+/// badge (see `docs/DESIGN.md` § Filter sidebar).
 library;
 
 import 'package:flutter/material.dart';

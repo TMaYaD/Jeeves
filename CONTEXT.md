@@ -80,8 +80,8 @@ A domain of recurring responsibility — Allen's GTD horizon-2 concept. Examples
 _Avoid_: Category, Topic, Folder, Project (a named group, not a responsibility domain)
 
 **Label**:
-A user-defined granular grouping, and the system's only cross-cutting one: an Outcome carries any number of Labels, and a Label may span Areas ("urgent-this-week" across Health and Finance). Jeeves-specific extension, not GTD canon. Free-form; the user creates and retires Labels as needed. Where **Area** answers *where does this live*, Label answers *what else is this about* (ADR-0025). Stored as `Tag(type='context')`, the `@` rows; the value predates the name and stays so older Devices read every Label, and `'label'` is retyped on arrival ([SYNC.md](docs/SYNC.md)).
-_Avoid_: Tag (Tag is the storage shape, not the concept), Bucket, Area (Area is the exclusive home; Label is the cross-cutting one)
+A user-defined, free-form grouping, and the system's only cross-cutting one: an Outcome carries any number of Labels, and a Label may span Areas ("urgent-this-week" across Health and Finance). Jeeves-specific, not GTD canon. Where **Area** answers *where does this live*, Label answers *what else is this about* (ADR-0025). Stored as `Tag(type='context')`, the `@` rows; the value predates the name and stays so older Devices read every Label, and `'label'` is retyped on arrival ([SYNC.md](docs/SYNC.md)).
+_Avoid_: Context tag (older copy and code still say it; new surfaces say Label), Tag (the storage shape, not the concept), Bucket, Area (the exclusive home; Label is the cross-cutting one)
 
 **Blocker**:
 Outside-the-user world-state relevant to an Outcome that is unresolved. Attaches to the Outcome (it describes the outcome's situation), and *coexists* with the Outcome's current Action — a Blocker does not preclude a current Action, and the current Action may be the very thing that resolves the Blocker.

@@ -60,6 +60,18 @@ class AppTitleBarBadge {
   final String? semanticsLabel;
 }
 
+/// The bar's pinned filter slot (DESIGN.md § App title bar).
+///
+/// A typed parameter rather than an [AppTitleBarAction], because the slot is
+/// fixed: it never overflows, it holds the filter glyph, and its pressed state
+/// follows the filter rather than a caller's callback.
+class AppTitleBarFilter {
+  const AppTitleBarFilter({required this.active});
+
+  /// True while any filter is set: filled glyph, "Filter (active)".
+  final bool active;
+}
+
 /// What the bar's leading slot does. Passed in by the screen, never inferred
 /// from router state: the bar must stay a pure function of its parameters.
 enum AppTitleBarLeading { back, drawer, none }
