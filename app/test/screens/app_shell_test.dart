@@ -537,7 +537,7 @@ void main() {
     const captureKey = Key('capture_action');
     const sidebarKey = Key('filter_sidebar');
 
-    testWidgets('is present on every route the Label filter narrows',
+    testWidgets('is present on every route the sidebar filters narrow',
         (tester) async {
       for (final path in filteredShellRoutes) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));

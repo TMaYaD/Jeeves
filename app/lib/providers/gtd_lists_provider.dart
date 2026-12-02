@@ -128,7 +128,8 @@ final waitingListGroupedProvider = StreamProvider<Map<Tag, List<Todo>>>((ref) {
 
 /// Stream of maybe-intent todos (intent = 'maybe', done_at IS NULL).
 ///
-/// Automatically filtered by the energy levels from [energyFilterProvider].
+/// Automatically filtered by the sidebar's Labels ([tagFilterProvider]) and by
+/// the energy levels from [energyFilterProvider].
 final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
