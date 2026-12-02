@@ -275,6 +275,23 @@ void main() {
       expect(results.length, 1);
       expect(results.first.todo!.id, 'a');
     });
+
+    test('two tagIds need both Labels on the Outcome (AND)', () async {
+      await _insertTodo(db, id: 'a', title: 'Both');
+      await _insertTodo(db, id: 'b', title: 'Only one');
+      final home = await _insertTag(db, name: 'home', type: 'context');
+      final errands = await _insertTag(db, name: 'errands', type: 'context');
+      await db.tagDao.assignTag('a', home, _user);
+      await db.tagDao.assignTag('a', errands, _user);
+      await db.tagDao.assignTag('b', home, _user);
+
+      final results = await db.searchDao
+          .search(SearchQuery(tagIds: {home, errands}))
+          .first;
+
+      // Every selected Label, as on the filtered lists — not any of them.
+      expect(results.map((r) => r.id), ['a']);
+    });
   });
 
   group('SearchDao — empty query', () {
@@ -400,6 +417,28 @@ void main() {
       expect(count, 1);
     });
 
+    test('counts done tasks carrying all selected Labels', () async {
+      await _insertTodo(db, id: 'a', title: 'Done both');
+      await db.todoDao.markDone('a');
+      await _insertTodo(db, id: 'b', title: 'Done one');
+      await db.todoDao.markDone('b');
+      final home = await _insertTag(db, name: 'home', type: 'context');
+      final errands = await _insertTag(db, name: 'errands', type: 'context');
+      await db.tagDao.assignTag('a', home, _user);
+      await db.tagDao.assignTag('a', errands, _user);
+      await db.tagDao.assignTag('b', home, _user);
+
+      final count = await db.searchDao
+          .countDoneOnlyMatches(
+            SearchQuery(text: 'done', tagIds: {home, errands}),
+          )
+          .first;
+
+      // The hint counts under the same Labels as the results, so it never
+      // promises rows that Include Done then hides.
+      expect(count, 1);
+    });
+
     test('reacts to database changes', () async {
       await _insertTodo(db, id: 'a', title: 'Future done task');
 
@@ -491,6 +530,20 @@ void main() {
           await db.searchDao.search(const SearchQuery(text: 'errands')).first;
 
       expect(results.map((r) => r.id), contains('c1'));
+    });
+
+    test('a selected Label excludes Captures, even by tag hint', () async {
+      final tagId = await _insertTag(db, name: 'errands', type: 'context');
+      await _insertCapture(db, id: 'c1', title: 'Something vague');
+      await db.captureDao.assignTagHint('c1', tagId, _user);
+
+      final results = await db.searchDao
+          .search(SearchQuery(text: 'vague', tagIds: {tagId}))
+          .first;
+
+      // A Capture has no Labels, only hints, so it cannot carry the selected
+      // one and drops out of a Label-filtered search.
+      expect(results, isEmpty);
     });
 
     test('a structured attribute filter excludes Captures', () async {

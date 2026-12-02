@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/search_result.dart';
 import 'package:jeeves/providers/search_provider.dart';
+import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/search/search_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
@@ -30,6 +31,9 @@ Widget _buildScreen({
       recentSearchesProvider.overrideWith(
         () => _EmptyRecentSearchesNotifier(),
       ),
+      // The filter sidebar is built even while it is closed, so the Label
+      // cloud reads the database; this screen has none.
+      contextTagsWithCountProvider.overrideWith((_) => Stream.value([])),
     ],
     child: const MaterialApp(home: SearchScreen()),
   );
@@ -110,6 +114,26 @@ void main() {
       expect(find.byKey(const Key('capture_action')), findsOneWidget);
     });
 
+    testWidgets('the funnel sits right of capture and opens the filter sidebar',
+        (tester) async {
+      await tester.pumpWidget(_buildScreen());
+      await tester.pump();
+
+      expect(find.byKey(appTitleBarFilterKey), findsOneWidget);
+
+      // The funnel is in the title bar's pinned filter slot, immediately
+      // right of the pinned capture action.
+      final captureX =
+          tester.getCenter(find.byKey(const Key('capture_action'))).dx;
+      final filterX = tester.getCenter(find.byKey(appTitleBarFilterKey)).dx;
+      expect(filterX, greaterThan(captureX));
+
+      // It opens the filter sidebar.
+      await tester.tap(find.byKey(appTitleBarFilterKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+    });
+
     testWidgets('query resets after leaving and reopening search', (tester) async {
       // Use a single ProviderScope so the same container persists across
       // navigations. Without autoDispose the provider would survive the pop
@@ -125,6 +149,7 @@ void main() {
             recentSearchesProvider.overrideWith(
               () => _EmptyRecentSearchesNotifier(),
             ),
+            contextTagsWithCountProvider.overrideWith((_) => Stream.value([])),
           ],
           child: MaterialApp(
             navigatorKey: navigatorKey,
@@ -207,6 +232,7 @@ void main() {
             recentSearchesProvider.overrideWith(
               () => _EmptyRecentSearchesNotifier(),
             ),
+            contextTagsWithCountProvider.overrideWith((_) => Stream.value([])),
           ],
           child: Builder(
             builder: (context) {

@@ -6,6 +6,7 @@ import '../models/search_query.dart';
 import '../models/search_result.dart';
 import 'database_provider.dart';
 import 'synced_preferences_provider.dart';
+import 'tag_filter_provider.dart';
 
 // ---------------------------------------------------------------------------
 // Query state
@@ -33,15 +34,24 @@ class SearchQueryNotifier extends Notifier<SearchQuery> {
 
 /// Reactive stream of search results.
 ///
-/// Emits an empty list immediately when [searchQueryProvider] is empty (no
+/// Emits an empty list immediately when the user's own query is empty (no
 /// active query). Uses [StreamProvider.autoDispose] so the Drift stream is
 /// cancelled when the search screen is popped.
 final searchResultsProvider =
     StreamProvider.autoDispose<List<SearchResult>>((ref) {
-  final query = ref.watch(searchQueryProvider);
-  if (query.isEmpty) return Stream.value([]);
+  final userQuery = ref.watch(searchQueryProvider);
+  // Labels narrow a search; they do not start one. Whether there is a search
+  // at all is the user's own query's business, tested before the Labels are
+  // added — so a Label selected with nothing typed still shows the recent
+  // searches rather than a full Label list.
+  if (userQuery.copyWith(tagIds: const {}).isEmpty) return Stream.value([]);
 
   final db = ref.watch(databaseProvider);
+
+  // The Label selection lives in tagFilterProvider only. It is combined with
+  // the query here and never copied into searchQueryProvider, so the two
+  // cannot drift.
+  final query = userQuery.copyWith(tagIds: ref.watch(tagFilterProvider));
 
   return db.searchDao.search(query);
 });
@@ -55,10 +65,17 @@ final searchResultsProvider =
 /// entire query is empty — in both cases the hint is not needed.
 final hiddenDoneMatchCountProvider =
     StreamProvider.autoDispose<int>((ref) {
-  final query = ref.watch(searchQueryProvider);
-  if (query.includeDone || query.isEmpty) return Stream.value(0);
+  final userQuery = ref.watch(searchQueryProvider);
+  if (userQuery.includeDone ||
+      userQuery.copyWith(tagIds: const {}).isEmpty) {
+    return Stream.value(0);
+  }
 
   final db = ref.watch(databaseProvider);
+
+  // The count is under the same Labels as the results, so the hint never
+  // promises rows that Include Done then hides.
+  final query = userQuery.copyWith(tagIds: ref.watch(tagFilterProvider));
 
   return db.searchDao.countDoneOnlyMatches(query);
 });
