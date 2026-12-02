@@ -752,6 +752,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {  bool _
       case ProcessAction.nextActionDialog:
         // Modifier — never rendered as a standalone button. Defensive no-op.
         return;
+      case ProcessAction.deferUntilTime:
+        // Modifier — never rendered as a standalone button either: the Defer
+        // path is reached through `someday`, above. Defensive no-op.
+        return;
     }
   }
 
