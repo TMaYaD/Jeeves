@@ -893,6 +893,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(clarifyKey), findsNothing);
+      // An action pushed into the ⋮ menu is not built until the menu opens, so
+      // "finds nothing" alone would also pass for an action that exists. With no
+      // ⋮ button there is no menu to hide it in.
+      expect(find.byKey(appTitleBarOverflowKey), findsNothing);
     });
 
     testWidgets('is absent on other shell routes even with a Capture',
@@ -903,6 +907,13 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(clarifyKey), findsNothing, reason: 'on $location');
+        // /next supplies no page action, so it has no ⋮ menu to hide one in.
+        // /focus does supply actions, and may overflow legitimately, so it is
+        // left out.
+        if (location == '/next') {
+          expect(find.byKey(appTitleBarOverflowKey), findsNothing,
+              reason: 'on $location');
+        }
       }
     });
   });

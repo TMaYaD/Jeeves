@@ -30,8 +30,7 @@ import '../periodic_review/steps/_review_card.dart' show ReviewLoadError;
 /// (DESIGN.md § Guardrails).
 const Color _ink = Color(0xFF1A1A2E);
 
-/// Clarify an over-full Inbox, one Capture at a time, on the shared clarify
-/// step.
+/// Clarify the Inbox, one Capture at a time, on the shared clarify step.
 class ClarifyInboxFlowScreen extends ConsumerStatefulWidget {
   const ClarifyInboxFlowScreen({super.key});
 

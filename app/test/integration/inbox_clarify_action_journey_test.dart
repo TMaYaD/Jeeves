@@ -222,6 +222,10 @@ void main() {
       expect(find.byKey(appTitleBarBadgeKey), findsNothing);
       expect(find.byKey(_clarifyAction), findsNothing,
           reason: 'an empty Inbox offers nothing to clarify');
+      // An action pushed into the ⋮ menu is not built until the menu opens, so
+      // "finds nothing" alone would also pass for an action that exists. With
+      // no ⋮ button there is no menu to hide it in.
+      expect(find.byKey(appTitleBarOverflowKey), findsNothing);
     } finally {
       await tearDownApp(tester);
     }
