@@ -234,7 +234,8 @@ The clarify surfaces are the reference case. Their routing bar offers three
 destinations — Next Action, Waiting For, Someday — and withholds **Done** and
 **Trash** on a Capture. The Capture-level verdict renders in that vacated
 slot, through the same button as the destinations, so its horizontal inset,
-height, corner radius and the gap above it are theirs by construction.
+height, corner radius and the gap above it are theirs by construction. Where
+offered, **Make it a Habit** sits between the destinations and that verdict.
 
 Exactly one verdict shows at a time, and its label swaps with meaning rather
 than splitting into two buttons behind a conditional: **"Done with this
