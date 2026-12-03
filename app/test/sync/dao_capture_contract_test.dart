@@ -24,6 +24,7 @@ import 'package:jeeves/database/daos/focus_session_dao.dart'
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_choice.dart';
@@ -103,6 +104,39 @@ void main() {
       final op = only(todosCollection);
       expect(op.fields.keys, containsAll(['notes', 'updated_at', 'last_clarified_at']));
       expect(op.fields.containsKey('title'), isFalse);
+    });
+
+    test('setting a Priority captures its rank', () async {
+      final id = await seedOutcome();
+      await db.todoDao.updateFields(id, priority: OutcomePriority.high);
+      final op = only(todosCollection);
+      expect(op.fields['priority'], 1);
+    });
+
+    test('clearing a Priority captures an explicit null', () async {
+      // The key has to be *present* with a null value: omitting it would leave
+      // the other Device holding the level the user just took away.
+      final id = await seedOutcome();
+      await db.todoDao.updateFields(id, priority: OutcomePriority.low);
+      capture.clear();
+      await db.todoDao.updateFields(id, clearPriority: true);
+      final op = only(todosCollection);
+      expect(op.fields.containsKey('priority'), isTrue);
+      expect(op.fields['priority'], isNull);
+    });
+
+    test('a Priority write touches no Action', () async {
+      // Priority is Outcome-grain: it says how much the Outcome matters, not
+      // how much effort the next step takes, so it is never mirrored onto the
+      // current Action.
+      final id = await seedOutcome();
+      await db.todoDao.setCurrentActionText(id, 'Draft the memo', now: _ts);
+      capture.clear();
+
+      await db.todoDao.updateFields(id, priority: OutcomePriority.high);
+
+      expect(only(todosCollection).fields['priority'], 1);
+      expect(capture.forCollection(actionsCollection), isEmpty);
     });
 
     test('setIntent(trash) is a field write on a live entity, not a delete', () async {

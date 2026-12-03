@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
@@ -1386,6 +1387,79 @@ void main() {
 
       final row = await db.todoDao.getTodo('u4');
       expect(row?.lastClarifiedAt, isNotNull);
+    });
+  });
+
+  group('TodoDao — Outcome Priority', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    /// The stored number, read off the raw row: `getTodo` projects a row and
+    /// may coalesce Action-grain values over it.
+    Future<int?> storedPriority(String id) async {
+      final row = await (db.select(db.todos)..where((t) => t.id.equals(id)))
+          .getSingle();
+      return row.priority;
+    }
+
+    test('an Outcome inserted without a Priority has none', () async {
+      await db.todoDao.insertOutcome(
+        id: 'p0',
+        title: 'No Priority',
+        userId: _userId,
+      );
+
+      expect(await storedPriority('p0'), isNull);
+    });
+
+    test('an Outcome inserted with a Priority stores it', () async {
+      await db.todoDao.insertOutcome(
+        id: 'p0b',
+        title: 'High Priority',
+        userId: _userId,
+        priority: OutcomePriority.high,
+      );
+
+      expect(await storedPriority('p0b'), 1);
+    });
+
+    test('setting, changing and clearing a Priority store the right value',
+        () async {
+      await _insertTodo(db, id: 'p1', title: 'Task');
+
+      await db.todoDao.updateFields('p1', priority: OutcomePriority.high);
+      expect(await storedPriority('p1'), 1);
+
+      await db.todoDao.updateFields('p1', priority: OutcomePriority.low);
+      expect(await storedPriority('p1'), 3);
+
+      await db.todoDao.updateFields('p1', clearPriority: true);
+      expect(await storedPriority('p1'), isNull);
+    });
+
+    test('setting and clearing a Priority stamp lastClarifiedAt', () async {
+      await _insertTodo(db, id: 'p2', title: 'Task');
+      await (db.update(db.todos)..where((t) => t.id.equals('p2')))
+          .write(const TodosCompanion(lastClarifiedAt: Value(null)));
+
+      await db.todoDao.updateFields('p2', priority: OutcomePriority.medium);
+      expect((await db.todoDao.getTodo('p2'))?.lastClarifiedAt, isNotNull);
+
+      await (db.update(db.todos)..where((t) => t.id.equals('p2')))
+          .write(const TodosCompanion(lastClarifiedAt: Value(null)));
+      await db.todoDao.updateFields('p2', clearPriority: true);
+      expect((await db.todoDao.getTodo('p2'))?.lastClarifiedAt, isNotNull);
+    });
+
+    test('an edit to another field leaves the Priority alone', () async {
+      await _insertTodo(db, id: 'p3', title: 'Task');
+      await db.todoDao.updateFields('p3', priority: OutcomePriority.medium);
+
+      await db.todoDao.updateFields('p3', title: 'Renamed');
+
+      expect(await storedPriority('p3'), 2);
     });
   });
 
