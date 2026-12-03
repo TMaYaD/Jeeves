@@ -1,4 +1,4 @@
-/// Widget tests for [ClarifyInboxFlowScreen] — the over-full Inbox's
+/// Widget tests for [ClarifyInboxFlowScreen] — the Inbox's
 /// one-step clarify flow (#1166).
 ///
 /// The flow is a sitting over a snapshot of the Inbox: one Capture at a

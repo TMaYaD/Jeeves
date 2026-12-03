@@ -68,6 +68,18 @@ void main() {
   late ProviderContainer c;
   late DateTime startedAt;
   DateTime Function()? advancingClock;
+  var containerDisposed = false;
+
+  /// Disposes the container once, whichever path gets there first.
+  ///
+  /// The normal path disposes it inside the test body, before Flutter checks
+  /// for pending timers. The fallback path disposes it after the body, which
+  /// is too late for that check but still releases the container's listeners.
+  void disposeContainer() {
+    if (containerDisposed) return;
+    containerDisposed = true;
+    c.dispose();
+  }
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -83,6 +95,11 @@ void main() {
       notificationServiceProvider
           .overrideWithValue(StubPeriodicReviewNotificationService()),
     ]);
+    containerDisposed = false;
+    // The test body disposes the container, but the body never runs if the
+    // await below throws, and it never reaches its own try if seeding throws.
+    // This is the fallback for those paths.
+    addTearDown(disposeContainer);
     await c.read(syncedPreferencesProvider.future);
   });
 
@@ -130,7 +147,7 @@ void main() {
     // Flutter checks pending timers before tearDown. Cancel the boundary
     // timer now, but let Drift subscription cleanup finish in real async.
     await tester.runAsync(() async {
-      c.dispose();
+      disposeContainer();
       await pumpEventQueue();
     });
     // The last pump moves the clock, so the zero-duration timer Drift
