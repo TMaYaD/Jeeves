@@ -1,10 +1,9 @@
 // Journey for Inbox too full and the Now screen: with more than 50 Captures the
 // untinted Banner sits ahead of a due Weekly Review and cannot be swiped away;
-// its button opens Inbox clarification one Capture at a time, oldest first;
-// at 50 it is gone and the Weekly Review shows. The Now screen carries the
-// nudge in its empty state, never a Banner.
-import 'dart:async';
-
+// its button opens the over-full Inbox's clarify flow — the shared Clarify
+// Inbox step, one Capture at a time, oldest first; at 50 it is gone and the
+// Weekly Review shows. The Now screen carries the nudge in its empty state,
+// never a Banner.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -13,14 +12,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/router.dart';
-import 'package:jeeves/screens/inbox/inbox_clarify_screen.dart';
+import 'package:jeeves/screens/inbox/clarify_inbox_flow_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/clarify_card.dart';
 import '../helpers/periodic_review_test_helpers.dart';
 import '../test_helpers.dart';
 
@@ -33,16 +32,15 @@ import '../test_helpers.dart';
 /// it. Being built still is not enough to be tappable, so it is scrolled
 /// fully into view first.
 Future<void> _tapNextAction(WidgetTester tester) async {
-  final next = find.text('Next Action');
-  for (var i = 0; i < 15 && next.evaluate().isEmpty; i++) {
-    await tester.drag(find.byType(Scrollable).last, const Offset(0, -200));
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-  expect(next, findsOneWidget,
-      reason: 'the Next Action button never came into view');
-  await tester.ensureVisible(next);
-  await tester.pump(const Duration(milliseconds: 50));
-  await tester.tap(next);
+  await tapClarifyCardButton(tester, 'Next Action');
+  await _flush(tester);
+}
+
+/// Confirms the Next Action dialog the Capture card opens before it writes.
+Future<void> _acceptNextActionDialog(WidgetTester tester) async {
+  expect(find.text('Save'), findsOneWidget,
+      reason: 'Next on a Capture opens the dialog before it writes anything');
+  await tester.tap(find.text('Save'));
   await _flush(tester);
 }
 
@@ -57,25 +55,11 @@ Future<void> _flush(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 1));
 }
 
-/// Inbox lookup the test releases by hand, so overlapping taps land while the
-/// lookup is still pending. [failNext] makes the next lookup throw.
-class _GatedInbox extends InboxNotifier {
-  _GatedInbox(super.ref);
-  Completer<void> gate = Completer<void>();
-  bool failNext = false;
-  int lookups = 0;
-
-  @override
-  Future<String?> oldestInboxCaptureId({String? excludingId}) async {
-    lookups++;
-    await gate.future;
-    if (failNext) {
-      failNext = false;
-      throw StateError('lookup failed');
-    }
-    return super.oldestInboxCaptureId(excludingId: excludingId);
-  }
-}
+/// The flow's footer buttons. The flow has no app-bar back arrow: Back and
+/// Skip live in the footer, and the forward button reads Done.
+final _skip = find.byKey(const Key('inbox_clarify_skip'));
+final _back = find.byKey(const Key('inbox_clarify_back'));
+final _done = find.byKey(const Key('inbox_clarify_next_step'));
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -142,6 +126,9 @@ void main() {
       c.dispose();
       await pumpEventQueue();
     });
+    // The last pump moves the clock, so the zero-duration timer Drift
+    // schedules when the last listener cancels can fire.
+    await tester.pump(const Duration(milliseconds: 10));
   }
 
   /// 51 Captures created a day apart, oldest `c00`, so the review is due too.
@@ -153,9 +140,21 @@ void main() {
     }
   }
 
+  /// Opens the flow from the Banner on the Now screen.
+  Future<void> openFlow(WidgetTester tester) async {
+    await tester.tap(find.text('At once  →'));
+    await _flush(tester);
+  }
+
+  /// Routes the current Capture to Next Action.
+  Future<void> clarifyCurrent(WidgetTester tester) async {
+    await _tapNextAction(tester);
+    await _acceptNextActionDialog(tester);
+  }
+
   testWidgets(
       '51 Captures: the Banner leads the Weekly Review, a swipe does nothing, '
-      'At once clarifies oldest first, and at 50 the Weekly Review shows',
+      'and At once opens the clarify flow on the oldest Capture',
       (tester) async {
     await seedFiftyOneCaptures();
     try {
@@ -172,26 +171,11 @@ void main() {
       await _flush(tester);
       expect(tooFull, findsOneWidget);
 
-      await tester.tap(find.text('At once  →'));
-      await _flush(tester);
-      expect(find.byType(InboxClarifyScreen), findsOneWidget);
+      await openFlow(tester);
+      expect(find.byType(ClarifyInboxFlowScreen), findsOneWidget);
       expect(find.text('Capture c00'), findsOneWidget,
           reason: 'the oldest Capture comes first');
-
-      await _tapNextAction(tester);
-      await _flush(tester);
-      await tester.tap(find.text('Save'));
-      await _flush(tester);
-      expect(find.text('Capture c01'), findsOneWidget,
-          reason: 'a verdict moves on to the next oldest');
-
-      // The Inbox is now at 50: leave the sequence; Inbox too full is gone and
-      // the Weekly Review takes the slot.
-      await tester.tap(find.byKey(const Key('app_title_bar_leading')).last);
-      await _flush(tester);
-      expect(find.byType(InboxClarifyScreen), findsNothing);
-      expect(tooFull, findsNothing);
-      expect(reviewBanner, findsOneWidget);
+      expect(find.text('0 of 51 clarified'), findsOneWidget);
     } finally {
       await tearDownApp(tester);
     }
@@ -200,6 +184,8 @@ void main() {
   testWidgets(
       'the Now screen shows no Banner: the empty state carries the nudge and '
       'the sun action opens Daily Planning', (tester) async {
+    // 51 Captures: Inbox too full is the head, so the Now screen carries it
+    // in its empty state instead of a Banner, and the sun action steps in.
     await seedFiftyOneCaptures();
     try {
       await pumpApp(tester);
@@ -221,85 +207,141 @@ void main() {
   });
 
   testWidgets(
-      'Back and Skip from the clarification sequence return to the page the '
-      'Banner was tapped on, before and after a verdict', (tester) async {
+      'Back and Skip return to the page the Banner was tapped on, and Back '
+      'after a verdict returns to the earlier Capture', (tester) async {
     await seedFiftyOneCaptures();
     try {
       await pumpApp(tester);
       appRouter.go('/next');
       await _flush(tester);
 
-      Future<void> openSequence() async {
-        await tester.tap(find.text('At once  →'));
-        await _flush(tester);
-        expect(find.byType(InboxClarifyScreen), findsOneWidget);
-      }
-
-      Future<void> tapSkip() async {
-        // The footer sits below the fold, past the Make it a Habit button, so
-        // the lazy list has not built it until it is scrolled to.
-        final skip = find.text('Skip', skipOffstage: false);
-        await tester.scrollUntilVisible(skip, 200,
-            scrollable: find.byType(Scrollable).last);
-        await tester.pump();
-        await tester.tap(skip);
-        await _flush(tester);
-      }
-
-      // Back before any verdict.
-      await openSequence();
-      await tester.tap(find.byKey(const Key('app_title_bar_leading')).last);
+      // Back before any verdict leaves the flow.
+      await openFlow(tester);
+      expect(find.byType(ClarifyInboxFlowScreen), findsOneWidget);
+      await tester.tap(_back);
       await _flush(tester);
-      expect(find.byType(InboxClarifyScreen), findsNothing);
+      expect(find.byType(ClarifyInboxFlowScreen), findsNothing);
       expect(appRouter.routeInformationProvider.value.uri.path, '/next');
 
-      // Skip before any verdict.
-      await openSequence();
-      await tapSkip();
-      expect(find.byType(InboxClarifyScreen), findsNothing);
+      // Skip before any verdict ends the walk; Done leaves.
+      await openFlow(tester);
+      await tester.tap(_skip);
+      await _flush(tester);
+      expect(find.text('0 clarified · 51 skipped'), findsOneWidget);
+      await tester.tap(_done);
+      await _flush(tester);
+      expect(find.byType(ClarifyInboxFlowScreen), findsNothing);
       expect(appRouter.routeInformationProvider.value.uri.path, '/next');
 
-      // After a verdict the sequence advances; one Back still leaves it.
-      await openSequence();
-      await _tapNextAction(tester);
-      await _flush(tester);
-      await tester.tap(find.text('Save'));
-      await _flush(tester);
+      // After a verdict the flow sits on the next Capture; Back retreats to
+      // the one before it rather than leaving.
+      await openFlow(tester);
+      await clarifyCurrent(tester);
       expect(find.text('Capture c01'), findsOneWidget);
-      await tapSkip();
-      expect(find.byType(InboxClarifyScreen), findsNothing);
-      expect(appRouter.routeInformationProvider.value.uri.path, '/next');
+      await tester.tap(_back);
+      await _flush(tester);
+      expect(find.byType(ClarifyInboxFlowScreen), findsOneWidget);
+      expect(find.text('Capture c00'), findsOneWidget);
     } finally {
       await tearDownApp(tester);
     }
   });
 
   testWidgets(
-      'finishing the last Capture empties the Inbox and returns to the page '
+      '51 Captures: one clarified, then Skip sets the rest aside, and Done '
+      'returns to the page the Banner was tapped on', (tester) async {
+    await seedFiftyOneCaptures();
+    try {
+      await pumpApp(tester);
+      appRouter.go('/next');
+      await _flush(tester);
+      await openFlow(tester);
+
+      await clarifyCurrent(tester);
+      expect(find.text('1 of 51 clarified'), findsOneWidget);
+      expect(find.text('Capture c01'), findsOneWidget);
+
+      await tester.tap(_skip);
+      await _flush(tester);
+      expect(find.text('1 clarified · 50 skipped'), findsOneWidget);
+
+      await tester.tap(_done);
+      await _flush(tester);
+      expect(find.byType(ClarifyInboxFlowScreen), findsNothing);
+      expect(appRouter.routeInformationProvider.value.uri.path, '/next');
+
+      final remaining = await tester.runAsync(
+          () => db.captureDao.watchInbox().first);
+      expect(remaining, hasLength(50));
+      // The Inbox is at 50: Inbox too full is gone and the Weekly Review takes
+      // the slot.
+      expect(tooFull, findsNothing);
+      expect(reviewBanner, findsOneWidget);
+    } finally {
+      await tearDownApp(tester);
+    }
+  });
+
+  testWidgets(
+      'a Skip before any verdict sets the whole Inbox aside, and the next '
+      'sitting starts at the same oldest Capture', (tester) async {
+    await seedFiftyOneCaptures();
+    try {
+      await pumpApp(tester);
+      appRouter.go('/next');
+      await _flush(tester);
+
+      await openFlow(tester);
+      await tester.tap(_skip);
+      await _flush(tester);
+      expect(find.text('0 clarified · 51 skipped'), findsOneWidget);
+      await tester.tap(_done);
+      await _flush(tester);
+      expect(appRouter.routeInformationProvider.value.uri.path, '/next');
+
+      // Nothing was clarified, so the Banner is still there.
+      expect(tooFull, findsOneWidget);
+
+      await openFlow(tester);
+      expect(find.text('Capture c00'), findsOneWidget,
+          reason: 'the set-aside Captures come back, oldest first');
+      expect(find.text('0 of 51 clarified'), findsOneWidget);
+    } finally {
+      await tearDownApp(tester);
+    }
+  });
+
+  testWidgets(
+      'finishing every Capture empties the Inbox and returns to the page '
       'the Banner was tapped on', (tester) async {
     await seedFiftyOneCaptures();
     try {
       await pumpApp(tester);
       appRouter.go('/next');
       await _flush(tester);
-      await tester.tap(find.text('At once  →'));
-      await _flush(tester);
-      expect(find.byType(InboxClarifyScreen), findsOneWidget);
+      await openFlow(tester);
+      expect(find.byType(ClarifyInboxFlowScreen), findsOneWidget);
 
       for (var i = 0; i < 51; i++) {
         final id = 'c${i.toString().padLeft(2, '0')}';
         expect(find.text('Capture $id'), findsOneWidget,
             reason: 'oldest first, one at a time');
-        await _tapNextAction(tester);
-        await _flush(tester);
-        await tester.tap(find.text('Save'));
-        await _flush(tester);
+        await clarifyCurrent(tester);
       }
+
+      // The walk is over: the last page reports the sitting, and there is
+      // nothing set aside to reassure about.
+      expect(find.byKey(const Key('clarify_last_page_remaining')),
+          findsNothing);
+      expect(find.text('51 clarified'), findsOneWidget);
 
       final remaining = await tester.runAsync(
           () => db.captureDao.watchInbox().first);
       expect(remaining, isEmpty);
-      expect(find.byType(InboxClarifyScreen), findsNothing);
+
+      await tester.tap(_done);
+      await _flush(tester);
+      expect(find.byType(ClarifyInboxFlowScreen), findsNothing);
       expect(appRouter.routeInformationProvider.value.uri.path, '/next');
       expect(tooFull, findsNothing);
       expect(tester.takeException(), isNull);
@@ -368,7 +410,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('nudge_empty_state_button')));
       await _flush(tester);
-      expect(find.byType(InboxClarifyScreen), findsOneWidget);
+      expect(find.byType(ClarifyInboxFlowScreen), findsOneWidget);
       expect(find.text('Capture c00'), findsOneWidget);
     } finally {
       await tearDownApp(tester);
@@ -376,56 +418,29 @@ void main() {
   });
 
   testWidgets(
-      'overlapping Banner taps push one clarification route, and a failed '
-      'lookup does not lock the Banner', (tester) async {
+      'overlapping Banner taps open one flow, and one Back returns to the '
+      'page the Banner was tapped on', (tester) async {
     await seedFiftyOneCaptures();
-    late _GatedInbox gated;
-    c.dispose();
-    c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      clockProvider.overrideWithValue(() => startedAt),
-      notificationServiceProvider
-          .overrideWithValue(StubPeriodicReviewNotificationService()),
-      nudgeBoundaryTickProvider.overrideWithValue(0),
-      inboxNotifierProvider.overrideWith((ref) => gated = _GatedInbox(ref)),
-    ]);
-    await c.read(syncedPreferencesProvider.future);
     try {
       await pumpApp(tester);
       appRouter.go('/next');
       await _flush(tester);
 
-      // Two activations before the lookup completes: one route.
+      // Two taps one frame apart. The second lands on the flow the first
+      // opened — the Banner is covered by then — so there is one sitting.
       final button = find.text('At once  →');
-      await tester.tap(button);
+      final centre = tester.getCenter(button);
+      await tester.tapAt(centre);
       await tester.pump();
-      await tester.tap(button);
-      await tester.pump();
-      gated.gate.complete();
+      await tester.tapAt(centre);
       await _flush(tester);
-      expect(gated.lookups, 1, reason: 'the second tap is ignored');
-      expect(find.byType(InboxClarifyScreen), findsOneWidget);
+      expect(find.byType(ClarifyInboxFlowScreen), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('app_title_bar_leading')).last);
+      await tester.tap(_back);
       await _flush(tester);
-      expect(find.byType(InboxClarifyScreen), findsNothing,
+      expect(find.byType(ClarifyInboxFlowScreen), findsNothing,
           reason: 'one Back restores the origin');
       expect(appRouter.routeInformationProvider.value.uri.path, '/next');
-
-      // A failing lookup releases the guard, so a retry opens the sequence.
-      gated.failNext = true;
-      final lookupErrors = <Object>[];
-      await runZonedGuarded(() async {
-        await tester.tap(button);
-        await _flush(tester);
-      }, (error, _) => lookupErrors.add(error));
-      expect(lookupErrors, hasLength(1),
-          reason: 'the failed lookup surfaces; it is not swallowed');
-      expect(find.byType(InboxClarifyScreen), findsNothing);
-      await tester.tap(button);
-      await _flush(tester);
-      expect(gated.lookups, 3);
-      expect(find.byType(InboxClarifyScreen), findsOneWidget);
     } finally {
       await tearDownApp(tester);
     }

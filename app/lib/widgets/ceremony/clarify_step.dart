@@ -1,9 +1,9 @@
-/// Shared Clarify Inbox step body, used by both the Daily Planning Ritual
-/// (DPR) and the Weekly Review (WR).
+/// Shared Clarify Inbox step body, used by the Daily Planning Ritual (DPR),
+/// the Weekly Review (WR) and the over-full Inbox's own flow (#1166).
 ///
-/// Both ceremonies walk through the inbox one item at a time using a
-/// [SnapshotNav<String>] of todo IDs. The step body is identical in both
-/// contexts: show a loading spinner while the snapshot loads, show the
+/// All three walk through the inbox one item at a time using a
+/// [SnapshotNav<String>] of todo IDs. The step body is identical in all
+/// three contexts: show a loading spinner while the snapshot loads, show the
 /// shared [_ClarifyLastPage] once all items have been processed or the inbox
 /// is empty, and show a [ClarifyCard] for the current item otherwise.
 ///
@@ -18,14 +18,18 @@
 ///   yet loaded; the callee kicks the load from the relevant notifier.
 /// - Provide [tally] — the clarified / skipped count of the snapshot, read
 ///   from the database. The last page reports it.
+/// - Provide [onProcessingChanged] — optional. A host that owns its own exits
+///   (the Inbox flow's footer) uses it to shut them while a write is in
+///   flight. The two ceremonies do not pass it: their exits are guarded
+///   elsewhere.
 ///
 /// The widget has **no** hard-coded Riverpod provider dependency — it takes
-/// all ceremony-specific state as constructor arguments so both DPR and WR can
-/// pass their respective provider slices.
+/// all ceremony-specific state as constructor arguments so DPR, WR and the
+/// Inbox flow can pass their respective slices.
 ///
 /// The last page is intentionally **not** a constructor parameter beyond its
-/// tally — both ceremonies show the same copy per CONTEXT.md ("almost no
-/// customisability" invariant). Any discrepancy between ceremonies in this
+/// tally — all three hosts show the same copy per CONTEXT.md ("almost no
+/// customisability" invariant). Any discrepancy between hosts in this
 /// step is a bug, not a feature.
 library;
 
@@ -206,6 +210,7 @@ class ClarifyStep extends StatefulWidget {
     this.retention,
     this.tally,
     this.seed,
+    this.onProcessingChanged,
   });
 
   /// The inbox snapshot cursor for this ceremony.
@@ -248,6 +253,15 @@ class ClarifyStep extends StatefulWidget {
   /// Deterministic seed for the last page's copy draw, used by tests. Null in
   /// production.
   final int? seed;
+
+  /// Notified when a write on the current Capture starts and when it settles.
+  ///
+  /// The card reports; it never guards. A host that owns its own exits (the
+  /// Inbox flow's footer) uses this to shut them while the write is in
+  /// flight, so the write's outcome cannot land on a screen the user has
+  /// already left. The two ceremonies pass nothing: their exits are guarded
+  /// elsewhere.
+  final ValueChanged<bool>? onProcessingChanged;
 
   @override
   State<ClarifyStep> createState() => _ClarifyStepState();
@@ -319,6 +333,7 @@ class _ClarifyStepState extends State<ClarifyStep> {
       onAfterRoute: widget.onAfterRoute,
       onCaptureCompleted: widget.onAfterComplete,
       retention: widget.retention,
+      onProcessingChanged: widget.onProcessingChanged,
     );
   }
 }

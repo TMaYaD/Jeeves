@@ -32,6 +32,7 @@ import 'screens/waiting_for/waiting_for_screen.dart';
 import 'screens/active_focus_screen.dart';
 import 'screens/focus_screen.dart';
 import 'screens/import_screen.dart';
+import 'screens/inbox/clarify_inbox_flow_screen.dart';
 import 'screens/inbox/inbox_clarify_screen.dart';
 import 'screens/search/search_screen.dart';
 import 'screens/shutdown/shutdown_ritual_screen.dart';
@@ -203,10 +204,15 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/inbox/:id/clarify',
-      builder: (context, state) => InboxClarifyScreen(
-        captureId: state.pathParameters['id']!,
-        sequence: state.uri.queryParameters['sequence'] == '1',
-      ),
+      builder: (context, state) =>
+          InboxClarifyScreen(captureId: state.pathParameters['id']!),
+    ),
+    // The over-full Inbox's one-step clarify flow (#1166). Outside the shell,
+    // beside the standalone clarify screen: a sitting over the Inbox, not a
+    // place in the app.
+    GoRoute(
+      path: ClarifyInboxFlowScreen.routePath,
+      builder: (context, state) => const ClarifyInboxFlowScreen(),
     ),
     GoRoute(
       path: '/habits/new',

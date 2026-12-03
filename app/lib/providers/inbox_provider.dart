@@ -2,7 +2,9 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
+import '../models/clarify_tally.dart';
 import 'auth_provider.dart';
+import 'clarify_tally_stream.dart';
 import 'database_provider.dart';
 
 export 'user_constants.dart' show kLocalUserId;
@@ -20,6 +22,27 @@ final inboxItemsProvider = StreamProvider<List<Capture>>((ref) {
   return db.captureDao.watchInbox();
 });
 
+/// Reads the Inbox as a clarify snapshot: Capture ids, oldest first.
+///
+/// The seam the over-full Inbox's clarify flow loads through, so a test can
+/// override it to hold, fail or shape the read without touching the database.
+final inboxSnapshotLoaderProvider =
+    Provider<Future<List<String>> Function()>((ref) {
+  final db = ref.watch(databaseProvider);
+  return () async {
+    final captures = await db.captureDao.watchInbox().first;
+    return captures.reversed.map((c) => c.id).toList();
+  };
+});
+
+/// Counts a clarify snapshot's Captures clarified and still in the Inbox, as
+/// a live stream. A failed read arrives as [ClarifyTally.unavailable].
+final inboxSnapshotTallyProvider =
+    Provider<Stream<ClarifyTally> Function(List<String> snapshotIds)>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (ids) => clarifyTallyStream(db.captureDao.watchClarifyTally(ids));
+});
+
 /// Notifier exposing inbox mutation operations.
 final inboxNotifierProvider = Provider<InboxNotifier>((ref) {
   return InboxNotifier(ref);
@@ -29,13 +52,6 @@ class InboxNotifier {
   InboxNotifier(this._ref);
 
   final Ref _ref;
-
-  /// The oldest Capture still in the Inbox, skipping [excludingId], or null
-  /// when none is left. Drives Inbox clarification one Capture at a time.
-  Future<String?> oldestInboxCaptureId({String? excludingId}) => _ref
-      .read(databaseProvider)
-      .captureDao
-      .oldestInboxCaptureId(excludingId: excludingId);
 
   /// Quick-add: records a raw [title] as a new Capture, unclarified.
   ///
