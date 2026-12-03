@@ -43,7 +43,13 @@ import '../../../providers/task_detail_provider.dart';
 ///   is on offer.
 ///
 /// One resolution at a time: while one is under way the other buttons are
-/// disabled, so a second resolution cannot join it.
+/// disabled, so a second resolution cannot join it. A resolution also runs
+/// only for the card the cursor is on: the buttons are rebuilt when the
+/// cursor moves, but a tap that lands before that rebuild still reaches the
+/// old card's button, and the user can move the cursor with Back while a
+/// resolution is under way. A resolution that ran for a card the cursor has
+/// left would advance it again and skip the card the cursor now points at,
+/// which would get no Disposition at all.
 ///
 /// Back navigation returns to the previous task and clears its in-memory
 /// disposition so the user can re-choose. Disposition writes are deferred to
@@ -70,7 +76,8 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   ///
   /// The disabling is a rebuild, so a tap on another button that lands in the
   /// same frame as the one that started the resolution would still find the
-  /// button enabled. Those taps check this flag as well.
+  /// button enabled. Those taps check this flag, and every resolution checks
+  /// that the cursor still points at the card it is for.
   bool _resolutionInFlight = false;
 
   /// Marks a resolution as under way and rebuilds, so the other buttons are
@@ -87,9 +94,22 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     setState(() => _resolutionInFlight = false);
   }
 
+  /// Whether the cursor still points at [todo].
+  ///
+  /// A resolution advances the card, so it may only run for the card the
+  /// cursor is on. The buttons are rebuilt when the cursor moves, but a tap
+  /// that lands before that rebuild still reaches the old card's button; and
+  /// the user can move the cursor with Back while a resolution is under way.
+  /// Either way, a resolution that ran for a card the cursor has left would
+  /// advance it again and skip the card the cursor now points at, which would
+  /// get no Disposition at all.
+  bool _isCurrentOutcome(Todo todo) =>
+      ref.read(eveningShutdownProvider).unfinishedNav.current?.id == todo.id;
+
   /// Same two writes as the session screen's Done: complete the current Action,
   /// then float the verdict sheet. A dismissed sheet leaves the card as it was.
   Future<void> _done(Todo todo) async {
+    if (!_isCurrentOutcome(todo)) return;
     if (!_beginResolution()) return;
     try {
       await ref.read(clarificationServiceProvider).completeCurrentAction(todo.id);
@@ -119,6 +139,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// nothing. Only the last step holds anything, and it holds it in memory
   /// until Close Day.
   Future<void> _defer(Todo todo) async {
+    if (!_isCurrentOutcome(todo)) return;
     if (!_beginResolution()) return;
     try {
       // The current Action is read fresh, not taken from the watched
@@ -141,6 +162,11 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         return;
       }
       if (!mounted) return;
+      // The cursor may have moved while the lookup was in flight: the user
+      // tapped Back. The choice would be for an Outcome the cursor has left,
+      // and the card it would advance from is no longer this one, so the Defer
+      // ends here.
+      if (!_isCurrentOutcome(todo)) return;
 
       final choice = await showDeferChooser(
         context,
@@ -306,6 +332,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
                 : null,
             onTap: () {
               if (_resolutionInFlight) return;
+              if (!_isCurrentOutcome(current)) return;
               notifier.rolloverTask(current.id);
             },
             enabled: !_resolutionInFlight,
@@ -319,6 +346,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             color: const Color(0xFF6B7280),
             onTap: () {
               if (_resolutionInFlight) return;
+              if (!_isCurrentOutcome(current)) return;
               notifier.returnToNext(current.id);
             },
             enabled: !_resolutionInFlight,

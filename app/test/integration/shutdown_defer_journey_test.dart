@@ -15,6 +15,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Action;
@@ -48,6 +50,26 @@ class _FailingActionLookupService extends DaoClarificationService {
   @override
   Future<Action?> getCurrentAction(String id) async =>
       throw StateError('the Action lookup failed');
+}
+
+/// A clarification service whose Action lookup waits to be let through, so
+/// the lookup can be held open while the user navigates away from the card
+/// it belongs to.
+class _BlockingActionLookupService extends DaoClarificationService {
+  _BlockingActionLookupService(super.db);
+
+  final _gate = Completer<void>();
+
+  @override
+  Future<Action?> getCurrentAction(String id) async {
+    await _gate.future;
+    return super.getCurrentAction(id);
+  }
+
+  /// Lets the held lookup through.
+  void release() {
+    if (!_gate.isCompleted) _gate.complete();
+  }
 }
 
 /// The Outcomes on the session's Plan, in the order the card shows them.
@@ -116,6 +138,10 @@ void main() {
   late ProviderContainer container;
   late DateTime clock;
 
+  /// The service whose Action lookup is held open, when the test asked for
+  /// one.
+  _BlockingActionLookupService? blockingService;
+
   /// Stages the Outcomes and opens the session over [planIds].
   ///
   /// [withoutCurrentAction] names Outcomes that are given no current Action,
@@ -124,13 +150,16 @@ void main() {
   /// put on the Plan by hand.
   ///
   /// With [failingActionLookup], the card's Action lookup fails, so the path
-  /// that has no chooser to open can be driven.
+  /// that has no chooser to open can be driven. With [blockingActionLookup],
+  /// the lookup waits to be let through, so it can be held open while the
+  /// user navigates.
   Future<void> stage(
     List<String> planIds, {
     List<String> withoutCurrentAction = const [],
     List<String> offPlan = const [],
     List<String> maybeIntent = const [],
     bool failingActionLookup = false,
+    bool blockingActionLookup = false,
   }) async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
@@ -167,6 +196,10 @@ void main() {
       now: _monday,
     );
 
+    final _BlockingActionLookupService? blocking =
+        blockingActionLookup ? _BlockingActionLookupService(db) : null;
+    blockingService = blocking;
+
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWith((ref) => () => clock),
@@ -175,6 +208,8 @@ void main() {
       if (failingActionLookup)
         clarificationServiceProvider
             .overrideWithValue(_FailingActionLookupService(db)),
+      if (blocking != null)
+        clarificationServiceProvider.overrideWithValue(blocking),
     ]);
   }
 
@@ -450,6 +485,77 @@ void main() {
         await settleWithRealAsync(tester);
         expect(takesTap(tester, 'Roll Over to Tomorrow'), isTrue);
         expect(takesTap(tester, 'Return to Next'), isTrue);
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
+  group('The card moves on while a resolution is under way', () {
+    setUp(() => stage([_first, _second, _third]));
+    tearDown(() async => db.close());
+
+    testWidgets('a tap that lands before the card is rebuilt takes no effect',
+        (tester) async {
+      try {
+        await mount(tester);
+
+        // The card is taller than the test surface, so the target is
+        // scrolled into view first.
+        final rollOver = find.text('Roll Over to Tomorrow');
+        await tester.ensureVisible(rollOver);
+        await tester.pumpAndSettle();
+
+        // Two taps on the same card, with no frame in between: the second
+        // lands on the button the first one is about to replace.
+        await tester.tap(rollOver);
+        await tester.tap(rollOver);
+
+        await settleWithRealAsync(tester);
+
+        // The cursor is on the second Outcome. A second resolution on the
+        // first card would have advanced it again and skipped the second
+        // Outcome, which would get no Disposition at all.
+        expect(find.text('the next move for $_second'), findsOneWidget);
+        expect(container.read(eveningShutdownProvider).dispositions,
+            {_first: 'rollover'});
+      } finally {
+        await unmount(tester);
+      }
+    });
+
+  });
+
+  group('Back while the Action is being looked up', () {
+    setUp(() => stage([_first, _second, _third], blockingActionLookup: true));
+    tearDown(() async => db.close());
+
+    testWidgets('Back while the Action is being looked up ends the Defer',
+        (tester) async {
+      try {
+        await mount(tester);
+
+        // Resolve the first Outcome, so Back has somewhere to go.
+        await tapCard(tester, 'Roll Over to Tomorrow');
+
+        // The Defer's Action lookup waits to be let through.
+        await tapCard(tester, 'Defer');
+
+        // The user goes back while the lookup is in flight.
+        await tester.tap(find.byKey(_back));
+        await settleWithRealAsync(tester);
+        expect(find.text('the next move for $_first'), findsOneWidget);
+
+        blockingService!.release();
+        await settleWithRealAsync(tester);
+
+        // The lookup came back for an Outcome the cursor has left, so the
+        // chooser never opens and nothing is chosen.
+        expect(find.text('Set a Time context'), findsNothing);
+        expect(find.text('Someday/Maybe'), findsNothing);
+        expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);
+        expect(container.read(eveningShutdownProvider).dispositions,
+            {_first: 'rollover'});
       } finally {
         await unmount(tester);
       }
