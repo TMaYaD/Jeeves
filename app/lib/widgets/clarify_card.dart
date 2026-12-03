@@ -106,7 +106,6 @@ class ClarifyCard extends ConsumerStatefulWidget {
     this.onAfterRoute,
     this.onCaptureCompleted,
     this.retention,
-    this.footer,
     this.missingCta,
     this.onProcessingChanged,
     this.onMakeHabit,
@@ -129,7 +128,6 @@ class ClarifyCard extends ConsumerStatefulWidget {
        // shape.
        tagSection = ClarifyTagSection.editablePickers,
        // The one host is [ReclarifyRoute], which owns its own chrome.
-       footer = null,
        missingCta = null,
        onProcessingChanged = null,
        onMakeHabit = null;
@@ -171,14 +169,6 @@ class ClarifyCard extends ConsumerStatefulWidget {
   /// so a third must decide rather than inherit.
   final ClarifyTagSection tagSection;
 
-  /// Rendered as the card's last child, below the PROCESS TO bar.
-  ///
-  /// The slot exists for affordances that are not routing verdicts — the
-  /// standalone screen's Skip, which leaves `clarified_at` NULL and the
-  /// Capture in the Inbox. The host builds it and owns its enabled state, so
-  /// the card never learns what "Skip" means.
-  final Widget? footer;
-
   /// The way out offered when the subject is gone from local storage.
   ///
   /// Hosts reached as their own route supply one — a pushed screen has no
@@ -189,8 +179,8 @@ class ClarifyCard extends ConsumerStatefulWidget {
   final Widget? missingCta;
 
   /// Mirrors [ProcessToHandlers]' in-flight state outward, so a host can shut
-  /// the escapes it owns — its own back button, a platform-back guard, the
-  /// [footer] — alongside the bar's own buttons.
+  /// the escapes it owns — its own back button, a platform-back guard —
+  /// alongside the bar's own buttons.
   ///
   /// The card reports; it never guards. Every exit belongs to a host, so the
   /// decision does too. Fires false from a `finally`, which can arrive after
@@ -1104,10 +1094,6 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             notes: () => _notesCtrl?.text,
           ),
         ],
-        if (widget.footer != null) ...[
-          const SizedBox(height: 20),
-          widget.footer!,
-        ],
       ],
     );
   }
@@ -1248,13 +1234,6 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             title: () => capture.title,
             notes: () => capture.notes,
           ),
-        ],
-        // The footer survives into n-m unchanged: leaving mid-split is exactly
-        // what that mode is for — the Capture keeps whatever Outcomes it has
-        // carved so far and stays in the Inbox.
-        if (widget.footer != null) ...[
-          const SizedBox(height: 20),
-          widget.footer!,
         ],
       ],
     );

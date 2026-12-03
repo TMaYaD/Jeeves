@@ -334,7 +334,6 @@ Widget _captureHarness(
   // The ceremony default. The standalone screen's `draftInputOnly` is
   // exercised by clarify_surface_parity_test.dart.
   ClarifyTagSection tagSection = ClarifyTagSection.editablePickers,
-  Widget? footer,
   Future<void> Function({required String title, String? notes})? onMakeHabit,
   // The clarify-mode preference, when a test needs to flip it under an open
   // card. Left null everywhere else, where the real notifier's default
@@ -374,7 +373,6 @@ Widget _captureHarness(
           tagSection: tagSection,
           onAfterRoute: onAfterRoute,
           retention: retention,
-          footer: footer,
           onMakeHabit: onMakeHabit,
         ),
       ),

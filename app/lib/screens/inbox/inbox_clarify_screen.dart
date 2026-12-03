@@ -5,17 +5,16 @@
 /// same widget every ceremony clarify surface renders, so the fields, the
 /// draft assembly, the live-subject reconciliation and the routing writes
 /// cannot drift from those surfaces. What this screen owns is the chrome the
-/// card deliberately has none of — the app bar, the platform-back guard and
-/// Skip.
+/// card deliberately has none of — the app bar and the platform-back guard.
 ///
 /// Two things distinguish it from the ceremony surfaces, both expressed as
 /// arguments rather than as different code:
 ///
 /// - [ClarifyTagSection.draftInputOnly] — no tag pickers, and the Capture's
 ///   hints read once as draft input for the new Outcome.
-/// - No retention store. This screen's only two exits, Skip and back, are both
-///   deliberate leaves; there is no in-flow navigation to protect, so an
-///   in-progress draft is not carried anywhere.
+/// - No retention store. This screen's only exits, the app-bar arrow and
+///   platform back, are both deliberate leaves; there is no in-flow navigation
+///   to protect, so an in-progress draft is not carried anywhere.
 library;
 
 import 'package:flutter/material.dart';
@@ -31,7 +30,6 @@ import '../habits/habit_routes.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
 import '../../widgets/clarify_card.dart';
-import '../../widgets/clarify_shared_widgets.dart';
 
 /// The standalone clarify screen for one Inbox Capture, opened from an Inbox
 /// row.
@@ -52,8 +50,8 @@ class InboxClarifyScreen extends ConsumerStatefulWidget {
 
 class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
   /// Mirrors [ClarifyCard]'s in-flight state, so every affordance that leaves
-  /// this screen — Skip, the app-bar back button, platform back, the pinned
-  /// capture action — shuts alongside the action bar's own buttons.
+  /// this screen — the app-bar back button, platform back, the pinned capture
+  /// action — shuts alongside the action bar's own buttons.
   ///
   /// Popping mid-write is not merely cosmetic: the routing verdict lands
   /// against a screen the user has already left, so the tap that started it
@@ -101,10 +99,10 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
           title: 'Clarify',
           leadingEnabled: !_routing,
           // Suppress capture while a route is in flight, alongside the back
-          // arrow and Skip. Belt-and-braces: the sheet mounts on the root
-          // navigator so the pop below can no longer strand a user on top of
-          // it, but a Capture opened mid-route is still an interaction this
-          // guarded window should not offer.
+          // arrow. Belt-and-braces: the sheet mounts on the root navigator so
+          // the pop below can no longer strand a user on top of it, but a
+          // Capture opened mid-route is still an interaction this guarded
+          // window should not offer.
           pinnedAction: _routing ? null : captureAction(context),
         ),
         body: ClarifyCard.forCapture(
@@ -113,17 +111,6 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
           // the Outcome, and this screen renders no chips for a live stream to
           // keep in step.
           tagSection: ClarifyTagSection.draftInputOnly,
-          // Skip is a nav escape hatch, not a verdict — it leaves
-          // `clarified_at` NULL and the Capture in the Inbox — so it stays
-          // outside the routing bar, and so it does not inherit the bar's
-          // in-flight disabling for free (see [_routing]).
-          footer: ClarifyDestinationButton(
-            label: 'Skip',
-            icon: Icons.next_plan_outlined,
-            color: const Color(0xFF6B7280),
-            enabled: !_routing,
-            onTap: () => context.pop(),
-          ),
           // This screen is its own route, so the app-bar back arrow is the
           // only other exit — and it is not an affordance the missing state
           // points at. Name the destination instead: pop lands on the Inbox.

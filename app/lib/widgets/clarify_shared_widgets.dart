@@ -4,10 +4,9 @@
 ///
 /// Routing buttons are **not** here: those come from [ProcessToHandlers], the
 /// single canonical action bar, which owns the writes as well as the copy.
-/// [ClarifyDestinationButton] survives for the one affordance that is not a
-/// routing verdict — the Skip that [InboxClarifyScreen] passes into the card's
-/// `footer` slot. Consolidating it with `ProcessToHandlers`' own button (they
-/// are near-identical) is a follow-up.
+/// [ClarifyDestinationButton] survives for the one affordance the card renders
+/// that is not a routing verdict — "Make it a Habit". Consolidating it with
+/// `ProcessToHandlers`' own button (they are near-identical) is a follow-up.
 library;
 
 import 'package:flutter/material.dart';
