@@ -57,6 +57,10 @@ class _MutableFocusSettings extends FocusSettingsNotifier {
 class _GatedBreakNotifications extends RecordingNotificationService {
   final events = <String>[];
   final gate = Completer<void>();
+
+  /// The one Break-end reminder the device holds, by its Break's length: a
+  /// later schedule replaces it and either cancel removes it.
+  int? pendingBreakMinutes;
   int _breakCalls = 0;
 
   @override
@@ -73,14 +77,20 @@ class _GatedBreakNotifications extends RecordingNotificationService {
     _breakCalls++;
     if (_breakCalls == 2) await gate.future;
     events.add('scheduled:$durationMinutes');
+    pendingBreakMinutes = durationMinutes;
   }
 
   @override
-  Future<void> cancelSprintNotifications() async => events.add('cancel');
+  Future<void> cancelSprintNotifications() async {
+    events.add('cancel');
+    pendingBreakMinutes = null;
+  }
 
   @override
-  Future<void> cancelBreakEndNotification() async =>
-      events.add('cancel-break');
+  Future<void> cancelBreakEndNotification() async {
+    events.add('cancel-break');
+    pendingBreakMinutes = null;
+  }
 }
 
 /// The first Break reminder fails to schedule; later ones succeed.
@@ -376,6 +386,112 @@ void main() {
     expect(notifications.events.last, 'cancel-break',
         reason: 'the Break reminder that landed after the skip is cancelled '
             'on its own, so the next Sprint-end reminder is not removed with it');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+      'an older Break reminder that finishes last leaves the newer Break its '
+      'reminder', (tester) async {
+    final notifications = _GatedBreakNotifications();
+    final todo = await tester.runAsync(() => insertFocusTodo(db, id: 'o1'));
+
+    await tester.pumpWidget(focusHarness(
+      db,
+      todo: todo!,
+      sprintTimer: SprintTimerNotifier.new,
+      overrides: [
+        focusSettingsProvider.overrideWith(_MutableFocusSettings.new),
+        notificationServiceProvider.overrideWithValue(notifications),
+      ],
+    ));
+    await pumpFocusFrames(tester, 5);
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(ActiveFocusScreen)));
+    final timer = container.read(sprintTimerProvider.notifier);
+    final settings =
+        container.read(focusSettingsProvider.notifier) as _MutableFocusSettings;
+
+    await tester.runAsync(() async {
+      await db.timeLogDao
+          .openLog(taskId: 'o1', userId: focusUserId, now: DateTime.now());
+      await timer.startSprint(todo);
+      await timer.completeSprint();
+    });
+
+    // The older Break's replacement reminder is held in flight by the gate.
+    settings.change(const FocusSettings(shortBreakDurationMinutes: 5));
+    await tester.pump(const Duration(seconds: 2));
+
+    // That Break is skipped and the next Sprint ended while it is still held.
+    await tester.runAsync(timer.skipBreak);
+    settings.change(const FocusSettings(shortBreakDurationMinutes: 4));
+    await tester.runAsync(timer.completeSprint);
+    expect(container.read(sprintTimerProvider).phase, SprintPhase.break_);
+
+    notifications.gate.complete();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+
+    expect(notifications.events, contains('scheduled:5'),
+        reason: 'the older reminder was in flight, so the two overlapped');
+    expect(notifications.pendingBreakMinutes, 4,
+        reason: 'the newer Break keeps its own reminder: ${notifications.events}');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+      'a Break skipped while its reminder waits its turn leaves no reminder',
+      (tester) async {
+    final notifications = _GatedBreakNotifications();
+    final todo = await tester.runAsync(() => insertFocusTodo(db, id: 'o1'));
+
+    await tester.pumpWidget(focusHarness(
+      db,
+      todo: todo!,
+      sprintTimer: SprintTimerNotifier.new,
+      overrides: [
+        focusSettingsProvider.overrideWith(_MutableFocusSettings.new),
+        notificationServiceProvider.overrideWithValue(notifications),
+      ],
+    ));
+    await pumpFocusFrames(tester, 5);
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(ActiveFocusScreen)));
+    final timer = container.read(sprintTimerProvider.notifier);
+    final settings =
+        container.read(focusSettingsProvider.notifier) as _MutableFocusSettings;
+
+    await tester.runAsync(() async {
+      await db.timeLogDao
+          .openLog(taskId: 'o1', userId: focusUserId, now: DateTime.now());
+      await timer.startSprint(todo);
+      await timer.completeSprint();
+    });
+
+    // The older Break's replacement reminder is held in flight by the gate.
+    settings.change(const FocusSettings(shortBreakDurationMinutes: 5));
+    await tester.pump(const Duration(seconds: 2));
+
+    // That Break is skipped and the next Sprint ended while it is still held.
+    await tester.runAsync(timer.skipBreak);
+    settings.change(const FocusSettings(shortBreakDurationMinutes: 4));
+    await tester.runAsync(timer.completeSprint);
+    expect(container.read(sprintTimerProvider).phase, SprintPhase.break_);
+
+    // This Break is skipped too, while its own reminder still waits its turn.
+    await tester.runAsync(timer.skipBreak);
+    notifications.gate.complete();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+
+    expect(notifications.events, isNot(contains('scheduled:4')),
+        reason: 'the skipped Break gets no reminder: ${notifications.events}');
+    expect(notifications.pendingBreakMinutes, isNull,
+        reason: 'no reminder is left on the device: ${notifications.events}');
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

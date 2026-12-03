@@ -565,10 +565,15 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
       await _reload();
       // The Break that follows may be the long one, and its length is the
       // one the countdown runs on — the reload has already derived it.
-      await _scheduleBreakEnd(
+      // The reminder is not awaited: the Sprint's end is already recorded,
+      // and waiting for an older Break's platform call would keep the Focus
+      // buttons locked. A Break skipped or stopped in that window cancels
+      // the generation, so the schedule either never starts or takes itself
+      // back.
+      unawaited(_scheduleBreakEnd(
         endedAt.add(Duration(minutes: state.currentBreakDurationMinutes)),
         state.currentBreakDurationMinutes,
-      );
+      ));
     } finally {
       if (state.isProcessing) state = state.copyWith(isProcessing: false);
     }
@@ -689,7 +694,7 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
   static Duration breakReminderRetryDelay = const Duration(seconds: 15);
 
   void _reconcileBreakNotification(SprintTimerState next) {
-    if (!_breakReminderWanted || _breakScheduleInFlight) return;
+    if (!_breakReminderWanted || _breakReminderTurn != null) return;
     if (next.phase != SprintPhase.break_) return;
     final endAt = DateTime.now().add(next.remaining);
     final plannedEndAt = _scheduledBreakEndAt;
@@ -713,51 +718,68 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
   /// Bumped by every cancel, so a schedule that was already in flight when
   /// the Break was cancelled can tell it is stale.
   int _breakNotificationGeneration = 0;
-  bool _breakScheduleInFlight = false;
 
+  /// The latest Break-end schedule's turn, its stale cleanup included; null
+  /// when none is running. Every Break shares one notification id, so the next
+  /// turn starts only when this one can no longer touch it.
+  Future<void>? _breakReminderTurn;
+
+  /// Schedules the Break-end reminder.
+  ///
+  /// Break-end schedules take turns: a turn covers the platform schedule and
+  /// the cleanup that takes a stale reminder back, so the next turn starts
+  /// only when the previous one can no longer touch the shared notification
+  /// id. Without the turn an older schedule could land after a newer one and
+  /// cancel the newer Break's reminder.
   Future<void> _scheduleBreakEnd(DateTime endAt, int minutes) async {
     final generation = _breakNotificationGeneration;
     _breakReminderWanted = true;
-    _breakScheduleInFlight = true;
-    final bool scheduled;
+    final previousTurn = _breakReminderTurn;
+    final turn = Completer<void>();
+    _breakReminderTurn = turn.future;
     try {
-      scheduled = await _scheduleEndNotification(
+      if (previousTurn != null) await previousTurn;
+      // The Break was cancelled while this turn waited its turn: it never
+      // scheduled anything, so there is nothing to take back.
+      if (generation != _breakNotificationGeneration) return;
+      final scheduled = await _scheduleEndNotification(
         endAt,
         isFocus: false,
         breakDurationMinutes: minutes,
       );
-    } finally {
-      _breakScheduleInFlight = false;
-    }
-    if (generation != _breakNotificationGeneration) {
-      // The Break was skipped or ended while this reminder was being
-      // scheduled: take it back rather than let it fire for a Break that is
-      // over, and do not record it.
-      if (scheduled) {
-        try {
-          await ref
-              .read(notificationServiceProvider)
-              .cancelBreakEndNotification();
-        } catch (error) {
-          debugPrint('Stale Break reminder not cancelled: $error');
+      if (generation != _breakNotificationGeneration) {
+        // The Break was skipped or ended while this reminder was being
+        // scheduled: take it back rather than let it fire for a Break that is
+        // over, and do not record it.
+        if (scheduled) {
+          try {
+            await ref
+                .read(notificationServiceProvider)
+                .cancelBreakEndNotification();
+          } catch (error) {
+            debugPrint('Stale Break reminder not cancelled: $error');
+          }
         }
+        return;
       }
-      return;
-    }
-    // Recorded only once it exists, so a failed schedule is not mistaken for
-    // a reminder that is already in place.
-    if (scheduled) {
-      _scheduledBreakEndAt = endAt;
-      _scheduledBreakMinutes = minutes;
-      _breakReminderRetryNotBefore = null;
-    } else {
-      // A failed replacement may already have cancelled the reminder it was
-      // replacing, so the old record cannot be trusted either: forget it and
-      // let the next tick try again once the retry delay has passed.
-      _scheduledBreakEndAt = null;
-      _scheduledBreakMinutes = null;
-      _breakReminderRetryNotBefore =
-          DateTime.now().add(breakReminderRetryDelay);
+      // Recorded only once it exists, so a failed schedule is not mistaken for
+      // a reminder that is already in place.
+      if (scheduled) {
+        _scheduledBreakEndAt = endAt;
+        _scheduledBreakMinutes = minutes;
+        _breakReminderRetryNotBefore = null;
+      } else {
+        // A failed replacement may already have cancelled the reminder it was
+        // replacing, so the old record cannot be trusted either: forget it and
+        // let the next tick try again once the retry delay has passed.
+        _scheduledBreakEndAt = null;
+        _scheduledBreakMinutes = null;
+        _breakReminderRetryNotBefore =
+            DateTime.now().add(breakReminderRetryDelay);
+      }
+    } finally {
+      if (identical(_breakReminderTurn, turn.future)) _breakReminderTurn = null;
+      turn.complete();
     }
   }
 
