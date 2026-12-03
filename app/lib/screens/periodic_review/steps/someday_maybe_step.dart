@@ -61,6 +61,7 @@ class SomedayMaybeStep extends ConsumerWidget {
       loadErrorTitle: "Couldn't load Someday/Maybe",
       onRetry: () => notifier.loadSomedaySnapshot(),
       onRecordRouting: notifier.recordSomedayRouting,
+      onKept: (todo) => notifier.recordKept(todo.id),
       onAdvance: notifier.advanceSomeday,
     );
   }

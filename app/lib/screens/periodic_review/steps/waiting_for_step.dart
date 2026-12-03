@@ -56,6 +56,7 @@ class WaitingForStep extends ConsumerWidget {
       personTagsFor: (todo) => personTags[todo.id] ?? const [],
       onRetry: () => notifier.loadWaitingForSnapshot(),
       onRecordRouting: notifier.recordWaitingForRouting,
+      onKept: (todo) => notifier.recordKept(todo.id),
       onAdvance: notifier.advanceWaitingFor,
     );
   }

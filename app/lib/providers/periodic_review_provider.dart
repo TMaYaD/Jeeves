@@ -18,6 +18,7 @@ import '../database/daos/focus_session_dao.dart' show BypassedOutcome;
 import '../database/gtd_database.dart';
 import '../models/ceremony_item_cost.dart';
 import '../models/clarify_tally.dart';
+import '../models/review_step_tally.dart';
 import '../models/routing_kind.dart';
 import '../utils/snapshot_nav.dart';
 import 'bypassed_outcomes_provider.dart';
@@ -53,6 +54,7 @@ class PeriodicReviewState {
     this.waitingForRoutings = const {},
     this.nextRoutings = const {},
     this.somedayRoutings = const {},
+    this.keptOutcomeIds = const {},
     this.inboxLoadError,
     this.bypassedLoadError,
     this.waitingForLoadError,
@@ -143,6 +145,50 @@ class PeriodicReviewState {
   final Map<int, RoutingKind> nextRoutings;
   final Map<int, RoutingKind> somedayRoutings;
 
+  /// Outcome ids the user kept this sitting, across the list-driven steps.
+  ///
+  /// A Keep writes nothing that says so — it stamps the Outcome exactly as a
+  /// Skip does — so the sitting records it here. One set serves all three
+  /// steps because an Outcome is in at most one of them.
+  final Set<String> keptOutcomeIds;
+
+  /// What the Waiting For step did with its Outcomes.
+  ReviewStepTally get waitingForTally =>
+      _tally(waitingForNav, waitingForRoutings, RoutingKind.waitingFor);
+
+  /// What the Next step did with its Outcomes.
+  ReviewStepTally get nextTally =>
+      _tally(nextNav, nextRoutings, RoutingKind.nextAction);
+
+  /// What the Someday/Maybe step did with its Outcomes.
+  ReviewStepTally get somedayTally =>
+      _tally(somedayNav, somedayRoutings, RoutingKind.maybe);
+
+  /// What the Bypassed step did with its Outcomes.
+  ///
+  /// Every Bypassed Outcome is either decided — moved to Someday/Maybe or
+  /// Trashed — or still waiting for a decision, so nothing is ever kept
+  /// there.
+  ReviewStepTally get bypassedTally => ReviewStepTally(
+        keptCount: 0,
+        movedCount: bypassedDecidedIds.length,
+        skippedCount: bypassedNav.length - bypassedDecidedIds.length,
+      );
+
+  ReviewStepTally _tally(
+    SnapshotNav<Todo> nav,
+    Map<int, RoutingKind> routings,
+    RoutingKind reviewedList,
+  ) =>
+      ReviewStepTally.fromSnapshot(
+        outcomeIds: [
+          for (final todo in nav.items ?? const <Todo>[]) todo.id,
+        ],
+        routings: routings,
+        keptOutcomeIds: keptOutcomeIds,
+        reviewedList: reviewedList,
+      );
+
   /// Non-null when the matching snapshot load failed; rendered inline by the
   /// step (no toasts in the wizard) with a Retry affordance.
   final String? inboxLoadError;
@@ -170,6 +216,7 @@ class PeriodicReviewState {
     Map<int, RoutingKind>? waitingForRoutings,
     Map<int, RoutingKind>? nextRoutings,
     Map<int, RoutingKind>? somedayRoutings,
+    Set<String>? keptOutcomeIds,
     String? inboxLoadError,
     bool clearInboxLoadError = false,
     String? bypassedLoadError,
@@ -203,6 +250,7 @@ class PeriodicReviewState {
         waitingForRoutings: waitingForRoutings ?? this.waitingForRoutings,
         nextRoutings: nextRoutings ?? this.nextRoutings,
         somedayRoutings: somedayRoutings ?? this.somedayRoutings,
+        keptOutcomeIds: keptOutcomeIds ?? this.keptOutcomeIds,
         inboxLoadError: clearInboxLoadError
             ? null
             : (inboxLoadError ?? this.inboxLoadError),
@@ -678,6 +726,18 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   void recordSomedayRouting(int index, RoutingKind kind) {
     state = state.copyWith(
       somedayRoutings: {...state.somedayRoutings, index: kind},
+    );
+  }
+
+  /// Records that the user kept [outcomeId] this sitting.
+  ///
+  /// A Keep stamps the Outcome exactly as a Skip does, so nothing the
+  /// database holds says which it was; the sitting records it here, in
+  /// memory, like the rest of its bookkeeping.
+  void recordKept(String outcomeId) {
+    if (state.keptOutcomeIds.contains(outcomeId)) return;
+    state = state.copyWith(
+      keptOutcomeIds: {...state.keptOutcomeIds, outcomeId},
     );
   }
 

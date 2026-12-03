@@ -64,6 +64,7 @@ class NextStep extends ConsumerWidget {
       metaFor: (todo) => _comingWeekTime(comingWeekLines[todo.id]),
       onRetry: () => notifier.loadNextSnapshot(),
       onRecordRouting: notifier.recordNextRouting,
+      onKept: (todo) => notifier.recordKept(todo.id),
       onAdvance: notifier.advanceNext,
     );
   }
