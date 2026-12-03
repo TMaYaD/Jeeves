@@ -81,6 +81,12 @@ PeriodicReviewState _stateOf(WidgetTester tester) {
   return container.read(periodicReviewProvider);
 }
 
+/// The review's notifier, so a test can drive the cursor directly.
+PeriodicReviewNotifier _notifierOf(WidgetTester tester) =>
+    ProviderScope.containerOf(
+      tester.element(find.byType(PeriodicReviewScreen)),
+    ).read(periodicReviewProvider.notifier);
+
 /// The wizard loads its per-step snapshots through drift watch-streams, which
 /// only emit inside the real async zone. Drain that queue (no wall-clock sleep)
 /// before settling the frame — see [settleWithRealAsync].
@@ -106,6 +112,25 @@ Future<void> _advanceToInbox(WidgetTester tester) async {
 Future<void> _dispose(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
+}
+
+/// The title in the open card's title field.
+String _cardTitle(WidgetTester tester) =>
+    tester
+        .widget<TextField>(find.byKey(const Key('clarify_title')))
+        .controller
+        ?.text ??
+    '';
+
+/// Deletes the Capture with [id] while the user has it open.
+///
+/// The row goes straight, so the open card's watch sees it go.
+Future<void> _deleteCapture(
+    WidgetTester tester, GtdDatabase db, String id) async {
+  await tester.runAsync(() async {
+    await (db.delete(db.captures)..where((c) => c.id.equals(id))).go();
+  });
+  await drainRealAsync(tester);
 }
 
 void main() {
@@ -224,6 +249,66 @@ void main() {
           .toList();
       expect(subtitles, isNotEmpty);
       expect(subtitles.first, endsWith(expected));
+
+      await _dispose(tester);
+    });
+
+    testWidgets(
+        'a Capture deleted mid-sitting offers Continue, while Back and Skip '
+        'keep their own meanings',
+        (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+      await _insertInbox(db, 'i3');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advanceToInbox(tester);
+
+      // The snapshot pins the order; read it rather than assume it.
+      final items = _stateOf(tester).inboxNav.items!;
+      expect(items.length, 3);
+
+      // Stand on the second Capture, then delete it while the user has it
+      // open.
+      _notifierOf(tester).advanceInbox();
+      await drainRealAsync(tester);
+      await _deleteCapture(tester, db, items[1]);
+      expect(
+        find.byKey(const Key('clarify_subject_missing')),
+        findsOneWidget,
+        reason: 'the Capture on screen is gone from the Inbox',
+      );
+
+      // Back still reaches the Captures before the deleted one.
+      await tester.tap(find.byKey(const Key('periodic_review_back')));
+      await drainRealAsync(tester);
+      expect(_stateOf(tester).inboxNav.index, 0);
+      expect(_cardTitle(tester), 'Inbox item ${items[0]}');
+
+      // Continue moves on to the next Capture.
+      _notifierOf(tester).advanceInbox();
+      await drainRealAsync(tester);
+      await tester.tap(find.byKey(const Key('clarify_missing_continue')));
+      await drainRealAsync(tester);
+      expect(_stateOf(tester).inboxNav.index, 2);
+      expect(_cardTitle(tester), 'Inbox item ${items[2]}');
+
+      // Skip still sets the rest of the inbox aside and ends the walk — the
+      // deleted Capture counts as neither clarified nor skipped.
+      await tester.tap(find.byKey(const Key('periodic_review_back')));
+      await drainRealAsync(tester);
+      await tester.tap(find.byKey(_skipKey));
+      await drainRealAsync(tester);
+
+      expect(_stateOf(tester).inboxNav.isComplete, isTrue);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PeriodicReviewScreen)),
+      );
+      final tally = container.read(periodicReviewInboxTallyProvider).asData!.value!;
+      expect(tally.clarifiedCount, 0);
+      expect(tally.skippedCount, 2,
+          reason: 'the deleted Capture is in neither column');
 
       await _dispose(tester);
     });

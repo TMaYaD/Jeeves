@@ -63,8 +63,9 @@ class InboxClarificationStep extends ConsumerWidget {
       // The n-m verdict picked no destination, so there is no routing to
       // record — only the cursor advance. It is one Capture forward, not a
       // Skip: the verdict completed a Capture rather than setting the rest of
-      // the inbox aside, so the walk continues.
-      onAfterComplete: () async =>
+      // the inbox aside, so the walk continues. The same advance is what
+      // Continue does when the Capture on screen has been deleted.
+      onAdvance: () async =>
           ref.read(focusSessionPlanningProvider.notifier).nextInboxItem(),
       onLoad: () =>
           ref.read(focusSessionPlanningProvider.notifier).loadInboxSnapshot(),

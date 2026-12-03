@@ -182,9 +182,10 @@ class ClarifyCard extends ConsumerStatefulWidget {
   /// The way out offered when the subject is gone from local storage.
   ///
   /// Hosts reached as their own route supply one — a pushed screen has no
-  /// other exit once its fields are gone. The ceremony hosts pass none: their
-  /// step footer already owns Skip, and a second exit there would offer to
-  /// leave the whole ritual.
+  /// other exit once its fields are gone. The shared ceremony step supplies
+  /// one too: **Continue**, which moves on to the next Capture, because the
+  /// step's footer owns Skip (which would set the rest of the sitting aside)
+  /// and a deleted Capture must not strand the walk.
   final Widget? missingCta;
 
   /// Mirrors [ProcessToHandlers]' in-flight state outward, so a host can shut

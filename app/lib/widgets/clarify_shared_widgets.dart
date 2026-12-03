@@ -227,8 +227,9 @@ class ClarifyDestinationButton extends StatelessWidget {
 ///
 /// [cta] is the way out. Callsites reached as their own route supply one —
 /// a pushed clarify screen has no other exit once its fields are gone. The
-/// ceremony surfaces pass none: their step footer already owns Skip, and a
-/// second exit there would offer to leave the whole ritual.
+/// shared ceremony step supplies one too: **Continue**, which moves on to
+/// the next Capture, so a Capture deleted mid-sitting does not strand the
+/// walk.
 class ClarifySubjectMissing extends StatelessWidget {
   const ClarifySubjectMissing({super.key, this.cta});
 

@@ -247,4 +247,49 @@ void main() {
       await tearDownApp(tester);
     }
   });
+
+  testWidgets(
+      'a Capture deleted while the user has it open offers Continue to the '
+      'next one, and counts as neither clarified nor skipped',
+      (tester) async {
+    await seedThreeCaptures();
+    try {
+      await pumpApp(tester);
+      await tapClarifyAction(tester);
+
+      // Clarify the oldest, so the walk stands on the second Capture.
+      await clarifyCurrent(tester);
+      expect(find.text('Capture c01'), findsOneWidget);
+      expect(find.text('1 of 3 clarified'), findsOneWidget);
+
+      // The Capture on screen is deleted while the user has it open.
+      await tester.runAsync(() async {
+        await (db.delete(db.captures)..where((c) => c.id.equals('c01'))).go();
+      });
+      await _flush(tester);
+
+      expect(
+        find.byKey(const Key('clarify_subject_missing')),
+        findsOneWidget,
+        reason: 'the Capture on screen is gone from the Inbox',
+      );
+
+      // Continue moves on to the next Capture instead of stranding the walk:
+      // Skip would set the rest of the sitting aside.
+      await tester.tap(find.byKey(const Key('clarify_missing_continue')));
+      await _flush(tester);
+
+      expect(find.text('Capture c02'), findsOneWidget);
+      expect(find.text('1 of 3 clarified'), findsOneWidget);
+
+      await clarifyCurrent(tester);
+
+      // The deleted Capture counts as neither clarified nor skipped, so the
+      // sitting reports two clarified and nothing set aside.
+      expect(find.text('2 clarified'), findsOneWidget);
+      expect(find.text('2 clarified · 1 skipped'), findsNothing);
+    } finally {
+      await tearDownApp(tester);
+    }
+  });
 }
