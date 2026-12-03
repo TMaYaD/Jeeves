@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -488,6 +489,61 @@ void main() {
       await tester.tap(find.text('Host button'), warnIfMissed: false);
       await tester.pump();
       expect(taps, 1);
+    });
+
+    testWidgets('cannot be activated from the keyboard while the bar is writing',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x');
+      final gate = Completer<void>();
+      var taps = 0;
+      final buttonFocus = FocusNode(debugLabel: 'host button');
+      addTearDown(buttonFocus.dispose);
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        clarificationService: _BlockingClarificationService(db, gate.future),
+        afterSomeday: OutlinedButton(
+          focusNode: buttonFocus,
+          onPressed: () => taps++,
+          child: const Text('Host button'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      // The keyboard reaches the button while it holds the focus.
+      buttonFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(buttonFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(taps, 1);
+
+      await tester.tap(find.text('Someday'));
+      await tester.pump();
+
+      // The bar dims while it writes, and the slot dims with it — so it must
+      // not still take the tap, nor the key press. Blocking the pointer is
+      // not enough on its own: a button that keeps the focus is still
+      // activated by a key press, so the slot has to lose the focus too.
+      expect(find.text('Host button'), findsOneWidget);
+      await tester.tap(find.text('Host button'), warnIfMissed: false);
+      await tester.pump();
+      expect(taps, 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(taps, 1, reason: 'the host button must not be activated by the '
+          'keyboard while the bar writes');
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      // The write is over, so the keyboard reaches the button again.
+      buttonFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(buttonFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(taps, 2);
     });
   });
 

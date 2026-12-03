@@ -606,8 +606,9 @@ class ProcessToHandlers extends ConsumerStatefulWidget {
   ///
   /// The host keeps the button and everything about it — its label, its
   /// enabled rule, what it does. The bar only decides where it sits, and
-  /// shuts it while the bar is writing, so a host-owned button cannot be
-  /// tapped into a write the bar has already made.
+  /// shuts it while the bar is writing — by pointer and by keyboard alike —
+  /// so a host-owned button cannot be pressed into a write the bar has
+  /// already made.
   final Widget? afterSomeday;
 
   @override
@@ -1362,10 +1363,24 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       if (action == ProcessAction.someday && widget.afterSomeday != null) {
         buttons.add(
           // The bar dims its own buttons while it writes, but it cannot dim
-          // the host's button — the host owns it. The pointer guard is what
-          // makes the slot honest: without it, the button would look off and
-          // still work.
-          IgnorePointer(ignoring: _processing, child: widget.afterSomeday!),
+          // the host's button — the host owns it. This guard is what makes
+          // the slot honest: without it, the button would look off and still
+          // work.
+          //
+          // Blocking the pointer is not enough on its own. IgnorePointer
+          // stops hit testing but leaves the button focusable, so a keyboard
+          // or switch-access user could still activate it mid-write.
+          // ExcludeFocus drops the focus for the same window and refuses new
+          // focus requests, so no input path reaches the host's callback
+          // while the bar writes. Both guards are given back when the write
+          // ends.
+          ExcludeFocus(
+            excluding: _processing,
+            child: IgnorePointer(
+              ignoring: _processing,
+              child: widget.afterSomeday!,
+            ),
+          ),
         );
       }
     }
