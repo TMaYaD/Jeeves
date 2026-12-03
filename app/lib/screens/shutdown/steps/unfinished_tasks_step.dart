@@ -1,8 +1,9 @@
 library;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../database/gtd_database.dart';
 import '../../../services/clarification_service.dart';
 import '../../../models/time_choice.dart';
 import '../../../models/time_context.dart';
@@ -41,6 +42,9 @@ import '../../../providers/task_detail_provider.dart';
 ///   Action, or to Someday/Maybe. With no current Action, only Someday/Maybe
 ///   is on offer.
 ///
+/// One resolution at a time: while one is under way the other buttons are
+/// disabled, so a second resolution cannot join it.
+///
 /// Back navigation returns to the previous task and clears its in-memory
 /// disposition so the user can re-choose. Disposition writes are deferred to
 /// [EveningShutdownNotifier.closeDay]; a Done verdict is not provisional.
@@ -59,13 +63,30 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// Whether a resolution is already under way. Done and Defer both open a
   /// sheet, and one sheet at a time is the contract: a double tap cannot open
   /// two.
+  ///
+  /// While one is under way the other buttons are disabled. A resolution
+  /// advances the card, so a second one joining it would advance the cursor
+  /// twice and skip a card without a Disposition.
   bool _resolutionInFlight = false;
+
+  /// Marks a resolution as under way and rebuilds, so the other buttons are
+  /// disabled while it runs. Returns false when one is already under way.
+  bool _beginResolution() {
+    if (_resolutionInFlight) return false;
+    setState(() => _resolutionInFlight = true);
+    return true;
+  }
+
+  /// Marks the resolution as finished and rebuilds, so the buttons come back.
+  void _endResolution() {
+    if (!mounted) return;
+    setState(() => _resolutionInFlight = false);
+  }
 
   /// Same two writes as the session screen's Done: complete the current Action,
   /// then float the verdict sheet. A dismissed sheet leaves the card as it was.
   Future<void> _done(Todo todo) async {
-    if (_resolutionInFlight) return;
-    _resolutionInFlight = true;
+    if (!_beginResolution()) return;
     try {
       await ref.read(clarificationServiceProvider).completeCurrentAction(todo.id);
       if (!mounted) return;
@@ -82,7 +103,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         },
       );
     } finally {
-      _resolutionInFlight = false;
+      _endResolution();
     }
   }
 
@@ -94,14 +115,27 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// nothing. Only the last step holds anything, and it holds it in memory
   /// until Close Day.
   Future<void> _defer(Todo todo) async {
-    if (_resolutionInFlight) return;
-    _resolutionInFlight = true;
+    if (!_beginResolution()) return;
     try {
       // The current Action is read fresh, not taken from the watched
       // provider: that one can still be loading, and the choice depends on
       // whether there is an Action to put a time on at all.
-      final action =
-          await ref.read(clarificationServiceProvider).getCurrentAction(todo.id);
+      final Action? action;
+      try {
+        action =
+            await ref.read(clarificationServiceProvider).getCurrentAction(todo.id);
+      } on Object {
+        if (!mounted) return;
+        // The chooser depends on knowing whether there is an Action to put a
+        // time on. Without it there is nothing to offer, so say so rather
+        // than leaving the user with a button that did nothing.
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("This Outcome's Action could not be loaded."),
+          ),
+        );
+        return;
+      }
       if (!mounted) return;
 
       final choice = await showDeferChooser(
@@ -150,7 +184,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
 
       notifier.deferUntilTime(todo.id, actionId: current.id, time: draft);
     } finally {
-      _resolutionInFlight = false;
+      _endResolution();
     }
   }
 
@@ -251,6 +285,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             icon: Icons.task_alt_outlined,
             color: const Color(0xFF16A34A),
             onTap: () => _done(current),
+            enabled: !_resolutionInFlight,
           ),
           const SizedBox(height: 10),
           _ResolutionButton(
@@ -266,6 +301,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
                     : 'Its time window does not open tomorrow')
                 : null,
             onTap: () => notifier.rolloverTask(current.id),
+            enabled: !_resolutionInFlight,
             isPreviouslySelected: dispositions[current.id] == 'rollover',
           ),
           const SizedBox(height: 10),
@@ -275,6 +311,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             icon: Icons.check_circle_outline,
             color: const Color(0xFF6B7280),
             onTap: () => notifier.returnToNext(current.id),
+            enabled: !_resolutionInFlight,
             isPreviouslySelected: dispositions[current.id] == 'leave' &&
                 !deferredTimes.containsKey(current.id),
           ),
@@ -285,6 +322,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             icon: Icons.star_border,
             color: const Color(0xFF6B7280),
             onTap: () => _defer(current),
+            enabled: !_resolutionInFlight,
             isPreviouslySelected: dispositions[current.id] == 'maybe' ||
                 deferredTimes.containsKey(current.id),
           ),
@@ -305,6 +343,7 @@ class _ResolutionButton extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.onTap,
+    this.enabled = true,
     this.isPreviouslySelected = false,
     this.note,
   });
@@ -319,6 +358,11 @@ class _ResolutionButton extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
 
+  /// Whether the button takes a tap. False while another resolution is under
+  /// way: a second resolution joining the first would advance the card twice
+  /// and skip a card without a Disposition.
+  final bool enabled;
+
   /// Renders a thicker tinted border when true, signalling that the user has
   /// previously chosen this disposition for the current task. Re-tapping the
   /// same button is idempotent; tapping a different one replaces the choice.
@@ -330,7 +374,7 @@ class _ResolutionButton extends StatelessWidget {
       color: color.withAlpha(isPreviouslySelected ? 40 : 20),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(12),
         child: Container(
           decoration: BoxDecoration(

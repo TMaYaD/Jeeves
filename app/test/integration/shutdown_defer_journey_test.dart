@@ -31,12 +31,24 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/time_context_provider.dart';
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
+import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
+
+/// A clarification service whose Action lookup fails, so the card's failure
+/// path can be driven for real: the lookup is the one thing that decides
+/// whether there is a Time context to offer.
+class _FailingActionLookupService extends DaoClarificationService {
+  _FailingActionLookupService(super.db);
+
+  @override
+  Future<Action?> getCurrentAction(String id) async =>
+      throw StateError('the Action lookup failed');
+}
 
 /// The Outcomes on the session's Plan, in the order the card shows them.
 const _first = 'first';
@@ -109,11 +121,15 @@ void main() {
   /// [offPlan] names Outcomes that are on Next but were never in the session,
   /// and [maybeIntent] names Outcomes the user left on Someday/Maybe and then
   /// put on the Plan by hand.
+  ///
+  /// With [failingActionLookup], the card's Action lookup fails, so the path
+  /// that has no chooser to open can be driven.
   Future<void> stage(
     List<String> planIds, {
     List<String> withoutCurrentAction = const [],
     List<String> offPlan = const [],
     List<String> maybeIntent = const [],
+    bool failingActionLookup = false,
   }) async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
@@ -155,6 +171,9 @@ void main() {
       clockProvider.overrideWith((ref) => () => clock),
       notificationServiceProvider
           .overrideWithValue(StubNotificationService()),
+      if (failingActionLookup)
+        clarificationServiceProvider
+            .overrideWithValue(_FailingActionLookupService(db)),
     ]);
   }
 
@@ -234,6 +253,18 @@ void main() {
     final decoration = container.decoration as BoxDecoration;
     final border = decoration.border! as Border;
     return border.top.color != Colors.transparent;
+  }
+
+  /// Whether the resolution button with [label] takes a tap. A button that
+  /// takes no tap is disabled: another resolution is under way.
+  bool takesTap(WidgetTester tester, String label) {
+    final wells = find
+        .ancestor(of: find.text(label), matching: find.byType(InkWell))
+        .evaluate()
+        .map((element) => element.widget as InkWell)
+        .toList();
+    expect(wells, hasLength(1), reason: 'One button carries the label "$label"');
+    return wells.single.onTap != null;
   }
 
   /// The Disposition the closed session recorded for [outcomeId].
@@ -380,6 +411,31 @@ void main() {
       }
     });
 
+    testWidgets('the other resolutions take no tap while a Defer is under '
+        'way', (tester) async {
+      try {
+        await mount(tester);
+
+        expect(takesTap(tester, 'Roll Over to Tomorrow'), isTrue);
+        expect(takesTap(tester, 'Return to Next'), isTrue);
+
+        await tapCard(tester, 'Defer');
+
+        // The chooser is open, so a resolution is under way. A second one
+        // joining it would advance the card twice and skip the next Outcome
+        // without a Disposition.
+        expect(takesTap(tester, 'Roll Over to Tomorrow'), isFalse);
+        expect(takesTap(tester, 'Return to Next'), isFalse);
+
+        // Backing out ends the resolution, and the buttons come back.
+        await tester.tapAt(const Offset(10, 10));
+        await settleWithRealAsync(tester);
+        expect(takesTap(tester, 'Roll Over to Tomorrow'), isTrue);
+        expect(takesTap(tester, 'Return to Next'), isTrue);
+      } finally {
+        await unmount(tester);
+      }
+    });
   });
 
   group('Deferring a Someday/Maybe Outcome to a time', () {
@@ -426,6 +482,31 @@ void main() {
               done: (ids) => ids.contains(_first)),
         );
         expect(backIds, contains(_first));
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
+  group('When the Action cannot be loaded', () {
+    setUp(() => stage([_first], failingActionLookup: true));
+    tearDown(() async => db.close());
+
+    testWidgets('the card says so and opens no chooser', (tester) async {
+      try {
+        await mount(tester);
+
+        await tapCard(tester, 'Defer');
+
+        expect(find.text('Set a Time context'), findsNothing);
+        expect(find.text('Someday/Maybe'), findsNothing);
+        expect(find.text("This Outcome's Action could not be loaded."),
+            findsOneWidget);
+
+        // The card is still there, and nothing was chosen.
+        expect(find.text('the next move for $_first'), findsOneWidget);
+        expect(container.read(eveningShutdownProvider).dispositions, isEmpty);
+        expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);
       } finally {
         await unmount(tester);
       }
