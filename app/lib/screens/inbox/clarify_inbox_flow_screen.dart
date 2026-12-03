@@ -63,6 +63,9 @@ class _ClarifyInboxFlowScreenState
   /// and a new subscription per build would restart it.
   Stream<ClarifyTally>? _tallyStream;
 
+  /// True while a snapshot read is pending.
+  bool _loadInFlight = false;
+
   /// The snapshot read failed, and this is why.
   String? _loadError;
 
@@ -93,20 +96,29 @@ class _ClarifyInboxFlowScreenState
   ///
   /// The oldest Capture first, as the wizards' snapshots are: the user works
   /// through the Inbox in the order it filled up.
+  ///
+  /// One read at a time, and never over a sitting that has begun: a second
+  /// call (Retry tapped while the first read is pending, or the step's own
+  /// first-frame kick) would otherwise replace the snapshot and tally under
+  /// the user's hands.
   Future<void> _loadSnapshot() async {
+    if (_loadInFlight || _nav.isLoaded) return;
+    _loadInFlight = true;
     final loadSnapshot = ref.read(inboxSnapshotLoaderProvider);
     final tallyOf = ref.read(inboxSnapshotTallyProvider);
     try {
       final ids = await loadSnapshot();
-      if (!mounted) return;
+      if (!mounted || _nav.isLoaded) return;
       setState(() {
         _nav = _nav.withItems(ids);
         _tallyStream = tallyOf(ids);
         _loadError = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _nav.isLoaded) return;
       setState(() => _loadError = e.toString());
+    } finally {
+      _loadInFlight = false;
     }
   }
 

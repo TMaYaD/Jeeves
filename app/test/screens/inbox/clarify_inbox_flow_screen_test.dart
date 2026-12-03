@@ -24,6 +24,7 @@ import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/inbox/clarify_inbox_flow_screen.dart';
@@ -457,6 +458,52 @@ void main() {
       expect(find.text("Couldn't load the inbox"), findsNothing);
       expect(_titleText(tester), 'Capture c1');
       expect(find.text('0 of 1 clarified'), findsOneWidget);
+    });
+
+    flowTest('a second Retry while a read is pending starts no second read',
+        (tester) async {
+      await insertCapture('c1');
+      await insertCapture('c2');
+
+      // A loader the test controls: the first read fails, the second parks
+      // on a gate. Counting calls is the only way to see a read that was
+      // started and then ignored.
+      var reads = 0;
+      final gate = Completer<List<String>>();
+      container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        captureProvider.overrideWith(
+          (ref, id) => Stream.fromFuture(db.captureDao.getCapture(id)),
+        ),
+        captureTagHintsProvider.overrideWith(
+          (ref, id) => Stream.value(const <Tag>[]),
+        ),
+        personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+        contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+        projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+        inboxSnapshotLoaderProvider.overrideWithValue(() {
+          reads++;
+          if (reads == 1) return Future.error(StateError('first read fails'));
+          return gate.future;
+        }),
+      ]);
+      await pumpApp(tester);
+      await openFlow(tester);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(reads, 1);
+
+      await tester.tap(find.text('Retry'));
+      await drainRealAsync(tester);
+      expect(reads, 2);
+
+      await tester.tap(find.text('Retry'));
+      await drainRealAsync(tester);
+      expect(reads, 2, reason: 'a read is already pending');
+
+      gate.complete(['c1', 'c2']);
+      await drainRealAsync(tester);
+      expect(_titleText(tester), 'Capture c1');
+      expect(find.text('0 of 2 clarified'), findsOneWidget);
     });
   });
 }
