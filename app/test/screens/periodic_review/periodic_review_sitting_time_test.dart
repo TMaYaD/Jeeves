@@ -189,6 +189,35 @@ void main() {
     expect(sittingDuration(), const Duration(minutes: 15));
   });
 
+  testWidgets('a sitting begun while the app is hidden counts no hidden time',
+      (tester) async {
+    await mount(tester);
+
+    // The app goes away just as the sitting begins: the start tap lands and
+    // the app is hidden before the sitting finishes its setup.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+
+    await startReview(tester);
+
+    // Nine hours in the background. The clock was never running, so none of
+    // it counts.
+    now = now.add(const Duration(hours: 9));
+    // Show it again: inactive, then resumed.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    // The wizard's page transition froze while the app was hidden; let it
+    // finish before the test taps its way to the summary.
+    await settleWithRealAsync(tester);
+
+    now = now.add(const Duration(minutes: 5));
+    await reachSummary(tester);
+
+    expect(sittingDuration(), const Duration(minutes: 5));
+  });
+
   testWidgets('a second sitting starts from zero', (tester) async {
     await mount(tester);
 

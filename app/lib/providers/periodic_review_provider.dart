@@ -613,7 +613,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
       }
       // The clock starts with the sitting, not with the screen: a session
       // begun from the intro is on screen from here on.
-      resumeSittingClock();
+      _resumeSittingClock();
       await advanceStep();
     } finally {
       _startingSession = false;
@@ -769,17 +769,60 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   // Sitting clock — how long the review was on screen
   // ---------------------------------------------------------------------------
 
-  /// Starts the sitting clock, if a sitting is under way.
+  /// Whether the review's screen is mounted, and whether the app is in the
+  /// foreground.
+  ///
+  /// The review is on screen when both hold. Leaving its screen is leaving
+  /// the review, and so is the app going to the background.
+  bool _screenMounted = false;
+  bool _appInForeground = true;
+
+  bool get _reviewOnScreen => _screenMounted && _appInForeground;
+
+  /// The review's screen is on screen. The sitting clock may run.
+  ///
+  /// A sitting's state outlives the screen — the user can leave and come
+  /// back to the same step — so coming back to a sitting starts its clock
+  /// again.
+  void onReviewScreenMounted() {
+    _screenMounted = true;
+    _resumeSittingClock();
+  }
+
+  /// The review's screen has gone. The sitting clock stops.
+  void onReviewScreenUnmounted() {
+    _screenMounted = false;
+    _pauseSittingClock();
+  }
+
+  /// The app went to the background: the review left the screen.
+  void onAppHidden() {
+    _appInForeground = false;
+    _pauseSittingClock();
+  }
+
+  /// The app came back to the foreground.
+  void onAppShown() {
+    _appInForeground = true;
+    _resumeSittingClock();
+  }
+
+  /// Starts the sitting clock, if the review is on screen and a sitting is
+  /// under way.
   ///
   /// The clock runs only while the review is on screen. A sitting's state
   /// outlives the screen — the user can leave and come back to the same step
   /// — so a plain start-to-end time would report however long they were
-  /// away. It is paused when the screen goes away or the app is hidden.
+  /// away. It is paused when the screen goes away or the app is hidden, and
+  /// a sitting that begins while either has happened waits for the review to
+  /// come back before it starts counting.
   ///
-  /// Does nothing when no sitting has started, when the sitting has already
-  /// reached the summary, or when the clock is already running.
-  void resumeSittingClock() {
+  /// Does nothing when the review is not on screen, when no sitting has
+  /// started, when the sitting has already reached the summary, or when the
+  /// clock is already running.
+  void _resumeSittingClock() {
     if (!ref.mounted) return;
+    if (!_reviewOnScreen) return;
     if (!state.sessionStarted) return;
     if (state.currentStep >= kStepSummary) return;
     if (_sittingClockStartedAt != null) return;
@@ -791,7 +834,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// Publishes nothing, so it is safe to call from a widget's `dispose`. A
   /// clock that is already paused is left alone, and a device clock set back
   /// mid-sitting banks no time at all.
-  void pauseSittingClock() {
+  void _pauseSittingClock() {
     if (!ref.mounted) return;
     final startedAt = _sittingClockStartedAt;
     if (startedAt == null) return;
@@ -837,7 +880,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     try {
       if (step == kStepSummary) {
         // The sitting is over: bank the time and publish it with the step.
-        pauseSittingClock();
+        _pauseSittingClock();
         state = state.copyWith(
           currentStep: step,
           sittingDuration: _bankedSittingDuration,

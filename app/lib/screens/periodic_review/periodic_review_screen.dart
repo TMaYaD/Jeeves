@@ -112,12 +112,12 @@ class _PeriodicReviewScreenState
     // going to the background is leaving it; a system dialog over the app
     // is not, so `onInactive` is left alone.
     _lifecycleListener = AppLifecycleListener(
-      onHide: _reviewNotifier.pauseSittingClock,
-      onShow: _reviewNotifier.resumeSittingClock,
+      onHide: _reviewNotifier.onAppHidden,
+      onShow: _reviewNotifier.onAppShown,
     );
     // A sitting's state outlives the screen: coming back to a sitting
     // restarts the clock.
-    _reviewNotifier.resumeSittingClock();
+    _reviewNotifier.onReviewScreenMounted();
     // hold the Nudge while this Ceremony performance is in progress.
     // Defer `enter()` to the post-frame callback — Riverpod 3.x forbids
     // notifier mutation during the build phase, which initState is part of.
@@ -141,7 +141,7 @@ class _PeriodicReviewScreenState
   void dispose() {
     // Leaving the screen leaves the sitting: the clock stops here.
     _lifecycleListener.dispose();
-    _reviewNotifier.pauseSittingClock();
+    _reviewNotifier.onReviewScreenUnmounted();
     // Defer `exit()` to a microtask — unmount runs while the widget tree is
     // locked, and Riverpod forbids notifier mutation during that phase (the
     // mirror of the deferred `enter()` above). The notifier guards against
