@@ -55,6 +55,7 @@ class PeriodicReviewState {
     this.nextRoutings = const {},
     this.somedayRoutings = const {},
     this.keptOutcomeIds = const {},
+    this.sittingDuration = Duration.zero,
     this.inboxLoadError,
     this.bypassedLoadError,
     this.waitingForLoadError,
@@ -152,6 +153,15 @@ class PeriodicReviewState {
   /// steps because an Outcome is in at most one of them.
   final Set<String> keptOutcomeIds;
 
+  /// How long the sitting was on screen, banked up to the moment the summary
+  /// was reached.
+  ///
+  /// Set once, when the sitting crosses into the summary, so rebuilding or
+  /// reopening the summary never changes it. The clock runs only while the
+  /// review is on screen: a sitting's state outlives the screen, so a plain
+  /// start-to-end time would report however long the user was away.
+  final Duration sittingDuration;
+
   /// What the Waiting For step did with its Outcomes.
   ReviewStepTally get waitingForTally =>
       _tally(waitingForNav, waitingForRoutings, RoutingKind.waitingFor);
@@ -217,6 +227,7 @@ class PeriodicReviewState {
     Map<int, RoutingKind>? nextRoutings,
     Map<int, RoutingKind>? somedayRoutings,
     Set<String>? keptOutcomeIds,
+    Duration? sittingDuration,
     String? inboxLoadError,
     bool clearInboxLoadError = false,
     String? bypassedLoadError,
@@ -251,6 +262,7 @@ class PeriodicReviewState {
         nextRoutings: nextRoutings ?? this.nextRoutings,
         somedayRoutings: somedayRoutings ?? this.somedayRoutings,
         keptOutcomeIds: keptOutcomeIds ?? this.keptOutcomeIds,
+        sittingDuration: sittingDuration ?? this.sittingDuration,
         inboxLoadError: clearInboxLoadError
             ? null
             : (inboxLoadError ?? this.inboxLoadError),
@@ -328,6 +340,15 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   bool _loadingWaitingForSnapshot = false;
   bool _loadingNextSnapshot = false;
   bool _loadingSomedaySnapshot = false;
+
+  /// The time banked so far by the sitting clock, and the instant the clock
+  /// last started (null while it is paused).
+  ///
+  /// Not part of [state]: the bank is working memory, and the clock only
+  /// reaches the user once, as [PeriodicReviewState.sittingDuration], when
+  /// the sitting reaches the summary.
+  Duration _bankedSittingDuration = Duration.zero;
+  DateTime? _sittingClockStartedAt;
 
   @override
   PeriodicReviewState build() => const PeriodicReviewState();
@@ -590,6 +611,9 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
       } else {
         state = state.copyWith(isFinalSession: true, sessionStarted: true);
       }
+      // The clock starts with the sitting, not with the screen: a session
+      // begun from the intro is on screen from here on.
+      resumeSittingClock();
       await advanceStep();
     } finally {
       _startingSession = false;
@@ -742,6 +766,41 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   }
 
   // ---------------------------------------------------------------------------
+  // Sitting clock — how long the review was on screen
+  // ---------------------------------------------------------------------------
+
+  /// Starts the sitting clock, if a sitting is under way.
+  ///
+  /// The clock runs only while the review is on screen. A sitting's state
+  /// outlives the screen — the user can leave and come back to the same step
+  /// — so a plain start-to-end time would report however long they were
+  /// away. It is paused when the screen goes away or the app is hidden.
+  ///
+  /// Does nothing when no sitting has started, when the sitting has already
+  /// reached the summary, or when the clock is already running.
+  void resumeSittingClock() {
+    if (!ref.mounted) return;
+    if (!state.sessionStarted) return;
+    if (state.currentStep >= kStepSummary) return;
+    if (_sittingClockStartedAt != null) return;
+    _sittingClockStartedAt = ref.read(clockProvider)();
+  }
+
+  /// Stops the sitting clock, banking the time since it last started.
+  ///
+  /// Publishes nothing, so it is safe to call from a widget's `dispose`. A
+  /// clock that is already paused is left alone, and a device clock set back
+  /// mid-sitting banks no time at all.
+  void pauseSittingClock() {
+    if (!ref.mounted) return;
+    final startedAt = _sittingClockStartedAt;
+    if (startedAt == null) return;
+    final elapsed = ref.read(clockProvider)().difference(startedAt);
+    _bankedSittingDuration += elapsed.isNegative ? Duration.zero : elapsed;
+    _sittingClockStartedAt = null;
+  }
+
+  // ---------------------------------------------------------------------------
   // Step navigation
   // ---------------------------------------------------------------------------
 
@@ -776,7 +835,16 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   Future<void> _transitionTo(int step) async {
     _isTransitioning = true;
     try {
-      state = state.copyWith(currentStep: step);
+      if (step == kStepSummary) {
+        // The sitting is over: bank the time and publish it with the step.
+        pauseSittingClock();
+        state = state.copyWith(
+          currentStep: step,
+          sittingDuration: _bankedSittingDuration,
+        );
+      } else {
+        state = state.copyWith(currentStep: step);
+      }
       await _onStepEnter(step);
     } finally {
       _isTransitioning = false;
@@ -826,6 +894,8 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// Ends only this sitting; the durable review remains open.
   Future<void> finishSession() async {
     _captureCreatedAtCache.clear();
+    _bankedSittingDuration = Duration.zero;
+    _sittingClockStartedAt = null;
     _loadingInboxSnapshot = false;
     _loadingBypassedSnapshot = false;
     _loadingWaitingForSnapshot = false;
