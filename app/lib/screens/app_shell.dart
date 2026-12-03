@@ -16,6 +16,7 @@ import '../widgets/jeeves_logo.dart';
 import '../widgets/nudge_banner.dart';
 import 'common/filter_sidebar.dart';
 import 'common/tag_cloud.dart';
+import 'inbox/clarify_inbox_flow_screen.dart';
 import 'sync_health/sync_health_copy.dart';
 import 'sync_health/sync_health_screen.dart';
 
@@ -102,7 +103,11 @@ class AppShell extends ConsumerWidget {
     // last-rendered count across a transient loading/error state (e.g. a
     // brief error during re-subscription), so the badge doesn't flicker away.
     final inboxCount = ref.watch(inboxItemsProvider).value?.length ?? 0;
-    final badge = location == '/inbox' && inboxCount > 0
+    // One condition for the Inbox's badge and its Clarify action, so the two
+    // come and go together: the Inbox offers nothing to clarify while it is
+    // empty.
+    final inboxHoldsCaptures = location == '/inbox' && inboxCount > 0;
+    final badge = inboxHoldsCaptures
         ? AppTitleBarBadge(
             count: inboxCount,
             semanticsLabel: '$inboxCount unprocessed captures',
@@ -113,7 +118,8 @@ class AppShell extends ConsumerWidget {
     // user is in an open session (the shutdown-callout state,
     // #499) — mirroring the Inbox badge: the same route-derived condition,
     // supplied top-down to the bar rather than hand-rolled inside the screen.
-    // Every other shell route supplies none.
+    // The Inbox and Now routes are the two that supply page actions; every
+    // other shell route supplies none.
     final showReplan =
         location == '/focus' && ref.watch(hasOpenSessionProvider);
     // While a live Focus, Inbox too full or the Weekly Review holds the Today's
@@ -126,32 +132,44 @@ class AppShell extends ConsumerWidget {
         (head is LiveFocusHead ||
             head is InboxTooFullHead ||
             (head is RitualHead && head.ritual == RitualId.weeklyReview));
-    final pageActions = showReplan
+    final pageActions = inboxHoldsCaptures
         ? [
+            // Clarify walks the Inbox one Capture at a time (#1232) — the
+            // same flow the Inbox too full Banner opens, at any Inbox size.
+            // `push`, not `go`: the Inbox stays underneath the flow.
             AppTitleBarAction(
-              key: const Key('focus_add_to_plan'),
-              icon: Icons.add,
-              label: 'Add',
-              onPressed: () => context.push('/add-to-plan'),
-            ),
-            AppTitleBarAction(
-              key: const Key('focus_replan'),
-              icon: Icons.wb_sunny_outlined,
-              label: 'Re-plan',
-              onPressed: () => context.go('/focus-session-planning'),
+              key: const Key('inbox_clarify_action'),
+              icon: Icons.tune,
+              label: 'Clarify',
+              onPressed: () => context.push(ClarifyInboxFlowScreen.routePath),
             ),
           ]
-        : planningPushedOut
+        : showReplan
             ? [
                 AppTitleBarAction(
-                  key: const Key('focus_plan_the_day'),
+                  key: const Key('focus_add_to_plan'),
+                  icon: Icons.add,
+                  label: 'Add',
+                  onPressed: () => context.push('/add-to-plan'),
+                ),
+                AppTitleBarAction(
+                  key: const Key('focus_replan'),
                   icon: Icons.wb_sunny_outlined,
-                  // One action, one name: the Now screen uses the same label.
-                  label: 'Plan the Day',
+                  label: 'Re-plan',
                   onPressed: () => context.go('/focus-session-planning'),
                 ),
               ]
-            : const <AppTitleBarAction>[];
+            : planningPushedOut
+                ? [
+                    AppTitleBarAction(
+                      key: const Key('focus_plan_the_day'),
+                      icon: Icons.wb_sunny_outlined,
+                      // One action, one name: the Now screen uses the same label.
+                      label: 'Plan the Day',
+                      onPressed: () => context.go('/focus-session-planning'),
+                    ),
+                  ]
+                : const <AppTitleBarAction>[];
 
     return Shortcuts(
       shortcuts: {

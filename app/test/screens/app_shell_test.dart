@@ -199,6 +199,18 @@ Todo _todo(String id, String title) => Todo(
 
 const _replanKey = Key('focus_replan');
 
+/// One Capture in the Inbox — enough for the Inbox's Clarify action to show.
+Capture _capture() => Capture(
+      id: 'a',
+      title: 'Buy milk',
+      notes: null,
+      captureSource: 'manual',
+      createdAt: DateTime(2024, 1, 1),
+      clarifiedAt: null,
+      updatedAt: null,
+      userId: 'local',
+    );
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -839,6 +851,70 @@ void main() {
 
       expect(find.byKey(_replanKey), findsOneWidget);
       expect(find.byKey(appTitleBarOverflowKey), findsNothing);
+    });
+  });
+
+  group('Inbox-route Clarify page action (#1232)', () {
+    const clarifyKey = Key('inbox_clarify_action');
+
+    testWidgets(
+        'sits in the bar at phone, tablet and desktop widths, with no ⋮ '
+        'overflow', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      for (final width in [375.0, 800.0, 1280.0]) {
+        tester.view.physicalSize = Size(width, 800);
+
+        await tester.pumpWidget(_buildShellOnly(items: [_capture()]));
+        await tester.pumpAndSettle();
+
+        // The key is found inside the bar rather than through the finder
+        // helper: this test is about where the action sits, and the helper
+        // would open the ⋮ menu to find it.
+        expect(
+          find.descendant(
+            of: find.byType(AppTitleBar),
+            matching: find.byKey(clarifyKey),
+          ),
+          findsOneWidget,
+          reason: 'at $width px',
+        );
+        expect(find.byTooltip('Clarify'), findsOneWidget, reason: 'at $width px');
+        expect(find.byKey(appTitleBarOverflowKey), findsNothing,
+            reason: 'the Inbox pins no capture and no filter, so one action '
+                'never overflows — at $width px');
+      }
+    });
+
+    testWidgets('is absent when the Inbox is empty', (tester) async {
+      await tester.pumpWidget(_buildShellOnly());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(clarifyKey), findsNothing);
+      // An action pushed into the ⋮ menu is not built until the menu opens, so
+      // "finds nothing" alone would also pass for an action that exists. With no
+      // ⋮ button there is no menu to hide it in.
+      expect(find.byKey(appTitleBarOverflowKey), findsNothing);
+    });
+
+    testWidgets('is absent on other shell routes even with a Capture',
+        (tester) async {
+      for (final location in ['/next', '/focus']) {
+        await tester.pumpWidget(
+            _buildShellOnly(initialLocation: location, items: [_capture()]));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(clarifyKey), findsNothing, reason: 'on $location');
+        // /next supplies no page action, so it has no ⋮ menu to hide one in.
+        // /focus does supply actions, and may overflow legitimately, so it is
+        // left out.
+        if (location == '/next') {
+          expect(find.byKey(appTitleBarOverflowKey), findsNothing,
+              reason: 'on $location');
+        }
+      }
     });
   });
 }

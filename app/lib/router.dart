@@ -207,9 +207,9 @@ final appRouter = GoRouter(
       builder: (context, state) =>
           InboxClarifyScreen(captureId: state.pathParameters['id']!),
     ),
-    // The over-full Inbox's one-step clarify flow (#1166). Outside the shell,
-    // beside the standalone clarify screen: a sitting over the Inbox, not a
-    // place in the app.
+    // The Inbox's one-step clarify flow (#1166), opened by the Inbox's own
+    // Clarify action too (#1232). Outside the shell, beside the standalone
+    // clarify screen: a sitting over the Inbox, not a place in the app.
     GoRoute(
       path: ClarifyInboxFlowScreen.routePath,
       builder: (context, state) => const ClarifyInboxFlowScreen(),

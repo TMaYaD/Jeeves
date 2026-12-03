@@ -24,8 +24,8 @@ final inboxItemsProvider = StreamProvider<List<Capture>>((ref) {
 
 /// Reads the Inbox as a clarify snapshot: Capture ids, oldest first.
 ///
-/// The seam the over-full Inbox's clarify flow loads through, so a test can
-/// override it to hold, fail or shape the read without touching the database.
+/// The seam the Inbox's clarify flow loads through, so a test can override it
+/// to hold, fail or shape the read without touching the database.
 final inboxSnapshotLoaderProvider =
     Provider<Future<List<String>> Function()>((ref) {
   final db = ref.watch(databaseProvider);

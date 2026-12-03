@@ -1,5 +1,5 @@
 /// Shared Clarify Inbox step body, used by the Daily Planning Ritual (DPR),
-/// the Weekly Review (WR) and the over-full Inbox's own flow (#1166).
+/// the Weekly Review (WR) and the Inbox's own flow (#1166).
 ///
 /// All three walk through the inbox one item at a time using a
 /// [SnapshotNav<String>] of todo IDs. The step body is identical in all

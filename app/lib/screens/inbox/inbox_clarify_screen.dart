@@ -36,8 +36,8 @@ import '../../widgets/clarify_shared_widgets.dart';
 /// The standalone clarify screen for one Inbox Capture, opened from an Inbox
 /// row.
 ///
-/// The over-full Inbox's own flow — one Capture at a time, over a snapshot —
-/// lives in [ClarifyInboxFlowScreen] and uses the shared clarify step.
+/// The Inbox's own flow — one Capture at a time, over a snapshot — lives in
+/// [ClarifyInboxFlowScreen] and uses the shared clarify step.
 class InboxClarifyScreen extends ConsumerStatefulWidget {
   const InboxClarifyScreen({
     super.key,

@@ -186,7 +186,7 @@ and renders exactly one button into it:
     (`ACCENT_WEEKLY` `#059669` for Weekly Review, `ACCENT_DAILY` `#2563EB` for
     Daily Planning). Shown when the cursor is spent, or the step has no
     per-item cursor. It crosses into the following step. It is disabled only
-    while a list-driven step's snapshot is still loading. Inbox too full: **Done**, ink.
+    while a list-driven step's snapshot is still loading. Inbox flow: **Done**, ink.
 
 The two are mutually exclusive and swap inside the same fixed-width, fixed-height
 slot, so the button's shape, size, and position never shift across the swap.
@@ -337,10 +337,10 @@ Left to right:
     highest-priority action sits nearest the pinned slot. Each carries a stable
     `Key` and a label, used as its tooltip in the bar and its row text in the ⋮
     menu. An action may override its foreground colour to stay a call to action
-    (task detail's Start focus keeps the primary blue `#2667B7`). A shell list
-    route can supply page actions too, derived from route state and passed down
-    by `AppShell` — the Now route's Re-plan action (shown only while an open
-    session carries tasks) is the precedent, with "Add" beside it.
+    (task detail's Start focus keeps the primary blue `#2667B7`).
+    `AppShell` supplies the shell list routes' page actions from route state:
+    Now's Re-plan and Add while a session is open, and the Inbox's Clarify
+    (`Icons.tune`, the Re-clarify glyph) while it holds a Capture.
 *   **pinned capture** — the fixed action slot reserved for capture. Identical
     position on every screen that pins it; never overflows. It carries the
     reserved capture glyph, never a plain `+` (§ Icon vocabulary). The Inbox is
