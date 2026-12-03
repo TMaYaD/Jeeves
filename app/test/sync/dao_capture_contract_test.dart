@@ -1379,6 +1379,37 @@ void main() {
       expect(op.fields['time_window_id'], isNull);
       expect(op.fields.containsKey('updated_at'), isTrue);
     });
+
+    test('a deferred Outcome comes back to Next on the same close', () async {
+      final outcome =
+          await seedOutcome(id: 'deferred-maybe-1', title: 'Deferred');
+      await db.actionDao.setCurrentAction(outcome, 'Draft', now: _ts);
+      // The Outcome was left on Someday/Maybe and put on the Plan by hand.
+      await db.todoDao.deferTaskToMaybe(outcome, now: _ts);
+      final actionId = only(actionsCollection).entityId;
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: [outcome], now: _ts);
+      capture.clear();
+
+      final time = TimeContext.create(days: {4})!;
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {outcome: 'leave'},
+        deferredTimes: {
+          outcome: (actionId: actionId, time: OneTimeDraft(time)),
+        },
+        now: _ts,
+      );
+
+      // The Intent rides the close with the time: the Outcome comes back to
+      // Next, so another device is told it came back.
+      final byKey = {
+        for (final op in capture.recorded) '${op.collection}/${op.entityId}': op,
+      };
+      final intentOp = byKey['$todosCollection/$outcome']!;
+      expect(intentOp.fields['intent'], 'next');
+      expect(intentOp.fields['last_clarified_at'], isNotNull);
+    });
   });
 
   group('time_log_dao and user_preferences_dao', () {
