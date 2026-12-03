@@ -7,9 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/clarify_mode.dart';
+import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
@@ -96,12 +99,12 @@ Future<({String? energy, int? time})> _rawEffortColumns(
 
 /// Scrolls [label] into view and taps it.
 ///
-/// The destination buttons sit below the fold on the 800x600 test surface, and
-/// Skip sits below *them* as its own ListView child — far enough down that it
-/// is not built at all until scrolled toward. Being built still isn't enough
-/// to be tappable: a ListView builds children within its cacheExtent while
-/// they remain below the viewport, and a tap at such a widget's centre
-/// hit-tests empty space instead. Hence drag-until-built, then ensureVisible.
+/// The destination buttons sit below the fold on the 800x600 test surface,
+/// far enough down that they are not built at all until scrolled toward.
+/// Being built still isn't enough to be tappable: a ListView builds children
+/// within its cacheExtent while they remain below the viewport, and a tap at
+/// such a widget's centre hit-tests empty space instead. Hence
+/// drag-until-built, then ensureVisible.
 Future<void> _scrollAndTap(WidgetTester tester, String label) async {
   for (var i = 0; i < 15 && find.text(label).evaluate().isEmpty; i++) {
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
@@ -143,6 +146,20 @@ Future<void> _scrollToButton(WidgetTester tester, String label) async {
 Future<void> _scrollToTop(WidgetTester tester) async {
   for (var i = 0; i < 15; i++) {
     await tester.drag(find.byType(Scrollable).first, const Offset(0, 400));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  await tester.pumpAndSettle();
+}
+
+/// Scrolls the card to its bottom.
+///
+/// The last destination sits at the end of the card's lazy list, so a test
+/// that asserts on it — or on its absence — has to bring the whole tail into
+/// the built range first. Without that, "not found" would prove only that the
+/// list was never scrolled.
+Future<void> _scrollToBottom(WidgetTester tester) async {
+  for (var i = 0; i < 15; i++) {
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
     await tester.pump(const Duration(milliseconds: 50));
   }
   await tester.pumpAndSettle();
@@ -241,13 +258,6 @@ class _BlockingClarificationService extends DaoClarificationService {
   }
 }
 
-/// Whether the Skip affordance is currently tappable.
-bool _skipEnabled(WidgetTester tester) =>
-    tester
-        .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Skip'))
-        .onPressed !=
-    null;
-
 /// Whether the app-bar back button is currently tappable.
 bool _backEnabled(WidgetTester tester) =>
     tester
@@ -255,6 +265,17 @@ bool _backEnabled(WidgetTester tester) =>
             find.widgetWithIcon(IconButton, Icons.arrow_back_ios_new))
         .onPressed !=
     null;
+
+/// A [ClarifyModeNotifier] pinned to one mode.
+///
+/// The real notifier reads the synced preference, which is a database round
+/// trip; a test that needs a specific mode says which one it wants.
+class _FixedClarifyMode extends ClarifyModeNotifier {
+  _FixedClarifyMode(this.mode);
+  final ClarifyMode mode;
+  @override
+  ClarifyMode build() => mode;
+}
 
 /// Feeds [captureProvider] without subscribing to a live drift `watch()`.
 ///
@@ -318,6 +339,13 @@ Widget _buildApp(
   // mounts. Reproduces the real ordering: the screen is not always the thing
   // that brings the subject into existence.
   bool subjectAlreadyLive = false,
+  // The clarify mode the card renders in. Left null where the real notifier's
+  // default (one-to-one) is what the test wants; set to reach the n-m body.
+  ClarifyMode? clarifyMode,
+  // Feeds `carvedOutcomesProvider`, which only the n-m body subscribes to.
+  // The real provider is a live drift `watch()` and leaves a pending timer
+  // behind on dispose, so an n-m test has to feed it a one-shot stream.
+  Stream<List<CarvedOutcome>>? carvedOutcomes,
 }) {
   return ProviderScope(
     overrides: [
@@ -335,6 +363,10 @@ Widget _buildApp(
       // pending timer behind on dispose) is never subscribed to.
       if (personTags != null)
         personTagsProvider.overrideWith((ref) => Stream.value(personTags)),
+      if (clarifyMode != null)
+        clarifyModeProvider.overrideWith(() => _FixedClarifyMode(clarifyMode)),
+      if (carvedOutcomes != null)
+        carvedOutcomesProvider(captureId).overrideWith((_) => carvedOutcomes),
     ],
     child: MaterialApp.router(
       routerConfig: GoRouter(
@@ -474,63 +506,60 @@ void main() {
       expect(capture.title, 'Half a thought');
     });
 
-    testWidgets('Skip leaves the Capture in the Inbox and carves nothing',
-        (tester) async {
-      await db.captureDao
-          .insertCapture(_captureCompanion(id: 'x', title: 'Deferred'));
+    // The destination list holds decisions. "Skip" was never one of them —
+    // it only left the screen — so it is gone from both modes (#1067).
+    for (final mode in ClarifyMode.values) {
+      testWidgets('the destinations offer no Skip (${mode.name})',
+          (tester) async {
+        await db.captureDao
+            .insertCapture(_captureCompanion(id: 'x', title: 'Buy milk'));
 
-      await tester.pumpWidget(_buildApp(db, 'x'));
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(_buildApp(
+          db,
+          'x',
+          clarifyMode: mode,
+          // The n-m body subscribes to the carved Outcomes; the real provider
+          // is a live drift watch that leaves a pending timer behind.
+          carvedOutcomes: Stream.value(const <CarvedOutcome>[]),
+        ));
+        await tester.pumpAndSettle();
 
-      await _scrollAndTap(tester, 'Skip');
+        await _scrollToBottom(tester);
 
-      expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull);
-      expect(await _outcomeOf(db, 'x'), isNull);
-      expect(await _inboxIds(db), ['x']);
-    });
+        // The last destination is built, so "no Skip" is an observation and
+        // not a list that was never scrolled. Deliberately not asserting on
+        // which button comes last: that is #1066's business.
+        expect(find.text('Make it a Habit'), findsOneWidget);
+        expect(find.text('Skip'), findsNothing);
+      });
+    }
 
-    testWidgets('Skip is disabled while a routing write is in flight',
-        (tester) async {
-      await db.captureDao
-          .insertCapture(_captureCompanion(id: 'x', title: 'Buy milk'));
+    for (final platformBack in [false, true]) {
+      testWidgets(
+          '${platformBack ? 'Platform back' : 'The app-bar back arrow'} '
+          'leaves the Capture in the Inbox and carves nothing', (tester) async {
+        await db.captureDao
+            .insertCapture(_captureCompanion(id: 'x', title: 'Deferred'));
 
-      final gate = Completer<void>();
-      await tester.pumpWidget(_buildApp(
-        db,
-        'x',
-        clarificationService: _BlockingClarificationService(db, gate.future),
-      ));
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(_buildApp(db, 'x'));
+        await tester.pumpAndSettle();
 
-      // Skip is the last ListView child — drag until it is built.
-      for (var i = 0; i < 15 && find.text('Skip').evaluate().isEmpty; i++) {
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      expect(_skipEnabled(tester), isTrue);
+        if (platformBack) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(
+              find.widgetWithIcon(IconButton, Icons.arrow_back_ios_new));
+        }
+        await tester.pumpAndSettle();
 
-      await _scrollToButton(tester, 'Next Action');
-      await tester.tap(find.text('Next Action'));
-      await tester.pumpAndSettle();
-
-      // The guarded window opens with the *tap*, not with the write:
-      // `_runOnce` latches before [NextActionDialog] is shown, so Skip is
-      // already shut while the user is still typing the phrase.
-      expect(_skipEnabled(tester), isFalse,
-          reason: 'the dialog is inside the guarded window too');
-
-      await tester.tap(find.text('Save'));
-      await tester.pump();
-
-      // Skip sits outside the action bar, so it does not inherit the bar's
-      // in-flight disabling. Left live, it would pop the screen mid-write and
-      // skip the post-route text flush.
-      expect(_skipEnabled(tester), isFalse);
-
-      gate.complete();
-      await tester.pumpAndSettle();
-      expect(await _outcomeOf(db, 'x'), isNotNull);
-    });
+        // The screen is gone, and the Capture is untouched: no verdict, no
+        // Outcome, and it is still in the Inbox.
+        expect(find.byType(InboxClarifyScreen), findsNothing);
+        expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull);
+        expect(await _outcomeOf(db, 'x'), isNull);
+        expect(await _inboxIds(db), ['x']);
+      });
+    }
 
     testWidgets(
         'the pinned capture action is suppressed while a write is in flight',
@@ -557,9 +586,9 @@ void main() {
       await tester.pump();
 
       // Capture opens a modal from this route; leaving it live mid-write is the
-      // same exposure the back arrow and Skip are gated against. Suppress it
-      // alongside them so no Capture sheet can be opened over an
-      // already-clarified subject during the guarded window.
+      // same exposure the back arrow is gated against. Suppress it alongside
+      // that one, so no Capture sheet can be opened over an already-clarified
+      // subject during the guarded window.
       expect(find.byKey(const Key('capture_action')), findsNothing);
 
       gate.complete();
@@ -592,6 +621,13 @@ void main() {
       await _scrollToButton(tester, 'Next Action');
       await tester.tap(find.text('Next Action'));
       await tester.pumpAndSettle();
+
+      // The guarded window opens with the *tap*, not with the write: the
+      // routing verdict latches before [NextActionDialog] is shown, so the
+      // escapes are already shut while the user is still typing the phrase.
+      expect(_backEnabled(tester), isFalse,
+          reason: 'the dialog is inside the guarded window too');
+
       // Save before driving platform back, or the pop would land on the
       // dialog — the topmost route — and say nothing about the screen's own
       // guard. Settle so the dialog is fully gone by the time it is driven.
@@ -599,10 +635,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(NextActionDialog), findsNothing);
 
-      // The app-bar button and platform back are separate escapes from Skip;
-      // either one popping here leaves the routing verdict landing against a
-      // screen the user has already left — the tap gives no feedback and a
-      // failure has nowhere to report.
+      // The app-bar button and platform back are separate escapes; either
+      // one popping here leaves the routing verdict landing against a screen
+      // the user has already left — the tap gives no feedback and a failure
+      // has nowhere to report.
       expect(_backEnabled(tester), isFalse);
 
       // Platform back is the escape no widget owns, so drive it for real

@@ -3,8 +3,8 @@
 /// Three surfaces render [ClarifyCard]: the ceremony Clarify Inbox step, the
 /// standalone `/inbox/:id/clarify` screen and the Re-clarify route. What they
 /// legitimately differ in is expressed as one option ([ClarifyTagSection]) and
-/// composition slots (`footer`, `missingCta`, `onProcessingChanged` and
-/// `onMakeHabit`, which only the standalone screen sets).
+/// composition slots (`missingCta`, `onProcessingChanged` and `onMakeHabit`,
+/// which only the standalone screen sets).
 /// Everything else is shared, and the tests here are what stops a future
 /// change quietly forking it again.
 ///
@@ -171,7 +171,6 @@ Widget _card(
   GtdDatabase db,
   Capture capture, {
   required ClarifyTagSection tagSection,
-  Widget? footer,
   Widget? missingCta,
   ValueChanged<bool>? onProcessingChanged,
   Future<void> Function(ProcessAction)? onAfterRoute,
@@ -206,7 +205,6 @@ Widget _card(
         body: ClarifyCard.forCapture(
           captureId: capture.id,
           tagSection: tagSection,
-          footer: footer,
           missingCta: missingCta,
           onProcessingChanged: onProcessingChanged,
           onAfterRoute: onAfterRoute,
@@ -337,51 +335,6 @@ void main() {
   });
 
   group('composition slots', () {
-    testWidgets('the footer renders below the action bar in the 1-1 body',
-        (tester) async {
-      final capture = await _insertCapture(db, id: 'x');
-
-      await tester.pumpWidget(_card(
-        db,
-        capture,
-        tagSection: ClarifyTagSection.draftInputOnly,
-        footer: const ClarifyDestinationButton(
-          label: 'Skip',
-          icon: Icons.next_plan_outlined,
-          color: Color(0xFF6B7280),
-          onTap: _noop,
-        ),
-      ));
-      await _pumpFrames(tester, frames: 5);
-
-      for (var i = 0; i < 15 && find.text('Skip').evaluate().isEmpty; i++) {
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      expect(find.text('Skip'), findsOneWidget);
-      // Below the bar, not above it: a nav escape hatch is not a verdict, and
-      // the ordering is what says so.
-      expect(
-        tester.getTopLeft(find.text('Skip')).dy,
-        greaterThan(tester.getTopLeft(find.text('Discard Capture')).dy),
-      );
-    });
-
-    testWidgets('no footer means no extra child', (tester) async {
-      final capture = await _insertCapture(db, id: 'x');
-
-      await tester.pumpWidget(
-        _card(db, capture, tagSection: ClarifyTagSection.draftInputOnly),
-      );
-      await _pumpFrames(tester, frames: 5);
-      for (var i = 0; i < 15; i++) {
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-
-      expect(find.text('Skip'), findsNothing);
-    });
-
     testWidgets('missingCta is the way out when the subject is gone',
         (tester) async {
       final capture = await _insertCapture(db, id: 'x');
