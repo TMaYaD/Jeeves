@@ -30,9 +30,11 @@ import '../services/clarification_service.dart';
 import 'app_title_bar/app_title_bar.dart';
 import 'capture/capture_action.dart';
 import 'clarify_card.dart';
+import 'defer_chooser_sheet.dart';
 import 'next_action_dialog.dart';
 import 'person_tag_picker.dart';
 import 'replace_current_action_sheet.dart';
+import 'time_context_sheet.dart';
 
 export '../models/routing_kind.dart';
 
@@ -68,6 +70,18 @@ enum ProcessAction {
   completeCapture,
   nextActionDialog,
   reclarify,
+
+  /// Defer the Outcome until a time, or with no date at all (issue #1234).
+  ///
+  /// A **modifier**, like [ProcessAction.nextActionDialog]: it never renders a
+  /// button of its own. It is switched on by a callsite that puts it in
+  /// [ProcessToHandlers.include], and it is what tapping `someday` then does
+  /// there — the chooser opens instead of the plain Someday/Maybe route.
+  ///
+  /// It is the value reported when the **time** path commits. The
+  /// Someday/Maybe path still reports [ProcessAction.someday], so a caller
+  /// that records the verdict knows which of the two the user chose.
+  deferUntilTime,
 }
 
 /// Whether an action reported through [ProcessToHandlers.onAfterRoute] means a
@@ -123,7 +137,10 @@ extension ProcessActionEndsCaptureClarification on ProcessAction {
     ProcessAction.trash ||
     ProcessAction.completeCapture ||
     ProcessAction.nextActionDialog => true,
-    ProcessAction.keep || ProcessAction.reclarify => false,
+    // `deferUntilTime` is never reported on a Capture: it is only offered on
+    // an Outcome, whose current Action it defers.
+    ProcessAction.keep || ProcessAction.reclarify || ProcessAction.deferUntilTime =>
+      false,
   };
 }
 
@@ -153,7 +170,11 @@ extension RoutingKindToProcessAction on RoutingKind {
 extension ProcessActionToRoutingKind on ProcessAction {
   RoutingKind? toRoutingKind() => switch (this) {
     ProcessAction.next ||
-    ProcessAction.nextActionDialog => RoutingKind.nextAction,
+    ProcessAction.nextActionDialog =>
+      RoutingKind.nextAction,
+    // Deferring until a time leaves the Outcome on Next — only its Action
+    // carries a gate — so the route it recorded is the Next route.
+    ProcessAction.deferUntilTime => RoutingKind.nextAction,
     ProcessAction.waitingFor => RoutingKind.waitingFor,
     ProcessAction.someday => RoutingKind.maybe,
     ProcessAction.done => RoutingKind.done,
@@ -578,6 +599,33 @@ class ProcessToHandlers extends ConsumerStatefulWidget {
   ConsumerState<ProcessToHandlers> createState() => _ProcessToHandlersState();
 }
 
+/// What replacing the Outcome's current Action amounts to.
+///
+/// Three answers, not two: "there was nothing to replace" and "the user said
+/// no" both leave the write with no id to supersede, but only the second one
+/// means nothing is written. Keeping them apart is what stops a declined
+/// confirm from being read as permission to proceed.
+sealed class _ReplaceOutcome {
+  const _ReplaceOutcome();
+}
+
+/// There is no current Action to replace, so the write may simply proceed.
+final class _NoCurrentAction extends _ReplaceOutcome {
+  const _NoCurrentAction();
+}
+
+/// The user confirmed replacing the current Action [currentActionId].
+final class _ReplaceConfirmed extends _ReplaceOutcome {
+  const _ReplaceConfirmed(this.currentActionId);
+
+  final String currentActionId;
+}
+
+/// The user declined: nothing is written and the item stays unresolved.
+final class _ReplaceDeclined extends _ReplaceOutcome {
+  const _ReplaceDeclined();
+}
+
 class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   bool _processing = false;
 
@@ -609,11 +657,13 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
         ..removeAll(widget.except);
 
   /// Renderable buttons: the resolved set minus modifier-only actions.
-  /// `nextActionDialog` never renders its own button. Returns a fresh copy so
-  /// the cached [_resolvedActions] set is never mutated.
+  /// `nextActionDialog` and `deferUntilTime` never render their own button.
+  /// Returns a fresh copy so the cached [_resolvedActions] set is never
+  /// mutated.
   Set<ProcessAction> _renderableActions() =>
       Set<ProcessAction>.of(_resolvedActions)
-        ..remove(ProcessAction.nextActionDialog);
+        ..remove(ProcessAction.nextActionDialog)
+        ..remove(ProcessAction.deferUntilTime);
 
   /// Whether the `nextActionDialog` modifier is active for this callsite —
   /// on by default, removed via [ProcessToHandlers.except]. When active,
@@ -688,7 +738,13 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       case ProcessAction.waitingFor:
         await _runOnce(_waitingFor);
       case ProcessAction.someday:
-        await _runOnce(() => _route(ProcessAction.someday));
+        // A callsite that opts into `deferUntilTime` means "Defer" by this
+        // button, and Defer is a choice: until a time, or with no date at all.
+        if (_resolvedActions.contains(ProcessAction.deferUntilTime)) {
+          await _runOnce(_defer);
+        } else {
+          await _runOnce(() => _route(ProcessAction.someday));
+        }
       case ProcessAction.done:
         await _runOnce(() => _route(ProcessAction.done));
       case ProcessAction.trash:
@@ -697,6 +753,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
         await _runOnce(_completeCapture);
       case ProcessAction.nextActionDialog:
         // Modifier — never rendered as a standalone button. Defensive no-op.
+        return;
+      case ProcessAction.deferUntilTime:
+        // Modifier — never rendered as a standalone button either: the Defer
+        // path is reached through `someday`, above. Defensive no-op.
         return;
     }
   }
@@ -1014,26 +1074,12 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     final stopsAtLimitId =
         (widget.subject as OutcomeSubject).stopsActionAtLimitId;
 
-    // Load the current Action fresh: the queue snapshot is from dialog-open
-    // time, and a `current` may have synced in since. It only decides whether
-    // to confirm; the write re-checks it inside the transaction.
-    final current = await _clarification.getCurrentAction(outcomeId);
-    if (current != null && stopsAtLimitId == null) {
-      // Replacing a current Action is an explicit act: the shared "Replace
-      // current action" confirm, never a silent supersede.
-      //
-      // A stop at the limit is not a replacement: the Action is being closed,
-      // not swapped, so there is nothing to confirm. The write supersedes it
-      // and promotes the chosen Action in the same transaction.
-      if (!mounted) return;
-      final chosen = planned.where((a) => a.id == actionId);
-      final confirmed = await showReplaceCurrentActionSheet(
-        context,
-        currentText: current.actionText,
-        newText: chosen.isEmpty ? '' : chosen.first.actionText,
-      );
-      if (!confirmed || !mounted) return; // declined — unresolved, no notify
-    }
+    final chosen = planned.where((a) => a.id == actionId);
+    final decision = await _confirmReplacingCurrentAction(
+      chosen.isEmpty ? '' : chosen.first.actionText,
+      stopsAtLimitId: stopsAtLimitId,
+    );
+    if (decision is _ReplaceDeclined) return; // unresolved, no notify
     // `replacingCurrentActionId` closes the confirm-time window: if sync swapped
     // the current Action while the sheet was open the write throws rather than
     // retire an Action the user never saw. With no current shown, the write
@@ -1045,11 +1091,143 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       outcomeId,
       to: RoutingKind.nextAction,
       promotePlannedActionId: actionId,
-      replacingCurrentActionId: stopsAtLimitId == null ? current?.id : null,
+      replacingCurrentActionId:
+          decision is _ReplaceConfirmed ? decision.currentActionId : null,
       stopAtLimitActionId: stopsAtLimitId,
     );
     if (!landed) return;
     await _notifyAfterRoute(ProcessAction.nextActionDialog);
+  }
+
+  /// Asks the shared "Replace current action" confirm, when there is a current
+  /// Action to replace.
+  ///
+  /// Replacing a current Action is an explicit act: the confirm, never a
+  /// silent supersede. A stop at the limit is not a replacement — the Action
+  /// is being closed, not swapped — so there is nothing to confirm and the
+  /// write supersedes it on its own.
+  ///
+  /// The current Action is loaded fresh, not taken from the queue snapshot:
+  /// the snapshot is from dialog-open time, and a `current` may have synced in
+  /// since. It only decides whether to confirm; the write re-checks it inside
+  /// the transaction.
+  Future<_ReplaceOutcome> _confirmReplacingCurrentAction(
+    String newText, {
+    required String? stopsAtLimitId,
+  }) async {
+    final outcomeId = widget.subject.id;
+    final current = await _clarification.getCurrentAction(outcomeId);
+    if (current == null || stopsAtLimitId != null) {
+      return const _NoCurrentAction();
+    }
+    if (!mounted) return const _ReplaceDeclined();
+    final confirmed = await showReplaceCurrentActionSheet(
+      context,
+      currentText: current.actionText,
+      newText: newText,
+    );
+    if (!confirmed || !mounted) return const _ReplaceDeclined();
+    return _ReplaceConfirmed(current.id);
+  }
+
+  /// Defer: put the Outcome down until a time, or with no date at all
+  /// (issue #1234).
+  ///
+  /// Every step before the last is a dialog, so backing out writes nothing:
+  /// the chooser, then the next Action, then the time, and only then the one
+  /// routing write — which carries the route, the Action and the time in a
+  /// single transaction.
+  ///
+  /// The Someday/Maybe half is exactly today's behaviour: the Outcome's Intent
+  /// becomes `maybe` and it goes to the Someday/Maybe list.
+  Future<void> _defer() async {
+    final subject = widget.subject;
+    if (subject is! OutcomeSubject) {
+      // Defer moves the Outcome's current Action, and a Capture has no
+      // Outcome yet to carry one. Only the review surfaces offer it, so
+      // reaching here means a callsite was miswired — fail loudly.
+      throw UnsupportedError(
+        'ProcessAction.deferUntilTime applies to an Outcome, not a Capture',
+      );
+    }
+
+    final choice = await showDeferChooser(context);
+    if (!mounted) return;
+    if (choice == null) return; // dismissed — nothing written
+    if (choice == DeferChoice.someday) {
+      await _route(ProcessAction.someday);
+      return;
+    }
+
+    // The planned queue is offered for one-tap promotion, as on "More to
+    // do…", so its head is the first thing the user can take. The seed is
+    // empty: a time needs an Action the user chose, not the one that just
+    // ended.
+    final planned = await _clarification.getPlannedActions(subject.id);
+    if (!mounted) return;
+    final result = await showNextActionDialog(
+      context,
+      initial: '',
+      editingExistingAction: false,
+      taskTitle: subject.title,
+      plannedActions: [for (final a in planned) (id: a.id, text: a.actionText)],
+      requireAction: true,
+    );
+    if (result == null || !mounted) return; // cancelled — nothing written
+
+    // What the user picked: a queued Action, or a phrase they typed.
+    Action? picked;
+    String? actionText;
+    switch (result) {
+      case NextActionPromote(:final actionId):
+        for (final a in planned) {
+          if (a.id == actionId) {
+            picked = a;
+            break;
+          }
+        }
+      case NextActionPhrase(text: final phrase):
+        actionText = phrase;
+    }
+    if (picked == null && actionText == null) return;
+
+    // Replacing the current Action is confirmed, as everywhere else.
+    String? replacingCurrentActionId;
+    if (picked != null) {
+      final decision = await _confirmReplacingCurrentAction(
+        picked.actionText,
+        stopsAtLimitId: subject.stopsActionAtLimitId,
+      );
+      if (decision is _ReplaceDeclined) return;
+      if (decision is _ReplaceConfirmed) {
+        replacingCurrentActionId = decision.currentActionId;
+      }
+    }
+
+    if (!mounted) return;
+    // The time sheet opens on the picked Action's own time, so a time is
+    // edited rather than retyped. "Clear" is not offered: there is nothing
+    // here to clear — the user is setting a time, not removing one.
+    final chosen = await showTimeContextSheet(
+      context,
+      current: TimeContext.tryParse(picked?.timeContext),
+      selectedWindowId: picked?.timeWindowId,
+      offerClear: false,
+    );
+    if (chosen == null || !mounted) return; // dismissed — nothing written
+    if (chosen is! ActionTimeDraft) return;
+
+    final landed = await _clarification.clarifyToOutcome(
+      subject.id,
+      to: RoutingKind.nextAction,
+      actionText: actionText,
+      promotePlannedActionId: picked?.id,
+      replacingCurrentActionId: replacingCurrentActionId,
+      stopAtLimitActionId: subject.stopsActionAtLimitId,
+      time: chosen,
+    );
+    if (!landed) return;
+    await _notifyAfterRoute(ProcessAction.deferUntilTime);
   }
 
   Future<void> _waitingFor() async {

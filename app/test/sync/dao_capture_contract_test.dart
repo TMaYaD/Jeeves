@@ -26,6 +26,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
@@ -326,6 +327,24 @@ void main() {
           'current');
     });
 
+
+    test('a routing write that puts a Time context on the next Action carries '
+        'it on the Action op (#1234)', () async {
+      final id = await seedOutcome();
+      final context = TimeContext.create(days: {4})!;
+      capture.clear();
+
+      await db.todoDao.applyRouting(
+        id,
+        to: RoutingKind.nextAction,
+        actionText: 'Draft',
+        time: OneTimeDraft(context),
+        now: _ts,
+      );
+
+      final op = only(actionsCollection);
+      expect(op.fields['time_context'], context.encode());
+    });
 
     test('upsertOutcome asserts only the present fields when it updates',
         () async {

@@ -51,6 +51,7 @@ class NextActionDialog extends StatefulWidget {
     required this.taskTitle,
     required this.editingExistingAction,
     this.plannedActions = const <PlannedActionOption>[],
+    this.requireAction = false,
   });
 
   final String initial;
@@ -71,6 +72,20 @@ class NextActionDialog extends StatefulWidget {
   /// pre-#723 text-only dialog.
   final List<PlannedActionOption> plannedActions;
 
+  /// Whether the user must name an Action before the dialog can be saved.
+  ///
+  /// The blank-save fallback — the Outcome's title standing in as the Action —
+  /// is right on "More to do…", where the title is the best guess the user
+  /// has. It is wrong where the Action is about to carry a time (#1234): a
+  /// time on an Action nobody chose is a time on the wrong thing. So a caller
+  /// that needs a real phrase sets this, and Save stays disabled until the
+  /// field holds one.
+  ///
+  /// The planned rows are unaffected: tapping one promotes a queued Action the
+  /// user already wrote, so it is a choice of Action even though no phrase is
+  /// typed.
+  final bool requireAction;
+
   @override
   State<NextActionDialog> createState() => _NextActionDialogState();
 }
@@ -82,13 +97,26 @@ class _NextActionDialogState extends State<NextActionDialog> {
   void initState() {
     super.initState();
     _ctrl = TextEditingController(text: widget.initial);
+    _ctrl.addListener(_onTextChanged);
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _ctrl
+      ..removeListener(_onTextChanged)
+      ..dispose();
     super.dispose();
   }
+
+  /// Repaints the dialog so Save can follow what the user has typed.
+  void _onTextChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Whether Save is available. With [NextActionDialog.requireAction] a blank
+  /// phrase — spaces included — is not a next Action, so Save waits.
+  bool get _canSave =>
+      !widget.requireAction || _ctrl.text.trim().isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -194,8 +222,9 @@ class _NextActionDialogState extends State<NextActionDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, NextActionPhrase(_ctrl.text.trim())),
+          onPressed: _canSave
+              ? () => Navigator.pop(context, NextActionPhrase(_ctrl.text.trim()))
+              : null,
           child: const Text('Save'),
         ),
       ],
@@ -211,6 +240,7 @@ Future<NextActionChoice?> showNextActionDialog(
   required String taskTitle,
   required bool editingExistingAction,
   List<PlannedActionOption> plannedActions = const <PlannedActionOption>[],
+  bool requireAction = false,
 }) {
   return showDialog<NextActionChoice>(
     context: context,
@@ -219,6 +249,7 @@ Future<NextActionChoice?> showNextActionDialog(
       taskTitle: taskTitle,
       editingExistingAction: editingExistingAction,
       plannedActions: plannedActions,
+      requireAction: requireAction,
     ),
   );
 }

@@ -16,7 +16,9 @@
 /// **More to do…** (opens [NextActionDialog]: when the Outcome has a planned
 /// queue it offers those Actions for one-tap promotion *and* a field to name a
 /// new one; with no queue it is the plain text field — issue #723), **Waiting
-/// on someone…**, and **Defer to Someday**. The writes are owned by
+/// on someone…**, and **Defer**. Defer opens the chooser (issue #1234):
+/// **Set a Time context** puts a time on the Outcome's next Action, and
+/// **Someday/Maybe** is the old "Defer to Someday". The writes are owned by
 /// [ProcessToHandlers] /
 /// [ClarificationService]; this widget is only the sheet shell.
 ///
@@ -189,6 +191,11 @@ class ReclarifyPromptSheet extends StatelessWidget {
                   stopsActionAtLimitId: stopsActionAtLimitId,
                 ),
                 except: const {ProcessAction.trash},
+                // "Defer" is a choice, not a destination: until a time, or
+                // with no date at all (issue #1234). The switch is opt-in, so
+                // only this sheet offers it — Daily Planning, Weekly Review
+                // and the clarify surfaces keep their plain "Someday".
+                include: const {ProcessAction.deferUntilTime},
                 onProcessingChanged: onProcessingChanged,
                 labels: const {
                   // The one branch that records an Outcome Completion — same
@@ -198,7 +205,7 @@ class ReclarifyPromptSheet extends StatelessWidget {
                   ProcessAction.done: 'Outcome achieved',
                   ProcessAction.next: 'More to do…',
                   ProcessAction.waitingFor: 'Waiting on someone…',
-                  ProcessAction.someday: 'Defer to Someday',
+                  ProcessAction.someday: 'Defer',
                 },
                 onAfterRoute: (action) async {
                   onVerdictCommitted?.call(action);

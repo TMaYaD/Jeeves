@@ -85,11 +85,16 @@ class TimeContextChip extends ConsumerWidget {
 
 /// Opens the time sheet and returns what the user chose; null when it was
 /// dismissed. Writes nothing. [canClear] shows "Clear time context".
+///
+/// [offerClear] is the outer gate: a caller that is only *setting* a time —
+/// the Defer flow (#1234) — has no clear to offer, so the button is hidden
+/// even when a current value is passed in.
 Future<TimeChoice?> showTimeContextSheet(
   BuildContext context, {
   TimeContext? current,
   String? selectedWindowId,
   bool canClear = false,
+  bool offerClear = true,
 }) {
   return showModalBottomSheet<TimeChoice>(
     context: context,
@@ -98,7 +103,8 @@ Future<TimeChoice?> showTimeContextSheet(
     builder: (ctx) => _TimeContextSheet(
       current: current,
       selectedWindowId: selectedWindowId,
-      canClear: canClear || current != null || selectedWindowId != null,
+      canClear: offerClear &&
+          (canClear || current != null || selectedWindowId != null),
     ),
   );
 }
