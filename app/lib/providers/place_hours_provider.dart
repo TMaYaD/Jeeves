@@ -5,9 +5,10 @@
 /// them: a named window or a Time context is the time that Action follows,
 /// and the Place's hours do not apply to it.
 ///
-/// Hiding is on Next only, and it does not read the location: an Outcome at a
-/// Place with hours leaves Next while those hours are closed, even while the
-/// user is standing at the Place.
+/// Hiding is on Next, and Up Next reads the hours against the day being
+/// planned. Neither reads the location: an Outcome at a Place with hours
+/// leaves Next while those hours are closed, even while the user is standing
+/// at the Place.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,8 +50,9 @@ final currentPlaceHoursProvider = Provider<Map<String, ActionPlaceHours>>((ref) 
 
 /// Outcome ids whose Place's hours are closed right now.
 ///
-/// The Next List hides these; Up Next and every other surface ignore the set
-/// — a Place's hours hide an Outcome from Next only.
+/// The Next List hides these. Up Next does not read this set: it applies the
+/// Place's hours to the day being planned, so a Place that opens later that
+/// day keeps the Outcome in Up Next.
 ///
 /// The gate does not read the location: the Place's hours hide the Outcome
 /// whether the user is at the Place or somewhere else. The hours are read on

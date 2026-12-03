@@ -12,8 +12,10 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/place_time_zone.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
@@ -41,6 +43,15 @@ final _report = _todo('plain', 'Write report');
 
 /// The moment the plumber's window opens in the day being planned.
 final _opensAtEleven = DateTime(2026, 11, 23, 11);
+
+/// The moment a Place in Berlin opens, on the Place's own clock (#1126).
+final _opensAtElevenInBerlin = tz.TZDateTime(
+  placeTimeZoneLocation('Europe/Berlin')!,
+  2026,
+  11,
+  23,
+  11,
+);
 
 Widget _harness(
   GtdDatabase db, {
@@ -122,6 +133,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('UP NEXT (1)'), findsOneWidget);
+    expect(find.text('from 11:00'), findsOneWidget);
+    expect(find.byIcon(Icons.schedule), findsOneWidget);
+  });
+
+  testWidgets('the mark reads the clock of the Place the hours come from',
+      (tester) async {
+    await _pump(tester, db, opensLaterAt: {'later': _opensAtElevenInBerlin});
+
     expect(find.text('from 11:00'), findsOneWidget);
     expect(find.byIcon(Icons.schedule), findsOneWidget);
   });

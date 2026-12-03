@@ -31,8 +31,10 @@ export '../database/gtd_database.dart' show Capture, Todo;
 /// too ([awayFromPlaceOutcomeIdsProvider]); they come back when the user
 /// arrives. With no location, nothing is hidden by place.
 ///
-/// Hiding is on Next only: Daily Planning's Up Next applies the rule of the
-/// day being planned, and Add to Plan reads the Time context set alone.
+/// Hiding is on Next: Daily Planning's Up Next applies the rule of the day
+/// being planned, and reads a Place's hours as a time, while Add to Plan reads
+/// the Time context set alone. Where the user is hides an Outcome on Next
+/// only.
 final nextProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
