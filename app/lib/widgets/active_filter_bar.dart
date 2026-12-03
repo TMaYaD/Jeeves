@@ -1,13 +1,14 @@
 /// Shared active-filter strip shown below screen headers when a sidebar
 /// filter is active.  Displays each selected Label as a dismissible [TagText],
-/// the selected energy levels as one dismissible chip, and a "Clear all" link;
-/// renders nothing when no filter is set.
+/// the selected energy levels as one dismissible chip, the time-estimate
+/// ceiling as another, and a "Clear all" link; renders nothing when no filter
+/// is set.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/energy_filter_provider.dart';
+import '../providers/outcome_filter_provider.dart';
 import '../providers/tag_filter_provider.dart';
 import '../providers/tags_provider.dart';
 import 'meta_chip.dart';
@@ -20,6 +21,7 @@ class ActiveFilterBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedIds = ref.watch(tagFilterProvider);
     final selectedLevels = ref.watch(energyFilterProvider);
+    final ceilingMinutes = ref.watch(timeEstimateCeilingMinutesProvider);
     if (!ref.watch(outcomeFilterActiveProvider)) {
       return const SizedBox.shrink();
     }
@@ -38,11 +40,32 @@ class ActiveFilterBar extends ConsumerWidget {
         tags: selectedTags,
         onDismiss: (tag) => notifier.toggle(tag.id),
         // One chip for the whole energy filter, however many levels it holds:
-        // the levels are one filter, and dismissing it clears them all.
-        leading: selectedLevels.isEmpty ? null : _EnergyFilterChip(
-          levels: selectedLevels,
-          onDismiss: ref.read(energyFilterProvider.notifier).clear,
-        ),
+        // the levels are one filter, and dismissing it clears them all. The
+        // time-estimate ceiling is one more chip, cleared on its own.
+        leading: [
+          if (selectedLevels.isNotEmpty)
+            _FilterChip(
+              chipKey: const Key('active_filter_energy'),
+              icon: Icons.bolt_outlined,
+              label: energyFilterLevels
+                  .where(selectedLevels.contains)
+                  .map(energyLevelLabel)
+                  .join(', '),
+              color: const Color(0xFF7C3AED),
+              semanticsLabel: 'Clear energy filter',
+              onDismiss: ref.read(energyFilterProvider.notifier).clear,
+            ),
+          if (ceilingMinutes != null)
+            _FilterChip(
+              chipKey: const Key('active_filter_time_estimate'),
+              icon: Icons.timer_outlined,
+              label: '≤ ${formatMinutesLabel(ceilingMinutes)}',
+              color: const Color(0xFF2563EB),
+              semanticsLabel: 'Clear time estimate filter',
+              onDismiss:
+                  ref.read(timeEstimateCeilingMinutesProvider.notifier).clear,
+            ),
+        ],
         trailing: GestureDetector(
           key: const Key('active_filter_clear_all'),
           onTap: () => clearOutcomeFilters(ref),
@@ -61,33 +84,37 @@ class ActiveFilterBar extends ConsumerWidget {
   }
 }
 
-/// The strip's energy chip: the selected levels, and a × that clears them.
-class _EnergyFilterChip extends StatelessWidget {
-  const _EnergyFilterChip({required this.levels, required this.onDismiss});
+/// One filter's chip in the strip: what it selects, and a × that clears it.
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.chipKey,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.semanticsLabel,
+    required this.onDismiss,
+  });
 
-  final Set<String> levels;
+  final Key chipKey;
+  final IconData icon;
+  final String label;
+  final Color color;
+  final String semanticsLabel;
   final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
-    const purple = Color(0xFF7C3AED);
-    // The levels are listed lowest first, whatever order they were picked in.
-    final label = energyFilterLevels
-        .where(levels.contains)
-        .map(energyLevelLabel)
-        .join(', ');
-
     return Semantics(
       button: true,
-      label: 'Clear energy filter',
+      label: semanticsLabel,
       child: GestureDetector(
-        key: const Key('active_filter_energy'),
+        key: chipKey,
         onTap: onDismiss,
         child: MetaChip(
-          icon: Icons.bolt_outlined,
+          icon: icon,
           label: label,
-          color: purple,
-          trailing: const Icon(Icons.close, size: 12, color: purple),
+          color: color,
+          trailing: Icon(Icons.close, size: 12, color: color),
         ),
       ),
     );

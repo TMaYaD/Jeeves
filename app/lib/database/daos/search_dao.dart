@@ -146,9 +146,8 @@ class SearchDao {
 
     if (query.timeEstimateMaxMinutes != null) {
       where = where &
-          (_effectiveTimeEstimate.isNull() |
-              _effectiveTimeEstimate
-                  .isSmallerOrEqualValue(query.timeEstimateMaxMinutes!));
+          _effectiveTimeEstimate
+              .isSmallerOrEqualValue(query.timeEstimateMaxMinutes!);
     }
 
     q.where(where);
@@ -206,9 +205,8 @@ class SearchDao {
 
     if (query.timeEstimateMaxMinutes != null) {
       where = where &
-          (_effectiveTimeEstimate.isNull() |
-              _effectiveTimeEstimate
-                  .isSmallerOrEqualValue(query.timeEstimateMaxMinutes!));
+          _effectiveTimeEstimate
+              .isSmallerOrEqualValue(query.timeEstimateMaxMinutes!);
     }
 
     q.where(where);

@@ -24,7 +24,8 @@ class SearchQuery {
   final DateTime? dueDateBefore;
   final DateTime? dueDateAfter;
 
-  /// When set, only tasks with a time estimate ≤ this value (or no estimate).
+  /// When set, only Outcomes with a time estimate ≤ this value; one with no
+  /// estimate is left out.
   final int? timeEstimateMaxMinutes;
 
   /// When true, done tasks are included in results; otherwise excluded.
