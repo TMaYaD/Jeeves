@@ -18,7 +18,7 @@ import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/current_location_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/energy_filter_provider.dart';
+import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
@@ -219,6 +219,24 @@ void main() {
     // The user filters Next by an energy level no Outcome carries: they are
     // filtering, not waiting.
     container.read(energyFilterProvider.notifier).toggle('low');
+    await eventually<AsyncValue<List<Todo>>>(
+        nextBeforeHidingProvider, (v) => v.hasValue && v.value!.isEmpty);
+
+    expect(container.read(nextAllHiddenProvider), isFalse);
+  });
+
+  test('a time-estimate ceiling that matches nothing keeps the ordinary empty '
+      'state', () async {
+    final windowId = await createWindow('Work hours');
+    await insertWindowedOutcome('o1', windowId);
+    await insertWindowedOutcome('o2', windowId);
+    startContainer();
+    await settle();
+    expect(container.read(nextAllHiddenProvider), isTrue);
+
+    // None of the Outcomes has an estimate, so a ceiling hides them all: the
+    // user is filtering, not waiting.
+    container.read(timeEstimateCeilingMinutesProvider.notifier).toggle(15);
     await eventually<AsyncValue<List<Todo>>>(
         nextBeforeHidingProvider, (v) => v.hasValue && v.value!.isEmpty);
 

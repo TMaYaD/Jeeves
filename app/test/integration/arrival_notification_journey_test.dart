@@ -117,7 +117,11 @@ void main() {
   });
 
   tearDown(() async {
+    // The writer may still be writing files into the folder deleted below, so
+    // stop new writes, let the queued ones finish, then close and delete.
+    final writer = container.read(arrivalSnapshotWriterProvider);
     container.dispose();
+    await writer?.settled();
     await db.close();
     if (directory.existsSync()) directory.deleteSync(recursive: true);
   });

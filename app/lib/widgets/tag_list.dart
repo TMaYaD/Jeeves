@@ -21,7 +21,7 @@ class TagList extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.onDismiss,
-    this.leading,
+    this.leading = const [],
     this.trailing,
     this.spacing = 6,
     this.runSpacing = 4,
@@ -45,9 +45,9 @@ class TagList extends StatelessWidget {
   /// When provided, each tag renders a × dismiss button.
   final void Function(Tag tag)? onDismiss;
 
-  /// Optional widget placed before all tag items (e.g. the energy filter's
-  /// own chip).
-  final Widget? leading;
+  /// Widgets placed before all tag items (e.g. the energy and time-estimate
+  /// filters' own chips).
+  final List<Widget> leading;
 
   /// Optional widget appended after all tag items (e.g. an add button).
   final Widget? trailing;
@@ -62,7 +62,7 @@ class TagList extends StatelessWidget {
       runSpacing: runSpacing,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        ?leading,
+        ...leading,
         for (final tag in tags)
           TagText(
             key: Key('tag_chip_${tag.id}'),

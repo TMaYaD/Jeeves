@@ -18,7 +18,7 @@ import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/energy_filter_provider.dart';
+import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/place_page_provider.dart';
@@ -60,6 +60,7 @@ Future<String> _insertOutcome(
   GtdDatabase db,
   String id, {
   String? energyLevel,
+  int? timeEstimate,
 }) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
@@ -67,6 +68,7 @@ Future<String> _insertOutcome(
         title: Value('Outcome $id'),
         intent: const Value('next'),
         energyLevel: Value(energyLevel),
+        timeEstimate: Value(timeEstimate),
         userId: const Value(_userId),
         createdAt: Value(now),
         updatedAt: Value(now),
@@ -282,6 +284,32 @@ void main() {
           groups.single.places.single.habits.length == 1,
     );
     expect(listed.single.places.single.rows.single.todo.id, 'pool-low');
+    expect(_habitTitles(listed.single.places.single), ['Swim']);
+  });
+
+  test(
+      'the time-estimate ceiling narrows a Place to its Outcomes, and leaves '
+      'its Habit', () async {
+    final pool = await _namedPlace(db, 'Pool');
+    final shortAction =
+        await _insertOutcome(db, 'pool-short', timeEstimate: 15);
+    await db.actionDao.setNamedPlace(shortAction, pool);
+    final longAction = await _insertOutcome(db, 'pool-long', timeEstimate: 60);
+    await db.actionDao.setNamedPlace(longAction, pool);
+    await _insertHabit(db, 'Swim', placeId: pool);
+    makeContainer();
+
+    var listed = await groups(ready: habitsReady(1));
+    expect(listed.single.places.single.rows.map((r) => r.todo.id),
+        ['pool-short', 'pool-long']);
+
+    container!.read(timeEstimateCeilingMinutesProvider.notifier).toggle(15);
+    listed = await groups(
+      ready: (groups) =>
+          groups.single.places.single.rows.length == 1 &&
+          groups.single.places.single.habits.length == 1,
+    );
+    expect(listed.single.places.single.rows.single.todo.id, 'pool-short');
     expect(_habitTitles(listed.single.places.single), ['Swim']);
   });
 

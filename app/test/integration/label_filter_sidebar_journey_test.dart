@@ -18,7 +18,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/current_location_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/energy_filter_provider.dart';
+import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/search_provider.dart';
@@ -108,12 +108,14 @@ void main() {
       String intent, {
       String? label,
       String? energyLevel,
+      int? timeEstimate,
     }) async {
       await db.into(db.todos).insert(TodosCompanion(
             id: Value(id),
             title: Value(title),
             intent: Value(intent),
             energyLevel: Value(energyLevel),
+            timeEstimate: Value(timeEstimate),
             userId: const Value(_userId),
             createdAt: Value(now),
             updatedAt: Value(now),
@@ -125,9 +127,9 @@ void main() {
 
     await outcome('s1', 'Paint the fence', 'maybe', label: 'home');
     await outcome('s2', 'Learn the banjo', 'maybe');
-    await outcome('n1', 'Fix the tap', 'next', label: 'home', energyLevel: 'low');
+    await outcome('n1', 'Fix the tap', 'next', label: 'home', energyLevel: 'low', timeEstimate: 10);
     await outcome('n2', 'Buy stamps', 'next',
-        label: 'errands', energyLevel: 'medium');
+        label: 'errands', energyLevel: 'medium', timeEstimate: 15);
     // An active Outcome carrying no Label, so the Search journey can tell a
     // Label-narrowed search from an unfiltered one.
     await outcome('n3', 'Fix the bike', 'next');
@@ -135,8 +137,9 @@ void main() {
     // tell the levels apart and can tell an Outcome with no energy from one
     // with a level the user did not pick.
     await outcome('n4', 'Replace the roof', 'next',
-        label: 'home', energyLevel: 'high');
-    await outcome('n5', 'Sweep the hall', 'next', energyLevel: 'low');
+        label: 'home', energyLevel: 'high', timeEstimate: 120);
+    await outcome('n5', 'Sweep the hall', 'next',
+        energyLevel: 'low', timeEstimate: 30);
 
     // Two completed Outcomes for the Done journey: one carrying Home, one
     // carrying no Label.
@@ -730,6 +733,228 @@ void main() {
       // Unmount, then dispose the container inside the body: the container
       // holds the drift watchers, and the tear-down's database close waits for
       // queries nobody will read (TESTING.md, Frontend traps).
+      await releaseApp(tester);
+    }
+  });
+
+  testWidgets(
+      'the Time estimate section narrows the list to a ceiling, the strip '
+      'names it and clears it, and it works with energy and a Label',
+      (tester) async {
+    try {
+      await openApp(tester);
+
+      // Drawer → Next.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      // A ceiling of 15 minutes: the 10 and 15 minute Outcomes stay; the 30
+      // and 120 minute ones go, and so does the one with no estimate.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await _settle(tester);
+      expect(container!.read(timeEstimateCeilingMinutesProvider), 15);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.text('Sweep the hall'), findsNothing);
+      expect(find.text('Replace the roof'), findsNothing);
+      expect(find.text('Fix the bike'), findsNothing);
+      expect(_filterFilled, findsOneWidget);
+      expect(find.byKey(const Key('active_filter_time_estimate')),
+          findsOneWidget);
+      expect(find.text('≤ 15m'), findsOneWidget);
+
+      // 30 replaces 15; it does not join it.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_30')));
+      await _settle(tester);
+      expect(container!.read(timeEstimateCeilingMinutesProvider), 30);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Sweep the hall'));
+      await _settle(tester);
+      expect(find.text('Sweep the hall'), findsOneWidget);
+      expect(find.text('Replace the roof'), findsNothing);
+
+      // Dismissing the strip's chip clears the ceiling.
+      await tester.tap(find.byKey(const Key('active_filter_time_estimate')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Replace the roof'));
+      await _settle(tester);
+      expect(container!.read(timeEstimateCeilingMinutesProvider), isNull);
+      for (final title in const [
+        'Fix the tap',
+        'Buy stamps',
+        'Sweep the hall',
+        'Replace the roof',
+        'Fix the bike',
+      ]) {
+        expect(find.text(title), findsOneWidget);
+      }
+      expect(_filterOutlined, findsOneWidget);
+      expect(_filterFilled, findsNothing);
+
+      // 15 minutes and Low together: only the Low Outcome that fits.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await tester.tap(find.byKey(const Key('energy_filter_low')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsNothing);
+      expect(find.byKey(const Key('active_filter_energy')), findsOneWidget);
+      expect(find.byKey(const Key('active_filter_time_estimate')),
+          findsOneWidget);
+
+      // Dismissing the energy chip leaves the ceiling standing.
+      await tester.tap(find.byKey(const Key('active_filter_energy')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Buy stamps'));
+      await _settle(tester);
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.text('Sweep the hall'), findsNothing);
+      expect(_filterFilled, findsOneWidget);
+
+      // Add the Home Label: only the Outcome carrying it that fits.
+      await openSidebar(tester);
+      await tester.ensureVisible(find.byKey(const Key('tag_chip_home')));
+      await tester.tap(find.byKey(const Key('tag_chip_home')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsNothing);
+
+      // Someday/Maybe: both Outcomes there have no estimate, so none shows.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Someday/Maybe'));
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.text('Paint the fence'), findsNothing);
+      expect(find.text('Learn the banjo'), findsNothing);
+      expect(_filterFilled, findsOneWidget);
+
+      // Back on Next, Clear all from the strip clears all three.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Replace the roof'));
+      await _settle(tester);
+      expect(find.text('Fix the bike'), findsOneWidget);
+      expect(container!.read(timeEstimateCeilingMinutesProvider), isNull);
+      expect(container!.read(energyFilterProvider), isEmpty);
+      expect(container!.read(tagFilterProvider), isEmpty);
+
+      // Set 15 once more and clear it from the sidebar this time.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
+      await _settle(tester);
+      expect(container!.read(timeEstimateCeilingMinutesProvider), isNull);
+      await closeSidebar(tester);
+      await _settle(tester);
+      expect(_filterOutlined, findsOneWidget);
+    } finally {
+      await releaseApp(tester);
+    }
+  });
+
+  testWidgets(
+      'Search narrows by the time-estimate ceiling on top of the term, and '
+      'the selection applies without retyping', (tester) async {
+    try {
+      await openApp(tester);
+
+      // Drawer → Next, and set 15 minutes from the sidebar.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+
+      // Drawer → Search.
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await _settle(tester);
+      await tester.tap(find.text('Search'));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Search tasks…'));
+      await _settle(tester);
+
+      // A ceiling narrows a search; it does not start one.
+      expect(find.text('Start typing to search'), findsOneWidget);
+      expect(_filterFilled, findsOneWidget);
+
+      // Only the Outcome that fits is listed: the one with no estimate and
+      // both Captures are hidden.
+      await tester.enterText(find.byType(TextField), 'Fix');
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing);
+      expect(find.text('Fix the printer'), findsNothing);
+      expect(find.text('Fix the radio'), findsNothing);
+
+      // Clearing the filter brings them all back for the same term.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the bike'));
+      await _settle(tester);
+      expect(find.text('Fix the bike'), findsOneWidget);
+      expect(find.text('Fix the printer'), findsOneWidget);
+      expect(find.text('Fix the radio'), findsOneWidget);
+      expect(_filterOutlined, findsOneWidget);
+
+      // Set 15 from the funnel on Search itself: narrowed again, no retyping.
+      await openSidebar(tester);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await _settle(tester);
+      await closeSidebar(tester);
+      await _settle(tester);
+      await _untilFound(tester, find.text('Fix the tap'));
+      await _settle(tester);
+      expect(find.text('Fix the tap'), findsOneWidget);
+      expect(find.text('Fix the bike'), findsNothing);
+
+      // The completed "Fix the gate" has no estimate, so the hint about
+      // matches in completed tasks does not promise it.
+      await tester.enterText(find.byType(TextField), 'gate');
+      await _settle(tester);
+      expect(find.textContaining('completed tasks'), findsNothing);
+
+      // Without the ceiling the same term does show the hint.
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await _settle(tester);
+      await _untilFound(tester, find.textContaining('match in completed tasks'));
+      expect(find.textContaining('1 match in completed tasks'), findsOneWidget);
+    } finally {
       await releaseApp(tester);
     }
   });

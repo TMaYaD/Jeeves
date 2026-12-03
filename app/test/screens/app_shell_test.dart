@@ -11,7 +11,7 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
-import 'package:jeeves/providers/energy_filter_provider.dart';
+import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -626,6 +626,26 @@ void main() {
       expect(find.byIcon(Icons.filter_alt), findsOneWidget);
       expect(find.byIcon(Icons.filter_alt_outlined), findsNothing);
       expect(find.byTooltip('Filter (active)'), findsOneWidget);
+    });
+
+    testWidgets('is filled when only a time-estimate ceiling is set',
+        (tester) async {
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(_buildShellOnly(
+        initialLocation: '/next',
+        captureRef: (ref) => capturedRef = ref,
+      ));
+      await tester.pump();
+
+      expect(find.byIcon(Icons.filter_alt_outlined), findsOneWidget);
+
+      capturedRef
+          .read(timeEstimateCeilingMinutesProvider.notifier)
+          .toggle(15);
+      await tester.pump();
+
+      expect(find.byIcon(Icons.filter_alt), findsOneWidget);
+      expect(find.byIcon(Icons.filter_alt_outlined), findsNothing);
     });
 
     testWidgets('tapping it opens the filter sidebar', (tester) async {

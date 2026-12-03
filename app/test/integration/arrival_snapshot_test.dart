@@ -79,13 +79,17 @@ void main() {
       clockProvider.overrideWithValue(() => _clockNow),
       arrivalFilesProvider.overrideWith((ref) async => files),
     ]);
-    addTearDown(container.dispose);
     // Nothing else reads the reconciler, so without this it would never run —
     // the same watch `main.dart` makes.
     container.listen(arrivalSnapshotReconcilerProvider, (_, _) {});
   });
 
   tearDown(() async {
+    // The writer may still be writing files into the folder deleted below, so
+    // stop new writes, let the queued ones finish, then close and delete.
+    final writer = container.read(arrivalSnapshotWriterProvider);
+    container.dispose();
+    await writer?.settled();
     await db.close();
     if (directory.existsSync()) directory.deleteSync(recursive: true);
   });

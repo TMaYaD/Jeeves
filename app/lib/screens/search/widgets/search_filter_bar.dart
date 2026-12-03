@@ -6,8 +6,8 @@ import '../../../providers/search_provider.dart';
 
 /// Horizontal scrolling row of filter chips for structured search parameters.
 ///
-/// The energy levels are not here: they belong to the filter sidebar, which
-/// narrows the search on top of the term.
+/// Neither the energy levels nor the time estimate are here: they belong to
+/// the filter sidebar, which narrows the search on top of the term.
 class SearchFilterBar extends ConsumerWidget {
   const SearchFilterBar({super.key, required this.query});
 
@@ -20,114 +20,8 @@ class SearchFilterBar extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
         children: [
-          _TimeFilterChip(query: query),
-          const SizedBox(width: 8),
           _IncludeDoneChip(query: query),
         ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Time estimate filter
-// ---------------------------------------------------------------------------
-
-class _TimeFilterChip extends ConsumerWidget {
-  const _TimeFilterChip({required this.query});
-
-  final SearchQuery query;
-
-  void _updateQuery(WidgetRef ref, SearchQuery q) =>
-      ref.read(searchQueryProvider.notifier).update(q);
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isActive = query.timeEstimateMaxMinutes != null;
-    final label =
-        isActive ? '≤ ${query.timeEstimateMaxMinutes} min' : 'Time';
-
-    return ActionChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          color: isActive ? const Color(0xFF2563EB) : const Color(0xFF374151),
-        ),
-      ),
-      backgroundColor:
-          isActive ? const Color(0xFFEFF6FF) : const Color(0xFFF9FAFB),
-      side: BorderSide(
-        color:
-            isActive ? const Color(0xFF2563EB) : const Color(0xFFE5E7EB),
-      ),
-      onPressed: () => _showSheet(context, ref),
-    );
-  }
-
-  void _showSheet(BuildContext context, WidgetRef ref) {
-    const options = [15, 30, 60, 90, 120];
-    final current = query.timeEstimateMaxMinutes;
-
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Filter by Time Estimate',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              ...options.map(
-                (min) => ListTile(
-                  dense: true,
-                  title: Text('≤ $min minutes'),
-                  selected: current == min,
-                  selectedColor: const Color(0xFF2563EB),
-                  leading: current == min
-                      ? const Icon(Icons.check,
-                          size: 18, color: Color(0xFF2563EB))
-                      : const SizedBox(width: 18),
-                  onTap: () {
-                    _updateQuery(
-                      ref,
-                      min == current
-                          ? ref
-                              .read(searchQueryProvider)
-                              .copyWith(clearTimeEstimate: true)
-                          : ref
-                              .read(searchQueryProvider)
-                              .copyWith(timeEstimateMaxMinutes: min),
-                    );
-                    Navigator.pop(ctx);
-                  },
-                ),
-              ),
-              if (current != null) ...[
-                const Divider(),
-                ListTile(
-                  dense: true,
-                  title: const Text('Clear filter'),
-                  leading: const Icon(Icons.clear, size: 18),
-                  onTap: () {
-                    _updateQuery(
-                      ref,
-                      ref.read(searchQueryProvider).copyWith(
-                            clearTimeEstimate: true,
-                          ),
-                    );
-                    Navigator.pop(ctx);
-                  },
-                ),
-              ],
-            ],
-          ),
-        ),
       ),
     );
   }

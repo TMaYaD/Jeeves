@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/ritual.dart';
-import '../providers/energy_filter_provider.dart';
+import '../providers/outcome_filter_provider.dart';
 import '../providers/focus_session_planning_provider.dart';
 import '../providers/inbox_provider.dart';
 import '../providers/gtd_lists_provider.dart';
@@ -46,8 +46,8 @@ String? projectIdFromLocation(String location) {
 /// The shell routes whose list the sidebar filters narrow; the funnel and the
 /// filter sidebar appear on exactly these.
 ///
-/// The Inbox is not one of them: a Capture carries no Labels and no energy,
-/// only tag hints, so narrowing the Inbox would hide Captures the user has yet
+/// The Inbox is not one of them: a Capture carries no Labels, no energy and no time
+/// estimate, only tag hints, so narrowing the Inbox would hide Captures the user has yet
 /// to process.
 const Set<String> filteredShellRoutes = {
   '/next',
