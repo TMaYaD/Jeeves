@@ -139,6 +139,28 @@ Future<void> _scrollToButton(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// Scrolls a label inside [scope] into view and taps it.
+///
+/// The Priority picker and the energy picker say the same three words, so a
+/// bare `find.text` is ambiguous — the finder is scoped to the picker. The
+/// drag comes first because the card's list builds its children lazily.
+Future<void> _scrollAndTapIn(
+  WidgetTester tester,
+  Finder scope,
+  String label,
+) async {
+  final target = find.descendant(of: scope, matching: find.text(label));
+  for (var i = 0; i < 15 && target.evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(target, findsOneWidget,
+      reason: 'the $label button never came into view');
+  await tester.ensureVisible(target);
+  await tester.pump(const Duration(milliseconds: 50));
+  await tester.tap(target);
+}
+
 /// Scrolls the card back to its top.
 ///
 /// The card's fields sit at the top and its routing bar at the bottom, and
@@ -733,12 +755,17 @@ void main() {
       await tester.pumpWidget(_buildApp(db, 'x'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.descendant(
-        of: find.byType(ClarifyEnergyPicker),
-        matching: find.text('High'),
-      ));
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEnergyPicker),
+        'High',
+      );
       await tester.pump();
-      await tester.tap(find.text('30m'));
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEstimatePicker),
+        '30m',
+      );
       await tester.pump();
 
       await _scrollToButton(tester, 'Next Action');

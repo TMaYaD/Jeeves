@@ -1716,13 +1716,18 @@ void main() {
         _captureHarness(db, capture: capture, retention: retention),
       );
       await _pumpFrames(tester, frames: 5);
-      await tester.tap(find.descendant(
-        of: find.byType(ClarifyEnergyPicker),
-        matching: find.text('High'),
-      ));
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEnergyPicker),
+        'High',
+      );
       await tester.pump();
       expect(find.byType(ClarifyEstimatePicker), findsOneWidget);
-      await tester.tap(find.text('30m'));
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEstimatePicker),
+        '30m',
+      );
       await tester.pump();
 
       await tester.pumpWidget(const SizedBox());
