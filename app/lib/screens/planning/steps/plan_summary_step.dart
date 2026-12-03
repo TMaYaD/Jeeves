@@ -628,10 +628,13 @@ Widget _planOutcomeRow({
 }
 
 /// The clock of an instant on the wall, zero-padded and 24-hour: `09:05`.
+///
+/// The instant already carries the clock to show: the phone's for an Action's
+/// own time, and the Place's for a Place's hours. Converting it to the local
+/// clock would move a Place's opening time to another hour.
 String _formatClockTime(DateTime time) {
-  final local = time.toLocal();
-  final hour = local.hour.toString().padLeft(2, '0');
-  final minute = local.minute.toString().padLeft(2, '0');
+  final hour = time.hour.toString().padLeft(2, '0');
+  final minute = time.minute.toString().padLeft(2, '0');
   return '$hour:$minute';
 }
 

@@ -1,8 +1,8 @@
 /// The rule that hides an Outcome from Next while the user is at another
 /// Place (issue #55).
 ///
-/// Hiding is on Next only. Up Next and Add to Plan keep using the Time
-/// context set alone: a Place never hides an Outcome there.
+/// Hiding is on Next only. Up Next and Add to Plan never hide an Outcome by
+/// where the user is: only the time decides there.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

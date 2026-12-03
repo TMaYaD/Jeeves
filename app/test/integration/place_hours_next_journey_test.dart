@@ -4,8 +4,9 @@
 /// off the Next List while those hours are closed, and comes back on its own
 /// when the Place opens. The location does not matter: the Place's hours hide
 /// the Outcome even while the user is standing at the Place. An Action with a
-/// time of its own follows that time instead. Up Next is untouched: hiding is
-/// on Next only.
+/// time of its own follows that time instead. Up Next reads the Place's hours
+/// as well, but against the day being planned: a Place that opens later that
+/// day keeps the Outcome in Up Next (#1126).
 library;
 
 import 'package:drift/drift.dart' show Value;
@@ -345,7 +346,8 @@ void main() {
     expect(await nextIds((ids) => ids.contains('o1')), {'o1', 'plain'});
   });
 
-  test('the Outcome stays in Up Next while the Place is closed', () async {
+  test('the Outcome stays in Up Next while the Place opens later that day',
+      () async {
     final windowId = await createWindow('Store hours', _storeHours);
     final placeId = await createStore();
     await setStoreHours(placeId, windowId: windowId);
@@ -353,10 +355,18 @@ void main() {
     await db.actionDao.setNamedPlace(actionId, placeId);
     startContainer();
 
+    // The Place opens at 11:00, inside the day being planned, so the Outcome
+    // is in Up Next and carries the hour it opens.
     final upNext = await eventually<AsyncValue<List<Todo>>>(
       nextForFocusSessionPlanningProvider,
       (v) => v.hasValue && v.value!.isNotEmpty,
     );
     expect(upNext.value!.map((t) => t.id), contains('o1'));
+
+    final planned = await eventually(
+      plannedDayTimeProvider,
+      (v) => v.opensLaterAt.containsKey('o1'),
+    );
+    expect(planned.opensLaterAt['o1'], DateTime(2026, 1, 14, 11));
   });
 }

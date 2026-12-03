@@ -37,6 +37,7 @@ import 'clarify_tally_stream.dart';
 import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'nudge_triggers.dart' show lastAnchorBefore;
+import 'place_hours_provider.dart';
 import 'shutdown_settings_provider.dart' show shutdownSettingsProvider;
 import 'synced_preferences_provider.dart' show syncedPrefs;
 import 'time_context_provider.dart';
@@ -261,7 +262,9 @@ bool _energyFits(String? taskEnergy, String? dayEnergy) {
 ///
 /// A one-time Time context and a named time window are the same rule: each
 /// answers for itself, and the two maps never hold the same Outcome, because
-/// an Action carries one time at a time.
+/// an Action carries one time at a time. A named Place's hours are that rule
+/// once more, read on the Place's own clock; an Action's own time replaces
+/// them.
 final plannedDayTimeProvider =
     Provider<({Set<String> notInPlannedDay, Map<String, DateTime> opensLaterAt})>(
         (ref) {
@@ -273,6 +276,7 @@ final plannedDayTimeProvider =
   final contexts =
       ref.watch(currentTimeContextsProvider).value ?? const {};
   final windows = ref.watch(currentTimeWindowsProvider).value ?? const {};
+  final placeHours = ref.watch(currentPlaceHoursProvider);
   final dayEnd = plannedDayEnd(now: now, shutdownTime: shutdownTime);
   // The day being planned ends at [dayEnd], and then it changes: at the
   // Evening Shutdown time it runs on to the next midnight, and at midnight it
@@ -287,6 +291,7 @@ final plannedDayTimeProvider =
   return plannedDayTimesFor(
     contexts: contexts,
     windows: windows,
+    placeHours: placeHours,
     now: now,
     dayEnd: dayEnd,
   );
@@ -298,13 +303,22 @@ final plannedDayTimeProvider =
 /// day: they stay out of Up Next. [opensLaterAt] holds the ids whose time
 /// opens later in that day, with the instant it opens.
 ///
+/// A Time context, a named time window and a named Place's hours are the same
+/// rule: each answers for itself. An Action's own time replaces the Place's
+/// hours, so an Outcome is judged by one time only. An instant that comes from
+/// a Place carries the Place's own clock, and one that comes from a Time
+/// context or a named window carries the phone's.
+///
 /// A top-level function, so the live provider and Close Day run the same
 /// calculation on the same facts. A second version of this rule would drift
 /// from the first, and the summary and the Disposition would disagree.
+/// Evening Shutdown runs this calculation without a Place's hours, so it
+/// behaves as it did before they were part of the rule.
 ({Set<String> notInPlannedDay, Map<String, DateTime> opensLaterAt})
     plannedDayTimesFor({
   required Map<String, TimeContext> contexts,
   required Map<String, ActionTimeWindow> windows,
+  required Map<String, ActionPlaceHours> placeHours,
   required DateTime now,
   required DateTime dayEnd,
 }) {
@@ -328,6 +342,25 @@ final plannedDayTimeProvider =
       id: entry.key,
       isOpenAt: hours.isOpenAt,
       nextTransitionAfter: hours.nextTransitionAfter,
+      now: now,
+      dayEnd: dayEnd,
+      notInPlannedDay: notInPlannedDay,
+      opensLaterAt: opensLaterAt,
+    );
+  }
+  for (final entry in placeHours.entries) {
+    // An Action's own time replaces the Place's hours, so the two maps never
+    // judge the same Outcome.
+    if (contexts.containsKey(entry.key) || windows.containsKey(entry.key)) {
+      continue;
+    }
+    final hours = entry.value.hours.hours;
+    final location = entry.value.hours.location;
+    _applyPlannedDay(
+      id: entry.key,
+      isOpenAt: (at) => hours.isOpenAt(at, location: location),
+      nextTransitionAfter: (at) =>
+          hours.nextTransitionAfter(at, location: location),
       now: now,
       dayEnd: dayEnd,
       notInPlannedDay: notInPlannedDay,

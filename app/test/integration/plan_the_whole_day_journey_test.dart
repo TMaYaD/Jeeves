@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_place_and_time_window.dart';
+import 'package:jeeves/models/place_time_zone.dart';
 import 'package:jeeves/models/planned_day.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
@@ -22,6 +23,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
+import 'package:jeeves/providers/place_hours_provider.dart';
 import 'package:jeeves/providers/shutdown_settings_provider.dart';
 import 'package:jeeves/providers/time_context_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';
@@ -61,6 +63,17 @@ final _wednesdayOnly = <int, DayHours>{
 /// Monday only, 22:00 to 02:00 — a window that runs past midnight.
 final _mondayNight = <int, DayHours>{
   1: (startMinute: 22 * 60, endMinute: 2 * 60),
+};
+
+/// The hours of the Hardware store: Monday to Friday, 11:00 to 20:00.
+final _storeHours = <int, DayHours>{
+  for (var day = 1; day <= 5; day++)
+    day: (startMinute: 11 * 60, endMinute: 20 * 60),
+};
+
+/// Saturday, 09:00 to 12:00.
+final _saturdayHours = <int, DayHours>{
+  6: (startMinute: 9 * 60, endMinute: 12 * 60),
 };
 
 Future<void> _insertOutcome(GtdDatabase db, String id) async {
@@ -472,6 +485,235 @@ void main() {
       expect(after.notInPlannedDay.contains('later'), isFalse);
 
       expect(await upNextIds((ids) => ids.contains('later')), {'later', 'plain'});
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // A named Place's hours are the same rule as a Time context (issue #1126).
+  // -------------------------------------------------------------------------
+
+  group('a named Place with hours', () {
+    /// The Place named "Hardware store".
+    Future<String> createStore() async {
+      final id = await db.placeDao.createNamedPlace(
+        name: 'Hardware store',
+        latitudeDegrees: 52.3702,
+        longitudeDegrees: 4.8952,
+        radiusMeters: 150,
+        userId: _userId,
+      );
+      expect(id, isNotNull);
+      return id!;
+    }
+
+    /// Gives the Place [placeId] hours of its own.
+    Future<void> setStoreHours(
+      String placeId,
+      Map<int, DayHours> hours, {
+      String? timeZone,
+    }) async {
+      await db.placeDao.setPlaceHours(
+        placeId: placeId,
+        timeWindowId: null,
+        hours: TimeWindowHours.create(hours),
+        timeZone: timeZone,
+      );
+    }
+
+    /// Puts the current Action of [outcomeId] at the Place [placeId].
+    Future<void> setPlace(String outcomeId, String placeId) async {
+      final actionId = (await db.actionDao.getCurrentAction(outcomeId))!.id;
+      await db.actionDao.setNamedPlace(actionId, placeId);
+    }
+
+    /// Waits until the Place's hours have loaded, so the planned-day rule has
+    /// been applied to them and not merely not yet run.
+    Future<void> awaitPlaceHoursLoaded() async {
+      await eventually<Map<String, ActionPlaceHours>>(
+        currentPlaceHoursProvider,
+        (v) => v.isNotEmpty,
+      );
+      container.read(plannedDayTimeProvider);
+    }
+
+    test('a Place that opens later today is in Up Next, marked', () async {
+      final placeId = await createStore();
+      await setStoreHours(placeId, _storeHours);
+      await _insertOutcome(db, 'errand');
+      await setPlace('errand', placeId);
+      await _insertOutcome(db, 'plain');
+      await awaitPlaceHoursLoaded();
+
+      final planned = await eventually(
+        plannedDayTimeProvider,
+        (v) => v.opensLaterAt.containsKey('errand'),
+      );
+      expect(planned.opensLaterAt['errand'], DateTime(2026, 11, 23, 11));
+      expect(planned.opensLaterAt.keys.toSet(), {'errand'});
+      expect(planned.notInPlannedDay, isEmpty);
+
+      expect(await upNextIds((ids) => ids.contains('errand')), {'errand', 'plain'});
+    });
+
+    test('a Place that is shut all day is left out of Up Next, and the '
+        'search offers it with its reason', () async {
+      // Sunday 22 November 2026, 09:00: the store is closed all day.
+      clock = () => DateTime(2026, 11, 22, 9);
+      final placeId = await createStore();
+      await setStoreHours(placeId, _storeHours);
+      await _insertOutcome(db, 'errand');
+      await setPlace('errand', placeId);
+      await _insertOutcome(db, 'plain');
+      await awaitPlaceHoursLoaded();
+
+      final planned = await eventually(
+        plannedDayTimeProvider,
+        (v) => v.notInPlannedDay.contains('errand'),
+      );
+      expect(planned.notInPlannedDay, {'errand'});
+      expect(planned.opensLaterAt, isEmpty);
+
+      expect(await upNextIds((ids) => !ids.contains('errand')), {'plain'});
+
+      final offered = await eventually<List<OffUpNextCandidate>>(
+        offUpNextForFocusSessionPlanningProvider,
+        (c) => c.any((candidate) => candidate.todo.id == 'errand'),
+      );
+      expect(
+        {for (final c in offered) c.todo.id: c.reason},
+        {'errand': OffUpNextReason.notOpenBeforeShutdown},
+      );
+    });
+
+    test('an Action with its own window follows it, not the Place\'s hours',
+        () async {
+      // Saturday 28 November 2026, 08:00: the store is shut, and the
+      // Action's own window opens at 09:00.
+      clock = () => DateTime(2026, 11, 28, 8);
+      final placeId = await createStore();
+      await setStoreHours(placeId, _storeHours);
+      final windowId = await _createWindow(db, 'Saturday', _saturdayHours);
+      await _insertOutcome(db, 'errand');
+      await setPlace('errand', placeId);
+      await _setWindow(db, 'errand', windowId);
+      await _insertOutcome(db, 'plain');
+      await awaitWindowsLoaded();
+
+      final planned = await eventually(
+        plannedDayTimeProvider,
+        (v) => v.opensLaterAt.containsKey('errand'),
+      );
+      expect(planned.opensLaterAt['errand'], DateTime(2026, 11, 28, 9));
+      expect(planned.notInPlannedDay, isEmpty);
+
+      expect(await upNextIds((ids) => ids.contains('errand')), {'errand', 'plain'});
+    });
+
+    test('an Action with its own window follows it, and the Place\'s hours '
+        'do not open for it', () async {
+      // Monday 23 November 2026, 09:00: the store is open, but the Action's
+      // own window is a Saturday one.
+      clock = () => _mondayMorning;
+      final placeId = await createStore();
+      await setStoreHours(placeId, _storeHours);
+      final windowId = await _createWindow(db, 'Saturday', _saturdayHours);
+      await _insertOutcome(db, 'errand');
+      await setPlace('errand', placeId);
+      await _setWindow(db, 'errand', windowId);
+      await _insertOutcome(db, 'plain');
+      await awaitWindowsLoaded();
+
+      final planned = await eventually(
+        plannedDayTimeProvider,
+        (v) => v.notInPlannedDay.contains('errand'),
+      );
+      expect(planned.notInPlannedDay, {'errand'});
+      expect(planned.opensLaterAt, isEmpty);
+    });
+
+    test('a Place with no hours changes nothing, and a Place that is shut all '
+        'day is left out', () async {
+      final withoutHours = await createStore();
+      final shut = await createStore();
+      await setStoreHours(shut, _wednesdayOnly);
+      await _insertOutcome(db, 'errand');
+      await setPlace('errand', withoutHours);
+      await _insertOutcome(db, 'shut');
+      await setPlace('shut', shut);
+      await awaitPlaceHoursLoaded();
+
+      final planned = await eventually(
+        plannedDayTimeProvider,
+        (v) => v.notInPlannedDay.contains('shut'),
+      );
+      expect(planned.notInPlannedDay, {'shut'});
+      expect(planned.opensLaterAt, isEmpty);
+
+      expect(await upNextIds((ids) => ids.contains('errand')), {'errand'});
+    });
+
+    test('the Place\'s own clock decides the day and the hour', () {
+      final location = placeTimeZoneLocation('Pacific/Auckland');
+      expect(location, isNotNull);
+
+      // 20:00 UTC on Sunday is 09:00 on Monday in Auckland, and the store
+      // opens at 11:00 on its own clock: 22:00 UTC.
+      final result = plannedDayTimesFor(
+        contexts: const {},
+        windows: const {},
+        placeHours: {
+          'errand': (
+            actionId: 'a1',
+            placeId: 'p1',
+            placeName: 'Hardware store',
+            hours: (
+              timeWindowId: null,
+              timeWindowName: null,
+              hours: TimeWindowHours.create(_storeHours)!,
+              location: location,
+            ),
+          ),
+        },
+        now: DateTime.utc(2026, 11, 22, 20),
+        dayEnd: DateTime.utc(2026, 11, 22, 23, 59),
+      );
+
+      expect(result.notInPlannedDay, isEmpty);
+      final opens = result.opensLaterAt['errand'];
+      expect(opens, isNotNull);
+      expect(opens!.isAtSameMomentAs(DateTime.utc(2026, 11, 22, 22)), isTrue);
+      expect(opens.hour, 11);
+    });
+
+    test('an Action\'s own time wins when both maps hold the Outcome', () {
+      final result = plannedDayTimesFor(
+        contexts: const {},
+        windows: {
+          'errand': (
+            id: 'w1',
+            hours: TimeWindowHours.create(_everyDayEightToTwenty)!,
+            name: 'Every day',
+          ),
+        },
+        placeHours: {
+          'errand': (
+            actionId: 'a1',
+            placeId: 'p1',
+            placeName: 'Hardware store',
+            hours: (
+              timeWindowId: null,
+              timeWindowName: null,
+              hours: TimeWindowHours.create(_wednesdayOnly)!,
+              location: null,
+            ),
+          ),
+        },
+        now: _mondayMorning,
+        dayEnd: DateTime(2026, 11, 23, 18),
+      );
+
+      expect(result.notInPlannedDay, isEmpty);
+      expect(result.opensLaterAt, isEmpty);
     });
   });
 }

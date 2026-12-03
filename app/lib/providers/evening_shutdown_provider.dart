@@ -619,6 +619,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
           ? plannedDayTimesFor(
               contexts: times.contexts,
               windows: times.windows,
+              placeHours: const {},
               now: instant,
               dayEnd: plannedDayEnd(now: instant, shutdownTime: shutdownTime),
             ).notInPlannedDay
@@ -768,7 +769,8 @@ String effectiveDisposition(
 /// Daily Planning's own rule for the day being planned answers instead
 /// ([plannedDayTimesFor]). A named window and a one-time Time context are the
 /// same rule; an Outcome with no time, or whose time cannot be read, is never
-/// in the set. A Place's hours are not counted, as in Daily Planning.
+/// in the set. A Place's hours are not counted here, although Daily Planning
+/// counts them.
 ///
 /// The clock is re-read whenever it can change the answer: at the local
 /// midnight, because the days the next plan is for are the phone's calendar
@@ -821,6 +823,7 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
       plannedDayTimesFor(
         contexts: times.contexts,
         windows: times.windows,
+        placeHours: const {},
         now: now,
         dayEnd: dayEnd,
       ).notInPlannedDay,
@@ -867,7 +870,7 @@ void _armLocalMidnightRefresh(Ref ref, DateTime now) {
 ///
 /// A named window and a one-time Time context are the same rule; an Outcome
 /// with no time, or whose time cannot be read, is never in the set. A Place's
-/// hours are not counted, as in Daily Planning.
+/// hours are not counted here, although Daily Planning counts them.
 Set<String> outcomeIdsNotOpenOnAnyOf({
   required Map<String, ActionTimeWindow> windows,
   required Map<String, TimeContext> contexts,
