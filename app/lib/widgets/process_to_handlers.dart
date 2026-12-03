@@ -831,6 +831,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
               to: to,
               notes: d.notes,
               dueDate: d.dueDate,
+              priority: d.priority,
               action: _mergedAction(d, actionText),
               personTagIds: personTagIds,
               followUp: followUp,

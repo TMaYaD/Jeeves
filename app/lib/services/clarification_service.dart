@@ -146,6 +146,7 @@ abstract class ClarificationService {
     RoutingKind? to,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -547,6 +548,7 @@ class DaoClarificationService implements ClarificationService {
     RoutingKind? to,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -572,6 +574,7 @@ class DaoClarificationService implements ClarificationService {
         energyLevel: action?.energyLevel,
         timeEstimate: action?.timeEstimateMinutes,
         dueDate: dueDate,
+        priority: priority,
         now: now,
       );
       for (final tagId in tagIds) {

@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/services/clarification_service.dart';
 
@@ -76,6 +77,31 @@ void main() {
       // The Capture is still in the Inbox — this is the whole difference from
       // 1-1 mode's create-link-stamp.
       expect(await _clarifiedAt(db, 'c1'), isNull);
+    });
+
+    test('stores the Priority it is given', () async {
+      await _insertCapture(db, id: 'c1');
+
+      final outcomeId = await service.carveOutcome(
+        'c1',
+        userId: _userId,
+        title: 'Book the flights',
+        priority: OutcomePriority.low,
+      );
+
+      expect((await db.todoDao.getTodo(outcomeId))!.priority, 3);
+    });
+
+    test('carves an Outcome with no Priority when none is given', () async {
+      await _insertCapture(db, id: 'c1');
+
+      final outcomeId = await service.carveOutcome(
+        'c1',
+        userId: _userId,
+        title: 'Book the flights',
+      );
+
+      expect((await db.todoDao.getTodo(outcomeId))!.priority, isNull);
     });
 
     test('accumulates rather than overwriting, unlike clarifyCaptureToOutcome',
