@@ -10,6 +10,9 @@ import 'package:jeeves/database/daos/focus_session_dao.dart'
     show SessionSettlement;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_choice.dart';
+import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 import '../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -946,6 +949,313 @@ void main() {
           .getSingle();
       expect(ghost.intent, isNot('maybe'),
           reason: "A 'maybe' for an off-surface Outcome must not flip Intent.");
+    });
+
+    // -------------------------------------------------------------------------
+    // A time chosen with a Disposition (#1235).
+    // -------------------------------------------------------------------------
+
+    /// A named window the user can defer to.
+    Future<String> seedWindow() async {
+      final id = await db.timeWindowDao.createTimeWindow(
+        name: 'Store hours',
+        hours: <int, DayHours>{4: (startMinute: 9 * 60, endMinute: 12 * 60)},
+        userId: _userId,
+      );
+      expect(id, isNotNull);
+      return id!;
+    }
+
+    /// The Outcome's current Action, seeded without stamping the Outcome — so
+    /// `last_clarified_at` stays where the fixture left it.
+    Future<String> seedCurrent(String outcomeId, {String? actionId}) async {
+      await seedCurrentAction(
+        db,
+        outcomeId: outcomeId,
+        text: 'do the thing',
+        userId: _userId,
+        id: actionId,
+      );
+      return actionId ?? 'action-$outcomeId';
+    }
+
+    /// The Disposition the closed session recorded for [outcomeId].
+    Future<String?> dispositionOf(String sessionId, String outcomeId) async {
+      final rows = await db.customSelect(
+        'SELECT disposition FROM focus_session_tasks '
+        'WHERE focus_session_id = ? AND task_id = ?',
+        variables: [Variable(sessionId), Variable(outcomeId)],
+      ).get();
+      return rows.isEmpty ? null : rows.single.read<String?>('disposition');
+    }
+
+    test('a deferred one-time time is written on the current Action', () async {
+      await _insertTodo(db, id: 'tT1', title: 'Task T1');
+      final actionId = await seedCurrent('tT1');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['tT1'],
+      );
+      final time = TimeContext.create(days: {4})!;
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'tT1': 'leave'},
+        deferredTimes: {
+          'tT1': (actionId: actionId, time: OneTimeDraft(time)),
+        },
+      );
+
+      final action = await db.actionDao.getCurrentAction('tT1');
+      expect(action!.id, actionId);
+      expect(action.actionText, 'do the thing');
+      expect(action.timeContext, time.encode());
+      expect(action.timeWindowId, isNull);
+
+      final todo = await (db.select(db.todos)
+            ..where((t) => t.id.equals('tT1')))
+          .getSingle();
+      expect(todo.intent, 'next');
+      // A gate on the Action is not a thought about the Outcome.
+      expect(todo.lastClarifiedAt, isNull);
+
+      final session = await (db.select(db.focusSessions)
+            ..where((s) => s.id.equals(sessionId)))
+          .getSingle();
+      expect(session.endedAt, isNotNull);
+      expect(await dispositionOf(sessionId, 'tT1'), 'leave');
+    });
+
+    test('a deferred named window takes the place of the one-time time the '
+        'Action had', () async {
+      await _insertTodo(db, id: 'tT2', title: 'Task T2');
+      final actionId = await seedCurrent('tT2');
+      await db.actionDao.setTimeContext(
+        actionId,
+        TimeContext.create(days: {1})!,
+      );
+      final windowId = await seedWindow();
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['tT2'],
+      );
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'tT2': 'leave'},
+        deferredTimes: {
+          'tT2': (actionId: actionId, time: TimeWindowDraft(windowId)),
+        },
+      );
+
+      final action = await db.actionDao.getCurrentAction('tT2');
+      expect(action!.timeWindowId, windowId);
+      expect(action.timeContext, isNull);
+    });
+
+    test('an off-Plan Outcome worked on in the session gets its time too',
+        () async {
+      await _insertTodo(db, id: 'tPlan', title: 'Planned');
+      await _insertTodo(db, id: 'tOff', title: 'Off-Plan');
+      final actionId = await seedCurrent('tOff');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['tPlan'],
+      );
+      // Engaged off-Plan, so it is on the Review surface (Plan ∪ engaged).
+      await db.focusSessionDao.setCurrentTask(
+        sessionId: sessionId,
+        taskId: 'tOff',
+      );
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'tPlan': 'leave', 'tOff': 'leave'},
+        deferredTimes: {
+          'tOff': (
+            actionId: actionId,
+            time: OneTimeDraft(TimeContext.create(days: {4})!)
+          ),
+        },
+      );
+
+      final action = await db.actionDao.getCurrentAction('tOff');
+      expect(action!.timeContext, isNotNull);
+    });
+
+    test('a deferred time is skipped when the Action is no longer the current '
+        'one', () async {
+      await _insertTodo(db, id: 'tT3', title: 'Task T3');
+      await seedCurrentAction(
+        db,
+        outcomeId: 'tT3',
+        text: 'do the thing',
+        userId: _userId,
+        id: 'action-tT3-old',
+        createdAt: DateTime.now().subtract(const Duration(days: 1)),
+      );
+      // Another device replaced the current Action in the meantime.
+      await db.into(db.actions).insert(ActionsCompanion(
+        id: const Value('action-tT3-new'),
+        outcomeId: const Value('tT3'),
+        userId: const Value(_userId),
+        actionText: const Value('something else'),
+        role: const Value('current'),
+        createdAt: Value(DateTime.now()),
+      ));
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['tT3'],
+      );
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'tT3': 'leave'},
+        deferredTimes: {
+          'tT3': (
+            actionId: 'action-tT3-old',
+            time: OneTimeDraft(TimeContext.create(days: {4})!)
+          ),
+        },
+      );
+
+      // The session still closed, and the Disposition still stands.
+      final session = await (db.select(db.focusSessions)
+            ..where((s) => s.id.equals(sessionId)))
+          .getSingle();
+      expect(session.endedAt, isNotNull);
+      expect(await dispositionOf(sessionId, 'tT3'), 'leave');
+
+      final rows = await db.customSelect(
+        'SELECT time_context FROM actions WHERE id = ?',
+        variables: [Variable('action-tT3-old')],
+      ).get();
+      expect(rows.single.read<String?>('time_context'), isNull);
+    });
+
+    test('a deferred time is skipped when the Outcome has no current Action',
+        () async {
+      await _insertTodo(db, id: 'tT4', title: 'Task T4');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['tT4'],
+      );
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'tT4': 'leave'},
+        deferredTimes: {
+          'tT4': (
+            actionId: 'action-that-is-not-there',
+            time: OneTimeDraft(TimeContext.create(days: {4})!)
+          ),
+        },
+      );
+
+      final session = await (db.select(db.focusSessions)
+            ..where((s) => s.id.equals(sessionId)))
+          .getSingle();
+      expect(session.endedAt, isNotNull);
+      expect(await dispositionOf(sessionId, 'tT4'), 'leave');
+      expect(await db.actionDao.getCurrentAction('tT4'), isNull);
+    });
+
+    test('a deferred time is skipped when the named window has been deleted',
+        () async {
+      await _insertTodo(db, id: 'tT5', title: 'Task T5');
+      final actionId = await seedCurrent('tT5');
+      final windowId = await seedWindow();
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['tT5'],
+      );
+      await db.timeWindowDao.deleteTimeWindow(windowId);
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'tT5': 'leave'},
+        deferredTimes: {
+          'tT5': (actionId: actionId, time: TimeWindowDraft(windowId)),
+        },
+      );
+
+      final session = await (db.select(db.focusSessions)
+            ..where((s) => s.id.equals(sessionId)))
+          .getSingle();
+      expect(session.endedAt, isNotNull);
+      expect(await dispositionOf(sessionId, 'tT5'), 'leave');
+
+      final action = await db.actionDao.getCurrentAction('tT5');
+      expect(action!.timeWindowId, isNull);
+    });
+
+    test('a deferred time whose Disposition is not a leave writes no time',
+        () async {
+      for (final disposition in ['rollover', 'maybe']) {
+        final outcomeId = 'tT6-$disposition';
+        await _insertTodo(db, id: outcomeId, title: 'Task T6');
+        final actionId = await seedCurrent(outcomeId);
+        final sessionId = await db.focusSessionDao.openSession(
+          userId: _userId,
+          taskIds: [outcomeId],
+        );
+
+        await db.focusSessionDao.reviewAndCloseSession(
+          sessionId: sessionId,
+          dispositions: {outcomeId: disposition},
+          deferredTimes: {
+            outcomeId: (
+              actionId: actionId,
+              time: OneTimeDraft(TimeContext.create(days: {4})!)
+            ),
+          },
+        );
+
+        final action = await db.actionDao.getCurrentAction(outcomeId);
+        expect(action!.timeContext, isNull,
+            reason: "A '$disposition' is not a time.");
+      }
+    });
+
+    test('a deferred time brings a Someday/Maybe Outcome back to Next',
+        () async {
+      await _insertTodo(db, id: 'tT7', title: 'Task T7');
+      // The user left it on Someday/Maybe and then put it on the Plan by
+      // hand, so it comes to Evening Shutdown with that Intent.
+      await db.customUpdate(
+        'UPDATE todos SET intent = ? WHERE id = ?',
+        variables: [Variable('maybe'), Variable('tT7')],
+        updates: {db.todos},
+      );
+      final actionId = await seedCurrent('tT7');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['tT7'],
+      );
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'tT7': 'leave'},
+        deferredTimes: {
+          'tT7': (
+            actionId: actionId,
+            time: OneTimeDraft(TimeContext.create(days: {4})!)
+          ),
+        },
+      );
+
+      final todo =
+          await (db.select(db.todos)..where((t) => t.id.equals('tT7')))
+              .getSingle();
+      // A time gates Next and no other List, so an Outcome left on
+      // Someday/Maybe would never come back at the hour the user chose.
+      expect(todo.intent, 'next');
+      // An Intent edit is a clarifying act, so it is stamped.
+      expect(todo.lastClarifiedAt, isNotNull);
+
+      final action = await db.actionDao.getCurrentAction('tT7');
+      expect(action!.timeContext, isNotNull);
+      expect(await dispositionOf(sessionId, 'tT7'), 'leave');
     });
   });
 

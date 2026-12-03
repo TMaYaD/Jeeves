@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
@@ -1040,6 +1041,188 @@ void main() {
       expect(snapshotAfter.length, equals(2),
           reason: 'snapshot must not drift after DB changes');
       expect(snapshotAfter.map((t) => t.id), containsAll(['t1', 't2']));
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // A time chosen with the Disposition (#1235).
+  // ---------------------------------------------------------------------------
+
+  group('A time chosen with the Disposition', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+
+    setUp(() {
+      db = GtdDatabase(NativeDatabase.memory());
+      container = _container(db);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    test('deferUntilTime holds the leave and the time, and writes the time '
+        'at Close Day', () async {
+      await _insertTodo(db, id: 't1');
+      await _insertTodo(db, id: 't2');
+      await _seedNextMove(db, 't1');
+      await _openSessionWith(db, ['t1', 't2']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      final time = TimeContext.create(days: {4})!;
+      notifier.deferUntilTime(
+        't1',
+        actionId: 'cur-t1',
+        time: OneTimeDraft(time),
+      );
+
+      final state = container.read(eveningShutdownProvider);
+      expect(state.dispositions['t1'], 'leave');
+      expect(state.deferredTimes['t1'],
+          (actionId: 'cur-t1', time: OneTimeDraft(time)));
+      expect(state.unfinishedNav.index, 1,
+          reason: 'the card moves on to the next one');
+
+      // Nothing is written until Close Day.
+      expect((await db.actionDao.getCurrentAction('t1'))!.timeContext, isNull);
+
+      await notifier.closeDay();
+
+      expect((await db.actionDao.getCurrentAction('t1'))!.timeContext,
+          time.encode());
+    });
+
+    test('a time that opens on the next plan\'s day is still a leave, and the '
+        'Outcome is not preselected', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      // Tomorrow's weekday, the day the next plan is for.
+      final tomorrow = DateTime.now().weekday % 7 + 1;
+      notifier.deferUntilTime(
+        't1',
+        actionId: 'cur-t1',
+        time: OneTimeDraft(TimeContext.create(days: {tomorrow})!),
+      );
+
+      await notifier.closeDay();
+
+      final rows = await db.customSelect(
+        'SELECT disposition FROM focus_session_tasks '
+        'WHERE focus_session_id = (SELECT id FROM focus_sessions '
+        'WHERE ended_at IS NOT NULL LIMIT 1) AND task_id = ?',
+        variables: [Variable('t1')],
+      ).get();
+      expect(rows.single.read<String?>('disposition'), 'leave');
+
+      final rolloverIds =
+          await db.focusSessionDao.getLastClosedSessionRolloverTaskIds();
+      expect(rolloverIds, isNot(contains('t1')),
+          reason: 'the user put the Outcome down; it is not preselected.');
+    });
+
+    /// Defers a task to a time, goes back, and chooses [choice] instead: the
+    /// time the user chose is gone, and the Action carries no time.
+    Future<void> deferThenChooseAgain(String choice) async {
+      await _insertTodo(db, id: 't1');
+      await _insertTodo(db, id: 't2');
+      await _seedNextMove(db, 't1');
+      await _openSessionWith(db, ['t1', 't2']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      notifier.deferUntilTime(
+        't1',
+        actionId: 'cur-t1',
+        time: OneTimeDraft(TimeContext.create(days: {4})!),
+      );
+      notifier.previousUnfinishedTask();
+
+      switch (choice) {
+        case 'rollover':
+          notifier.rolloverTask('t1');
+        case 'leave':
+          notifier.returnToNext('t1');
+        case 'maybe':
+          notifier.deferTask('t1');
+      }
+
+      expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty,
+          reason: "a '$choice' replaces the time the user chose");
+
+      await notifier.closeDay();
+
+      expect((await db.actionDao.getCurrentAction('t1'))!.timeContext, isNull);
+    }
+
+    test('going back and choosing Roll Over drops the time', () async {
+      await deferThenChooseAgain('rollover');
+    });
+
+    test('going back and choosing Return to Next drops the time', () async {
+      await deferThenChooseAgain('leave');
+    });
+
+    test('going back and choosing Someday/Maybe drops the time', () async {
+      await deferThenChooseAgain('maybe');
+    });
+
+    test('an abandoned time leaves the Action\'s own window alone', () async {
+      await _insertTodo(db, id: 't1');
+      await _insertTodo(db, id: 't2');
+      await _seedNextMove(db, 't1');
+      final windowId = await db.timeWindowDao.createTimeWindow(
+        name: 'Store hours',
+        hours: <int, DayHours>{4: (startMinute: 9 * 60, endMinute: 12 * 60)},
+        userId: _uid,
+      );
+      await db.actionDao.setTimeWindow('cur-t1', windowId);
+      await _openSessionWith(db, ['t1', 't2']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      notifier.deferUntilTime(
+        't1',
+        actionId: 'cur-t1',
+        time: OneTimeDraft(TimeContext.create(days: {5})!),
+      );
+      notifier.previousUnfinishedTask();
+      notifier.rolloverTask('t1');
+
+      await notifier.closeDay();
+
+      final action = await db.actionDao.getCurrentAction('t1');
+      expect(action!.timeWindowId, windowId,
+          reason: 'the abandoned time was never written');
+      expect(action.timeContext, isNull);
+    });
+
+    test('recordVerdict drops a held time', () async {
+      await _insertTodo(db, id: 't1');
+      await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      notifier.deferUntilTime(
+        't1',
+        actionId: 'cur-t1',
+        time: OneTimeDraft(TimeContext.create(days: {4})!),
+      );
+      expect(container.read(eveningShutdownProvider).deferredTimes, isNotEmpty);
+
+      notifier.recordVerdict('t1', RoutingKind.done);
+
+      expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);
     });
   });
 

@@ -25,6 +25,7 @@ import '../models/action_place_and_time_window.dart';
 import '../models/habit_commitment.dart' show habitDayKey;
 import '../models/planned_day.dart';
 import '../models/routing_kind.dart';
+import '../models/time_choice.dart';
 import '../models/time_context.dart';
 import '../models/time_opens_on_day.dart';
 import '../utils/snapshot_nav.dart';
@@ -233,6 +234,7 @@ class EveningShutdownState {
   const EveningShutdownState({
     this.currentStep = 0,
     this.dispositions = const {},
+    this.deferredTimes = const {},
     this.moreWorkVerdictOutcomeIds = const {},
     this.unfinishedNav = const SnapshotNav<Todo>(),
     this.startedSessionId,
@@ -258,6 +260,15 @@ class EveningShutdownState {
   /// [FocusSessionDao.reviewAndCloseSession].
   final Map<String, String> dispositions;
 
+  /// The times chosen with a Disposition, keyed by Outcome id.
+  ///
+  /// Held in memory: [EveningShutdownNotifier.closeDay] writes them, in the
+  /// same transaction as the Disposition they belong to. An id is present only
+  /// while its Disposition is a Defer to a time — a choice the user replaces
+  /// takes the time with it, and there is nothing to undo, because the time
+  /// was never written.
+  final Map<String, DeferredActionTime> deferredTimes;
+
   /// The Outcome ids whose Disposition is a held "more work later" verdict.
   ///
   /// A verdict given during the day holds a `rollover`, but whether that
@@ -274,6 +285,7 @@ class EveningShutdownState {
   EveningShutdownState copyWith({
     int? currentStep,
     Map<String, String>? dispositions,
+    Map<String, DeferredActionTime>? deferredTimes,
     Set<String>? moreWorkVerdictOutcomeIds,
     SnapshotNav<Todo>? unfinishedNav,
     String? startedSessionId,
@@ -284,6 +296,7 @@ class EveningShutdownState {
         habitsStepDone: habitsStepDone ?? this.habitsStepDone,
         currentStep: currentStep ?? this.currentStep,
         dispositions: dispositions ?? this.dispositions,
+        deferredTimes: deferredTimes ?? this.deferredTimes,
         moreWorkVerdictOutcomeIds:
             moreWorkVerdictOutcomeIds ?? this.moreWorkVerdictOutcomeIds,
         unfinishedNav: unfinishedNav ?? this.unfinishedNav,
@@ -425,6 +438,24 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     nextUnfinishedTask();
   }
 
+  /// Defers [id] until a time: the Outcome stays on Next, hidden until that
+  /// time opens, and the time is written at Close Day.
+  ///
+  /// The time is held with the Disposition, not written now — so a user who
+  /// goes back and chooses differently has nothing to undo.
+  void deferUntilTime(
+    String id, {
+    required String actionId,
+    required ActionTimeDraft time,
+  }) {
+    _setDisposition(
+      id,
+      _kDispLeave,
+      deferredTime: (actionId: actionId, time: time),
+    );
+    nextUnfinishedTask();
+  }
+
   /// Records that the user gave [id] a verdict from the re-clarify sheet
   /// (Outcome achieved / More to do / Waiting / Someday). The sheet has already
   /// written the verdict, so this only updates ritual state: it drops the task
@@ -447,6 +478,8 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     };
     final dispositions = {...state.dispositions}..remove(id);
     if (disposition != null) dispositions[id] = disposition;
+    // The verdict answers for the Outcome, so a time held for it goes with it.
+    final deferredTimes = {...state.deferredTimes}..remove(id);
 
     final moreWork = {...state.moreWorkVerdictOutcomeIds};
     if (verdict == RoutingKind.nextAction) {
@@ -464,18 +497,29 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     index = index.clamp(0, items.length);
     state = state.copyWith(
       dispositions: dispositions,
+      deferredTimes: deferredTimes,
       moreWorkVerdictOutcomeIds: moreWork,
       unfinishedNav: nav.copyWith(items: items, index: index),
     );
     if (state.unfinishedNav.isComplete) advanceStep();
   }
 
-  void _setDisposition(String id, String disposition) {
+  void _setDisposition(
+    String id,
+    String disposition, {
+    DeferredActionTime? deferredTime,
+  }) {
     // A Disposition the user tapped is theirs: it leaves the set of held
     // "more work later" verdicts, so Close Day never changes it.
     final moreWork = {...state.moreWorkVerdictOutcomeIds}..remove(id);
+    // Any time held for this Outcome goes with the choice that replaced it:
+    // a Roll Over, a Return to Next and a Someday/Maybe each abandon it.
+    // Nothing has to be undone — the time was never written.
+    final deferred = {...state.deferredTimes}..remove(id);
+    if (deferredTime != null) deferred[id] = deferredTime;
     state = state.copyWith(
       dispositions: {...state.dispositions, id: disposition},
+      deferredTimes: deferred,
       moreWorkVerdictOutcomeIds: moreWork,
     );
   }
@@ -609,6 +653,9 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         // Explicit last: a Disposition the user actually tapped always wins
         // over a derived one, never the reverse.
         dispositions: dispositions,
+        // The times chosen with those Dispositions, written in the same
+        // transaction as the Dispositions themselves.
+        deferredTimes: state.deferredTimes,
         now: now,
       );
     }

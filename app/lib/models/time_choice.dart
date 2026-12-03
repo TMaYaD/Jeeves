@@ -66,3 +66,10 @@ final class OneTimeDraft extends ActionTimeDraft {
   @override
   String toString() => 'OneTimeDraft($value)';
 }
+
+/// A time chosen for one particular Action, and not yet written.
+///
+/// The Action id is part of it, because the time belongs to that Action and
+/// not to the Outcome: an Action that has since been replaced is a different
+/// Action, and the time chosen for the old one does not follow it.
+typedef DeferredActionTime = ({String actionId, ActionTimeDraft time});

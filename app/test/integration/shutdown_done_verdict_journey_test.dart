@@ -24,6 +24,7 @@ import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart' show personTagsProvider;
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
+import 'package:jeeves/widgets/reclarify_prompt_sheet.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -228,7 +229,15 @@ void main() {
     expect(find.text('Outcome achieved'), findsOneWidget);
     expect(find.text('More to do…'), findsOneWidget);
     expect(find.text('Waiting on someone…'), findsOneWidget);
-    expect(find.text('Defer'), findsOneWidget);
+    // The card behind the prompt also says "Defer" now, so the prompt's own
+    // Defer is looked for inside the prompt.
+    expect(
+      find.descendant(
+        of: find.byType(ReclarifyPromptSheet),
+        matching: find.text('Defer'),
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('Trash'), findsNothing);
   }
 
@@ -321,7 +330,10 @@ void main() {
         (tester) async {
       await mount(tester);
       await openSheet(tester);
-      await tester.tap(find.text('Defer'));
+      await tester.tap(find.descendant(
+        of: find.byType(ReclarifyPromptSheet),
+        matching: find.text('Defer'),
+      ));
       await settleWithRealAsync(tester);
       await tester.tap(find.byKey(const Key('defer_chooser_someday')));
       await settleWithRealAsync(tester);
@@ -347,7 +359,10 @@ void main() {
       await mount(tester, clock: DateTime(2026, 11, 23, 20));
       await openSheet(tester);
 
-      await tester.tap(find.text('Defer'));
+      await tester.tap(find.descendant(
+        of: find.byType(ReclarifyPromptSheet),
+        matching: find.text('Defer'),
+      ));
       await settleWithRealAsync(tester);
       await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
       await settleWithRealAsync(tester);
