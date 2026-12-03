@@ -1063,8 +1063,13 @@ void main() {
       // Measured rather than inferred from `takeException()` — see
       // task_detail_screen_test.dart's note on why that is unreliable here.
       for (final label in ['Low', 'Medium', 'High']) {
+        // The chip is scoped to the energy picker: the Priority picker above
+        // it says the same three words.
         final chip = tester.getRect(find.ancestor(
-          of: find.text(label),
+          of: find.descendant(
+            of: find.byType(ClarifyEnergyPicker),
+            matching: find.text(label),
+          ),
           matching: find.byType(AnimatedContainer),
         ));
         expect(chip.left, greaterThanOrEqualTo(picker.left),

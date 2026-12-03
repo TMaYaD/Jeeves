@@ -1306,7 +1306,13 @@ void main() {
       );
 
       // Tapping the selected chip deselects it — the picker reports `null`.
-      await _scrollAndTap(tester, 'High');
+      // The finder is scoped to the energy picker: the Priority picker above
+      // it says the same three words.
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEnergyPicker),
+        'High',
+      );
       await _pumpFrames(tester);
 
       expect((await _rawTodoRow(db, 't')).energyLevel, isNull);
@@ -2012,8 +2018,10 @@ void main() {
       await tester.pumpWidget(_harness(db, todo: todo));
       await _pumpFrames(tester, frames: 5);
 
-      await tester.ensureVisible(find.text('Set date'));
-      await tester.tap(find.text('Set date'));
+      // The due-date button sits below the Priority, energy and estimate
+      // pickers, so the card's list may not have built it yet — scroll it
+      // into view before tapping it.
+      await _scrollAndTap(tester, 'Set date');
       await _pumpFrames(tester, frames: 10);
       expect(find.text('Set due date'), findsOneWidget);
 

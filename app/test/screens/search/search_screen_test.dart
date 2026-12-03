@@ -330,6 +330,11 @@ void main() {
       );
       await tester.pump();
 
+      // The screen shows results only once the query is set.
+      await tester.enterText(find.byType(TextField), 'foo');
+      await tester.pump(const Duration(milliseconds: 400)); // fire debounce
+      await tester.pump(); // process stream emissions
+
       expect(find.byType(OutcomeRow), findsOneWidget);
       expect(find.byType(PriorityLabel), findsNothing);
     });
