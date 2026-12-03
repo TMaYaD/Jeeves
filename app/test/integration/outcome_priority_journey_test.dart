@@ -131,4 +131,103 @@ void main() {
     }
   });
 
+  testWidgets('a Priority picked while clarifying lands on the Outcome', (
+    tester,
+  ) async {
+    await db.captureDao.insertCapture(CapturesCompanion(
+      id: const Value('c1'),
+      title: const Value('Buy hinges'),
+      userId: const Value('local'),
+      createdAt: Value(DateTime.now()),
+      updatedAt: Value(DateTime.now()),
+    ));
+
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => GtdListScreen(provider: nextProvider),
+        ),
+        GoRoute(
+          path: '/inbox/:id/clarify',
+          builder: (_, state) =>
+              InboxClarifyScreen(captureId: state.pathParameters['id']!),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      router.push('/inbox/c1/clarify');
+      await _settle(tester);
+
+      // The Priority picker sits below the fold and the clarify form builds
+      // its children lazily, so the drag comes first.
+      final label = find.text('PRIORITY');
+      for (var i = 0; i < 15 && label.evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(Scrollable).last, const Offset(0, -200));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(label, findsOneWidget,
+          reason: 'the Priority picker never came into view');
+
+      // Energy uses the same three words, so the finder is scoped to the
+      // Priority picker.
+      final medium = find.descendant(
+        of: find.byType(ClarifyPriorityPicker),
+        matching: find.text('Medium'),
+      );
+      await tester.ensureVisible(medium);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(medium);
+      await _settle(tester);
+
+      // Route it to Next.
+      await tester.scrollUntilVisible(
+        find.text('Next Action'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(find.text('Next Action'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('Next Action'));
+      await _settle(tester);
+      await tester.tap(find.text('Save'));
+      await _settle(tester);
+
+      final ids = await tester.runAsync(
+        () => db.captureDao.outcomeIdsForCapture('c1'),
+      );
+      final outcomeId = ids!.single;
+      expect(
+        (await tester.runAsync(() => db.todoDao.getTodo(outcomeId)))!.priority,
+        2,
+        reason: 'the Priority the user picked is on the Outcome the '
+            'clarification created',
+      );
+
+      // And the Next list shows the label.
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await _settle(tester);
+      expect(find.byType(PriorityLabel), findsOneWidget);
+      expect(find.text('Medium'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+      router.dispose();
+    }
+  });
 }

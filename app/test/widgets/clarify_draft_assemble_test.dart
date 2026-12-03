@@ -9,6 +9,7 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/place_choice.dart';
 import 'package:jeeves/models/time_choice.dart';
@@ -30,6 +31,7 @@ ClarifyDraft _assemble({
   Set<String>? draftTagIds,
   String? energyLevel,
   int? timeEstimateMinutes,
+  OutcomePriority? priority,
   ActionPlaceDraft? place,
   ActionTimeDraft? time,
 }) =>
@@ -37,6 +39,7 @@ ClarifyDraft _assemble({
       title: title,
       notes: notes,
       dueDate: dueDate,
+      priority: priority,
       hintTags: hintTags,
       draftTagIds: draftTagIds,
       energyLevel: energyLevel,
@@ -79,6 +82,34 @@ void main() {
       // the blank test — otherwise ' ' routes and mints an Outcome named ' '.
       expect(_assemble(title: '\n\t ').title, '');
       expect(_assemble(title: '\n\t ').action, isNull);
+    });
+  });
+
+  group('ClarifyDraft.assemble — the Priority', () {
+    test('the Priority rides the draft, not the Action', () {
+      final draft = _assemble(
+        title: 'Buy oat milk',
+        priority: OutcomePriority.high,
+      );
+
+      expect(draft.priority, OutcomePriority.high);
+      expect(draft.action?.text, 'Buy oat milk');
+    });
+
+    test('the Priority stays when a blank title drops the Action', () {
+      // The Priority says how much the Outcome matters; the Action is the
+      // step of doing it. A blank title drops the step, not the standing.
+      final draft = _assemble(
+        title: '   ',
+        priority: OutcomePriority.medium,
+      );
+
+      expect(draft.action, isNull);
+      expect(draft.priority, OutcomePriority.medium);
+    });
+
+    test('no Priority means none', () {
+      expect(_assemble(title: 'Buy oat milk').priority, isNull);
     });
   });
 

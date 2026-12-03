@@ -11,6 +11,7 @@ import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -207,6 +208,7 @@ class _FailingClarificationService extends DaoClarificationService {
     required String title,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -233,6 +235,7 @@ class _BlockingClarificationService extends DaoClarificationService {
     required String title,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -248,6 +251,7 @@ class _BlockingClarificationService extends DaoClarificationService {
       title: title,
       notes: notes,
       dueDate: dueDate,
+      priority: priority,
       action: action,
       personTagIds: personTagIds,
       followUp: followUp,
