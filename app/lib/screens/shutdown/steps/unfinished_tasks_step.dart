@@ -67,6 +67,10 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// While one is under way the other buttons are disabled. A resolution
   /// advances the card, so a second one joining it would advance the cursor
   /// twice and skip a card without a Disposition.
+  ///
+  /// The disabling is a rebuild, so a tap on another button that lands in the
+  /// same frame as the one that started the resolution would still find the
+  /// button enabled. Those taps check this flag as well.
   bool _resolutionInFlight = false;
 
   /// Marks a resolution as under way and rebuilds, so the other buttons are
@@ -300,7 +304,10 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
                     ? 'Its time window does not open before Evening Shutdown'
                     : 'Its time window does not open tomorrow')
                 : null,
-            onTap: () => notifier.rolloverTask(current.id),
+            onTap: () {
+              if (_resolutionInFlight) return;
+              notifier.rolloverTask(current.id);
+            },
             enabled: !_resolutionInFlight,
             isPreviouslySelected: dispositions[current.id] == 'rollover',
           ),
@@ -310,7 +317,10 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             subtitle: 'Reappear in a future planning session',
             icon: Icons.check_circle_outline,
             color: const Color(0xFF6B7280),
-            onTap: () => notifier.returnToNext(current.id),
+            onTap: () {
+              if (_resolutionInFlight) return;
+              notifier.returnToNext(current.id);
+            },
             enabled: !_resolutionInFlight,
             isPreviouslySelected: dispositions[current.id] == 'leave' &&
                 !deferredTimes.containsKey(current.id),
