@@ -1216,6 +1216,47 @@ void main() {
             reason: "A '$disposition' is not a time.");
       }
     });
+
+    test('a deferred time brings a Someday/Maybe Outcome back to Next',
+        () async {
+      await _insertTodo(db, id: 'tT7', title: 'Task T7');
+      // The user left it on Someday/Maybe and then put it on the Plan by
+      // hand, so it comes to Evening Shutdown with that Intent.
+      await db.customUpdate(
+        'UPDATE todos SET intent = ? WHERE id = ?',
+        variables: [Variable('maybe'), Variable('tT7')],
+        updates: {db.todos},
+      );
+      final actionId = await seedCurrent('tT7');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['tT7'],
+      );
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'tT7': 'leave'},
+        deferredTimes: {
+          'tT7': (
+            actionId: actionId,
+            time: OneTimeDraft(TimeContext.create(days: {4})!)
+          ),
+        },
+      );
+
+      final todo =
+          await (db.select(db.todos)..where((t) => t.id.equals('tT7')))
+              .getSingle();
+      // A time gates Next and no other List, so an Outcome left on
+      // Someday/Maybe would never come back at the hour the user chose.
+      expect(todo.intent, 'next');
+      // An Intent edit is a clarifying act, so it is stamped.
+      expect(todo.lastClarifiedAt, isNotNull);
+
+      final action = await db.actionDao.getCurrentAction('tT7');
+      expect(action!.timeContext, isNotNull);
+      expect(await dispositionOf(sessionId, 'tT7'), 'leave');
+    });
   });
 
   // ---------------------------------------------------------------------------

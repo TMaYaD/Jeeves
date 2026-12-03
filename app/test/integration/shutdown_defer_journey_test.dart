@@ -106,12 +106,14 @@ void main() {
   /// Stages the Outcomes and opens the session over [planIds].
   ///
   /// [withoutCurrentAction] names Outcomes that are given no current Action,
-  /// and [offPlan] names Outcomes that are on Next but were never in the
-  /// session.
+  /// [offPlan] names Outcomes that are on Next but were never in the session,
+  /// and [maybeIntent] names Outcomes the user left on Someday/Maybe and then
+  /// put on the Plan by hand.
   Future<void> stage(
     List<String> planIds, {
     List<String> withoutCurrentAction = const [],
     List<String> offPlan = const [],
+    List<String> maybeIntent = const [],
   }) async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
@@ -129,6 +131,14 @@ void main() {
         id,
         'the next move for $id',
         now: _monday,
+      );
+    }
+
+    for (final id in maybeIntent) {
+      await db.customUpdate(
+        'UPDATE todos SET intent = ? WHERE id = ?',
+        variables: [Variable('maybe'), Variable(id)],
+        updates: {db.todos},
       );
     }
 
@@ -365,6 +375,57 @@ void main() {
         expect(container.read(eveningShutdownProvider).dispositions, isEmpty);
         expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);
         expect((await currentAction(tester, _first))!.timeContext, isNull);
+      } finally {
+        await unmount(tester);
+      }
+    });
+
+  });
+
+  group('Deferring a Someday/Maybe Outcome to a time', () {
+    setUp(() => stage([_first], offPlan: [_control], maybeIntent: [_first]));
+    tearDown(() async => db.close());
+
+    testWidgets('the time brings it back to Next, and it stays off the Next '
+        'List until the time opens', (tester) async {
+      try {
+        await mount(tester);
+
+        await tapCard(tester, 'Defer');
+        await tapChooser(tester, 'defer_chooser_time_context');
+        await pickThursday(tester);
+
+        // Before Close Day nothing is written: the time is held in memory.
+        expect((await currentAction(tester, _first))!.timeContext, isNull);
+        expect((await tester.runAsync(() => db.todoDao.getTodo(_first)))!.intent,
+            'maybe');
+
+        await closeDay(tester);
+
+        // Close Day: the time is written, and the Outcome is on Next, where
+        // the time holds it back.
+        expect((await currentAction(tester, _first))!.timeContext,
+            '{"days":[4]}');
+        expect((await tester.runAsync(() => db.todoDao.getTodo(_first)))!.intent,
+            'next');
+        expect(await disposition(tester, _first), 'leave');
+
+        final nextIds = await tester.runAsync(
+          () => _idsOf(container, nextProvider,
+              done: (ids) => ids.contains(_control)),
+        );
+        expect(nextIds, contains(_control));
+        expect(nextIds, isNot(contains(_first)));
+
+        // On Thursday its time opens and it is back.
+        clock = _thursday;
+        container.invalidate(timeContextBoundaryTickProvider);
+        container.invalidate(plannedDayTimeProvider);
+        final backIds = await tester.runAsync(
+          () => _idsOf(container, nextProvider,
+              done: (ids) => ids.contains(_first)),
+        );
+        expect(backIds, contains(_first));
       } finally {
         await unmount(tester);
       }

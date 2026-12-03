@@ -63,7 +63,7 @@ To build a hybrid productivity application that merges the rigid organizational 
 * **Session Review (Wrap-Up):** The Focus screen offers this entry whenever a session is open, including one with an empty Plan; Settings has none. Ending the session with unfinished tasks opens the session review screen. For each pending task the user chooses **Done** — the same Action-complete write and verdict sheet as the Focus screen's Done, final at once — or one of three dispositions:
     * **Roll Over** — the task stays on Next and is pre-checked in the next plan summary. When its time does not open on that plan's day, Roll Over says so; more work already answered for is then left out.
     * **Return to Next** — the task stays on Next, unchanged.
-    * **Defer** — to Someday/Maybe, or to a Time context on its current Action: it stays on Next and is not pre-checked. With no current Action, only Someday/Maybe is offered.
+    * **Defer** — to Someday/Maybe, or to a Time context on its current Action: the Outcome ends on Next, not pre-checked. With no current Action, only Someday/Maybe is offered.
     Done tasks show read-only. If every Outcome on the Plan, and every Outcome engaged off-Plan during the session, is already done, the session closes immediately; otherwise the user goes through Evening Shutdown. Close Day records each Disposition with the closed FocusSession and writes any chosen Time context.
 
 ### Epic 3: Dynamic Timeboxing & Pomodoro Engine

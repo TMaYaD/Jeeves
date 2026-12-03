@@ -114,6 +114,9 @@ duplicated into each Trigger.
   Someday/Maybe gives it `maybe`. Both are held until Close Day, so going back
   and choosing again replaces them and leaves nothing behind. For what the
   values mean, [CONTEXT.md § Engagement](../CONTEXT.md#engagement).
+- A Time context brings a Someday/Maybe Outcome back to Next: a time gates
+  Next and no other List, so one left on Someday/Maybe would never come back
+  at the hour the user chose.
 
 ## Habits in Evening Shutdown
 

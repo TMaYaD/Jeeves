@@ -763,6 +763,8 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///   [focus_session_tasks], off-Plan engaged Outcomes to
   ///   [focus_session_dispositions]. The Plan never auto-grows from
   ///   an off-Plan disposition (ADR-0002).
+  /// - An Outcome deferred to a time ends on Next: one that was on
+  ///   Someday/Maybe has its intent updated to 'next' on [todos].
   /// - A deferred time is written on the Outcome's current Action, when the
   ///   Disposition is a 'leave' and that Action is still the current one.
   /// - The session is closed (ended_at set, current_task_id cleared).
@@ -787,6 +789,9 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     // Whether a deferred time was written, so the views that read the Actions
     // are notified once the transaction has committed.
     var wroteDeferredTime = false;
+    // Whether an Outcome deferred to a time moved back to Next, so the views
+    // that read the Outcomes are notified too.
+    var changedIntent = false;
 
     await attachedDatabase.capturing(() async {
       final session = await (select(focusSessions)
@@ -894,16 +899,25 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       // Outcome leaves the session with the time the user gave it, or with
       // none.
       //
-      // It is written only when all three hold: the Outcome is on the Review
-      // surface, its Disposition is a 'leave' — a time is what a 'leave' means
-      // here — and the Action the user chose is still the Outcome's current
-      // one. A replaced Action, an Outcome that has lost its current Action,
-      // or a named window that has been deleted all leave the Outcome
-      // plainly 'leave': still on Next, held back by no time. The session
-      // still closes; the user is never held up.
+      // The Outcome ends on Next. A time is a commitment to a moment, and
+      // Next is the List a time gates: an Outcome the user left on
+      // Someday/Maybe and then put on the Plan by hand comes back to Next,
+      // the same stance the re-clarify prompt's Defer takes. Left on
+      // Someday/Maybe it would never come back at all, because a time hides
+      // an Outcome on Next and no other List.
+      //
+      // The time itself is written only when all three hold: the Outcome is
+      // on the Review surface, its Disposition is a 'leave' — a time is what
+      // a 'leave' means here — and the Action the user chose is still the
+      // Outcome's current one. A replaced Action, an Outcome that has lost
+      // its current Action, or a named window that has been deleted all
+      // leave the Outcome plainly 'leave': on Next, held back by no time.
+      // The session still closes; the user is never held up.
       for (final entry in deferredTimes.entries) {
         if (!surfaceTaskIds.contains(entry.key)) continue;
         if (dispositions[entry.key] != 'leave') continue;
+        final moved = await _setIntentNext(entry.key, tsInstant, tsCanonical);
+        if (moved) changedIntent = true;
         final current =
             await attachedDatabase.actionDao.getCurrentAction(entry.key);
         if (current == null || current.id != entry.value.actionId) continue;
@@ -936,6 +950,53 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       attachedDatabase.notifyActionsViewWrite();
       attachedDatabase.notifyTodosViewWrite();
     }
+    if (changedIntent) attachedDatabase.notifyTodosViewWrite();
+  }
+
+  /// Puts the Outcome [todoId] on Next, and says whether it moved.
+  ///
+  /// An Outcome deferred to a time ends on Next, so one that was on
+  /// Someday/Maybe comes back: a time hides an Outcome on Next and no other
+  /// List, so left there it would never come back at the hour the user
+  /// chose. This is the stance the re-clarify prompt's Defer takes too
+  /// (`RoutingKind.nextAction` sets Intent 'next').
+  ///
+  /// An Intent edit is a clarifying micro-act per CONTEXT.md, so
+  /// `last_clarified_at` is stamped alongside — the same the 'maybe'
+  /// Disposition does on the way to Someday/Maybe.
+  ///
+  /// Called inside the caller's transaction: the write and the Disposition
+  /// it belongs to land together, or not at all.
+  Future<bool> _setIntentNext(
+    String todoId,
+    DateTime tsInstant,
+    String tsCanonical,
+  ) async {
+    final todo =
+        await (select(todos)..where((t) => t.id.equals(todoId))).getSingleOrNull();
+    if (todo == null || todo.intent != 'maybe') return false;
+    await customUpdate(
+      'UPDATE todos SET intent = ?, updated_at = ?, last_clarified_at = ? '
+      'WHERE id = ?',
+      variables: [
+        Variable('next'),
+        Variable(tsCanonical),
+        Variable(tsCanonical),
+        Variable(todoId),
+      ],
+      updates: {todos},
+      updateKind: UpdateKind.update,
+    );
+    attachedDatabase.opCapture.write(
+      collection: todosCollection,
+      entityId: todoId,
+      fields: {
+        'intent': 'next',
+        'updated_at': encodeInstant(tsInstant),
+        'last_clarified_at': encodeInstant(tsInstant),
+      },
+    );
+    return true;
   }
 
   /// Returns the task IDs with [disposition] = 'rollover' from the most
