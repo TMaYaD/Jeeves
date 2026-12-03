@@ -87,7 +87,13 @@ void main() {
       expect(find.text('Review Next'), findsOneWidget);
       await notifier.goToStep(PeriodicReviewNotifier.kStepSummary);
       await _settle(tester);
-      expect(find.text('Next routed'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('review_summary_next')),
+          matching: find.text('Next'),
+        ),
+        findsOneWidget,
+      );
       await _dispose(tester);
     });
 

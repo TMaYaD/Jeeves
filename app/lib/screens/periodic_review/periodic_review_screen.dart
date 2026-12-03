@@ -57,6 +57,8 @@ class PeriodicReviewScreen extends ConsumerStatefulWidget {
 class _PeriodicReviewScreenState
     extends ConsumerState<PeriodicReviewScreen> {
   late final CeremonyInProgressNotifier _ceremonyNotifier;
+  late final PeriodicReviewNotifier _reviewNotifier;
+  late final AppLifecycleListener _lifecycleListener;
   int? _budgetMinutes;
   bool _starting = false;
   String? _startError;
@@ -105,6 +107,17 @@ class _PeriodicReviewScreenState
     // Capture the notifier now so dispose() can call exit() without
     // touching `ref` after the widget has been unmounted.
     _ceremonyNotifier = ref.read(ceremonyInProgressProvider.notifier);
+    _reviewNotifier = ref.read(periodicReviewProvider.notifier);
+    // The sitting clock runs only while the review is on screen. The app
+    // going to the background is leaving it; a system dialog over the app
+    // is not, so `onInactive` is left alone.
+    _lifecycleListener = AppLifecycleListener(
+      onHide: _reviewNotifier.onAppHidden,
+      onShow: _reviewNotifier.onAppShown,
+    );
+    // A sitting's state outlives the screen: coming back to a sitting
+    // restarts the clock.
+    _reviewNotifier.onReviewScreenMounted();
     // hold the Nudge while this Ceremony performance is in progress.
     // Defer `enter()` to the post-frame callback — Riverpod 3.x forbids
     // notifier mutation during the build phase, which initState is part of.
@@ -126,6 +139,9 @@ class _PeriodicReviewScreenState
 
   @override
   void dispose() {
+    // Leaving the screen leaves the sitting: the clock stops here.
+    _lifecycleListener.dispose();
+    _reviewNotifier.onReviewScreenUnmounted();
     // Defer `exit()` to a microtask — unmount runs while the widget tree is
     // locked, and Riverpod forbids notifier mutation during that phase (the
     // mirror of the deferred `enter()` above). The notifier guards against

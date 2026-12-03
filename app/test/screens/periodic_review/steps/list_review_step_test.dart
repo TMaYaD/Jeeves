@@ -64,6 +64,7 @@ Widget _harness({
   String? Function(Todo)? subtextFor,
   required VoidCallback onRetry,
   required void Function(int, RoutingKind) onRecordRouting,
+  required void Function(Todo) onKept,
   required VoidCallback onAdvance,
 }) {
   return ProviderScope(
@@ -85,6 +86,7 @@ Widget _harness({
           subtextFor: subtextFor,
           onRetry: onRetry,
           onRecordRouting: onRecordRouting,
+          onKept: onKept,
           onAdvance: onAdvance,
         ),
       ),
@@ -116,6 +118,7 @@ void main() {
         loadErrorTitle: "Couldn't load Foo",
         onRetry: () => retried = true,
         onRecordRouting: (_, _) {},
+        onKept: (_) {},
         onAdvance: () {},
       ));
 
@@ -139,6 +142,7 @@ void main() {
         ),
         onRetry: () {},
         onRecordRouting: (_, _) {},
+        onKept: (_) {},
         onAdvance: () {},
       ));
 
@@ -158,6 +162,7 @@ void main() {
         ),
         onRetry: () {},
         onRecordRouting: (_, _) {},
+        onKept: (_) {},
         onAdvance: () {},
       ));
 
@@ -181,6 +186,7 @@ void main() {
         ),
         onRetry: () {},
         onRecordRouting: (_, _) {},
+        onKept: (_) {},
         onAdvance: () {},
       ));
 
@@ -207,6 +213,7 @@ void main() {
         headline: 'Still worth doing?',
         onRetry: () {},
         onRecordRouting: (_, _) {},
+        onKept: (_) {},
         onAdvance: () {},
       ));
 
@@ -227,6 +234,7 @@ void main() {
         subtextFor: (t) => 'Subtext for ${t.id}',
         onRetry: () {},
         onRecordRouting: (_, _) {},
+        onKept: (_) {},
         onAdvance: () {},
       ));
 
@@ -261,6 +269,7 @@ void main() {
         processLabels: const {ProcessAction.keep: 'Keep on Test'},
         onRetry: () {},
         onRecordRouting: (i, k) => recorded.add(MapEntry(i, k)),
+        onKept: (_) {},
         onAdvance: () => advances++,
       ));
 
@@ -297,6 +306,7 @@ void main() {
         },
         onRetry: () {},
         onRecordRouting: (i, k) => recorded.add(MapEntry(i, k)),
+        onKept: (_) {},
         onAdvance: () => advances++,
       ));
 
@@ -339,6 +349,7 @@ void main() {
         },
         onRetry: () {},
         onRecordRouting: (i, k) => recorded.add(MapEntry(i, k)),
+        onKept: (_) {},
         onAdvance: () => advances++,
       ));
 
@@ -348,6 +359,73 @@ void main() {
       expect(recorded.single.key, 1,
           reason: 'routing must be recorded at the live cursor index');
       expect(advances, 1);
+    });
+  });
+
+  group('ListReviewStep — keep is reported to the parent', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    testWidgets('Keep reports the item as kept and advances', (tester) async {
+      final todo = await _insertTodo(db, id: 't1');
+      var advances = 0;
+      final kept = <Todo>[];
+      await tester.pumpWidget(_harness(
+        db: db,
+        nav: SnapshotNav<Todo>(items: [todo]),
+        emptyState: const ListReviewEmpty(
+          icon: Icons.star_border,
+          title: 'Empty',
+          subtitle: 'Tap Next',
+        ),
+        processInclude: const {ProcessAction.keep},
+        processLabels: const {ProcessAction.keep: 'Keep on Test'},
+        onRetry: () {},
+        onRecordRouting: (_, _) {},
+        onKept: kept.add,
+        onAdvance: () => advances++,
+      ));
+
+      await tester.tap(find.text('Keep on Test'));
+      await tester.pumpAndSettle();
+
+      expect(kept, hasLength(1));
+      expect(kept.single.id, 't1');
+      expect(advances, 1);
+    });
+
+    testWidgets('a destination is a move, not a keep', (tester) async {
+      final todo = await _insertTodo(db, id: 't1');
+      final kept = <Todo>[];
+      await tester.pumpWidget(_harness(
+        db: db,
+        nav: SnapshotNav<Todo>(items: [todo]),
+        emptyState: const ListReviewEmpty(
+          icon: Icons.star_border,
+          title: 'Empty',
+          subtitle: 'Tap Next',
+        ),
+        processInclude: const {ProcessAction.keep},
+        // Drop everything except Trash so the test taps unambiguously.
+        processExcept: const {
+          ProcessAction.next,
+          ProcessAction.waitingFor,
+          ProcessAction.someday,
+          ProcessAction.done,
+          ProcessAction.nextActionDialog,
+        },
+        onRetry: () {},
+        onRecordRouting: (_, _) {},
+        onKept: kept.add,
+        onAdvance: () {},
+      ));
+
+      await tester.tap(find.text('Trash'));
+      await tester.pumpAndSettle();
+
+      expect(kept, isEmpty);
     });
   });
 
@@ -379,6 +457,7 @@ void main() {
         },
         onRetry: () {},
         onRecordRouting: (_, _) {},
+        onKept: (_) {},
         onAdvance: () {},
       ));
 
@@ -422,6 +501,7 @@ void main() {
         ),
         onRetry: () {},
         onRecordRouting: (_, _) {},
+        onKept: (_) {},
         onAdvance: () {},
       ));
 
@@ -450,6 +530,7 @@ void main() {
         ),
         onRetry: () {},
         onRecordRouting: (i, k) => recorded.add(MapEntry(i, k)),
+        onKept: (_) {},
         onAdvance: () => advances++,
       ));
 
@@ -500,6 +581,7 @@ void main() {
         ),
         onRetry: () {},
         onRecordRouting: (i, k) => recorded.add(MapEntry(i, k)),
+        onKept: (_) {},
         onAdvance: () => advances++,
       ));
 
@@ -542,6 +624,7 @@ void main() {
         ),
         onRetry: () {},
         onRecordRouting: (i, k) => recorded.add(MapEntry(i, k)),
+        onKept: (_) {},
         onAdvance: () => advances++,
       ));
 

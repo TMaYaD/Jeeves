@@ -44,7 +44,7 @@ class ListReviewEmpty {
 /// [SnapshotNav<T>], `loadError`, `routings`, and (optionally) `personTags`
 /// from [periodicReviewProvider] and passes them in. The widget itself reads
 /// no provider state at all — it dispatches back to the parent via [onRetry],
-/// [onRecordRouting], and [onAdvance].
+/// [onRecordRouting], [onKept], and [onAdvance].
 ///
 /// Per-step axes are exposed as configuration:
 /// - [processInclude] / [processExcept] / [processLabels] flow straight
@@ -72,6 +72,7 @@ class ListReviewStep<T extends Todo> extends ConsumerWidget {
     required this.loadErrorTitle,
     required this.onRetry,
     required this.onRecordRouting,
+    required this.onKept,
     required this.onAdvance,
     this.subtextFor,
     this.currentActionTextFor,
@@ -123,6 +124,16 @@ class ListReviewStep<T extends Todo> extends ConsumerWidget {
   /// before [onAdvance] for every action whose [ProcessAction.toRoutingKind]
   /// is non-null (`keep` / `reclarify` back-out skip the record).
   final void Function(int index, RoutingKind kind) onRecordRouting;
+
+  /// Records that the user kept the current item.
+  ///
+  /// A Keep writes nothing that tells a later summary "kept" from "skipped":
+  /// both stamp the Outcome the same way. The step therefore tells its
+  /// parent, which keeps the count in the sitting's own state.
+  ///
+  /// Called only for a Keep — a destination is a move, and the routing
+  /// record already says so.
+  final void Function(T todo) onKept;
 
   /// Advances the per-step cursor. Always called after a successful
   /// route, after `keep`, and after a Re-clarify… sub-flow's bubbled
@@ -194,6 +205,7 @@ class ListReviewStep<T extends Todo> extends ConsumerWidget {
         lastAction: routings[index]?.toProcessAction(),
         onAfterRoute: (action) async {
           if (action == ProcessAction.keep) {
+            onKept(todo);
             onAdvance();
             return;
           }
