@@ -7,6 +7,7 @@ import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/screens/waiting_for/waiting_for_screen.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
 void main() {
   testWidgets('grouped Outcomes share metadata and retain detail routing', (
@@ -19,6 +20,7 @@ void main() {
       createdAt: DateTime(2030),
       intent: 'next',
       energyLevel: 'high',
+      priority: 2,
       timeEstimate: 125,
       dueDate: DateTime(2030, 3, 15),
     );
@@ -60,6 +62,8 @@ void main() {
     expect(find.byType(OutcomeRow), findsOneWidget);
     expect(find.text('High'), findsOneWidget);
     expect(find.text('Mar 15, 2030'), findsOneWidget);
+    expect(find.byType(PriorityLabel), findsOneWidget);
+    expect(find.text('Medium'), findsOneWidget);
     await tester.tap(find.text('2h 5m'));
     await tester.pumpAndSettle();
     expect(openedOutcomeId, 'report');

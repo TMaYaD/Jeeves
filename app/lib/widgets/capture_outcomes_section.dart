@@ -511,6 +511,7 @@ Widget _linkedOutcomeRow({
   return OutcomeRow(
     key: key,
     title: item.outcome.title,
+    priority: item.outcome.priority,
     titleStyle: const TextStyle(fontWeight: FontWeight.w600),
     framed: true,
     backgroundColor: _surfaceGray,

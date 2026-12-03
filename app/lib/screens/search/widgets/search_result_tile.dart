@@ -18,6 +18,8 @@ class SearchResultTile extends StatelessWidget {
 
     return OutcomeRow(
       title: result.title,
+      // A Capture has no Priority of its own.
+      priority: result.todo?.priority,
       titleStyle: TextStyle(
         fontWeight: result.matchedFields.contains(SearchMatchField.title)
             ? FontWeight.w700

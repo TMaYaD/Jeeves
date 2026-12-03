@@ -78,6 +78,7 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
                   else
                     ...sortedTasks.map((t) => OutcomeRow(
                           title: t.title,
+                          priority: t.priority,
                           timeEstimateMinutes: t.timeEstimate,
                           dueDate: t.dueDate,
                           framed: true,

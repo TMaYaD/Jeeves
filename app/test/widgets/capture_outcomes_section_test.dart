@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/clarify_mode.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -30,6 +31,7 @@ import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
 import '../test_helpers.dart';
 
@@ -278,8 +280,12 @@ void main() {
         type: const Value('context'),
         userId: const Value(_userId),
       ));
-      await db.todoDao
-          .insertOutcome(id: 'o1', title: 'Tidy the shed', userId: _userId);
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Tidy the shed',
+        userId: _userId,
+        priority: OutcomePriority.high,
+      );
       await db.todoDao.applyRouting(
         'o1',
         to: RoutingKind.nextAction,
@@ -293,6 +299,7 @@ void main() {
       expect(find.text('Tidy the shed'), findsOneWidget);
       expect(find.text('Clear the bench'), findsOneWidget);
       expect(find.text('@home'), findsOneWidget);
+      expect(find.byType(PriorityLabel), findsOneWidget);
     });
 
   });

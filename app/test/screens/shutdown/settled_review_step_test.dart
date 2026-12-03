@@ -16,14 +16,16 @@ import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart'
     show activeSessionAddedDuringExecutionTaskIdsProvider;
 import 'package:jeeves/screens/shutdown/steps/settled_review_step.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
 import '../../test_helpers.dart';
 
-Todo _todo(String id, String title) => Todo(
+Todo _todo(String id, String title, {int? priority}) => Todo(
       id: id,
       title: title,
       createdAt: DateTime.now(),
       intent: 'next',
+      priority: priority,
       userId: 'local',
     );
 
@@ -84,7 +86,7 @@ void main() {
   testWidgets('renders one heading per non-empty group, in render order',
       (tester) async {
     await tester.pumpWidget(_step({
-      SessionSettlement.done: [_todo('d', 'Shipped it')],
+      SessionSettlement.done: [_todo('d', 'Shipped it', priority: 1)],
       SessionSettlement.next: [_todo('n', 'Half-drafted it')],
       SessionSettlement.waitingFor: [_todo('w', 'Asked Trixy')],
       SessionSettlement.someday: [_todo('s', 'Parked it')],
@@ -101,6 +103,7 @@ void main() {
     }
 
     expect(find.byType(OutcomeRow), findsNWidgets(4));
+    expect(find.byType(PriorityLabel), findsOneWidget);
     // Every group is headed, and the headings run in the declared order.
     final headings = tester
         .widgetList<Text>(find.byType(Text))

@@ -10,6 +10,7 @@ import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/search/search_screen.dart';
 import 'package:jeeves/screens/search/widgets/search_filter_bar.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -50,7 +51,7 @@ Todo _fakeTodo() => Todo(
       title: 'Fake task',
       notes: null,
       doneAt: null,
-      priority: null,
+      priority: 2,
       dueDate: null,
       createdAt: DateTime(2024, 1, 1),
       updatedAt: null,
@@ -302,6 +303,35 @@ void main() {
 
       expect(find.byType(OutcomeRow), findsOneWidget);
       expect(find.textContaining('completed tasks'), findsNothing);
+      expect(find.byType(PriorityLabel), findsOneWidget);
+    });
+
+    testWidgets('a Capture result carries no Priority label', (tester) async {
+      // A Capture is not an Outcome: it has no Priority of its own to show.
+      await tester.pumpWidget(
+        _buildScreen(
+          resultsStream: Stream.value([
+            SearchResult(
+              capture: Capture(
+                id: 'c1',
+                title: 'Buy milk',
+                notes: null,
+                captureSource: 'manual',
+                createdAt: DateTime(2024, 1, 1),
+                clarifiedAt: null,
+                updatedAt: null,
+                userId: 'local',
+              ),
+              tags: const [],
+              matchedFields: const {},
+            ),
+          ]),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(OutcomeRow), findsOneWidget);
+      expect(find.byType(PriorityLabel), findsNothing);
     });
   });
 }

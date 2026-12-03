@@ -11,6 +11,7 @@ import 'package:jeeves/providers/timeboxed_limit_provider.dart';
 import 'package:jeeves/screens/planning/steps/scheduled_review_step.dart';
 import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
 /// The planning draft without its database preloads: this test renders one step.
 class _PlanningWithNoDatabase extends FocusSessionPlanningNotifier {
@@ -45,7 +46,7 @@ void main() {
   testWidgets('scheduled Outcomes use read-only rows in due-date order', (
     tester,
   ) async {
-    Todo todo(String id, DateTime? due) => Todo(
+    Todo todo(String id, DateTime? due, {int? priority}) => Todo(
       id: id,
       title: id,
       userId: 'local',
@@ -53,6 +54,7 @@ void main() {
       intent: 'next',
       dueDate: due,
       timeEstimate: 30,
+      priority: priority,
     );
     await tester.pumpWidget(
       ProviderScope(
@@ -72,7 +74,7 @@ void main() {
             (_) => Stream.value([
               todo('No due date', null),
               todo('Later', DateTime(2030, 3, 16)),
-              todo('Earlier', DateTime(2030, 3, 15)),
+              todo('Earlier', DateTime(2030, 3, 15), priority: 1),
             ]),
           ),
         ],
@@ -92,11 +94,12 @@ void main() {
       ),
       findsNothing,
     );
+    expect(find.byType(PriorityLabel), findsOneWidget);
   });
 
   testWidgets('the timeline lays out the Plan in Plan order, not due-date order',
       (tester) async {
-    Todo todo(String id, DateTime? due) => Todo(
+    Todo todo(String id, DateTime? due, {int? priority}) => Todo(
       id: id,
       title: id,
       userId: 'local',
@@ -104,6 +107,7 @@ void main() {
       intent: 'next',
       dueDate: due,
       timeEstimate: 30,
+      priority: priority,
     );
     await tester.pumpWidget(
       ProviderScope(

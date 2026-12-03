@@ -122,6 +122,14 @@ Our color palette is designed for a **light** color mode, prioritizing clarity a
 
 **Amber (`#F59E0B`) means "worth your eye, not your action."** One meaning covering its uses: the capacity bar's approaching-a-limit segment (§ Capacity bar), the sync indicator's calm state (§ Sync health), and the start of the sprint ring's overtime blend, which runs from amber to red. Read narrowly as "warn", the later uses would look like drift; read as above, they are the same statement about the same kind of thing. **Amber is spent on those three.** Red means a limit has been passed: the capacity bar over capacity, and a Timeboxed Action's sprint dots started past the limit. It is not available for a transient or in-progress state — see § Sync health for why a "working on it" indicator should not be a colour at all.
 
+**Priority** colours come from the logo palette and never from red or amber:
+
+| Level | Fill | Word |
+|---|---|---|
+| High | peach `#FDBA74` | INK `#1A1A2E` |
+| Medium | butter `#FDE68A` | INK `#1A1A2E` |
+| Low | sky `#60A5FA` | INK `#1A1A2E` |
+
 ### Typography
 Our brand font is **Manrope**, used consistently across every surface of the app. Manrope ships as an embedded variable font (`assets/fonts/Manrope-VariableFont_wght.ttf`) so the app works without internet access.
 *   **Headlines**: `Manrope` - Modern and highly legible for titles and headings.
@@ -537,18 +545,18 @@ the screen. The absence is deliberate.
 
 The contracts and inventory below map each Outcome surface to its representation.
 Attribute vocabulary follows [CONTEXT.md](../CONTEXT.md#language); shared labels and chips live in
-[`meta_chip.dart`](../app/lib/widgets/meta_chip.dart). The inventory maps each
-surface to its representation contract; deliberate differences are listed with
-their reasons so that a new surface can reuse the same contract.
+[`meta_chip.dart`](../app/lib/widgets/meta_chip.dart). Deliberate differences
+are listed with their reasons.
 
 ### Component contracts
 
 | Representation | Fields and layout | Interaction contract |
 |---|---|---|
 | `OutcomeMetaLine` | Read-only chips, ordered energy · estimate · time logged · due · place. Unset attributes omitted; the caller supplies the attributes it shows. The place chip is grey-blue and rides the Next list's rows and Daily Planning's Up Next rows. | No gestures; the containing surface owns the tap target. |
+| [`PriorityLabel`](../app/lib/widgets/priority_label.dart) | The level's word on its fill, 4px radius, no icon, never muted, absent with no Priority. First in the metadata of every [`OutcomeRow`](../app/lib/widgets/outcome_row.dart) and under the title on [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart). Read out as "Priority: High". | No gestures. |
 | [`AddedDuringTheDayTag`](../app/lib/widgets/added_during_the_day_tag.dart) | Text tag `Added during the day`, marking an Outcome added to the Plan during Execution rather than chosen in Planning. Last item in the row's meta line. 12sp medium `#4B5563` on `#F3F4F6`, 4px radius, no icon; the text carries the state, not colour. Shown on the Now screen's Plan list and on the Evening Shutdown unfinished-Outcome card and Settled rows. | No gestures; the containing surface owns the tap target. |
-| [`OutcomeRow`](../app/lib/widgets/outcome_row.dart) | Optional leading slot, title (normal, muted or struck), secondary line, metadata (default `OutcomeMetaLine`), optional trailing slot. Flat or framed with r12 border and h16/v12 padding. | Whole-row tap and long-press callbacks. No ink or chevron when no tap callback exists. |
-| [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Banner (icon, text, tone), people chips, title, current Action, notes, optional metadata and actions. Absent Action and notes are omitted. | Injected `ProcessToHandlers` or resolution buttons. |
+| [`OutcomeRow`](../app/lib/widgets/outcome_row.dart) | Optional leading slot, title (normal, muted or struck), secondary line, metadata (default `OutcomeMetaLine`, preceded by the `PriorityLabel` when the Outcome has a Priority), optional trailing slot. Flat or framed with r12 border and h16/v12 padding. | Whole-row tap and long-press callbacks. No ink or chevron when no tap callback exists. |
+| [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Banner (icon, text, tone), people chips, title, the `PriorityLabel` under the title when the Outcome has a Priority, current Action, notes, optional metadata and actions. Absent Action and notes are omitted. | Injected `ProcessToHandlers` or resolution buttons. |
 | Outcome detail / [`OutcomeAttributeStrip`](../app/lib/widgets/outcome_attribute_strip.dart) | Title → editable attribute strip → contexts → people → Plan → notes. Strip uses the metadata order with shared attribute editors. | Each editable chip has an ancestor tap target; logged time stays read-only. |
 | [`PlaceChip`](../app/lib/widgets/place_chip.dart) | Quiet "Place", or the Place's name — "Pin" for a one-time pin without one. Grey-blue `#4A5568` when set, grey `#9CA3AF` when not. The clarify card's Place chip reads the same and opens the same picker. | Opens the place picker; the chip is the target. |
 | Place picker — [`place_picker_sheet.dart`](../app/lib/widgets/place_picker_sheet.dart) | The user's named places, most recently used first, with a name search; "New place…", "Drop a pin…", "Clear place". | Chooses a Place: for the current Action, or for the Action a clarified Capture will create. |

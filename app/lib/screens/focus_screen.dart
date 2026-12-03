@@ -251,6 +251,7 @@ class FocusScreen extends ConsumerWidget {
                             ...carriedOver
                                 .map((t) => OutcomeRow(
                                   title: t.title,
+                                  priority: t.priority,
                                   muted: true,
                                   timeEstimateMinutes: t.timeEstimate,
                                   leading: const Icon(Icons.update_outlined,
@@ -351,6 +352,7 @@ Widget _focusOutcomeRow(
   // and removes Start because the Outcome is handled for this session.
   return OutcomeRow(
     title: todo.title,
+    priority: todo.priority,
     struck: isDone || isSettled,
     onTap: () => context.push('/task/${todo.id}'),
     meta: estimate == null && todo.dueDate == null && !addedDuringTheDay
