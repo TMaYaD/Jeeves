@@ -70,6 +70,14 @@ on Done, even with skips, preserving the full-review behaviour. An unfinished
 review expires seven days after opening and starts fresh. Nudge cadence and
 in-progress suppression continue to apply.
 
+The summary counts what the sitting did. An Outcome was **kept** when its last
+verdict left it on the List under review, **moved** when that verdict named
+another destination (Done and Trash included), and **skipped** when the step
+walked past it without a verdict. An Outcome counts once: a later Keep or Skip
+does not undo a move. The Inbox row counts Captures **clarified** and
+**skipped**. The time the summary reports counts only while the review is on
+screen.
+
 ## Nudge visibility
 
 A Nudge's visibility is computed on every read, never stored. Only two facts are

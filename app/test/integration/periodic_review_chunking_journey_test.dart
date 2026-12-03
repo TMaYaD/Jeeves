@@ -18,6 +18,19 @@ import '../helpers/periodic_review_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
+/// The summary's opening line: the sitting's item count and its time.
+String sittingLine(WidgetTester tester) => tester
+    .widget<Text>(find.byKey(const Key('review_summary_sitting_line')))
+    .data!;
+
+/// The value shown on the summary row with [key].
+String rowValue(WidgetTester tester, String key) {
+  final row = find.byKey(Key(key));
+  final texts = tester.widgetList<Text>(
+      find.descendant(of: row, matching: find.byType(Text)));
+  return texts.last.data!;
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
   late Directory storeDirectory;
@@ -174,6 +187,13 @@ void main() {
     }
     final skippedId = container.read(periodicReviewProvider).nextNav.current!.id;
     await skipToSummary(tester);
+    // The summary says what the sitting did: six Captures set aside, two
+    // Outcomes kept and four walked past.
+    await pumpUntilFound(tester, find.text('0 clarified · 6 skipped'));
+    expect(sittingLine(tester), contains('12 items'));
+    expect(rowValue(tester, 'review_summary_inbox'), '0 clarified · 6 skipped');
+    expect(rowValue(tester, 'review_summary_next'), '2 kept · 4 skipped');
+    expect(rowValue(tester, 'review_summary_waiting_for'), 'Nothing to review');
     await tap(tester, find.byKey(const Key('periodic_review_done')));
     expect(container.read(periodicReviewLastCompletedProvider), isNull);
     // A finished short session counts as the last Weekly Review: the review
@@ -213,6 +233,10 @@ void main() {
     // Everything is the default: proceed without choosing a budget.
     await tap(tester, find.byKey(const Key('periodic_review_next_step')));
     await skipToSummary(tester);
+    // Everything is on the table now: six Captures and ten Outcomes, all of
+    // them walked past.
+    expect(sittingLine(tester), contains('16 items'));
+    expect(rowValue(tester, 'review_summary_next'), '10 skipped');
     await tap(tester, find.byKey(const Key('periodic_review_done')));
     expect(container.read(periodicReviewLastCompletedProvider), isNotNull);
     // Read in the real zone: the provider arms a week-long timer, which the
