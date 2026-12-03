@@ -333,7 +333,7 @@ void main() {
 
         final outcome = await _row(db, outcomeId);
         expect(outcome.priority, 2,
-            reason: 'the Priority is the Outcome's, on every destination');
+            reason: 'the Priority is on the Outcome, on every destination');
       }
     });
 
