@@ -14,6 +14,10 @@
 ///   (used to restore the "previously selected" affordance on Back).
 /// - Provide [onAfterRoute] — called once the user commits a routing decision.
 ///   The callee records the routing in ceremony state and advances the cursor.
+/// - Provide [onAdvance] — moves the cursor one Capture forward and records
+///   **no** routing. The step uses it for the n-m verdict and for the
+///   **Continue** button it offers when the Capture on screen has been
+///   deleted during the sitting.
 /// - Provide [onLoad] — called on the first frame when the snapshot is not
 ///   yet loaded; the callee kicks the load from the relevant notifier.
 /// - Provide [tally] — the clarified / skipped count of the snapshot, read
@@ -33,6 +37,7 @@
 /// step is a bug, not a feature.
 library;
 
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -205,7 +210,7 @@ class ClarifyStep extends StatefulWidget {
     required this.nav,
     required this.routings,
     required this.onAfterRoute,
-    this.onAfterComplete,
+    required this.onAdvance,
     this.onLoad,
     this.retention,
     this.tally,
@@ -225,12 +230,16 @@ class ClarifyStep extends StatefulWidget {
   /// routing in ceremony state and advances the cursor.
   final Future<void> Function(ProcessAction action) onAfterRoute;
 
-  /// Called after the n-m verdict lands on the current Capture. The caller
-  /// advances the cursor and records **no** routing: in n-m mode the user
-  /// picked no destination, so there is nothing for the "previously selected"
-  /// affordance to restore on Back — the Capture's carved Outcomes are in the
-  /// database and the card re-renders them.
-  final Future<void> Function()? onAfterComplete;
+  /// Moves the cursor one Capture forward and records **no** routing.
+  ///
+  /// Two things use it. The n-m verdict: the user picked no destination, so
+  /// there is nothing for the "previously selected" affordance to restore on
+  /// Back — the Capture's carved Outcomes are in the database and the card
+  /// re-renders them. And the **Continue** button on the "This item is no
+  /// longer here" page, which the step offers when the Capture on screen was
+  /// deleted during the sitting: the walk would otherwise strand the user on
+  /// a Capture that is no longer there.
+  final Future<void> Function() onAdvance;
 
   /// Called once on the first frame when [nav] is not yet loaded, so the
   /// caller can kick the snapshot load.
@@ -331,7 +340,15 @@ class _ClarifyStepState extends State<ClarifyStep> {
       // clarify_card.dart → process_to_handlers.dart.
       lastAction: widget.routings[index]?.toProcessAction(),
       onAfterRoute: widget.onAfterRoute,
-      onCaptureCompleted: widget.onAfterComplete,
+      onCaptureCompleted: widget.onAdvance,
+      // The Capture on screen can be deleted while the user has it open. The
+      // step offers the way out itself, so all three hosts show the same one:
+      // Continue moves on to the next Capture, and the walk carries on.
+      missingCta: TextButton(
+        key: const Key('clarify_missing_continue'),
+        onPressed: () => unawaited(widget.onAdvance()),
+        child: const Text('Continue'),
+      ),
       retention: widget.retention,
       onProcessingChanged: widget.onProcessingChanged,
     );

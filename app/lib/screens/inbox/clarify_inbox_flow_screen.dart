@@ -142,7 +142,10 @@ class _ClarifyInboxFlowScreenState
 
   /// The n-m verdict landed: the Capture is done, so move on. No routing to
   /// record — the n-m verdict picks no destination.
-  Future<void> _onAfterComplete() async {
+  ///
+  /// The same advance is what Continue does when the Capture on screen has
+  /// been deleted during the sitting.
+  Future<void> _advance() async {
     if (!mounted) return;
     setState(() => _nav = _nav.next());
   }
@@ -229,7 +232,7 @@ class _ClarifyInboxFlowScreenState
       retention: _retention,
       onLoad: _loadSnapshot,
       onAfterRoute: _onAfterRoute,
-      onAfterComplete: _onAfterComplete,
+      onAdvance: _advance,
       onProcessingChanged: _onProcessingChanged,
     );
   }

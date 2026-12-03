@@ -47,6 +47,7 @@ void main() {
         nav: const SnapshotNav<String>(),
         routings: const {},
         onAfterRoute: (_) async {},
+        onAdvance: () async {},
       )));
       // pump (not pumpAndSettle) — the default spinner is animated, so
       // pumpAndSettle would time out waiting for it to stop.
@@ -62,6 +63,7 @@ void main() {
         nav: const SnapshotNav<String>(),
         routings: const {},
         onAfterRoute: (_) async {},
+        onAdvance: () async {},
         onLoad: () => loadCalls++,
       )));
       await tester.pump();
@@ -78,6 +80,7 @@ void main() {
         nav: emptyNav,
         routings: const {},
         onAfterRoute: (_) async {},
+        onAdvance: () async {},
       )));
       await tester.pumpAndSettle();
 
@@ -95,6 +98,7 @@ void main() {
         nav: completeNav,
         routings: const {},
         onAfterRoute: (_) async {},
+        onAdvance: () async {},
         tally: const ClarifyTally(clarifiedCount: 3, skippedCount: 0),
       )));
       await tester.pumpAndSettle();
@@ -115,6 +119,7 @@ void main() {
         nav: completeNav,
         routings: const {},
         onAfterRoute: (_) async {},
+        onAdvance: () async {},
         tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
       )));
       await tester.pumpAndSettle();
@@ -133,6 +138,7 @@ void main() {
         nav: completeNav,
         routings: const {},
         onAfterRoute: (_) async {},
+        onAdvance: () async {},
       )));
       // pump (not pumpAndSettle) — the spinner is animated.
       await tester.pump();
@@ -147,6 +153,7 @@ void main() {
         nav: completeNav,
         routings: const {},
         onAfterRoute: (_) async {},
+        onAdvance: () async {},
         tally: const ClarifyTally.unavailable(),
       )));
       await tester.pumpAndSettle();
@@ -178,6 +185,7 @@ void main() {
           nav: completeNav,
           routings: const {},
           onAfterRoute: (_) async {},
+          onAdvance: () async {},
           tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
         ),
       )));
@@ -199,6 +207,7 @@ void main() {
         nav: completeNav,
         routings: const {},
         onAfterRoute: (_) async {},
+        onAdvance: () async {},
         tally: const ClarifyTally(clarifiedCount: 2, skippedCount: 1),
       )));
       await tester.pumpAndSettle();
@@ -377,6 +386,7 @@ void main() {
                     index: index),
                 routings: const {},
                 onAfterRoute: onAfterRoute ?? (_) async {},
+                onAdvance: () async {},
                 retention: retention,
               ),
             ),

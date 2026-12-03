@@ -68,7 +68,11 @@ class ZeroInboxStep extends ConsumerWidget {
         notifier.recordInboxRouting(index, kind);
         notifier.advanceInbox();
       },
-      onAfterComplete: () async =>
+      // One Capture forward, recording no routing. The n-m verdict completes
+      // a Capture rather than setting the rest of the inbox aside, and
+      // Continue is the same advance when the Capture on screen has been
+      // deleted during the sitting.
+      onAdvance: () async =>
           ref.read(periodicReviewProvider.notifier).advanceInbox(),
       onLoad: () =>
           ref.read(periodicReviewProvider.notifier).loadInboxSnapshot(),
