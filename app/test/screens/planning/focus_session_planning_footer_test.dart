@@ -97,6 +97,24 @@ Future<void> _dispose(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The title in the open card's title field.
+String _cardTitle(WidgetTester tester) =>
+    tester
+        .widget<TextField>(find.byKey(const Key('clarify_title')))
+        .controller
+        ?.text ??
+    '';
+
+/// Deletes the Capture with [id] while the user has it open.
+///
+/// The row goes straight, so the open card's watch sees it go.
+Future<void> _deleteCapture(WidgetTester tester, GtdDatabase db, String id) async {
+  await tester.runAsync(() async {
+    await (db.delete(db.captures)..where((c) => c.id.equals(id))).go();
+  });
+  await drainRealAsync(tester);
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -362,6 +380,51 @@ void main() {
       await _settle(tester);
       expect(_stateOf(tester).currentStep, 3);
       expect(find.text('Energy Check'), findsOneWidget);
+
+      await _dispose(tester);
+    });
+
+    testWidgets(
+        'a Capture deleted mid-sitting offers Continue to the next one, and '
+        'the last one ends the walk',
+        (tester) async {
+      await _insertInbox(db, 'i1');
+      await _insertInbox(db, 'i2');
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _advancePastIntro(tester);
+
+      // The snapshot pins the order; read it rather than assume it.
+      final items = _stateOf(tester).inboxNav.items!;
+      expect(items.length, 2);
+
+      // The Capture on screen is deleted while the user has it open.
+      await _deleteCapture(tester, db, items[0]);
+      expect(
+        find.byKey(const Key('clarify_subject_missing')),
+        findsOneWidget,
+        reason: 'the Capture on screen is gone from the Inbox',
+      );
+
+      await tester.tap(find.byKey(const Key('clarify_missing_continue')));
+      await drainRealAsync(tester);
+
+      // One Capture forward, and no routing recorded: Continue is a way on,
+      // not a verdict.
+      expect(_stateOf(tester).inboxNav.index, 1);
+      expect(_stateOf(tester).inboxRoutings, isEmpty);
+      expect(_cardTitle(tester), 'Inbox item ${items[1]}');
+
+      // The last Capture, deleted too: Continue carries the walk off the end.
+      await _deleteCapture(tester, db, items[1]);
+      expect(find.byKey(const Key('clarify_subject_missing')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('clarify_missing_continue')));
+      await drainRealAsync(tester);
+
+      expect(_stateOf(tester).inboxNav.isComplete, isTrue);
+      expect(find.byKey(_nextKey), findsOneWidget);
 
       await _dispose(tester);
     });
