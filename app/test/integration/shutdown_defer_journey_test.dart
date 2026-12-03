@@ -72,10 +72,11 @@ const _back = Key('shutdown_back');
 /// The ids a stream provider currently holds, read with a listener open so the
 /// stream keeps running (docs/TESTING.md § Frontend).
 ///
-/// [done] is the content the caller waits for — a **positive** condition, as
-/// in "the list holds this Outcome". When it is given and never arrives, the
-/// read fails: a list that never loaded has no ids, and an absence check on an
-/// empty list passes without ever having looked at anything.
+/// [done] is the content the caller waits for — the **settled** content, as in
+/// "the list holds this Outcome and not that one". When it is given and never
+/// arrives, the read fails: a list that never loaded has no ids, and an
+/// absence check on an empty list passes without ever having looked at
+/// anything.
 Future<Set<String>> _idsOf(
   ProviderContainer c,
   StreamProvider<List<Todo>> provider, {
@@ -296,6 +297,28 @@ void main() {
     await settleWithRealAsync(tester);
   }
 
+  /// The ids [provider] holds once the list has settled.
+  ///
+  /// The Next list and Up Next are fed by two watches: the Outcomes on Next,
+  /// and the Time contexts that hide them. Close Day writes both at once — the
+  /// Outcome's Intent and the time on its Action — and the two arrive in
+  /// their own time, so a list can hold the deferred Outcome for one emission
+  /// before the time that hides it has arrived. The list is therefore read
+  /// once it has settled: the control is on it, and the deferred Outcome is
+  /// not.
+  ///
+  /// A list that never settles is a failure, not a pass: the wait ends in
+  /// "the list did not reach the awaited content", which says the Outcome was
+  /// never hidden.
+  Future<Set<String>?> settledIds(
+    WidgetTester tester,
+    StreamProvider<List<Todo>> provider,
+  ) =>
+      tester.runAsync(
+        () => _idsOf(container, provider,
+            done: (ids) => ids.contains(_control) && !ids.contains(_first)),
+      );
+
   group('Defer on Resolve Unfinished', () {
     setUp(() => stage([_first, _second, _third], offPlan: [_control]));
     tearDown(() async => db.close());
@@ -349,16 +372,11 @@ void main() {
 
         // The Outcome deferred to a time stays on Next, but its time is not
         // open until Thursday, so it is off the Next List and off Up Next.
-        final nextIds = await tester.runAsync(
-          () => _idsOf(container, nextProvider,
-              done: (ids) => ids.contains(_control)),
-        );
+        final nextIds = await settledIds(tester, nextProvider);
         expect(nextIds, contains(_control));
         expect(nextIds, isNot(contains(_first)));
-        final upNextIds = await tester.runAsync(
-          () => _idsOf(container, nextForFocusSessionPlanningProvider,
-              done: (ids) => ids.contains(_control)),
-        );
+        final upNextIds =
+            await settledIds(tester, nextForFocusSessionPlanningProvider);
         expect(upNextIds, contains(_control));
         expect(upNextIds, isNot(contains(_first)));
 
@@ -466,10 +484,7 @@ void main() {
             'next');
         expect(await disposition(tester, _first), 'leave');
 
-        final nextIds = await tester.runAsync(
-          () => _idsOf(container, nextProvider,
-              done: (ids) => ids.contains(_control)),
-        );
+        final nextIds = await settledIds(tester, nextProvider);
         expect(nextIds, contains(_control));
         expect(nextIds, isNot(contains(_first)));
 
