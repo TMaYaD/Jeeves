@@ -17,6 +17,7 @@ import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/screens/common/gtd_list_screen.dart';
 import 'package:jeeves/screens/inbox/inbox_clarify_screen.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
+import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/priority_label.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -157,7 +158,10 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          notificationServiceProvider.overrideWithValue(StubNotificationService()),
+        ],
         child: MaterialApp.router(routerConfig: router),
       ),
     );
@@ -217,7 +221,10 @@ void main() {
       await _settle(tester);
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [databaseProvider.overrideWithValue(db)],
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            notificationServiceProvider.overrideWithValue(StubNotificationService()),
+          ],
           child: MaterialApp.router(routerConfig: router),
         ),
       );
