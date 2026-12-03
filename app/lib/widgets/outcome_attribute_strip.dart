@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/outcome_priority.dart';
 import 'meta_chip.dart';
+import 'priority_label.dart';
 import 'timeboxed_glyph.dart';
 
 /// Editable Outcome metadata in energy, estimate, logged time, due order.
@@ -16,6 +18,8 @@ class OutcomeAttributeStrip extends StatelessWidget {
     this.timeContextChip,
     this.placeChip,
     this.timeboxed = false,
+    this.priority,
+    required this.onPriorityTap,
     required this.onEnergyTap,
     required this.onEstimateTap,
     required this.onDueTap,
@@ -38,6 +42,12 @@ class OutcomeAttributeStrip extends StatelessWidget {
 
   /// The Place chip, shown beside the Time context chip when given (issue #55).
   final Widget? placeChip;
+
+  /// The Outcome's stored Priority rank, or null when it has none. The chip
+  /// shows the level's own label when it is set, and a prompt when it is not.
+  final int? priority;
+
+  final VoidCallback onPriorityTap;
   final VoidCallback onEnergyTap;
   final VoidCallback onEstimateTap;
   final VoidCallback onDueTap;
@@ -45,66 +55,81 @@ class OutcomeAttributeStrip extends StatelessWidget {
   final String keyPrefix;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      _TapChip(
-        key: Key('${keyPrefix}_energy'),
-        onTap: onEnergyTap,
-        child: MetaChip(
-          icon: Icons.bolt_outlined,
-          label: energyLevel != null
-              ? energyLevelLabel(energyLevel!)
-              : 'Energy',
-          color: energyLevel != null
-              ? const Color(0xFF7C3AED)
-              : const Color(0xFF9CA3AF),
+  Widget build(BuildContext context) {
+    final priorityLevel = OutcomePriority.fromStoredRank(priority);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _TapChip(
+          key: Key('${keyPrefix}_priority'),
+          onTap: onPriorityTap,
+          child: priorityLevel != null
+              ? PriorityLabel(priority: priorityLevel)
+              : const MetaChip(
+                  icon: Icons.label_important_outline,
+                  label: 'Priority',
+                  color: Color(0xFF9CA3AF),
+                ),
         ),
-      ),
-      _TapChip(
-        key: Key('${keyPrefix}_time'),
-        onTap: onEstimateTap,
-        child: MetaChip(
-          icon: Icons.timer_outlined,
-          label: timeEstimateMinutes != null
-              ? formatMinutesLabel(timeEstimateMinutes!)
-              : 'Set',
-          color: timeEstimateMinutes != null
-              ? const Color(0xFF2563EB)
-              : const Color(0xFF9CA3AF),
-          trailing: timeboxed ? const TimeboxedGlyph() : null,
-        ),
-      ),
-      if (timeLoggedMinutes != null) _TimeLoggedChip(value: timeLoggedMinutes!),
-      ?timeContextChip,
-      ?placeChip,
-      _TapChip(
-        key: Key('${keyPrefix}_due'),
-        onTap: onDueTap,
-        child: MetaChip(
-          icon: Icons.event_outlined,
-          label: dueDate != null ? formatDueDateLabel(dueDate!) : 'Due',
-          color: dueDate != null
-              ? const Color(0xFFDC2626)
-              : const Color(0xFF9CA3AF),
-        ),
-      ),
-      if (dueDate != null)
-        InkResponse(
-          key: Key('${keyPrefix}_due_clear'),
-          onTap: onClearDue,
-          radius: 16,
-          child: const Tooltip(
-            message: 'Clear date',
-            child: Padding(
-              padding: EdgeInsets.all(4),
-              child: Icon(Icons.close, size: 16, color: Color(0xFF9CA3AF)),
-            ),
+        _TapChip(
+          key: Key('${keyPrefix}_energy'),
+          onTap: onEnergyTap,
+          child: MetaChip(
+            icon: Icons.bolt_outlined,
+            label: energyLevel != null
+                ? energyLevelLabel(energyLevel!)
+                : 'Energy',
+            color: energyLevel != null
+                ? const Color(0xFF7C3AED)
+                : const Color(0xFF9CA3AF),
           ),
         ),
-    ],
-  );
+        _TapChip(
+          key: Key('${keyPrefix}_time'),
+          onTap: onEstimateTap,
+          child: MetaChip(
+            icon: Icons.timer_outlined,
+            label: timeEstimateMinutes != null
+                ? formatMinutesLabel(timeEstimateMinutes!)
+                : 'Set',
+            color: timeEstimateMinutes != null
+                ? const Color(0xFF2563EB)
+                : const Color(0xFF9CA3AF),
+            trailing: timeboxed ? const TimeboxedGlyph() : null,
+          ),
+        ),
+        if (timeLoggedMinutes != null)
+          _TimeLoggedChip(value: timeLoggedMinutes!),
+        ?timeContextChip,
+        ?placeChip,
+        _TapChip(
+          key: Key('${keyPrefix}_due'),
+          onTap: onDueTap,
+          child: MetaChip(
+            icon: Icons.event_outlined,
+            label: dueDate != null ? formatDueDateLabel(dueDate!) : 'Due',
+            color: dueDate != null
+                ? const Color(0xFFDC2626)
+                : const Color(0xFF9CA3AF),
+          ),
+        ),
+        if (dueDate != null)
+          InkResponse(
+            key: Key('${keyPrefix}_due_clear'),
+            onTap: onClearDue,
+            radius: 16,
+            child: const Tooltip(
+              message: 'Clear date',
+              child: Padding(
+                padding: EdgeInsets.all(4),
+                child: Icon(Icons.close, size: 16, color: Color(0xFF9CA3AF)),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _TapChip extends StatelessWidget {

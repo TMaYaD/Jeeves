@@ -12,7 +12,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../models/estimate.dart';
+import '../models/outcome_priority.dart';
 import '../providers/task_detail_provider.dart';
+import 'clarify_shared_widgets.dart';
 import 'context_tag_picker.dart';
 import 'meta_chip.dart';
 import 'timeboxed_glyph.dart';
@@ -582,6 +584,43 @@ Future<void> showOutcomeEnergyLevelSheet(
                 } else {
                   onSet(s.first!);
                 }
+                Navigator.pop(ctx);
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+
+/// Opens the Priority sheet: the level to set, or null to clear it.
+///
+/// Shaped like the energy sheet, and it closes on a choice. Tapping the
+/// selected level clears it, the way the energy sheet's empty selection does.
+Future<void> showOutcomePrioritySheet(
+  BuildContext context, {
+  required ValueChanged<OutcomePriority?> onSelect,
+  OutcomePriority? current,
+}) async {
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: Colors.white,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Priority',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
+            ClarifyPriorityPicker(
+              selected: current,
+              onSelect: (level) {
+                onSelect(level);
                 Navigator.pop(ctx);
               },
             ),

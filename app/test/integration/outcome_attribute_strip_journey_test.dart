@@ -88,8 +88,9 @@ void main() {
         of: detail,
         matching: find.byType(MetaChip),
       );
-      expect(chips, findsNWidgets(3));
+      expect(chips, findsNWidgets(4));
       expect(tester.widgetList<MetaChip>(chips).map((chip) => chip.label), [
+        'Priority',
         'High',
         '2h 5m',
         'Mar 15, 2030',

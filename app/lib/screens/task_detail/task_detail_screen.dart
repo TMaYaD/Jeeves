@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../database/daos/action_dao.dart' show ActionDao, TerminatedAction;
 import '../../database/gtd_database.dart';
+import '../../models/outcome_priority.dart';
 import '../../models/timeboxed.dart';
 import '../../providers/focus_session_provider.dart';
 import '../../providers/sprint_timer_provider.dart' show sprintTimerProvider;
@@ -314,6 +315,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                       const SizedBox(height: 16),
                       OutcomeAttributeStrip(
                         energyLevel: todo.energyLevel,
+                        priority: todo.priority,
                         timeEstimateMinutes: todo.timeEstimate,
                         // The limit is the Action's own estimate — that is
                         // what the limit is derived from — so the mark
@@ -326,6 +328,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         timeContextChip:
                             TimeContextChip(outcomeId: widget.todoId),
                         placeChip: PlaceChip(outcomeId: widget.todoId),
+                        onPriorityTap: () {
+                          // Captured now so the open sheet keeps writing to
+                          // the task it displays.
+                          final notifier = _notifier;
+                          showOutcomePrioritySheet(
+                            context,
+                            onSelect: (level) =>
+                                notifier.updatePriority(level).ignore(),
+                            current:
+                                OutcomePriority.fromStoredRank(todo.priority),
+                          );
+                        },
                         onEnergyTap: () {
                           // Captured now so the open sheet keeps writing to
                           // the task it displays.
