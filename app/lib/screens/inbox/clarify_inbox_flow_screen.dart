@@ -1,10 +1,11 @@
-/// The over-full Inbox's one-step Clarify flow (#1166).
+/// The Inbox's one-step Clarify flow (#1166).
 ///
-/// Opened by the Inbox too full Banner and by the Now screen's nudge button:
-/// one Capture at a time, oldest first, on the **shared** [ClarifyStep] — the
-/// same step Daily Planning and the Weekly Review walk their Inboxes with. The
-/// user sees a progress bar, a count of the Captures clarified, and a Skip
-/// that sets the rest aside; Done returns to where the flow was opened.
+/// Opened by the Inbox too full Banner, by the Now screen's nudge button and
+/// by the Inbox's own Clarify action (#1232) at any Inbox size: one Capture at
+/// a time, oldest first, on the **shared** [ClarifyStep] — the same step Daily
+/// Planning and the Weekly Review walk their Inboxes with. The user sees a
+/// progress bar, a count of the Captures clarified, and a Skip that sets the
+/// rest aside; Done returns to where the flow was opened.
 ///
 /// Not a Ceremony: no intro, no ceremony state, no completion stamp. It is a
 /// single step over a snapshot, and the state lives here because each opening
@@ -25,7 +26,7 @@ import '../../widgets/clarify_retention.dart';
 import '../../widgets/process_to_handlers.dart';
 import '../periodic_review/steps/_review_card.dart' show ReviewLoadError;
 
-/// The Inbox too full flow's own colour — ink, the untinted guardrail
+/// The Inbox clarify flow's own colour — ink, the untinted guardrail
 /// (DESIGN.md § Guardrails).
 const Color _ink = Color(0xFF1A1A2E);
 
