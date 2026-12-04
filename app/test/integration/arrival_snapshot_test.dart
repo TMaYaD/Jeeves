@@ -34,6 +34,8 @@ import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/arrival_snapshot.dart';
 import 'package:jeeves/services/arrival_visit_rule.dart';
+import 'package:jeeves/services/geofence_registrar.dart'
+    show arrivalAreaSignature;
 
 import '../helpers/fake_geofence_registrar.dart';
 import '../helpers/fake_location_source.dart';
@@ -708,22 +710,29 @@ void main() {
       // closes.
       final gate = Completer<void>();
       location.permissionGate = gate;
-      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
-      await waitUntil(() => location.calls.contains('permission'),
-          'the write reached the permission check');
+      // The gate is opened whatever happens, so a wait that never comes true
+      // fails the test instead of leaving the teardown waiting on a write
+      // that is still held at the permission check.
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+        await waitUntil(() => location.calls.contains('permission'),
+            'the write reached the permission check');
 
-      final logged = capturePrints();
+        final logged = capturePrints();
 
-      final writer = container.read(arrivalSnapshotWriterProvider)!;
-      container.dispose();
-      writerOfAClosedApp = writer;
-      gate.complete();
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
 
-      // Nothing is said about a write the app cancelled, and nothing reaches
-      // the OS after the app is gone.
-      await writer.settled();
-      expect(logged, isEmpty);
-      expect(registrar.registrations, isEmpty);
+        // Nothing is said about a write the app cancelled, and nothing
+        // reaches the OS after the app is gone.
+        await writer.settled();
+        expect(logged, isEmpty);
+        expect(registrar.registrations, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
     });
 
     test('a write still queued when the app closes never starts', () async {
@@ -733,41 +742,134 @@ void main() {
       // queued is still waiting its turn when the app closes.
       final gate = Completer<void>();
       location.permissionGate = gate;
+      // The gate is opened whatever happens, so a wait that never comes true
+      // fails the test instead of leaving the teardown waiting on a write
+      // that is still held at the permission check.
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+        await waitUntil(() => location.calls.contains('permission'),
+            'the first write reached the permission check');
+
+        // The second change arrives while the first write is still on its
+        // way, so the write it sets off is queued behind that one. The queue
+        // is only certain once the reconciler has read the new radius and
+        // written again: wait until the Place stream it reads shows the
+        // radius, then let the reconciler rebuild before closing the app.
+        await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 400);
+        await waitUntil(
+          () =>
+              container.read(namedPlacesProvider).value?.any((place) =>
+                  place.id == homeId && place.radiusMeters == 400) ??
+              false,
+          'the Place stream shows the new radius',
+        );
+        await container.pump();
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+
+        // The queued write never starts, so the OS is asked for the
+        // permission once — by the write that was already on its way — and
+        // says nothing about a write the app cancelled.
+        await writer.settled();
+        expect(logged, isEmpty);
+        final permissionCalls =
+            location.calls.where((call) => call == 'permission');
+        expect(permissionCalls, hasLength(1));
+        expect(registrar.registrations, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('nothing reaches the OS once the app closed while the OS was still '
+        'listing its Places', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+
+      // The OS takes its time saying what it watches, so the write that
+      // follows the switch-on is still on its way when the app closes.
+      final gate = Completer<void>();
+      registrar.listGate = gate;
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+        await waitUntil(() => registrar.calls.contains('list'),
+            'the write asked the OS what it watches');
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+
+        // The app is gone, so nothing more is asked of the OS: the Place is
+        // neither made nor removed, and nothing is said.
+        await writer.settled();
+        expect(logged, isEmpty);
+        expect(registrar.registrations, isEmpty);
+        expect(registrar.removals, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('the areas the OS holds are written down when the app closes while '
+        'they are being made', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
       await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
-      await waitUntil(() => location.calls.contains('permission'),
-          'the first write reached the permission check');
+      await waitUntil(() => registrar.registrations.length == 1,
+          'the first registration');
 
-      // The second change arrives while the first write is still on its way,
-      // so the write it sets off is queued behind that one. The queue is only
-      // certain once the reconciler has read the new radius and written
-      // again: wait until the Place stream it reads shows the radius, then
-      // let the reconciler rebuild before closing the app.
-      await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 400);
-      await waitUntil(
-        () =>
-            container.read(namedPlacesProvider).value?.any(
-                (place) => place.id == homeId && place.radiusMeters == 400) ??
-            false,
-        'the Place stream shows the new radius',
+      // The user widens the area, and the OS takes its time making the new
+      // geofence: the app closes while that is still on its way.
+      final gate = Completer<void>();
+      registrar.registerGate = gate;
+      try {
+        await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 400);
+        await waitUntil(
+          () => registrar.calls.where((call) => call == 'register').length == 2,
+          'the second registration reached the OS',
+        );
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+        await writer.settled();
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+
+      // The OS holds the wider area, so that is what Jeeves must have written
+      // down: a record that still says the old area would let the next write
+      // believe the OS holds what it does not.
+      expect(registrar.watched[homeId]!.radiusMeters, 400);
+      expect(await files.readRegisteredAreas(),
+          {homeId: arrivalAreaSignature(registrar.watched[homeId]!)});
+
+      // The user puts the area back, and the writer that replaces the closed
+      // one must not take the record's word for what the OS holds.
+      await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 150);
+      final namedPlaces = await db.placeDao.watchNamedPlaces().first;
+      final next = ArrivalSnapshotWriter(
+        files: Future.value(files),
+        registrar: registrar,
+        permission: () async => LocationPermission.always,
       );
-      await container.pump();
-
-      final logged = capturePrints();
-
-      final writer = container.read(arrivalSnapshotWriterProvider)!;
-      container.dispose();
-      writerOfAClosedApp = writer;
-      gate.complete();
-
-      // The queued write never starts, so the OS is asked for the permission
-      // once — by the write that was already on its way — and says nothing
-      // about a write the app cancelled.
-      await writer.settled();
-      expect(logged, isEmpty);
-      final permissionCalls =
-          location.calls.where((call) => call == 'permission');
-      expect(permissionCalls, hasLength(1));
-      expect(registrar.registrations, isEmpty);
+      next.reconcile(
+        switchedOnPlaceIds: {homeId},
+        namedPlaces: namedPlaces,
+        nextOutcomes: const [],
+        currentPlaces: const {},
+        habitHistories: const [],
+        today: _clockNow,
+      );
+      await next.settled();
+      expect(registrar.watched[homeId]!.radiusMeters, 150);
     });
   });
 }
