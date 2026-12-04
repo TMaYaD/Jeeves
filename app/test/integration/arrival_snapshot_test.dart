@@ -7,10 +7,12 @@
 /// a switched-on Place, and nothing else.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +66,10 @@ void main() {
   late FakeGeofenceRegistrar registrar;
   late FakeLocationSource location;
 
+  /// The writer of a test that closed the app itself, so that the teardown
+  /// below does not read a container that is already gone.
+  ArrivalSnapshotWriter? writerOfAClosedApp;
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
@@ -82,13 +88,16 @@ void main() {
     // Nothing else reads the reconciler, so without this it would never run —
     // the same watch `main.dart` makes.
     container.listen(arrivalSnapshotReconcilerProvider, (_, _) {});
+    writerOfAClosedApp = null;
   });
 
   tearDown(() async {
     // The writer may still be writing files into the folder deleted below, so
-    // stop new writes, let the queued ones finish, then close and delete.
-    final writer = container.read(arrivalSnapshotWriterProvider);
-    container.dispose();
+    // stop new writes, let the queued ones finish, then close and delete. A
+    // test that closed the app itself hands its writer over.
+    final closed = writerOfAClosedApp;
+    final writer = closed ?? container.read(arrivalSnapshotWriterProvider);
+    if (closed == null) container.dispose();
     await writer?.settled();
     await db.close();
     if (directory.existsSync()) directory.deleteSync(recursive: true);
@@ -634,6 +643,66 @@ void main() {
           .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 
       await waitUntil(() => registrar.watched.containsKey(homeId), 'retried');
+    });
+  });
+
+  group('the app closing', () {
+    test('a write in flight when the app closes stops quietly', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+
+      // The OS takes its time answering the standing permission check, so the
+      // write that follows the switch-on is still on its way when the app
+      // closes.
+      final gate = Completer<void>();
+      location.permissionGate = gate;
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+      await waitUntil(() => location.calls.contains('permission'),
+          'the write reached the permission check');
+
+      final logged = <String>[];
+      final printBefore = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          logged.add(message ?? '');
+      addTearDown(() => debugPrint = printBefore);
+
+      final writer = container.read(arrivalSnapshotWriterProvider)!;
+      container.dispose();
+      writerOfAClosedApp = writer;
+      gate.complete();
+
+      // Nothing is said about a write the app cancelled, and nothing reaches
+      // the OS after the app is gone.
+      await writer.settled();
+      expect(logged, isEmpty);
+      expect(registrar.registrations, isEmpty);
+    });
+
+    test('a write still queued when the app closes never starts', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+
+      // The first write waits on the OS, so the write the second change
+      // queued is still waiting its turn when the app closes.
+      final gate = Completer<void>();
+      location.permissionGate = gate;
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+      await waitUntil(() => location.calls.contains('permission'),
+          'the first write reached the permission check');
+      await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 400);
+
+      final logged = <String>[];
+      final printBefore = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          logged.add(message ?? '');
+      addTearDown(() => debugPrint = printBefore);
+
+      final writer = container.read(arrivalSnapshotWriterProvider)!;
+      container.dispose();
+      writerOfAClosedApp = writer;
+      gate.complete();
+
+      await writer.settled();
+      expect(logged, isEmpty);
+      expect(registrar.registrations, isEmpty);
     });
   });
 }
