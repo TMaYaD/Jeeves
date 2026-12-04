@@ -22,11 +22,14 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:jeeves/database/daos/habit_dao.dart' show HabitCommitmentDraft;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart' show HabitRepeatKind;
+import 'package:jeeves/models/habit_progress.dart' show HabitHistory;
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/providers/arrival_notification_settings.dart';
 import 'package:jeeves/providers/arrival_snapshot_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/habit_progress_provider.dart'
+    show habitHistoriesProvider;
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/arrival_snapshot.dart';
@@ -179,6 +182,20 @@ void main() {
         : '(no file)';
     fail('the arrival snapshot never held what the test waited for.\n'
         'file: $raw');
+  }
+
+  /// Waits until the Habit histories the snapshot is built from satisfy
+  /// [done], or fails with [what].
+  Future<void> waitUntilHistoriesShow(
+    bool Function(List<HabitHistory> histories) done,
+    String what,
+  ) async {
+    for (var attempt = 0; attempt < 800; attempt++) {
+      final histories = container.read(habitHistoriesProvider).value;
+      if (histories != null && done(histories)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    fail('never happened: $what');
   }
 
   /// Waits for the visit record on disk to say what the test waits for.
@@ -375,6 +392,22 @@ void main() {
     Future<void> switchOn(String placeId) =>
         container.read(arrivalPlaceIdsProvider.notifier).turnOn(placeId);
 
+    /// Whether the histories hold the pause of [habitId] that starts on
+    /// [from] and, when [until] is given, ends before that day.
+    bool isPaused(
+      List<HabitHistory> histories,
+      String habitId, {
+      required String from,
+      String? until,
+    }) {
+      for (final history in histories) {
+        if (history.habit.id != habitId) continue;
+        return history.inactivePeriods.any((period) =>
+            period.startsOn == from && period.endsBefore == until);
+      }
+      return false;
+    }
+
     test('an every-day Habit is in the snapshot with every day of the week',
         () async {
       final gymId = await createPlace('Gym', _storeLatitude, _storeLongitude);
@@ -487,14 +520,24 @@ void main() {
         today: '2026-11-28',
         now: _clockNow,
       );
+
+      // The snapshot is built from the Habit histories, and the stream that
+      // feeds them re-reads after each write. Switching the Place on before
+      // the stream has seen both pauses lets a snapshot built from older
+      // histories reach the file first, and the test would inspect that one.
+      // So the Place is switched on only once the stream shows both pauses:
+      // every snapshot that holds the Gym from here on was built after them.
+      await waitUntilHistoriesShow(
+        (histories) =>
+            isPaused(histories, pausedBriefly,
+                from: '2026-11-29', until: '2026-12-02') &&
+            isPaused(histories, pausedAlways, from: '2026-11-28'),
+        'both pauses in the Habit histories',
+      );
       await switchOn(gymId);
 
-      // The Habit histories stream re-reads after each write, so the first
-      // snapshot can still hold both Habits from before the second pause
-      // landed. Wait for the settled one: the snapshot that has dropped the
-      // Habit paused for the whole horizon.
       final snapshot = await waitForSnapshot(
-        (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).length == 1,
+        (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).isNotEmpty,
       );
 
       final habits = placeIn(snapshot, gymId)!.dueHabits;
