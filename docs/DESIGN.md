@@ -230,18 +230,18 @@ verdict occupies the slot a withheld destination leaves behind, laid out by
 the same parent as the destinations — not positioned to match them by hand.
 Two separately-tuned paddings drift; one parent cannot.
 
-The clarify surfaces are the reference case. Their routing bar offers three
-destinations — Next Action, Waiting For, Someday — and withholds **Done** and
-**Trash** on a Capture. The Capture-level verdict renders in that vacated
-slot, through the same button as the destinations, so its horizontal inset,
-height, corner radius and the gap above it are theirs by construction. Where
-offered, **Make it a Habit** sits between the destinations and that verdict.
+The clarify surfaces are the reference case. Their routing bar offers four
+destinations — Next Action, Waiting For, Someday, **Already done** — and
+withholds **Trash** on a Capture. The Capture-level verdict renders in that
+vacated slot, through the same button as the destinations, so its horizontal
+inset, height, corner radius and the gap above it are theirs by construction.
+Where offered, **Make it a Habit** sits between Someday and Already done.
 
 Exactly one verdict shows at a time, and its label swaps with meaning rather
 than splitting into two buttons behind a conditional: **"Done with this
 Capture"** once the Capture has yielded at least one Outcome, **"Discard
-Capture"** at zero. Each inherits the colour semantics of the slot it
-occupies — `#16A34A` (routing-Done green) for the completing verdict, `#DC2626`
+Capture"** at zero. Each takes its meaning's colour — `#16A34A` (routing-Done
+green) for the completing verdict, `#DC2626`
 (routing-Trash red) for the discarding one. Discard is a legitimate
 clarification verdict, not a destructive escape hatch, so it earns that slot
 rather than sitting permanently beside the happy path where it would read as a

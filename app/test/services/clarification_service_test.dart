@@ -367,15 +367,41 @@ void main() {
 
     test('done routing stamps Completion on the new Outcome', () async {
       await db.captureDao.insertCapture(_captureRow(id: 'c1', title: 'Quick'));
+      final tagId = await db.tagDao.findOrCreateTag('work', 'context', _userId);
+      final dueDate = DateTime.utc(2026, 12, 5);
 
       final outcomeId = await service.clarifyCaptureToOutcome(
         'c1',
         to: RoutingKind.done,
         userId: _userId,
         title: 'Quick win',
+        notes: 'Finished already',
+        dueDate: dueDate,
+        action: const ActionDraft(
+          text: 'Do the thing',
+          energyLevel: 'high',
+          timeEstimateMinutes: 20,
+        ),
+        tagIds: {tagId},
       );
 
-      expect((await _row(db, outcomeId)).doneAt, isNotNull);
+      final outcome = await _row(db, outcomeId);
+      expect(outcome.doneAt, isNotNull);
+      expect(outcome.title, 'Quick win');
+      expect(outcome.notes, 'Finished already');
+      expect(outcome.dueDate, dueDate);
+      // The effort values the user collected ride on the Outcome row: a
+      // completed Outcome has no Action to carry them.
+      expect(outcome.energyLevel, 'high');
+      expect(outcome.timeEstimate, 20);
+      // And it has no Action at all — the work is finished.
+      expect(await db.select(db.actions).get(), isEmpty);
+      final tagIds = await (db.select(db.todoTags)
+            ..where((t) => t.todoId.equals(outcomeId)))
+          .get();
+      expect(tagIds.map((t) => t.tagId), contains(tagId));
+      // The Capture leaves the Inbox: its clarify act is over.
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
     });
 
     test('normalises an injected non-UTC timestamp to UTC on the Outcome',
