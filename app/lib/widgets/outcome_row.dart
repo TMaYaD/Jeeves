@@ -128,7 +128,11 @@ class OutcomeRow extends StatelessWidget {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                alignment: WrapAlignment.center,
+                // The label and the chips share a vertical centre line. The
+                // runs themselves stay on the row's left edge: centring them
+                // would float the label over the middle of the row whenever
+                // the metadata wraps onto a line of its own.
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   PriorityLabel(priority: priorityLevel),
                   if (meta != null)

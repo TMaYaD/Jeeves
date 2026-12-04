@@ -174,6 +174,42 @@ void main() {
     expect(find.text('Medium'), findsOneWidget);
   });
 
+  testWidgets('the Priority label stays on the left edge when the metadata wraps', (
+    tester,
+  ) async {
+    // The metadata is wider than the row, so the label ends up on a line of
+    // its own. It must sit on the row's left edge, like the title above it,
+    // and not float in the middle of the line.
+    await tester.pumpWidget(
+      _host(
+        SizedBox(
+          width: 360,
+          child: OutcomeRow(
+            title: 'Report',
+            priority: OutcomePriority.high.storedRank,
+            energyLevel: 'high',
+            timeEstimateMinutes: 125,
+            timeLoggedMinutes: 90,
+            dueDate: DateTime(2026, 12, 4),
+            placeName: 'Reading room',
+          ),
+        ),
+      ),
+    );
+
+    final label = find.byType(PriorityLabel);
+    final chips = find.byType(MetaChip);
+    // The metadata wrapped: the chips are on a line below the label.
+    expect(
+      tester.getTopLeft(chips.first).dy,
+      greaterThan(tester.getBottomLeft(label).dy),
+    );
+    expect(
+      tester.getTopLeft(label).dx,
+      moreOrLessEquals(tester.getTopLeft(find.text('Report')).dx),
+    );
+  });
+
   testWidgets('no Priority and an unknown rank show no label', (tester) async {
     for (final rank in [null, 4]) {
       await tester.pumpWidget(

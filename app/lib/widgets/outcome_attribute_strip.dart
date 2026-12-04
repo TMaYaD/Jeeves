@@ -6,8 +6,9 @@ import 'meta_chip.dart';
 import 'priority_label.dart';
 import 'timeboxed_glyph.dart';
 
-/// Editable Outcome metadata in energy, estimate, logged time, due order.
-/// Unset editable values retain their prompts; optional logged time is read-only.
+/// Editable Outcome metadata in Priority, energy, estimate, logged time, due
+/// order. Unset editable values retain their prompts; optional logged time is
+/// read-only.
 class OutcomeAttributeStrip extends StatelessWidget {
   const OutcomeAttributeStrip({
     super.key,
