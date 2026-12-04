@@ -4,9 +4,12 @@
 /// DAO writes can be asserted directly on the resulting Todo state.
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -107,6 +110,47 @@ class _StaleExistsClarificationService extends DaoClarificationService {
   Future<bool> captureExists(String captureId) async => true;
 }
 
+/// A [ClarificationService] whose Capture-clarify write parks on [gate], so a
+/// test can observe the bar mid-write. Real service underneath — see
+/// [_FailingClarificationService].
+class _BlockingClarificationService extends DaoClarificationService {
+  _BlockingClarificationService(super.db, this.gate);
+
+  final Future<void> gate;
+
+  @override
+  Future<String> clarifyCaptureToOutcome(
+    String captureId, {
+    required RoutingKind to,
+    required String userId,
+    required String title,
+    String? notes,
+    DateTime? dueDate,
+    ActionDraft? action,
+    Set<String>? personTagIds,
+    FollowUpChange? followUp,
+    Set<String> tagIds = const {},
+    String? outcomeId,
+    DateTime? now,
+  }) async {
+    await gate;
+    return super.clarifyCaptureToOutcome(
+      captureId,
+      to: to,
+      userId: userId,
+      title: title,
+      notes: notes,
+      dueDate: dueDate,
+      action: action,
+      personTagIds: personTagIds,
+      followUp: followUp,
+      tagIds: tagIds,
+      outcomeId: outcomeId,
+      now: now,
+    );
+  }
+}
+
 Widget _harness(
   GtdDatabase db, {
   required Todo todo,
@@ -169,6 +213,9 @@ Widget _captureHarness(
   ClarificationService? clarificationService,
   List<Tag> personTags = const [],
   Set<ProcessAction> include = const {},
+  // A host-owned button drawn just after Someday's place in the order — the
+  // slot "Make it a Habit" occupies on the clarify card (#1066).
+  Widget? afterSomeday,
 }) {
   return ProviderScope(
     overrides: [
@@ -189,6 +236,7 @@ Widget _captureHarness(
               include: include,
               except: const {ProcessAction.nextActionDialog},
               onAfterRoute: onAfterRoute,
+              afterSomeday: afterSomeday,
             ),
           ],
         ),
@@ -381,6 +429,121 @@ void main() {
       // not one Outcome among several.
       expect(find.text('Discard Capture'), findsOneWidget);
       expect(find.text('Trash'), findsNothing);
+    });
+  });
+
+  group('ProcessToHandlers — the afterSomeday slot (#1066)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() => db.close());
+
+    testWidgets('is drawn just after Someday', (tester) async {
+      final capture = await _insertCapture(db, id: 'x');
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        afterSomeday: OutlinedButton(
+          onPressed: () {},
+          child: const Text('Host button'),
+        ),
+      ));
+
+      double topOf(String label) => tester.getTopLeft(find.text(label)).dy;
+
+      expect(topOf('Next Action'), lessThan(topOf('Waiting For')));
+      expect(topOf('Waiting For'), lessThan(topOf('Someday')));
+      expect(topOf('Someday'), lessThan(topOf('Host button')));
+      expect(topOf('Host button'), lessThan(topOf('Discard Capture')));
+    });
+
+    testWidgets('cannot be tapped while the bar is writing', (tester) async {
+      final capture = await _insertCapture(db, id: 'x');
+      final gate = Completer<void>();
+      var taps = 0;
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        clarificationService: _BlockingClarificationService(db, gate.future),
+        afterSomeday: OutlinedButton(
+          onPressed: () => taps++,
+          child: const Text('Host button'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Someday'));
+      await tester.pump();
+
+      // The bar dims while it writes, and the slot dims with it — so it must
+      // not still take the tap. The card that owns the slot is not told about
+      // the bar's writes, so the bar has to shut it itself.
+      expect(find.text('Host button'), findsOneWidget);
+      await tester.tap(find.text('Host button'), warnIfMissed: false);
+      await tester.pump();
+      expect(taps, 0);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Host button'), warnIfMissed: false);
+      await tester.pump();
+      expect(taps, 1);
+    });
+
+    testWidgets('cannot be activated from the keyboard while the bar is writing',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x');
+      final gate = Completer<void>();
+      var taps = 0;
+      final buttonFocus = FocusNode(debugLabel: 'host button');
+      addTearDown(buttonFocus.dispose);
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        clarificationService: _BlockingClarificationService(db, gate.future),
+        afterSomeday: OutlinedButton(
+          focusNode: buttonFocus,
+          onPressed: () => taps++,
+          child: const Text('Host button'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      // The keyboard reaches the button while it holds the focus.
+      buttonFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(buttonFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(taps, 1);
+
+      await tester.tap(find.text('Someday'));
+      await tester.pump();
+
+      // The bar dims while it writes, and the slot dims with it — so it must
+      // not still take the tap, nor the key press. Blocking the pointer is
+      // not enough on its own: a button that keeps the focus is still
+      // activated by a key press, so the slot has to lose the focus too.
+      expect(find.text('Host button'), findsOneWidget);
+      await tester.tap(find.text('Host button'), warnIfMissed: false);
+      await tester.pump();
+      expect(taps, 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(taps, 1, reason: 'the host button must not be activated by the '
+          'keyboard while the bar writes');
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      // The write is over, so the keyboard reaches the button again.
+      buttonFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(buttonFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(taps, 2);
     });
   });
 

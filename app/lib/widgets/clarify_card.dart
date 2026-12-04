@@ -187,9 +187,9 @@ class ClarifyCard extends ConsumerStatefulWidget {
   /// the host has unmounted — hosts must guard their own `setState`.
   final ValueChanged<bool>? onProcessingChanged;
 
-  /// Offers **Make it a Habit** below the routing choices when set, and is
-  /// called with the title and notes to make it from: the card's live draft in
-  /// 1-1, the Capture's own in n-m.
+  /// Offers **Make it a Habit** between Someday and the closing verdict when
+  /// set, and is called with the title and notes to make it from: the card's
+  /// live draft in 1-1, the Capture's own in n-m.
   ///
   /// The card owns the button and its in-flight state; the host owns the
   /// write and where to go next. A throw is reported in a SnackBar and leaves
@@ -1084,16 +1084,18 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // Capture the subject title is already the live draft, so this only
             // agrees with it.
             liveTitle: () async => _titleCtrl?.text.trim(),
+            // The Habit button is drawn by the bar, so it sits among the
+            // destinations — after Someday, before the closing verdict
+            // (#1066). The card still owns the button and its rule.
+            afterSomeday: widget.onMakeHabit == null
+                ? null
+                : _makeHabitButton(
+                    enabled: !_titleIsBlank,
+                    title: () => _titleCtrl?.text ?? '',
+                    notes: () => _notesCtrl?.text,
+                  ),
           ),
         ),
-        if (widget.onMakeHabit != null) ...[
-          const SizedBox(height: 12),
-          _makeHabitButton(
-            enabled: !_titleIsBlank,
-            title: () => _titleCtrl?.text ?? '',
-            notes: () => _notesCtrl?.text,
-          ),
-        ],
       ],
     );
   }
@@ -1226,15 +1228,17 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           personTagHintIds: draft.personTagHintIds,
           onCompleted: _onCaptureCompleted,
           onBusyChanged: _onCarveBusy,
+          // The Habit button is drawn by the bar, so it sits among the
+          // destinations — after Someday, before the closing verdict
+          // (#1066). The card still owns the button and its rule.
+          afterSomeday: widget.onMakeHabit == null
+              ? null
+              : _makeHabitButton(
+                  enabled: capture.title.trim().isNotEmpty,
+                  title: () => capture.title,
+                  notes: () => capture.notes,
+                ),
         ),
-        if (widget.onMakeHabit != null) ...[
-          const SizedBox(height: 12),
-          _makeHabitButton(
-            enabled: capture.title.trim().isNotEmpty,
-            title: () => capture.title,
-            notes: () => capture.notes,
-          ),
-        ],
       ],
     );
   }
