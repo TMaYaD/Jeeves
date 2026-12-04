@@ -430,6 +430,28 @@ void main() {
       expect(find.text('Discard Capture'), findsOneWidget);
       expect(find.text('Trash'), findsNothing);
     });
+
+    testWidgets('done is labelled "Done" on an Outcome', (tester) async {
+      final todo = await _insertTodo(db, id: 't8');
+      await tester.pumpWidget(_harness(db, todo: todo));
+
+      // The Outcome exists, so finishing it is a real verdict and the plain
+      // name names it.
+      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Already done'), findsNothing);
+    });
+
+    testWidgets('done is labelled "Already done" on a Capture', (tester) async {
+      final capture = await _insertCapture(db, id: 'c8');
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+
+      // On a Capture the Outcome is created already finished, so the button
+      // says what the user is recording. The name must not read like the n-m
+      // verdict "Done with this Capture", which ends the Capture and creates
+      // nothing.
+      expect(find.text('Already done'), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
+    });
   });
 
   group('ProcessToHandlers — the afterSomeday slot (#1066)', () {

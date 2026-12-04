@@ -798,18 +798,19 @@ void main() {
       expect(find.byType(CaptureOutcomesSection), findsNothing);
     });
 
-    testWidgets('oneToOne narrows to three destinations plus the verdict',
+    testWidgets('oneToOne narrows to four destinations plus the verdict',
         (tester) async {
       final capture = await _insertCapture(db, 'c1');
       await pumpCard(tester, ClarifyMode.oneToOne, capture);
 
-      // 1-1 is this surface with two parameters flipped, so it loses Done for
-      // the same reason and gains the Capture-scoped verdict in the slot Done
-      // and Trash vacated.
+      // 1-1 is this surface with two parameters flipped: it keeps the
+      // destinations and gains the Capture-scoped verdict. "Already done" is
+      // the fourth destination — a Capture that is already finished becomes a
+      // completed Outcome — and the verdict sits after it.
       expect(find.text('Next Action'), findsOneWidget);
       expect(find.text('Waiting For'), findsOneWidget);
       expect(find.text('Someday'), findsOneWidget);
-      expect(find.text('Done'), findsNothing);
+      expect(find.text('Already done'), findsOneWidget);
       expect(find.text('Trash'), findsNothing);
       expect(find.text('Discard Capture'), findsOneWidget);
     });
