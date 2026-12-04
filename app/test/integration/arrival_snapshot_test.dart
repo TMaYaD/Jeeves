@@ -817,6 +817,80 @@ void main() {
       }
     });
 
+    test('nothing is said when the OS could not list its Places after the app '
+        'closed', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      // Whatever the app wrote when it started is finished before the OS is
+      // held up, so the list that is held is the one the switch-on asks for.
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+
+      // The OS takes its time saying what it watches, so the write that
+      // follows the switch-on is still on its way when the app closes.
+      final gate = Completer<void>();
+      registrar.listGate = gate;
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+        await waitUntil(() => registrar.calls.contains('list'),
+            'the write asked the OS what it watches');
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        // The OS answers at last, and its answer is that it cannot say what
+        // it watches.
+        registrar.listError = StateError('the phone could not list its places');
+        gate.complete();
+
+        // The app is gone, so nothing is said about a list it never saw.
+        await writer.settled();
+        expect(logged, isEmpty);
+        expect(registrar.registrations, isEmpty);
+        expect(registrar.removals, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('nothing is said when a removal finishes after the app closed',
+        () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      final shopId =
+          await createPlace('Corner shop', _shopLatitude, _shopLongitude);
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(shopId);
+      await waitUntil(
+          () => registrar.registrations.length == 2, 'both registered');
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+
+      // The user now allows the location only while using the app, and
+      // switches one Place off: the OS takes its time dropping that geofence,
+      // and the app closes while the removal is still on its way.
+      location.permissionState = LocationPermission.whileInUse;
+      final gate = Completer<void>();
+      registrar.removeGate = gate;
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOff(shopId);
+        await waitUntil(() => registrar.calls.contains('remove'),
+            'the removal reached the OS');
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+
+        // The app is gone, so nothing is said about the Place it still wants
+        // and cannot have watched.
+        await writer.settled();
+        expect(logged, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
     test('the areas the OS holds are written down when the app closes while '
         'they are being made', () async {
       final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);

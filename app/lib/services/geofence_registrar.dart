@@ -86,7 +86,9 @@ Future<Map<String, String>> reconcileGeofences({
   try {
     registered = await registrar.registeredIds();
   } on Object catch (error) {
-    debugPrint('Arrival geofences could not be listed: $error');
+    if (!cancelled()) {
+      debugPrint('Arrival geofences could not be listed: $error');
+    }
     return areas;
   }
   // Nothing has been asked of the OS yet, so what was registered before is
@@ -107,7 +109,7 @@ Future<Map<String, String>> reconcileGeofences({
   }
 
   if (!permission.isAlwaysAndPrecise) {
-    if (wanted.isNotEmpty) {
+    if (wanted.isNotEmpty && !cancelled()) {
       debugPrint('Arrival geofences skipped: location is not "all the time".');
     }
     // What stays registered is still what was registered before.

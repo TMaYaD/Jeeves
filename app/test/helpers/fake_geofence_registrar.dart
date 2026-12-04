@@ -35,6 +35,17 @@ class FakeGeofenceRegistrar implements GeofenceRegistrar {
   /// go on to ask the OS for more than the app that is gone meant to.
   Completer<void>? listGate;
 
+  /// A gate `remove` waits on, when the test says when the OS answers.
+  ///
+  /// Null means the geofence is dropped at once. A gate lets a journey close
+  /// the app while a removal is still on its way, which is where a write can
+  /// carry on to say something the app that is gone never meant.
+  Completer<void>? removeGate;
+
+  /// When set, `registeredIds()` throws it once the OS answers: a phone that
+  /// cannot say what it watches.
+  Object? listError;
+
   /// A gate `register` waits on, when the test says when the OS answers.
   ///
   /// Null means the geofence is made at once. A gate lets a journey close the
@@ -55,6 +66,8 @@ class FakeGeofenceRegistrar implements GeofenceRegistrar {
     calls.add('list');
     final gate = listGate;
     if (gate != null) await gate.future;
+    final error = listError;
+    if (error != null) throw error;
     return watched.keys.toSet();
   }
 
@@ -76,6 +89,8 @@ class FakeGeofenceRegistrar implements GeofenceRegistrar {
   @override
   Future<void> remove(String id) async {
     calls.add('remove');
+    final gate = removeGate;
+    if (gate != null) await gate.future;
     removals.add(id);
     watched.remove(id);
   }
