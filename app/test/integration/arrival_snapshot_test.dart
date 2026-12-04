@@ -552,6 +552,16 @@ void main() {
     });
   });
 
+  /// Collects everything the app prints from here on, until the test ends.
+  List<String> capturePrints() {
+    final logged = <String>[];
+    final printBefore = debugPrint;
+    debugPrint = (String? message, {int? wrapWidth}) =>
+        logged.add(message ?? '');
+    addTearDown(() => debugPrint = printBefore);
+    return logged;
+  }
+
   /// Waits until [done] holds, or fails with [what].
   Future<void> waitUntil(bool Function() done, String what) async {
     for (var attempt = 0; attempt < 800; attempt++) {
@@ -702,11 +712,7 @@ void main() {
       await waitUntil(() => location.calls.contains('permission'),
           'the write reached the permission check');
 
-      final logged = <String>[];
-      final printBefore = debugPrint;
-      debugPrint = (String? message, {int? wrapWidth}) =>
-          logged.add(message ?? '');
-      addTearDown(() => debugPrint = printBefore);
+      final logged = capturePrints();
 
       final writer = container.read(arrivalSnapshotWriterProvider)!;
       container.dispose();
@@ -730,21 +736,37 @@ void main() {
       await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
       await waitUntil(() => location.calls.contains('permission'),
           'the first write reached the permission check');
-      await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 400);
 
-      final logged = <String>[];
-      final printBefore = debugPrint;
-      debugPrint = (String? message, {int? wrapWidth}) =>
-          logged.add(message ?? '');
-      addTearDown(() => debugPrint = printBefore);
+      // The second change arrives while the first write is still on its way,
+      // so the write it sets off is queued behind that one. The queue is only
+      // certain once the reconciler has read the new radius and written
+      // again: wait until the Place stream it reads shows the radius, then
+      // let the reconciler rebuild before closing the app.
+      await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 400);
+      await waitUntil(
+        () =>
+            container.read(namedPlacesProvider).value?.any(
+                (place) => place.id == homeId && place.radiusMeters == 400) ??
+            false,
+        'the Place stream shows the new radius',
+      );
+      await container.pump();
+
+      final logged = capturePrints();
 
       final writer = container.read(arrivalSnapshotWriterProvider)!;
       container.dispose();
       writerOfAClosedApp = writer;
       gate.complete();
 
+      // The queued write never starts, so the OS is asked for the permission
+      // once — by the write that was already on its way — and says nothing
+      // about a write the app cancelled.
       await writer.settled();
       expect(logged, isEmpty);
+      final permissionCalls =
+          location.calls.where((call) => call == 'permission');
+      expect(permissionCalls, hasLength(1));
       expect(registrar.registrations, isEmpty);
     });
   });
