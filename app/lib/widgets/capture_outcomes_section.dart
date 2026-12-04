@@ -20,19 +20,17 @@
 /// controls: splitting one Capture into several Outcomes and merging several
 /// Captures into one are the same gesture, so they get the same control.
 ///
-/// **Routing narrows to three destinations.** Next Action / Waiting For /
-/// Someday, with Done and Trash parameterised out of the shared
-/// [ProcessToHandlers] rather than forked away from it. An Outcome captured
-/// already-complete is a contradiction — Done is a completion event, not a
-/// destination you route to while clarifying — and trashing an Outcome belongs
-/// on the Outcome's own surface. Both remain available there.
+/// **Routing narrows to four destinations.** Next Action / Waiting For /
+/// Someday / Already done, with Trash parameterised out of the shared
+/// [ProcessToHandlers] rather than forked away from it: trashing an Outcome
+/// belongs on the Outcome's own surface.
 ///
-/// **The verdict takes the slot Done and Trash vacate**, in that same bar, so
-/// its inset, height, gap and radius are the routing buttons' own rather than
-/// a hand-matched copy of them. It reads "Discard Capture" (red, `trash`) when
-/// the Outcomes list is empty and "Done with this Capture" (green,
-/// `completeCapture`) otherwise. A half-written form does not count: an
-/// Outcome that was never routed is not one this Capture yielded.
+/// **The verdict takes the last slot in that same bar**, so its inset, height,
+/// gap and radius are the routing buttons' own rather than a hand-matched copy
+/// of them. It reads "Discard Capture" (red, `trash`) when the Outcomes list
+/// is empty and "Done with this Capture" (green, `completeCapture`) otherwise.
+/// A half-written form does not count: an Outcome that was never routed is not
+/// one this Capture yielded.
 ///
 /// **1-1 is this surface with two parameters flipped** — its Outcomes list is
 /// always empty, so the list and the call-to-add render nothing at all and the
@@ -789,12 +787,11 @@ class _Suggestions extends StatelessWidget {
   }
 }
 
-/// The three destinations and the verdict, in one bar.
+/// The four destinations and the verdict, in one bar.
 ///
 /// Deliberately a single [ProcessToHandlers]: the verdict has to sit in the
-/// slot Done and Trash vacate with the routing buttons' own inset, height, gap
-/// and radius, and the only way to guarantee that is to let the same parent
-/// lay all of them out.
+/// routing buttons' own inset, height, gap and radius, and the only way to
+/// guarantee that is to let the same parent lay all of them out.
 class _RoutingAndVerdict extends StatelessWidget {
   const _RoutingAndVerdict({
     required this.capture,
@@ -847,15 +844,13 @@ class _RoutingAndVerdict extends StatelessWidget {
         if (!outcomesKnownEmpty) ProcessAction.completeCapture,
       },
       except: {
-        // Done and Trash are not clarify-time destinations for an Outcome: an
-        // Outcome captured already-complete is a contradiction, and trashing
-        // one belongs on its own surface. Trash survives only as the
+        // Trash is not a clarify-time destination for an Outcome: trashing
+        // one belongs on its own surface. It survives only as the
         // Capture-level Discard verdict, which is why it is withheld exactly
         // when the completing verdict is showing. Discard destroys this
         // session's carves, so it is offered only against a list that was
         // actually read and came back empty — never on a failed or pending
         // read, which would offer to discard Outcomes it simply could not see.
-        ProcessAction.done,
         if (!outcomesKnownEmpty) ProcessAction.trash,
         // With no form open there is nothing to route — only a verdict to
         // give.
@@ -863,6 +858,7 @@ class _RoutingAndVerdict extends StatelessWidget {
           ProcessAction.next,
           ProcessAction.waitingFor,
           ProcessAction.someday,
+          ProcessAction.done,
         },
       },
       disabled: {
@@ -870,6 +866,7 @@ class _RoutingAndVerdict extends StatelessWidget {
           ProcessAction.next,
           ProcessAction.waitingFor,
           ProcessAction.someday,
+          ProcessAction.done,
         },
         // The answer is imminent, so the verdict waits for it rather than
         // committing on a list still in flight. An *errored* read gets no such

@@ -180,6 +180,27 @@ void main() {
       expect(await _clarifiedAt(db, 'c1'), isNull);
     });
 
+    test('carves a completed Outcome when the form routes to Done',
+        () async {
+      await _insertCapture(db, id: 'c1');
+
+      final outcomeId = await service.carveOutcome(
+        'c1',
+        userId: _userId,
+        title: 'Filed the tax return',
+        to: RoutingKind.done,
+      );
+
+      // The carved Outcome is already complete, and has no Action: there is
+      // no next step left to take.
+      final outcome = await db.todoDao.getTodo(outcomeId);
+      expect(outcome!.doneAt, isNotNull);
+      expect(await db.select(db.actions).get(), isEmpty);
+      // Routing one Outcome is not the Capture's verdict: the Capture stays
+      // in the Inbox until the user says it is done with.
+      expect(await _clarifiedAt(db, 'c1'), isNull);
+    });
+
     test('records the next action when the carve routes to Next', () async {
       await _insertCapture(db, id: 'c1');
 

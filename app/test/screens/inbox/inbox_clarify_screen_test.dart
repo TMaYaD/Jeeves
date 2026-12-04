@@ -596,10 +596,7 @@ void main() {
           'Waiting For',
           'Someday',
           'Make it a Habit',
-          // "Already done" reaches a Capture that is already finished. The
-          // n-m surface offers it too, but only while the New Outcome form
-          // is open — and this screen shows it collapsed.
-          if (mode == ClarifyMode.oneToOne) 'Already done',
+          'Already done',
           'Discard Capture',
         ]);
       });

@@ -19,6 +19,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_mode.dart';
+import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
@@ -222,6 +224,58 @@ void main() {
 
       // And the Inbox no longer shows it.
       expect(find.text('Filed the tax return'), findsNothing);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('Already done carves a completed Outcome in n-m mode',
+      (tester) async {
+    await tester.runAsync(
+      () => container
+          .read(clarifyModeProvider.notifier)
+          .setMode(ClarifyMode.nToM),
+    );
+    await openInbox(tester);
+    try {
+      await openClarify(tester);
+
+      // Name the Outcome the form is about to carve.
+      final field = find.byKey(const Key('outcome_title'));
+      await tester.ensureVisible(field);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.enterText(field, 'Filed the tax return');
+      await _settle(tester, 4);
+
+      await tapClarifyCardButton(tester, 'Already done');
+      await _settle(tester);
+
+      // One carved Outcome, already complete, and no Action.
+      final rows = await tester.runAsync(todos);
+      expect(rows, hasLength(1));
+      final carved = rows!.single;
+      expect(carved.doneAt, isNotNull);
+      expect(carved.title, 'Filed the tax return');
+      expect(await outcomeTagNames(carved.id), {'Home', 'home'});
+      final actions = await tester.runAsync(() => db.select(db.actions).get());
+      expect(actions, isEmpty);
+
+      // The Capture is still in the Inbox: in n-m only the user's own
+      // verdict ends the clarify act.
+      final capture =
+          await tester.runAsync(() => db.captureDao.getCapture('c1'));
+      expect(capture!.clarifiedAt, isNull);
+
+      // The verdict ends it — and keeps the Outcome the Capture yielded.
+      await tapClarifyCardButton(tester, 'Done with this Capture');
+      await _settle(tester);
+
+      final stamped =
+          await tester.runAsync(() => db.captureDao.getCapture('c1'));
+      expect(stamped!.clarifiedAt, isNotNull);
+      final after = await tester.runAsync(todos);
+      expect(after, hasLength(1));
+      expect(after!.single.doneAt, isNotNull);
     } finally {
       await closeApp(tester);
     }

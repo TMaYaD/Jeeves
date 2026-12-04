@@ -502,8 +502,8 @@ const _kDefaultColors = <ProcessAction, Color>{
   ProcessAction.someday: Color(0xFF6B7280),
   ProcessAction.done: Color(0xFF16A34A),
   ProcessAction.trash: Color(0xFFDC2626),
-  // Deliberately the same green as `done`: the verdict occupies the slot Done
-  // vacates and means the same thing at Capture scope — this is finished.
+  // Deliberately the same green as `done`: both mean the same thing at
+  // Capture scope — this is finished.
   ProcessAction.completeCapture: Color(0xFF16A34A),
 };
 
