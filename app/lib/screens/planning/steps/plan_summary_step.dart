@@ -540,6 +540,7 @@ Widget _planOutcomeRow({
 }) {
   return OutcomeRow(
     title: todo.title,
+    priority: todo.priority,
     framed: true,
     muted: isSkipped,
     backgroundColor: isSkipped || offUpNextReason != null

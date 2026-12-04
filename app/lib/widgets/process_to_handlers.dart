@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
 import '../models/follow_up_change.dart';
+import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 import '../models/routing_kind.dart';
@@ -203,6 +204,7 @@ class ClarifyDraft {
     required this.title,
     this.notes,
     this.dueDate,
+    this.priority,
     this.tagIds = const <String>{},
     this.personTagHintIds = const <String>{},
     this.action,
@@ -234,6 +236,7 @@ class ClarifyDraft {
     required String title,
     required String notes,
     required DateTime? dueDate,
+    required OutcomePriority? priority,
     required List<Tag> hintTags,
     required Set<String>? draftTagIds,
     required String? energyLevel,
@@ -253,6 +256,9 @@ class ClarifyDraft {
       dueDate: dueDate != null
           ? DateTime(dueDate.year, dueDate.month, dueDate.day)
           : null,
+      // The Priority rides the Outcome, not the Action: it says how much the
+      // Outcome matters, which no Action replacement inherits.
+      priority: priority,
       tagIds: {
         for (final id in draftTagIds ?? {for (final t in hintTags) t.id})
           if (!personHintIds.contains(id)) id,
@@ -285,6 +291,9 @@ class ClarifyDraft {
   final String title;
   final String? notes;
   final DateTime? dueDate;
+
+  /// The Priority the new Outcome carries, or null when the user picked none.
+  final OutcomePriority? priority;
 
   /// Non-person tags (context / project) to attach to the new Outcome. Person
   /// tags travel separately — the Waiting For picker supplies them.
@@ -846,6 +855,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
               to: to,
               notes: d.notes,
               dueDate: d.dueDate,
+              priority: d.priority,
               action: _mergedAction(d, actionText),
               personTagIds: personTagIds,
               followUp: followUp,
@@ -861,6 +871,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
             title: d.title,
             notes: d.notes,
             dueDate: d.dueDate,
+            priority: d.priority,
             action: _mergedAction(d, actionText),
             personTagIds: personTagIds,
             followUp: followUp,

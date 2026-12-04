@@ -25,6 +25,7 @@ import 'package:jeeves/screens/shutdown/steps/settled_review_step.dart';
 import 'package:jeeves/screens/shutdown/steps/unfinished_tasks_step.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/added_during_the_day_tag.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -33,7 +34,7 @@ const _userId = 'local';
 final _sessionStart = DateTime.utc(2026, 11, 16, 8, 0);
 
 Future<void> _insertOutcome(GtdDatabase db, String id,
-    {int? estimate, String intent = 'next'}) async {
+    {int? estimate, String intent = 'next', int? priority}) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),
@@ -43,6 +44,7 @@ Future<void> _insertOutcome(GtdDatabase db, String id,
         createdAt: Value(now),
         updatedAt: Value(now),
         timeEstimate: Value(estimate),
+        priority: Value(priority),
       ));
   await seedCurrentAction(db,
       outcomeId: id, text: 'work on $id', userId: _userId);
@@ -111,7 +113,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
     await _insertOutcome(db, 'morning', estimate: 60);
-    await _insertOutcome(db, 'later', estimate: 30);
+    await _insertOutcome(db, 'later', estimate: 30, priority: 1);
     sessionId = await db.focusSessionDao
         .openSession(userId: _userId, taskIds: ['morning'], now: _sessionStart);
   });
@@ -134,6 +136,8 @@ void main() {
     expect(_nowRowTitle('Outcome later'), findsOneWidget);
     expect(find.byType(AddedDuringTheDayTag), findsOneWidget);
     expect(find.text(AddedDuringTheDayTag.label), findsOneWidget);
+    // Only the added Outcome carries a Priority, so only one row shows it.
+    expect(find.byType(PriorityLabel), findsOneWidget);
 
     await _dispose(tester);
   });

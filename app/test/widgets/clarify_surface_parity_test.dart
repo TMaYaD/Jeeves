@@ -28,6 +28,7 @@ import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/context_tag_picker.dart';
@@ -136,6 +137,7 @@ class _BlockingClarificationService extends DaoClarificationService {
     required String title,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -151,6 +153,7 @@ class _BlockingClarificationService extends DaoClarificationService {
       title: title,
       notes: notes,
       dueDate: dueDate,
+      priority: priority,
       action: action,
       personTagIds: personTagIds,
       followUp: followUp,

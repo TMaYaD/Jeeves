@@ -426,6 +426,7 @@ Widget _settledOutcomeRow({
       };
   return OutcomeRow(
     title: todo.title,
+    priority: todo.priority,
     framed: true,
     backgroundColor: isDone ? const Color(0xFFF0FDF4) : Colors.white,
     borderColor: isDone ? const Color(0xFFD1FAE5) : const Color(0xFFE5E7EB),

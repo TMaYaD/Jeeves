@@ -16,6 +16,7 @@ import 'package:jeeves/database/daos/focus_session_dao.dart'
     show focusSessionDispositionIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/sync/ids.dart'
     show focusSessionTaskIdFor, jeevesWorkspaceNamespace;
 import 'package:uuid/uuid.dart';
@@ -87,6 +88,25 @@ void main() {
     expect(row!.title, 'Ship the thing');
     expect(row.notes, 'with context');
     expect(row.captureSource, 'voice');
+  });
+
+  test("an Outcome's Priority set, changed and cleared reaches the other device",
+      () async {
+    final id = await outcomeOnA();
+
+    await a.domain.todoDao.updateFields(id, priority: OutcomePriority.high);
+    await workspace.syncAll();
+    expect((await b.domain.todoDao.getTodo(id))!.priority, 1);
+
+    await b.domain.todoDao.updateFields(id, priority: OutcomePriority.low);
+    await workspace.syncAll();
+    expect((await a.domain.todoDao.getTodo(id))!.priority, 3);
+
+    await a.domain.todoDao.updateFields(id, clearPriority: true);
+    await workspace.syncAll();
+    expect((await b.domain.todoDao.getTodo(id))!.priority, isNull);
+
+    await expectTableConverges('todos');
   });
 
   test('actions and their Outcome metadata mirror round-trip', () async {

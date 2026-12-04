@@ -44,6 +44,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../models/clarify_mode.dart';
+import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 import '../providers/auth_provider.dart';
@@ -256,6 +257,12 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   int? _timeEstimate;
   DateTime? _dueDate;
 
+  /// The Priority the user picked: High, Medium, Low, or none.
+  ///
+  /// Draft-only on a Capture (a Capture has no column for it) and the
+  /// Outcome's own column on the re-clarify shape.
+  OutcomePriority? _priority;
+
   /// The Place the user chose for the Action this clarification will create,
   /// or null when they chose none.
   ///
@@ -317,6 +324,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   String? _baselineTitle;
   String? _baselineNotes;
   String? _baselineEnergy;
+
+  /// The Priority the card was seeded with, so an incoming value can be
+  /// adopted only while the field is still clean.
+  OutcomePriority? _baselinePriority;
   int? _baselineTimeEstimate;
   DateTime? _baselineDueDate;
 
@@ -333,6 +344,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     String? energyLevel,
     int? timeEstimate,
     DateTime? dueDate,
+    int? priority,
   }) {
     if (_initialised) return;
     _initialised = true;
@@ -356,6 +368,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     _energyLevel = seed.energyLevel ?? energyLevel;
     _timeEstimate = seed.timeEstimateMinutes ?? timeEstimate;
     _dueDate = seed.dueDate ?? dueDate?.toLocal();
+    _priority = seed.priority ?? OutcomePriority.fromStoredRank(priority);
     // The Place is draft-only: it comes from the retained draft or from
     // nowhere. A Capture has no column to reconcile it against.
     _place = seed.place;
@@ -363,6 +376,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     _baselineEnergy = _energyLevel;
     _baselineTimeEstimate = _timeEstimate;
     _baselineDueDate = _dueDate;
+    _baselinePriority = _priority;
   }
 
   /// The card's current text and draft attributes, with the baselines they
@@ -375,6 +389,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     energyLevel: _energyLevel,
     timeEstimateMinutes: _timeEstimate,
     dueDate: _dueDate,
+    priority: _priority,
     place: _place,
     time: _time,
   );
@@ -415,6 +430,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     String? energyLevel,
     int? timeEstimate,
     DateTime? dueDate,
+    int? priority,
   }) {
     if (!mounted || !_initialised) return;
     var changed = false;
@@ -452,6 +468,13 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     if (_dueDate == _baselineDueDate && incomingDue != _baselineDueDate) {
       _dueDate = incomingDue;
       _baselineDueDate = incomingDue;
+      changed = true;
+    }
+    final incomingPriority = OutcomePriority.fromStoredRank(priority);
+    if (_priority == _baselinePriority &&
+        incomingPriority != _baselinePriority) {
+      _priority = incomingPriority;
+      _baselinePriority = incomingPriority;
       changed = true;
     }
     if (changed) setState(() {});
@@ -608,6 +631,14 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   // mounts, the retention store). On an Outcome card they save immediately —
   // they are the Outcome's own attributes, not the provenance record ADR-0023
   // protects.
+
+  /// Writes the Priority to the Outcome. On a Capture there is no Outcome
+  /// yet, so the choice rides the draft until the routing mints one.
+  Future<void> _savePriority(OutcomePriority? priority) async {
+    if (_isCapture) return;
+    _baselinePriority = priority;
+    await _tagNotifier.updatePriority(priority);
+  }
 
   Future<void> _saveEnergy(String? level) async {
     if (_isCapture) return;
@@ -802,6 +833,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         energyLevel: incoming.energyLevel,
         timeEstimate: incoming.timeEstimate,
         dueDate: incoming.dueDate,
+        priority: incoming.priority,
       );
     });
     return AsyncSubject<Todo>(
@@ -817,6 +849,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           energyLevel: todo.energyLevel,
           timeEstimate: todo.timeEstimate,
           dueDate: todo.dueDate,
+          priority: todo.priority,
         );
         final tags =
             ref.watch(taskTagsProvider(todoId)).asData?.value ?? const <Tag>[];
@@ -838,6 +871,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     title: _titleCtrl?.text ?? '',
     notes: _notesCtrl?.text ?? '',
     dueDate: _dueDate,
+    priority: _priority,
     hintTags: hints,
     // The synchronous draft once seeded, else null so the loaded hints
     // stand in for it.
@@ -979,6 +1013,17 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           ),
           const SizedBox(height: 20),
         ],
+
+        const ClarifyFieldLabel('PRIORITY'),
+        const SizedBox(height: 8),
+        ClarifyPriorityPicker(
+          selected: _priority,
+          onSelect: (level) {
+            setState(() => _priority = level);
+            unawaited(_savePriority(level));
+          },
+        ),
+        const SizedBox(height: 20),
 
         const ClarifyFieldLabel('ENERGY LEVEL'),
         const SizedBox(height: 8),

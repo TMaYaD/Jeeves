@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../models/outcome_priority.dart';
 import 'meta_chip.dart';
+import 'priority_label.dart';
 
 /// Compact Outcome representation. Surfaces own routing and actions; the row
 /// owns the layout and the gesture covering its read-only attributes.
@@ -8,6 +10,7 @@ class OutcomeRow extends StatelessWidget {
   const OutcomeRow({
     super.key,
     required this.title,
+    required this.priority,
     this.leading,
     this.secondary,
     this.meta,
@@ -37,6 +40,13 @@ class OutcomeRow extends StatelessWidget {
   final int? timeLoggedMinutes;
   final DateTime? dueDate;
 
+  /// The Outcome's stored Priority rank, or null when it has none.
+  ///
+  /// Required so that a row cannot silently forget to show it: the number is
+  /// what the row reads, and a number outside the known ranks shows no label
+  /// rather than a guessed one.
+  final int? priority;
+
   /// The name of the Place the Outcome is at, when the surface shows it.
   final String? placeName;
   final bool muted;
@@ -50,13 +60,13 @@ class OutcomeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasMeta =
-        meta != null ||
-        energyLevel != null ||
+    final priorityLevel = OutcomePriority.fromStoredRank(priority);
+    final hasDefaultMeta = energyLevel != null ||
         timeEstimateMinutes != null ||
         timeLoggedMinutes != null ||
         dueDate != null ||
         placeName != null;
+    final hasMeta = meta != null || priorityLevel != null || hasDefaultMeta;
     final end =
         trailing ??
         (onTap == null
@@ -103,14 +113,40 @@ class OutcomeRow extends StatelessWidget {
           ),
           if (hasMeta) ...[
             const SizedBox(height: 4),
-            meta ??
-                OutcomeMetaLine(
-                  energyLevel: energyLevel,
-                  timeEstimateMinutes: timeEstimateMinutes,
-                  timeLoggedMinutes: timeLoggedMinutes,
-                  dueDate: dueDate,
-                  placeName: placeName,
-                ),
+            // The Priority label comes first on the metadata line, so the row
+            // reads "how much does this matter" before "how big is it".
+            if (priorityLevel == null)
+              meta ??
+                  OutcomeMetaLine(
+                    energyLevel: energyLevel,
+                    timeEstimateMinutes: timeEstimateMinutes,
+                    timeLoggedMinutes: timeLoggedMinutes,
+                    dueDate: dueDate,
+                    placeName: placeName,
+                  )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                // The label and the chips share a vertical centre line. The
+                // runs themselves stay on the row's left edge: centring them
+                // would float the label over the middle of the row whenever
+                // the metadata wraps onto a line of its own.
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  PriorityLabel(priority: priorityLevel),
+                  if (meta != null)
+                    meta!
+                  else if (hasDefaultMeta)
+                    OutcomeMetaLine(
+                      energyLevel: energyLevel,
+                      timeEstimateMinutes: timeEstimateMinutes,
+                      timeLoggedMinutes: timeLoggedMinutes,
+                      dueDate: dueDate,
+                      placeName: placeName,
+                    ),
+                ],
+              ),
           ],
         ],
       ),

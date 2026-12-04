@@ -33,6 +33,7 @@ Widget selectableOutcomeRow({
   return OutcomeRow(
     key: key,
     title: todo.title,
+    priority: todo.priority,
     secondary: secondary,
     energyLevel: todo.energyLevel,
     timeEstimateMinutes: todo.timeEstimate,

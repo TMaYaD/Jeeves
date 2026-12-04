@@ -30,6 +30,7 @@ import 'package:jeeves/providers/habit_progress_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/planning/steps/plan_summary_step.dart';
 import 'package:jeeves/widgets/outcome_peek_sheet.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
 import '../../../test_helpers.dart';
 
@@ -46,6 +47,7 @@ Todo _todo({
   required String id,
   required String title,
   int? timeEstimate,
+  int? priority,
 }) {
   final now = DateTime.now();
   return Todo(
@@ -56,6 +58,7 @@ Todo _todo({
     updatedAt: now,
     userId: 'local',
     timeEstimate: timeEstimate,
+    priority: priority,
   );
 }
 
@@ -185,9 +188,10 @@ void main() {
         'tapping a Pending card opens the peek sheet without selecting/skipping',
         (tester) async {
       await _pumpStep(tester, db, [
-        _todo(id: 't1', title: 'Task one', timeEstimate: 30),
+        _todo(id: 't1', title: 'Task one', timeEstimate: 30, priority: 1),
         _todo(id: 't2', title: 'Task two'),
       ]);
+      expect(find.byType(PriorityLabel), findsOneWidget);
 
       await tester.tap(find.text('Task one'));
       await tester.pumpAndSettle();

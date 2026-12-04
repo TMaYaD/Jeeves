@@ -26,6 +26,7 @@ import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/router.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
+import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 
 import '../helpers/clarify_card.dart' show tapClarifyCardButton;
 import '../test_helpers.dart';
@@ -112,8 +113,14 @@ void main() {
   }
 
   /// Scrolls the card's own list until [label] is in view, then taps it.
-  Future<void> tapOnCard(WidgetTester tester, String label) async {
-    final target = find.text(label);
+  ///
+  /// [within] narrows the search to one control on the card. The card offers
+  /// High, Medium and Low twice — once for Priority, once for energy — so a
+  /// test that means one of them has to say which.
+  Future<void> tapOnCard(WidgetTester tester, String label, {Finder? within}) async {
+    final target = within == null
+        ? find.text(label)
+        : find.descendant(of: within, matching: find.text(label));
     for (var i = 0; i < 30 && target.evaluate().isEmpty; i++) {
       await tester.drag(_cardScrollable(), const Offset(0, -200));
       await tester.pump(const Duration(milliseconds: 50));
@@ -169,7 +176,7 @@ void main() {
       await openClarify(tester);
 
       // The user says what it cost them, even though the work is over.
-      await tapOnCard(tester, 'Medium');
+      await tapOnCard(tester, 'Medium', within: find.byType(ClarifyEnergyPicker));
       await tapOnCard(tester, '15m');
 
       await tapClarifyCardButton(tester, 'Already done');

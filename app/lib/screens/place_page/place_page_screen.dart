@@ -239,6 +239,9 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                                     key: Key(
                                         'place_page_habit_row_${row.habit.id}'),
                                     title: row.habit.title,
+                                    // A Habit is not an Outcome and has no
+                                    // Priority of its own.
+                                    priority: null,
                                     energyLevel: row.habit.energyLevel,
                                     timeEstimateMinutes:
                                         row.habit.timeEstimateMinutes,

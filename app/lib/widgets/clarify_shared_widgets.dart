@@ -12,7 +12,9 @@ library;
 import 'package:flutter/material.dart';
 
 import '../models/estimate.dart' show kEstimateOptionsMinutes;
+import '../models/outcome_priority.dart';
 import 'meta_chip.dart';
+import 'priority_label.dart';
 import 'state_surfaces.dart';
 
 export '../models/estimate.dart' show kEstimateOptionsMinutes;
@@ -98,6 +100,73 @@ class ClarifyEnergyPicker extends StatelessWidget {
           ),
         );
       }).toList(),
+    );
+  }
+}
+
+/// The Priority picker: High, Medium or Low, or none.
+///
+/// Tapping the selected option clears it, as the energy picker's does. The
+/// selected option wears the level's own colour, so the control reads the
+/// same way the label does on a row.
+class ClarifyPriorityPicker extends StatelessWidget {
+  const ClarifyPriorityPicker({
+    super.key,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final OutcomePriority? selected;
+  final ValueChanged<OutcomePriority?> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final level in OutcomePriority.values) _option(level),
+      ],
+    );
+  }
+
+  Widget _option(OutcomePriority level) {
+    final isSelected = selected == level;
+    final fill = priorityFillColor(level);
+    void select() => onSelect(isSelected ? null : level);
+
+    return Semantics(
+      button: true,
+      label: 'Priority: ${level.label}',
+      selected: isSelected,
+      // The children's semantics are dropped, so the tap action has to be
+      // declared here as well as on the gesture that carries it.
+      excludeSemantics: true,
+      onTap: select,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: select,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected ? fill : Colors.transparent,
+            border: Border.all(
+              color: isSelected ? priorityInkColor : _borderGray,
+              width: isSelected ? 2 : 1,
+            ),
+            borderRadius: _radiusChip,
+          ),
+          child: Text(
+            level.label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              color: isSelected ? priorityInkColor : _textGray,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

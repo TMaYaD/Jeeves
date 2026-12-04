@@ -3,12 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/widgets/meta_chip.dart';
 import 'package:jeeves/widgets/outcome_review_card.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
-Todo outcome({String? notes}) => Todo(
+Todo outcome({String? notes, int? priority}) => Todo(
   id: 'outcome',
   title: 'Renew passport',
   intent: 'next',
   notes: notes,
+  priority: priority,
   userId: 'local',
   createdAt: DateTime(2030),
   updatedAt: DateTime(2030),
@@ -74,5 +76,36 @@ void main() {
         ['Renew passport', 'Actions'],
       );
     }
+  });
+
+  testWidgets('shows the Priority label under the title', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OutcomeReviewCard(
+            todo: outcome(priority: 1),
+            actions: const Text('Actions'),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(PriorityLabel), findsOneWidget);
+    expect(find.text('High'), findsOneWidget);
+  });
+
+  testWidgets('shows no Priority label when the Outcome has none', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OutcomeReviewCard(
+            todo: outcome(),
+            actions: const Text('Actions'),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(PriorityLabel), findsNothing);
   });
 }

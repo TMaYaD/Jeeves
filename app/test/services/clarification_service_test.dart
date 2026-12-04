@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/place_choice.dart';
 import 'package:jeeves/models/follow_up_change.dart';
@@ -309,6 +310,44 @@ void main() {
       expect(await db.captureDao.watchInbox().first, isEmpty);
       // The raw fragment persists as provenance, unmutated.
       expect((await db.captureDao.getCapture('c1'))!.title, 'Draft');
+    });
+
+    test('the Priority lands on the Outcome, whatever the destination',
+        () async {
+      for (final to in [
+        RoutingKind.nextAction,
+        RoutingKind.waitingFor,
+        RoutingKind.maybe,
+      ]) {
+        await db.captureDao.insertCapture(
+          _captureRow(id: 'c-${to.name}', title: 'Draft'),
+        );
+
+        final outcomeId = await service.clarifyCaptureToOutcome(
+          'c-${to.name}',
+          to: to,
+          userId: _userId,
+          title: 'Draft outline',
+          priority: OutcomePriority.medium,
+        );
+
+        final outcome = await _row(db, outcomeId);
+        expect(outcome.priority, 2,
+            reason: 'the Priority is on the Outcome, on every destination');
+      }
+    });
+
+    test('no Priority picked means the Outcome has none', () async {
+      await db.captureDao.insertCapture(_captureRow(id: 'c1', title: 'Draft'));
+
+      final outcomeId = await service.clarifyCaptureToOutcome(
+        'c1',
+        to: RoutingKind.nextAction,
+        userId: _userId,
+        title: 'Draft outline',
+      );
+
+      expect((await _row(db, outcomeId)).priority, isNull);
     });
 
     test('carries draft fields and tag ids onto the Outcome', () async {

@@ -71,7 +71,7 @@ class Todos extends Table {
   /// the Outcome* per CONTEXT.md ("Clarification stamps last_clarified_at per
   /// micro-act"). Stamping writes include:
   ///   - Outcome creation (Capture → Outcome)
-  ///   - title / notes / Intent / due-date edits
+  ///   - title / notes / Intent / Priority / due-date edits
   ///   - any Action mutation (next-action text, energy, time-estimate, …)
   ///   - PersonBlocker (person-tag) add / remove
   ///   - Outcome completion or trashing (and the reverse: restore)

@@ -32,6 +32,7 @@ import 'package:jeeves/providers/timeboxed_limit_provider.dart';
 import 'package:jeeves/widgets/timeboxed_glyph.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/widgets/nudge_banner.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 import 'package:jeeves/screens/focus_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -91,12 +92,13 @@ FocusSession _openSession() => FocusSession(
       currentTaskId: null,
     );
 
-Todo _todo(String id, String title, {String? doneAt}) => Todo(
+Todo _todo(String id, String title, {String? doneAt, int? priority}) => Todo(
       id: id,
       title: title,
       createdAt: DateTime.now(),
       doneAt: doneAt,
       intent: 'next',
+      priority: priority,
       userId: 'test-user',
     );
 
@@ -359,7 +361,7 @@ void main() {
     // today's plan, with the Shutdown callout, and no "Carried over" section.
     await tester.pumpWidget(_buildScreen(
       activeSession: _openSession(),
-      tasks: [_todo('t1', 'Planned task')],
+      tasks: [_todo('t1', 'Planned task', priority: 1)],
       // Even with a stale last-closed rollover, an open session suppresses it.
       rolloverTasks: [_todo('r1', 'Old rollover')],
     ));
@@ -371,6 +373,7 @@ void main() {
     expect(find.text('Old rollover'), findsNothing);
     expect(find.text('Plan the Day'), findsNothing);
     expect(find.text('Begin Evening Shutdown'), findsOneWidget);
+    expect(find.byType(PriorityLabel), findsOneWidget);
   });
 
   testWidgets(
@@ -378,7 +381,7 @@ void main() {
       'copy only when no session is open (issue #460)', (tester) async {
     await tester.pumpWidget(_buildScreen(
       activeSession: null,
-      rolloverTasks: [_todo('r1', 'Carried task')],
+      rolloverTasks: [_todo('r1', 'Carried task', priority: 1)],
     ));
     // Two pumps: one for the active-session/tasks streams, one for the
     // rollover stream to emit into the carried-over section.
@@ -391,6 +394,7 @@ void main() {
     // No session ⇒ the plan CTA, not the shutdown callout.
     expect(find.text('Plan the Day'), findsOneWidget);
     expect(find.text('Begin Evening Shutdown'), findsNothing);
+    expect(find.byType(PriorityLabel), findsOneWidget);
   });
 
   testWidgets(

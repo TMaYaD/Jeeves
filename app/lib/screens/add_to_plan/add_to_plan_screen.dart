@@ -136,6 +136,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
       return OutcomeRow(
         key: ValueKey('add_to_plan_row_${t.id}'),
         title: t.title,
+        priority: t.priority,
         framed: true,
         borderColor:
             isSelected ? const Color(0xFF2667B7) : const Color(0xFFE5E7EB),

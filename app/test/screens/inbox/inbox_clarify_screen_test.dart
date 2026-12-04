@@ -11,6 +11,7 @@ import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -138,6 +139,28 @@ Future<void> _scrollToButton(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// Scrolls a label inside [scope] into view and taps it.
+///
+/// The Priority picker and the energy picker say the same three words, so a
+/// bare `find.text` is ambiguous — the finder is scoped to the picker. The
+/// drag comes first because the card's list builds its children lazily.
+Future<void> _scrollAndTapIn(
+  WidgetTester tester,
+  Finder scope,
+  String label,
+) async {
+  final target = find.descendant(of: scope, matching: find.text(label));
+  for (var i = 0; i < 15 && target.evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(target, findsOneWidget,
+      reason: 'the $label button never came into view');
+  await tester.ensureVisible(target);
+  await tester.pump(const Duration(milliseconds: 50));
+  await tester.tap(target);
+}
+
 /// Scrolls the card back to its top.
 ///
 /// The card's fields sit at the top and its routing bar at the bottom, and
@@ -245,6 +268,7 @@ class _FailingClarificationService extends DaoClarificationService {
     required String title,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -271,6 +295,7 @@ class _BlockingClarificationService extends DaoClarificationService {
     required String title,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -286,6 +311,7 @@ class _BlockingClarificationService extends DaoClarificationService {
       title: title,
       notes: notes,
       dueDate: dueDate,
+      priority: priority,
       action: action,
       personTagIds: personTagIds,
       followUp: followUp,
@@ -836,12 +862,17 @@ void main() {
       await tester.pumpWidget(_buildApp(db, 'x'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.descendant(
-        of: find.byType(ClarifyEnergyPicker),
-        matching: find.text('High'),
-      ));
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEnergyPicker),
+        'High',
+      );
       await tester.pump();
-      await tester.tap(find.text('30m'));
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEstimatePicker),
+        '30m',
+      );
       await tester.pump();
 
       await _scrollToButton(tester, 'Next Action');
@@ -1139,8 +1170,13 @@ void main() {
       // Measured rather than inferred from `takeException()` — see
       // task_detail_screen_test.dart's note on why that is unreliable here.
       for (final label in ['Low', 'Medium', 'High']) {
+        // The chip is scoped to the energy picker: the Priority picker above
+        // it says the same three words.
         final chip = tester.getRect(find.ancestor(
-          of: find.text(label),
+          of: find.descendant(
+            of: find.byType(ClarifyEnergyPicker),
+            matching: find.text(label),
+          ),
           matching: find.byType(AnimatedContainer),
         ));
         expect(chip.left, greaterThanOrEqualTo(picker.left),

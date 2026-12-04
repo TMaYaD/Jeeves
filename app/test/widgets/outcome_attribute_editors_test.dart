@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/widgets/outcome_attribute_editors.dart';
 
 void main() {
@@ -40,5 +41,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(chosen, ['high']);
     expect(cleared, isFalse);
+  });
+
+  testWidgets('the priority sheet reports the chosen level', (tester) async {
+    final chosen = <OutcomePriority?>[];
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showOutcomePrioritySheet(
+              context,
+              onSelect: (level) => chosen.add(level),
+              current: OutcomePriority.medium,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Priority'), findsOneWidget);
+
+    await tester.tap(find.text('High').last);
+    await tester.pumpAndSettle();
+    expect(chosen, [OutcomePriority.high]);
+  });
+
+  testWidgets('the priority sheet clears when the chosen level is tapped', (
+    tester,
+  ) async {
+    final chosen = <OutcomePriority?>[];
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showOutcomePrioritySheet(
+              context,
+              onSelect: (level) => chosen.add(level),
+              current: OutcomePriority.high,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('High').last);
+    await tester.pumpAndSettle();
+    expect(chosen, [null]);
   });
 }

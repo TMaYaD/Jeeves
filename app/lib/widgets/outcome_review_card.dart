@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../database/gtd_database.dart';
+import '../models/outcome_priority.dart';
+import 'priority_label.dart';
 
 class OutcomeReviewCard extends StatelessWidget {
   const OutcomeReviewCard({
@@ -33,6 +35,7 @@ class OutcomeReviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final priorityLevel = OutcomePriority.fromStoredRank(todo.priority);
     return ListView(
       physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -67,6 +70,13 @@ class OutcomeReviewCard extends StatelessWidget {
                   color: Color(0xFF1A1A2E),
                 ),
               ),
+              // The Priority label sits directly under the title: on a card
+              // there is no metadata line to join, and this is the one thing
+              // about the Outcome the reviewer is deciding on.
+              if (priorityLevel != null) ...[
+                const SizedBox(height: 8),
+                PriorityLabel(priority: priorityLevel),
+              ],
               if (currentActionText != null &&
                   currentActionText!.trim().isNotEmpty) ...[
                 const SizedBox(height: 8),

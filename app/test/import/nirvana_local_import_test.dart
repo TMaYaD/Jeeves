@@ -11,6 +11,7 @@ import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/import/nirvana_local_import.dart';
 import 'package:jeeves/import/nirvana_parser.dart' show ParseError;
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/sync/collection_codecs.dart'
     show
         captureTagsCollection,
@@ -607,8 +608,10 @@ void main() {
     test('a locally set priority survives a re-import', () async {
       final todoId = await importOnce(db);
 
-      await (db.update(db.todos)..where((t) => t.id.equals(todoId)))
-          .write(const TodosCompanion(priority: Value(3)));
+      // Set through the real writer, so the test proves the *product* path
+      // leaves the user's Priority alone — not merely that a raw column write
+      // is not clobbered.
+      await db.todoDao.updateFields(todoId, priority: OutcomePriority.low);
 
       await runImport(db);
 

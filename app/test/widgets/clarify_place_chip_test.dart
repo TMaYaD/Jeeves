@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/daos/place_dao.dart' show NamedPlaceWithUse;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/place_choice.dart';
@@ -128,6 +129,7 @@ class _RecordingClarificationService extends DaoClarificationService {
     required String title,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -143,6 +145,7 @@ class _RecordingClarificationService extends DaoClarificationService {
       title: title,
       notes: notes,
       dueDate: dueDate,
+      priority: priority,
       action: action,
       personTagIds: personTagIds,
       followUp: followUp,

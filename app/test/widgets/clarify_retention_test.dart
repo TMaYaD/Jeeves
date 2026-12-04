@@ -12,6 +12,7 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/place_choice.dart';
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
@@ -83,6 +84,38 @@ void main() {
       expect(seeded.titleIsDirty, isFalse,
           reason: 'an adopted field is clean, so the next incoming change may '
               'be applied to it too');
+    });
+  });
+
+  group('RetainedClarifyDraft.seedFrom — the Priority', () {
+    test('a picked Priority survives the seed', () {
+      // The Priority is draft-only: a Capture has no column for it, so the
+      // row can never win it and the draft must carry it across the unmount.
+      final retained = RetainedClarifyDraft(
+        title: 'seeded title',
+        notes: 'seeded notes',
+        baselineTitle: 'seeded title',
+        baselineNotes: 'seeded notes',
+        priority: OutcomePriority.high,
+      );
+
+      final seeded = RetainedClarifyDraft.seedFrom(
+        retained,
+        incomingTitle: 'incoming title',
+        incomingNotes: 'incoming notes',
+      );
+
+      expect(seeded.priority, OutcomePriority.high);
+    });
+
+    test('no Priority seeds none', () {
+      final seeded = RetainedClarifyDraft.seedFrom(
+        null,
+        incomingTitle: 'Buy milk',
+        incomingNotes: null,
+      );
+
+      expect(seeded.priority, isNull);
     });
   });
 

@@ -28,6 +28,7 @@ import '../utils/uuid.dart';
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
 import '../models/follow_up_change.dart';
+import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 import '../models/time_context.dart';
@@ -103,6 +104,7 @@ abstract class ClarificationService {
     required String title,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -144,6 +146,7 @@ abstract class ClarificationService {
     RoutingKind? to,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -338,6 +341,7 @@ class DaoClarificationService implements ClarificationService {
     required String title,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -385,6 +389,7 @@ class DaoClarificationService implements ClarificationService {
         energyLevel: action?.energyLevel,
         timeEstimate: action?.timeEstimateMinutes,
         dueDate: dueDate,
+        priority: priority,
         now: now,
       );
       for (final tagId in tagIds) {
@@ -543,6 +548,7 @@ class DaoClarificationService implements ClarificationService {
     RoutingKind? to,
     String? notes,
     DateTime? dueDate,
+    OutcomePriority? priority,
     ActionDraft? action,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
@@ -568,6 +574,7 @@ class DaoClarificationService implements ClarificationService {
         energyLevel: action?.energyLevel,
         timeEstimate: action?.timeEstimateMinutes,
         dueDate: dueDate,
+        priority: priority,
         now: now,
       );
       for (final tagId in tagIds) {

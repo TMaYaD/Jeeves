@@ -21,6 +21,7 @@ import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
+import '../models/outcome_priority.dart';
 import '../models/timeboxed.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
@@ -258,6 +259,7 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
                           OutcomeAttributeStrip(
                             keyPrefix: 'outcome_peek',
                             energyLevel: energyLevel,
+                            priority: todo.priority,
                             timeEstimateMinutes: timeEstimate,
                             timeboxed: isTimeboxedAction(
                               timeboxed: action?.timeboxed,
@@ -268,6 +270,13 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
                             timeContextChip:
                                 TimeContextChip(outcomeId: widget.todo.id),
                             placeChip: PlaceChip(outcomeId: widget.todo.id),
+                            onPriorityTap: () => showOutcomePrioritySheet(
+                              context,
+                              onSelect: (level) =>
+                                  _notifier.updatePriority(level).ignore(),
+                              current:
+                                  OutcomePriority.fromStoredRank(todo.priority),
+                            ),
                             onEnergyTap: () => showOutcomeEnergyLevelSheet(
                               context,
                               onSet: (level) => _notifier.setEnergyLevel(level).ignore(),

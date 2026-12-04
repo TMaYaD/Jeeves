@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/clarify_mode.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -67,6 +68,7 @@ Future<Todo> _insertInboxTodo(
   String title = 'Buy milk',
   String? notes,
   String? energyLevel,
+  int? priority,
 }) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
@@ -75,6 +77,7 @@ Future<Todo> _insertInboxTodo(
         notes: notes != null ? Value(notes) : const Value.absent(),
         energyLevel:
             energyLevel != null ? Value(energyLevel) : const Value.absent(),
+        priority: priority != null ? Value(priority) : const Value.absent(),
         captureSource: const Value('manual'),
         userId: const Value(_userId),
         createdAt: Value(now),
@@ -218,6 +221,27 @@ Future<void> _scrollAndTap(WidgetTester tester, String label) async {
   await tester.ensureVisible(find.text(label));
   await tester.pump(const Duration(milliseconds: 50));
   await tester.tap(find.text(label));
+}
+
+/// Scrolls a label inside [scope] into view and taps it.
+///
+/// The Priority picker and the energy picker say the same three words, so a
+/// bare `find.text` is ambiguous — the finder is scoped to the picker.
+Future<void> _scrollAndTapIn(
+  WidgetTester tester,
+  Finder scope,
+  String label,
+) async {
+  final target = find.descendant(of: scope, matching: find.text(label));
+  for (var i = 0; i < 15 && target.evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(target, findsOneWidget,
+      reason: 'the $label button never came into view');
+  await tester.ensureVisible(target);
+  await tester.pump(const Duration(milliseconds: 50));
+  await tester.tap(target);
 }
 
 /// Bounded scroll to bring [label] into the viewport, without tapping it.
@@ -1389,7 +1413,13 @@ void main() {
       );
 
       // Tapping the selected chip deselects it — the picker reports `null`.
-      await _scrollAndTap(tester, 'High');
+      // The finder is scoped to the energy picker: the Priority picker above
+      // it says the same three words.
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEnergyPicker),
+        'High',
+      );
       await _pumpFrames(tester);
 
       expect((await _rawTodoRow(db, 't')).energyLevel, isNull);
@@ -1408,6 +1438,58 @@ void main() {
         'low',
         reason: 'the energy field must still adopt incoming changes after a '
             'deselect — it is clean, not dirty',
+      );
+    });
+
+    testWidgets('a Priority picked on an Outcome saves, and a second tap '
+        'stores null', (tester) async {
+      final todo = await _insertInboxTodo(db, id: 't');
+      final feed = StreamController<Todo?>.broadcast();
+      addTearDown(feed.close);
+
+      await tester.pumpWidget(
+        _harness(db, todo: todo, todoStream: feed.stream),
+      );
+      feed.add(todo);
+      await _pumpFrames(tester, frames: 5);
+      expect(
+        tester
+            .widget<ClarifyPriorityPicker>(find.byType(ClarifyPriorityPicker))
+            .selected,
+        isNull,
+        reason: 'a fresh Outcome carries no Priority',
+      );
+
+      // Picking a level writes it.
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyPriorityPicker),
+        'High',
+      );
+      await _pumpFrames(tester);
+      expect((await _rawTodoRow(db, 't')).priority, 1);
+
+      // Tapping the selected level again takes it away.
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyPriorityPicker),
+        'High',
+      );
+      await _pumpFrames(tester);
+      expect((await _rawTodoRow(db, 't')).priority, isNull);
+
+      // A Priority arriving from sync shows, because the field is clean —
+      // the write above moved the baseline with it.
+      await db.todoDao.updateFields('t', priority: OutcomePriority.low);
+      feed.add(await db.todoDao.getTodo('t'));
+      await _pumpFrames(tester, frames: 5);
+      expect(
+        tester
+            .widget<ClarifyPriorityPicker>(find.byType(ClarifyPriorityPicker))
+            .selected,
+        OutcomePriority.low,
+        reason: 'the Priority field must still adopt incoming changes after '
+            'a deselect — it is clean, not dirty',
       );
     });
 
@@ -1747,13 +1829,18 @@ void main() {
         _captureHarness(db, capture: capture, retention: retention),
       );
       await _pumpFrames(tester, frames: 5);
-      await tester.tap(find.descendant(
-        of: find.byType(ClarifyEnergyPicker),
-        matching: find.text('High'),
-      ));
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEnergyPicker),
+        'High',
+      );
       await tester.pump();
       expect(find.byType(ClarifyEstimatePicker), findsOneWidget);
-      await tester.tap(find.text('30m'));
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyEstimatePicker),
+        '30m',
+      );
       await tester.pump();
 
       await tester.pumpWidget(const SizedBox());
@@ -2038,8 +2125,10 @@ void main() {
       await tester.pumpWidget(_harness(db, todo: todo));
       await _pumpFrames(tester, frames: 5);
 
-      await tester.ensureVisible(find.text('Set date'));
-      await tester.tap(find.text('Set date'));
+      // The due-date button sits below the Priority, energy and estimate
+      // pickers, so the card's list may not have built it yet — scroll it
+      // into view before tapping it.
+      await _scrollAndTap(tester, 'Set date');
       await _pumpFrames(tester, frames: 10);
       expect(find.text('Set due date'), findsOneWidget);
 

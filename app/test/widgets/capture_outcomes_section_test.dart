@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/clarify_mode.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -29,7 +30,9 @@ import 'package:jeeves/widgets/capture_outcomes_section.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
+import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
+import 'package:jeeves/widgets/priority_label.dart';
 
 import '../test_helpers.dart';
 
@@ -278,8 +281,12 @@ void main() {
         type: const Value('context'),
         userId: const Value(_userId),
       ));
-      await db.todoDao
-          .insertOutcome(id: 'o1', title: 'Tidy the shed', userId: _userId);
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Tidy the shed',
+        userId: _userId,
+        priority: OutcomePriority.high,
+      );
       await db.todoDao.applyRouting(
         'o1',
         to: RoutingKind.nextAction,
@@ -293,6 +300,7 @@ void main() {
       expect(find.text('Tidy the shed'), findsOneWidget);
       expect(find.text('Clear the bench'), findsOneWidget);
       expect(find.text('@home'), findsOneWidget);
+      expect(find.byType(PriorityLabel), findsOneWidget);
     });
 
   });
@@ -367,6 +375,73 @@ void main() {
   });
 
   group('the form carries the whole clarify draft', () {
+    testWidgets('a Priority picked on the form lands on the carve, and the '
+        'next form starts empty', (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await pumpSection(tester, capture);
+
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'Book the flights');
+      await _pumpFrames(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ClarifyPriorityPicker),
+          matching: find.text('Low'),
+        ),
+      );
+      await _pumpFrames(tester);
+      await tester.tap(find.text('Next Action'));
+      await _pumpFrames(tester, frames: 10);
+      await tester.tap(find.text('Save'));
+      await _pumpFrames(tester);
+
+      final id = (await db.captureDao.outcomeIdsForCapture('c1')).single;
+      expect((await db.todoDao.getTodo(id))!.priority, 3);
+      await refresh(tester, 'c1');
+
+      // The linked row shows the label the carve produced.
+      expect(find.byType(PriorityLabel), findsOneWidget);
+      expect(find.text('Low'), findsOneWidget);
+
+      // The form for the next Outcome starts with nothing selected: the
+      // Priority belonged to the Outcome just carved.
+      await tester.tap(find.byKey(const Key('add_outcome_call')));
+      await _pumpFrames(tester);
+      expect(
+        tester
+            .widget<ClarifyPriorityPicker>(find.byType(ClarifyPriorityPicker))
+            .selected,
+        isNull,
+      );
+    });
+
+    testWidgets('a Priority picked on the form leaves an Outcome the user '
+        'links to alone', (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await pumpSection(tester, capture);
+
+      await tester.enterText(find.byKey(const Key('outcome_title')), 'Plan');
+      await _pumpFrames(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ClarifyPriorityPicker),
+          matching: find.text('Low'),
+        ),
+      );
+      await _pumpFrames(tester);
+
+      // Link the Capture to an Outcome that already exists. The Priority the
+      // user picked belongs to the Outcome this form would have created, and
+      // the Outcome they linked to is the user's own work.
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await _pumpFrames(tester, frames: 10);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+      expect((await db.todoDao.getTodo('o1'))!.priority, isNull);
+    });
+
     testWidgets('notes, energy and time estimate land on the carve',
         (tester) async {
       final capture = await _insertCapture(db, 'c1');
@@ -378,7 +453,14 @@ void main() {
       await tester.enterText(
           find.byKey(const Key('outcome_notes')), 'Morning departure');
       await _pumpFrames(tester);
-      await tester.tap(find.text('High'));
+      // Scoped to the energy picker: the Priority picker says the same three
+      // words, so a bare `find.text` would find two.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ClarifyEnergyPicker),
+          matching: find.text('High'),
+        ),
+      );
       await _pumpFrames(tester);
       await tester.tap(find.text('45m'));
       await _pumpFrames(tester);

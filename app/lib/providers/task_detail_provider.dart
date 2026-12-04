@@ -6,6 +6,7 @@ import '../database/daos/action_dao.dart' show TerminatedAction;
 import '../database/daos/capture_dao.dart' show CarvedOutcome;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
+import '../models/outcome_priority.dart';
 import '../models/place_area.dart';
 import '../models/time_context.dart';
 import '../models/intent.dart';
@@ -211,6 +212,14 @@ class TaskDetailNotifier {
             _todoId,
             dueDate: date,
             clearDueDate: clear,
+          ));
+
+  /// Sets the Priority, or clears it when [priority] is null.
+  Future<bool> updatePriority(OutcomePriority? priority) =>
+      _ifOutcomePresent(() => _db.todoDao.updateFields(
+            _todoId,
+            priority: priority,
+            clearPriority: priority == null,
           ));
 
   Future<bool> setEnergyLevel(String level) =>

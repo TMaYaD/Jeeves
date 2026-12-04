@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 
 import '../../models/follow_up_change.dart';
 import '../../models/intent.dart';
+import '../../models/outcome_priority.dart';
 import '../../models/time_choice.dart';
 import '../../models/time_context.dart';
 import '../../models/routing_kind.dart';
@@ -1715,10 +1716,12 @@ AND (
     int? timeEstimate,
     bool? timeboxed,
     DateTime? dueDate,
+    OutcomePriority? priority,
     bool clearNotes = false,
     bool clearEnergyLevel = false,
     bool clearTimeEstimate = false,
     bool clearDueDate = false,
+    bool clearPriority = false,
     DateTime? now,
   }) async {
     final ts = (now ?? DateTime.now()).toUtc();
@@ -1731,10 +1734,12 @@ AND (
         timeEstimate != null ||
         timeboxed != null ||
         dueDate != null ||
+        priority != null ||
         clearNotes ||
         clearEnergyLevel ||
         clearTimeEstimate ||
-        clearDueDate;
+        clearDueDate ||
+        clearPriority;
     // Whether this call touches Action-grain metadata at all — the arm that
     // must be mirrored to the current Action. The Timeboxed switch (issue
     // #923) is Action-grain too: it has no Outcome column, but it belongs to
@@ -1769,6 +1774,15 @@ AND (
           : dueDate != null
               ? Value(dueDate.toUtc())
               : const Value.absent(),
+      // Priority is Outcome-grain: it says how much the Outcome matters, not
+      // how much effort the next step takes, so it is never mirrored onto an
+      // Action. Clearing writes an explicit null so the other Device learns
+      // about it; omitting the field leaves the stored level alone.
+      priority: clearPriority
+          ? const Value(null)
+          : priority != null
+              ? Value(priority.storedRank)
+              : const Value.absent(),
     );
     final captured = <String, Object?>{
       'updated_at': encodeInstant(ts),
@@ -1781,6 +1795,10 @@ AND (
       else
         'time_estimate': ?timeEstimate,
       if (clearDueDate) 'due_date': null else 'due_date': ?encodeInstant(dueDate),
+      if (clearPriority)
+        'priority': null
+      else
+        'priority': ?priority?.storedRank,
     };
     var actionTouched = false;
     await attachedDatabase.capturing(() async {
@@ -1839,6 +1857,7 @@ AND (
     int? timeEstimate,
     DateTime? dueDate,
     String? captureSource,
+    OutcomePriority? priority,
     DateTime? now,
   }) async {
     // Normalise to UTC once and reuse for every timestamp column: a non-UTC
@@ -1856,6 +1875,7 @@ AND (
         timeEstimate: Value(timeEstimate),
         dueDate: dueDate != null ? Value(dueDate.toUtc()) : const Value.absent(),
         captureSource: Value(captureSource),
+        priority: Value(priority?.storedRank),
         userId: Value(userId),
         createdAt: Value(ts),
         updatedAt: Value(ts),

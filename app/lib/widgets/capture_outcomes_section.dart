@@ -50,6 +50,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/daos/capture_dao.dart' show CarvedOutcome;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
+import '../models/outcome_priority.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
@@ -125,6 +126,10 @@ class _CaptureOutcomesSectionState
   final _notesCtrl = TextEditingController();
 
   String? _energyLevel;
+
+  /// The Priority the user picked for the Outcome this form will carve, or
+  /// null when they picked none. It rides the draft into the new Outcome.
+  OutcomePriority? _priority;
   int? _timeEstimate;
   DateTime? _dueDate;
 
@@ -256,6 +261,7 @@ class _CaptureOutcomesSectionState
     setState(() {
       _matches = const [];
       _energyLevel = null;
+      _priority = null;
       _timeEstimate = null;
       _dueDate = null;
       _titleIsBlank = true;
@@ -282,6 +288,7 @@ class _CaptureOutcomesSectionState
       dueDate: _dueDate != null
           ? DateTime(_dueDate!.year, _dueDate!.month, _dueDate!.day)
           : null,
+      priority: _priority,
       tagIds: widget.tagIds,
       personTagHintIds: widget.personTagHintIds,
       // Title-as-action: a freshly carved Outcome must not land on the Next
@@ -387,6 +394,8 @@ class _CaptureOutcomesSectionState
             enabled: !_busy,
             energyLevel: _energyLevel,
             onEnergy: (level) => setState(() => _energyLevel = level),
+            priority: _priority,
+            onPriority: (level) => setState(() => _priority = level),
             timeEstimate: _timeEstimate,
             onEstimate: (m) => setState(() => _timeEstimate = m),
             dueDate: _dueDate,
@@ -515,6 +524,7 @@ Widget _linkedOutcomeRow({
   return OutcomeRow(
     key: key,
     title: item.outcome.title,
+    priority: item.outcome.priority,
     titleStyle: const TextStyle(fontWeight: FontWeight.w600),
     framed: true,
     backgroundColor: _surfaceGray,
@@ -597,6 +607,8 @@ class _NewOutcomeForm extends StatelessWidget {
     required this.enabled,
     required this.energyLevel,
     required this.onEnergy,
+    required this.priority,
+    required this.onPriority,
     required this.timeEstimate,
     required this.onEstimate,
     required this.dueDate,
@@ -612,6 +624,8 @@ class _NewOutcomeForm extends StatelessWidget {
   final bool enabled;
   final String? energyLevel;
   final ValueChanged<String?> onEnergy;
+  final OutcomePriority? priority;
+  final ValueChanged<OutcomePriority?> onPriority;
   final int? timeEstimate;
   final ValueChanged<int?> onEstimate;
   final DateTime? dueDate;
@@ -663,6 +677,10 @@ class _NewOutcomeForm extends StatelessWidget {
           maxLines: 4,
           minLines: 2,
         ),
+        const SizedBox(height: 20),
+        const ClarifyFieldLabel('PRIORITY'),
+        const SizedBox(height: 8),
+        ClarifyPriorityPicker(selected: priority, onSelect: onPriority),
         const SizedBox(height: 20),
         const ClarifyFieldLabel('ENERGY LEVEL'),
         const SizedBox(height: 8),

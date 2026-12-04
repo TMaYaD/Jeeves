@@ -19,6 +19,7 @@
 /// at all, so the absence is structural rather than a flag someone can flip.
 library;
 
+import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 
@@ -37,6 +38,7 @@ class RetainedClarifyDraft {
     this.energyLevel,
     this.timeEstimateMinutes,
     this.dueDate,
+    this.priority,
     this.place,
     this.time,
   });
@@ -59,6 +61,11 @@ class RetainedClarifyDraft {
   final String? energyLevel;
   final int? timeEstimateMinutes;
   final DateTime? dueDate;
+
+  /// The Priority the user picked for this clarification, or null when they
+  /// picked none. Draft-only, like [energyLevel]: a Capture has no column
+  /// for it, so there is nothing to reconcile it against.
+  final OutcomePriority? priority;
 
   /// The Place the user chose for the Action this clarification will create,
   /// or null when they chose none.
@@ -124,6 +131,7 @@ class RetainedClarifyDraft {
       energyLevel: retained.energyLevel,
       timeEstimateMinutes: retained.timeEstimateMinutes,
       dueDate: retained.dueDate,
+      priority: retained.priority,
       place: retained.place,
       time: retained.time,
     );
