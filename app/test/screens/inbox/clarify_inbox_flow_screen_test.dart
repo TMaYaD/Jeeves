@@ -19,10 +19,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -129,17 +132,36 @@ Future<List<String>> _inboxIds(GtdDatabase db) async {
   return [for (final r in rows) r.id];
 }
 
+/// The clarify mode the flow renders in.
+///
+/// Pinned rather than taken from the synced preferences, so a test can say
+/// which mode it exercises. The default is the shipped one, and the real
+/// notifier resolves to it as well on an empty preference store.
+class _MutableClarifyMode extends ClarifyModeNotifier {
+  _MutableClarifyMode(this._initial);
+
+  final ClarifyMode _initial;
+
+  @override
+  ClarifyMode build() => _initial;
+
+  void switchTo(ClarifyMode mode) => state = mode;
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
   late GtdDatabase db;
   late ProviderContainer container;
   late GoRouter router;
+  late _MutableClarifyMode clarifyMode;
 
   setUp(() {
     db = GtdDatabase(NativeDatabase.memory());
+    clarifyMode = _MutableClarifyMode(ClarifyMode.oneToOne);
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
+      clarifyModeProvider.overrideWith(() => clarifyMode),
       // The card binds to the Capture live. A one-shot read is enough for the
       // card to render, and leaves no pending drift timer behind.
       captureProvider.overrideWith(
@@ -148,6 +170,13 @@ void main() {
       captureTagHintsProvider.overrideWith(
         (ref, id) => Stream.value(const <Tag>[]),
       ),
+      // The n-m body subscribes to the carved Outcomes. The real provider is
+      // a live drift watch that leaves a pending timer behind on dispose, so
+      // an n-m test has to feed it a one-shot stream.
+      carvedOutcomesProvider('c1')
+          .overrideWith((_) => Stream.value(const <CarvedOutcome>[])),
+      carvedOutcomesProvider('c2')
+          .overrideWith((_) => Stream.value(const <CarvedOutcome>[])),
       personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
@@ -256,6 +285,60 @@ void main() {
       expect(find.text('2 of 3 clarified'), findsOneWidget);
       expect(_fraction(tester), closeTo(2 / 3, 0.001));
       expect(_titleText(tester), 'Capture c3');
+    });
+
+    flowTest('Already done completes a Capture and fills the bar',
+        (tester) async {
+      await insertCapture('c1');
+      await insertCapture('c2');
+      await pumpApp(tester);
+      await openFlow(tester);
+
+      await _tapInCard(tester, 'Already done');
+
+      // One Outcome, already complete, and no Action: there is no next step
+      // left to take.
+      final todos = await db.select(db.todos).get();
+      expect(todos, hasLength(1));
+      expect(todos.single.doneAt, isNotNull);
+      expect(await db.select(db.actions).get(), isEmpty);
+
+      // The Capture leaves the Inbox, so the sitting counts it.
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
+      expect(find.text('1 of 2 clarified'), findsOneWidget);
+    });
+
+    flowTest('Already done carves a completed Outcome in n-m mode',
+        (tester) async {
+      // The notifier has to exist before its state can be set, and reading
+      // the provider is what creates it.
+      container.read(clarifyModeProvider);
+      clarifyMode.switchTo(ClarifyMode.nToM);
+      await insertCapture('c1');
+      await insertCapture('c2');
+      await pumpApp(tester);
+      await openFlow(tester);
+
+      // Name the Outcome the form is about to carve.
+      final field = find.byKey(const Key('outcome_title'));
+      await tester.ensureVisible(field);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.enterText(field, 'Capture c1');
+      await tester.pump();
+
+      await _tapInCard(tester, 'Already done');
+
+      // One carved Outcome, already complete.
+      final todos = await db.select(db.todos).get();
+      expect(todos, hasLength(1));
+      expect(todos.single.title, 'Capture c1');
+      expect(todos.single.doneAt, isNotNull);
+      expect(await db.select(db.actions).get(), isEmpty);
+
+      // The Capture stays in the Inbox: in n-m only the user's own verdict
+      // ends it, so the sitting has not counted it.
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+      expect(find.text('0 of 2 clarified'), findsOneWidget);
     });
 
     flowTest('a Capture deleted during the sitting does not fill the bar',
