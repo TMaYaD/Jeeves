@@ -244,6 +244,28 @@ Future<void> _scrollAndTapIn(
   await tester.tap(target);
 }
 
+/// Bounded scroll to bring [label] into the viewport, without tapping it.
+///
+/// The Tags section pushes the PROCESS TO bar below the fold, and a ListView
+/// doesn't build off-screen children — so a test that asserts a button is
+/// *absent* has to scroll to the bar first, or "not found" would prove only
+/// that the list was never scrolled.
+Future<void> _scrollTo(WidgetTester tester, String label) async {
+  for (var i = 0; i < 15 && find.text(label).evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(find.text(label), findsOneWidget,
+      reason: 'the $label button never came into view');
+  await tester.ensureVisible(find.text(label));
+  await tester.pump(const Duration(milliseconds: 50));
+}
+
+/// The vertical position of the button labelled [label], for comparing the
+/// order two buttons appear in.
+double _topOf(WidgetTester tester, String label) =>
+    tester.getTopLeft(find.text(label)).dy;
+
 /// Routes a **Capture** card to Next, accepting the dialog's seeded phrase.
 ///
 /// On a Capture, Next is a two-step gesture (#689): the default-on
@@ -418,7 +440,27 @@ void main() {
       await tester.pumpWidget(_captureHarness(db, capture: capture));
       await _pumpFrames(tester, frames: 5);
 
+      // Scroll the bar into view first: the bar sits below the fold, so
+      // without this "not found" would prove only that the list was never
+      // scrolled.
+      await _scrollTo(tester, 'Someday');
+
       expect(find.text('Make it a Habit'), findsNothing);
+
+      // The other buttons keep their order when the host offers no Habit
+      // button (#1066).
+      expect(
+        _topOf(tester, 'Next Action'),
+        lessThan(_topOf(tester, 'Waiting For')),
+      );
+      expect(
+        _topOf(tester, 'Waiting For'),
+        lessThan(_topOf(tester, 'Someday')),
+      );
+      expect(
+        _topOf(tester, 'Someday'),
+        lessThan(_topOf(tester, 'Discard Capture')),
+      );
     });
 
     testWidgets('passes the live title and notes to the host', (tester) async {

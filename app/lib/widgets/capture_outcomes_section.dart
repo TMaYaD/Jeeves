@@ -90,6 +90,7 @@ class CaptureOutcomesSection extends ConsumerStatefulWidget {
     this.personTagHintIds = const {},
     this.onCompleted,
     this.onBusyChanged,
+    this.afterSomeday,
   });
 
   /// The Capture being clarified. Rendered read-only at the top, and the
@@ -111,6 +112,10 @@ class CaptureOutcomesSection extends ConsumerStatefulWidget {
   /// Called with true when one of this surface's own writes starts and false
   /// when it ends, so a host can shut what must not overlap it.
   final ValueChanged<bool>? onBusyChanged;
+
+  /// A host-owned button drawn just after Someday's place in the routing
+  /// bar's order. See [ProcessToHandlers.afterSomeday].
+  final Widget? afterSomeday;
 
   @override
   ConsumerState<CaptureOutcomesSection> createState() =>
@@ -438,6 +443,7 @@ class _CaptureOutcomesSectionState
           titleIsBlank: _titleIsBlank,
           onCarved: _onCarved,
           onCompleted: widget.onCompleted,
+          afterSomeday: widget.afterSomeday,
         ),
       ],
     );
@@ -817,6 +823,7 @@ class _RoutingAndVerdict extends StatelessWidget {
     required this.titleIsBlank,
     required this.onCarved,
     required this.onCompleted,
+    this.afterSomeday,
   });
 
   final Capture capture;
@@ -835,6 +842,10 @@ class _RoutingAndVerdict extends StatelessWidget {
   final bool titleIsBlank;
   final Future<void> Function() onCarved;
   final Future<void> Function()? onCompleted;
+
+  /// A host-owned button drawn just after Someday's place in the order. See
+  /// [ProcessToHandlers.afterSomeday].
+  final Widget? afterSomeday;
 
   @override
   Widget build(BuildContext context) {
@@ -885,6 +896,7 @@ class _RoutingAndVerdict extends StatelessWidget {
         // either way — it stamps the Capture and destroys nothing.
         if (outcomesPending) ProcessAction.completeCapture,
       },
+      afterSomeday: afterSomeday,
       onAfterRoute: (action) async {
         switch (action) {
           case ProcessAction.completeCapture:

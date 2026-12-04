@@ -188,6 +188,43 @@ Future<void> _scrollToBottom(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The routing bar's destination labels, top to bottom, as the user sees them.
+///
+/// Read off the whole screen rather than from inside the bar: the order is a
+/// claim about what the user sees, not about a widget tree. The labels are
+/// filtered to the bar's own, because the card renders other buttons — "Set
+/// date" — that are not destinations.
+List<String> _destinationLabels(WidgetTester tester) {
+  const barLabels = <String>{
+    'Next Action',
+    'Waiting For',
+    'Someday',
+    'Make it a Habit',
+    'Discard Capture',
+    'Done with this Capture',
+  };
+  final found = <({double dy, String label})>[];
+  for (final button in find.byType(OutlinedButton).evaluate()) {
+    final texts = find
+        .descendant(
+          of: find.byElementPredicate((element) => element == button),
+          matching: find.byType(Text),
+        )
+        .evaluate();
+    if (texts.isEmpty) continue;
+    final label = (texts.first.widget as Text).data;
+    if (label == null || !barLabels.contains(label)) continue;
+    found.add((
+      dy: tester
+          .getTopLeft(find.byElementPredicate((element) => element == button))
+          .dy,
+      label: label,
+    ));
+  }
+  found.sort((a, b) => a.dy.compareTo(b.dy));
+  return [for (final entry in found) entry.label];
+}
+
 /// Confirms [NextActionDialog] with whatever phrase it opened seeded with.
 ///
 /// The clarify card leaves the default-on `nextActionDialog` modifier on for a
@@ -553,12 +590,80 @@ void main() {
         await _scrollToBottom(tester);
 
         // The last destination is built, so "no Skip" is an observation and
-        // not a list that was never scrolled. Deliberately not asserting on
-        // which button comes last: that is #1066's business.
+        // not a list that was never scrolled.
         expect(find.text('Make it a Habit'), findsOneWidget);
         expect(find.text('Skip'), findsNothing);
       });
     }
+
+    // #1066: the destinations are read as one list, and "Make it a Habit"
+    // sits among them — after Someday, before the closing verdict.
+    for (final mode in ClarifyMode.values) {
+      testWidgets('the destinations sit in order (${mode.name})',
+          (tester) async {
+        await db.captureDao
+            .insertCapture(_captureCompanion(id: 'x', title: 'Buy milk'));
+
+        await tester.pumpWidget(_buildApp(
+          db,
+          'x',
+          clarifyMode: mode,
+          // The n-m body subscribes to the carved Outcomes; the real provider
+          // is a live drift watch that leaves a pending timer behind.
+          carvedOutcomes: Stream.value(const <CarvedOutcome>[]),
+        ));
+        await tester.pumpAndSettle();
+
+        await _scrollToBottom(tester);
+
+        expect(_destinationLabels(tester), [
+          'Next Action',
+          'Waiting For',
+          'Someday',
+          'Make it a Habit',
+          'Discard Capture',
+        ]);
+      });
+    }
+
+    testWidgets(
+        'Make it a Habit sits above the completing verdict in n-m mode',
+        (tester) async {
+      await db.captureDao
+          .insertCapture(_captureCompanion(id: 'x', title: 'Buy milk'));
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Buy milk',
+        userId: _userId,
+      );
+      await db.captureDao.linkOutcome('x', 'o1', _userId);
+
+      // The real provider is a live drift watch, which leaves a pending timer
+      // behind on dispose — so the link list is read once, inside `runAsync`
+      // (the only way real async completes in a widget-test body), and fed as
+      // a one-shot stream.
+      final carved = await tester.runAsync(
+        () => db.captureDao.watchCarvedOutcomes('x').first,
+      );
+      expect(carved, isNotNull);
+
+      await tester.pumpWidget(_buildApp(
+        db,
+        'x',
+        clarifyMode: ClarifyMode.nToM,
+        carvedOutcomes: Stream.value(carved!),
+      ));
+      await tester.pumpAndSettle();
+
+      await _scrollToBottom(tester);
+
+      // The Capture has already yielded an Outcome, so the closing verdict
+      // is "Done with this Capture" and the destinations are hidden.
+      expect(_destinationLabels(tester), [
+        'Make it a Habit',
+        'Done with this Capture',
+      ]);
+    });
 
     for (final platformBack in [false, true]) {
       testWidgets(

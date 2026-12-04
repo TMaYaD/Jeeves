@@ -521,6 +521,7 @@ class ProcessToHandlers extends ConsumerStatefulWidget {
     this.onProcessingChanged,
     this.liveTitle,
     this.titleAsActionOnWaitingFor = false,
+    this.afterSomeday,
   });
 
   /// The Capture or Outcome this bar clarifies — selects the write path.
@@ -576,9 +577,9 @@ class ProcessToHandlers extends ConsumerStatefulWidget {
   /// settles — the same in-flight state that disables this bar's own buttons.
   ///
   /// For callsites that render their own affordances *beside* the bar and must
-  /// disable them in step. The standalone clarify screen's Skip button is the
-  /// motivating case: it navigates away, so leaving it live during a write lets
-  /// the user pop the screen mid-flight and lose the post-write text flush.
+  /// disable them in step. The standalone clarify screen's app-bar back arrow
+  /// and its platform-back guard are the motivating case: they shut during a
+  /// write, because leaving mid-write gives a failure nowhere to report.
   ///
   /// The closing `false` fires even when this bar has since unmounted — a
   /// parent that outlives it (conditional rendering, or an [onAfterRoute] that
@@ -603,6 +604,21 @@ class ProcessToHandlers extends ConsumerStatefulWidget {
   /// the same transaction as the route (#709). Only the ClarifyCard sets this;
   /// the review-step Waiting For button stays intent-only.
   final bool titleAsActionOnWaitingFor;
+
+  /// A button the host owns, drawn just after Someday's place in the order —
+  /// whether or not Someday itself is shown. Null draws nothing.
+  ///
+  /// The bar owns the order, so a host that wants its own button *among* the
+  /// destinations has to hand it over rather than draw it beside the bar:
+  /// "Make it a Habit" belongs between Someday and the closing verdict
+  /// (#1066), and only the bar can put it there.
+  ///
+  /// The host keeps the button and everything about it — its label, its
+  /// enabled rule, what it does. The bar only decides where it sits, and
+  /// shuts it while the bar is writing — by pointer and by keyboard alike —
+  /// so a host-owned button cannot be pressed into a write the bar has
+  /// already made.
+  final Widget? afterSomeday;
 
   @override
   ConsumerState<ProcessToHandlers> createState() => _ProcessToHandlersState();
@@ -1330,7 +1346,55 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   @override
   Widget build(BuildContext context) {
     final renderable = _renderableActions();
-    final ordered = _kRenderOrder.where(renderable.contains).toList();
+
+    // The bar owns the order, so it lays every button out — the host's slot
+    // included. Walking [_kRenderOrder] once keeps the slot attached to
+    // Someday's *place* in the order, whether or not Someday itself is
+    // rendered: with the destinations hidden, the slot still sits above the
+    // verdict that replaces them.
+    final buttons = <Widget>[];
+    for (final action in _kRenderOrder) {
+      if (renderable.contains(action)) {
+        buttons.add(
+          _ActionButton(
+            label: widget.labels[action] ?? _labelFor(action),
+            icon: _kDefaultIcons[action]!,
+            color: _kDefaultColors[action]!,
+            enabled: !_processing && !widget.disabled.contains(action),
+            isPreviouslySelected:
+                widget.lastAction == action ||
+                // Tapping Next with the dialog modifier records
+                // `nextActionDialog` in callsite state; highlight Next.
+                (action == ProcessAction.next &&
+                    widget.lastAction == ProcessAction.nextActionDialog),
+            onTap: () => _onTap(action),
+          ),
+        );
+      }
+      if (action == ProcessAction.someday && widget.afterSomeday != null) {
+        buttons.add(
+          // The bar dims its own buttons while it writes, but it cannot dim
+          // the host's button — the host owns it. This guard is what makes
+          // the slot honest: without it, the button would look off and still
+          // work.
+          //
+          // Blocking the pointer is not enough on its own. IgnorePointer
+          // stops hit testing but leaves the button focusable, so a keyboard
+          // or switch-access user could still activate it mid-write.
+          // ExcludeFocus drops the focus for the same window and refuses new
+          // focus requests, so no input path reaches the host's callback
+          // while the bar writes. Both guards are given back when the write
+          // ends.
+          ExcludeFocus(
+            excluding: _processing,
+            child: IgnorePointer(
+              ignoring: _processing,
+              child: widget.afterSomeday!,
+            ),
+          ),
+        );
+      }
+    }
 
     return AnimatedOpacity(
       opacity: _processing ? 0.4 : 1.0,
@@ -1338,21 +1402,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < ordered.length; i++) ...[
-            _ActionButton(
-              label: widget.labels[ordered[i]] ?? _labelFor(ordered[i]),
-              icon: _kDefaultIcons[ordered[i]]!,
-              color: _kDefaultColors[ordered[i]]!,
-              enabled: !_processing && !widget.disabled.contains(ordered[i]),
-              isPreviouslySelected:
-                  widget.lastAction == ordered[i] ||
-                  // Tapping Next with the dialog modifier records
-                  // `nextActionDialog` in callsite state; highlight Next.
-                  (ordered[i] == ProcessAction.next &&
-                      widget.lastAction == ProcessAction.nextActionDialog),
-              onTap: () => _onTap(ordered[i]),
-            ),
-            if (i < ordered.length - 1) const SizedBox(height: 8),
+          for (var i = 0; i < buttons.length; i++) ...[
+            buttons[i],
+            if (i < buttons.length - 1) const SizedBox(height: 8),
           ],
         ],
       ),
