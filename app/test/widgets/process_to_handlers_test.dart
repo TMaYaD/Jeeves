@@ -321,6 +321,23 @@ void main() {
       expect(find.text('Re-clarify…'), findsOneWidget);
     });
 
+    testWidgets('Re-clarify… uses the same filled quiz glyph as the Inbox’s '
+        'Clarify action', (tester) async {
+      final todo = await _insertTodo(db, id: 'rc-glyph');
+      await tester.pumpWidget(_harness(
+        db,
+        todo: todo,
+        include: const {ProcessAction.reclarify},
+      ));
+      await tester.pump();
+
+      // One act keeps one glyph, and in the title bar an outlined glyph names
+      // a place while a filled one names an act. Re-clarify is an act, so it
+      // is the filled quiz glyph the Inbox’s Clarify action uses.
+      expect(find.byIcon(Icons.quiz), findsOneWidget);
+      expect(find.byIcon(Icons.quiz_outlined), findsNothing);
+    });
+
     testWidgets('except hides specified default actions', (tester) async {
       final todo = await _insertTodo(db, id: 't3');
       await tester.pumpWidget(_harness(
@@ -432,6 +449,28 @@ void main() {
       // not one Outcome among several.
       expect(find.text('Discard Capture'), findsOneWidget);
       expect(find.text('Trash'), findsNothing);
+    });
+
+    testWidgets('done is labelled "Done" on an Outcome', (tester) async {
+      final todo = await _insertTodo(db, id: 't8');
+      await tester.pumpWidget(_harness(db, todo: todo));
+
+      // The Outcome exists, so finishing it is a real verdict and the plain
+      // name names it.
+      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Already done'), findsNothing);
+    });
+
+    testWidgets('done is labelled "Already done" on a Capture', (tester) async {
+      final capture = await _insertCapture(db, id: 'c8');
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+
+      // On a Capture the Outcome is created already finished, so the button
+      // says what the user is recording. The name must not read like the n-m
+      // verdict "Done with this Capture", which ends the Capture and creates
+      // nothing.
+      expect(find.text('Already done'), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
     });
   });
 

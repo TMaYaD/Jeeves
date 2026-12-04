@@ -200,6 +200,7 @@ List<String> _destinationLabels(WidgetTester tester) {
     'Waiting For',
     'Someday',
     'Make it a Habit',
+    'Already done',
     'Discard Capture',
     'Done with this Capture',
   };
@@ -621,6 +622,7 @@ void main() {
           'Waiting For',
           'Someday',
           'Make it a Habit',
+          'Already done',
           'Discard Capture',
         ]);
       });

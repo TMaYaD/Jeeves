@@ -459,6 +459,10 @@ void main() {
       );
       expect(
         _topOf(tester, 'Someday'),
+        lessThan(_topOf(tester, 'Already done')),
+      );
+      expect(
+        _topOf(tester, 'Already done'),
         lessThan(_topOf(tester, 'Discard Capture')),
       );
     });
@@ -711,6 +715,67 @@ void main() {
       expect((await db.captureDao.getCapture('junk'))!.clarifiedAt, isNotNull);
       expect(await _inboxIds(db), isEmpty);
       expect(fired, [ProcessAction.trash]);
+    });
+
+    testWidgets('Already done creates a completed Outcome and no Action',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'finished', title: 'Done it');
+      final fired = <ProcessAction>[];
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        onAfterRoute: (action) async => fired.add(action),
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollAndTap(tester, 'Already done');
+      await _pumpFrames(tester);
+
+      // A Capture that is already finished becomes a completed Outcome: one
+      // Outcome, its Completion recorded, and no Action — there is no next
+      // step left to take.
+      final outcomeId =
+          (await db.captureDao.outcomeIdsForCapture('finished')).single;
+      final outcome = await _rawTodoRow(db, outcomeId);
+      expect(outcome.title, 'Done it');
+      expect(outcome.doneAt, isNotNull);
+      expect(await db.select(db.actions).get(), isEmpty);
+
+      // The Capture leaves the Inbox: its clarify act is over.
+      expect((await db.captureDao.getCapture('finished'))!.clarifiedAt,
+          isNotNull);
+      expect(await _inboxIds(db), isEmpty);
+      expect(fired, [ProcessAction.done]);
+    });
+
+    testWidgets('a blank title leaves Already done disabled', (tester) async {
+      final capture = await _insertCapture(db, id: 'blank', title: 'Something');
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+      await tester.enterText(find.byType(TextField).first, '   ');
+      await _pumpFrames(tester, frames: 3);
+
+      // Scrolled to the last button of the bar, so both of the buttons the
+      // assertions read are built.
+      await _scrollTo(tester, 'Discard Capture');
+
+      final alreadyDone = tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('Already done'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      expect(alreadyDone.onPressed, isNull,
+          reason: 'a destination that creates an Outcome needs a title');
+
+      // Discard stays enabled: the user can throw away an unnamed item.
+      final discard = tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('Discard Capture'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      expect(discard.onPressed, isNotNull);
     });
 
     testWidgets(

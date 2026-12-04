@@ -99,8 +99,7 @@ enum ProcessAction {
 /// - `next`, `waitingFor`, `someday`, `done`, `trash` all reach [_commit]
 ///   unconditionally, notifying only when it reports the write landed, and its [CaptureSubject]
 ///   branch either mints an Outcome and stamps `clarified_at` or discards the
-///   Capture outright. Verdicts. (`done` is excepted on a Capture card, but it
-///   is a verdict wherever it is offered.)
+///   Capture outright. Verdicts.
 /// - `completeCapture` stamps `clarified_at` and creates nothing. A verdict.
 /// - `keep` is an explicit no-op on a [CaptureSubject] in [_keep] — "leave it
 ///   in the Inbox", `clarified_at` stays NULL. **Not** a verdict.
@@ -459,13 +458,22 @@ const _kDefaultLabels = <ProcessAction, String>{
 /// Capture-side label overrides, applied over [_kDefaultLabels] when the
 /// subject is a [CaptureSubject].
 ///
-/// `trash` is the one action whose canonical name depends on the subject.
-/// On an Outcome it sets `Intent = trash`, landing the row on the **Trash**
-/// List (CONTEXT.md). On a Capture it is the zero-Outcome **Discard**
-/// verdict ([ClarificationService.discardCapture]): nothing is created, so
-/// nothing ever reaches that List and "Trash" would name a destination the
-/// item never arrives at.
+/// Two actions have a canonical name that depends on the subject.
+///
+/// `trash` is the zero-Outcome **Discard** verdict
+/// ([ClarificationService.discardCapture]): nothing is created, so nothing ever
+/// reaches the **Trash** List (CONTEXT.md) and "Trash" would name a
+/// destination the item never arrives at. On an Outcome it does set
+/// `Intent = trash`, and the List is real.
+///
+/// `done` is the **Already done** destination (#1068): a Capture that is
+/// already finished becomes a completed Outcome. On an Outcome it completes a
+/// row that already exists, so plain "Done" names it. On a Capture the name
+/// has to say that the *Capture* was already done — it must not read like the
+/// n-m verdict "Done with this Capture", which ends the Capture and creates
+/// nothing.
 const _kCaptureLabels = <ProcessAction, String>{
+  ProcessAction.done: 'Already done',
   ProcessAction.trash: 'Discard Capture',
 };
 
@@ -486,7 +494,7 @@ const _kDefaultIcons = <ProcessAction, IconData>{
   // `isPreviouslySelected` button — and so a future callsite surfacing
   // both (Keep + Next) reads unambiguously.
   ProcessAction.keep: Icons.bookmark_outline,
-  ProcessAction.reclarify: Icons.tune,
+  ProcessAction.reclarify: Icons.quiz,
   ProcessAction.next: Icons.check_circle_outline,
   ProcessAction.waitingFor: Icons.person_outlined,
   ProcessAction.someday: Icons.star_border,
@@ -503,8 +511,8 @@ const _kDefaultColors = <ProcessAction, Color>{
   ProcessAction.someday: Color(0xFF6B7280),
   ProcessAction.done: Color(0xFF16A34A),
   ProcessAction.trash: Color(0xFFDC2626),
-  // Deliberately the same green as `done`: the verdict occupies the slot Done
-  // vacates and means the same thing at Capture scope — this is finished.
+  // Deliberately the same green as `done`: both mean the same thing at
+  // Capture scope — this is finished.
   ProcessAction.completeCapture: Color(0xFF16A34A),
 };
 

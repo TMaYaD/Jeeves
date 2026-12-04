@@ -904,7 +904,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             ProcessAction.next,
             ProcessAction.waitingFor,
             ProcessAction.someday,
-            if (!_isCapture) ProcessAction.done,
+            ProcessAction.done,
           }
         : const <ProcessAction>{};
 
@@ -1103,13 +1103,6 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             subject: subject,
             titleAsActionOnWaitingFor: true,
             disabled: disabled,
-            // On a Capture, Done is not a clarify-time destination — an Outcome
-            // captured already-complete is a contradiction, and completing one
-            // belongs on its own surface. Trash stays as the Capture-level
-            // Discard verdict in the slot Done vacates. Re-clarifying an
-            // *Outcome* keeps Done: there the row exists and finishing it is a
-            // real verdict.
-            //
             // The `nextActionDialog` modifier is now on for **both** arms (issue
             // #723). On a **Capture** it opens seeded from the title mirror. On an
             // **Outcome** it offers the planned queue for one-tap promotion and,
@@ -1119,7 +1112,6 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // here reports `nextActionDialog` and its title-mirror branch below no
             // longer fires. Waiting For mirrors inside its routing write
             // ([ProcessToHandlers.titleAsActionOnWaitingFor]).
-            except: {if (_isCapture) ProcessAction.done},
             lastAction: widget.lastAction,
             onAfterRoute: _onAfterRoute,
             onProcessingChanged: _onRoutingBusy,
