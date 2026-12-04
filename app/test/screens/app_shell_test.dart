@@ -888,6 +888,23 @@ void main() {
       }
     });
 
+    testWidgets('shows the quiz glyph, not the settings sliders',
+        (tester) async {
+      await tester.pumpWidget(_buildShellOnly(items: [_capture()]));
+      await tester.pumpAndSettle();
+
+      // The quiz glyph is the stack of cards the clarify flow walks through.
+      // The sliders glyph read as settings, which is not what this action does.
+      expect(
+        find.descendant(
+          of: find.byKey(clarifyKey),
+          matching: find.byIcon(Icons.quiz_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.tune), findsNothing);
+    });
+
     testWidgets('is absent when the Inbox is empty', (tester) async {
       await tester.pumpWidget(_buildShellOnly());
       await tester.pumpAndSettle();

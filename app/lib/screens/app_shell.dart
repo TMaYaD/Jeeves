@@ -139,7 +139,9 @@ class AppShell extends ConsumerWidget {
             // `push`, not `go`: the Inbox stays underneath the flow.
             AppTitleBarAction(
               key: const Key('inbox_clarify_action'),
-              icon: Icons.tune,
+              // The stack of cards the flow walks through. The sliders glyph
+              // that was here first read as settings, not as this act.
+              icon: Icons.quiz_outlined,
               label: 'Clarify',
               onPressed: () => context.push(ClarifyInboxFlowScreen.routePath),
             ),
