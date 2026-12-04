@@ -789,6 +789,12 @@ void main() {
     test('nothing reaches the OS once the app closed while the OS was still '
         'listing its Places', () async {
       final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      // What the app wrote when it started is finished, and from here on the
+      // OS is held up: every list it is asked for after this point waits at
+      // the gate below.
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+      final listsBeforeTheGate =
+          registrar.calls.where((call) => call == 'list').length;
 
       // The OS takes its time saying what it watches, so the write that
       // follows the switch-on is still on its way when the app closes.
@@ -796,8 +802,14 @@ void main() {
       registrar.listGate = gate;
       try {
         await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
-        await waitUntil(() => registrar.calls.contains('list'),
-            'the write asked the OS what it watches');
+        // A list the app asked for before the OS was held up does not count:
+        // the app must not close until a write has really reached the held
+        // OS, or the journey would pass without the OS being held up at all.
+        await waitUntil(
+            () =>
+                registrar.calls.where((call) => call == 'list').length >
+                    listsBeforeTheGate,
+            'a write asked the held OS what it watches');
 
         final logged = capturePrints();
 
@@ -820,9 +832,12 @@ void main() {
     test('nothing is said when the OS could not list its Places after the app '
         'closed', () async {
       final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
-      // Whatever the app wrote when it started is finished before the OS is
-      // held up, so the list that is held is the one the switch-on asks for.
+      // What the app wrote when it started is finished, and from here on the
+      // OS is held up: every list it is asked for after this point waits at
+      // the gate below.
       await container.read(arrivalSnapshotWriterProvider)!.settled();
+      final listsBeforeTheGate =
+          registrar.calls.where((call) => call == 'list').length;
 
       // The OS takes its time saying what it watches, so the write that
       // follows the switch-on is still on its way when the app closes.
@@ -830,8 +845,15 @@ void main() {
       registrar.listGate = gate;
       try {
         await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
-        await waitUntil(() => registrar.calls.contains('list'),
-            'the write asked the OS what it watches');
+        // A list the app asked for before the OS was held up does not count:
+        // the app must not close until a write has really reached the held
+        // OS, or the journey would pass without the OS failing to list
+        // anything at all.
+        await waitUntil(
+            () =>
+                registrar.calls.where((call) => call == 'list').length >
+                    listsBeforeTheGate,
+            'a write asked the held OS what it watches');
 
         final logged = capturePrints();
 
