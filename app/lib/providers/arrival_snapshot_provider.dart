@@ -207,7 +207,9 @@ class _ResumeObserver with WidgetsBindingObserver {
 ///
 /// Once the app that owns the writer is gone the writer is [dispose]d: a
 /// write still in flight stops at the next step, a write still queued never
-/// starts, and neither says anything. The provider that made the writer reads
+/// starts, and neither says anything. Nothing new is asked of the OS then,
+/// and what the OS was already asked for is still written down, so the record
+/// keeps saying what the OS holds. The provider that made the writer reads
 /// the permission through its own `Ref`, which cannot be used once that
 /// provider is disposed, so a write that carried on would fail on a read the
 /// app can no longer make. A writer thrown away by a rebuild loses nothing:
@@ -355,8 +357,12 @@ class ArrivalSnapshotWriter {
       areas: before,
       permission: granted,
       renew: renew,
+      isCancelled: () => _disposed,
     );
-    if (_disposed) return;
+    // What the OS holds is written down even when the app closed while it was
+    // being asked: a record that says nothing about the geofence the OS now
+    // has would let a later write take its word for the OS's list and skip a
+    // Place whose area is wrong.
     if (!_sameAreas(before, after)) await arrivalFiles.writeRegisteredAreas(after);
   }
 

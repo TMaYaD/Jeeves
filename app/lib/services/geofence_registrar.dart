@@ -66,13 +66,21 @@ const Duration arrivalGeofenceRegistrationRetryDelay =
 /// unwatched sends no arrival until the user does something else in the app
 /// — and a Place that is still refused is logged and tried again on the next
 /// run. It must not stop the others.
+///
+/// [isCancelled] says whether the app that asked for this has gone. Nothing
+/// new is then asked of the OS and nothing is said, and what the OS was
+/// already asked for is still reported back: the caller writes down what the
+/// OS holds, and a request that was on its way when the app closed is a
+/// request the OS answered. While the app is there nothing changes.
 Future<Map<String, String>> reconcileGeofences({
   required GeofenceRegistrar registrar,
   required ArrivalSnapshot snapshot,
   required Map<String, String> areas,
   required LocationPermission permission,
   bool renew = false,
+  bool Function()? isCancelled,
 }) async {
+  bool cancelled() => isCancelled?.call() ?? false;
   final kept = <String, String>{};
   final Set<String> registered;
   try {
@@ -81,13 +89,18 @@ Future<Map<String, String>> reconcileGeofences({
     debugPrint('Arrival geofences could not be listed: $error');
     return areas;
   }
+  // Nothing has been asked of the OS yet, so what was registered before is
+  // still what is registered.
+  if (cancelled()) return areas;
 
   final wanted = {for (final place in snapshot.places) place.id: place};
 
   for (final id in registered.where((id) => !wanted.containsKey(id))) {
+    if (cancelled()) return kept;
     try {
       await registrar.remove(id);
     } on Object catch (error) {
+      if (cancelled()) return kept;
       debugPrint('Arrival geofence $id could not be removed: $error');
       kept[id] = areas[id] ?? '';
     }
@@ -106,6 +119,7 @@ Future<Map<String, String>> reconcileGeofences({
   }
 
   for (final place in wanted.values) {
+    if (cancelled()) return kept;
     final signature = arrivalAreaSignature(place);
     final isWatched = registered.contains(place.id);
     if (!renew && isWatched && areas[place.id] == signature) {
@@ -120,13 +134,17 @@ Future<Map<String, String>> reconcileGeofences({
         try {
           await registrar.remove(place.id);
         } on Object catch (error) {
+          if (cancelled()) return kept;
           debugPrint(
               'Arrival geofence ${place.id} could not be removed: $error');
         }
       }
-      await _register(registrar, place);
+      if (!await _register(registrar, place, isCancelled: isCancelled)) {
+        return kept;
+      }
       kept[place.id] = signature;
     } on Object catch (error) {
+      if (cancelled()) return kept;
       // Includes the plugin's missing-permission error: the user may have
       // withdrawn "all the time" since the check above.
       debugPrint('Arrival geofence ${place.id} could not be registered: $error');
@@ -141,16 +159,28 @@ Future<Map<String, String>> reconcileGeofences({
 /// geofencing service is still starting — and a Place left unwatched sends
 /// no arrival until the user does something else in the app. So a refusal is
 /// tried again a few times before the Place is left alone.
-Future<void> _register(GeofenceRegistrar registrar, ArrivalPlace place) async {
+///
+/// Returns whether the OS now watches [place]. It does not once the app that
+/// asked has gone: no further ask is made then, and nothing is said. An ask
+/// that was already on its way is left to finish, and counts.
+Future<bool> _register(
+  GeofenceRegistrar registrar,
+  ArrivalPlace place, {
+  bool Function()? isCancelled,
+}) async {
+  bool cancelled() => isCancelled?.call() ?? false;
   for (var attempt = 1; attempt <= arrivalGeofenceRegistrationAttempts; attempt++) {
+    if (cancelled()) return false;
     try {
       await registrar.register(place);
-      return;
+      return true;
     } on Object catch (error) {
+      if (cancelled()) return false;
       if (attempt == arrivalGeofenceRegistrationAttempts) rethrow;
       debugPrint(
           'Arrival geofence ${place.id} was refused (try $attempt): $error');
       await Future<void>.delayed(arrivalGeofenceRegistrationRetryDelay);
     }
   }
+  return false;
 }
