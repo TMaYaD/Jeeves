@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_mode.dart';
+import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/router.dart';
@@ -167,6 +169,41 @@ void main() {
       await tester.tap(section);
       await settle(tester);
       expect(find.text('Try the cork underlay'), findsWidgets);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('in the several-Outcomes mode the same result is reachable',
+      (tester) async {
+    await tester.runAsync(
+      () => container
+          .read(clarifyModeProvider.notifier)
+          .setMode(ClarifyMode.nToM),
+    );
+    await openInbox(tester);
+    try {
+      await tester.tap(find.text('Try the cork underlay'));
+      await settle(tester);
+
+      await openDraftFor(tester, 'hallway');
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+
+      // Saving writes the notes and the link; in this mode only the user's
+      // own verdict ends the clarify act.
+      expect((await db.todoDao.getTodo('o1'))!.notes,
+          'Measured: 12 m2\n\nTry the cork underlay\n6 mm sheet');
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+
+      await tester.tap(find.text('Done with this Capture'));
+      await settle(tester);
+
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
+      expect(await db.select(db.todos).get(), hasLength(1),
+          reason: 'no new Outcome was created');
+      expect(find.text('Try the cork underlay'), findsNothing,
+          reason: 'the Capture has left the Inbox');
     } finally {
       await closeApp(tester);
     }
