@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/models/action_place_and_time_window.dart'
+    show PlaceHours;
 import 'package:jeeves/models/day_timeline.dart';
 import 'package:jeeves/models/shutdown_settings.dart';
 import 'package:jeeves/models/time_context.dart';
@@ -29,6 +31,7 @@ DayTimelineEntry _entry(
   DateTime? pinned,
   TimeContext? timeContext,
   TimeWindowHours? timeWindowHours,
+  PlaceHours? placeHours,
   bool isDone = false,
   bool isRunning = false,
   bool isTimeboxed = false,
@@ -40,10 +43,19 @@ DayTimelineEntry _entry(
       pinnedStartAt: pinned,
       timeContext: timeContext,
       timeWindowHours: timeWindowHours,
+      placeHours: placeHours,
       isDone: isDone,
       isRunning: isRunning,
       isEngaged: isDone || isRunning,
       isTimeboxed: isTimeboxed,
+    );
+
+/// The hours of a Place, read on the phone's clock.
+PlaceHours _placeHours(TimeWindowHours hours) => (
+      timeWindowId: null,
+      timeWindowName: null,
+      hours: hours,
+      location: null,
     );
 
 /// The limit edge drawn over a tile's bottom, or null when the tile has none.
@@ -997,6 +1009,63 @@ void main() {
       expect(tileRect.bottom, lessThanOrEqualTo(canvasRect.bottom + 0.01),
           reason: 'the tile is drawn inside the day');
       expect(find.text('Window too short'), findsOneWidget);
+    });
+  });
+
+  group('an Outcome whose place\'s hours govern', () {
+    // The user never set a window on this Outcome: the words say "place" and
+    // "hours", not "window".
+    final tooShort = TimeWindowHours.create(
+        {5: (startMinute: 11 * 60, endMinute: 12 * 60)})!;
+
+    testWidgets('the tray says the place does not open today', (tester) async {
+      // The place opens on Saturdays only, and today is a Friday.
+      final saturdayOnly = TimeWindowHours.create(
+          {6: (startMinute: 11 * 60, endMinute: 20 * 60)})!;
+      await tester.pumpWidget(_app([
+        _entry('later', 30, placeHours: _placeHours(saturdayOnly)),
+      ]));
+
+      expect(find.byKey(const Key('day_timeline_tray')), findsOneWidget);
+      expect(find.text('Its place does not open today.'), findsOneWidget);
+      expect(find.text('Its time window does not open today.'), findsNothing);
+      expect(find.text('Its time context allows no time today.'), findsNothing);
+    });
+
+    testWidgets('a tile kept whole says the hours are too short',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('kept', 120, placeHours: _placeHours(tooShort)),
+      ]));
+
+      expect(find.text('Hours too short'), findsOneWidget);
+      expect(find.text('Window too short'), findsNothing);
+      expect(
+        find.text('"Title kept" needs 2h, more than its place\'s hours give. '
+            'It stays in your Plan, at 11:00 AM.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('more than its window gives'),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a tile kept over a full hour says the hours are full',
+        (tester) async {
+      await tester.pumpWidget(_app([
+        _entry('blocker', 60, pinned: DateTime(2030, 3, 15, 11)),
+        _entry('kept', 60, placeHours: _placeHours(tooShort)),
+      ]));
+
+      expect(find.text('Hours full'), findsOneWidget);
+      expect(find.text('Window full'), findsNothing);
+      expect(
+        find.text('"Title kept"\'s place hours are already full. It stays in '
+            'your Plan, at 11:00 AM, over what is there.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('window is already full'), findsNothing);
     });
   });
 }

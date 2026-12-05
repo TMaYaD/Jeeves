@@ -9,6 +9,7 @@ library;
 
 import '../database/daos/sprint_dao.dart' show SprintOutcomeRecord;
 import '../database/gtd_database.dart' show Todo;
+import 'action_place_and_time_window.dart' show PlaceHours;
 import 'autoflow.dart';
 import 'planned_day.dart';
 import 'time_context.dart';
@@ -23,6 +24,7 @@ class DayTimelineEntry {
     this.isDefaultEstimate = false,
     this.timeContext,
     this.timeWindowHours,
+    this.placeHours,
     this.pinnedStartAt,
     this.isDone = false,
     this.isRunning = false,
@@ -44,6 +46,11 @@ class DayTimelineEntry {
   /// The hours of the named time window the Outcome's Action is attached to.
   /// It governs over [timeContext], as everywhere else.
   final TimeWindowHours? timeWindowHours;
+
+  /// The hours of the named Place the Outcome's Action is at, when the Action
+  /// has no time of its own: no named window and no Time context. Null
+  /// otherwise, so a non-null value means the Place's hours govern.
+  final PlaceHours? placeHours;
 
   /// The time the user set ("Set by you"); null when Jeeves places it.
   final DateTime? pinnedStartAt;
@@ -77,6 +84,8 @@ class DayTimelineEntry {
         estimateMinutes,
         timeContext?.encode() ?? '',
         timeWindowHours?.encode() ?? '',
+        placeHours?.hours.encode() ?? '',
+        placeHours?.location?.name ?? '',
         pinnedStartAt?.toUtc().toIso8601String() ?? '',
         isEngaged || isDone || isRunning,
         contextTags.map((tag) => tag.id).join(','),
@@ -104,6 +113,7 @@ List<DayTimelineEntry> dayTimelineEntriesFor({
   required DateTime now,
   Map<String, TimeContext> timeContexts = const {},
   Map<String, TimeWindowHours> timeWindows = const {},
+  Map<String, PlaceHours> placeHours = const {},
   Map<String, DateTime> pinnedStarts = const {},
   Set<String> engagedTaskIds = const {},
   String? runningTaskId,
@@ -119,6 +129,11 @@ List<DayTimelineEntry> dayTimelineEntriesFor({
         final pinned = pinnedStarts[task.id]?.toLocal();
         final isDone = task.doneAt != null;
         final isRunning = task.id == runningTaskId;
+        // The Place's hours govern only when the Action has no time of its
+        // own: a named window or a Time context is the time the Outcome
+        // follows, and the Place's hours do not apply to it.
+        final hasOwnTime =
+            timeWindows[task.id] != null || timeContexts[task.id] != null;
         return DayTimelineEntry(
           outcomeId: task.id,
           title: task.title,
@@ -127,6 +142,7 @@ List<DayTimelineEntry> dayTimelineEntriesFor({
           isDefaultEstimate: estimate == null || estimate <= 0,
           timeContext: timeContexts[task.id],
           timeWindowHours: timeWindows[task.id],
+          placeHours: hasOwnTime ? null : placeHours[task.id],
           pinnedStartAt:
               pinned != null && !pinned.isBefore(startOfToday) ? pinned : null,
           isDone: isDone,
@@ -389,17 +405,34 @@ DayLayout flowDay({
   final inputs = [
     for (final entry in entries)
       () {
-        final hours = entry.timeWindowHours;
+        // A named window is the Action's own time; otherwise the hours of the
+        // Place the Action is at govern, read on the Place's own clock.
+        final hours = entry.timeWindowHours ?? entry.placeHours?.hours;
+        final location =
+            entry.timeWindowHours != null ? null : entry.placeHours?.location;
         final ({DateTime start, DateTime end})? stretch = hours == null
             ? null
             : firstOpenStretchInPlannedDay(
-                isOpenAt: hours.isOpenAt,
-                nextTransitionAfter: hours.nextTransitionAfter,
+                isOpenAt: (at) => hours.isOpenAt(at, location: location),
+                nextTransitionAfter: (at) =>
+                    hours.nextTransitionAfter(at, location: location),
                 from: flowOrigin,
                 until: windowSearchEnd,
               );
+        // A Place's stretch carries the Place's clock. The day timeline is a
+        // calendar of the user's day, so it is drawn on the phone's clock:
+        // the same instant, read here. Not `toLocal()`: on a TZDateTime that
+        // converts to `tz.local`, which is UTC until the notification service
+        // has run.
         final interval = hours != null
-            ? stretch
+            ? (stretch != null && location != null
+                ? (
+                    start: DateTime.fromMillisecondsSinceEpoch(
+                        stretch.start.millisecondsSinceEpoch),
+                    end: DateTime.fromMillisecondsSinceEpoch(
+                        stretch.end.millisecondsSinceEpoch),
+                  )
+                : stretch)
             : entry.timeContext?.allowedIntervalOn(flowOrigin);
         return PlanEntryInput(
           outcomeId: entry.outcomeId,
