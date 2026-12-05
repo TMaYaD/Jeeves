@@ -1265,6 +1265,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           personTagHintIds: draft.personTagHintIds,
           onCompleted: _onCaptureCompleted,
           onBusyChanged: _onCarveBusy,
+          // The bar's own writes — a destination or the closing verdict — are
+          // a different in-flight state from the section's merges and
+          // retractions, so they reach the host through their own signal.
+          onRoutingBusyChanged: _onRoutingBusy,
           // The Habit button is drawn by the bar, so it sits among the
           // destinations — after Someday, before the closing verdict
           // (#1066). The card still owns the button and its rule.

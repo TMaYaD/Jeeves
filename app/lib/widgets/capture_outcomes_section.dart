@@ -88,6 +88,7 @@ class CaptureOutcomesSection extends ConsumerStatefulWidget {
     this.personTagHintIds = const {},
     this.onCompleted,
     this.onBusyChanged,
+    this.onRoutingBusyChanged,
     this.afterSomeday,
   });
 
@@ -110,6 +111,16 @@ class CaptureOutcomesSection extends ConsumerStatefulWidget {
   /// Called with true when one of this surface's own writes starts and false
   /// when it ends, so a host can shut what must not overlap it.
   final ValueChanged<bool>? onBusyChanged;
+
+  /// Called with true when a destination or the closing verdict starts saving
+  /// and false when it settles, so a host can shut the escapes it owns for
+  /// that window.
+  ///
+  /// Separate from [onBusyChanged] on purpose: a merge or a retraction and a
+  /// destination can be in flight together, and one shared flag would let
+  /// whichever finished first report the other finished — reopening the host's
+  /// back arrow while a write is still landing.
+  final ValueChanged<bool>? onRoutingBusyChanged;
 
   /// A host-owned button drawn just after Someday's place in the routing
   /// bar's order. See [ProcessToHandlers.afterSomeday].
@@ -441,6 +452,7 @@ class _CaptureOutcomesSectionState
           titleIsBlank: _titleIsBlank,
           onCarved: _onCarved,
           onCompleted: widget.onCompleted,
+          onRoutingBusyChanged: widget.onRoutingBusyChanged,
           afterSomeday: widget.afterSomeday,
         ),
       ],
@@ -820,6 +832,7 @@ class _RoutingAndVerdict extends StatelessWidget {
     required this.titleIsBlank,
     required this.onCarved,
     required this.onCompleted,
+    this.onRoutingBusyChanged,
     this.afterSomeday,
   });
 
@@ -839,6 +852,10 @@ class _RoutingAndVerdict extends StatelessWidget {
   final bool titleIsBlank;
   final Future<void> Function() onCarved;
   final Future<void> Function()? onCompleted;
+
+  /// Mirrors the bar's own in-flight state outward — see
+  /// [CaptureOutcomesSection.onRoutingBusyChanged].
+  final ValueChanged<bool>? onRoutingBusyChanged;
 
   /// A host-owned button drawn just after Someday's place in the order. See
   /// [ProcessToHandlers.afterSomeday].
@@ -894,6 +911,7 @@ class _RoutingAndVerdict extends StatelessWidget {
         if (outcomesPending) ProcessAction.completeCapture,
       },
       afterSomeday: afterSomeday,
+      onProcessingChanged: onRoutingBusyChanged,
       onAfterRoute: (action) async {
         switch (action) {
           case ProcessAction.completeCapture:
