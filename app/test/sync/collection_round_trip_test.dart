@@ -506,7 +506,8 @@ void main() {
     });
   });
 
-  test('reduced state is byte-identical across devices', () async {    final id = await outcomeOnA();
+  test('reduced state is byte-identical across devices', () async {
+    final id = await outcomeOnA();
     await a.domain.todoDao.applyRouting(id,
         to: RoutingKind.nextAction, actionText: 'Draft', now: a.clock.asDateTime);
     await workspace.syncAll();
@@ -514,6 +515,45 @@ void main() {
       await canonicalReducedState(b.database),
       await canonicalReducedState(a.database),
     );
+  });
+
+  // A push arrives while the phone is offline, and the tablet never receives
+  // it at all. The tablet has to build the Capture from the phone's create
+  // alone — including the `clarified_at` that create deliberately leaves out,
+  // which is what keeps the Capture in the Inbox on a device that only ever saw
+  // the ops.
+  test('a push drained on offline A arrives on B after sync', () async {
+    final filesA = await Directory.systemTemp.createTemp('push_offline_a');
+    addTearDown(() async => filesA.delete(recursive: true));
+
+    a.goOffline();
+    final inbox = Directory(p.join(filesA.path, 'share_inbox'))
+      ..createSync(recursive: true);
+    File('test/fixtures/share_inbox/pushed_full.json')
+        .copySync(p.join(inbox.path, 'push-com.example.mailwatcher-1.json'));
+    expect(
+      await drainShareInbox(
+          db: a.domain, filesDirectory: filesA, userId: _userId),
+      1,
+    );
+
+    final captureId = pushedCaptureIdFor('com.example.mailwatcher', 'm-123');
+    expect(await b.domain.captureDao.getCapture(captureId), isNull,
+        reason: 'the tablet never received the push');
+
+    a.goOnline();
+    await workspace.syncAll();
+
+    final onB = await b.domain.captureDao.getCapture(captureId);
+    expect(onB, isNotNull);
+    expect(onB!.title, 'Reply to Priya about the lease');
+    expect(onB.notes, 'She needs an answer by Friday');
+    expect(onB.sourceLink, 'https://mail.example.com/m/123');
+    expect(onB.sourceAppName, 'Mail Watcher');
+    expect(onB.captureSource, 'app_push');
+    expect(onB.clarifiedAt, isNull,
+        reason: 'the create left clarified_at out, so nothing stamps it');
+    await expectTableConverges('captures');
   });
 
   // A push arrives while the phone is offline, and the tablet drains the same
