@@ -303,6 +303,8 @@ const Map<String, CollectionCodec> collectionCodecs = {
       'title': FieldKind.text,
       'notes': FieldKind.text,
       'capture_source': FieldKind.text,
+      'source_app_name': FieldKind.text,
+      'source_link': FieldKind.text,
       'created_at': FieldKind.instant,
       'clarified_at': FieldKind.instant,
       'updated_at': FieldKind.instant,

@@ -183,7 +183,9 @@ void main() {
     await a.domain.captureDao.insertCapture(CapturesCompanion(
       id: Value(_id('capture-1')),
       title: const Value('a stray thought'),
-      captureSource: const Value('voice'),
+      captureSource: const Value('app_push'),
+      sourceAppName: const Value('Mail Watcher'),
+      sourceLink: const Value('https://mail.example.com/m/123'),
       userId: const Value(_userId),
       createdAt: Value(a.clock.asDateTime),
     ));
@@ -196,6 +198,11 @@ void main() {
     await expectTableConverges('captures');
     await expectTableConverges('capture_outcomes');
     await expectTableConverges('capture_tags');
+
+    // The app a pushed Capture came from, and its link back, travel with it.
+    final onB = await b.domain.captureDao.getCapture(_id('capture-1'));
+    expect(onB!.sourceAppName, 'Mail Watcher');
+    expect(onB.sourceLink, 'https://mail.example.com/m/123');
   });
 
   test('time_logs round-trip with their opaque TEXT timestamps', () async {
