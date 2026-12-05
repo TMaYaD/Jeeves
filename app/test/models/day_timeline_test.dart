@@ -2,10 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/sprint_dao.dart'
     show SprintOutcomeRecord, SprintRecord;
 import 'package:jeeves/database/gtd_database.dart' show Todo;
+import 'package:jeeves/models/action_place_and_time_window.dart'
+    show PlaceHours;
 import 'package:jeeves/models/autoflow.dart';
 import 'package:jeeves/models/day_timeline.dart';
+import 'package:jeeves/models/place_time_zone.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 Todo _todo(String id, {int? estimate, String? doneAt}) => Todo(
       id: id,
@@ -37,6 +41,23 @@ final _storeHours = TimeWindowHours.create({
 final _oneHourStore = TimeWindowHours.create({
   for (var d = 1; d <= 7; d++) d: (startMinute: 11 * 60, endMinute: 12 * 60),
 })!;
+
+/// The hours of a Place that is open every day from 11:00 to 20:00, read on
+/// the phone's clock.
+final _storePlaceHours = (
+  timeWindowId: null,
+  timeWindowName: null,
+  hours: _storeHours,
+  location: null,
+);
+
+DayTimelineEntry _placed(String id, int minutes, PlaceHours hours) =>
+    DayTimelineEntry(
+      outcomeId: id,
+      title: id,
+      estimateMinutes: minutes,
+      placeHours: hours,
+    );
 
 DayTimelineEntry _windowed(String id, int minutes, TimeWindowHours hours,
         {TimeContext? timeContext}) =>
@@ -639,6 +660,140 @@ void main() {
       final ofDay = tileSprintMarksOfDay(marks, _at(9));
 
       expect(ofDay['a']!.map((mark) => mark.id), ['today']);
+    });
+  });
+
+  group('flowDay with a place\'s hours', () {
+    test('an entry is placed inside the place\'s hours, not at the flow origin',
+        () {
+      final layout = _flowWith([_placed('a', 60, _storePlaceHours)]);
+      expect(layout.entryFor('a').pieces.single.start, _at(11));
+    });
+
+    test('a plain entry before it keeps the origin; the placed entry follows',
+        () {
+      final layout = _flowWith([
+        _entry('plain', 150),
+        _placed('a', 60, _storePlaceHours),
+      ]);
+      expect(layout.entryFor('plain').pieces.single.start, _at(9));
+      expect(layout.entryFor('a').pieces.single.start, _at(11, 30));
+    });
+
+    test('hours that do not open that day leave the entry unplaced', () {
+      final saturdayOnly = TimeWindowHours.create(
+          {6: (startMinute: 11 * 60, endMinute: 20 * 60)})!;
+      final entry = _flowWith([
+        _placed(
+          'a',
+          60,
+          (
+            timeWindowId: null,
+            timeWindowName: null,
+            hours: saturdayOnly,
+            location: null,
+          ),
+        ),
+      ]).entryFor('a');
+      expect(entry.status, PlacementStatus.unplaced);
+      expect(entry.reason, UnplacedReason.outsideTimeContext);
+    });
+
+    test('a place in another time zone is drawn on the phone\'s clock', () {
+      // The instant of 11:00 on the phone's clock, read on the place's clock:
+      // the hours open at that wall-clock minute and run four hours, every
+      // day. Built this way, the test is right in any host time zone.
+      final auckland = placeTimeZoneLocation('Pacific/Auckland')!;
+      final wall = tz.TZDateTime.from(_at(11), auckland);
+      final opensAt = wall.hour * 60 + wall.minute;
+      final closesAt =
+          opensAt + 4 * 60 > 24 * 60 ? 24 * 60 : opensAt + 4 * 60;
+      final hours = TimeWindowHours.create({
+        for (var d = 1; d <= 7; d++)
+          d: (startMinute: opensAt, endMinute: closesAt),
+      })!;
+
+      final layout = _flowWith([
+        _placed(
+          'a',
+          60,
+          (
+            timeWindowId: null,
+            timeWindowName: null,
+            hours: hours,
+            location: auckland,
+          ),
+        ),
+      ]);
+
+      final start = layout.entryFor('a').pieces.single.start;
+      expect(start, _at(11));
+      expect(start.hour, 11);
+      expect(start, isNot(isA<tz.TZDateTime>()));
+    });
+  });
+
+  group('dayTimelineEntriesFor with a place\'s hours', () {
+    List<DayTimelineEntry> entriesFor({
+      Map<String, TimeWindowHours> timeWindows = const {},
+      Map<String, TimeContext> timeContexts = const {},
+    }) =>
+        dayTimelineEntriesFor(
+          tasks: [_todo('a', estimate: 60)],
+          defaultEstimateMinutes: 10,
+          now: _at(9),
+          timeWindows: timeWindows,
+          timeContexts: timeContexts,
+          placeHours: {'a': _storePlaceHours},
+        );
+
+    test('the place\'s hours are kept for an Outcome with no time of its own',
+        () {
+      expect(entriesFor().single.placeHours, _storePlaceHours);
+    });
+
+    test('a named time window replaces the place\'s hours', () {
+      final entry =
+          entriesFor(timeWindows: {'a': _storeHours}).single;
+      expect(entry.placeHours, isNull);
+      expect(entry.timeWindowHours, _storeHours);
+    });
+
+    test('a Time context replaces the place\'s hours', () {
+      final entry = entriesFor(timeContexts: {
+        'a': TimeContext.create(
+            days: {1, 2, 3, 4, 5, 6, 7},
+            startMinute: 15 * 60,
+            endMinute: 18 * 60)!,
+      }).single;
+      expect(entry.placeHours, isNull);
+      expect(entry.timeContext, isNotNull);
+    });
+
+    test('editing the place\'s hours changes the layout signature', () {
+      final evening = (
+        timeWindowId: null,
+        timeWindowName: null,
+        hours: TimeWindowHours.create({
+          for (var d = 1; d <= 7; d++)
+            d: (startMinute: 18 * 60, endMinute: 20 * 60),
+        })!,
+        location: null,
+      );
+      expect(_placed('a', 60, _storePlaceHours).layoutSignature,
+          isNot(_placed('a', 60, evening).layoutSignature));
+    });
+
+    test('a change of the place\'s zone alone changes the layout signature',
+        () {
+      final zoned = (
+        timeWindowId: null,
+        timeWindowName: null,
+        hours: _storeHours,
+        location: placeTimeZoneLocation('Pacific/Auckland'),
+      );
+      expect(_placed('a', 60, _storePlaceHours).layoutSignature,
+          isNot(_placed('a', 60, zoned).layoutSignature));
     });
   });
 }

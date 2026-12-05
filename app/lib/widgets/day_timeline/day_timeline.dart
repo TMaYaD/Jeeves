@@ -641,10 +641,16 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
 
   /// The words a tile kept whole at the start of its window carries, so the
   /// user can read why it sits there.
-  static String _windowShortfallLabel(WindowShortfall shortfall) =>
+  ///
+  /// An Outcome whose place's hours govern never had a window set on it, so
+  /// the words name the place's hours instead.
+  static String _windowShortfallLabel(
+          DayTimelineEntry entry, WindowShortfall shortfall) =>
       switch (shortfall) {
-        WindowShortfall.windowTooShort => 'Window too short',
-        WindowShortfall.windowFull => 'Window full',
+        WindowShortfall.windowTooShort =>
+          entry.placeHours != null ? 'Hours too short' : 'Window too short',
+        WindowShortfall.windowFull =>
+          entry.placeHours != null ? 'Hours full' : 'Window full',
       };
 
   @override
@@ -1199,12 +1205,18 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   String _windowNudgeText(EntryPlacement placement, PlacedPiece piece) {
     final entry = _entryFor(placement.outcomeId);
     final at = _clock(piece.start);
+    final isPlaceHours = entry.placeHours != null;
+    final tooShortWords = isPlaceHours
+        ? 'more than its place\'s hours give'
+        : 'more than its window gives';
+    final fullWords =
+        isPlaceHours ? 'place hours are' : 'window is';
     switch (piece.windowShortfall!) {
       case WindowShortfall.windowTooShort:
         return '"${entry.title}" needs ${_duration(entry.estimateMinutes)}, '
-            'more than its window gives. It stays in your Plan, at $at.';
+            '$tooShortWords. It stays in your Plan, at $at.';
       case WindowShortfall.windowFull:
-        return '"${entry.title}"\'s window is already full. It stays in your '
+        return '"${entry.title}"\'s $fullWords already full. It stays in your '
             'Plan, at $at, over what is there.';
     }
   }
@@ -1254,7 +1266,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
     // user can read why it sits there. It has a line of its own.
     final reasonText = piece.windowShortfall == null
         ? null
-        : _windowShortfallLabel(piece.windowShortfall!);
+        : _windowShortfallLabel(entry, piece.windowShortfall!);
     // The facts the tile carries as chips. Moving the events out from under
     // the tiles hides the overlap, so a tile that covers an event says so —
     // in a chip when it has room for one, and in a mark by its title when it
@@ -1453,6 +1465,19 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         '${_duration(minutes)}';
   }
 
+  /// Why an Outcome's time allows nothing today, in the words of the time
+  /// that governs it: its own named window, the hours of the place it is at,
+  /// or its one-time Time context.
+  static String _trayClosedWords(DayTimelineEntry entry) {
+    if (entry.timeWindowHours != null) {
+      return 'Its time window does not open today.';
+    }
+    if (entry.placeHours != null) {
+      return 'Its place does not open today.';
+    }
+    return 'Its time context allows no time today.';
+  }
+
   Widget _tray(List<EntryPlacement> placements) {
     return Container(
       key: const Key('day_timeline_tray'),
@@ -1481,11 +1506,8 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
                             maxLines: 1, overflow: TextOverflow.ellipsis),
                         Text(
                           placement.reason == UnplacedReason.outsideTimeContext
-                              ? (_entryFor(placement.outcomeId)
-                                          .timeWindowHours !=
-                                      null
-                                  ? 'Its time window does not open today.'
-                                  : 'Its time context allows no time today.')
+                              ? (_trayClosedWords(
+                                  _entryFor(placement.outcomeId)))
                               : '${_duration(placement.unplacedMinutes)} has '
                                   'no free time today.',
                           style: TextStyle(

@@ -40,6 +40,11 @@ class BatchSuggestion {
 /// Whether [entry] may be offered in a suggestion: it has a context, a user
 /// estimate of at most [maxMemberMinutes], and nothing the user or the day has
 /// already decided about it.
+///
+/// An entry whose time is decided by something other than the day — a Time
+/// context, a named time window or the hours of the place it is at — is not
+/// offered: accepting a suggestion pins its members in the first free gap,
+/// which can be outside that time.
 bool isBatchCandidate(DayTimelineEntry entry,
     {int maxMemberMinutes = batchMemberMaxMinutes}) {
   return !entry.isDone &&
@@ -51,6 +56,8 @@ bool isBatchCandidate(DayTimelineEntry entry,
       !entry.isDefaultEstimate &&
       entry.estimateMinutes <= maxMemberMinutes &&
       entry.timeContext == null &&
+      entry.timeWindowHours == null &&
+      entry.placeHours == null &&
       entry.contextTags.isNotEmpty;
 }
 
