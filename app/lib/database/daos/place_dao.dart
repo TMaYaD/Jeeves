@@ -351,6 +351,19 @@ class PlaceDao extends DatabaseAccessor<GtdDatabase> with _$PlaceDaoMixin {
     if (deleted) attachedDatabase.notifyPlacesViewWrite();
   }
 
+  /// The Habits a delete of this Place would leave without one.
+  ///
+  /// Paused and archived Habits count: the delete clears them too, and a
+  /// Habit resumed later comes back without its Place.
+  Future<int> countHabitsUsingPlace(String placeId) async {
+    final count = countAll();
+    final row = await (selectOnly(habits)
+          ..addColumns([count])
+          ..where(habits.placeId.equals(placeId)))
+        .getSingle();
+    return row.read(count) ?? 0;
+  }
+
   /// Inserts a one-time pin — a Place row of kind `pin` — and returns its id.
   ///
   /// The pin is never listed anywhere: it belongs to the one thing that
