@@ -10,6 +10,7 @@ import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/nudge_triggers.dart';
 import 'package:jeeves/providers/system_trust_provider.dart';
+import 'package:jeeves/providers/vacation_provider.dart';
 import 'package:jeeves/widgets/nudge_banner.dart';
 
 class _RecordingNudgeActions extends NudgeActions {
@@ -411,6 +412,9 @@ void main() {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           inboxTooFullProvider.overrideWith((ref) => count > 50),
+          // No Vacation: this group is about the Banner's order, not its
+          // silence.
+          onVacationProvider.overrideWith((ref) => false),
           // No Outcome in Focus: the live Sprint timer would reach a real store.
           liveFocusOutcomeIdProvider.overrideWith((ref) => null),
           unprocessedCaptureCountProvider.overrideWith((ref) => count),

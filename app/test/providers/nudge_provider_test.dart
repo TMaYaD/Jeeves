@@ -4,6 +4,7 @@ import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/ceremony_in_progress_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/nudge_triggers.dart';
+import 'package:jeeves/providers/vacation_provider.dart';
 
 void main() {
   group('NudgeState', () {
@@ -41,6 +42,8 @@ void main() {
       };
       return ProviderContainer(overrides: [
         nudgePrefsReadyProvider.overrideWith((ref) => true),
+        // No Vacation: this group is about the other gates.
+        onVacationProvider.overrideWith((ref) => false),
         mostRecentFiringEdgeProvider.overrideWith(
           (ref, r) => edges[r],
         ),
@@ -70,6 +73,7 @@ void main() {
       // readiness gate flipped off — guard must take precedence.
       final c = ProviderContainer(overrides: [
         nudgePrefsReadyProvider.overrideWith((ref) => false),
+        onVacationProvider.overrideWith((ref) => false),
         mostRecentFiringEdgeProvider.overrideWith(
           (ref, r) => DateTime(2026, 5, 22, 0),
         ),
@@ -130,6 +134,39 @@ void main() {
         firingEdge: refiredAt,
         state: NudgeState(dismissedAt: dismissed),
       );
+      addTearDown(c.dispose);
+      expect(c.read(nudgeVisibleProvider(RitualId.dailyPlanning)), isTrue);
+    });
+  });
+
+  group('nudgeVisibleProvider during a Vacation', () {
+    ProviderContainer makeContainer({required bool? onVacation}) {
+      return ProviderContainer(overrides: [
+        nudgePrefsReadyProvider.overrideWith((ref) => true),
+        onVacationProvider.overrideWith((ref) => onVacation),
+        mostRecentFiringEdgeProvider.overrideWith(
+          (ref, r) => DateTime(2026, 5, 22, 0),
+        ),
+        ceremonyInProgressForProvider.overrideWith((ref, r) => false),
+        nudgeStateProvider.overrideWith((ref, r) => const NudgeState()),
+      ]);
+    }
+
+    test('not visible while a Vacation is running', () {
+      final c = makeContainer(onVacation: true);
+      addTearDown(c.dispose);
+      expect(c.read(nudgeVisibleProvider(RitualId.dailyPlanning)), isFalse);
+    });
+
+    test('not visible while the silences are not known yet', () {
+      final c = makeContainer(onVacation: null);
+      addTearDown(c.dispose);
+      expect(c.read(nudgeVisibleProvider(RitualId.dailyPlanning)), isFalse,
+          reason: 'nothing may flash at app start during a Vacation');
+    });
+
+    test('visible once the silences are known and no Vacation runs', () {
+      final c = makeContainer(onVacation: false);
       addTearDown(c.dispose);
       expect(c.read(nudgeVisibleProvider(RitualId.dailyPlanning)), isTrue);
     });
