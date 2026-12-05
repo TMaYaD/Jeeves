@@ -375,6 +375,34 @@ class ClarifyDestinationButton extends StatelessWidget {
   }
 }
 
+/// **Add to an existing Outcome** — the clarify-time destination that puts a
+/// Capture's text into the notes of work that already exists (#1191).
+///
+/// One widget so its label, icon and colour exist once: the 1-1 card and the
+/// n-m section both draw it, and a destination that looked different on the
+/// two surfaces would read as two different acts.
+class AddToExistingOutcomeButton extends StatelessWidget {
+  const AddToExistingOutcomeButton({
+    super.key,
+    required this.onTap,
+    this.enabled = true,
+  });
+
+  final VoidCallback onTap;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClarifyDestinationButton(
+      label: 'Add to an existing Outcome',
+      icon: Icons.notes,
+      color: const Color(0xFF0F766E),
+      enabled: enabled,
+      onTap: onTap,
+    );
+  }
+}
+
 /// What a clarify surface renders once its subject is gone from local storage.
 ///
 /// Deliberately says nothing about *why* it is gone. A clarify surface reads

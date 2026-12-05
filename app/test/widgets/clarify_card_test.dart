@@ -519,6 +519,112 @@ void main() {
     });
   });
 
+  group('ClarifyCard — Add to an existing Outcome (#1191)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    /// Drains the real event loop, then draws frames: the picker and the
+    /// draft page read the store for real.
+    Future<void> settle(WidgetTester tester, {int rounds = 8}) async {
+      for (var i = 0; i < rounds; i++) {
+        await tester.runAsync(() => pumpEventQueue());
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    testWidgets('sits after Someday and above the Habit button', (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        onMakeHabit: ({required title, notes}) async {},
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollTo(tester, 'Add to an existing Outcome');
+
+      expect(
+        _topOf(tester, 'Someday'),
+        lessThan(_topOf(tester, 'Add to an existing Outcome')),
+      );
+      expect(
+        _topOf(tester, 'Add to an existing Outcome'),
+        lessThan(_topOf(tester, 'Make it a Habit')),
+      );
+      expect(
+        _topOf(tester, 'Make it a Habit'),
+        lessThan(_topOf(tester, 'Already done')),
+      );
+    });
+
+    testWidgets('is absent on the Outcome shape', (tester) async {
+      final todo = await _insertInboxTodo(db, id: 'o1', title: 'Existing');
+      await tester.pumpWidget(_harness(db, todo: todo));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollTo(tester, 'Someday');
+
+      expect(find.text('Add to an existing Outcome'), findsNothing);
+    });
+
+    testWidgets('is disabled while the title is blank', (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+      await tester.enterText(find.byKey(const Key('clarify_title')), '   ');
+      await _pumpFrames(tester, frames: 3);
+
+      await _scrollTo(tester, 'Add to an existing Outcome');
+      final button = tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('Add to an existing Outcome'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+
+      expect(button.onPressed, isNull);
+    });
+
+    testWidgets('carries the title reworded on the card into the draft',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Floor the hallway',
+        userId: _userId,
+        notes: 'Measured: 12 m2',
+      );
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+
+      await tester.enterText(
+        find.byKey(const Key('clarify_title')),
+        'Try the cork underlay',
+      );
+      await _pumpFrames(tester, frames: 3);
+
+      await _scrollAndTap(tester, 'Add to an existing Outcome');
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'hall',
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await settle(tester);
+
+      final draft = tester
+          .widget<TextField>(find.byKey(const Key('capture_note_draft')))
+          .controller!
+          .text;
+      expect(draft, 'Measured: 12 m2\n\nTry the cork underlay');
+      // Nothing is written until Save.
+      expect((await db.todoDao.getTodo('o1'))!.notes, 'Measured: 12 m2');
+    });
+  });
+
   group('ClarifyCard — Next on a Capture asks for the action (#689)', () {
     late GtdDatabase db;
 
