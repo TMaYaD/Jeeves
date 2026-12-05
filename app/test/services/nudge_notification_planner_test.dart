@@ -1,6 +1,8 @@
+import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/nudge_predicates.dart';
 import 'package:jeeves/models/ritual.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/services/nudge_notification_scheduler.dart';
 
@@ -42,6 +44,7 @@ NudgeNotificationFacts _facts({
   // Not due by default.
   DateTime? weeklyReviewLastCompleted,
   Map<RitualId, int> snoozeMinutes = const {},
+  List<VacationSilence> silences = const [],
 }) {
   final instant = now ?? _at(0, 7);
   return NudgeNotificationFacts(
@@ -82,8 +85,17 @@ NudgeNotificationFacts _facts({
     weeklyReviewHour: weeklyReviewHour,
     weeklyReviewMinute: 0,
     snoozeMinutes: snoozeMinutes,
+    silences: silences,
   );
 }
+
+/// The silence of a Vacation from [firstDayOffset] to [lastDayOffset] (both
+/// included) on the reference day, at the Daily Planning time.
+VacationSilence _vacation(int firstDayOffset, int lastDayOffset) => Vacation(
+      id: 'v',
+      firstDay: DateTime.utc(2026, 11, 11 + firstDayOffset),
+      lastDay: DateTime.utc(2026, 11, 11 + lastDayOffset),
+    ).silence(const TimeOfDay(hour: 8, minute: 0))!;
 
 Iterable<PlannedNudgeNotification> _of(
         List<PlannedNudgeNotification> plan, RitualId ritual) =>
@@ -491,6 +503,75 @@ void main() {
       expect(_of(plan, RitualId.dailyPlanning).map((p) => p.fireAt),
           contains(_at(1, 8)),
           reason: 'tomorrow is a new firing');
+    });
+  });
+
+  group('a Vacation', () {
+    test('arms nothing inside it, and arms again from its end', () {
+      // Away from 13 Nov to 22 Nov: quiet from 13 Nov 08:00 to 23 Nov 08:00.
+      final plan = planNudgeNotifications(
+          _facts(silences: [_vacation(2, 11)]));
+
+      expect(_of(plan, RitualId.dailyPlanning).map((p) => p.fireAt), [
+        _at(0, 8),
+        _at(1, 8),
+        _at(12, 8),
+        _at(13, 8),
+        _at(14, 8),
+        _at(15, 8),
+      ],
+          reason: 'before the start, none inside, and the first one exactly '
+              'at the end');
+      expect(_of(plan, RitualId.dailyPlanning).map((p) => p.id).toSet(),
+          hasLength(6),
+          reason: 'ids are unique');
+      expect(plan.every((p) => !p.fireAt.isAfter(_at(15, 8))), isTrue,
+          reason: 'seven days are collected: 0, 1, 2, 12, 13, 14 and 15');
+    });
+
+    test('leaves the plan without a Vacation unchanged', () {
+      List<(int, DateTime, String)> shape(
+              List<PlannedNudgeNotification> plan) =>
+          [for (final p in plan) (p.id, p.fireAt, p.payload)];
+
+      expect(shape(planNudgeNotifications(_facts(silences: const []))),
+          shape(planNudgeNotifications(_facts())));
+    });
+
+    test('a Vacation ending more than 100 days away plans nothing after it',
+        () {
+      final plan = planNudgeNotifications(
+          _facts(silences: [_vacation(2, 200)]));
+
+      expect(_of(plan, RitualId.dailyPlanning).map((p) => p.fireAt),
+          [_at(0, 8), _at(1, 8)],
+          reason: 'ids repeat after 100 days, so the walk stops there');
+    });
+
+    test('a snooze that expires inside the silence is not planned', () {
+      final plan = planNudgeNotifications(_facts(
+        now: _at(0, 8, 10),
+        silences: [_vacation(2, 11)],
+        nudgeState: {
+          RitualId.dailyPlanning: NudgeState(snoozedUntil: _at(5, 9)),
+        },
+      ));
+
+      expect(_of(plan, RitualId.dailyPlanning).map((p) => p.fireAt),
+          isNot(contains(_at(5, 9))));
+    });
+
+    test('a snooze that expires after the silence is planned', () {
+      final plan = planNudgeNotifications(_facts(
+        now: _at(0, 8, 10),
+        silences: [_vacation(2, 11)],
+        nudgeState: {
+          RitualId.dailyPlanning: NudgeState(snoozedUntil: _at(12, 9)),
+        },
+      ));
+
+      expect(_of(plan, RitualId.dailyPlanning).map((p) => p.fireAt),
+          contains(_at(12, 9)));
     });
   });
 }

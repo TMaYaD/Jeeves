@@ -11,6 +11,12 @@
 /// is replanned whenever the app opens or resumes; if the app is not opened for
 /// [kNudgeNotificationHorizonDays] days, reminders stop until it is.
 ///
+/// **A Vacation does not shorten the horizon.** The seven days are *collected*
+/// walking forward from today, skipping any day that lies wholly inside a
+/// Vacation's silence, so reminders are armed again for the days after it even
+/// when the app stays closed. The walk stops at 100 days, where alarm ids
+/// start to repeat.
+///
 /// See `CONTEXT.md`'s **Notification** and **Nudge queue** entries and
 /// `docs/CEREMONIES.md` § Surfaces are projections.
 library;
@@ -23,6 +29,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/nudge_predicates.dart';
 import '../models/ritual.dart';
+import '../models/vacation.dart';
 import '../providers/ceremony_in_progress_provider.dart';
 import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
@@ -39,6 +46,7 @@ import '../providers/onboarding_provider.dart';
 import '../providers/periodic_review_settings_provider.dart';
 import '../providers/shutdown_settings_provider.dart';
 import '../providers/system_trust_provider.dart' show weeklyReviewDueAtProvider;
+import '../providers/vacation_provider.dart' show vacationSilencesProvider;
 import 'notification_service.dart';
 
 /// How many days ahead (today included) one-off alarms are planned.
@@ -63,6 +71,7 @@ class NudgeNotificationFacts {
     required this.weeklyReviewMinute,
     required this.snoozeMinutes,
     this.unfinishedReviewLeftAt,
+    this.silences = const [],
   });
 
   final DateTime now;
@@ -88,6 +97,10 @@ class NudgeNotificationFacts {
 
   /// Minutes Snooze hides the Ritual's Nudge, carried in each payload.
   final Map<RitualId, int> snoozeMinutes;
+
+  /// The Vacations' silences, as they stand at [now]. Nothing notifies inside
+  /// one.
+  final List<VacationSilence> silences;
 
   bool isEnabled(RitualId ritual) => notificationEnabled[ritual] ?? false;
 
@@ -144,6 +157,8 @@ bool nudgeVisibleAtInstant(
   final inProgressEdge = facts.inProgress.contains(ritual)
       ? nudgeFiringEdgeAt(ritual, facts.now, facts)
       : null;
+  // A Vacation silences every Ritual, on every Trigger.
+  if (silenceCovering(instant, facts.silences) != null) return false;
   return nudgeVisibleAt(
     instant,
     nudgeFiringEdgeAt(ritual, instant, facts),
@@ -164,11 +179,32 @@ RitualId? notifyingRitualAt(DateTime instant, NudgeNotificationFacts facts) {
   return null;
 }
 
+/// The silence covering [instant], or null.
+VacationSilence? silenceCovering(
+  DateTime instant,
+  List<VacationSilence> silences,
+) {
+  for (final silence in silences) {
+    if (silence.covers(instant)) return silence;
+  }
+  return null;
+}
+
+/// Whether the whole of [day], midnight to next midnight, lies inside one
+/// silence.
+bool _dayInsideSilence(DateTime day, List<VacationSilence> silences) {
+  final start = DateTime(day.year, day.month, day.day);
+  final end = DateTime(day.year, day.month, day.day + 1);
+  for (final silence in silences) {
+    if (!start.isBefore(silence.start) && !end.isAfter(silence.end)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const _kOutrankScanStep = Duration(minutes: 1);
 const _kOutrankBoundaryPrecision = Duration(microseconds: 1);
-
-/// How far past the horizon a payload's queue facts reach.
-const _kPayloadCoverDays = kNudgeNotificationHorizonDays + 1;
 
 /// The instants in `(facts.now, until]` at which a Ritual's Nudge visibility
 /// can change by itself, as the frozen facts stand: each local midnight, each
@@ -197,6 +233,11 @@ List<DateTime> _visibilityChangeCandidates(
   add(facts.wr.dueAt);
   add(facts.unfinishedReviewLeftAt);
   add(facts.wr.contentFiringEdge);
+  // The edges of every Vacation, so a silence's start and end are exact.
+  for (final silence in facts.silences) {
+    add(silence.start);
+    add(silence.end);
+  }
   final anchorTimes = [
     (hour: 0, minute: 0),
     (hour: facts.dpr.planningHour, minute: facts.dpr.planningMinute),
@@ -250,10 +291,16 @@ List<RitualOutrankedInterval> outrankedIntervals(
   }
 
   final samples = <DateTime>{until};
-  for (var t = facts.now.add(_kOutrankScanStep);
-      t.isBefore(until);
-      t = t.add(_kOutrankScanStep)) {
+  for (var t = facts.now.add(_kOutrankScanStep); t.isBefore(until);) {
+    // Nothing can be outranked inside a silence: jump to its end, which the
+    // change candidates above already sample.
+    final silence = silenceCovering(t, facts.silences);
+    if (silence != null) {
+      t = silence.end;
+      continue;
+    }
     samples.add(t);
+    t = t.add(_kOutrankScanStep);
   }
   for (final candidate in _visibilityChangeCandidates(until, facts)) {
     samples.add(candidate);
@@ -324,7 +371,25 @@ List<PlannedNudgeNotification> planNudgeNotifications(
 ) {
   final now = facts.now;
   final planned = <PlannedNudgeNotification>[];
-  final coveredUntil = now.add(const Duration(days: _kPayloadCoverDays));
+
+  // The days the plan covers: today and the days after it, skipping any day
+  // that lies wholly inside a Vacation, until [kNudgeNotificationHorizonDays]
+  // are collected. The walk stops at [_kDayIdSlotsPerRitual] days, where alarm
+  // ids start to repeat. With no Vacation these are today's seven days.
+  final plannedDays = <DateTime>[];
+  var lastPlannedOffset = 0;
+  for (var offset = 0;
+      offset < _kDayIdSlotsPerRitual &&
+          plannedDays.length < kNudgeNotificationHorizonDays;
+      offset++) {
+    final day = DateTime(now.year, now.month, now.day + offset);
+    if (_dayInsideSilence(day, facts.silences)) continue;
+    plannedDays.add(day);
+    lastPlannedOffset = offset;
+  }
+  // A payload's queue facts reach past the last planned day: two days past its
+  // offset, which is eight days from now when no Vacation shifts the days.
+  final coveredUntil = now.add(Duration(days: lastPlannedOffset + 2));
   final outrankedByRitual = <RitualId, List<RitualOutrankedInterval>>{};
 
   PlannedNudgeNotification? entryAt(
@@ -351,8 +416,7 @@ List<PlannedNudgeNotification> planNudgeNotifications(
     );
   }
 
-  for (var offset = 0; offset < kNudgeNotificationHorizonDays; offset++) {
-    final day = DateTime(now.year, now.month, now.day + offset);
+  for (final day in plannedDays) {
     for (final ritual in RitualId.values) {
       if (!facts.isEnabled(ritual)) continue;
       final time = facts.notificationTimeOf(ritual);
@@ -373,8 +437,7 @@ List<PlannedNudgeNotification> planNudgeNotifications(
         p.ritual == RitualId.eveningShutdown &&
         p.fireAt.isAtSameMomentAs(instant));
 
-    for (var offset = 0; offset < kNudgeNotificationHorizonDays; offset++) {
-      final day = DateTime(now.year, now.month, now.day + offset);
+    for (final day in plannedDays) {
       final instant = DateTime(
           day.year, day.month, day.day, facts.es.planningHour, facts.es.planningMinute);
       if (!instant.isAfter(now) || plannedEveningShutdownAt(instant)) continue;
@@ -549,6 +612,10 @@ final nudgeNotificationFactsProvider = Provider<NudgeNotificationFacts?>((ref) {
   ref.watch(nudgeNotificationResumeTickProvider);
   // Watch before any early return so the edge tracker sees false→true.
   final contentEdge = ref.watch(contentFiringEdgeProvider);
+  // No plan while a Vacation's silence is not known yet: an alarm armed from
+  // unknown facts could ring inside one.
+  final silences = ref.watch(vacationSilencesProvider);
+  if (silences == null) return null;
   if (!ref.watch(nudgePrefsReadyProvider)) return null;
 
   final session = ref.watch(activeSessionProvider);
@@ -599,6 +666,7 @@ final nudgeNotificationFactsProvider = Provider<NudgeNotificationFacts?>((ref) {
     weeklyReviewHour: review.notificationTime.hour,
     weeklyReviewMinute: review.notificationTime.minute,
     unfinishedReviewLeftAt: ref.watch(unfinishedReviewLeftAtProvider),
+    silences: silences,
     snoozeMinutes: {
       RitualId.dailyPlanning: planning.defaultSnoozeDuration,
       RitualId.eveningShutdown: 60,

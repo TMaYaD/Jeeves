@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
@@ -7,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/ritual.dart';
+import 'package:jeeves/models/vacation.dart';
+import 'package:jeeves/providers/vacation_provider.dart';
 import 'package:jeeves/providers/ceremony_in_progress_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -391,6 +395,98 @@ void main() {
       await settle();
       expect(service.scheduleCalls, isEmpty,
           reason: 'already exact: an unchanged plan causes no churn');
+    });
+  });
+
+  group('a Vacation', () {
+    /// The days a Vacation from [firstDayOffset] to [lastDayOffset] silences,
+    /// as the app reads them.
+    Future<void> setVacation(int firstDayOffset, int lastDayOffset) async {
+      await c.read(vacationActionsProvider).setVacation(
+            DateTime.utc(2026, 11, 11 + firstDayOffset),
+            DateTime.utc(2026, 11, 11 + lastDayOffset),
+          );
+      await settle();
+    }
+
+    /// The Vacation a synced change brings in: a raw preference row, as a pull
+    /// from another device writes it.
+    Future<void> writeVacationRow(
+        int firstDayOffset, int lastDayOffset) async {
+      final vacation = Vacation(
+        id: 'synced-vacation',
+        firstDay: DateTime.utc(2026, 11, 11 + firstDayOffset),
+        lastDay: DateTime.utc(2026, 11, 11 + lastDayOffset),
+      );
+      await db.userPreferencesDao.set(
+        'local',
+        vacationKey(vacation.id),
+        jsonEncode(vacation.toStored()),
+      );
+      await settle();
+    }
+
+    test('cancels the alarms inside it at the OS, and arms them again when '
+        'it is cancelled', () async {
+      await boot(now: at(0, 7));
+      expect(oneOffs(RitualId.dailyPlanning), hasLength(7));
+
+      await setVacation(2, 11);
+
+      expect(oneOffs(RitualId.dailyPlanning), isNot(contains(at(3, 8))),
+          reason: 'nothing inside the Vacation stays armed');
+      expect(service.cancelledIds, isNotEmpty);
+
+      final vacation = c.read(vacationsProvider)!.single;
+      await c.read(vacationActionsProvider).cancelOrEnd(vacation);
+      await settle();
+
+      expect(oneOffs(RitualId.dailyPlanning), hasLength(7),
+          reason: 'cancelling arms them again');
+    });
+
+    test('a Vacation that arrives as a synced row cancels the same alarms',
+        () async {
+      await boot(now: at(0, 7));
+      expect(oneOffs(RitualId.dailyPlanning), hasLength(7));
+
+      await writeVacationRow(2, 11);
+
+      expect(oneOffs(RitualId.dailyPlanning), isNot(contains(at(3, 8))));
+      expect(oneOffs(RitualId.dailyPlanning).first, at(0, 8),
+          reason: 'the alarm before the Vacation is untouched');
+    });
+
+    test('ending the Vacation early arms the alarms again', () async {
+      await boot(now: at(0, 7));
+      await setVacation(0, 11);
+      expect(oneOffs(RitualId.dailyPlanning), isNot(contains(at(1, 8))));
+
+      // The Vacation is running now: its silence began at 08:00.
+      setClock(at(0, 9));
+      c.invalidate(nudgeNotificationFactsProvider);
+      await settle();
+
+      final vacation = c.read(vacationsProvider)!.single;
+      await c.read(vacationActionsProvider).cancelOrEnd(vacation);
+      await settle();
+
+      expect(c.read(vacationsProvider)!.single.endedEarlyAt, isNotNull,
+          reason: 'a running Vacation is ended, not deleted');
+      expect(oneOffs(RitualId.dailyPlanning).first, at(1, 8));
+    });
+
+    test('a delivered Ritual notification is withdrawn when the silence '
+        'starts while the app is running', () async {
+      await boot(now: at(0, 8, 30));
+      final deliveredId = deliverSoonestAlarmOf(RitualId.dailyPlanning);
+      expect(service.delivered.map((d) => d.id), contains(deliveredId));
+
+      // A Vacation whose first day is today: the silence began at 08:00.
+      await setVacation(0, 3);
+
+      expect(service.delivered.map((d) => d.id), isNot(contains(deliveredId)),
+          reason: 'nothing of Jeeves stays in the tray during a Vacation');
     });
   });
 }
