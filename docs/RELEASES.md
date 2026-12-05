@@ -110,6 +110,8 @@ Each stage's build fans out to its own channel **and every less-restrictive one*
 
 The fan-out is driven by `firebase_groups` computed in the version job and passed to the `wzieba/Firebase-Distribution-Github-Action` step.
 
+App Tester descriptions for production-flavor builds show the version, short commit SHA, and build commit message, including messages from direct hotfix commits.
+
 ### Firebase project setup
 
 Two Android apps must exist in the Firebase project:
