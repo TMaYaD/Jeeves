@@ -16,6 +16,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/services/due_date_notifications.dart';
 import 'package:jeeves/services/follow_up_notifications.dart';
 import 'package:jeeves/services/notification_service.dart';
@@ -290,5 +291,63 @@ void main() {
     await settle();
 
     expect(os.delivered.containsKey(900001), isTrue);
+  });
+
+  group('a Vacation', () {
+    /// Away from [firstDay] to [lastDay] of November, quiet from 08:00 on the
+    /// first day to 08:00 on the day after the last.
+    VacationSilence silence(int firstDay, int lastDay) => VacationSilence(
+          vacation: Vacation(
+            id: 'v',
+            firstDay: DateTime.utc(2026, 11, firstDay),
+            lastDay: DateTime.utc(2026, 11, lastDay),
+          ),
+          start: tz.TZDateTime(kolkata, 2026, 11, firstDay, 8),
+          end: tz.TZDateTime(kolkata, 2026, 11, lastDay + 1, 8),
+        );
+
+    test('an alarm inside the Vacation is cancelled when it is set; one due '
+        'after it keeps its alarm; cancelling brings it back', () async {
+      await waitingFor('inside', followUpFrom: DateTime(2026, 11, 21));
+      await waitingFor('after', followUpFrom: DateTime(2026, 11, 25));
+      await settle();
+      expect(os.pending.keys.toSet(),
+          {followUpNotificationId('inside'), followUpNotificationId('after')});
+
+      reconciler.updateSilences([silence(20, 22)]);
+      await settle();
+      expect(os.pending.keys.toSet(), {followUpNotificationId('after')});
+
+      reconciler.updateSilences(const []);
+      await settle();
+      expect(os.pending.keys.toSet(),
+          {followUpNotificationId('inside'), followUpNotificationId('after')});
+    });
+
+    test('a late pending alarm from 09:00 today is cancelled when a Vacation '
+        'starting today is set', () async {
+      var clock = DateTime.utc(2026, 11, 9, 6);
+      reconciler.dispose();
+      reconciler = OutcomeNotificationReconciler(
+        notifications: os,
+        kind: followUpNotificationKind,
+        candidates: followUpNotificationCandidates(
+          waitingForOutcomes: db.todoDao.watchPersonTagged(),
+          currentTimeContexts: db.actionDao.watchCurrentTimeContexts(),
+        ),
+        now: () => clock,
+      )..start(listenToLifecycle: false);
+
+      await waitingFor('a', followUpFrom: DateTime(2026, 11, 10));
+      await settle();
+      expect(os.pending, hasLength(1));
+
+      // 09:01 on the follow-up day: the OS has not delivered the alarm yet.
+      clock = DateTime.utc(2026, 11, 10, 3, 31);
+      reconciler.updateSilences([silence(10, 12)]);
+      await settle();
+
+      expect(os.pending, isEmpty);
+    });
   });
 }

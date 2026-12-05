@@ -166,4 +166,15 @@ class VacationSilence {
   String toString() => 'VacationSilence($start..$end)';
 }
 
+/// The silence covering [instant], or null when none does.
+VacationSilence? silenceCovering(
+  DateTime instant,
+  List<VacationSilence> silences,
+) {
+  for (final silence in silences) {
+    if (silence.covers(instant)) return silence;
+  }
+  return null;
+}
+
 String? _stringOrNull(Object? value) => value is String ? value : null;

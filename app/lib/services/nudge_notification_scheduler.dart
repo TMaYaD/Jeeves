@@ -179,17 +179,6 @@ RitualId? notifyingRitualAt(DateTime instant, NudgeNotificationFacts facts) {
   return null;
 }
 
-/// The silence covering [instant], or null.
-VacationSilence? silenceCovering(
-  DateTime instant,
-  List<VacationSilence> silences,
-) {
-  for (final silence in silences) {
-    if (silence.covers(instant)) return silence;
-  }
-  return null;
-}
-
 /// Whether the whole of [day], midnight to next midnight, lies inside one
 /// silence.
 bool _dayInsideSilence(DateTime day, List<VacationSilence> silences) {

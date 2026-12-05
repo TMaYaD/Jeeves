@@ -6,12 +6,19 @@
 library;
 
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/vacation.dart';
+import 'package:jeeves/providers/clock_provider.dart';
+import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/vacation_provider.dart';
 import 'package:jeeves/services/due_date_notifications.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -454,5 +461,121 @@ void main() {
         os.pending.values.single.fireAt
             .isAtSameMomentAs(tz.TZDateTime(la, 2026, 11, 19, 9)),
         isTrue);
+  });
+
+  group('a Vacation', () {
+    /// Away from [firstDay] to [lastDay] of November, quiet from 08:00 on the
+    /// first day to 08:00 on the day after the last.
+    VacationSilence silence(int firstDay, int lastDay) => VacationSilence(
+          vacation: Vacation(
+            id: 'v',
+            firstDay: DateTime.utc(2026, 11, firstDay),
+            lastDay: DateTime.utc(2026, 11, lastDay),
+          ),
+          start: tz.TZDateTime(kolkata, 2026, 11, firstDay, 8),
+          end: tz.TZDateTime(kolkata, 2026, 11, lastDay + 1, 8),
+        );
+
+    test('an alarm inside the Vacation is cancelled when it is set; one due '
+        'after it keeps its alarm; cancelling brings it back', () async {
+      await insert('inside', dueDate: _dueDay(kolkata, 2026, 11, 21));
+      await insert('after', dueDate: _dueDay(kolkata, 2026, 11, 25));
+      await settle();
+      expect(os.pending.keys.toSet(),
+          {dueDateNotificationId('inside'), dueDateNotificationId('after')});
+
+      reconciler.updateSilences([silence(20, 22)]);
+      await settle();
+      expect(os.pending.keys.toSet(), {dueDateNotificationId('after')});
+
+      reconciler.updateSilences(const []);
+      await settle();
+      expect(os.pending.keys.toSet(),
+          {dueDateNotificationId('inside'), dueDateNotificationId('after')});
+    });
+
+    test('a late pending alarm from 09:00 today is cancelled when a Vacation '
+        'starting today is set', () async {
+      await insert('a', dueDate: _dueDay(kolkata, 2026, 11, 10));
+      now = DateTime.utc(2026, 11, 9, 6);
+      reconciler.dispose();
+      reconciler = startReconciler();
+      await settle();
+      expect(os.pending, hasLength(1));
+
+      // 09:01 on the due day: the OS has not delivered the alarm yet.
+      now = DateTime.utc(2026, 11, 10, 3, 31);
+      reconciler.updateSilences([silence(10, 12)]);
+      await settle();
+
+      expect(os.pending, isEmpty);
+    });
+
+    test('a delivered notification inside the Vacation leaves the tray',
+        () async {
+      await insert('a', dueDate: _dueDay(kolkata, 2026, 11, 10));
+      os.delivered.add(dueDateNotificationId('a'));
+      reconciler.dispose();
+      reconciler = startReconciler();
+      await settle();
+      expect(os.delivered, {dueDateNotificationId('a')});
+
+      reconciler.updateSilences([silence(10, 12)]);
+      await settle();
+
+      expect(os.delivered, isEmpty);
+    });
+
+    test('through the real provider, a Vacation in preferences cancels the '
+        'alarm', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final ownDb = GtdDatabase(NativeDatabase.memory());
+      final ownOs = FakeOsNotifications()..deviceZone = 'Asia/Kolkata';
+      final container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(ownDb),
+        notificationServiceProvider.overrideWithValue(ownOs),
+        clockProvider.overrideWithValue(DateTime.now),
+      ]);
+      addTearDown(() async {
+        container.dispose();
+        await ownDb.close();
+      });
+      await container.read(syncedPreferencesProvider.future);
+
+      final today = DateTime.now();
+      await ownDb.todoDao.insertOutcome(
+        id: 'p',
+        title: 'Title p',
+        userId: 'local',
+        dueDate: _dueDay(kolkata, today.year, today.month, today.day + 2),
+      );
+
+      // The app always has something else reading the silences (the Banner
+      // gate, the Ritual planner); a provider nothing watches is not kept
+      // fresh, and this reconciler's listener would never see the Vacation.
+      container.listen(vacationSilencesProvider, (_, _) {});
+      final providerReconciler =
+          container.read(dueDateNotificationReconcilerProvider)!;
+      // The silences reach the reconciler through a provider rebuild, so give
+      // the whole chain several turns before judging the OS state.
+      Future<void> settleProvider() async {
+        for (var i = 0; i < 10; i++) {
+          await pumpEventQueue();
+          await providerReconciler.settled();
+        }
+      }
+
+      await settleProvider();
+      expect(ownOs.pending.keys, contains(dueDateNotificationId('p')));
+
+      await container.read(vacationActionsProvider).setVacation(
+            DateTime.utc(today.year, today.month, today.day + 1),
+            DateTime.utc(today.year, today.month, today.day + 3),
+          );
+      await settleProvider();
+
+      expect(ownOs.pending.keys, isNot(contains(dueDateNotificationId('p'))));
+    });
   });
 }

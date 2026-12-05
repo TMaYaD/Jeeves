@@ -5,6 +5,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/services/due_date_notifications.dart';
 
 import '../test_helpers.dart';
@@ -133,6 +134,123 @@ void main() {
         expect(plan.toSchedule.map((p) => p.outcomeId), ['o1', 'o2', 'o3']);
         expect(plan.keepIds, plan.toSchedule.map((p) => p.id).toSet());
       });
+    });
+  });
+
+  group('planOutcomeNotifications during a Vacation', () {
+    final kolkata = tz.getLocation('Asia/Kolkata');
+    final now = tz.TZDateTime(kolkata, 2026, 11, 10, 12);
+
+    /// Away 20 Nov to 22 Nov, quiet from [startHour] on the first day to
+    /// [endHour] on the day after the last.
+    List<VacationSilence> vacation({int startHour = 8, int endHour = 8}) {
+      final away = Vacation(
+        id: 'v',
+        firstDay: DateTime.utc(2026, 11, 20),
+        lastDay: DateTime.utc(2026, 11, 22),
+      );
+      return [
+        VacationSilence(
+          vacation: away,
+          start: tz.TZDateTime(kolkata, 2026, 11, 20, startHour),
+          end: tz.TZDateTime(kolkata, 2026, 11, 23, endHour),
+        ),
+      ];
+    }
+
+    DueDateNotificationPlan plan(
+      List<(String, int)> dueDays, {
+      List<VacationSilence> silences = const [],
+      int maxScheduled = kMaxScheduledDueDateNotifications,
+    }) =>
+        planOutcomeNotifications(
+          [
+            for (final (id, day) in dueDays)
+              OutcomeNotificationCandidate(
+                outcomeId: id,
+                title: 'Title $id',
+                day: dueDay(kolkata, 2026, 11, day),
+              ),
+          ],
+          kind: dueDateNotificationKind,
+          location: kolkata,
+          now: now,
+          maxScheduled: maxScheduled,
+          silences: silences,
+        );
+
+    test('an Outcome due inside the Vacation is left out completely', () {
+      final p = plan([('inside', 21)], silences: vacation());
+
+      expect(p.toSchedule, isEmpty);
+      expect(p.keepIds, isEmpty);
+      expect(p.passedFireTimes, isEmpty,
+          reason: 'so the reconciler cancels it whether it is pending, late '
+              'or in the tray');
+    });
+
+    test('the first day is inside too when the silence starts before 09:00',
+        () {
+      expect(plan([('first', 20)], silences: vacation()).toSchedule, isEmpty);
+    });
+
+    test('the day back is scheduled when the silence ends before 09:00', () {
+      final p = plan([('back', 23)], silences: vacation());
+
+      expect(p.toSchedule.map((e) => e.outcomeId), ['back']);
+      expect(p.toSchedule.single.fireAt,
+          tz.TZDateTime(kolkata, 2026, 11, 23, 9));
+    });
+
+    test('the day back fires at the end of the silence when it ends after '
+        '09:00', () {
+      final p =
+          plan([('back', 23)], silences: vacation(startHour: 10, endHour: 10));
+
+      expect(p.toSchedule.single.fireAt,
+          tz.TZDateTime(kolkata, 2026, 11, 23, 10),
+          reason: 'otherwise the first day back would lose its reminder');
+    });
+
+    test('an Outcome due after the Vacation keeps its alarm', () {
+      final p = plan([('after', 25)], silences: vacation());
+
+      expect(p.toSchedule.single.fireAt,
+          tz.TZDateTime(kolkata, 2026, 11, 25, 9));
+    });
+
+    test('a passed fire time inside the silence is not kept', () {
+      // 09:00 on 21 Nov has passed; 12:00 now is inside the silence.
+      final p = planOutcomeNotifications(
+        [
+          OutcomeNotificationCandidate(
+            outcomeId: 'late',
+            title: 'Title late',
+            day: dueDay(kolkata, 2026, 11, 21),
+          ),
+        ],
+        kind: dueDateNotificationKind,
+        location: kolkata,
+        now: tz.TZDateTime(kolkata, 2026, 11, 21, 12),
+        silences: vacation(),
+      );
+
+      expect(p.keepIds, isEmpty);
+      expect(p.passedFireTimes, isEmpty);
+    });
+
+    test('silenced Outcomes do not take the places of ones due after the '
+        'Vacation', () {
+      final p = plan(
+        [
+          for (var i = 0; i < 60; i++) ('inside$i', 21),
+          for (var i = 0; i < 5; i++) ('after$i', 25),
+        ],
+        silences: vacation(),
+      );
+
+      expect(p.toSchedule.map((e) => e.outcomeId),
+          [for (var i = 0; i < 5; i++) 'after$i']);
     });
   });
 }
