@@ -114,10 +114,11 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
     final settings = ref.watch(dayTimelineSettingsProvider);
     final contexts = ref.watch(planningTimeContextsProvider);
     final windows = ref.watch(planningTimeWindowsProvider);
-    // The two one-shot reads land before the day is worked out. A layout
-    // worked out without them puts an Outcome with a Time context or a time
-    // window at the flow origin, and its tile jumps to the window when the
-    // read lands. The Now timeline waits the same way, for the same reason
+    final placeHours = ref.watch(planningPlaceHoursProvider);
+    // The three one-shot reads land before the day is worked out. A layout
+    // worked out without them puts an Outcome with a Time context, a time
+    // window or a Place's hours at the flow origin, and its tile jumps when
+    // the read lands. The Now timeline waits the same way, for the same reason
     // (see NowTimelineExtras.timeWindowsLoaded): a placement made without the
     // window is a placement the day keeps.
     //
@@ -125,12 +126,15 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
     // and a day worked out without them is a day the app keeps. So the day is
     // worked out from reads that succeeded — an empty map is a successful
     // read — and a failed read asks the user to try again.
-    if (!contexts.hasValue || !windows.hasValue) {
-      if (contexts.hasError || windows.hasError) return _timelineReadError();
+    if (!contexts.hasValue || !windows.hasValue || !placeHours.hasValue) {
+      if (contexts.hasError || windows.hasError || placeHours.hasError) {
+        return _timelineReadError();
+      }
       return const SizedBox.shrink();
     }
     final timeContexts = contexts.value ?? const {};
     final timeWindows = windows.value ?? const {};
+    final hoursByOutcome = placeHours.value ?? const {};
     // The Sprints done, read from the record: the same lane the Now screen
     // draws, so the two timelines of one day read alike.
     final sprintMarks =
@@ -148,6 +152,10 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
       timeContexts: timeContexts,
       timeWindows: {
         for (final entry in timeWindows.entries) entry.key: entry.value.hours
+      },
+      placeHours: {
+        for (final entry in hoursByOutcome.entries)
+          entry.key: entry.value.hours
       },
       pinnedStarts: planning.pinnedStartByTaskId,
       timeboxedTaskIds: {
@@ -178,7 +186,8 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Could not load today\'s time windows and Time contexts.',
+          'Could not load today\'s time windows, Time contexts and place '
+          'hours.',
           key: const Key('planning_timeline_read_error'),
           style: TextStyle(fontSize: 14, color: Colors.grey[600]),
         ),
@@ -187,6 +196,7 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
           onPressed: () {
             ref.invalidate(planningTimeContextsProvider);
             ref.invalidate(planningTimeWindowsProvider);
+            ref.invalidate(planningPlaceHoursProvider);
           },
           child: const Text('Try again'),
         ),
