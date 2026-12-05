@@ -253,4 +253,41 @@ void main() {
     // The Place follows the window, so the hours it carries changed.
     expect(emissions.last, [9 * 60]);
   });
+
+  test('the one-shot read answers what the live read answers', () async {
+    final placeId = await createPlace('Hardware store');
+    final outcomeId = await seedOutcome('a1');
+    await db.actionDao.setNamedPlace('a1', placeId);
+    await db.placeDao.setPlaceHours(
+      placeId: placeId,
+      hours: TimeWindowHours.create(_storeHours),
+      now: _ts,
+    );
+
+    final live = await db.actionDao.watchCurrentPlaceHours().first;
+    final once = await db.actionDao.getCurrentPlaceHours();
+
+    expect(once.keys, {outcomeId});
+    expect(once[outcomeId]!.placeId, placeId);
+    expect(once[outcomeId]!.actionId, 'a1');
+    expect(once[outcomeId]!.placeName, 'Hardware store');
+    expect(once[outcomeId]!.hours.hours.encode(),
+        live[outcomeId]!.hours.hours.encode());
+  });
+
+  test('the one-shot read leaves out an Action with a time of its own',
+      () async {
+    final placeId = await createPlace('Hardware store');
+    await seedOutcome('a1');
+    await db.actionDao.setNamedPlace('a1', placeId);
+    await db.placeDao.setPlaceHours(
+      placeId: placeId,
+      hours: TimeWindowHours.create(_storeHours),
+      now: _ts,
+    );
+    final windowId = await createWindow('Own window');
+    await db.actionDao.setTimeWindow('a1', windowId);
+
+    expect(await db.actionDao.getCurrentPlaceHours(), isEmpty);
+  });
 }

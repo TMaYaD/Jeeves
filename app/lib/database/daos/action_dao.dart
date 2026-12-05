@@ -1104,6 +1104,24 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   /// written: the hours are part of the answer.
   Stream<Map<String, ActionPlaceHours>> watchCurrentPlaceHours() {
     return customSelect(
+      _currentPlaceHoursSql,
+      readsFrom: {actions, places, timeWindows},
+    ).watch().map(_currentPlaceHoursFromRows);
+  }
+
+  /// The same answer as [watchCurrentPlaceHours], read once.
+  ///
+  /// A screen that is left within a minute needs no live query.
+  Future<Map<String, ActionPlaceHours>> getCurrentPlaceHours() async {
+    final rows = await customSelect(
+      _currentPlaceHoursSql,
+      readsFrom: {actions, places, timeWindows},
+    ).get();
+    return _currentPlaceHoursFromRows(rows);
+  }
+
+  /// The one query both Place-hours reads run: one query text, not two.
+  static const _currentPlaceHoursSql =
       'SELECT actions.outcome_id AS outcome_id, actions.id AS action_id, '
       'places.id AS place_id, places.name AS place_name, '
       'places.time_window_id AS time_window_id, '
@@ -1127,30 +1145,31 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
       // The same rule [_winnerFirst] applies, spelled for the subquery's
       // alias: greatest COALESCE(updated_at, created_at), then smallest id.
       'ORDER BY COALESCE(mca.updated_at, mca.created_at) DESC, mca.id ASC '
-      'LIMIT 1)',
-      readsFrom: {actions, places, timeWindows},
-    ).watch().map((rows) {
-      final result = <String, ActionPlaceHours>{};
-      for (final row in rows) {
-        final hours = resolvePlaceHours(
-          timeWindowId: row.readNullable<String>('time_window_id'),
-          timeWindowName: row.readNullable<String>('time_window_name'),
-          timeWindowHoursText: row.readNullable<String>('time_window_hours'),
-          ownHoursText: row.readNullable<String>('own_hours'),
-          timeZoneName: row.readNullable<String>('time_zone'),
-        );
-        // A Place whose hours the app cannot read has no hours, and a Place
-        // with no hours hides nothing.
-        if (hours == null) continue;
-        result[row.read<String>('outcome_id')] = (
-          actionId: row.read<String>('action_id'),
-          placeId: row.read<String>('place_id'),
-          placeName: row.readNullable<String>('place_name') ?? '',
-          hours: hours,
-        );
-      }
-      return result;
-    });
+      'LIMIT 1)';
+
+  /// The rows of [_currentPlaceHoursSql] as the answer both reads return.
+  static Map<String, ActionPlaceHours> _currentPlaceHoursFromRows(
+      List<QueryRow> rows) {
+    final result = <String, ActionPlaceHours>{};
+    for (final row in rows) {
+      final hours = resolvePlaceHours(
+        timeWindowId: row.readNullable<String>('time_window_id'),
+        timeWindowName: row.readNullable<String>('time_window_name'),
+        timeWindowHoursText: row.readNullable<String>('time_window_hours'),
+        ownHoursText: row.readNullable<String>('own_hours'),
+        timeZoneName: row.readNullable<String>('time_zone'),
+      );
+      // A Place whose hours the app cannot read has no hours, and a Place
+      // with no hours hides nothing.
+      if (hours == null) continue;
+      result[row.read<String>('outcome_id')] = (
+        actionId: row.read<String>('action_id'),
+        placeId: row.read<String>('place_id'),
+        placeName: row.readNullable<String>('place_name') ?? '',
+        hours: hours,
+      );
+    }
+    return result;
   }
 
   /// The Place and the time window the Action [actionId] resolves to.
