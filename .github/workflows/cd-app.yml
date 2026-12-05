@@ -304,7 +304,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: contains(needs.version.outputs.version, '-alpha.')
         with:
           persist-credentials: false
 
@@ -317,15 +316,11 @@ jobs:
         id: notes
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          SHA: ${{ github.sha }}
         run: |
-          SHORT_SHA="${SHA::7}"
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
           NOTES_PATH=artifacts/android/release-notes.txt
-          printf '%s (%s)\n' "$VERSION" "$SHORT_SHA" > "$NOTES_PATH"
-          if [[ "$VERSION" == *-alpha.* ]]; then
-            printf '\n' >> "$NOTES_PATH"
-            git log -1 --format=format:%B HEAD >> "$NOTES_PATH"
-          fi
+          printf '%s (%s)\n\n' "$VERSION" "$SHORT_SHA" > "$NOTES_PATH"
+          git log -1 --format=format:%B HEAD >> "$NOTES_PATH"
           printf 'path=%s\n' "$NOTES_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Locate APK
