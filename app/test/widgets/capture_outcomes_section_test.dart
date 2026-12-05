@@ -29,6 +29,7 @@ import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/widgets/capture_outcomes_section.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
+import 'package:jeeves/widgets/person_tag_picker.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
@@ -850,7 +851,13 @@ void main() {
     /// Pins the 1-1 contract: the shipped clarify surface must not grow the
     /// n-m section, and the n-m surface must not keep PROCESS TO or the
     /// Capture's own editable fields.
-    Widget cardHarness(ClarifyMode mode, Capture capture) => ProviderScope(
+    Widget cardHarness(
+      ClarifyMode mode,
+      Capture capture, {
+      Future<void> Function({required String title, String? notes})?
+          onMakeHabit,
+    }) =>
+        ProviderScope(
           overrides: [
             databaseProvider.overrideWithValue(db),
             clarifyModeProvider.overrideWith(() => _FixedClarifyMode(mode)),
@@ -869,6 +876,7 @@ void main() {
               body: ClarifyCard.forCapture(
                 captureId: capture.id,
                 tagSection: ClarifyTagSection.editablePickers,
+                onMakeHabit: onMakeHabit,
               ),
             ),
           ),
@@ -880,12 +888,17 @@ void main() {
     Future<void> pumpCard(
       WidgetTester tester,
       ClarifyMode mode,
-      Capture capture,
-    ) async {
+      Capture capture, {
+      Future<void> Function({required String title, String? notes})?
+          onMakeHabit,
+      // The link list to emit, for a test that needs the form collapsed.
+      List<CarvedOutcome>? linked,
+    }) async {
       tester.view.physicalSize = const Size(1200, 4000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
-      await tester.pumpWidget(cardHarness(mode, capture));
+      await tester.pumpWidget(
+          cardHarness(mode, capture, onMakeHabit: onMakeHabit));
       // The card resolves the Capture before it builds the section, so the
       // section subscribes a frame later than the widget tree appears.
       // `carved` is a broadcast controller and replays nothing, so seeding it
@@ -893,9 +906,180 @@ void main() {
       // loading — which is now visible, because loading no longer passes
       // itself off as an empty list.
       await _pumpFrames(tester);
-      carved.add(const []);
+      carved.add(linked ?? const []);
       await _pumpFrames(tester);
     }
+
+    /// The title field's live [EditableText], so a test can read its focus and
+    /// its controller rather than the [TextField] wrapper.
+    EditableText titleField(WidgetTester tester) => tester.widget<EditableText>(
+          find.descendant(
+            of: find.byKey(const Key('outcome_title')),
+            matching: find.byType(EditableText),
+          ),
+        );
+
+    // #1254: making a Habit ends the clarify, so nothing else on this Capture
+    // may start beside it. Blocking the pointer alone is not enough — a field
+    // or button that already holds focus stays open to the keyboard.
+    testWidgets(
+        'nothing on the form or the bar starts while a Habit is being saved',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Stretch mat', userId: _userId);
+
+      final gate = Completer<void>();
+      await pumpCard(
+        tester,
+        ClarifyMode.nToM,
+        capture,
+        onMakeHabit: ({required String title, String? notes}) async =>
+            gate.future,
+      );
+
+      // Naming the Outcome makes every destination live and offers the merge
+      // suggestion, so a blocked tap below cannot pass because the control was
+      // disabled for a blank title.
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'Stretch');
+      await _pumpFrames(tester);
+      expect(find.byKey(const Key('outcome_match_o1')), findsOneWidget);
+      expect(titleField(tester).focusNode.hasFocus, isTrue);
+
+      await tester.tap(find.text('Make it a Habit'));
+      await _pumpFrames(tester);
+
+      // The keyboard goes with the pointer.
+      expect(titleField(tester).focusNode.hasFocus, isFalse,
+          reason: 'a focused field must not stay open to the keyboard');
+      await tester.tap(find.byKey(const Key('outcome_title')),
+          warnIfMissed: false);
+      await _pumpFrames(tester);
+      expect(titleField(tester).focusNode.hasFocus, isFalse,
+          reason: 'tapping the field must not give the focus back');
+
+      await tester.tap(find.byKey(const Key('outcome_match_o1')),
+          warnIfMissed: false);
+      // The Priority and energy pickers say the same three words, so each tap
+      // is scoped to its own picker.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ClarifyPriorityPicker),
+          matching: find.text('High'),
+        ),
+        warnIfMissed: false,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ClarifyEnergyPicker),
+          matching: find.text('High'),
+        ),
+        warnIfMissed: false,
+      );
+      await tester.tap(find.text('30m'), warnIfMissed: false);
+      await tester.tap(find.text('Set date'), warnIfMissed: false);
+      for (final label in [
+        'Next Action',
+        'Waiting For',
+        'Someday',
+        'Already done',
+        'Discard Capture',
+      ]) {
+        await tester.tap(find.text(label), warnIfMissed: false);
+      }
+      await _pumpFrames(tester);
+
+      // Nothing opened and nothing was collected…
+      expect(find.byType(NextActionDialog), findsNothing);
+      expect(find.byType(DatePickerDialog), findsNothing);
+      expect(find.byType(PersonTagPickerSheet), findsNothing);
+      expect(
+        tester
+            .widget<ClarifyPriorityPicker>(find.byType(ClarifyPriorityPicker))
+            .selected,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<ClarifyEnergyPicker>(find.byType(ClarifyEnergyPicker))
+            .selected,
+        isNull,
+      );
+      expect(
+        tester
+            .widgetList<ClarifyEstimateChip>(find.byType(ClarifyEstimateChip))
+            .every((chip) => !chip.selected),
+        isTrue,
+      );
+      // …and nothing was written: no merge, no carve, no verdict.
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
+      expect(await db.select(db.todos).get(), hasLength(1),
+          reason: 'only the pre-existing Outcome is in storage');
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+      expect(titleField(tester).controller.text, 'Stretch');
+
+      // Failing the Habit save is what shows the controls were *held*, not
+      // disabled: they work again afterwards, and the typing survived.
+      gate.completeError(StateError('habit write failed'));
+      await _pumpFrames(tester);
+
+      expect(find.text("Couldn't make it a Habit. It's still in your Inbox."),
+          findsOneWidget);
+      expect(titleField(tester).controller.text, 'Stretch');
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
+    });
+
+    testWidgets('the Outcome list and Done hold while a Habit is being saved',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+      final linked = await _readCarved(db, 'c1');
+
+      final gate = Completer<void>();
+      await pumpCard(
+        tester,
+        ClarifyMode.nToM,
+        capture,
+        linked: linked,
+        onMakeHabit: ({required String title, String? notes}) async =>
+            gate.future,
+      );
+
+      // The Capture already claims an Outcome, so the form is collapsed and
+      // the verdict is the completing one.
+      expect(find.byKey(const Key('add_outcome_call')), findsOneWidget);
+      expect(find.byKey(const Key('outcome_title')), findsNothing);
+      expect(find.text('Done with this Capture'), findsOneWidget);
+
+      await tester.tap(find.text('Make it a Habit'));
+      await _pumpFrames(tester);
+
+      await tester.tap(find.byTooltip('Remove from this Capture'),
+          warnIfMissed: false);
+      await tester.tap(find.byKey(const Key('add_outcome_call')),
+          warnIfMissed: false);
+      await tester.tap(find.text('Done with this Capture'),
+          warnIfMissed: false);
+      await _pumpFrames(tester);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+      expect(find.byKey(const Key('outcome_title')), findsNothing,
+          reason: 'the call to add must not have opened the form');
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+
+      gate.completeError(StateError('habit write failed'));
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Done with this Capture'));
+      await _pumpFrames(tester);
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
+    });
 
     testWidgets('oneToOne keeps PROCESS TO and grows no n-m section',
         (tester) async {

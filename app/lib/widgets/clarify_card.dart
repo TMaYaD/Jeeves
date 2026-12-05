@@ -1259,26 +1259,40 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
-        CaptureOutcomesSection(
-          capture: capture,
-          tagIds: draft.tagIds,
-          personTagHintIds: draft.personTagHintIds,
-          onCompleted: _onCaptureCompleted,
-          onBusyChanged: _onCarveBusy,
-          // The bar's own writes — a destination or the closing verdict — are
-          // a different in-flight state from the section's merges and
-          // retractions, so they reach the host through their own signal.
-          onRoutingBusyChanged: _onRoutingBusy,
-          // The Habit button is drawn by the bar, so it sits among the
-          // destinations — after Someday, before the closing verdict
-          // (#1066). The card still owns the button and its rule.
-          afterSomeday: widget.onMakeHabit == null
-              ? null
-              : _makeHabitButton(
-                  enabled: capture.title.trim().isNotEmpty,
-                  title: () => capture.title,
-                  notes: () => capture.notes,
-                ),
+        // A Habit ends the clarify, so nothing else on this Capture may start
+        // beside it: no destination, no verdict, no Outcome edit.
+        //
+        // `ExcludeFocus` is here because `IgnorePointer` stops taps only — a
+        // field or button that already holds focus would stay open to the
+        // keyboard. The wrapper is always in the tree and only its flag moves:
+        // adding and removing it would rebuild the section and lose what the
+        // user typed.
+        ExcludeFocus(
+          excluding: _makingHabit,
+          child: IgnorePointer(
+            ignoring: _makingHabit,
+            child: CaptureOutcomesSection(
+              capture: capture,
+              tagIds: draft.tagIds,
+              personTagHintIds: draft.personTagHintIds,
+              onCompleted: _onCaptureCompleted,
+              onBusyChanged: _onCarveBusy,
+              // The bar's own writes — a destination or the closing verdict —
+              // are a different in-flight state from the section's merges and
+              // retractions, so they reach the host through their own signal.
+              onRoutingBusyChanged: _onRoutingBusy,
+              // The Habit button is drawn by the bar, so it sits among the
+              // destinations — after Someday, before the closing verdict
+              // (#1066). The card still owns the button and its rule.
+              afterSomeday: widget.onMakeHabit == null
+                  ? null
+                  : _makeHabitButton(
+                      enabled: capture.title.trim().isNotEmpty,
+                      title: () => capture.title,
+                      notes: () => capture.notes,
+                    ),
+            ),
+          ),
         ),
       ],
     );
