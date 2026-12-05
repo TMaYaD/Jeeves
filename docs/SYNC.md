@@ -184,12 +184,12 @@ truncated — never rounded — to exactly three fractional digits with a traili
 int, bool and null pass through as JSON natives. A column that changes its Dart
 type changes its encoding, and that is a protocol change.
 
-**Entity ids.** Normal collections keep client-random UUIDs. Two kinds are
+**Entity ids.** Normal collections keep client-random UUIDs. Three kinds are
 deterministic: `user_preferences` derives its id from
-`(workspace, key)`, and junctions derive theirs from their pair. The rule is in
-`app/lib/sync/ids.dart`, and the Tag collection is named there as one
-that must *not* derive — a Tag's op-log identity is its random `id`, while
-`(name, type)` is only its user-facing identity, which is why duplicates are
+`(workspace, key)`, junctions derive theirs from their pair, and a Capture
+another app pushed derives its from the sender and that app's item id. The rule
+is in `app/lib/sync/ids.dart`, which also names the Tag collection as one that
+must *not* derive: a Tag's op-log identity is its random `id`, so duplicates are
 representable and folded, not prevented
 ([ADR-0043](adr/0043-tag-duplicates-are-representable-and-folded.md)).
 

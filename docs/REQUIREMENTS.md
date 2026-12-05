@@ -125,10 +125,10 @@ To build a hybrid productivity application that merges the rigid organizational 
 * **GTD Integration:** Daily Planning summary (outside task capacity), Evening Shutdown, optional Focus Mode.
 
 ### Epic 10: Extended Capture Channels
-**Goal:** Meet users where they are with additional low-friction capture methods beyond the core app and Android OS integration.
+**Goal:** Low-friction capture beyond the app itself.
 * **Home Screen Widget:** Quick-capture widget for task entry without opening the app.
 * **Email-to-Inbox:** Forward emails to a dedicated address to create inbox items.
-* **Messaging Integration:** Capture tasks via messaging platforms (e.g., Telegram bot, WhatsApp).
+* **Push from another Android app:** Any app can put a Capture in the Inbox in the background ([PUSH_CAPTURE.md](PUSH_CAPTURE.md)); message sources stay outside Jeeves.
 * **Due-date notifications:** A due-dated Outcome that is not done or trashed gets a local notification at 09:00 local time on its due day, titled with the Outcome and reading "Due today"; tapping it opens the Outcome. It is re-scheduled when the due date changes, the device timezone changes or the app restarts, and cancelled when the Outcome is completed, trashed, deleted or loses its due date. The nearest 50 are scheduled; further ones are scheduled when the app next opens or an Outcome changes, not as alarms fire. No actions or snooze yet.
 * **Follow-up notifications:** A Waiting For Outcome (open, Intent Next, waiting on a Person) whose current Action has a from-date gets a local notification at 09:00 local time on that date, titled with the Outcome and reading "Follow up today"; tapping it opens the Outcome. It is kept in step like a due-date notification and cancelled when the Action is completed or retired, the date is cleared or the Outcome stops waiting on anyone, is completed or trashed. It is independent of the due-date notification.
 * **Habit notifications:** A Habit with a clock-time anchor gets a local notification at that time on each day it is for: due that day, or its weekly or monthly count unmet. A stack's notification is armed at its clock-time Habit's time and names the Habits for that day. Its button follows the first Habit: binary without an estimate, "Check in" (records the Check-in without opening the app, applied when the app next runs); binary with an estimate, "Start Focus" (opens Focus Mode on it); measurable, none. Only the coming week is scheduled.
