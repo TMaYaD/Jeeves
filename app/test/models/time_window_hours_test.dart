@@ -513,4 +513,110 @@ void main() {
       expect(close.toLocal().hour, 19);
     });
   });
+
+  group('opensBetween', () {
+    // UTC instants with an explicit zone, so the test machine's own zone
+    // cannot change the answer.
+    final auckland = placeTimeZoneLocation('Pacific/Auckland')!;
+
+    test('reads the hours on the place clock', () {
+      final store = TimeWindowHours.create({
+        for (var day = 1; day <= 5; day++)
+          day: (startMinute: 11 * 60, endMinute: 20 * 60),
+      })!;
+
+      // Monday 23 November 2026, 11:00 in Auckland is Sunday 22 November at
+      // 22:00Z: the first start of the week falls inside that UTC day.
+      expect(
+        store.opensBetween(
+          DateTime.utc(2026, 11, 22),
+          DateTime.utc(2026, 11, 23),
+          location: auckland,
+        ),
+        isTrue,
+      );
+
+      // Friday's start is Thursday 26 November at 22:00Z, and the shop is
+      // still open on Friday morning, but nothing starts inside that UTC day.
+      expect(store.isOpenAt(DateTime.utc(2026, 11, 27), location: auckland),
+          isTrue);
+      expect(
+        store.opensBetween(
+          DateTime.utc(2026, 11, 27),
+          DateTime.utc(2026, 11, 28),
+          location: auckland,
+        ),
+        isFalse,
+      );
+    });
+
+    test('a start exactly at the start counts, one at the end does not', () {
+      final store = TimeWindowHours.create({
+        1: (startMinute: 11 * 60, endMinute: 20 * 60),
+      })!;
+      // Monday 23 November 2026, 11:00 in Auckland is 22:00Z the day before.
+      final opening = DateTime.utc(2026, 11, 22, 22, 0);
+
+      expect(
+        store.opensBetween(opening, DateTime.utc(2026, 11, 23),
+            location: auckland),
+        isTrue,
+      );
+      expect(
+        store.opensBetween(DateTime.utc(2026, 11, 22), opening,
+            location: auckland),
+        isFalse,
+      );
+    });
+
+    test('hours that cover the whole day open on every day', () {
+      final always = TimeWindowHours.create({
+        for (var day = 1; day <= 7; day++)
+          day: (startMinute: 0, endMinute: 24 * 60),
+      })!;
+
+      for (var day = 22; day <= 28; day++) {
+        expect(
+          always.opensBetween(
+            DateTime.utc(2026, 11, day),
+            DateTime.utc(2026, 11, day + 1),
+            location: auckland,
+          ),
+          isTrue,
+          reason: 'day $day',
+        );
+      }
+    });
+
+    test('hours that run past midnight belong to the day they start', () {
+      // UTC, so a UTC day is a whole day on the clock the hours are read on.
+      final utc = placeTimeZoneLocation('UTC')!;
+      final night = TimeWindowHours.create({
+        5: (startMinute: 22 * 60, endMinute: 2 * 60),
+      })!;
+
+      // Friday 27 November 2026: it opens that evening.
+      expect(
+        night.opensBetween(
+          DateTime.utc(2026, 11, 27),
+          DateTime.utc(2026, 11, 28),
+          location: utc,
+        ),
+        isTrue,
+      );
+      // Saturday: still open at 01:00, but nothing starts that day.
+      expect(
+        night.isOpenAt(DateTime.utc(2026, 11, 28, 1, 0), location: utc),
+        isTrue,
+      );
+      expect(
+        night.opensBetween(
+          DateTime.utc(2026, 11, 28),
+          DateTime.utc(2026, 11, 29),
+          location: utc,
+        ),
+        isFalse,
+      );
+    });
+  });
 }

@@ -155,6 +155,29 @@ class TimeWindowHours {
     return false;
   }
 
+  /// Whether the hours start at some instant from [from] up to, but not
+  /// including, [until].
+  ///
+  /// The hours are read on the phone's clock, or on [location]'s clock when a
+  /// place carries its own hours and its own time zone. Hours that run past
+  /// midnight belong to the day they start, so being open at [from] from an
+  /// earlier start does not count.
+  bool opensBetween(DateTime from, DateTime until, {tz.Location? location}) {
+    final first = _wallClock(from, location);
+    final last = _wallClock(until, location);
+    final lastDay = DateTime.utc(last.year, last.month, last.day);
+    var day = DateTime.utc(first.year, first.month, first.day);
+    while (!day.isAfter(lastDay)) {
+      final hours = _byDay[day.weekday];
+      if (hours != null) {
+        final start = _wallAt(day, hours.startMinute, location);
+        if (!start.isBefore(from) && start.isBefore(until)) return true;
+      }
+      day = DateTime.utc(day.year, day.month, day.day + 1);
+    }
+    return false;
+  }
+
   /// The clock [now] reads on: the phone's when [location] is null, the
   /// place's own clock when it is not.
   static DateTime _wallClock(DateTime now, tz.Location? location) =>
