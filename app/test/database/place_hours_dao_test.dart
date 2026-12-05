@@ -253,4 +253,38 @@ void main() {
     // The Place follows the window, so the hours it carries changed.
     expect(emissions.last, [9 * 60]);
   });
+
+  test('the one-shot read answers what the live read answers', () async {
+    final windowId = await createWindow('Store hours');
+    final placeId = await createPlace('Hardware store');
+    final outcomeId = await seedOutcome('a1');
+    await db.actionDao.setNamedPlace('a1', placeId);
+    await db.placeDao.setPlaceHours(
+      placeId: placeId,
+      timeWindowId: windowId,
+      now: _ts,
+    );
+    // An Outcome at a Place with hours of its own, and one whose Action
+    // carries a time of its own: the second is left out.
+    final ownHoursPlaceId = await createPlace('Corner shop');
+    final ownHoursOutcomeId = await seedOutcome('a2');
+    await db.actionDao.setNamedPlace('a2', ownHoursPlaceId);
+    await db.placeDao.setPlaceHours(
+      placeId: ownHoursPlaceId,
+      hours: TimeWindowHours.create(_earlyHours),
+      now: _ts,
+    );
+    final ownTimeOutcomeId = await seedOutcome('a3');
+    await db.actionDao.setNamedPlace('a3', placeId);
+    await db.actionDao.setTimeWindow('a3', windowId);
+
+    final live = await db.actionDao.watchCurrentPlaceHours().first;
+    final once = await db.actionDao.getCurrentPlaceHours();
+
+    expect(once.keys, {outcomeId, ownHoursOutcomeId});
+    expect(once, live);
+    expect(once[outcomeId]!.actionId, 'a1');
+    expect(once[ownHoursOutcomeId]!.placeId, ownHoursPlaceId);
+    expect(once.containsKey(ownTimeOutcomeId), isFalse);
+  });
 }

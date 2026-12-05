@@ -312,8 +312,6 @@ final plannedDayTimeProvider =
 /// A top-level function, so the live provider and Close Day run the same
 /// calculation on the same facts. A second version of this rule would drift
 /// from the first, and the summary and the Disposition would disagree.
-/// Evening Shutdown runs this calculation without a Place's hours, so it
-/// behaves as it did before they were part of the rule.
 ({Set<String> notInPlannedDay, Map<String, DateTime> opensLaterAt})
     plannedDayTimesFor({
   required Map<String, TimeContext> contexts,

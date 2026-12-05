@@ -38,6 +38,7 @@ import 'focus_session_planning_provider.dart'
         planningToday,
         plannedDayTimesFor,
         shutdownThenPlanProvider;
+import 'place_hours_provider.dart' show placeHoursProvider;
 import 'shutdown_settings_provider.dart' show shutdownSettingsProvider;
 import 'synced_preferences_provider.dart';
 import 'time_context_provider.dart' show timeContextBoundaryTickProvider;
@@ -609,23 +610,30 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
           await _db.focusSessionDao.getSettlementsForSession(session.id);
       // One read of the current Actions, never a live Drift `watch().first`:
       // awaiting one from a widget-driven path never returns (docs/TESTING.md
-      // § Frontend). One read, too, so the named windows and the Time
-      // contexts describe the same Actions: the current Action of an Outcome
-      // can change between two reads — a sync write, or "Replace current
-      // action" — and the rule would then judge an Outcome by a time its
-      // current Action no longer carries.
-      final times = await _db.actionDao.getCurrentTimes();
+      // § Frontend). One read, too, so the named windows, the Time contexts
+      // and the Places' hours describe the same Actions: the current Action of
+      // an Outcome can change between two reads — a sync write, or "Replace
+      // current action" — and the rule would then judge an Outcome by a time
+      // its current Action no longer carries. One transaction, so the two
+      // reads cannot straddle such a write. Both reads author nothing, so the
+      // transaction is the op-free one.
+      final (times, placeHours) = await _db.uncapturedTransaction(() async {
+        final times = await _db.actionDao.getCurrentTimes();
+        final placeHours = await _db.actionDao.getCurrentPlaceHours();
+        return (times, placeHours);
+      });
       final notOpen = launchedByPlanning
           ? plannedDayTimesFor(
               contexts: times.contexts,
               windows: times.windows,
-              placeHours: const {},
+              placeHours: placeHours,
               now: instant,
               dayEnd: plannedDayEnd(now: instant, shutdownTime: shutdownTime),
             ).notInPlannedDay
           : outcomeIdsNotOpenOnAnyOf(
               windows: times.windows,
               contexts: times.contexts,
+              placeHours: placeHours,
               days: ordinaryNextPlanDays(
                 closingDay: shutdownClosingDayOf(session, instant),
                 now: instant,
@@ -768,9 +776,9 @@ String effectiveDisposition(
 /// When Daily Planning launched the shutdown the next plan is minutes away, so
 /// Daily Planning's own rule for the day being planned answers instead
 /// ([plannedDayTimesFor]). A named window and a one-time Time context are the
-/// same rule; an Outcome with no time, or whose time cannot be read, is never
-/// in the set. A Place's hours are not counted here, although Daily Planning
-/// counts them.
+/// same rule; so are the hours of the named Place an Outcome is at, read on
+/// the Place's own clock, unless the Action carries a time of its own. An
+/// Outcome with no time, or whose time cannot be read, is never in the set.
 ///
 /// The clock is re-read whenever it can change the answer: at the local
 /// midnight, because the days the next plan is for are the phone's calendar
@@ -779,10 +787,10 @@ String effectiveDisposition(
 /// that day, because that day is the one Daily Planning's rule reads.
 ///
 /// An [AsyncValue], because the answer depends on live sources — the current
-/// Actions' times and the closing day — and none of them is available at first
-/// paint. A default of "no Outcome is left out" would be a wrong answer
-/// wearing the shape of a right one, so the provider says it does not know yet
-/// and the surfaces that read it wait.
+/// Actions' times, the Places' hours and the closing day — and none of them is
+/// available at first paint. A default of "no Outcome is left out" would be a
+/// wrong answer wearing the shape of a right one, so the provider says it does
+/// not know yet and the surfaces that read it wait.
 final rolloverTimeNotOpenOutcomeIdsProvider =
     Provider.autoDispose<AsyncValue<Set<String>>>((ref) {
   final timesAsync = ref.watch(currentTimesProvider);
@@ -790,13 +798,23 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
     return AsyncError(
         timesAsync.error!, timesAsync.stackTrace ?? StackTrace.current);
   }
-  // One snapshot of the current Actions, so the named windows and the Time
-  // contexts describe the same Actions: the current Action of an Outcome can
-  // change between two reads — a sync write, or "Replace current action" —
-  // and the rule would then judge an Outcome by a time its current Action no
-  // longer carries.
+  // The Places' hours, watched beside the times and before the first early
+  // return, so the two load together. [placeHoursProvider] is the raw store
+  // read, not [currentPlaceHoursProvider]: the latter reads as empty while it
+  // loads, which would answer "nothing is left out" before the hours arrive.
+  final placeHoursAsync = ref.watch(placeHoursProvider);
+  if (placeHoursAsync.hasError) {
+    return AsyncError(placeHoursAsync.error!,
+        placeHoursAsync.stackTrace ?? StackTrace.current);
+  }
+  // One snapshot of the current Actions, so the named windows, the Time
+  // contexts and the Places' hours describe the same Actions: the current
+  // Action of an Outcome can change between two reads — a sync write, or
+  // "Replace current action" — and the rule would then judge an Outcome by a
+  // time its current Action no longer carries.
   final times = timesAsync.value;
-  if (times == null) {
+  final placeHours = placeHoursAsync.value;
+  if (times == null || placeHours == null) {
     return const AsyncLoading();
   }
   final now = ref.watch(clockProvider)();
@@ -823,7 +841,7 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
       plannedDayTimesFor(
         contexts: times.contexts,
         windows: times.windows,
-        placeHours: const {},
+        placeHours: placeHours,
         now: now,
         dayEnd: dayEnd,
       ).notInPlannedDay,
@@ -844,6 +862,7 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
     outcomeIdsNotOpenOnAnyOf(
       windows: times.windows,
       contexts: times.contexts,
+      placeHours: placeHours,
       days: ordinaryNextPlanDays(
         closingDay: closingDay,
         now: now,
@@ -868,12 +887,15 @@ void _armLocalMidnightRefresh(Ref ref, DateTime now) {
 /// The Outcome ids whose time does not open on **any** of [days] — that is,
 /// whose time opens on neither of them.
 ///
-/// A named window and a one-time Time context are the same rule; an Outcome
-/// with no time, or whose time cannot be read, is never in the set. A Place's
-/// hours are not counted here, although Daily Planning counts them.
+/// A named window, a one-time Time context and the hours of the named Place an
+/// Outcome is at are the same rule; an Outcome with no time, or whose time
+/// cannot be read, is never in the set. A Place's hours are read on the
+/// Place's own clock, and only when the Action carries no time of its own: an
+/// Action's own time replaces them.
 Set<String> outcomeIdsNotOpenOnAnyOf({
   required Map<String, ActionTimeWindow> windows,
   required Map<String, TimeContext> contexts,
+  required Map<String, ActionPlaceHours> placeHours,
   required List<DateTime> days,
 }) =>
     {
@@ -884,6 +906,16 @@ Set<String> outcomeIdsNotOpenOnAnyOf({
       for (final entry in contexts.entries)
         if (days.every(
             (day) => !timeOpensOnDay(timeContext: entry.value, day: day)))
+          entry.key,
+      for (final entry in placeHours.entries)
+        // An Action's own time replaces the Place's hours, so the two maps
+        // never judge the same Outcome.
+        if (!windows.containsKey(entry.key) &&
+            !contexts.containsKey(entry.key) &&
+            days.every((day) => !timeOpensOnDay(
+                  placeHours: entry.value.hours,
+                  day: day,
+                )))
           entry.key,
     };
 
