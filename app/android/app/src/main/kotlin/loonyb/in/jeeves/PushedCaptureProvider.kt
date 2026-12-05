@@ -51,19 +51,23 @@ class PushedCaptureProvider : ContentProvider() {
         val request = PushedCaptureRequest.parse(fields)
 
         val queue = PendingCaptureQueue(context!!.filesDir)
-        if (queue.countPendingFor(senderPackage) >= MAX_PENDING_PER_APP) {
-            throw IllegalStateException("queue is full for this app")
-        }
-
         val pushId = UUID.randomUUID().toString()
-        try {
-            queue.write(
-                queue.pushFileName(senderPackage, pushId),
-                request.toJson(pushId, Instant.now().toString(), senderPackage),
-            )
-        } catch (error: IOException) {
-            // An IOException cannot cross a binder call as itself.
-            throw IllegalStateException("could not queue the Capture", error)
+        // Android calls a provider on several threads at once, so counting and
+        // writing have to be one step: an app sending in parallel would
+        // otherwise pass the limit by however many sends were in flight.
+        synchronized(insertLock) {
+            if (queue.countPendingFor(senderPackage) >= MAX_PENDING_PER_APP) {
+                throw IllegalStateException("queue is full for this app")
+            }
+            try {
+                queue.write(
+                    queue.pushFileName(senderPackage, pushId),
+                    request.toJson(pushId, Instant.now().toString(), senderPackage),
+                )
+            } catch (error: IOException) {
+                // An IOException cannot cross a binder call as itself.
+                throw IllegalStateException("could not queue the Capture", error)
+            }
         }
         // The same address it was given, whether or not the id was seen before:
         // the sender learns nothing about the Inbox.
@@ -95,6 +99,13 @@ class PushedCaptureProvider : ContentProvider() {
 
     private companion object {
         const val INBOX_PATH = "inbox"
+
+        /**
+         * Guards the count-then-write above. A process-wide lock, because the
+         * provider is one instance per process and the files it counts are the
+         * process's own.
+         */
+        val insertLock = Any()
 
         /**
          * How many of one app's sends may wait for the drain. The next one is
