@@ -1,0 +1,313 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/capture/pushed_capture.dart';
+import 'package:jeeves/capture/share_inbox.dart';
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/sync/ids.dart';
+import 'package:path/path.dart' as p;
+
+import '../test_helpers.dart';
+
+const String _fixtures = 'test/fixtures/share_inbox';
+
+PushedCapture _push({
+  String pushId = 'push-1',
+  String senderPackage = 'com.example.mailwatcher',
+  String? itemId = 'm-123',
+  String text = 'Reply to Priya about the lease',
+  String? notes,
+  String? link,
+  String? appName,
+}) =>
+    PushedCapture(
+      pushId: pushId,
+      receivedAtUtc: DateTime.utc(2026, 12, 5, 8),
+      senderPackage: senderPackage,
+      itemId: itemId,
+      text: text,
+      notes: notes,
+      link: link,
+      appName: appName,
+    );
+
+/// Writes [json] into a fresh queue directory under [filesDirectory] and
+/// returns the file, so a test can assert on whether the drain kept it.
+File _queue(Directory filesDirectory, String name, String json) {
+  final inbox = Directory(p.join(filesDirectory.path, shareInboxDirectoryName))
+    ..createSync(recursive: true);
+  final file = File(p.join(inbox.path, name))..writeAsStringSync(json);
+  return file;
+}
+
+String _pushJson({
+  required String pushId,
+  String senderPackage = 'com.example.mailwatcher',
+  String? itemId = 'm-123',
+  String text = 'Reply to Priya about the lease',
+  String? notes,
+  String? link,
+  String? appName,
+  String receivedAt = '2026-12-05T08:00:00Z',
+}) =>
+    jsonEncode({
+      'version': 2,
+      'pushId': pushId,
+      'receivedAt': receivedAt,
+      'senderPackage': senderPackage,
+      'itemId': itemId,
+      'text': text,
+      'notes': notes,
+      'link': link,
+      'appName': appName,
+    });
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  group('PushedCapture.fromJson', () {
+    test('reads the pinned full fixture', () {
+      final json = jsonDecode(File('$_fixtures/pushed_full.json').readAsStringSync());
+      final push = PushedCapture.fromJson(json);
+      expect(push.pushId, '55555555-5555-4555-8555-555555555555');
+      expect(push.receivedAtUtc, DateTime.utc(2026, 12, 5, 8));
+      expect(push.senderPackage, 'com.example.mailwatcher');
+      expect(push.itemId, 'm-123');
+      expect(push.text, 'Reply to Priya about the lease');
+      expect(push.notes, 'She needs an answer by Friday');
+      expect(push.link, 'https://mail.example.com/m/123');
+      expect(push.appName, 'Mail Watcher');
+    });
+
+    test('reads the pinned text-only fixture, whose optional fields are null',
+        () {
+      final json =
+          jsonDecode(File('$_fixtures/pushed_text_only.json').readAsStringSync());
+      final push = PushedCapture.fromJson(json);
+      expect(push.itemId, isNull);
+      expect(push.notes, isNull);
+      expect(push.link, isNull);
+      expect(push.appName, isNull);
+      expect(push.captureId, push.pushId,
+          reason: 'with no item id, every send is its own Capture');
+    });
+
+    test('refuses a version-1 share', () {
+      final json =
+          jsonDecode(File('$_fixtures/text.json').readAsStringSync());
+      expect(() => PushedCapture.fromJson(json), throwsFormatException);
+    });
+
+    test('refuses a version it does not know', () {
+      expect(
+        () => PushedCapture.fromJson({'version': 3}),
+        throwsFormatException,
+      );
+    });
+
+    test('refuses a file that is missing a key', () {
+      final json = jsonDecode(_pushJson(pushId: 'push-1'))
+        ..remove('link');
+      expect(() => PushedCapture.fromJson(json), throwsFormatException);
+    });
+
+    test('refuses a field that is not a string', () {
+      final json = jsonDecode(_pushJson(pushId: 'push-1'));
+      json['notes'] = 42;
+      expect(() => PushedCapture.fromJson(json), throwsFormatException);
+    });
+
+    test('refuses a malformed instant', () {
+      final json = jsonDecode(_pushJson(pushId: 'push-1'));
+      json['receivedAt'] = 'not a time';
+      expect(() => PushedCapture.fromJson(json), throwsFormatException);
+    });
+  });
+
+  group('captureFieldsForPush', () {
+    test('the text is the title, and the sender\'s notes ride along', () {
+      final fields = captureFieldsForPush(
+        _push(notes: 'She needs an answer by Friday'),
+      );
+      expect(fields.title, 'Reply to Priya about the lease');
+      expect(fields.notes, 'She needs an answer by Friday');
+    });
+
+    test('no notes: none on the Capture', () {
+      expect(captureFieldsForPush(_push()).notes, isNull);
+    });
+
+    test('text over 500 characters: clipped title, full text in notes', () {
+      final long = 'a' * 700;
+      final fields = captureFieldsForPush(_push(text: long));
+      expect(fields.title, hasLength(captureTitleMaxLength));
+      expect(fields.notes, long);
+    });
+
+    test('text over 500 characters with notes: text, blank line, notes', () {
+      final long = 'a' * 700;
+      final fields =
+          captureFieldsForPush(_push(text: long, notes: 'By Friday'));
+      expect(fields.title, hasLength(captureTitleMaxLength));
+      expect(fields.notes, '$long\n\nBy Friday');
+    });
+
+    test('a URL in the text is left alone: this is not the share sheet', () {
+      final fields = captureFieldsForPush(
+        _push(text: 'Read https://example.com/a tonight'),
+      );
+      expect(fields.title, 'Read https://example.com/a tonight');
+      expect(fields.notes, isNull);
+    });
+  });
+
+  group('drainShareInbox with pushes', () {
+    late GtdDatabase db;
+    late Directory filesDirectory;
+
+    setUp(() async {
+      db = GtdDatabase(NativeDatabase.memory());
+      filesDirectory = await Directory.systemTemp.createTemp('pushed_capture');
+    });
+
+    tearDown(() async {
+      await db.close();
+      await filesDirectory.delete(recursive: true);
+    });
+
+    Future<int> drain() =>
+        drainShareInbox(db: db, filesDirectory: filesDirectory, userId: 'local');
+
+    test('a pushed Capture stores its link and the app name', () async {
+      _queue(filesDirectory, 'push-com.example.mailwatcher-1.json',
+          File('$_fixtures/pushed_full.json').readAsStringSync());
+
+      expect(await drain(), 1);
+
+      final capture = await db.select(db.captures).getSingle();
+      expect(capture.id,
+          pushedCaptureIdFor('com.example.mailwatcher', 'm-123'));
+      expect(capture.title, 'Reply to Priya about the lease');
+      expect(capture.notes, 'She needs an answer by Friday');
+      expect(capture.captureSource, 'app_push');
+      expect(capture.sourceAppName, 'Mail Watcher');
+      expect(capture.sourceLink, 'https://mail.example.com/m/123');
+      expect(capture.createdAt, DateTime.utc(2026, 12, 5, 8));
+      expect(capture.clarifiedAt, isNull);
+      expect(
+        Directory(p.join(filesDirectory.path, shareInboxDirectoryName))
+            .listSync(),
+        isEmpty,
+      );
+    });
+
+    test('the same id queued twice before a drain makes one Capture, with the '
+        'first text', () async {
+      _queue(
+        filesDirectory,
+        'push-a.json',
+        _pushJson(
+          pushId: 'push-1',
+          text: 'First wording',
+          receivedAt: '2026-12-05T08:00:00Z',
+        ),
+      );
+      _queue(
+        filesDirectory,
+        'push-b.json',
+        _pushJson(
+          pushId: 'push-2',
+          text: 'Second wording',
+          receivedAt: '2026-12-05T08:01:00Z',
+        ),
+      );
+
+      expect(await drain(), 1);
+
+      final capture = await db.select(db.captures).getSingle();
+      expect(capture.title, 'First wording');
+    });
+
+    test('the same id from two apps makes two Captures', () async {
+      _queue(filesDirectory, 'push-a.json', _pushJson(pushId: 'push-1'));
+      _queue(
+        filesDirectory,
+        'push-b.json',
+        _pushJson(pushId: 'push-2', senderPackage: 'com.example.chat'),
+      );
+
+      expect(await drain(), 2);
+      expect(await db.select(db.captures).get(), hasLength(2));
+    });
+
+    test('no id, sent twice: two Captures', () async {
+      _queue(filesDirectory, 'push-a.json',
+          _pushJson(pushId: 'push-1', itemId: null));
+      _queue(filesDirectory, 'push-b.json',
+          _pushJson(pushId: 'push-2', itemId: null));
+
+      expect(await drain(), 2);
+      expect(await db.select(db.captures).get(), hasLength(2));
+    });
+
+    test('a push whose Capture already exists only deletes its file', () async {
+      _queue(filesDirectory, 'push-a.json', _pushJson(pushId: 'push-1'));
+      expect(await drain(), 1);
+      final file = _queue(
+        filesDirectory,
+        'push-b.json',
+        _pushJson(pushId: 'push-2', text: 'Later wording'),
+      );
+
+      expect(await drain(), 0);
+      expect(file.existsSync(), isFalse);
+      expect((await db.select(db.captures).getSingle()).title,
+          'Reply to Priya about the lease');
+    });
+
+    test('a push whose Capture was clarified is not brought back', () async {
+      _queue(filesDirectory, 'push-a.json', _pushJson(pushId: 'push-1'));
+      await drain();
+      final id = pushedCaptureIdFor('com.example.mailwatcher', 'm-123');
+      await db.captureDao.stampClarified(id, at: DateTime.utc(2026, 12, 5, 9));
+
+      _queue(filesDirectory, 'push-b.json', _pushJson(pushId: 'push-2'));
+      expect(await drain(), 0);
+
+      final capture = await db.captureDao.getCapture(id);
+      expect(capture!.clarifiedAt, DateTime.utc(2026, 12, 5, 9));
+      expect(await db.captureDao.watchInbox().first, isEmpty);
+    });
+
+    test('a malformed version-2 file is left in the queue', () async {
+      final bad = _queue(filesDirectory, 'push-bad.json',
+          '{"version":2,"pushId":"x"}');
+
+      expect(await drain(), 0);
+      expect(bad.existsSync(), isTrue);
+      expect(await db.select(db.captures).get(), isEmpty);
+    });
+
+    test('a version this build does not know is left in the queue', () async {
+      final future = _queue(filesDirectory, 'push-future.json',
+          '{"version":3,"pushId":"x"}');
+
+      expect(await drain(), 0);
+      expect(future.existsSync(), isTrue);
+      expect(await db.select(db.captures).get(), isEmpty);
+    });
+
+    test('a share and a push drain together, oldest first', () async {
+      _queue(filesDirectory, 'share.json',
+          File('$_fixtures/text.json').readAsStringSync());
+      _queue(filesDirectory, 'push-a.json', _pushJson(pushId: 'push-1'));
+
+      expect(await drain(), 2);
+      final captures = await db.select(db.captures).get();
+      expect(captures.map((c) => c.captureSource).toSet(),
+          {'share_sheet', 'app_push'});
+    });
+  });
+}

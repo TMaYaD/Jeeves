@@ -7,8 +7,11 @@
 @TestOn('!browser')
 library;
 
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/capture/share_inbox.dart';
 import 'package:jeeves/models/time_context.dart';
 
 import 'package:jeeves/database/daos/action_dao.dart' show ActionDao;
@@ -18,8 +21,9 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/sync/ids.dart'
-    show focusSessionTaskIdFor, jeevesWorkspaceNamespace;
+    show focusSessionTaskIdFor, jeevesWorkspaceNamespace, pushedCaptureIdFor;
 import 'package:uuid/uuid.dart';
+import 'package:path/path.dart' as p;
 
 import '../test_helpers.dart';
 import 'harness/reduced_state.dart';
@@ -502,8 +506,7 @@ void main() {
     });
   });
 
-  test('reduced state is byte-identical across devices', () async {
-    final id = await outcomeOnA();
+  test('reduced state is byte-identical across devices', () async {    final id = await outcomeOnA();
     await a.domain.todoDao.applyRouting(id,
         to: RoutingKind.nextAction, actionText: 'Draft', now: a.clock.asDateTime);
     await workspace.syncAll();
@@ -511,5 +514,67 @@ void main() {
       await canonicalReducedState(b.database),
       await canonicalReducedState(a.database),
     );
+  });
+
+  // A push arrives while the phone is offline, and the tablet drains the same
+  // item after the phone's user has already clarified it. The tablet's create
+  // must not undo the clarification: a Capture is never rewritten, and a
+  // create asserting `clarified_at = null` under the later clock would win
+  // last-writer-wins and put the Capture back in the Inbox.
+  test('a pushed Capture drained on a second device does not undo the '
+      'clarification the first device made', () async {
+    final filesA = await Directory.systemTemp.createTemp('push_a');
+    final filesB = await Directory.systemTemp.createTemp('push_b');
+    addTearDown(() async {
+      await filesA.delete(recursive: true);
+      await filesB.delete(recursive: true);
+    });
+
+    Future<void> queue(Directory files) async {
+      final inbox = Directory(p.join(files.path, 'share_inbox'))
+        ..createSync(recursive: true);
+      File('test/fixtures/share_inbox/pushed_full.json')
+          .copySync(p.join(inbox.path, 'push-com.example.mailwatcher-1.json'));
+    }
+
+    // The phone is offline when the push arrives, so nothing has left it.
+    a.goOffline();
+    await queue(filesA);
+    expect(
+      await drainShareInbox(
+          db: a.domain, filesDirectory: filesA, userId: _userId),
+      1,
+    );
+
+    final captureId = pushedCaptureIdFor('com.example.mailwatcher', 'm-123');
+    await a.domain.captureDao
+        .stampClarified(captureId, at: a.clock.asDateTime);
+
+    // The phone pushes both ops. The tablet has pulled neither.
+    a.goOnline();
+    await a.client.flushOutbox();
+    expect(await b.domain.captureDao.getCapture(captureId), isNull);
+
+    // The tablet drains the same item and pushes its own create.
+    await queue(filesB);
+    expect(
+      await drainShareInbox(
+          db: b.domain, filesDirectory: filesB, userId: _userId),
+      1,
+    );
+    await b.client.flushOutbox();
+
+    await workspace.syncAll();
+
+    expect(await a.domain.select(a.domain.captures).get(), hasLength(1));
+    expect(await b.domain.select(b.domain.captures).get(), hasLength(1));
+    final onA = await a.domain.captureDao.getCapture(captureId);
+    final onB = await b.domain.captureDao.getCapture(captureId);
+    expect(onA!.clarifiedAt, isNotNull,
+        reason: 'the phone clarified it, and nothing may undo that');
+    expect(onB!.clarifiedAt, onA.clarifiedAt,
+        reason: 'the tablet created the same Capture, already clarified');
+    expect(onB.sourceAppName, 'Mail Watcher');
+    expect(onB.sourceLink, 'https://mail.example.com/m/123');
   });
 }

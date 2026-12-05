@@ -12,7 +12,7 @@
 /// because the boundary is structural: every Device is granted it and no Service
 /// ever is, so a preference cannot leak through a Service grant.
 ///
-/// **Deterministic entity ids are the exception, and there are exactly three
+/// **Deterministic entity ids are the exception, and there are exactly four
 /// families.**
 ///
 /// 1. [preferenceEntityId] — a policy of the `user_preferences` KV collection.
@@ -34,9 +34,18 @@
 ///    Their identity is what was typed, so two devices that read the same hand
 ///    edit create one entity rather than one each. ADR-0019 is the precedent.
 ///
+/// 4. **A Capture another Android app pushed in** ([pushedCaptureIdFor]) — the
+///    sending app's package name and the id that app gave the item. The item
+///    exists before Jeeves ever hears of it, so two devices that both run the
+///    sending app are looking at the same thing and must make one Capture, not
+///    one each. **Permanent once shipped**: a Capture is never rewritten, so a
+///    derivation that moved would leave every device holding a different
+///    Capture for the same item.
+///
 /// Every other collection — Outcomes, Actions, Tags, Captures, FocusSessions,
 /// TimeLogs — keeps client-generated random UUIDs and must not copy any of
-/// these exceptions.
+/// these exceptions. A Capture the user or the share sheet created is one of
+/// them: only a *pushed* Capture is derived.
 ///
 /// **The Tag case is narrow, and it is the one ADR-0043 names as forbidden.**
 /// A Tag the *app* creates keeps its client-random id: that is what lets two
@@ -135,3 +144,14 @@ String todoTagIdFor(String todoId, String tagId) =>
 /// The sibling of [todoTagIdFor], for the same reason.
 String captureTagIdFor(String captureId, String tagId) =>
     _uuid.v5(Namespace.url.value, 'jeeves://capture_tag/$captureId/$tagId');
+
+/// Deterministic `captures` entity id for an item another Android app pushed
+/// into Jeeves: the package Android verified as the caller, and the id that app
+/// gave the item.
+///
+/// A phone and a tablet that both run the sending app see the same message, so
+/// they must make one Capture rather than one each. The package name cannot
+/// contain `/`, so two different (package, item id) pairs can never derive the
+/// same name. Permanent: see the fourth family in the library doc.
+String pushedCaptureIdFor(String senderPackage, String itemId) =>
+    _uuid.v5(Namespace.url.value, 'jeeves://pushed_capture/$senderPackage/$itemId');

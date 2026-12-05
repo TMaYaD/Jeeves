@@ -34,8 +34,7 @@ void main() {
         '4153270b-5e11-5dbf-8219-7c74c43de966');
   });
 
-  test('the ids a hand edit derives are pinned', () {
-    // Two devices that read the same hand edit create one Action: the id says
+  test('the ids a hand edit derives are pinned', () {    // Two devices that read the same hand edit create one Action: the id says
     // what was typed, not who typed it.
     expect(vaultHandEditedActionIdFor(_outcomeId, 'call Sam', 0),
         '83fd30b3-6d23-5281-a5fd-4d151741c45f');
@@ -45,5 +44,12 @@ void main() {
     // A Tag a person typed is named after what was typed.
     expect(vaultHandEditedTagIdFor('Home', 'label'),
         'f6fb429c-ffb2-5b21-a068-d662b1c0959b');
+  });
+
+  test('the id a pushed Capture derives is pinned', () {
+    // A phone and a tablet running the same sending app make one Capture, so
+    // the derivation is protocol identity: it must never move.
+    expect(pushedCaptureIdFor('com.example.mailwatcher', 'm-123'),
+        'd0d4668c-f33c-533f-ba7c-620a32b09485');
   });
 }
