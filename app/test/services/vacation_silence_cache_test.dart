@@ -19,6 +19,28 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import '../helpers/fake_preferences_store.dart';
 import '../test_helpers.dart';
 
+/// A phone whose first write of the cache fails and whose next write works.
+class _FailOncePreferencesStore extends InMemorySharedPreferencesStore {
+  _FailOncePreferencesStore() : super.empty();
+
+  var failuresRemaining = 0;
+  var delay = Duration.zero;
+  var writeAttempts = 0;
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (key.endsWith(vacationSilenceCacheKey)) {
+      writeAttempts++;
+      if (failuresRemaining > 0) {
+        await Future<void>.delayed(delay);
+        failuresRemaining--;
+        throw StateError('the first cache write fails');
+      }
+    }
+    return super.setValue(valueType, key, value);
+  }
+}
+
 /// A phone whose preferences cannot be read at all.
 class _UnreadablePreferencesStore extends InMemorySharedPreferencesStore {
   _UnreadablePreferencesStore() : super.empty();
@@ -159,7 +181,8 @@ void main() {
           .read(vacationActionsProvider)
           .cancelOrEnd(c.read(vacationsProvider)!.single);
       await settle();
-      expect(await isSilencedByVacation(DateTime.utc(2026, 12, 26, 10)), isFalse,
+      expect(await isSilencedByVacation(now.add(const Duration(minutes: 45))),
+          isFalse,
           reason: 'ending early takes effect at once');
 
       // A second Vacation, cancelled before it starts.
@@ -175,6 +198,79 @@ void main() {
       await settle();
       expect(await isSilencedByVacation(DateTime.utc(2026, 12, 29, 9)), isFalse,
           reason: 'cancelling drops the silence');
+    });
+
+    test('a failed write is retried with the latest silences', () async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      final store = _FailOncePreferencesStore();
+      SharedPreferencesStorePlatform.instance = store;
+      addTearDown(() {
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.setMockInitialValues({});
+      });
+
+      final db = GtdDatabase(NativeDatabase.memory());
+      final c = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(_StubNotificationService()),
+        clockProvider.overrideWithValue(() => DateTime(2026, 12, 20, 12)),
+      ]);
+      addTearDown(db.close);
+      addTearDown(c.dispose);
+      await c.read(syncedPreferencesProvider.future);
+      c.listen(vacationSilenceCacheWriterProvider, (_, _) {});
+      await pumpEventQueue();
+      store
+        ..failuresRemaining = 1
+        ..writeAttempts = 0;
+
+      await c.read(vacationActionsProvider).setVacation(
+          DateTime.utc(2026, 12, 24), DateTime.utc(2027, 1, 2));
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      final stored = await SharedPreferencesStorePlatform.instance.getAll();
+      expect(stored['flutter.$vacationSilenceCacheKey'], isA<String>(),
+          reason: 'the retry writes the silences that are current then');
+      expect(await isSilencedByVacation(DateTime.utc(2026, 12, 26, 9)), isTrue);
+    });
+
+    test('disposing the writer cancels a pending retry', () async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      final store = _FailOncePreferencesStore();
+      SharedPreferencesStorePlatform.instance = store;
+      addTearDown(() {
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.setMockInitialValues({});
+      });
+
+      final db = GtdDatabase(NativeDatabase.memory());
+      final c = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(_StubNotificationService()),
+        clockProvider.overrideWithValue(() => DateTime(2026, 12, 20, 12)),
+      ]);
+      addTearDown(db.close);
+      await c.read(syncedPreferencesProvider.future);
+      c.listen(vacationSilenceCacheWriterProvider, (_, _) {});
+      await pumpEventQueue();
+
+      store
+        ..failuresRemaining = 1
+        ..delay = const Duration(milliseconds: 200)
+        ..writeAttempts = 0;
+      await c.read(vacationActionsProvider).setVacation(
+          DateTime.utc(2026, 12, 24), DateTime.utc(2027, 1, 2));
+      c.read(vacationSilenceCacheWriterProvider);
+      for (var i = 0; i < 20 && store.writeAttempts == 0; i++) {
+        await pumpEventQueue();
+      }
+      c.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      expect(store.writeAttempts, 1,
+          reason: 'a failed write that finishes after disposal is not retried');
     });
 
     test('a store that fails the write does not leave the error unhandled',

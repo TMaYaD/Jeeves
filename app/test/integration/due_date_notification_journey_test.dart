@@ -5,6 +5,8 @@
 /// alarm delivery.
 library;
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -507,6 +509,69 @@ void main() {
       now = DateTime.utc(2026, 11, 10, 3, 31);
       reconciler.updateSilences([silence(10, 12)]);
       await settle();
+
+      expect(os.pending, isEmpty);
+    });
+
+    test('a late pending alarm from before the Vacation is cancelled while '
+        'the Vacation is active', () async {
+      await insert('a', dueDate: _dueDay(kolkata, 2026, 11, 10));
+      now = DateTime.utc(2026, 11, 9, 6);
+      reconciler.dispose();
+      reconciler = startReconciler();
+      await settle();
+      expect(os.pending, hasLength(1));
+
+      // 09:02 on the due day: the 09:00 alarm is still pending and the
+      // Vacation started one minute after its recorded fire time.
+      now = DateTime.utc(2026, 11, 10, 3, 32);
+      reconciler.updateSilences([
+        VacationSilence(
+          vacation: Vacation(
+            id: 'v',
+            firstDay: DateTime.utc(2026, 11, 10),
+            lastDay: DateTime.utc(2026, 11, 12),
+          ),
+          start: tz.TZDateTime(kolkata, 2026, 11, 10, 9, 1),
+          end: tz.TZDateTime(kolkata, 2026, 11, 13, 8),
+        ),
+      ]);
+      await settle();
+
+      expect(os.pending, isEmpty);
+    });
+
+    test('nothing is reconciled until the candidates have emitted', () async {
+      final outcomes = StreamController<List<Todo>>();
+      addTearDown(outcomes.close);
+      final waiting = DueDateNotificationReconciler(
+        notifications: os,
+        outcomes: outcomes.stream,
+        now: () => now,
+        silences: null,
+      )..start(listenToLifecycle: false);
+      addTearDown(waiting.dispose);
+      final id = dueDateNotificationId('waiting');
+      await os.scheduleReminder(
+        id: id,
+        title: 'Title waiting',
+        body: 'Due today',
+        scheduledAt: tz.TZDateTime(kolkata, 2026, 11, 20, 9),
+        payload: dueDateNotificationPayload(
+          'waiting',
+          fireAt: tz.TZDateTime(kolkata, 2026, 11, 20, 9),
+        ),
+      );
+
+      waiting.updateSilences(const []);
+      await waiting.settled();
+
+      expect(os.pending.keys, [id],
+          reason: 'an empty candidate list is different from no emission yet');
+
+      outcomes.add(const []);
+      await pumpEventQueue();
+      await waiting.settled();
 
       expect(os.pending, isEmpty);
     });

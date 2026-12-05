@@ -165,6 +165,7 @@ void main() {
         geofenceId: '$arrivalGeofenceIdPrefix$placeId',
         isEnter: enter,
         nowUtc: start.add(Duration(minutes: atMinute)),
+        processingNowUtc: () => start.add(Duration(minutes: atMinute)),
         files: files,
         sink: sink,
       );
@@ -461,6 +462,28 @@ void main() {
             end: DateTime.utc(2026, 11, 26, 18),
           ),
         ]);
+
+    test('an arrival processed after the Vacation starts shows nothing', () async {
+      final storeId = await switchedOnStore();
+      await vacationToday();
+
+      await handleArrivalEvent(
+        geofenceId: '$arrivalGeofenceIdPrefix$storeId',
+        isEnter: true,
+        // The geofence fired before the Vacation; Android delivered the
+        // callback after it started.
+        nowUtc: DateTime.utc(2026, 11, 26, 7, 55),
+        processingNowUtc: () => DateTime.utc(2026, 11, 26, 8, 5),
+        files: files,
+        sink: sink,
+      );
+
+      expect(sink.shown, isEmpty);
+      final visit = (await files.readVisits())[storeId]!;
+      expect(visit.lastExitAtUtc, isNull,
+          reason: 'the event time still decides which visit this is');
+      expect(visit.notifiedThisVisit, isFalse);
+    });
 
     test('an arrival inside a Vacation shows nothing; a new visit after it '
         'shows the notification', () async {

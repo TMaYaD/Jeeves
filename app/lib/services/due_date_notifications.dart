@@ -346,7 +346,7 @@ class OutcomeNotificationReconciler {
   List<VacationSilence>? _silences;
 
   final _scheduledById = <int, PlannedDueDateNotification>{};
-  List<OutcomeNotificationCandidate> _latestOutcomes = const [];
+  List<OutcomeNotificationCandidate>? _latestOutcomes;
   bool _rescheduleAll = false;
   Future<void> _queue = Future.value();
   StreamSubscription<List<OutcomeNotificationCandidate>>? _subscription;
@@ -395,7 +395,11 @@ class OutcomeNotificationReconciler {
 
   Future<void> _reconcile() async {
     final silences = _silences;
-    if (silences == null) return;
+    final outcomes = _latestOutcomes;
+    // Both facts are needed before anything is cancelled: an empty candidate
+    // list is a real answer, while no emission yet says nothing about the
+    // alarms the OS already holds.
+    if (silences == null || outcomes == null) return;
     // Ask the OS what is actually pending and delivered; never infer delivery
     // from the clock, since inexact alarms can fire minutes after 09:00.
     // Pending ids are NOT reduced by the delivered ids: one Outcome has one
@@ -406,14 +410,16 @@ class OutcomeNotificationReconciler {
     // Plan only after the awaited device query: it can take long enough for
     // a 09:00 alarm to fire meanwhile. Planning earlier would call that alarm
     // still-future, cancel its fresh tray entry and re-schedule a passed time.
+    final now = _now();
     final plan = planOutcomeNotifications(
-      _latestOutcomes,
+      outcomes,
       kind: kind,
       location: _location(),
-      now: _now(),
+      now: now,
       silences: silences,
     );
     final desiredIds = plan.toSchedule.map((p) => p.id).toSet();
+    final silenceIsActive = silences.any((silence) => silence.covers(now));
     // A pending alarm the plan no longer wants is obsolete (its due date
     // moved, or it fell outside the nearest 50) — unless it is unchanged and
     // merely late: its Outcome still qualifies, 09:00 has passed, and the
@@ -424,7 +430,8 @@ class OutcomeNotificationReconciler {
     for (final id in stillPending.difference(desiredIds)) {
       final recordedMillis = onDevice.pendingFireAtMillis[id];
       final unchangedAwaitingDelivery = recordedMillis != null &&
-          plan.passedFireTimes.contains((id, recordedMillis));
+          plan.passedFireTimes.contains((id, recordedMillis)) &&
+          !silenceIsActive;
       if (!unchangedAwaitingDelivery) await notifications.cancelReminder(id);
     }
     // A delivered notification stays in the tray while its Outcome is overdue

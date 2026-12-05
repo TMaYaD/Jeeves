@@ -14,8 +14,9 @@
 /// **A Vacation does not shorten the horizon.** The seven days are *collected*
 /// walking forward from today, skipping any day that lies wholly inside a
 /// Vacation's silence, so reminders are armed again for the days after it even
-/// when the app stays closed. The walk stops at 100 days, where alarm ids
-/// start to repeat.
+/// when the app stays closed. If a Vacation starts on the seventh counted day,
+/// its exact return day is armed as a boundary beyond those seven. The walk
+/// stops at 100 days, where alarm ids start to repeat.
 ///
 /// See `CONTEXT.md`'s **Notification** and **Nudge queue** entries and
 /// `docs/CEREMONIES.md` § Surfaces are projections.
@@ -354,7 +355,8 @@ int _dayNotificationId(RitualId ritual, DateTime day) {
 /// horizon, each Ritual whose notification time falls on the Notification
 /// surface; Evening Shutdown also at each Daily Planning time and at the open
 /// session's due time when it holds the surface then; each pending snooze's
-/// expiry. Nothing is planned past the horizon.
+/// expiry. Nothing is planned past the horizon, except the exact return day
+/// of a Vacation that starts on the horizon's last counted day.
 List<PlannedNudgeNotification> planNudgeNotifications(
   NudgeNotificationFacts facts,
 ) {
@@ -366,7 +368,6 @@ List<PlannedNudgeNotification> planNudgeNotifications(
   // are collected. The walk stops at [_kDayIdSlotsPerRitual] days, where alarm
   // ids start to repeat. With no Vacation these are today's seven days.
   final plannedDays = <DateTime>[];
-  var lastPlannedOffset = 0;
   for (var offset = 0;
       offset < _kDayIdSlotsPerRitual &&
           plannedDays.length < kNudgeNotificationHorizonDays;
@@ -374,8 +375,42 @@ List<PlannedNudgeNotification> planNudgeNotifications(
     final day = DateTime(now.year, now.month, now.day + offset);
     if (_dayInsideSilence(day, facts.silences)) continue;
     plannedDays.add(day);
-    lastPlannedOffset = offset;
   }
+
+  // A Vacation that starts on the last counted day can silence that day's
+  // alarm without the day being wholly inside it. Arm its exact return day as
+  // a boundary, outside the seven counted days, so reminders return while the
+  // app stays closed. It still obeys the id limit; no day beyond that is
+  // planned.
+  if (plannedDays.isNotEmpty) {
+    final last = plannedDays.last;
+    final countedHorizonEnd = DateTime(last.year, last.month, last.day + 1);
+    final today = DateTime.utc(now.year, now.month, now.day);
+    for (final silence in facts.silences) {
+      if (!silence.start.isBefore(countedHorizonEnd) ||
+          !silence.end.isAfter(now)) {
+        continue;
+      }
+      final returnDay = DateTime(
+          silence.end.year, silence.end.month, silence.end.day);
+      final offset = DateTime.utc(returnDay.year, returnDay.month, returnDay.day)
+          .difference(today)
+          .inDays;
+      if (offset < 0 ||
+          offset >= _kDayIdSlotsPerRitual ||
+          plannedDays.contains(returnDay)) {
+        continue;
+      }
+      plannedDays.add(returnDay);
+    }
+    plannedDays.sort();
+  }
+  final lastPlannedOffset = plannedDays.isEmpty
+      ? 0
+      : DateTime.utc(plannedDays.last.year, plannedDays.last.month,
+              plannedDays.last.day)
+          .difference(DateTime.utc(now.year, now.month, now.day))
+          .inDays;
   // A payload's queue facts reach past the last planned day: two days past its
   // offset, which is eight days from now when no Vacation shifts the days.
   final coveredUntil = now.add(Duration(days: lastPlannedOffset + 2));
@@ -487,7 +522,9 @@ class NudgeNotificationScheduler {
   /// Queues a reconciliation against [facts].
   Future<void> enqueue(NudgeNotificationFacts facts) {
     _queue = _queue.then((_) async {
-      if (_disposed) return;
+      if (_disposed) {
+        return;
+      }
       await reconcile(facts);
     }).catchError((Object e, StackTrace s) {
       debugPrint('Nudge notification reconcile failed: $e\n$s');

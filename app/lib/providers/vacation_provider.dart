@@ -132,15 +132,37 @@ final currentVacationProvider = Provider<VacationSilence?>((ref) {
 final vacationSilenceCacheWriterProvider = Provider<void>((ref) {
   final silences = ref.watch(vacationSilencesProvider);
   if (silences == null) return;
-  // The phone's preferences can refuse or fail a write. The copy then stays
-  // as it was until the silences next change, so the failure is logged rather
-  // than left unhandled.
-  unawaited(writeVacationSilenceCache(silences).catchError(
-    (Object error, StackTrace stack) {
+
+  // The phone's preferences can fail a write. An early end leaves no later
+  // boundary that would write again, so retry this exact, latest list a
+  // bounded number of times. A rebuild disposes this provider and cancels its
+  // pending retry, so an older list can never overwrite a newer one.
+  var attempts = 0;
+  var disposed = false;
+  Timer? retry;
+  Future<void> write() async {
+    try {
+      await writeVacationSilenceCache(silences);
+    } catch (error, stack) {
+      attempts++;
+      if (disposed) return;
+      if (attempts < _vacationSilenceCacheWriteAttempts) {
+        retry = Timer(_vacationSilenceCacheRetryDelay, write);
+        return;
+      }
       debugPrint('Vacation silence cache write failed: $error\n$stack');
-    },
-  ));
+    }
+  }
+
+  ref.onDispose(() {
+    disposed = true;
+    retry?.cancel();
+  });
+  unawaited(write());
 });
+
+const _vacationSilenceCacheWriteAttempts = 3;
+const _vacationSilenceCacheRetryDelay = Duration(milliseconds: 100);
 
 /// The writes a user can make to a Vacation.
 final vacationActionsProvider = Provider<VacationActions>(VacationActions.new);
@@ -169,12 +191,15 @@ class VacationActions {
     DateTime firstDay,
     DateTime lastDay,
   ) async {
-    if (_hasStarted(vacation)) return false;
-    final next = vacation.copyWith(
+    // The dialog holds a snapshot. Read the stored record again so an edit or
+    // cancellation from another device while it was open is honoured.
+    final current = _stored(vacation.id);
+    if (current == null || _hasStarted(current)) return false;
+    final next = current.copyWith(
       firstDay: _calendarDay(firstDay),
       lastDay: _calendarDay(lastDay),
     );
-    await syncedPrefs(_ref).set(vacationKey(vacation.id), next.toStored());
+    await syncedPrefs(_ref).set(vacationKey(current.id), next.toStored());
     return true;
   }
 
@@ -183,14 +208,27 @@ class VacationActions {
   /// One method decides by the clock, so a dialog left open across the start
   /// still does the right thing: it ends the Vacation instead of deleting it.
   Future<void> cancelOrEnd(Vacation vacation) async {
-    if (_hasStarted(vacation)) {
-      final ended = vacation.copyWith(
+    final current = _stored(vacation.id);
+    if (current == null) return;
+    if (_hasStarted(current)) {
+      final ended = current.copyWith(
         endedEarlyAt: _ref.read(clockProvider)().toUtc(),
       );
-      await syncedPrefs(_ref).set(vacationKey(vacation.id), ended.toStored());
+      await syncedPrefs(_ref).set(vacationKey(current.id), ended.toStored());
       return;
     }
-    await syncedPrefs(_ref).remove(vacationKey(vacation.id));
+    await syncedPrefs(_ref).remove(vacationKey(current.id));
+  }
+
+  /// The Vacation now stored under [id], or null when another device removed
+  /// it (or preferences have not loaded).
+  Vacation? _stored(String id) {
+    final vacations = _ref.read(vacationsProvider);
+    if (vacations == null) return null;
+    for (final vacation in vacations) {
+      if (vacation.id == id) return vacation;
+    }
+    return null;
   }
 
   /// Whether [vacation]'s silence has begun.

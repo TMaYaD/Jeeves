@@ -157,6 +157,7 @@ Future<void> handleArrivalEvent({
   required ArrivalFiles files,
   required ArrivalNotificationSink sink,
   Random? random,
+  DateTime Function()? processingNowUtc,
 }) {
   // One event at a time in this isolate: a later enter must read the visit
   // record an earlier enter wrote, or one visit could notify twice.
@@ -167,6 +168,7 @@ Future<void> handleArrivalEvent({
         files: files,
         sink: sink,
         random: random,
+        processingNowUtc: processingNowUtc ?? DateTime.now,
       ));
   _arrivalEventTail = run.then<void>((_) {}, onError: (Object _) {});
   return run;
@@ -181,6 +183,7 @@ Future<void> _handleArrivalEventNow({
   required ArrivalFiles files,
   required ArrivalNotificationSink sink,
   Random? random,
+  required DateTime Function() processingNowUtc,
 }) async {
   if (!geofenceId.startsWith(arrivalGeofenceIdPrefix)) return;
   final placeId = geofenceId.substring(arrivalGeofenceIdPrefix.length);
@@ -209,7 +212,10 @@ Future<void> _handleArrivalEventNow({
 
   // A Vacation silences arrivals too: the visit is still recorded, and it is
   // not marked as told, so an arrival after the Vacation may tell the user.
-  final silenced = await isSilencedByVacation(nowUtc);
+  // Android can deliver a geofence callback after the event. The event time
+  // decides which visit this is; the time the callback runs decides whether a
+  // Vacation is silencing the notification.
+  final silenced = await isSilencedByVacation(processingNowUtc().toUtc());
   final result = onEnter(
     visits[placeId],
     nowUtc: nowUtc,

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
@@ -104,6 +105,58 @@ void main() {
       expect(stored.id, vacation.id, reason: 'a change keeps the Vacation');
       expect(stored.firstDay, DateTime.utc(2026, 12, 25));
       expect(stored.lastDay, DateTime.utc(2027, 1, 3));
+    });
+
+    test('a stale snapshot cannot change or recreate a Vacation', () async {
+      now = DateTime(2026, 12, 20, 12);
+      await open();
+      final actions = c.read(vacationActionsProvider);
+      await actions.setVacation(
+          DateTime.utc(2026, 12, 24), DateTime.utc(2027, 1, 2));
+      final stale = c.read(vacationsProvider)!.single;
+
+      // Another device moves the start earlier while the dialog is open.
+      await c.read(syncedPreferencesProvider.notifier).set(
+            vacationKey(stale.id),
+            stale
+                .copyWith(firstDay: DateTime.utc(2026, 12, 20))
+                .toStored(),
+          );
+      now = DateTime(2026, 12, 20, 13);
+
+      expect(
+        await actions.changeDays(
+            stale, DateTime.utc(2026, 12, 25), DateTime.utc(2027, 1, 3)),
+        isFalse,
+        reason: 'the stored Vacation has already started',
+      );
+      expect(c.read(vacationsProvider)!.single.firstDay,
+          DateTime.utc(2026, 12, 20));
+
+      await actions.cancelOrEnd(stale);
+      final stored = c.read(vacationsProvider)!.single;
+      expect(stored.endedEarlyAt, now.toUtc(),
+          reason: 'a running Vacation is ended, not deleted');
+      expect(stored.firstDay, DateTime.utc(2026, 12, 20));
+    });
+
+    test('a stale snapshot cannot recreate a cancelled Vacation', () async {
+      now = DateTime(2026, 12, 20, 12);
+      await open();
+      final actions = c.read(vacationActionsProvider);
+      await actions.setVacation(
+          DateTime.utc(2026, 12, 24), DateTime.utc(2027, 1, 2));
+      final stale = c.read(vacationsProvider)!.single;
+      await c.read(syncedPreferencesProvider.notifier).remove(vacationKey(stale.id));
+
+      expect(
+        await actions.changeDays(
+            stale, DateTime.utc(2026, 12, 25), DateTime.utc(2027, 1, 3)),
+        isFalse,
+      );
+      await actions.cancelOrEnd(stale);
+
+      expect(c.read(vacationsProvider), isEmpty);
     });
 
     test('the days cannot be changed once the Vacation has started', () async {

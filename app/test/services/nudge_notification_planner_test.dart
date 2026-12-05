@@ -529,6 +529,25 @@ void main() {
           reason: 'seven days are collected: 0, 1, 2, 12, 13, 14 and 15');
     });
 
+    test('includes the return day when the Vacation starts on the seventh '
+        'planned day', () {
+      // Away on 17 Nov: quiet from 17 Nov 08:00 to 18 Nov 08:00. The seventh
+      // counted day is only partly covered, so its 08:00 alarm is silenced.
+      final plan = planNudgeNotifications(
+          _facts(silences: [_vacation(6, 6)]));
+
+      expect(_of(plan, RitualId.dailyPlanning).map((p) => p.fireAt), [
+        _at(0, 8),
+        _at(1, 8),
+        _at(2, 8),
+        _at(3, 8),
+        _at(4, 8),
+        _at(5, 8),
+        _at(7, 8),
+      ], reason: 'the exact return boundary is armed even though the seventh '
+          'counted day has no alarm');
+    });
+
     test('leaves the plan without a Vacation unchanged', () {
       List<(int, DateTime, String)> shape(
               List<PlannedNudgeNotification> plan) =>
