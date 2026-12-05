@@ -57,6 +57,7 @@ import '../providers/task_detail_provider.dart';
 import '../services/clarification_service.dart';
 import 'async_list.dart';
 import 'clarify_shared_widgets.dart';
+import 'outcome_picker_sheet.dart' show OutcomeMatchTile;
 import 'outcome_row.dart';
 import 'meta_chip.dart';
 import 'process_to_handlers.dart';
@@ -813,13 +814,10 @@ class _Suggestions extends StatelessWidget {
       child: Column(
         children: [
           for (final match in matches)
-            ListTile(
-              key: Key('outcome_match_${match.id}'),
-              dense: true,
-              leading: const Icon(Icons.link, size: 18, color: _textGray),
-              title: Text(match.title, style: const TextStyle(fontSize: 14)),
+            OutcomeMatchTile(
+              outcome: match,
               enabled: enabled,
-              onTap: enabled ? () => onMerge(match) : null,
+              onTap: () => onMerge(match),
             ),
           // Last, and present whenever anything is typed: the field must never
           // dead-end on "none of these is what I meant". Not tappable — the
