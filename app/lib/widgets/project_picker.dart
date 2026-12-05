@@ -92,6 +92,7 @@ class ProjectPickerWidget extends ConsumerWidget {
     required this.onClear,
     this.customChild,
     this.tagType = 'project',
+    this.onCreateFailed,
   });
 
   /// The assigned tag of [tagType], or null if none.
@@ -108,6 +109,10 @@ class ProjectPickerWidget extends ConsumerWidget {
 
   /// The tag type this picker chooses among (`project`, `area`, …).
   final String tagType;
+
+  /// Called when creating a new tag throws, instead of the throw reaching the
+  /// caller. Left null, creating a tag that fails throws as it always has.
+  final VoidCallback? onCreateFailed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -171,7 +176,21 @@ class ProjectPickerWidget extends ConsumerWidget {
     } else if (result.tag != null) {
       onAssign(result.tag!);
     } else if (result.newName != null) {
-      final tag = await tagNotifier.createTag(result.newName!, tagType);
+      final Tag tag;
+      try {
+        tag = await tagNotifier.createTag(result.newName!, tagType);
+      } catch (error, stackTrace) {
+        // A host that reports the failure owns it; every other host keeps
+        // today's behaviour, where the throw reaches its own error boundary.
+        if (onCreateFailed == null) rethrow;
+        // Logged here rather than by the host, so the failure leaves a trace
+        // even when the host has already gone (its report is then silent).
+        debugPrint(
+          'ProjectPickerWidget: creating a tag failed: $error\n$stackTrace',
+        );
+        onCreateFailed!();
+        return;
+      }
       onAssign(tag);
     }
   }
