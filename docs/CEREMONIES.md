@@ -292,12 +292,13 @@ Ritual's notification time over the coming week — and, for Evening Shutdown, a
 each Daily Planning time and at an open session's due time, where its banner
 is raised afresh — whether that Ritual would hold the queue head then — over the same predicates the live queue uses, with current
 facts frozen — and arms only those. It re-plans whenever the facts change and
-whenever the app opens or resumes. Seven days are planned ahead and no further,
-so they stop if the app is not opened for seven days; a day that lies wholly
-inside a Vacation is skipped rather than counted, so the days after it are
-planned even when the app stays closed through it. If a Vacation starts on the
-seventh counted day, its exact return day is armed as a boundary. Planning stops
-100 days from today, where alarm ids repeat.
+whenever the app opens or resumes. Seven counted days are planned ahead and no
+further, so reminders stop once those seven days have passed with the app
+unopened; a day that lies wholly inside a Vacation is skipped rather than
+counted, so the days after it are planned even when the app stays closed
+through it. If a Vacation starts on the seventh counted day, its exact return
+day is armed as a boundary. Planning stops 100 days from today, where alarm ids
+repeat.
 
 ## Vacation
 

@@ -22,13 +22,16 @@ const vacationSilenceCacheKey = 'vacation_silence_cache';
 /// Writes [silences] to the device-local cache, replacing what was there.
 Future<void> writeVacationSilenceCache(List<VacationSilence> silences) async {
   final prefs = await SharedPreferences.getInstance();
-  await prefs.setString(
+  final written = await prefs.setString(
     vacationSilenceCacheKey,
     jsonEncode([
       for (final silence in silences)
         [silence.start.millisecondsSinceEpoch, silence.end.millisecondsSinceEpoch],
     ]),
   );
+  if (!written) {
+    throw StateError('the preferences store refused the silence cache');
+  }
 }
 
 /// Whether [instant] falls inside a cached silence: start included, end

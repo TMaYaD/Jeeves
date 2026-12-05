@@ -235,6 +235,42 @@ void main() {
       expect(await isSilencedByVacation(DateTime.utc(2026, 12, 26, 9)), isTrue);
     });
 
+    test('a refused write is retried with the latest silences', () async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      final store = RefusingPreferencesStore(
+        refusedKeySuffix: vacationSilenceCacheKey,
+      )..refusing = false;
+      SharedPreferencesStorePlatform.instance = store;
+      addTearDown(() {
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.setMockInitialValues({});
+      });
+
+      final db = GtdDatabase(NativeDatabase.memory());
+      final c = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(_StubNotificationService()),
+        clockProvider.overrideWithValue(() => DateTime(2026, 12, 20, 12)),
+      ]);
+      addTearDown(db.close);
+      addTearDown(c.dispose);
+      await c.read(syncedPreferencesProvider.future);
+      c.listen(vacationSilenceCacheWriterProvider, (_, _) {});
+      await pumpEventQueue();
+
+      store.refusing = true;
+      await c.read(vacationActionsProvider).setVacation(
+          DateTime.utc(2026, 12, 24), DateTime.utc(2027, 1, 2));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      store.refusing = false;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(await isSilencedByVacation(DateTime.utc(2026, 12, 26, 9)), isTrue,
+          reason: 'a store that refuses once must get another chance to keep '
+              'the latest silences');
+    });
+
     test('disposing the writer cancels a pending retry', () async {
       final previous = SharedPreferencesStorePlatform.instance;
       final store = _FailOncePreferencesStore();
