@@ -472,6 +472,41 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
     return [for (final r in rows) r.outcomeId];
   }
 
+  /// The Outcome ids this Capture **created** — the ones whose `created_at` is
+  /// the very instant of the link that claims them.
+  ///
+  /// A carve writes the Outcome and its link at one instant
+  /// ([ClarificationService.clarifyCaptureToOutcome] /
+  /// [ClarificationService.carveOutcome]), so the two timestamps are equal for
+  /// an Outcome that came out of this Capture and different for one that was
+  /// already there. That is what lets a retraction delete a carve without
+  /// destroying the user's existing work (#1191).
+  ///
+  /// Compared as instants in Dart rather than as stored text, so the answer
+  /// does not depend on how each side spells a timestamp: an op-log value
+  /// arrives with three fractional digits and a locally authored one may carry
+  /// more, and both still name the same moment.
+  ///
+  /// Deliberately conservative: a link written by an older build, or one whose
+  /// timestamp does not survive a round trip, reads as "not created", and the
+  /// Outcome is kept. Keeping work the Capture may have created is the safe
+  /// direction; deleting work it did not is not.
+  Future<List<String>> outcomeIdsCreatedFrom(String captureId) async {
+    final rows = await (select(captureOutcomes).join([
+      innerJoin(todos, todos.id.equalsExp(captureOutcomes.outcomeId)),
+    ])
+          ..where(captureOutcomes.captureId.equals(captureId)))
+        .get();
+    return [
+      for (final row in rows)
+        if (row
+            .readTable(captureOutcomes)
+            .createdAt
+            .isAtSameMomentAs(row.readTable(todos).createdAt))
+          row.readTable(captureOutcomes).outcomeId,
+    ];
+  }
+
   /// The Capture ids still claiming [outcomeId] — the inverse of
   /// [outcomeIdsForCapture]. Because Capture↔Outcome is many-to-many (merge
   /// links several Captures to one Outcome), a caller cleaning up after one
