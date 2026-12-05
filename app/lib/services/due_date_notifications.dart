@@ -255,7 +255,10 @@ List<OutcomeNotificationCandidate> _dueDateCandidates(List<Todo> outcomes) => [
 /// completely — not in `toSchedule`, `keepIds` or `passedFireTimes`, so the
 /// reconciler cancels it whether it is pending, late or in the tray — unless
 /// its day is after that Vacation's last day. Then the first day back would
-/// lose its reminder, so the fire time moves to the end of the silence.
+/// lose its reminder, so the fire time moves to the end of the silence. Two
+/// Vacations set apart on two devices are both honoured, so a moved fire time
+/// is checked against the others too: one that lands inside a second silence
+/// is left out rather than rung inside it.
 DueDateNotificationPlan planOutcomeNotifications(
   List<OutcomeNotificationCandidate> candidates, {
   required OutcomeNotificationKind kind,
@@ -272,7 +275,9 @@ DueDateNotificationPlan planOutcomeNotifications(
     final silence = silenceCovering(fireAt, silences);
     if (silence != null) {
       if (!_isDayAfter(silence.vacation.lastDay, fireAt)) continue;
-      fireAt = tz.TZDateTime.from(silence.end, location);
+      final moved = tz.TZDateTime.from(silence.end, location);
+      if (silenceCovering(moved, silences) != null) continue;
+      fireAt = moved;
     }
     final planned = PlannedDueDateNotification(
       id: kind.idFor(candidate.outcomeId),

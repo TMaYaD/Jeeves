@@ -212,6 +212,31 @@ void main() {
           reason: 'otherwise the first day back would lose its reminder');
     });
 
+    test('a reminder moved to the end of one silence is not left inside '
+        'another', () {
+      // Two devices each set a Vacation while apart, so both are honoured: the
+      // second starts on the day the first ends.
+      final second = VacationSilence(
+        vacation: Vacation(
+          id: 'w',
+          firstDay: DateTime.utc(2026, 11, 23),
+          lastDay: DateTime.utc(2026, 11, 24),
+        ),
+        start: tz.TZDateTime(kolkata, 2026, 11, 23, 8),
+        end: tz.TZDateTime(kolkata, 2026, 11, 25, 8),
+      );
+
+      final p = plan(
+        [('back', 23)],
+        silences: [...vacation(startHour: 10, endHour: 10), second],
+      );
+
+      expect(p.toSchedule, isEmpty);
+      expect(p.keepIds, isEmpty);
+      expect(p.passedFireTimes, isEmpty,
+          reason: 'the end of the first silence lies inside the second');
+    });
+
     test('an Outcome due after the Vacation keeps its alarm', () {
       final p = plan([('after', 25)], silences: vacation());
 

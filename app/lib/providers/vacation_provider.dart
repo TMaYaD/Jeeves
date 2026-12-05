@@ -13,6 +13,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/vacation.dart';
@@ -131,7 +132,14 @@ final currentVacationProvider = Provider<VacationSilence?>((ref) {
 final vacationSilenceCacheWriterProvider = Provider<void>((ref) {
   final silences = ref.watch(vacationSilencesProvider);
   if (silences == null) return;
-  unawaited(writeVacationSilenceCache(silences));
+  // The phone's preferences can refuse or fail a write. The copy then stays
+  // as it was until the silences next change, so the failure is logged rather
+  // than left unhandled.
+  unawaited(writeVacationSilenceCache(silences).catchError(
+    (Object error, StackTrace stack) {
+      debugPrint('Vacation silence cache write failed: $error\n$stack');
+    },
+  ));
 });
 
 /// The writes a user can make to a Vacation.

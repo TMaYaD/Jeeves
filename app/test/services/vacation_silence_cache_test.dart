@@ -14,8 +14,19 @@ import 'package:jeeves/providers/vacation_provider.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/services/vacation_silence_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
+import '../helpers/fake_preferences_store.dart';
 import '../test_helpers.dart';
+
+/// A phone whose preferences cannot be read at all.
+class _UnreadablePreferencesStore extends InMemorySharedPreferencesStore {
+  _UnreadablePreferencesStore() : super.empty();
+
+  @override
+  Future<Map<String, Object>> getAll() async =>
+      throw StateError('the preferences store cannot be read');
+}
 
 class _StubNotificationService extends NotificationService {
   _StubNotificationService() : super.forTesting();
@@ -86,6 +97,20 @@ void main() {
           isFalse);
     });
 
+    test('a store that cannot be loaded silences nothing', () async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      SharedPreferencesStorePlatform.instance = _UnreadablePreferencesStore();
+      addTearDown(() {
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.setMockInitialValues({});
+      });
+
+      expect(await isSilencedByVacation(DateTime.utc(2026, 12, 25, 12)),
+          isFalse,
+          reason: 'an arrival and a tap on Snooze must still be handled when '
+              'the cache cannot be read');
+    });
+
     test('an unreadable value silences nothing', () async {
       final prefs = await SharedPreferences.getInstance();
       for (final raw in ['not json', '{"a":1}', '[["x","y"]]', '[[1]]']) {
@@ -150,6 +175,41 @@ void main() {
       await settle();
       expect(await isSilencedByVacation(DateTime.utc(2026, 12, 29, 9)), isFalse,
           reason: 'cancelling drops the silence');
+    });
+
+    test('a store that fails the write does not leave the error unhandled',
+        () async {
+      final previous = SharedPreferencesStorePlatform.instance;
+      final store = RefusingPreferencesStore(
+        refusedKeySuffix: vacationSilenceCacheKey,
+      )..throwing = true;
+      SharedPreferencesStorePlatform.instance = store;
+      addTearDown(() {
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.setMockInitialValues({});
+      });
+
+      final db = GtdDatabase(NativeDatabase.memory());
+      final c = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(_StubNotificationService()),
+        clockProvider.overrideWithValue(() => DateTime(2026, 12, 20, 12)),
+      ]);
+      addTearDown(db.close);
+      addTearDown(c.dispose);
+      await c.read(syncedPreferencesProvider.future);
+      c.listen(vacationSilenceCacheWriterProvider, (_, _) {});
+
+      await c.read(vacationActionsProvider).setVacation(
+          DateTime.utc(2026, 12, 24), DateTime.utc(2027, 1, 2));
+      for (var i = 0; i < 5; i++) {
+        await pumpEventQueue();
+      }
+
+      // The write failed, so nothing was cached; what matters is that the
+      // failure was handled and did not escape as an unhandled error.
+      expect(await isSilencedByVacation(DateTime.utc(2026, 12, 26, 9)), isFalse);
     });
   });
 }

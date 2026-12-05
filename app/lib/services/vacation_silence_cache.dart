@@ -38,25 +38,30 @@ Future<void> writeVacationSilenceCache(List<VacationSilence> silences) async {
 /// taken before the foreground app wrote a Vacation. A missing or unreadable
 /// value means "not silenced" — a cache that cannot be read must never silence
 /// Jeeves for good.
+///
+/// Every failure to reach or read the cache answers "not silenced", the way
+/// the snapshot files an arrival reads answer with an empty snapshot. Both
+/// callers run with no database and with nothing to fall back on: an error
+/// here would stop an arrival being recorded, or leave a recorded snooze
+/// without its alarm.
 Future<bool> isSilencedByVacation(DateTime instant) async {
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.reload();
-  final raw = prefs.getString(vacationSilenceCacheKey);
-  if (raw == null) return false;
-  final Object? decoded;
   try {
-    decoded = jsonDecode(raw);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final raw = prefs.getString(vacationSilenceCacheKey);
+    if (raw == null) return false;
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return false;
+    final millis = instant.millisecondsSinceEpoch;
+    for (final entry in decoded) {
+      if (entry is! List || entry.length < 2) continue;
+      final start = entry[0];
+      final end = entry[1];
+      if (start is! int || end is! int) continue;
+      if (millis >= start && millis < end) return true;
+    }
+    return false;
   } catch (_) {
     return false;
   }
-  if (decoded is! List) return false;
-  final millis = instant.millisecondsSinceEpoch;
-  for (final entry in decoded) {
-    if (entry is! List || entry.length < 2) continue;
-    final start = entry[0];
-    final end = entry[1];
-    if (start is! int || end is! int) continue;
-    if (millis >= start && millis < end) return true;
-  }
-  return false;
 }
