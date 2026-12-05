@@ -12,6 +12,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/onboarding_provider.dart';
 import 'package:jeeves/screens/inbox/inbox_screen.dart';
+import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/sync/ids.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -150,10 +151,10 @@ void main() {
       'out of the Inbox', (tester) async {
     queueFixture('pushed_full');
     await openInbox(tester);
-    // A discard is a zero-Outcome clarification: the Capture is stamped and
-    // kept, never deleted.
-    await tester.runAsync(() => db.captureDao
-        .stampClarified(pushedId, at: DateTime.utc(2026, 12, 5, 9)));
+    // A discard is the zero-Outcome verdict, and it goes through the service
+    // the app runs: the Capture is stamped and kept, never deleted.
+    await tester.runAsync(() => DaoClarificationService(db)
+        .discardCapture(pushedId, now: DateTime.utc(2026, 12, 5, 9)));
 
     queueFixture('pushed_full', as: 'push-again.json');
     // The drain does real file I/O, so it runs in the real zone.
