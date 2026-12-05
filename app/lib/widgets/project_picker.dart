@@ -179,10 +179,15 @@ class ProjectPickerWidget extends ConsumerWidget {
       final Tag tag;
       try {
         tag = await tagNotifier.createTag(result.newName!, tagType);
-      } catch (_) {
+      } catch (error, stackTrace) {
         // A host that reports the failure owns it; every other host keeps
         // today's behaviour, where the throw reaches its own error boundary.
         if (onCreateFailed == null) rethrow;
+        // Logged here rather than by the host, so the failure leaves a trace
+        // even when the host has already gone (its report is then silent).
+        debugPrint(
+          'ProjectPickerWidget: creating a tag failed: $error\n$stackTrace',
+        );
         onCreateFailed!();
         return;
       }
