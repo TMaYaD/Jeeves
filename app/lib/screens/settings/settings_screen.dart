@@ -31,6 +31,7 @@ import '../enrolment/enrolment_ceremony_screen.dart';
 import '../tag_management/tag_management_screen.dart';
 import '../time_window_management/time_window_management_screen.dart';
 import 'system_trust_section.dart';
+import 'vacation_section.dart';
 import '../../widgets/capture/capture_action.dart';
 import '../../widgets/jeeves_logo.dart';
 
@@ -108,6 +109,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             onTap: () => _pickBypassThreshold(context, ref),
           ),
+          const VacationSection(),
           const Divider(height: 1, color: Color(0xFFF3F4F6)),
           _sectionHeader('SYNC'),
           // The name this device goes by on the user's other devices. It is
