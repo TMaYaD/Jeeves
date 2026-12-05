@@ -53,10 +53,14 @@ void main() {
     required Map<String, Object> prefs,
     List<CalendarEvent> events = const [],
     bool permissionGranted = true,
+    bool isSupported = true,
   }) async {
     SharedPreferences.setMockInitialValues(prefs);
     calendar = InMemoryCalendarSource(
-        events: events, permissionGranted: permissionGranted);
+      events: events,
+      permissionGranted: permissionGranted,
+      isSupported: isSupported,
+    );
     db = GtdDatabase(NativeDatabase.memory());
     await db.todoDao.insertOutcome(
         id: 'report',
@@ -298,6 +302,197 @@ void main() {
       expect(container.read(focusSessionPlanningProvider).availableMinutes,
           420);
       expect(find.text('How much time do you have today?'), findsNothing);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('the Time check offers calendar access while the switch is off', (
+    tester,
+  ) async {
+    await setUpApp(prefs: {});
+    try {
+      await openStep(tester, 4);
+
+      expect(
+        find.byKey(const Key('time_check_calendar_offer')),
+        findsOneWidget,
+      );
+      expect(find.text('Grant'), findsOneWidget);
+      expect(find.text("Don't ask again"), findsOneWidget);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('Grant with permission shows the events and time left in place', (
+    tester,
+  ) async {
+    await setUpApp(
+      prefs: {},
+      events: [
+        _event('standup', 'Standup', _at(9), _at(10)),
+        _event('lunch', 'Lunch', _at(12), _at(13)),
+      ],
+    );
+    try {
+      await openStep(tester, 4);
+
+      await tester.tap(find.byKey(const Key('time_check_calendar_grant')));
+      await _pumpFrames(tester);
+
+      expect(find.byKey(const Key('time_check_calendar_offer')), findsNothing);
+      expect(find.textContaining('Standup'), findsOneWidget);
+      expect(find.text('7h 0m available today'), findsOneWidget);
+      final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+      expect(prefs.getBool(kShowCalendarOnTimelineKey), isTrue);
+      expect(container.read(focusSessionPlanningProvider).currentStep, 4);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('a refused Grant keeps the switch off and can be asked again', (
+    tester,
+  ) async {
+    await setUpApp(
+      prefs: {},
+      permissionGranted: false,
+      events: [
+        _event('standup', 'Standup', _at(9), _at(10)),
+        _event('lunch', 'Lunch', _at(12), _at(13)),
+      ],
+    );
+    try {
+      await openStep(tester, 4);
+
+      await tester.tap(find.byKey(const Key('time_check_calendar_grant')));
+      await _pumpFrames(tester);
+
+      final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+      expect(prefs.getBool(kShowCalendarOnTimelineKey), isNot(true));
+      expect(
+        find.textContaining('not allowed to read your calendar'),
+        findsOneWidget,
+      );
+      expect(find.text('Ask again'), findsOneWidget);
+      expect(find.textContaining("phone's settings"), findsOneWidget);
+
+      calendar.permissionGranted = true;
+      await tester.tap(find.byKey(const Key('time_check_calendar_ask_again')));
+      await _pumpFrames(tester);
+
+      expect(find.textContaining('Standup'), findsOneWidget);
+      expect(find.text('7h 0m available today'), findsOneWidget);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('a refused calendar offer never blocks Next', (tester) async {
+    await setUpApp(prefs: {}, permissionGranted: false);
+    try {
+      await openStep(tester, 4);
+      await tester.tap(find.byKey(const Key('time_check_calendar_grant')));
+      await _pumpFrames(tester);
+
+      await tester.tap(find.byKey(const Key('planning_next_step')));
+      await _pumpFrames(tester);
+
+      expect(container.read(focusSessionPlanningProvider).currentStep, 5);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets("Don't ask again hides the offer on this device", (tester) async {
+    await setUpApp(prefs: {});
+    try {
+      await openStep(tester, 4);
+      await tester.tap(find.byKey(const Key('time_check_calendar_dont_ask')));
+      await _pumpFrames(tester);
+
+      expect(find.byKey(const Key('time_check_calendar_offer')), findsNothing);
+      expect(find.textContaining('No calendar connected'), findsOneWidget);
+      final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+      expect(prefs.getBool(kCalendarOfferDismissedKey), isTrue);
+    } finally {
+      await teardownApp(tester);
+    }
+
+    await setUpApp(
+      prefs: {kCalendarOfferDismissedKey: true},
+      events: [
+        _event('standup', 'Standup', _at(9), _at(10)),
+        _event('lunch', 'Lunch', _at(12), _at(13)),
+      ],
+    );
+    try {
+      await openStep(tester, 4);
+      expect(find.byKey(const Key('time_check_calendar_offer')), findsNothing);
+
+      final switchingOn = container
+          .read(calendarTimelineProvider.notifier)
+          .setSwitch(true);
+      await _pumpFrames(tester);
+      await switchingOn;
+      await _pumpFrames(tester);
+
+      expect(
+        container.read(calendarTimelineProvider).status,
+        CalendarTimelineStatus.ready,
+      );
+      expect(find.text('7h 0m available today'), findsOneWidget);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('ignoring the offer changes nothing and offers it next time', (
+    tester,
+  ) async {
+    await setUpApp(prefs: {});
+    try {
+      await openStep(tester, 4);
+      await tester.tap(find.byKey(const Key('planning_next_step')));
+      await _pumpFrames(tester);
+
+      expect(container.read(focusSessionPlanningProvider).currentStep, 5);
+      final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
+      expect(prefs.containsKey(kShowCalendarOnTimelineKey), isFalse);
+      expect(prefs.containsKey(kCalendarOfferDismissedKey), isFalse);
+    } finally {
+      await teardownApp(tester);
+    }
+
+    await setUpApp(prefs: {});
+    try {
+      await openStep(tester, 4);
+      expect(
+        find.byKey(const Key('time_check_calendar_offer')),
+        findsOneWidget,
+      );
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('the offer is hidden when the switch is on or unsupported', (
+    tester,
+  ) async {
+    await setUpApp(prefs: {kShowCalendarOnTimelineKey: true});
+    try {
+      await openStep(tester, 4);
+      expect(find.byKey(const Key('time_check_calendar_offer')), findsNothing);
+    } finally {
+      await teardownApp(tester);
+    }
+
+    await setUpApp(prefs: {}, isSupported: false);
+    try {
+      await openStep(tester, 4);
+      expect(find.byKey(const Key('time_check_calendar_offer')), findsNothing);
+      expect(find.textContaining('No calendar connected'), findsOneWidget);
     } finally {
       await teardownApp(tester);
     }
