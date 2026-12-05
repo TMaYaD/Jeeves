@@ -414,6 +414,9 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
   }
 
   Future<void> _save() async {
+    // Save and Delete each answer the editor. While one owns that answer the
+    // other must not write or put a route above the editor for it to pop.
+    if (_saving || _deleting) return;
     final point = _point;
     // The name this save writes, and answers with. Read before the first
     // await: a name typed while the write is in flight must not change what
@@ -521,7 +524,7 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
 
   Future<void> _delete() async {
     final place = widget.place;
-    if (place == null || _deleting) return;
+    if (place == null || _saving || _deleting) return;
     _deleting = true;
     try {
       // Read before the first await: the sheet may be dismissed while the

@@ -595,6 +595,73 @@ void main() {
     expect(places, isEmpty);
   });
 
+  testWidgets('Save while Delete place is counting does not close the '
+      'confirmation', (tester) async {
+    late String placeId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+
+    // Save arrives while the Habit count is still being read. Its answer
+    // belongs to the editor, so it must not resolve the confirmation.
+    final deleteButton = tester.widget<TextButton>(
+      find.byKey(const Key('place_editor_delete')),
+    );
+    final saveButton = tester.widget<FilledButton>(
+      find.byKey(const Key('place_editor_save')),
+    );
+    deleteButton.onPressed!();
+    saveButton.onPressed!();
+    await _settle(tester);
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('place_editor_delete')), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    final places = await _real(tester, () => db.select(db.places).get());
+    expect(places, isEmpty);
+  });
+
+  testWidgets('Delete place while Save is writing does not open a '
+      'confirmation', (tester) async {
+    late String placeId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+
+    // Delete arrives while Save is writing. Save owns the editor's answer,
+    // so Delete must not put a confirmation above it.
+    final deleteButton = tester.widget<TextButton>(
+      find.byKey(const Key('place_editor_delete')),
+    );
+    final saveButton = tester.widget<FilledButton>(
+      find.byKey(const Key('place_editor_save')),
+    );
+    saveButton.onPressed!();
+    deleteButton.onPressed!();
+    await _settle(tester);
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const Key('place_editor_delete')), findsNothing);
+    final places = await _real(tester, () => db.select(db.places).get());
+    expect(places, hasLength(1));
+  });
+
   testWidgets('deleting a Place names the Action and the Habit that lose it',
       (tester) async {
     // An Outcome whose current Action is at "Home", and one Habit there.
