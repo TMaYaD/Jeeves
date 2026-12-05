@@ -1,0 +1,188 @@
+/// The Vacations the user has set, the silences they produce, and the actions
+/// that write them.
+///
+/// A Vacation is one synced preference per Vacation (`vacation.<id>`), written
+/// through [SyncedPreferencesNotifier], so it works with no server and travels
+/// with the op log like every other preference. Past Vacations are kept: the
+/// Habits story reads their days.
+///
+/// Start and end are never stored. They are worked out here, when read, from
+/// the days, the current Daily Planning time and the phone's time zone.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/vacation.dart';
+import '../utils/uuid.dart';
+import 'clock_provider.dart';
+import 'focus_session_planning_settings_provider.dart';
+import 'synced_preferences_provider.dart';
+import 'time_context_provider.dart' show boundaryTimerDelay;
+
+/// Every Vacation the store holds, past ones included, sorted by first day
+/// then id. `null` while preferences load.
+///
+/// Reads the `vacation.` entries through one canonical string, so a write to
+/// any other preference does not rebuild this — and does not re-run every
+/// notification reconciler that depends on it.
+final vacationsProvider = Provider<List<Vacation>?>((ref) {
+  final canonical = ref.watch(syncedPreferencesProvider.select(_vacationRows));
+  if (canonical == null) return null;
+  final vacations = <Vacation>[];
+  for (final row in jsonDecode(canonical) as List) {
+    final pair = row as List;
+    final key = pair[0] as String;
+    final vacation = Vacation.fromStored(
+      key.substring(vacationKeyPrefix.length),
+      pair[1],
+    );
+    if (vacation != null) vacations.add(vacation);
+  }
+  vacations.sort((a, b) {
+    final byFirstDay = a.firstDay.compareTo(b.firstDay);
+    return byFirstDay != 0 ? byFirstDay : a.id.compareTo(b.id);
+  });
+  return vacations;
+});
+
+/// One string standing for every `vacation.` row: the key and the value of
+/// each, in key order. `null` while preferences load.
+String? _vacationRows(AsyncValue<SyncedPreferences> async) {
+  final prefs = async.asData?.value;
+  if (prefs == null) return null;
+  final rows = prefs.entries
+      .where((e) => e.key.startsWith(vacationKeyPrefix))
+      .toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
+  return jsonEncode([
+    for (final row in rows) [row.key, row.value],
+  ]);
+}
+
+/// The silences of every Vacation, at the current Daily Planning time. `null`
+/// while preferences load.
+///
+/// Arms one [Timer] at the next start or end after now and re-arms on every
+/// rebuild — the same shape as the Time context's boundary tick. A late timer
+/// (the app was backgrounded) only delays the refresh; it never shows wrong
+/// data, because every gate below reads the clock on each rebuild.
+final vacationSilencesProvider = Provider<List<VacationSilence>?>((ref) {
+  final vacations = ref.watch(vacationsProvider);
+  if (vacations == null) return null;
+  final planningTime = ref.watch(
+      focusSessionPlanningSettingsProvider.select((s) => s.planningTime));
+  final silences = <VacationSilence>[];
+  for (final vacation in vacations) {
+    final silence = vacation.silence(planningTime);
+    if (silence != null) silences.add(silence);
+  }
+
+  final now = ref.watch(clockProvider)();
+  DateTime? next;
+  for (final silence in silences) {
+    for (final edge in [silence.start, silence.end]) {
+      if (edge.isAfter(now) && (next == null || edge.isBefore(next))) {
+        next = edge;
+      }
+    }
+  }
+  if (next != null) {
+    final timer = Timer(boundaryTimerDelay(now, next), ref.invalidateSelf);
+    ref.onDispose(timer.cancel);
+  }
+  return silences;
+});
+
+/// Whether a Vacation is silencing Jeeves right now. `null` while preferences
+/// load — "not known yet", never "no".
+final onVacationProvider = Provider<bool?>((ref) {
+  final silences = ref.watch(vacationSilencesProvider);
+  if (silences == null) return null;
+  final now = ref.watch(clockProvider)();
+  return silences.any((silence) => silence.covers(now));
+});
+
+/// The Vacation that is running or comes next: the earliest silence whose end
+/// is after now, or null.
+final currentVacationProvider = Provider<VacationSilence?>((ref) {
+  final silences = ref.watch(vacationSilencesProvider);
+  if (silences == null) return null;
+  final now = ref.watch(clockProvider)();
+  VacationSilence? current;
+  for (final silence in silences) {
+    if (!silence.end.isAfter(now)) continue;
+    if (current == null || silence.start.isBefore(current.start)) {
+      current = silence;
+    }
+  }
+  return current;
+});
+
+/// The writes a user can make to a Vacation.
+final vacationActionsProvider = Provider<VacationActions>(VacationActions.new);
+
+/// Writes Vacations through the synced preference store.
+class VacationActions {
+  VacationActions(this._ref);
+
+  final Ref _ref;
+
+  /// Stores a new Vacation with a new id.
+  Future<void> setVacation(DateTime firstDay, DateTime lastDay) async {
+    final id = uuid.v4();
+    final vacation = Vacation(
+      id: id,
+      firstDay: _calendarDay(firstDay),
+      lastDay: _calendarDay(lastDay),
+    );
+    await syncedPrefs(_ref).set(vacationKey(id), vacation.toStored());
+  }
+
+  /// Moves [vacation] to new days. Returns false, and writes nothing, once it
+  /// has started: a running Vacation can only be ended.
+  Future<bool> changeDays(
+    Vacation vacation,
+    DateTime firstDay,
+    DateTime lastDay,
+  ) async {
+    if (_hasStarted(vacation)) return false;
+    final next = vacation.copyWith(
+      firstDay: _calendarDay(firstDay),
+      lastDay: _calendarDay(lastDay),
+    );
+    await syncedPrefs(_ref).set(vacationKey(vacation.id), next.toStored());
+    return true;
+  }
+
+  /// Cancels [vacation] before it starts, or ends it early once it is running.
+  ///
+  /// One method decides by the clock, so a dialog left open across the start
+  /// still does the right thing: it ends the Vacation instead of deleting it.
+  Future<void> cancelOrEnd(Vacation vacation) async {
+    if (_hasStarted(vacation)) {
+      final ended = vacation.copyWith(
+        endedEarlyAt: _ref.read(clockProvider)().toUtc(),
+      );
+      await syncedPrefs(_ref).set(vacationKey(vacation.id), ended.toStored());
+      return;
+    }
+    await syncedPrefs(_ref).remove(vacationKey(vacation.id));
+  }
+
+  /// Whether [vacation]'s silence has begun.
+  bool _hasStarted(Vacation vacation) {
+    final planningTime = _ref
+        .read(focusSessionPlanningSettingsProvider)
+        .planningTime;
+    final silence = vacation.silence(planningTime);
+    if (silence == null) return false;
+    return !_ref.read(clockProvider)().isBefore(silence.start);
+  }
+}
+
+/// The UTC calendar day with the same year, month and day as [date].
+DateTime _calendarDay(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day);

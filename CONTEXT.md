@@ -335,6 +335,10 @@ _Avoid_: Schedule (overloaded — implies fixed times of day), Frequency (less p
 The priority-ordered list of currently-visible Nudges across all Rituals. It exists *above* individual Nudges — each Nudge's predicate stays independent of other Rituals — because single-occupancy surfaces need an unambiguous answer to "of the visible Nudges, which do I show right now?"
 _Avoid_: stack, list (too generic), priority list (acceptable but Nudge queue is the canonical term)
 
+**Vacation**:
+A run of days the user is away and Jeeves says nothing to them. It starts at the Daily Planning time on its first day and ends at the same time on the day after its last, or when the user ends it. Detail in [docs/CEREMONIES.md](docs/CEREMONIES.md).
+_Avoid_: Holiday, Time off, Do not disturb, Pause (a Habit's)
+
 #### Relationships
 
 - A **Ritual** is a **Ceremony** with a *discipline overlay*. Removing the Cadence and Nudge demotes it to a plain Ceremony; adding them promotes one.
@@ -454,11 +458,11 @@ The shared storage row backing several conceptual entities, discriminated by a `
 _Avoid_: (none — Tag is the canonical name for the storage)
 
 **Banner** *(an in-app surface for a Nudge)*:
-A persistent, single-occupancy visual element rendered at the top of shell-hosted screens. The Banner consumes the head of the **Nudge queue** (Conceptual tier) — when the queue is non-empty, the Banner renders the highest-priority visible Nudge; when the queue is empty, the Banner is absent. A horizontal swipe is a high-signal in-app gesture and maps to a Nudge **dismiss** (suppress the current firing). No Banner carries a ✕. Tapping the body opens the underlying Ceremony. **Inbox too full** occupies the slot ahead of the queue, with no dismiss; its tap opens Inbox clarification.
+A persistent, single-occupancy visual element rendered at the top of shell-hosted screens. The Banner consumes the head of the **Nudge queue** (Conceptual tier). A horizontal swipe is a high-signal in-app gesture and maps to a Nudge **dismiss** (suppress the current firing). No Banner carries a ✕. Tapping the body opens the underlying Ceremony. **Inbox too full** occupies the slot ahead of the queue, with no dismiss; its tap opens Inbox clarification.
 _Avoid_: Toast (transient), Snackbar (transient), Alert (overloaded)
 
 **Notification** *(an OS-level surface for a Nudge)*:
-A platform-delivered alert (Android / iOS / web push) that surfaces a Nudge even when the app is not in the foreground. Like the Banner, the Notification surface consumes the **Nudge queue** head — at most one Ritual's Notification fires at a time. The OS can stack multiple notifications in principle, but doing so would send the user contradictory guidance, so the surface intentionally restricts itself to the head. The user-facing actions are open, snooze and skip; an implicit swipe-away is a low-signal snooze rather than a skip. Skip copy is cadence-flavoured ("Skip today" at daily cadence, "Skip this week" at weekly).
+A platform-delivered alert (Android / iOS / web push) that surfaces a Nudge even when the app is not in the foreground. Like the Banner, the Notification surface consumes the **Nudge queue** head — at most one Ritual's Notification fires at a time. The user-facing actions are open, snooze and skip; an implicit swipe-away is a low-signal snooze rather than a skip.
 
 _Avoid_: Push, Alert, Reminder (Reminder is a separate concept — see ambiguities)
 

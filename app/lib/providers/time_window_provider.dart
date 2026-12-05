@@ -10,6 +10,7 @@ import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'place_hours_provider.dart';
 import 'time_context_provider.dart';
+import 'vacation_provider.dart';
 
 /// The user's named time windows, in name order.
 final timeWindowsProvider = StreamProvider<List<TimeWindow>>((ref) {
@@ -115,10 +116,10 @@ final outsideTimeWindowOutcomeIdsProvider = Provider<Set<String>>((ref) {
 /// Re-arms the time boundary when the app comes back to the foreground.
 ///
 /// A phone can change its time zone while Jeeves is in the background, and a
-/// Time context and a named window are both wall-clock: the flip that mattered
-/// may have happened while the app was away. Both boundary ticks are armed
-/// against the clock as it was when they were built, so a resume invalidates
-/// them and the flip applies.
+/// Time context, a named window and a Vacation's silence are all wall-clock:
+/// the flip that mattered may have happened while the app was away. Their
+/// boundary ticks are armed against the clock as it was when they were built,
+/// so a resume invalidates them and the flip applies.
 ///
 /// Eagerly watched from `main.dart`: nothing else reads it, so without that
 /// watch it would never run.
@@ -126,6 +127,7 @@ final timeBoundaryResumeProvider = Provider<int>((ref) {
   final observer = _TimeBoundaryResumeObserver(() {
     ref.invalidate(timeContextBoundaryTickProvider);
     ref.invalidate(timeWindowBoundaryTickProvider);
+    ref.invalidate(vacationSilencesProvider);
   });
   WidgetsBinding.instance.addObserver(observer);
   ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));

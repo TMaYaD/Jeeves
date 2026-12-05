@@ -88,8 +88,8 @@ Every current key, grouped by family:
 | `onboarding_seen` | bool | `lww` | Only ever written as `true`; also kept on the device for the cold-start read |
 | `bypass_threshold` | int | `lww` *(registered explicitly)* | Scalar setting; the latest choice on any device wins |
 | `device_name.<device id>` | string | `lww` | A Device's name; two renames resolve to the later one |
+| `vacation.<id>` | JSON | `lww` | Days travel as one value, so a start and an end never mix |
 | `planning_notification_snoozed_until`, `shutdown_notification_snoozed_until`, `periodic_review_notification_snoozed_until` | datetime | `maxTimestampValue` | Snooze floor must never regress; un-snooze is a tombstone |
-| *(none today)* | list/set | `setMerge` | Provisioned for future filter/pin selections |
 
 
 ### Sprints
