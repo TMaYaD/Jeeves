@@ -119,11 +119,14 @@ class PushedCaptureRequest private constructor(
          * Removes the control characters that are not newline, carriage return
          * or tab, trims, and applies the blank and length rules. Null when the
          * field is absent or blank.
+         *
+         * "Control character" is [Character.isISOControl], so the C1 range
+         * U+0080 to U+009F goes as well — U+0085 in it is a line break.
          */
         private fun cleanedText(value: String?, field: String, limit: Int): String? {
             val cleaned = value
                 ?.filter { character ->
-                    (character.code >= 0x20 && character.code != 0x7F) ||
+                    !Character.isISOControl(character.code) ||
                         character == '\n' || character == '\r' || character == '\t'
                 }
                 ?.trim()
@@ -134,11 +137,23 @@ class PushedCaptureRequest private constructor(
             return cleaned
         }
 
-        /** One line, at most 80 characters, and no control character at all. */
+        /**
+         * One line, at most 80 characters, and no control character at all.
+         *
+         * The name is the sender's own word and the next story displays it, so
+         * "one line" is enforced for every way a string can break a line:
+         * [Character.isISOControl] covers U+0000 to U+001F, U+007F and the C1
+         * range U+0080 to U+009F (U+0085 is a line break), and U+2028 and
+         * U+2029 are line and paragraph separators that are not control
+         * characters at all.
+         */
         private fun checkAppName(value: String?): String? {
             val trimmed = value?.trim()
             if (trimmed.isNullOrEmpty()) return null
-            if (trimmed.any { it.code < 0x20 || it.code == 0x7F }) {
+            if (trimmed.any {
+                    Character.isISOControl(it.code) || it == '\u2028' || it == '\u2029'
+                }
+            ) {
                 throw IllegalArgumentException("field app_name has a control character")
             }
             if (trimmed.length > MAX_APP_NAME_LENGTH) {

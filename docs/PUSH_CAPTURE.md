@@ -45,19 +45,21 @@ or package visibility hides it:
 
 ## Fields
 
-Every value is a string. Lengths are counted in characters.
+Every value is a string. Lengths are counted in UTF-16 code units, which is
+Kotlin's `String.length`, so an emoji counts as two.
 
 | Field | Required | Limit | Rules |
 |---|---|---|---|
 | `text` | yes | 10,000 | Trimmed; blank or missing is refused. |
 | `notes` | no | 20,000 | Trimmed; blank counts as absent. |
 | `link` | no | 2,048 | See the link rules below. Blank counts as absent. |
-| `app_name` | no | 80 | What your app calls itself. Trimmed, one line, no control characters. Blank counts as absent. **Not verified** — it is your app's word. |
+| `app_name` | no | 80 | What your app calls itself. Trimmed, one line: a control character — including U+0080 to U+009F — or a line or paragraph separator (U+2028, U+2029) is refused. Blank counts as absent. **Not verified** — it is your app's word. |
 | `id` | no | 512 | Your id for the item, used exactly as given. Blank is refused. With no `id`, every send makes a Capture. |
 
 In `text` and `notes`, control characters other than newline, carriage return
-and tab are removed before the blank and length checks. An unknown field, or a
-value that is not a string, is refused by name, so a typing mistake is visible.
+and tab are removed before the blank and length checks; that includes U+0080 to
+U+009F. An unknown field, or a value that is not a string, is refused by name,
+so a typing mistake is visible.
 
 `text` becomes the Capture's title. Over 500 characters the title is the first
 500 and the whole text goes at the top of the notes, followed by a blank line
@@ -103,6 +105,7 @@ Off the main thread — the insert writes a file.
 
 ```kotlin
 import android.content.ContentValues
+import android.content.Context
 import android.net.Uri
 
 fun pushCapture(context: Context, text: String, itemId: String, link: String?) {

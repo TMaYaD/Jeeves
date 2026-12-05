@@ -55,6 +55,18 @@ class PushedCaptureRequestTest {
     }
 
     @Test
+    fun `the C1 control characters are removed from text and notes`() {
+        // U+0080 to U+009F are control characters too, and U+0085 is a line
+        // break: a sender must not be able to smuggle one through.
+        assertEquals("ab", parse("text" to "a\u0085b").text)
+        assertEquals("ab", parse("text" to "a\u009Fb").text)
+        assertEquals(
+            "ab",
+            parse("text" to "Buy milk", "notes" to "a\u0085b").notes,
+        )
+    }
+
+    @Test
     fun `text at the limit is accepted, and over it is refused`() {
         assertEquals(10_000, parse("text" to "a".repeat(10_000)).text.length)
         assertEquals(
@@ -116,6 +128,34 @@ class PushedCaptureRequestTest {
         assertEquals(
             "field app_name has a control character",
             refusal("text" to "Buy milk", "app_name" to "Mail\u0000Watcher"),
+        )
+    }
+
+    @Test
+    fun `a C1 control character in app_name is refused`() {
+        // U+0085 is a control character and a line break, so this name would
+        // not be one line.
+        assertEquals(
+            "field app_name has a control character",
+            refusal("text" to "Buy milk", "app_name" to "Mail\u0085Watcher"),
+        )
+        assertEquals(
+            "field app_name has a control character",
+            refusal("text" to "Buy milk", "app_name" to "Mail\u009FWatcher"),
+        )
+    }
+
+    @Test
+    fun `a line or paragraph separator in app_name is refused`() {
+        // Not control characters, and still line breaks: the name must be one
+        // line, and the next story displays it.
+        assertEquals(
+            "field app_name has a control character",
+            refusal("text" to "Buy milk", "app_name" to "Mail\u2028Watcher"),
+        )
+        assertEquals(
+            "field app_name has a control character",
+            refusal("text" to "Buy milk", "app_name" to "Mail\u2029Watcher"),
         )
     }
 
@@ -240,6 +280,13 @@ class PushedCaptureRequestTest {
             "field link has a character outside printable ASCII",
             linkRefusal("https://exämple.com"),
         )
+    }
+
+    @Test
+    fun `a link at 2048 characters is accepted`() {
+        val atLimit = "https://example.com/" + "a".repeat(2_048 - 20)
+        assertEquals(2_048, atLimit.length)
+        assertEquals(atLimit, parse("text" to "Buy milk", "link" to atLimit).link)
     }
 
     @Test
