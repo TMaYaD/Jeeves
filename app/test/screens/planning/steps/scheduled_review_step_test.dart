@@ -60,6 +60,7 @@ void main() {
       ProviderScope(
         overrides: [
           planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) async => const {}),
           planningTimeWindowsProvider.overrideWith((_) async => const {}),
           planningSprintMarksProvider.overrideWith((_) async => const []),
           // Which Outcomes are Timeboxed (issue #923). Stubbed: a live Drift
@@ -113,6 +114,7 @@ void main() {
       ProviderScope(
         overrides: [
           planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) async => const {}),
           planningTimeWindowsProvider.overrideWith((_) async => const {}),
           planningSprintMarksProvider.overrideWith((_) async => const []),
           // Which Outcomes are Timeboxed (issue #923). Stubbed: a live Drift
@@ -160,6 +162,7 @@ void main() {
       ProviderScope(
         overrides: [
           planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) async => const {}),
           planningTimeWindowsProvider.overrideWith((_) async => const {}),
           planningSprintMarksProvider.overrideWith((_) async => const []),
           currentTimeboxedProvider
@@ -203,6 +206,7 @@ void main() {
       ProviderScope(
         overrides: [
           planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) async => const {}),
           planningTimeWindowsProvider.overrideWith((_) => windows.future),
           planningSprintMarksProvider.overrideWith((_) async => const []),
           currentTimeboxedProvider
@@ -250,6 +254,7 @@ void main() {
         overrides: [
           clockProvider.overrideWithValue(() => now),
           planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) async => const {}),
           planningTimeWindowsProvider.overrideWith((_) => windows.future),
           planningSprintMarksProvider.overrideWith((_) async => const []),
           currentTimeboxedProvider
@@ -295,6 +300,7 @@ void main() {
       ProviderScope(
         overrides: [
           planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) async => const {}),
           planningTimeWindowsProvider.overrideWith((_) {
             final attempt = Completer<Map<String, ActionTimeWindow>>();
             attempts.add(attempt);
@@ -334,6 +340,106 @@ void main() {
     expect(find.byType(DayTimeline), findsOneWidget);
   });
 
+  testWidgets('the day is not worked out until the place hours are read',
+      (tester) async {
+    // A day worked out before the Place's hours are read puts an Outcome at
+    // a Place at the flow origin, outside its hours, and its tile jumps when
+    // the read lands. The timeline waits for the read instead.
+    final placeHours = Completer<Map<String, ActionPlaceHours>>();
+    Todo todo(String id) => Todo(
+          id: id,
+          title: id,
+          userId: 'local',
+          createdAt: DateTime(2030),
+          intent: 'next',
+          timeEstimate: 30,
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningTimeWindowsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) => placeHours.future),
+          planningSprintMarksProvider.overrideWith((_) async => const []),
+          currentTimeboxedProvider
+              .overrideWith((_) => Stream.value(const <String, bool>{})),
+          dayTimelineSettingsProvider
+              .overrideWithValue(const DayTimelineSettings()),
+          focusSessionPlanningProvider
+              .overrideWith(_PlanningWithNoDatabase.new),
+          focusSessionPlanningSelectedTasksProvider.overrideWith(
+            (_) => Stream.value([todo('store')]),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: ScheduledReviewStep())),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(DayTimeline), findsNothing);
+
+    // A read that lands with no Place hours at all still allows ordinary
+    // placement.
+    placeHours.complete(const {});
+    await _pumpUntil(tester, () => _hasTimeline(tester));
+    expect(find.byType(DayTimeline), findsOneWidget);
+  });
+
+  testWidgets('a failed place-hours read works no day out, and asks to try '
+      'again', (tester) async {
+    final attempts = <Completer<Map<String, ActionPlaceHours>>>[];
+    Todo todo(String id) => Todo(
+          id: id,
+          title: id,
+          userId: 'local',
+          createdAt: DateTime(2030),
+          intent: 'next',
+          timeEstimate: 30,
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningTimeWindowsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) {
+            final attempt = Completer<Map<String, ActionPlaceHours>>();
+            attempts.add(attempt);
+            return attempt.future;
+          }),
+          planningSprintMarksProvider.overrideWith((_) async => const []),
+          currentTimeboxedProvider
+              .overrideWith((_) => Stream.value(const <String, bool>{})),
+          dayTimelineSettingsProvider
+              .overrideWithValue(const DayTimelineSettings()),
+          focusSessionPlanningProvider
+              .overrideWith(_PlanningWithNoDatabase.new),
+          focusSessionPlanningSelectedTasksProvider.overrideWith(
+            (_) => Stream.value([todo('store')]),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: ScheduledReviewStep())),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    attempts.single.completeError(StateError('the read failed'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(DayTimeline), findsNothing);
+    expect(find.byKey(const Key('planning_timeline_read_error')), findsOneWidget);
+
+    // Trying again reads the Place hours afresh, and the day is worked out
+    // from the read that succeeds.
+    await tester.tap(find.byKey(const Key('planning_timeline_read_retry')));
+    await tester.pump();
+    expect(attempts.length, 2);
+    attempts.last.complete(const {});
+    await _pumpUntil(tester, () => _hasTimeline(tester));
+    expect(find.byType(DayTimeline), findsOneWidget);
+  });
+
   group('wide layout', () {
     Future<void> pumpAtWidth(WidgetTester tester, double width) async {
       tester.view.physicalSize = Size(width, 1600);
@@ -343,6 +449,7 @@ void main() {
         ProviderScope(
           overrides: [
             planningTimeContextsProvider.overrideWith((_) async => const {}),
+          planningPlaceHoursProvider.overrideWith((_) async => const {}),
             planningTimeWindowsProvider.overrideWith((_) async => const {}),
             planningSprintMarksProvider.overrideWith((_) async => const []),
             // Which Outcomes are Timeboxed (issue #923). Stubbed: a live Drift

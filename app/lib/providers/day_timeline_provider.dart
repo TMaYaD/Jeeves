@@ -4,7 +4,8 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/action_place_and_time_window.dart' show ActionTimeWindow;
+import '../models/action_place_and_time_window.dart'
+    show ActionPlaceHours, ActionTimeWindow;
 import '../models/day_timeline.dart';
 import '../models/time_context.dart';
 import 'database_provider.dart';
@@ -105,6 +106,14 @@ final planningTimeContextsProvider =
 final planningTimeWindowsProvider =
     FutureProvider.autoDispose<Map<String, ActionTimeWindow>>((ref) {
   return ref.watch(databaseProvider).actionDao.getCurrentTimeWindows();
+});
+
+/// The hours of the named Place each Outcome's current Action is at, read
+/// once when the planning completion screen opens, for the same reason as
+/// [planningTimeContextsProvider].
+final planningPlaceHoursProvider =
+    FutureProvider.autoDispose<Map<String, ActionPlaceHours>>((ref) {
+  return ref.watch(databaseProvider).actionDao.getCurrentPlaceHours();
 });
 
 /// The recorded Sprints, read once when the planning completion screen opens,
