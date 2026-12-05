@@ -224,7 +224,8 @@ void main() {
     expect(hours[outcomeId]!.hours.location!.name, 'Europe/Berlin');
   });
 
-  test('editing the window the Place uses re-emits the read', () async {    final windowId = await createWindow('Store hours');
+  test('editing the window the Place uses re-emits the read', () async {
+    final windowId = await createWindow('Store hours');
     final placeId = await createPlace('Hardware store');
     await seedOutcome('a1');
     await db.actionDao.setNamedPlace('a1', placeId);

@@ -295,7 +295,8 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     // them names this Outcome; otherwise it is the Action's own time window.
     final governedByPlaceHours =
         ref.watch(placeHoursProvider).value?.containsKey(current.id) ?? false;
-    final notOpenSubject = governedByPlaceHours ? 'Its place' : 'Its time window';
+    final notOpenSubject =
+        governedByPlaceHours ? 'Its place' : 'Its time window';
     return OutcomeReviewCard(
       key: ValueKey(current.id),
       todo: current,
