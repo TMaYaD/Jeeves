@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
@@ -27,6 +28,9 @@ import '../test_helpers.dart';
 
 const _notTomorrow = 'Its time window does not open tomorrow';
 const _notBeforeShutdown = 'Its time window does not open before Evening Shutdown';
+const _placeNotTomorrow = 'Its place does not open tomorrow';
+const _placeNotBeforeShutdown =
+    'Its place does not open before Evening Shutdown';
 
 class _StubPlanningNotifier extends FocusSessionPlanningNotifier {
   @override
@@ -94,6 +98,28 @@ void main() {
       final action = await db.actionDao.getCurrentAction('passport');
       await db.actionDao
           .setTimeContext(action!.id, TimeContext.create(days: {weekday})!);
+    });
+  }
+
+  /// Monday to Friday, 11:00 to 20:00, with no zone.
+  final storeHours = TimeWindowHours.create({
+    for (var day = 1; day <= 5; day++)
+      day: (startMinute: 11 * 60, endMinute: 20 * 60),
+  })!;
+
+  /// Puts the Outcome's current Action at a named Place with [storeHours].
+  Future<void> givePlace(WidgetTester tester) async {
+    await tester.runAsync(() async {
+      final placeId = await db.placeDao.createNamedPlace(
+        name: 'Hardware store',
+        latitudeDegrees: 52.37,
+        longitudeDegrees: 4.89,
+        radiusMeters: 150,
+        userId: 'local',
+      );
+      await db.placeDao.setPlaceHours(placeId: placeId!, hours: storeHours);
+      final action = await db.actionDao.getCurrentAction('passport');
+      await db.actionDao.setNamedPlace(action!.id, placeId);
     });
   }
 
@@ -379,6 +405,83 @@ void main() {
         isNull,
         reason: 'the ritual committed');
     expect(await rolloverIds(tester), contains('passport'));
+    await unmount(tester);
+  });
+
+  // 2026-11-28 is a Saturday, 2026-11-29 a Sunday: the store is shut on both.
+
+  testWidgets('a Place shut tomorrow: Roll Over says so and still rolls over',
+      (tester) async {
+    await givePlace(tester);
+    await pumpApp(tester, '/shutdown', clock: DateTime(2026, 11, 28, 20));
+    await tapNextStep(tester);
+
+    expect(find.text(_placeNotTomorrow), findsOneWidget);
+    expect(find.text(_notTomorrow), findsNothing);
+    await rollOverAndClose(tester);
+    await unmount(tester);
+  });
+
+  testWidgets("an Action's own time wins over its Place's hours",
+      (tester) async {
+    await givePlace(tester);
+    await giveWindow(tester, DateTime.wednesday);
+    await pumpApp(tester, '/shutdown', clock: DateTime(2026, 11, 28, 20));
+    await tapNextStep(tester);
+
+    expect(find.text(_notTomorrow), findsOneWidget);
+    expect(find.text(_placeNotTomorrow), findsNothing);
+    await rollOverAndClose(tester);
+    await unmount(tester);
+  });
+
+  testWidgets('a Place that opens tomorrow shows Roll Over as before',
+      (tester) async {
+    await givePlace(tester);
+    await pumpApp(tester, '/shutdown', clock: DateTime(2026, 11, 29, 20));
+    await tapNextStep(tester);
+
+    expect(find.text(_placeNotTomorrow), findsNothing);
+    expect(find.text(_notTomorrow), findsNothing);
+    await rollOverAndClose(tester);
+    await unmount(tester);
+  });
+
+  testWidgets('an ordinary shutdown names the work whose Place is shut, and '
+      'leaves it out of the next plan', (tester) async {
+    await tester.runAsync(settleOutcome);
+    await givePlace(tester);
+    await pumpApp(tester, '/shutdown', clock: DateTime(2026, 11, 28, 20));
+
+    expect(find.textContaining('MORE WORK WHEN ITS TIME OPENS'), findsOneWidget);
+    expect(find.textContaining('MORE WORK LATER'), findsNothing);
+    expect(find.text('These stay on Next and are left out of your next plan.'),
+        findsOneWidget);
+
+    await tapNextStep(tester);
+    await settleWithRealAsync(tester);
+    await tapCloseDay(tester);
+
+    expect(await tester.runAsync(() => db.focusSessionDao.getActiveSession()),
+        isNull,
+        reason: 'the ritual committed');
+    expect(await rolloverIds(tester), isNot(contains('passport')),
+        reason: 'its Place does not open on the day the next plan is for');
+    await unmount(tester);
+  });
+
+  testWidgets(
+      'launched by Daily Planning, the note speaks of the Place and of the '
+      'shutdown', (tester) async {
+    await givePlace(tester);
+    await pumpApp(tester, '/focus-session-planning',
+        clock: DateTime(2026, 11, 29, 9));
+    await tapText(tester, 'Begin Evening Shutdown');
+    await tapNextStep(tester);
+
+    expect(find.text('Roll Over'), findsOneWidget);
+    expect(find.text(_placeNotBeforeShutdown), findsOneWidget);
+    expect(find.text(_notBeforeShutdown), findsNothing);
     await unmount(tester);
   });
 }

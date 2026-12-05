@@ -21,6 +21,7 @@ import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/current_action_provider.dart';
 import 'package:jeeves/providers/evening_shutdown_provider.dart';
+import 'package:jeeves/providers/place_hours_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart'
     show shutdownThenPlanProvider, activeSessionSettlementsProvider;
 import 'package:jeeves/services/notification_service.dart';
@@ -1883,6 +1884,333 @@ void main() {
 
       expect(split.whenItOpens.map((t) => t.id), ['held']);
       expect(split.notCarriedOver, isEmpty);
+    });
+  });
+
+  group("rolloverTimeNotOpenOutcomeIdsProvider follows a Place's hours", () {
+    late GtdDatabase db;
+
+    /// Monday to Friday, 11:00 to 20:00, with no zone: read on the test
+    /// machine's clock.
+    final storeHours = TimeWindowHours.create({
+      for (var day = 1; day <= 5; day++)
+        day: (startMinute: 11 * 60, endMinute: 20 * 60),
+    })!;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      db = GtdDatabase(NativeDatabase.memory());
+    });
+
+    tearDown(() async => db.close());
+
+    ProviderContainer containerAt(DateTime clock) {
+      final container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWithValue(() => clock),
+      ]);
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    /// An Outcome with a current Action, whose Action is [actionId].
+    Future<String> outcome(String id) async {
+      await _insertTodo(db, id: id);
+      await seedCurrentAction(
+        db,
+        outcomeId: id,
+        text: 'work',
+        userId: _uid,
+        id: 'cur-$id',
+      );
+      return id;
+    }
+
+    Future<String> namedPlace(String name, {TimeWindowHours? hours}) async {
+      final placeId = await db.placeDao.createNamedPlace(
+        name: name,
+        latitudeDegrees: 52.37,
+        longitudeDegrees: 4.89,
+        radiusMeters: 150,
+        userId: _uid,
+      );
+      expect(placeId, isNotNull);
+      if (hours != null) {
+        await db.placeDao.setPlaceHours(placeId: placeId!, hours: hours);
+      }
+      return placeId!;
+    }
+
+    Future<void> attachWindow(String actionId, Map<int, DayHours> hours) async {
+      final windowId = await db.timeWindowDao
+          .createTimeWindow(name: 'W$actionId', hours: hours, userId: _uid);
+      await db.actionDao.setTimeWindow(actionId, windowId);
+    }
+
+    /// Reads the rule, waiting for every live source it depends on — the
+    /// current times, the Place's hours and the closing day. An answer that
+    /// arrives before the hours do would be an empty set that means nothing.
+    Future<Set<String>> read(ProviderContainer container) async {
+      final sub =
+          container.listen(rolloverTimeNotOpenOutcomeIdsProvider, (_, _) {});
+      addTearDown(sub.close);
+
+      Future<void> firstValue<T>(
+        ProviderListenable<AsyncValue<T>> provider,
+      ) {
+        final ready = Completer<void>();
+        final source = container.listen(provider, (_, next) {
+          if (next.hasValue && !ready.isCompleted) ready.complete();
+        }, fireImmediately: true);
+        addTearDown(source.close);
+        return ready.future.timeout(const Duration(seconds: 5));
+      }
+
+      await Future.wait([
+        firstValue(currentTimesProvider),
+        firstValue(placeHoursProvider),
+        firstValue(shutdownClosingDayProvider),
+      ]);
+      for (var i = 0; i < 200; i++) {
+        final value = sub.read();
+        if (value.hasValue) return value.requireValue;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      return sub.read().requireValue;
+    }
+
+    test("names the Outcome whose Place does not open on the next plan's day",
+        () async {
+      final store = await namedPlace('Hardware store', hours: storeHours);
+      final atStore = await outcome('store');
+      await db.actionDao.setNamedPlace('cur-$atStore', store);
+      // A Place with no hours hides nothing.
+      final bare = await namedPlace('Somewhere');
+      final atBare = await outcome('bare');
+      await db.actionDao.setNamedPlace('cur-$atBare', bare);
+      // An Action's own time wins over its Place's hours.
+      final ownTime = await outcome('own');
+      await db.actionDao.setNamedPlace('cur-$ownTime', store);
+      await attachWindow('cur-$ownTime', {
+        7: (startMinute: 9 * 60, endMinute: 17 * 60),
+      });
+
+      // Saturday 28 November 2026, 20:00: the next plan is for the Sunday.
+      expect(await read(containerAt(DateTime(2026, 11, 28, 20))), {'store'});
+    });
+
+    test('is empty when the Place opens on the day the next plan is for',
+        () async {
+      final store = await namedPlace('Hardware store', hours: storeHours);
+      final atStore = await outcome('store');
+      await db.actionDao.setNamedPlace('cur-$atStore', store);
+
+      // Sunday 29 November 2026, 20:00: the next plan is for the Monday, when
+      // the store opens.
+      expect(await read(containerAt(DateTime(2026, 11, 29, 20))), isEmpty);
+    });
+
+    test("follows Daily Planning's day when it launched the shutdown",
+        () async {
+      final store = await namedPlace('Hardware store', hours: storeHours);
+      final atStore = await outcome('store');
+      await db.actionDao.setNamedPlace('cur-$atStore', store);
+
+      // Sunday 09:00: the plan being made is for the Sunday, when the store
+      // is shut.
+      final sunday = containerAt(DateTime(2026, 11, 29, 9));
+      sunday.read(shutdownThenPlanProvider.notifier).set(true);
+      expect(await read(sunday), {'store'});
+
+      // Monday 09:00: the plan being made is for the Monday, when it opens.
+      final monday = containerAt(DateTime(2026, 11, 30, 9));
+      monday.read(shutdownThenPlanProvider.notifier).set(true);
+      expect(await read(monday), isEmpty);
+    });
+  });
+
+  group("Close Day follows a Place's hours", () {
+    late GtdDatabase db;
+
+    /// Monday to Friday, 11:00 to 20:00, with no zone: read on the test
+    /// machine's clock.
+    final storeHours = TimeWindowHours.create({
+      for (var day = 1; day <= 5; day++)
+        day: (startMinute: 11 * 60, endMinute: 20 * 60),
+    })!;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      db = GtdDatabase(NativeDatabase.memory());
+    });
+
+    tearDown(() async => db.close());
+
+    ProviderContainer containerAt(DateTime clock) {
+      final container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWithValue(() => clock),
+      ]);
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    Future<String> namedPlace(String name, {TimeWindowHours? hours}) async {
+      final placeId = await db.placeDao.createNamedPlace(
+        name: name,
+        latitudeDegrees: 52.37,
+        longitudeDegrees: 4.89,
+        radiusMeters: 150,
+        userId: _uid,
+      );
+      expect(placeId, isNotNull);
+      if (hours != null) {
+        await db.placeDao.setPlaceHours(placeId: placeId!, hours: hours);
+      }
+      return placeId!;
+    }
+
+    /// Settles [id] as "more work later" and puts its current Action at
+    /// [placeId], with a named window on [windowDay] when one is given.
+    Future<void> settledAt(
+      String sessionId, {
+      required String id,
+      String? placeId,
+      int? windowDay,
+    }) async {
+      await _settleInSession(db, sessionId: sessionId, taskId: id);
+      await _seedNextMove(db, id);
+      final actionId = 'cur-$id';
+      if (placeId != null) {
+        await db.actionDao.setNamedPlace(actionId, placeId);
+      }
+      if (windowDay != null) {
+        final windowId = await db.timeWindowDao.createTimeWindow(
+          name: 'W$id',
+          hours: {windowDay: (startMinute: 9 * 60, endMinute: 17 * 60)},
+          userId: _uid,
+        );
+        await db.actionDao.setTimeWindow(actionId, windowId);
+      }
+    }
+
+    /// A session that started on the morning of [day], so an ordinary
+    /// shutdown closes [day] and rolls over to the next day.
+    Future<String> session(List<String> taskIds, DateTime day) =>
+        db.focusSessionDao.openSession(
+          userId: _uid,
+          taskIds: taskIds,
+          now: DateTime(day.year, day.month, day.day, 9),
+        );
+
+    Future<List<String>> rolloverIds() =>
+        db.focusSessionDao.getLastClosedSessionRolloverTaskIds();
+
+    test("leaves out work whose Place does not open on the next plan's day",
+        () async {
+      final store = await namedPlace('Hardware store', hours: storeHours);
+      final bare = await namedPlace('Somewhere');
+      final saturday = DateTime(2026, 11, 28);
+
+      await _insertTodo(db, id: 'store');
+      await _insertTodo(db, id: 'bare');
+      await _insertTodo(db, id: 'own');
+      final sessionId = await session(['store', 'bare', 'own'], saturday);
+      await settledAt(sessionId, id: 'store', placeId: store);
+      await settledAt(sessionId, id: 'bare', placeId: bare);
+      // An Action's own time wins: a Sunday window opens tomorrow.
+      await settledAt(sessionId, id: 'own', placeId: store, windowDay: 7);
+
+      await containerAt(DateTime(2026, 11, 28, 20))
+          .read(eveningShutdownProvider.notifier)
+          .closeDay();
+
+      final rollover = await rolloverIds();
+      expect(rollover, isNot(contains('store')),
+          reason: 'the store does not open on the Sunday');
+      expect(rollover, contains('bare'),
+          reason: 'a Place with no hours hides nothing');
+      expect(rollover, contains('own'),
+          reason: "the Action's own time wins over its Place's hours");
+    });
+
+    test("carries over work whose Place opens on the next plan's day",
+        () async {
+      final store = await namedPlace('Hardware store', hours: storeHours);
+      final sunday = DateTime(2026, 11, 29);
+
+      await _insertTodo(db, id: 'store');
+      final sessionId = await session(['store'], sunday);
+      await settledAt(sessionId, id: 'store', placeId: store);
+
+      await containerAt(DateTime(2026, 11, 29, 20))
+          .read(eveningShutdownProvider.notifier)
+          .closeDay();
+
+      expect(await rolloverIds(), contains('store'),
+          reason: 'the store opens on the Monday');
+    });
+
+    test("a Place that opens every day, with the Action's own window on "
+        'another day, is still left out', () async {
+      final always = await namedPlace(
+        'Corner shop',
+        hours: TimeWindowHours.create({
+          for (var day = 1; day <= 7; day++)
+            day: (startMinute: 9 * 60, endMinute: 17 * 60),
+        })!,
+      );
+      final saturday = DateTime(2026, 11, 28);
+
+      await _insertTodo(db, id: 'own');
+      final sessionId = await session(['own'], saturday);
+      await settledAt(sessionId, id: 'own', placeId: always, windowDay: 3);
+
+      await containerAt(DateTime(2026, 11, 28, 20))
+          .read(eveningShutdownProvider.notifier)
+          .closeDay();
+
+      expect(await rolloverIds(), isNot(contains('own')),
+          reason: "the Action's own window does not open on the Sunday");
+    });
+
+    test('a tapped Roll Over carries over even when the Place is shut', () async {
+      final store = await namedPlace('Hardware store', hours: storeHours);
+      final saturday = DateTime(2026, 11, 28);
+
+      await _insertTodo(db, id: 'store');
+      final sessionId = await session(['store'], saturday);
+      await settledAt(sessionId, id: 'store', placeId: store);
+
+      final container = containerAt(DateTime(2026, 11, 28, 20));
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      // The user reads the note and taps Roll Over anyway.
+      notifier.rolloverTask('store');
+      await notifier.closeDay();
+
+      expect(await rolloverIds(), contains('store'),
+          reason: 'an explicit choice always wins over the implied one');
+    });
+
+    test("Daily Planning's own day answers when it launched the shutdown",
+        () async {
+      final store = await namedPlace('Hardware store', hours: storeHours);
+      final sunday = DateTime(2026, 11, 29);
+
+      await _insertTodo(db, id: 'store');
+      final sessionId = await session(['store'], sunday);
+      await settledAt(sessionId, id: 'store', placeId: store);
+
+      final planning = containerAt(DateTime(2026, 11, 29, 9));
+      planning.read(shutdownThenPlanProvider.notifier).set(true);
+      await planning.read(eveningShutdownProvider.notifier).closeDay();
+
+      expect(await rolloverIds(), isNot(contains('store')),
+          reason: 'the store does not open on the Sunday being planned');
     });
   });
 }

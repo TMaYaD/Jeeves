@@ -6,7 +6,8 @@
 /// and the Place's hours do not apply to it.
 ///
 /// Hiding is on Next, and Up Next reads the hours against the day being
-/// planned. Neither reads the location: an Outcome at a Place with hours
+/// planned. Evening Shutdown reads them too, against the day the next plan is
+/// for. None of them reads the location: an Outcome at a Place with hours
 /// leaves Next while those hours are closed, even while the user is standing
 /// at the Place.
 library;

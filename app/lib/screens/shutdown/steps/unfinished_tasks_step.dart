@@ -8,6 +8,7 @@ import '../../../services/clarification_service.dart';
 import '../../../models/time_choice.dart';
 import '../../../models/time_context.dart';
 import '../../../providers/evening_shutdown_provider.dart';
+import '../../../providers/place_hours_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../widgets/defer_chooser_sheet.dart';
 import '../../../widgets/process_to_handlers.dart';
@@ -33,9 +34,9 @@ import '../../../providers/task_detail_provider.dart';
 ///   "Roll Over to Tomorrow" for an ordinary shutdown, and plain "Roll Over"
 ///   when Daily Planning launched this shutdown ([shutdownThenPlanProvider]),
 ///   because the next plan is then minutes away, not tomorrow's.
-///   When the Outcome's time window does not open on that day, the Roll Over
-///   choice says so ([rolloverTimeNotOpenOutcomeIdsProvider]); the rollover is
-///   unchanged.
+///   When the Outcome's time does not open on that day — its time window, or
+///   the hours of the named Place it is at — the Roll Over choice says so
+///   ([rolloverTimeNotOpenOutcomeIdsProvider]); the rollover is unchanged.
 /// - Return to Next → clears the daily selection; task reappears in
 ///   tomorrow's planning session.
 /// - Defer → opens the chooser: to a Time context on the Outcome's current
@@ -290,6 +291,11 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         .value
         ?.contains(current.id) ??
         false;
+    // The Place's hours are the time that governs when the store's read of
+    // them names this Outcome; otherwise it is the Action's own time window.
+    final governedByPlaceHours =
+        ref.watch(placeHoursProvider).value?.containsKey(current.id) ?? false;
+    final notOpenSubject = governedByPlaceHours ? 'Its place' : 'Its time window';
     return OutcomeReviewCard(
       key: ValueKey(current.id),
       todo: current,
@@ -327,8 +333,8 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             color: const Color(0xFF2563EB),
             note: rolloverTimeNotOpen
                 ? (launchedByDailyPlanning
-                    ? 'Its time window does not open before Evening Shutdown'
-                    : 'Its time window does not open tomorrow')
+                    ? '$notOpenSubject does not open before Evening Shutdown'
+                    : '$notOpenSubject does not open tomorrow')
                 : null,
             onTap: () {
               if (_resolutionInFlight) return;
