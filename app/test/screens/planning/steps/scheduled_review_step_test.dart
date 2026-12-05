@@ -449,7 +449,7 @@ void main() {
         ProviderScope(
           overrides: [
             planningTimeContextsProvider.overrideWith((_) async => const {}),
-          planningPlaceHoursProvider.overrideWith((_) async => const {}),
+            planningPlaceHoursProvider.overrideWith((_) async => const {}),
             planningTimeWindowsProvider.overrideWith((_) async => const {}),
             planningSprintMarksProvider.overrideWith((_) async => const []),
             // Which Outcomes are Timeboxed (issue #923). Stubbed: a live Drift
