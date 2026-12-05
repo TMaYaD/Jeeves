@@ -322,6 +322,68 @@ class _BlockingClarificationService extends DaoClarificationService {
   }
 }
 
+/// A [ClarificationService] whose n-m writes park on [gate], so a test can
+/// observe the screen while a destination or the closing verdict is still
+/// being saved. Real service underneath — see [_FailingClarificationService].
+///
+/// The three n-m writes are overridden together because the surface's escapes
+/// must hold for *every* one of them: a destination ([carveOutcome]) and both
+/// verdicts ([completeCaptureClarification], [discardCapture]).
+class _BlockingNmClarificationService extends DaoClarificationService {
+  _BlockingNmClarificationService(super.db, this.gate);
+
+  final Future<void> gate;
+
+  @override
+  Future<String> carveOutcome(
+    String captureId, {
+    required String userId,
+    required String title,
+    RoutingKind? to,
+    String? notes,
+    DateTime? dueDate,
+    OutcomePriority? priority,
+    ActionDraft? action,
+    Set<String>? personTagIds,
+    FollowUpChange? followUp,
+    Set<String> tagIds = const {},
+    String? outcomeId,
+    DateTime? now,
+  }) async {
+    await gate;
+    return super.carveOutcome(
+      captureId,
+      userId: userId,
+      title: title,
+      to: to,
+      notes: notes,
+      dueDate: dueDate,
+      priority: priority,
+      action: action,
+      personTagIds: personTagIds,
+      followUp: followUp,
+      tagIds: tagIds,
+      outcomeId: outcomeId,
+      now: now,
+    );
+  }
+
+  @override
+  Future<void> completeCaptureClarification(
+    String captureId, {
+    DateTime? now,
+  }) async {
+    await gate;
+    return super.completeCaptureClarification(captureId, now: now);
+  }
+
+  @override
+  Future<void> discardCapture(String captureId, {DateTime? now}) async {
+    await gate;
+    return super.discardCapture(captureId, now: now);
+  }
+}
+
 /// Whether the app-bar back button is currently tappable.
 bool _backEnabled(WidgetTester tester) =>
     tester
@@ -457,6 +519,42 @@ Widget _buildApp(
     ),
   );
 }
+
+/// The n-m choices whose save must hold the screen's escapes (#1254).
+///
+/// A destination ([_NmChoice.endsClarify] false) carves an Outcome and leaves
+/// the Capture in the Inbox; a verdict ends the clarify act and the screen
+/// leaves with it.
+class _NmChoice {
+  const _NmChoice({
+    required this.label,
+    this.linkedOutcome = false,
+    this.needsTitle = false,
+    this.endsClarify = false,
+  });
+
+  final String label;
+
+  /// Whether the Capture already claims an Outcome — which is what turns the
+  /// verdict into "Done with this Capture" and collapses the form.
+  final bool linkedOutcome;
+
+  /// Whether the form must name an Outcome first, so the destination is live.
+  final bool needsTitle;
+
+  final bool endsClarify;
+}
+
+const _nmChoices = <_NmChoice>[
+  // Someday opens no dialog, so it is the plainest destination to hold open.
+  _NmChoice(label: 'Someday', needsTitle: true),
+  _NmChoice(label: 'Discard Capture', endsClarify: true),
+  _NmChoice(
+    label: 'Done with this Capture',
+    linkedOutcome: true,
+    endsClarify: true,
+  ),
+];
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -666,6 +764,175 @@ void main() {
         'Done with this Capture',
       ]);
     });
+
+    // #1254: in n-m mode the bar never told the screen it was saving, so Back
+    // stayed live while a destination or the closing verdict was written —
+    // the write then landed against a screen the user had already left, with
+    // no feedback and nowhere for a failure to report.
+    //
+    // Each choice is driven with the save held open, and then both ways: it
+    // succeeds, and it fails. The failure half is what shows the escapes come
+    // back — a guard that latched shut would strand the user on the screen.
+    for (final choice in _nmChoices) {
+      for (final succeeds in [true, false]) {
+        testWidgets(
+            'Back and platform back hold while "${choice.label}" is saved in n-m '
+            '(${succeeds ? 'and reopen when it lands' : 'and reopen when it fails'})',
+            (tester) async {
+          await db.captureDao
+              .insertCapture(_captureCompanion(id: 'x', title: 'Buy milk'));
+          if (choice.linkedOutcome) {
+            await db.todoDao.insertOutcome(
+              id: 'o1',
+              title: 'Buy milk',
+              userId: _userId,
+            );
+            await db.captureDao.linkOutcome('x', 'o1', _userId);
+          }
+
+          // The real provider is a live drift watch, which leaves a pending
+          // timer behind on dispose — so the link list is read once, inside
+          // `runAsync`, and fed as a one-shot stream.
+          final carved = choice.linkedOutcome
+              ? await tester.runAsync(
+                  () => db.captureDao.watchCarvedOutcomes('x').first,
+                )
+              : const <CarvedOutcome>[];
+
+          final gate = Completer<void>();
+          await tester.pumpWidget(_buildApp(
+            db,
+            'x',
+            clarificationService: _BlockingNmClarificationService(db, gate.future),
+            clarifyMode: ClarifyMode.nToM,
+            carvedOutcomes: Stream.value(carved!),
+          ));
+          await tester.pumpAndSettle();
+
+          // A destination carves an Outcome, so the form must name one —
+          // otherwise the buttons are disabled for a blank title and the tap
+          // below would prove nothing.
+          if (choice.needsTitle) {
+            await tester.enterText(
+                find.byKey(const Key('outcome_title')), 'Book the flights');
+            await tester.pumpAndSettle();
+          }
+
+          expect(_backEnabled(tester), isTrue,
+              reason: 'nothing is being saved yet');
+
+          await _scrollToButton(tester, choice.label);
+          await tester.tap(find.text(choice.label));
+          await tester.pump();
+
+          expect(_backEnabled(tester), isFalse,
+              reason: 'the escapes shut with the tap that started the write');
+
+          // Platform back is the escape no widget owns, so drive it for real
+          // rather than reading `canPop` off the PopScope. `pumpAndSettle`,
+          // not `pump`: the pop is an animated route transition, so one frame
+          // would leave the outgoing screen in the tree either way.
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(InboxClarifyScreen), findsOneWidget,
+              reason: 'system back must not pop the screen mid-write');
+
+          if (succeeds) {
+            gate.complete();
+          } else {
+            gate.completeError(StateError('write failed'));
+          }
+          await tester.pumpAndSettle();
+
+          if (succeeds && choice.endsClarify) {
+            // A verdict leaves: the screen pops itself once the write lands,
+            // so there is no back arrow left to reopen. This is also the proof
+            // that the guard stops the *user's* back and not the screen's own
+            // exit.
+            expect(find.byType(InboxClarifyScreen), findsNothing);
+            expect((await db.captureDao.getCapture('x'))!.clarifiedAt,
+                isNotNull);
+            return;
+          }
+
+          if (!succeeds) {
+            // The bar owns the tap, so it reports the failure itself.
+            expect(find.text('Operation failed. Please try again.'),
+                findsOneWidget);
+          }
+          expect(_backEnabled(tester), isTrue,
+              reason: 'the escapes reopen once the write has settled');
+
+          expect(find.byType(InboxClarifyScreen), findsOneWidget);
+          expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull,
+              reason: 'only a verdict ends the clarify act');
+          if (succeeds) {
+            // A destination carves one Outcome and leaves the Capture in the
+            // Inbox for the next one.
+            expect(await db.captureDao.outcomeIdsForCapture('x'), hasLength(1));
+          }
+
+          // And the escapes really work again.
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(InboxClarifyScreen), findsNothing);
+        });
+      }
+    }
+
+    // The escapes must shut with the tap, not a frame later: the guard has to
+    // be read when the back arrives, because a rebuild has not happened yet
+    // between the tap that starts a write and a back that lands in the same
+    // frame. The loop above pumps before it sends back, so it cannot see this
+    // window; this one does not pump at all.
+    for (final platformBack in [true, false]) {
+      testWidgets(
+          '${platformBack ? 'platform back' : 'the app-bar back arrow'} arriving '
+          'before the first rebuild does not leave while "Someday" is saved '
+          'in n-m', (tester) async {
+        await db.captureDao
+            .insertCapture(_captureCompanion(id: 'x', title: 'Buy milk'));
+
+        final gate = Completer<void>();
+        await tester.pumpWidget(_buildApp(
+          db,
+          'x',
+          clarificationService: _BlockingNmClarificationService(db, gate.future),
+          clarifyMode: ClarifyMode.nToM,
+          carvedOutcomes: Stream.value(const <CarvedOutcome>[]),
+        ));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+            find.byKey(const Key('outcome_title')), 'Book the flights');
+        await tester.pumpAndSettle();
+
+        await _scrollToButton(tester, 'Someday');
+        await tester.tap(find.text('Someday'));
+        // No pump: the screen has not rebuilt since the tap, so a guard that is
+        // only read at build time still says the screen may leave.
+        if (platformBack) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(
+              find.widgetWithIcon(IconButton, Icons.arrow_back_ios_new));
+        }
+        await tester.pumpAndSettle();
+
+        expect(find.byType(InboxClarifyScreen), findsOneWidget,
+            reason: 'the write is still in flight, so the screen must stay');
+        expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        // And the escape still works once the write has landed.
+        expect(_backEnabled(tester), isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(InboxClarifyScreen), findsNothing);
+      });
+    }
 
     for (final platformBack in [false, true]) {
       testWidgets(
