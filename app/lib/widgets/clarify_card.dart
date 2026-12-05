@@ -630,9 +630,14 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       debugPrint('ClarifyCard: saving the $field failed: $e');
       if (!mounted) return;
       setState(() {}); // the field has put its stored value back
-      _report("Couldn't save the $field. Try again.");
+      _report(_failedSaveMessage(field));
     }
   }
+
+  /// The one copy of the failed-save message, so the pickers' own failures
+  /// and the card's report read the same.
+  String _failedSaveMessage(String field) =>
+      "Couldn't save the $field. Try again.";
 
   /// Applies a pick of one autosaved attribute: it shows at once, and on an
   /// Outcome it is written straight away. A write that fails is reported and
@@ -669,7 +674,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<void> _saveAssignProject(String tagId) async {
     if (!_isCapture) {
-      await _tagNotifier.assignProject(tagId);
+      await _reportIfSaveFails(
+        'project',
+        () => _tagNotifier.assignProject(tagId),
+      );
       return;
     }
     final db = ref.read(databaseProvider);
@@ -682,7 +690,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<void> _saveClearProject() async {
     if (!_isCapture) {
-      await _tagNotifier.clearProject();
+      await _reportIfSaveFails('project', () => _tagNotifier.clearProject());
       return;
     }
     final db = ref.read(databaseProvider);
@@ -694,7 +702,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<void> _saveAssignContext(String tagId) async {
     if (!_isCapture) {
-      await _tagNotifier.assignContextTag(tagId);
+      await _reportIfSaveFails(
+        'labels',
+        () => _tagNotifier.assignContextTag(tagId),
+      );
       return;
     }
     final db = ref.read(databaseProvider);
@@ -707,7 +718,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<void> _saveRemoveContext(String tagId) async {
     if (!_isCapture) {
-      await _tagNotifier.removeContextTag(tagId);
+      await _reportIfSaveFails(
+        'labels',
+        () => _tagNotifier.removeContextTag(tagId),
+      );
       return;
     }
     final db = ref.read(databaseProvider);
@@ -976,6 +990,12 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           // the optional-tag hint.
           ProjectPickerWidget(
             currentTag: projectTag,
+            // Creating a Project is a change to the Outcome's project, so a
+            // creation that fails is reported here as one. A Capture's tags
+            // are hints, and the picker's other hosts keep today's behaviour.
+            onCreateFailed: _isCapture
+                ? null
+                : () => _report(_failedSaveMessage('project')),
             onAssign: (t) {
               _draftReplaceOfType(t, projectTags);
               unawaited(_saveAssignProject(t.id));

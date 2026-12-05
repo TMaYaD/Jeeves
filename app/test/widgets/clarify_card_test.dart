@@ -1213,6 +1213,203 @@ void main() {
       expect(find.text('@Alice'), findsNothing);
       expect(find.byType(PersonTagPickerSheet), findsNothing);
     });
+
+    // A project or label change that does not land must say so (#1259). The
+    // chips read the live tag stream, so what they show after a failure is
+    // already what is stored — only the message is missing.
+    group('a failed tag change is reported', () {
+      /// Lets the `unawaited` tag write reach the database and fail.
+      Future<void> settleSave(WidgetTester tester) async {
+        await tester.runAsync(() => pumpEventQueue());
+        await _pumpFrames(tester, frames: 4);
+      }
+
+      Future<void> failWritesTo(GtdDatabase db, String table, String event) =>
+          db.customStatement(
+            'CREATE TRIGGER ${table}_${event}_fails BEFORE $event ON $table '
+            "BEGIN SELECT RAISE(ABORT, '$table is unwritable'); END",
+          );
+
+      testWidgets('assigning a label that fails says so and stores no link',
+          (tester) async {
+        final todo = await _insertInboxTodo(db, id: 't-label-insert');
+        final ctx = await _insertTag(db, id: 'c1', name: 'home', type: 'context');
+
+        await tester.pumpWidget(_harness(
+          db,
+          todo: todo,
+          contextTags: [ctx],
+          taskTagsStream: tagsCtrl.stream,
+        ));
+        await tester.pumpAndSettle();
+
+        await failWritesTo(db, 'todo_tags', 'INSERT');
+        await _openContextCloud(tester);
+        await tester.tap(find.text('@home'));
+        await settleSave(tester);
+
+        expect(find.text("Couldn't save the labels. Try again."),
+            findsOneWidget);
+        expect(await _joinedTagIds(db, 't-label-insert'), isNot(contains('c1')));
+        final cloudChip = find.descendant(
+          of: find.byKey(const Key('context_tag_picker_cloud')),
+          matching: find.byKey(const Key('tag_chip_c1')),
+        );
+        expect(tester.widget<TagText>(cloudChip).selected, isFalse,
+            reason: 'the label is not applied, so the cloud must not badge it');
+      });
+
+      testWidgets('removing a label that fails says so and keeps the link',
+          (tester) async {
+        final todo = await _insertInboxTodo(db, id: 't-label-delete');
+        final ctx = await _insertTag(db, id: 'c1', name: 'home', type: 'context');
+        await _assignTag(db, todoId: 't-label-delete', tagId: 'c1');
+        tagsCtrl.add([ctx]);
+
+        await tester.pumpWidget(_harness(
+          db,
+          todo: todo,
+          contextTags: [ctx],
+          taskTagsStream: tagsCtrl.stream,
+        ));
+        await tester.pumpAndSettle();
+
+        await failWritesTo(db, 'todo_tags', 'DELETE');
+        // Tapping the applied chip in the picker's row removes it.
+        await tester.tap(find.text('@home'));
+        await settleSave(tester);
+
+        expect(find.text("Couldn't save the labels. Try again."),
+            findsOneWidget);
+        expect(await _joinedTagIds(db, 't-label-delete'), contains('c1'));
+        expect(find.text('@home'), findsOneWidget,
+            reason: 'the label is still applied, so it still shows');
+      });
+
+      testWidgets('switching project that fails says so and keeps the old '
+          'project', (tester) async {
+        final todo = await _insertInboxTodo(db, id: 't-proj-switch-fails');
+        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'project');
+        final p2 = await _insertTag(db, id: 'p2', name: 'Beta', type: 'project');
+        await _assignTag(db, todoId: 't-proj-switch-fails', tagId: 'p1');
+        tagsCtrl.add([p1]);
+
+        await tester.pumpWidget(_harness(
+          db,
+          todo: todo,
+          projectTags: [p1, p2],
+          taskTagsStream: tagsCtrl.stream,
+        ));
+        await tester.pumpAndSettle();
+
+        // The insert fails, so the removal of the old project must roll back
+        // with it — they are one transaction.
+        await failWritesTo(db, 'todo_tags', 'INSERT');
+        await tester.tap(find.text('Alpha'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Beta').last);
+        await settleSave(tester);
+
+        expect(find.text("Couldn't save the project. Try again."),
+            findsOneWidget);
+        final joined = await _joinedTagIds(db, 't-proj-switch-fails');
+        expect(joined, contains('p1'),
+            reason: 'the old project is still stored');
+        expect(joined, isNot(contains('p2')));
+        // The picker's own row, not a bare text finder: the dialog that just
+        // closed lists the same project names.
+        expect(
+          tester
+              .widget<ProjectPickerWidget>(find.byType(ProjectPickerWidget))
+              .currentTag
+              ?.name,
+          'Alpha',
+        );
+      });
+
+      testWidgets('removing the project that fails says so and keeps it',
+          (tester) async {
+        final todo = await _insertInboxTodo(db, id: 't-proj-remove-fails');
+        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'project');
+        await _assignTag(db, todoId: 't-proj-remove-fails', tagId: 'p1');
+        tagsCtrl.add([p1]);
+
+        await tester.pumpWidget(_harness(
+          db,
+          todo: todo,
+          projectTags: [p1],
+          taskTagsStream: tagsCtrl.stream,
+        ));
+        await tester.pumpAndSettle();
+
+        await failWritesTo(db, 'todo_tags', 'DELETE');
+        await tester.tap(find.text('Alpha'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove project'));
+        await settleSave(tester);
+
+        expect(find.text("Couldn't save the project. Try again."),
+            findsOneWidget);
+        expect(await _joinedTagIds(db, 't-proj-remove-fails'), contains('p1'));
+        expect(
+          tester
+              .widget<ProjectPickerWidget>(find.byType(ProjectPickerWidget))
+              .currentTag
+              ?.name,
+          'Alpha',
+        );
+      });
+
+      testWidgets('creating a project that fails says so and leaves no '
+          'project', (tester) async {
+        final todo = await _insertInboxTodo(db, id: 't-proj-create-fails');
+
+        await tester.pumpWidget(_harness(
+          db,
+          todo: todo,
+          taskTagsStream: tagsCtrl.stream,
+        ));
+        await tester.pumpAndSettle();
+
+        await failWritesTo(db, 'tags', 'INSERT');
+        await tester.tap(find.text('No project'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('New project'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'Gamma');
+        await tester.tap(find.text('Create'));
+        await settleSave(tester);
+
+        expect(find.text("Couldn't save the project. Try again."),
+            findsOneWidget);
+        expect(find.text('No project'), findsOneWidget);
+        expect(await _joinedTagIds(db, 't-proj-create-fails'), isEmpty);
+      });
+
+      testWidgets('a project picked after the Outcome is deleted is not '
+          'reported as a failed save', (tester) async {
+        final todo = await _insertInboxTodo(db, id: 't-proj-deleted');
+        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'project');
+
+        await tester.pumpWidget(_harness(
+          db,
+          todo: todo,
+          projectTags: [p1],
+          taskTagsStream: tagsCtrl.stream,
+        ));
+        await tester.pumpAndSettle();
+
+        await tester.runAsync(() => db.todoDao.deleteOutcome('t-proj-deleted'));
+        await tester.tap(find.text('No project'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Alpha').last);
+        await settleSave(tester);
+
+        expect(find.textContaining("Couldn't save"), findsNothing,
+            reason: 'a deleted Outcome is dropped silently, as it is today');
+        expect(await _joinedTagIds(db, 't-proj-deleted'), isEmpty);
+      });
+    });
   });
 
   // The card seeded its fields from the first subject it saw and then ignored
