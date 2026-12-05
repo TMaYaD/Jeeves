@@ -15,7 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jeeves/database/daos/habit_dao.dart'
+    show defaultNewHabitCommitment;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/habit_commitment.dart' show habitDayKey;
 import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
@@ -508,6 +511,98 @@ void main() {
     final resolved =
         await _real(tester, () => db.actionDao.placeAndTimeWindowFor(actionId));
     expect(resolved.place, isNull);
+  });
+
+  testWidgets('deleting a Place says how many Habits lose it, and they end '
+      'up without one', (tester) async {
+    // Two Habits at "Home", and no Action there at all.
+    late String placeId;
+    late String firstHabitId;
+    late String secondHabitId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+      final now = DateTime.now();
+      firstHabitId = await db.habitDao.createHabit(
+        userId: 'local',
+        title: 'Walk the dog',
+        today: habitDayKey(now),
+        now: now,
+        firstCommitment: defaultNewHabitCommitment,
+        placeId: placeId,
+      );
+      secondHabitId = await db.habitDao.createHabit(
+        userId: 'local',
+        title: 'Stretch',
+        today: habitDayKey(now),
+        now: now,
+        firstCommitment: defaultNewHabitCommitment,
+        placeId: placeId,
+      );
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('place_editor_delete')));
+    await _settle(tester);
+
+    // The confirm names the Habits, and no longer says no Action uses it.
+    expect(find.textContaining('2 Habits will lose it.'), findsOneWidget);
+    expect(find.textContaining('No Action'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    // Neither Habit carries a Place any more.
+    final habitPlaces =
+        await _real(tester, () => db.habitDao.watchHabitPlaces().first);
+    expect(habitPlaces.containsKey(firstHabitId), isFalse);
+    expect(habitPlaces.containsKey(secondHabitId), isFalse);
+  });
+
+  testWidgets('deleting a Place names the Action and the Habit that lose it',
+      (tester) async {
+    // An Outcome whose current Action is at "Home", and one Habit there.
+    late String placeId;
+    await _real(tester, () async {
+      final now = DateTime.now();
+      await db.into(db.todos).insert(TodosCompanion(
+            id: const Value('o1'),
+            title: const Value('Outcome o1'),
+            userId: const Value('local'),
+            intent: const Value('next'),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+      await seedCurrentAction(db,
+          outcomeId: 'o1', text: 'work on o1', userId: 'local');
+      final actionId = (await db.actionDao.getCurrentAction('o1'))!.id;
+      placeId = await makePlace('Home');
+      await db.actionDao.setNamedPlace(actionId, placeId);
+      await db.habitDao.createHabit(
+        userId: 'local',
+        title: 'Walk the dog',
+        today: habitDayKey(now),
+        now: now,
+        firstCommitment: defaultNewHabitCommitment,
+        placeId: placeId,
+      );
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('place_editor_delete')));
+    await _settle(tester);
+
+    expect(
+      find.textContaining('1 Action and 1 Habit will lose it.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a Place carries hours of its own, and Manage Places says so',

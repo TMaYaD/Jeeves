@@ -34,6 +34,25 @@ import 'place_point_input.dart';
 import 'time_window_editor_sheet.dart';
 import 'time_zone_picker_sheet.dart';
 
+/// What the delete confirmation says about what loses the Place.
+///
+/// An Action carries a Place, and so does a Habit: the delete clears both, so
+/// the confirmation names both counts. A Place nothing uses says so.
+String placeDeleteConsequence({
+  required int actionCount,
+  required int habitCount,
+}) {
+  if (actionCount == 0 && habitCount == 0) {
+    return 'No Action or Habit uses it.';
+  }
+  final parts = <String>[
+    if (actionCount > 0)
+      '$actionCount ${actionCount == 1 ? 'Action' : 'Actions'}',
+    if (habitCount > 0) '$habitCount ${habitCount == 1 ? 'Habit' : 'Habits'}',
+  ];
+  return '${parts.join(' and ')} will lose it.';
+}
+
 /// The value the time window dropdown carries for "make a new window".
 ///
 /// A window id is a UUID, so this never names a real window.
@@ -497,14 +516,18 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
   Future<void> _delete() async {
     final place = widget.place;
     if (place == null) return;
+    // Read before the first await: the sheet may be dismissed while the
+    // count is in flight, and the database must outlive it.
+    final db = ref.read(databaseProvider);
+    final habitCount = await db.placeDao.countHabitsUsingPlace(place.id);
+    if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
-        final consequence = place.useCount == 0
-            ? 'No Action uses it.'
-            : place.useCount == 1
-                ? '1 Action will lose it.'
-                : '${place.useCount} Actions will lose it.';
+        final consequence = placeDeleteConsequence(
+          actionCount: place.useCount,
+          habitCount: habitCount,
+        );
         return AlertDialog(
           title: Text('Delete ${place.name}?'),
           content: Text('$consequence This cannot be undone.'),
@@ -526,7 +549,6 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
     if (confirmed != true || !mounted) return;
     // Read before the first await: the sheet may be dismissed while the
     // delete is in flight, and the notifier must outlive it.
-    final db = ref.read(databaseProvider);
     final arrivalIds = ref.read(arrivalPlaceIdsProvider.notifier);
     await db.placeDao.deletePlace(place.id);
     // The Place is gone: its id must not come back with the next write. A
