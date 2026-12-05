@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/vacation.dart';
+import '../services/vacation_silence_cache.dart';
 import '../utils/uuid.dart';
 import 'clock_provider.dart';
 import 'focus_session_planning_settings_provider.dart';
@@ -119,6 +120,18 @@ final currentVacationProvider = Provider<VacationSilence?>((ref) {
     }
   }
   return current;
+});
+
+/// Keeps the device-local silence cache in step with the silences, so an
+/// arrival and a tap on Snooze — both of which run with no database — know a
+/// Vacation is on. Watched from `JeevesApp.build`; nothing else reads it.
+///
+/// The silences are watched, not listened to: a provider nothing watches is not
+/// kept fresh, and this one must stay fresh for the whole app.
+final vacationSilenceCacheWriterProvider = Provider<void>((ref) {
+  final silences = ref.watch(vacationSilencesProvider);
+  if (silences == null) return;
+  unawaited(writeVacationSilenceCache(silences));
 });
 
 /// The writes a user can make to a Vacation.

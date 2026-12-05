@@ -2,7 +2,11 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/models/vacation.dart';
+import 'package:jeeves/providers/nudge_action_outbox.dart'
+    show kNudgeActionOutboxKeyPrefix;
 import 'package:jeeves/services/ritual_notification_response_handler.dart';
+import 'package:jeeves/services/vacation_silence_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
@@ -151,5 +155,63 @@ void main() {
     expect(ritualSkipActionLabel(RitualId.weeklyReview), 'Skip this week');
     expect(ritualSkipActionLabel(RitualId.dailyPlanning), 'Skip today');
     expect(ritualSkipActionLabel(RitualId.eveningShutdown), 'Skip today');
+  });
+
+  group('a Vacation', () {
+    /// Quiet from [from] to [to].
+    Future<void> silence(DateTime from, DateTime to) =>
+        writeVacationSilenceCache([
+          VacationSilence(
+            vacation: Vacation(
+              id: 'v',
+              firstDay: DateTime.utc(from.year, from.month, from.day),
+              lastDay: DateTime.utc(to.year, to.month, to.day),
+            ),
+            start: from,
+            end: to,
+          ),
+        ]);
+
+    Future<bool> snoozeWasRecorded() async {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs
+          .getKeys()
+          .any((key) => key.startsWith(kNudgeActionOutboxKeyPrefix));
+    }
+
+    test('a snooze that expires inside the silence sets no alarm', () async {
+      await silence(tappedAt, tappedAt.add(const Duration(hours: 2)));
+
+      await tap(kNotificationActionSnooze,
+          payloadFor(RitualId.dailyPlanning, DateTime(2026, 11, 11, 8)));
+
+      expect(service.pending, isEmpty);
+      expect(await snoozeWasRecorded(), isTrue,
+          reason: 'the snooze is still recorded');
+    });
+
+    test('a notification delivered before the Vacation was set is silenced '
+        'too', () async {
+      final payload =
+          payloadFor(RitualId.dailyPlanning, DateTime(2026, 11, 11, 8));
+      // The Vacation is set after the notification was planned and delivered.
+      await silence(tappedAt, tappedAt.add(const Duration(hours: 2)));
+
+      await tap(kNotificationActionSnooze, payload);
+
+      expect(service.pending, isEmpty);
+    });
+
+    test('a snooze that expires outside the silence behaves as before',
+        () async {
+      await silence(tappedAt.add(const Duration(days: 1)),
+          tappedAt.add(const Duration(days: 2)));
+
+      await tap(kNotificationActionSnooze,
+          payloadFor(RitualId.dailyPlanning, DateTime(2026, 11, 11, 8)));
+
+      expect(service.pending[ritualSnoozeNotificationId(RitualId.dailyPlanning)]
+          ?.fireAt, tappedAt.add(const Duration(minutes: 60)));
+    });
   });
 }

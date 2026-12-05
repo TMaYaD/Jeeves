@@ -17,6 +17,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../models/habit_commitment.dart' show habitDayKey;
 import 'arrival_snapshot.dart';
 import 'arrival_visit_rule.dart';
+import 'vacation_silence_cache.dart' show isSilencedByVacation;
 import 'geofence_registrar.dart' show arrivalGeofenceIdPrefix;
 import 'notification_ids.dart';
 
@@ -206,10 +207,14 @@ Future<void> _handleArrivalEventNow({
     return;
   }
 
+  // A Vacation silences arrivals too: the visit is still recorded, and it is
+  // not marked as told, so an arrival after the Vacation may tell the user.
+  final silenced = await isSilencedByVacation(nowUtc);
   final result = onEnter(
     visits[placeId],
     nowUtc: nowUtc,
-    somethingDue: place.dueCount > 0 || habitTitlesToday.isNotEmpty,
+    somethingDue: !silenced &&
+        (place.dueCount > 0 || habitTitlesToday.isNotEmpty),
   );
   final before = visits[placeId];
   visits[placeId] = result.visit;
