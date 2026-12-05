@@ -34,7 +34,8 @@ void main() {
         '4153270b-5e11-5dbf-8219-7c74c43de966');
   });
 
-  test('the ids a hand edit derives are pinned', () {    // Two devices that read the same hand edit create one Action: the id says
+  test('the ids a hand edit derives are pinned', () {
+    // Two devices that read the same hand edit create one Action: the id says
     // what was typed, not who typed it.
     expect(vaultHandEditedActionIdFor(_outcomeId, 'call Sam', 0),
         '83fd30b3-6d23-5281-a5fd-4d151741c45f');
