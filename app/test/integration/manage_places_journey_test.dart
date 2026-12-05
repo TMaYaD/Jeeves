@@ -562,6 +562,39 @@ void main() {
     expect(habitPlaces.containsKey(secondHabitId), isFalse);
   });
 
+  testWidgets('pressing Delete place twice opens one confirmation, and '
+      'confirming closes the editor', (tester) async {
+    late String placeId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+
+    // Two presses arrive while the Habit count is still being read. A second
+    // press must not start a second confirmation.
+    final deleteButton = tester.widget<TextButton>(
+      find.byKey(const Key('place_editor_delete')),
+    );
+    deleteButton.onPressed!();
+    deleteButton.onPressed!();
+    await _settle(tester);
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('place_editor_delete')), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    final places = await _real(tester, () => db.select(db.places).get());
+    expect(places, isEmpty);
+  });
+
   testWidgets('deleting a Place names the Action and the Habit that lose it',
       (tester) async {
     // An Outcome whose current Action is at "Home", and one Habit there.

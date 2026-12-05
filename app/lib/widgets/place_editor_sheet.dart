@@ -115,6 +115,12 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
       PlaceArea.defaultRadiusMeters;
   bool _saving = false;
 
+  /// Whether a delete is already counting, asking or writing.
+  ///
+  /// The Habit count is read before the confirmation opens, so a second press
+  /// can arrive while that read is in flight. Only one delete may run.
+  bool _deleting = false;
+
   /// Where the Place's hours come from.
   _PlaceHoursChoice _hoursChoice = _PlaceHoursChoice.none;
 
@@ -515,53 +521,58 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
 
   Future<void> _delete() async {
     final place = widget.place;
-    if (place == null) return;
-    // Read before the first await: the sheet may be dismissed while the
-    // count is in flight, and the database must outlive it.
-    final db = ref.read(databaseProvider);
-    final habitCount = await db.placeDao.countHabitsUsingPlace(place.id);
-    if (!mounted) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        final consequence = placeDeleteConsequence(
-          actionCount: place.useCount,
-          habitCount: habitCount,
-        );
-        return AlertDialog(
-          title: Text('Delete ${place.name}?'),
-          content: Text('$consequence This cannot be undone.'),
-          actions: [
-            TextButton(
-              key: const Key('place_editor_delete_cancel'),
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Keep'),
-            ),
-            FilledButton(
-              key: const Key('place_editor_delete_confirm'),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed != true || !mounted) return;
-    // Read before the first await: the sheet may be dismissed while the
-    // delete is in flight, and the notifier must outlive it.
-    final arrivalIds = ref.read(arrivalPlaceIdsProvider.notifier);
-    await db.placeDao.deletePlace(place.id);
-    // The Place is gone: its id must not come back with the next write. A
-    // phone that would not keep the record is said in the log; the editor
-    // closes all the same, because the Place it edits is gone.
+    if (place == null || _deleting) return;
+    _deleting = true;
     try {
-      await arrivalIds.forget(place.id);
-    } on ArrivalPreferenceWriteFailed catch (error) {
-      debugPrint('The arrival record still names the deleted Place: $error');
+      // Read before the first await: the sheet may be dismissed while the
+      // count is in flight, and the database must outlive it.
+      final db = ref.read(databaseProvider);
+      final habitCount = await db.placeDao.countHabitsUsingPlace(place.id);
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          final consequence = placeDeleteConsequence(
+            actionCount: place.useCount,
+            habitCount: habitCount,
+          );
+          return AlertDialog(
+            title: Text('Delete ${place.name}?'),
+            content: Text('$consequence This cannot be undone.'),
+            actions: [
+              TextButton(
+                key: const Key('place_editor_delete_cancel'),
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Keep'),
+              ),
+              FilledButton(
+                key: const Key('place_editor_delete_confirm'),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          );
+        },
+      );
+      if (confirmed != true || !mounted) return;
+      // Read before the first await: the sheet may be dismissed while the
+      // delete is in flight, and the notifier must outlive it.
+      final arrivalIds = ref.read(arrivalPlaceIdsProvider.notifier);
+      await db.placeDao.deletePlace(place.id);
+      // The Place is gone: its id must not come back with the next write. A
+      // phone that would not keep the record is said in the log; the editor
+      // closes all the same, because the Place it edits is gone.
+      try {
+        await arrivalIds.forget(place.id);
+      } on ArrivalPreferenceWriteFailed catch (error) {
+        debugPrint('The arrival record still names the deleted Place: $error');
+      }
+      if (!mounted) return;
+      // A deleted Place is not a saved Place: the editor answers nothing.
+      Navigator.pop(context);
+    } finally {
+      _deleting = false;
     }
-    if (!mounted) return;
-    // A deleted Place is not a saved Place: the editor answers nothing.
-    Navigator.pop(context);
   }
 
   /// The dropdown of the user's named time windows.
