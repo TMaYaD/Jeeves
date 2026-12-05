@@ -33,6 +33,7 @@ import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/context_tag_picker.dart';
+import 'package:jeeves/widgets/meta_chip.dart' show formatDueDateLabel;
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
@@ -2105,6 +2106,203 @@ void main() {
     });
   });
 
+  // A save that fails must say so, and the card must go back to what is
+  // stored (#1259). Each test seeds a non-empty stored value first: without one
+  // "shows the stored value" cannot be told apart from "shows nothing".
+  group('ClarifyCard — a failed save is reported and the stored value shows '
+      '(#1259)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    /// Makes every write that touches [column] fail, and only those — closing
+    /// the database would break the reads the assertions below need.
+    Future<void> failWritesTo(String column) => db.customStatement(
+          'CREATE TRIGGER ${column}_save_fails BEFORE UPDATE OF $column '
+          "ON todos BEGIN SELECT RAISE(ABORT, '$column is unwritable'); END",
+        );
+
+    Future<void> allowWritesTo(String column) =>
+        db.customStatement('DROP TRIGGER ${column}_save_fails');
+
+    /// Lets the `unawaited` save reach the database, fail, and report.
+    Future<void> settleSave(WidgetTester tester) async {
+      await _pumpFrames(tester);
+      await tester.runAsync(() => pumpEventQueue());
+      await _pumpFrames(tester, frames: 5);
+    }
+
+    /// Scrolls the card's list until [target] is built — the due-date row sits
+    /// below the Priority, energy and estimate pickers, and a ListView does not
+    /// build children it has not scrolled near.
+    Future<void> reveal(WidgetTester tester, Finder target) async {
+      for (var i = 0; i < 15 && target.evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    String? energyShown(WidgetTester tester) =>
+        tester
+            .widget<ClarifyEnergyPicker>(find.byType(ClarifyEnergyPicker))
+            .selected;
+
+    testWidgets('a failed energy save says so and shows the stored level',
+        (tester) async {
+      final todo = await _insertInboxTodo(db, id: 't', energyLevel: 'high');
+      final feed = StreamController<Todo?>.broadcast();
+      addTearDown(feed.close);
+
+      await tester.pumpWidget(
+        _harness(db, todo: todo, todoStream: feed.stream),
+      );
+      feed.add(todo);
+      await _pumpFrames(tester, frames: 5);
+      expect(energyShown(tester), 'high',
+          reason: 'the seeded value must reach the picker, or the pick below '
+              'is not a change');
+
+      await failWritesTo('energy_level');
+      await _scrollAndTapIn(tester, find.byType(ClarifyEnergyPicker), 'Low');
+      await settleSave(tester);
+
+      expect(find.text("Couldn't save the energy level. Try again."),
+          findsOneWidget);
+      expect(energyShown(tester), 'high',
+          reason: 'the card must show what is stored, not what was picked');
+      expect((await _rawTodoRow(db, 't')).energyLevel, 'high');
+
+      // The field is still live: a value arriving from storage after the
+      // failure is adopted, so the failure has not left it permanently stuck.
+      await allowWritesTo('energy_level');
+      await db.todoDao.updateFields('t', energyLevel: 'low');
+      feed.add(await db.todoDao.getTodo('t'));
+      await _pumpFrames(tester, frames: 5);
+      expect(energyShown(tester), 'low');
+    });
+
+    testWidgets('a failed time-estimate save says so and shows the stored '
+        'estimate', (tester) async {
+      await _insertInboxTodo(db, id: 't');
+      await db.todoDao.updateFields('t', timeEstimate: 30);
+      final todo = (await db.todoDao.getTodo('t'))!;
+      final feed = StreamController<Todo?>.broadcast();
+      addTearDown(feed.close);
+
+      await tester.pumpWidget(
+        _harness(db, todo: todo, todoStream: feed.stream),
+      );
+      feed.add(todo);
+      await _pumpFrames(tester, frames: 5);
+      expect(
+        tester
+            .widget<ClarifyEstimatePicker>(find.byType(ClarifyEstimatePicker))
+            .selectedMinutes,
+        30,
+      );
+
+      await failWritesTo('time_estimate');
+      await _scrollAndTapIn(tester, find.byType(ClarifyEstimatePicker), '45m');
+      await settleSave(tester);
+
+      expect(find.text("Couldn't save the time estimate. Try again."),
+          findsOneWidget);
+      expect(
+        tester
+            .widget<ClarifyEstimatePicker>(find.byType(ClarifyEstimatePicker))
+            .selectedMinutes,
+        30,
+      );
+      expect((await _rawTodoRow(db, 't')).timeEstimate, 30);
+    });
+
+    testWidgets('a failed Priority save says so and shows the stored level',
+        (tester) async {
+      final todo = await _insertInboxTodo(db, id: 't', priority: 1);
+      final feed = StreamController<Todo?>.broadcast();
+      addTearDown(feed.close);
+
+      await tester.pumpWidget(
+        _harness(db, todo: todo, todoStream: feed.stream),
+      );
+      feed.add(todo);
+      await _pumpFrames(tester, frames: 5);
+      expect(
+        tester
+            .widget<ClarifyPriorityPicker>(find.byType(ClarifyPriorityPicker))
+            .selected,
+        OutcomePriority.high,
+      );
+
+      await failWritesTo('priority');
+      await _scrollAndTapIn(
+        tester,
+        find.byType(ClarifyPriorityPicker),
+        'Low',
+      );
+      await settleSave(tester);
+
+      expect(
+          find.text("Couldn't save the Priority. Try again."), findsOneWidget);
+      expect(
+        tester
+            .widget<ClarifyPriorityPicker>(find.byType(ClarifyPriorityPicker))
+            .selected,
+        OutcomePriority.high,
+      );
+      expect((await _rawTodoRow(db, 't')).priority, 1);
+    });
+
+    testWidgets('a failed due-date clear says so and shows the stored date',
+        (tester) async {
+      await _insertInboxTodo(db, id: 't');
+      final stored = DateTime.now().add(const Duration(days: 3));
+      await db.todoDao.updateFields('t', dueDate: stored);
+      final todo = (await db.todoDao.getTodo('t'))!;
+      final feed = StreamController<Todo?>.broadcast();
+      addTearDown(feed.close);
+
+      await tester.pumpWidget(
+        _harness(db, todo: todo, todoStream: feed.stream),
+      );
+      feed.add(todo);
+      await _pumpFrames(tester, frames: 5);
+      await reveal(tester, find.text(formatDueDateLabel(stored)));
+      expect(find.text(formatDueDateLabel(stored)), findsOneWidget,
+          reason: 'the seeded date must reach the button, or clearing it below '
+              'is not a clear');
+
+      await failWritesTo('due_date');
+      final clear = find.byTooltip('Clear date');
+      await tester.ensureVisible(clear);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(clear);
+      await settleSave(tester);
+
+      expect(
+          find.text("Couldn't save the due date. Try again."), findsOneWidget);
+      expect(find.text(formatDueDateLabel(stored)), findsOneWidget);
+      expect((await _rawTodoRow(db, 't')).dueDate, isNotNull);
+    });
+
+    testWidgets('an energy level picked after the Outcome is deleted is not '
+        'reported as a failed save', (tester) async {
+      final todo = await _insertInboxTodo(db, id: 't', energyLevel: 'high');
+      await tester.pumpWidget(_harness(db, todo: todo));
+      await _pumpFrames(tester, frames: 5);
+
+      // The card keeps showing its subject from a static stream, so the row
+      // going is invisible to it — exactly the situation #447 covers.
+      await tester.runAsync(() => db.todoDao.deleteOutcome('t'));
+      await _scrollAndTapIn(tester, find.byType(ClarifyEnergyPicker), 'Low');
+      await settleSave(tester);
+
+      expect(find.textContaining("Couldn't save"), findsNothing,
+          reason: 'a deleted Outcome is dropped silently, as it is today');
+    });
+  });
+
   // A value chosen in a picker that was opened before the subject went must not
   // land (#447). The row is really deleted while the modal is up; confirming it
   // then reaches the write seam, which finds the subject gone.
@@ -2140,6 +2338,8 @@ void main() {
 
       expect(await tester.runAsync(() => db.todoDao.getTodo('t')), isNull);
       expect(capture.forCollection(todosCollection), isEmpty);
+      expect(find.textContaining("Couldn't save"), findsNothing,
+          reason: 'a deleted Outcome is not a failed save');
     });
 
     testWidgets('a project picked after the Capture is deleted leaves no hint',

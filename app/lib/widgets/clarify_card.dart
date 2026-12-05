@@ -18,7 +18,8 @@
 ///   clarified Outcome. Editing an Outcome is ordinary editing, so title and
 ///   notes save on focus loss (as `task_detail_screen` and
 ///   `active_focus_screen` do) and everything else saves straight to `todos`
-///   as it changes.
+///   as it changes. A save of one of those attributes that fails is reported,
+///   and the card goes back to the value that is stored.
 ///
 /// Either shape binds to its subject live — [captureProvider] /
 /// [taskDetailTodoProvider] — so a row that changes, or disappears, while the
@@ -55,6 +56,7 @@ import '../providers/location_source_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
 import 'async_subject.dart';
+import 'autosaved_field.dart';
 import 'capture_outcomes_section.dart';
 import 'clarify_retention.dart';
 import 'clarify_shared_widgets.dart';
@@ -253,15 +255,22 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   final _titleFocusNode = FocusNode();
   final _notesFocusNode = FocusNode();
 
-  String? _energyLevel;
-  int? _timeEstimate;
-  DateTime? _dueDate;
+  /// The energy level the card shows. On a Capture it is draft state; on an
+  /// Outcome it is autosaved, and [AutosavedField] keeps the shown value apart
+  /// from the stored one so a failed write can put the stored value back.
+  final _energyLevel = AutosavedField<String>();
+
+  /// The time estimate in minutes — same two shapes as [_energyLevel].
+  final _timeEstimateMinutes = AutosavedField<int>();
+
+  /// The due date — same two shapes as [_energyLevel].
+  final _dueDate = AutosavedField<DateTime>();
 
   /// The Priority the user picked: High, Medium, Low, or none.
   ///
   /// Draft-only on a Capture (a Capture has no column for it) and the
   /// Outcome's own column on the re-clarify shape.
-  OutcomePriority? _priority;
+  final _priority = AutosavedField<OutcomePriority>();
 
   /// The Place the user chose for the Action this clarification will create,
   /// or null when they chose none.
@@ -314,22 +323,16 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// the card renders comes from elsewhere.
   List<Tag> _oneShotHints = const <Tag>[];
 
-  /// The subject values the card's fields were last reconciled against —
+  /// The subject values the card's *text* fields were last reconciled against —
   /// seeded from the row, or written back to it.
   ///
   /// They are the clean/dirty markers the live binding reconciles against: a
   /// field still matching its baseline is clean, so an incoming change may be
   /// applied to it; anything else is an edit in progress and is left alone.
-  /// On the Outcome shape they also suppress redundant writes.
+  /// On the Outcome shape they also suppress redundant writes. The four picked
+  /// attributes keep their own markers inside [AutosavedField].
   String? _baselineTitle;
   String? _baselineNotes;
-  String? _baselineEnergy;
-
-  /// The Priority the card was seeded with, so an incoming value can be
-  /// adopted only while the field is still clean.
-  OutcomePriority? _baselinePriority;
-  int? _baselineTimeEstimate;
-  DateTime? _baselineDueDate;
 
   /// True when this card is clarifying a Capture rather than re-clarifying an
   /// Outcome. Selects every save path below.
@@ -365,18 +368,14 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     _titleIsBlank = seed.title.trim().isEmpty;
     // A Capture carries none of these columns — they start empty (or from the
     // retained draft) and live as draft state until the Outcome is created.
-    _energyLevel = seed.energyLevel ?? energyLevel;
-    _timeEstimate = seed.timeEstimateMinutes ?? timeEstimate;
-    _dueDate = seed.dueDate ?? dueDate?.toLocal();
-    _priority = seed.priority ?? OutcomePriority.fromStoredRank(priority);
+    _energyLevel.seed(seed.energyLevel ?? energyLevel);
+    _timeEstimateMinutes.seed(seed.timeEstimateMinutes ?? timeEstimate);
+    _dueDate.seed(seed.dueDate ?? dueDate?.toLocal());
+    _priority.seed(seed.priority ?? OutcomePriority.fromStoredRank(priority));
     // The Place is draft-only: it comes from the retained draft or from
     // nowhere. A Capture has no column to reconcile it against.
     _place = seed.place;
     _time = seed.time;
-    _baselineEnergy = _energyLevel;
-    _baselineTimeEstimate = _timeEstimate;
-    _baselineDueDate = _dueDate;
-    _baselinePriority = _priority;
   }
 
   /// The card's current text and draft attributes, with the baselines they
@@ -386,10 +385,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     notes: _notesCtrl?.text ?? '',
     baselineTitle: _baselineTitle,
     baselineNotes: _baselineNotes,
-    energyLevel: _energyLevel,
-    timeEstimateMinutes: _timeEstimate,
-    dueDate: _dueDate,
-    priority: _priority,
+    energyLevel: _energyLevel.shown,
+    timeEstimateMinutes: _timeEstimateMinutes.shown,
+    dueDate: _dueDate.shown,
+    priority: _priority.shown,
     place: _place,
     time: _time,
   );
@@ -453,28 +452,15 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       if (changed) setState(() {});
       return;
     }
-    if (_energyLevel == _baselineEnergy && energyLevel != _baselineEnergy) {
-      _energyLevel = energyLevel;
-      _baselineEnergy = energyLevel;
-      changed = true;
-    }
-    if (_timeEstimate == _baselineTimeEstimate &&
-        timeEstimate != _baselineTimeEstimate) {
-      _timeEstimate = timeEstimate;
-      _baselineTimeEstimate = timeEstimate;
-      changed = true;
-    }
-    final incomingDue = dueDate?.toLocal();
-    if (_dueDate == _baselineDueDate && incomingDue != _baselineDueDate) {
-      _dueDate = incomingDue;
-      _baselineDueDate = incomingDue;
-      changed = true;
-    }
-    final incomingPriority = OutcomePriority.fromStoredRank(priority);
-    if (_priority == _baselinePriority &&
-        incomingPriority != _baselinePriority) {
-      _priority = incomingPriority;
-      _baselinePriority = incomingPriority;
+    // All four are adopted before any of them is tested: a short-circuit
+    // would leave a later field holding a value the row no longer has.
+    final energyAdopted = _energyLevel.adopt(energyLevel);
+    final estimateAdopted = _timeEstimateMinutes.adopt(timeEstimate);
+    final dueAdopted = _dueDate.adopt(dueDate?.toLocal());
+    final priorityAdopted = _priority.adopt(
+      OutcomePriority.fromStoredRank(priority),
+    );
+    if (energyAdopted || estimateAdopted || dueAdopted || priorityAdopted) {
       changed = true;
     }
     if (changed) setState(() {});
@@ -625,41 +611,45 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     _baselineNotes = trimmedNotes;
   }
 
-  // Energy / time estimate / due date are Outcome attributes with no column on
-  // a Capture. On a Capture card the setState in the callsite *is* the save:
+  // Energy / time estimate / due date / Priority are Outcome attributes with
+  // no column on a Capture. On a Capture card the pick below *is* the save:
   // the value rides the draft into clarifyCaptureToOutcome (and, between
   // mounts, the retention store). On an Outcome card they save immediately —
   // they are the Outcome's own attributes, not the provenance record ADR-0023
   // protects.
 
-  /// Writes the Priority to the Outcome. On a Capture there is no Outcome
-  /// yet, so the choice rides the draft until the routing mints one.
-  Future<void> _savePriority(OutcomePriority? priority) async {
-    if (_isCapture) return;
-    _baselinePriority = priority;
-    await _tagNotifier.updatePriority(priority);
+  /// Runs one immediate save of the Outcome. A throw is a save that did not
+  /// land; a write dropped because the Outcome is gone does not throw.
+  Future<void> _reportIfSaveFails(
+    String field,
+    Future<void> Function() save,
+  ) async {
+    try {
+      await save();
+    } catch (e) {
+      debugPrint('ClarifyCard: saving the $field failed: $e');
+      if (!mounted) return;
+      setState(() {}); // the field has put its stored value back
+      _report("Couldn't save the $field. Try again.");
+    }
   }
 
-  Future<void> _saveEnergy(String? level) async {
-    if (_isCapture) return;
-    // `null` means "no change" to the DAO, so deselecting has to say so with
-    // the clear flag — otherwise the write is a silent no-op and, worse,
-    // `_baselineEnergy` would drift away from the column and leave the field
-    // permanently dirty to `_adoptFromSubject`.
-    _baselineEnergy = level;
-    await _tagNotifier.updateEnergyLevel(level);
-  }
-
-  Future<void> _saveTimeEstimate(int? minutes) async {
-    if (_isCapture) return;
-    _baselineTimeEstimate = minutes;
-    await _tagNotifier.updateTimeEstimate(minutes);
-  }
-
-  Future<void> _saveDueDate(DateTime? date, {required bool clear}) async {
-    if (_isCapture) return;
-    _baselineDueDate = date;
-    await _tagNotifier.updateDueDate(date, clear: clear);
+  /// Applies a pick of one autosaved attribute: it shows at once, and on an
+  /// Outcome it is written straight away. A write that fails is reported and
+  /// the card returns to the stored value — see [AutosavedField].
+  void _pick<T extends Object>(
+    AutosavedField<T> field,
+    String name,
+    T? value,
+    Future<bool> Function() write,
+  ) {
+    if (_isCapture) {
+      setState(() => field.shown = value);
+      return;
+    }
+    unawaited(_reportIfSaveFails(name, () => field.save(value, write)));
+    // `save` has already changed the shown value by now.
+    setState(() {});
   }
 
   // Tag edits on an Outcome route through [TaskDetailNotifier], which owns the
@@ -760,7 +750,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<DateTime?> _pickDate(BuildContext context) {
     final now = DateTime.now();
-    final candidate = _dueDate ?? now.add(const Duration(days: 1));
+    final candidate = _dueDate.shown ?? now.add(const Duration(days: 1));
     final initial = candidate.isBefore(now) ? now : candidate;
     return showDatePicker(
       context: context,
@@ -870,14 +860,14 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   ClarifyDraft _draft(List<Tag> hints) => ClarifyDraft.assemble(
     title: _titleCtrl?.text ?? '',
     notes: _notesCtrl?.text ?? '',
-    dueDate: _dueDate,
-    priority: _priority,
+    dueDate: _dueDate.shown,
+    priority: _priority.shown,
     hintTags: hints,
     // The synchronous draft once seeded, else null so the loaded hints
     // stand in for it.
     draftTagIds: _draftTagsSeeded ? _draftTagIds ?? const <String>{} : null,
-    energyLevel: _energyLevel,
-    timeEstimateMinutes: _timeEstimate,
+    energyLevel: _energyLevel.shown,
+    timeEstimateMinutes: _timeEstimateMinutes.shown,
     place: _place,
     time: _time,
   );
@@ -1017,33 +1007,41 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         const ClarifyFieldLabel('PRIORITY'),
         const SizedBox(height: 8),
         ClarifyPriorityPicker(
-          selected: _priority,
-          onSelect: (level) {
-            setState(() => _priority = level);
-            unawaited(_savePriority(level));
-          },
+          selected: _priority.shown,
+          onSelect: (level) => _pick(
+            _priority,
+            'Priority',
+            level,
+            () => _tagNotifier.updatePriority(level),
+          ),
         ),
         const SizedBox(height: 20),
 
         const ClarifyFieldLabel('ENERGY LEVEL'),
         const SizedBox(height: 8),
         ClarifyEnergyPicker(
-          selected: _energyLevel,
-          onSelect: (level) {
-            setState(() => _energyLevel = level);
-            unawaited(_saveEnergy(level));
-          },
+          selected: _energyLevel.shown,
+          onSelect: (level) => _pick(
+            _energyLevel,
+            'energy level',
+            level,
+            // `null` means "no change" to the DAO, so deselecting travels as
+            // the clear flag inside `updateEnergyLevel`.
+            () => _tagNotifier.updateEnergyLevel(level),
+          ),
         ),
         const SizedBox(height: 20),
 
         const ClarifyFieldLabel('TIME ESTIMATE'),
         const SizedBox(height: 8),
         ClarifyEstimatePicker(
-          selectedMinutes: _timeEstimate,
-          onSelect: (newValue) {
-            setState(() => _timeEstimate = newValue);
-            unawaited(_saveTimeEstimate(newValue));
-          },
+          selectedMinutes: _timeEstimateMinutes.shown,
+          onSelect: (newValue) => _pick(
+            _timeEstimateMinutes,
+            'time estimate',
+            newValue,
+            () => _tagNotifier.updateTimeEstimate(newValue),
+          ),
         ),
         const SizedBox(height: 20),
 
@@ -1055,30 +1053,38 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
               onPressed: () async {
                 final picked = await _pickDate(context);
                 if (picked != null && context.mounted) {
-                  setState(() => _dueDate = picked);
-                  unawaited(_saveDueDate(picked, clear: false));
+                  _pick(
+                    _dueDate,
+                    'due date',
+                    picked,
+                    () => _tagNotifier.updateDueDate(picked, clear: false),
+                  );
                 }
               },
               icon: const Icon(Icons.calendar_today_outlined, size: 16),
               label: Text(
-                _dueDate != null ? formatDueDateLabel(_dueDate!) : 'Set date',
+                _dueDate.shown != null
+                    ? formatDueDateLabel(_dueDate.shown!)
+                    : 'Set date',
               ),
               style: OutlinedButton.styleFrom(
-                foregroundColor: _dueDate != null
+                foregroundColor: _dueDate.shown != null
                     ? const Color(0xFF2563EB)
                     : const Color(0xFF6B7280),
               ),
             ),
-            if (_dueDate != null) ...[
+            if (_dueDate.shown != null) ...[
               const SizedBox(width: 8),
               IconButton(
                 icon: const Icon(Icons.close, size: 18),
                 color: Colors.grey[400],
                 tooltip: 'Clear date',
-                onPressed: () {
-                  setState(() => _dueDate = null);
-                  unawaited(_saveDueDate(null, clear: true));
-                },
+                onPressed: () => _pick(
+                  _dueDate,
+                  'due date',
+                  null,
+                  () => _tagNotifier.updateDueDate(null, clear: true),
+                ),
               ),
             ],
           ],
