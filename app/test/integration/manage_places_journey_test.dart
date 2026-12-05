@@ -662,6 +662,57 @@ void main() {
     expect(places, hasLength(1));
   });
 
+  testWidgets('Delete place works after Save fails while writing hours',
+      (tester) async {
+    late String placeId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+      await db.customStatement(
+        'CREATE TRIGGER place_hours_update_fails '
+        'BEFORE UPDATE OF hours ON places '
+        "WHEN NEW.hours IS NOT NULL "
+        "BEGIN SELECT RAISE(ABORT, 'place hours are unwritable'); END",
+      );
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+    await tester.enterText(
+        find.byKey(const Key('place_editor_name')), 'The house');
+    await setOwnHours(tester);
+
+    // Save's button callback is fire-and-forget, so its failed Future is
+    // caught in its own zone here instead of failing the test framework.
+    final saveFailure = Completer<Object>();
+    final saveButton = tester.widget<FilledButton>(
+      find.byKey(const Key('place_editor_save')),
+    );
+    runZonedGuarded(saveButton.onPressed!, (error, _) {
+      if (!saveFailure.isCompleted) saveFailure.complete(error);
+    });
+    await _settle(tester);
+    expect(await saveFailure.future, isA<Exception>());
+
+    // The hours write failed, so the editor stays open on the renamed Place.
+    expect(find.byKey(const Key('place_editor_delete')), findsOneWidget);
+    final renamed = await _real(
+        tester, () => db.placeDao.watchNamedPlaces().first);
+    expect(renamed.single.name, 'The house');
+
+    // The failed Save must not own the editor for the rest of its life.
+    await tapInEditor(tester, find.byKey(const Key('place_editor_delete')));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('place_editor_delete')), findsNothing);
+    final places = await _real(tester, () => db.select(db.places).get());
+    expect(places, isEmpty);
+  });
+
   testWidgets('deleting a Place names the Action and the Habit that lose it',
       (tester) async {
     // An Outcome whose current Action is at "Home", and one Habit there.
