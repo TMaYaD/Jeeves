@@ -44,6 +44,63 @@ import '../test_helpers.dart';
 
 const _userId = 'local';
 
+/// The lookup of where the files are, held until the test lets it answer.
+///
+/// It says when a write has asked for the files, so a journey closes the app
+/// only once a write is really waiting on the lookup.
+///
+/// [answer] and [fail] say how the lookup ends; [isAnswered] tells whether it
+/// has ended yet, so a journey can end it whatever happens.
+class HeldFilesLookup implements Future<ArrivalFiles> {
+  HeldFilesLookup();
+
+  final Completer<ArrivalFiles> _answer = Completer<ArrivalFiles>();
+
+  bool _wasAsked = false;
+
+  /// Whether a write has asked for the files.
+  bool get wasAsked => _wasAsked;
+
+  /// Whether the lookup has ended.
+  bool get isAnswered => _answer.isCompleted;
+
+  /// Says where the files are.
+  void answer(ArrivalFiles files) => _answer.complete(files);
+
+  /// Says the lookup failed.
+  void fail(Object error) => _answer.completeError(error);
+
+  @override
+  Future<R> then<R>(
+    FutureOr<R> Function(ArrivalFiles value) onValue, {
+    Function? onError,
+  }) {
+    _wasAsked = true;
+    return _answer.future.then(onValue, onError: onError);
+  }
+
+  @override
+  Future<ArrivalFiles> catchError(
+    Function onError, {
+    bool Function(Object error)? test,
+  }) =>
+      _answer.future.catchError(onError, test: test);
+
+  @override
+  Future<ArrivalFiles> whenComplete(FutureOr<void> Function() action) =>
+      _answer.future.whenComplete(action);
+
+  @override
+  Stream<ArrivalFiles> asStream() => _answer.future.asStream();
+
+  @override
+  Future<ArrivalFiles> timeout(
+    Duration timeLimit, {
+    FutureOr<ArrivalFiles> Function()? onTimeout,
+  }) =>
+      _answer.future.timeout(timeLimit, onTimeout: onTimeout);
+}
+
 /// The point of the Place named "Hardware store".
 const double _storeLatitude = 52.3702;
 const double _storeLongitude = 4.8952;
@@ -910,6 +967,51 @@ void main() {
         expect(logged, isEmpty);
       } finally {
         if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('nothing is said when the lookup of the files fails after the app '
+        'closed', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      final namedPlaces = await db.placeDao.watchNamedPlaces().first;
+
+      // The phone takes its time saying where its support directory is, so
+      // the lookup of the files is still on its way when the app closes.
+      final lookup = HeldFilesLookup();
+      final writer = ArrivalSnapshotWriter(
+        files: lookup,
+        registrar: registrar,
+        permission: () => location.permission(),
+      );
+      // The lookup is ended whatever happens, so a wait that never comes true
+      // fails the test instead of leaving a write waiting on a lookup that is
+      // never answered.
+      try {
+        writer.reconcile(
+          switchedOnPlaceIds: {homeId},
+          namedPlaces: namedPlaces,
+          nextOutcomes: const [],
+          currentPlaces: const {},
+          habitHistories: const [],
+          today: _clockNow,
+        );
+        await waitUntil(() => lookup.wasAsked,
+            'the write asked where the files are');
+
+        final logged = capturePrints();
+
+        // The app closes, and only then does the phone say it cannot say
+        // where the files are.
+        writer.dispose();
+        lookup.fail(
+            StateError('the phone could not say where its files are'));
+
+        // The app is gone, so nothing is said about a lookup it never saw.
+        await writer.settled();
+        expect(logged, isEmpty);
+        expect(registrar.registrations, isEmpty);
+      } finally {
+        if (!lookup.isAnswered) lookup.answer(files);
       }
     });
 

@@ -369,12 +369,16 @@ class ArrivalSnapshotWriter {
   /// Where the files are, looked up once.
   ///
   /// A phone that cannot say where its support directory is has no arrival
-  /// snapshot: the lookup is not retried, and the failure is said once.
+  /// snapshot: the lookup is not retried, and the failure is said once — and
+  /// not at all when the app that asked has gone in the meantime: a lookup
+  /// the closed app never saw has nothing to report.
   Future<ArrivalFiles?> _resolveFiles() {
     return _files ??= files.then<ArrivalFiles?>((arrivalFiles) {
       return arrivalFiles;
     }).catchError((Object error, StackTrace stack) {
-      debugPrint('Arrival snapshot has nowhere to live: $error\n$stack');
+      if (!_disposed) {
+        debugPrint('Arrival snapshot has nowhere to live: $error\n$stack');
+      }
       return null;
     });
   }
