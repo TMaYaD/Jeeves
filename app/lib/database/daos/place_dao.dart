@@ -418,6 +418,32 @@ class PlaceDao extends DatabaseAccessor<GtdDatabase> with _$PlaceDaoMixin {
     return true;
   }
 
+  /// Deletes the one-time pin [placeId] names when nothing points at it any
+  /// more: no Action and no Habit.
+  ///
+  /// A named Place, a row that is already gone, and a pin something still
+  /// points at are all left alone. What it deletes is tombstoned, so a peer
+  /// drops the pin too and a replayed create cannot bring it back.
+  ///
+  /// A transaction-body helper: the caller owns the transaction, so the pin
+  /// row and the references that pointed at it commit — or roll back —
+  /// together.
+  ///
+  /// Returns whether a pin row was dropped.
+  Future<bool> dropPinIfUnreferenced(String placeId) async {
+    final onAction = await (select(actions)
+          ..where((a) => a.placeId.equals(placeId))
+          ..limit(1))
+        .getSingleOrNull();
+    if (onAction != null) return false;
+    final onHabit = await (select(habits)
+          ..where((h) => h.placeId.equals(placeId))
+          ..limit(1))
+        .getSingleOrNull();
+    if (onHabit != null) return false;
+    return dropPinIfAny(placeId);
+  }
+
   /// The user's named places, each with the number of live Outcomes that use
   /// it, most recently used first (issue #55).
   ///
