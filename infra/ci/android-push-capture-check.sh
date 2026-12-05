@@ -12,6 +12,14 @@
 # The command below is the one on the docs page, so a developer who follows the
 # page alone sends exactly what CI sends.
 #
+# **The sends and the launch run as the shell user, never as root.** `adb root`
+# makes adbd run as root, and then the `content` tool is a root caller: Android
+# names the caller `root` rather than a package, so the queued file is
+# `push-root-…` instead of `push-com.android.shell-…`, and the check would no
+# longer be sending what an app sends. Root is used here only to read the app's
+# private queue folder, which a release build's `run-as` refuses, and it is
+# dropped again before the app is started.
+#
 # Usage: infra/ci/android-push-capture-check.sh <apk-path> <package>
 #   <apk-path>  path to the APK to install, relative to the current directory
 #   <package>   application id to send to, and to uninstall afterwards
@@ -28,6 +36,12 @@ fi
 apk_path="$1"
 package="$2"
 authority="${package}.captures"
+inbox_directory="/data/data/${package}/files/share_inbox"
+
+# The package Android names for the `content` tool's insert, and so the prefix
+# of the file the provider queues. A send made while adbd was root would be
+# `push-root-`, which this check refuses to accept as a proof.
+expected_sender_prefix="push-com.android.shell-"
 
 # How long Jeeves has to drain the queue once it is started. A file is deleted
 # only after its Capture is committed, so an empty folder means it landed.
@@ -42,24 +56,35 @@ uninstall() {
   adb uninstall "$package" >/dev/null 2>&1 || true
 }
 
+# Root, so the app's private queue folder can be read on any image; `run-as`
+# refuses a release build. Both directions are followed by `wait-for-device`,
+# because adbd restarts.
+as_root() {
+  adb root >/dev/null
+  adb wait-for-device
+}
+
+as_shell() {
+  adb unroot >/dev/null
+  adb wait-for-device
+}
+
 # Judged by output, not by exit code: the `content` tool's exit status is not
 # reliable, so a refusal is read off what it printed.
 send() {
   adb shell "content insert --uri content://${authority}/inbox --bind text:s:'Reply to Priya about the lease' --bind notes:s:'She needs an answer by Friday' --bind link:s:'https\://mail.example.com/m/123' --bind app_name:s:'Mail Watcher' --bind id:s:'m-123'"
 }
 
+queued_file_names() {
+  adb shell "ls ${inbox_directory} 2>/dev/null" | tr -d '\r' | grep '^push-' || true
+}
+
 queued_file_count() {
-  # Read straight from the app's private folder: a release build is not
-  # debuggable, so `run-as` would refuse it. The `adb root` above is what makes
-  # this readable.
-  adb shell "ls /data/data/${package}/files/share_inbox 2>/dev/null" | tr -d '\r' | grep -c '^push-' || true
+  queued_file_names | grep -c . || true
 }
 
 echo "Installing ${apk_path} (package ${package})"
 adb install -r "$apk_path"
-
-# Root, so `run-as` can read the app's private queue folder on any image.
-adb root >/dev/null
 adb wait-for-device
 
 echo "Sending a Capture with every field, with Jeeves closed"
@@ -67,13 +92,6 @@ accepted_output="$(send 2>&1)"
 if [[ "$accepted_output" == *"Error while accessing provider"* ]]; then
   echo "::error::The documented send was refused:"
   printf '%s\n' "$accepted_output"
-  uninstall
-  exit 1
-fi
-
-queued="$(queued_file_count)"
-if [ "$queued" != "1" ]; then
-  echo "::error::Expected one queued push, found ${queued}."
   uninstall
   exit 1
 fi
@@ -86,16 +104,37 @@ if [[ "$refused_output" != *"Error while accessing provider"* ]]; then
   uninstall
   exit 1
 fi
-queued="$(queued_file_count)"
+
+as_root
+queued_names="$(queued_file_names)"
+queued="$(printf '%s\n' "$queued_names" | grep -c . || true)"
 if [ "$queued" != "1" ]; then
-  echo "::error::The refused send queued something: ${queued} files."
+  echo "::error::Expected one queued push, found ${queued}."
   uninstall
   exit 1
 fi
+case "$queued_names" in
+  "${expected_sender_prefix}"*) ;;
+  *)
+    echo "::error::The queued push is not from ${expected_sender_prefix}: ${queued_names}"
+    echo "Android named another caller, so this run did not send what an app sends."
+    uninstall
+    exit 1
+    ;;
+esac
+
+# Everything that has to happen as a normal app happens before root is dropped:
+# the launch below must not run as root either.
+as_shell
 
 echo "Starting ${package} and waiting up to ${drain_timeout_seconds}s for the queue to drain"
-adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 >/dev/null
+launch_output="$(adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 2>&1 | tr -d '\r' || true)"
+if [[ "$launch_output" != *"Events injected: 1"* ]]; then
+  echo "::error::The launcher intent did not start ${package}:"
+  printf '%s\n' "$launch_output"
+fi
 
+as_root
 deadline=$((SECONDS + drain_timeout_seconds))
 while [ "$SECONDS" -lt "$deadline" ]; do
   if [ "$(queued_file_count)" = "0" ]; then
@@ -107,6 +146,13 @@ while [ "$SECONDS" -lt "$deadline" ]; do
 done
 
 echo "::error::The queue never drained: the Capture did not reach the Inbox."
-adb shell "ls /data/data/${package}/files/share_inbox" || true
+echo "--- queue ---"
+adb shell "ls -l ${inbox_directory}" || true
+echo "--- queued file ---"
+adb shell "cat ${inbox_directory}/push-*" || true
+echo "--- process ---"
+adb shell "pidof ${package}" || true
+echo "--- logcat (share inbox and Jeeves) ---"
+adb logcat -d -t 400 2>/dev/null | grep -iE "share inbox|loonyb\.in\.jeeves|AndroidRuntime" | tail -60 || true
 uninstall
 exit 1
