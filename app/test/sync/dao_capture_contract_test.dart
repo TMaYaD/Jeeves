@@ -299,6 +299,62 @@ void main() {
           reason: 'the surviving junction is left untouched');
     });
 
+    test('deleteOutcome tombstones the Outcome\'s pin and not a named Place',
+        () async {
+      // The pin goes with the Outcome, and the log has to say so or a peer
+      // keeps a row nothing points at. A named Place belongs to the user's
+      // list: the log must not mention it at all.
+      final pinned = await seedOutcome(id: 'outcome-pinned');
+      await db.todoDao.setCurrentActionText(pinned, 'Draft the memo', now: _ts);
+      final pinnedActionId = (await db.actionDao.getCurrentAction(pinned))!.id;
+      final pinId = await db.actionDao.setPin(
+        pinnedActionId,
+        PlaceArea.create(latitudeDegrees: 51.5, longitudeDegrees: -0.12)!,
+        now: _ts,
+      );
+
+      final named = await seedOutcome(id: 'outcome-named');
+      await db.todoDao.setCurrentActionText(named, 'Buy a hammer', now: _ts);
+      final namedActionId = (await db.actionDao.getCurrentAction(named))!.id;
+      final placeId = await db.placeDao.createNamedPlace(
+        name: 'Hardware store',
+        latitudeDegrees: 52.3702,
+        longitudeDegrees: 4.8952,
+        userId: _userId,
+        now: _ts,
+      );
+      await db.actionDao.setNamedPlace(namedActionId, placeId, now: _ts);
+      capture.clear();
+
+      await db.todoDao.deleteOutcome(pinned);
+
+      final placeOps = capture.forCollection(placesCollection);
+      expect(placeOps, hasLength(1),
+          reason: 'exactly the pin is asserted, and nothing else');
+      expect(placeOps.single.entityId, pinId);
+      expect(placeOps.single.tombstone, isTrue);
+
+      // A delete that rolls back authors nothing: the pin tombstone must not
+      // reach the log when the `todos` delete fails.
+      final second = await seedOutcome(id: 'outcome-pinned-2');
+      await db.todoDao.setCurrentActionText(second, 'Draft the memo', now: _ts);
+      final secondActionId = (await db.actionDao.getCurrentAction(second))!.id;
+      await db.actionDao.setPin(
+        secondActionId,
+        PlaceArea.create(latitudeDegrees: 51.5, longitudeDegrees: -0.12)!,
+        now: _ts,
+      );
+      capture.clear();
+      await db.customStatement(
+          'CREATE TRIGGER todos_delete_fails BEFORE DELETE ON todos '
+          "BEGIN SELECT RAISE(ABORT, 'todos is undeletable'); END");
+
+      await expectLater(db.todoDao.deleteOutcome(second), throwsA(anything));
+
+      expect(capture.forCollection(placesCollection), isEmpty,
+          reason: 'a rolled-back scope authors no places op');
+    });
+
     test('upsertOutcome asserts the whole row when it creates one', () async {
       await db.todoDao.upsertOutcome(
         id: 'imported-1',
