@@ -880,6 +880,60 @@ void main() {
       }
     }
 
+    // The escapes must shut with the tap, not a frame later: the guard has to
+    // be read when the back arrives, because a rebuild has not happened yet
+    // between the tap that starts a write and a back that lands in the same
+    // frame. The loop above pumps before it sends back, so it cannot see this
+    // window; this one does not pump at all.
+    for (final platformBack in [true, false]) {
+      testWidgets(
+          '${platformBack ? 'platform back' : 'the app-bar back arrow'} arriving '
+          'before the first rebuild does not leave while "Someday" is saved '
+          'in n-m', (tester) async {
+        await db.captureDao
+            .insertCapture(_captureCompanion(id: 'x', title: 'Buy milk'));
+
+        final gate = Completer<void>();
+        await tester.pumpWidget(_buildApp(
+          db,
+          'x',
+          clarificationService: _BlockingNmClarificationService(db, gate.future),
+          clarifyMode: ClarifyMode.nToM,
+          carvedOutcomes: Stream.value(const <CarvedOutcome>[]),
+        ));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+            find.byKey(const Key('outcome_title')), 'Book the flights');
+        await tester.pumpAndSettle();
+
+        await _scrollToButton(tester, 'Someday');
+        await tester.tap(find.text('Someday'));
+        // No pump: the screen has not rebuilt since the tap, so a guard that is
+        // only read at build time still says the screen may leave.
+        if (platformBack) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(
+              find.widgetWithIcon(IconButton, Icons.arrow_back_ios_new));
+        }
+        await tester.pumpAndSettle();
+
+        expect(find.byType(InboxClarifyScreen), findsOneWidget,
+            reason: 'the write is still in flight, so the screen must stay');
+        expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        // And the escape still works once the write has landed.
+        expect(_backEnabled(tester), isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(InboxClarifyScreen), findsNothing);
+      });
+    }
+
     for (final platformBack in [false, true]) {
       testWidgets(
           '${platformBack ? 'Platform back' : 'The app-bar back arrow'} '

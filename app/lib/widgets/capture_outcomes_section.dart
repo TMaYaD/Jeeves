@@ -89,6 +89,7 @@ class CaptureOutcomesSection extends ConsumerStatefulWidget {
     this.onCompleted,
     this.onBusyChanged,
     this.onRoutingBusyChanged,
+    this.isHostLocked,
     this.afterSomeday,
   });
 
@@ -121,6 +122,16 @@ class CaptureOutcomesSection extends ConsumerStatefulWidget {
   /// whichever finished first report the other finished — reopening the host's
   /// back arrow while a write is still landing.
   final ValueChanged<bool>? onRoutingBusyChanged;
+
+  /// A lock the host holds over this surface's whole area, read at the moment
+  /// an action runs rather than at build. Null when the host holds none.
+  ///
+  /// A host that blocks the pointer (`IgnorePointer`) stops only *new* hit
+  /// tests: a tap whose finger went down before the lock was taken still
+  /// delivers its release to the control it landed on. Reading the lock in the
+  /// handlers is what makes such a tap a no-op, so no merge, retraction or
+  /// form edit starts beside whatever the host is saving.
+  final bool Function()? isHostLocked;
 
   /// A host-owned button drawn just after Someday's place in the routing
   /// bar's order. See [ProcessToHandlers.afterSomeday].
@@ -185,6 +196,10 @@ class _CaptureOutcomesSectionState
   ClarificationService get _clarification =>
       ref.read(clarificationServiceProvider);
 
+  /// [CaptureOutcomesSection.isHostLocked], read live at the moment an action
+  /// runs.
+  bool get _hostLocked => widget.isHostLocked?.call() ?? false;
+
   @override
   void dispose() {
     _titleCtrl.dispose();
@@ -225,7 +240,7 @@ class _CaptureOutcomesSectionState
   /// nothing. The `_busy` reset stays in the `finally` so a throw cannot latch
   /// the surface shut.
   Future<void> _run(Future<void> Function() write) async {
-    if (_busy) return;
+    if (_busy || _hostLocked) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -396,7 +411,10 @@ class _CaptureOutcomesSectionState
         if (!formOpen)
           _AddOutcomeCall(
             enabled: !_busy,
-            onTap: () => _resetForm(open: true),
+            onTap: () {
+              if (_hostLocked) return;
+              _resetForm(open: true);
+            },
           ),
         if (formOpen)
           _NewOutcomeForm(
@@ -404,19 +422,32 @@ class _CaptureOutcomesSectionState
             notesCtrl: _notesCtrl,
             enabled: !_busy,
             energyLevel: _energyLevel,
-            onEnergy: (level) => setState(() => _energyLevel = level),
+            onEnergy: (level) {
+              if (_hostLocked) return;
+              setState(() => _energyLevel = level);
+            },
             priority: _priority,
-            onPriority: (level) => setState(() => _priority = level),
+            onPriority: (level) {
+              if (_hostLocked) return;
+              setState(() => _priority = level);
+            },
             timeEstimate: _timeEstimate,
-            onEstimate: (m) => setState(() => _timeEstimate = m),
+            onEstimate: (m) {
+              if (_hostLocked) return;
+              setState(() => _timeEstimate = m);
+            },
             dueDate: _dueDate,
             onPickDate: () async {
+              if (_hostLocked) return;
               final picked = await _pickDate();
               if (picked != null && mounted) {
                 setState(() => _dueDate = picked);
               }
             },
-            onClearDate: () => setState(() => _dueDate = null),
+            onClearDate: () {
+              if (_hostLocked) return;
+              setState(() => _dueDate = null);
+            },
             onTitleChanged: _onTitleChanged,
             titleIsBlank: _titleIsBlank,
             suggestions: query.isEmpty
@@ -453,6 +484,7 @@ class _CaptureOutcomesSectionState
           onCarved: _onCarved,
           onCompleted: widget.onCompleted,
           onRoutingBusyChanged: widget.onRoutingBusyChanged,
+          isHostLocked: widget.isHostLocked,
           afterSomeday: widget.afterSomeday,
         ),
       ],
@@ -833,6 +865,7 @@ class _RoutingAndVerdict extends StatelessWidget {
     required this.onCarved,
     required this.onCompleted,
     this.onRoutingBusyChanged,
+    this.isHostLocked,
     this.afterSomeday,
   });
 
@@ -856,6 +889,9 @@ class _RoutingAndVerdict extends StatelessWidget {
   /// Mirrors the bar's own in-flight state outward — see
   /// [CaptureOutcomesSection.onRoutingBusyChanged].
   final ValueChanged<bool>? onRoutingBusyChanged;
+
+  /// See [CaptureOutcomesSection.isHostLocked].
+  final bool Function()? isHostLocked;
 
   /// A host-owned button drawn just after Someday's place in the order. See
   /// [ProcessToHandlers.afterSomeday].
@@ -912,6 +948,7 @@ class _RoutingAndVerdict extends StatelessWidget {
       },
       afterSomeday: afterSomeday,
       onProcessingChanged: onRoutingBusyChanged,
+      isHostLocked: isHostLocked,
       onAfterRoute: (action) async {
         switch (action) {
           case ProcessAction.completeCapture:

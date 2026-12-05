@@ -527,6 +527,7 @@ class ProcessToHandlers extends ConsumerStatefulWidget {
     this.lastAction,
     this.onAfterRoute,
     this.onProcessingChanged,
+    this.isHostLocked,
     this.liveTitle,
     this.titleAsActionOnWaitingFor = false,
     this.afterSomeday,
@@ -594,6 +595,16 @@ class ProcessToHandlers extends ConsumerStatefulWidget {
   /// navigates) would otherwise stay latched on. **Callsites must therefore
   /// guard their own `setState` with a `mounted` check.**
   final ValueChanged<bool>? onProcessingChanged;
+
+  /// A lock the host holds over this bar's whole area, read at the moment an
+  /// action runs rather than at build. Null when the host holds none.
+  ///
+  /// A host that blocks the pointer (`IgnorePointer`) stops only *new* hit
+  /// tests: a tap whose finger went down before the lock was taken still
+  /// delivers its release to the button it landed on. Reading the lock here is
+  /// what makes such a tap a no-op, so nothing starts beside whatever the host
+  /// is saving. The host gives it back by returning false.
+  final bool Function()? isHostLocked;
 
   /// Live title source for a host that edits an [OutcomeSubject]'s title in an
   /// **unsaved** controller (the re-clarify [ClarifyCard]).
@@ -706,6 +717,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
 
   Future<void> _runOnce(Future<void> Function() action) async {
     if (_processing) return;
+    // Read live, before any state changes: the tap that reaches here may have
+    // begun before the host took its lock.
+    if (widget.isHostLocked?.call() ?? false) return;
     setState(() => _processing = true);
     widget.onProcessingChanged?.call(true);
     try {

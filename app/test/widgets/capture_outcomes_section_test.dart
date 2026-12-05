@@ -18,7 +18,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/clarify_mode.dart';
+import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
@@ -81,6 +83,102 @@ class _FixedClarifyMode extends ClarifyModeNotifier {
   final ClarifyMode mode;
   @override
   ClarifyMode build() => mode;
+}
+
+/// Pins [clarifyModeProvider] to a mode the test can change mid-session, the
+/// way a synced preference arriving from another device does.
+class _SwitchableClarifyMode extends ClarifyModeNotifier {
+  _SwitchableClarifyMode(this.mode);
+
+  ClarifyMode mode;
+
+  @override
+  ClarifyMode build() => mode;
+
+  void switchTo(ClarifyMode next) => state = next;
+}
+
+/// The real service with each routing write parked on a gate of its own, in
+/// call order, so a test can settle two overlapping saves in an order it
+/// chooses.
+class _SequencedClarificationService extends DaoClarificationService {
+  _SequencedClarificationService(super.db);
+
+  final gates = <Completer<void>>[];
+
+  Future<void> _park() {
+    final gate = Completer<void>();
+    gates.add(gate);
+    return gate.future;
+  }
+
+  @override
+  Future<String> carveOutcome(
+    String captureId, {
+    required String userId,
+    required String title,
+    RoutingKind? to,
+    String? notes,
+    DateTime? dueDate,
+    OutcomePriority? priority,
+    ActionDraft? action,
+    Set<String>? personTagIds,
+    FollowUpChange? followUp,
+    Set<String> tagIds = const {},
+    String? outcomeId,
+    DateTime? now,
+  }) async {
+    await _park();
+    return super.carveOutcome(
+      captureId,
+      userId: userId,
+      title: title,
+      to: to,
+      notes: notes,
+      dueDate: dueDate,
+      priority: priority,
+      action: action,
+      personTagIds: personTagIds,
+      followUp: followUp,
+      tagIds: tagIds,
+      outcomeId: outcomeId,
+      now: now,
+    );
+  }
+
+  @override
+  Future<String> clarifyCaptureToOutcome(
+    String captureId, {
+    required RoutingKind to,
+    required String userId,
+    required String title,
+    String? notes,
+    DateTime? dueDate,
+    OutcomePriority? priority,
+    ActionDraft? action,
+    Set<String>? personTagIds,
+    FollowUpChange? followUp,
+    Set<String> tagIds = const {},
+    String? outcomeId,
+    DateTime? now,
+  }) async {
+    await _park();
+    return super.clarifyCaptureToOutcome(
+      captureId,
+      to: to,
+      userId: userId,
+      title: title,
+      notes: notes,
+      dueDate: dueDate,
+      priority: priority,
+      action: action,
+      personTagIds: personTagIds,
+      followUp: followUp,
+      tagIds: tagIds,
+      outcomeId: outcomeId,
+      now: now,
+    );
+  }
 }
 
 /// The real service with retraction made to fail, so the surface's own error
@@ -856,11 +954,17 @@ void main() {
       Capture capture, {
       Future<void> Function({required String title, String? notes})?
           onMakeHabit,
+      ValueChanged<bool>? onProcessingChanged,
+      ClarifyModeNotifier? modeNotifier,
+      ClarificationService? service,
     }) =>
         ProviderScope(
           overrides: [
             databaseProvider.overrideWithValue(db),
-            clarifyModeProvider.overrideWith(() => _FixedClarifyMode(mode)),
+            clarifyModeProvider.overrideWith(
+                () => modeNotifier ?? _FixedClarifyMode(mode)),
+            if (service != null)
+              clarificationServiceProvider.overrideWithValue(service),
             captureProvider(capture.id)
                 .overrideWith((_) => Stream.value(capture)),
             captureTagHintsProvider(capture.id)
@@ -877,6 +981,7 @@ void main() {
                 captureId: capture.id,
                 tagSection: ClarifyTagSection.editablePickers,
                 onMakeHabit: onMakeHabit,
+                onProcessingChanged: onProcessingChanged,
               ),
             ),
           ),
@@ -893,12 +998,21 @@ void main() {
           onMakeHabit,
       // The link list to emit, for a test that needs the form collapsed.
       List<CarvedOutcome>? linked,
+      ValueChanged<bool>? onProcessingChanged,
+      ClarifyModeNotifier? modeNotifier,
+      ClarificationService? service,
     }) async {
       tester.view.physicalSize = const Size(1200, 4000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
-      await tester.pumpWidget(
-          cardHarness(mode, capture, onMakeHabit: onMakeHabit));
+      await tester.pumpWidget(cardHarness(
+        mode,
+        capture,
+        onMakeHabit: onMakeHabit,
+        onProcessingChanged: onProcessingChanged,
+        modeNotifier: modeNotifier,
+        service: service,
+      ));
       // The card resolves the Capture before it builds the section, so the
       // section subscribes a frame later than the widget tree appears.
       // `carved` is a broadcast controller and replays nothing, so seeding it
@@ -1079,6 +1193,155 @@ void main() {
       await tester.tap(find.text('Done with this Capture'));
       await _pumpFrames(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
+    });
+
+    // Blocking the pointer only stops *new* hit tests: a tap whose finger went
+    // down before the Habit save started still delivers its release to the
+    // button it landed on. So the lock has to be read when the action runs.
+    testWidgets(
+        'a tap already under the finger does not start while a Habit is being '
+        'saved', (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Stretch mat', userId: _userId);
+
+      final gate = Completer<void>();
+      await pumpCard(
+        tester,
+        ClarifyMode.nToM,
+        capture,
+        onMakeHabit: ({required String title, String? notes}) async =>
+            gate.future,
+      );
+
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'Stretch');
+      await _pumpFrames(tester);
+
+      // Two fingers: one rests on Someday, the other makes the Habit.
+      final someday = await tester.startGesture(
+        tester.getCenter(find.text('Someday')),
+      );
+      await _pumpFrames(tester);
+      await tester.tap(find.text('Make it a Habit'));
+      await _pumpFrames(tester);
+
+      // The first finger lifts inside the save window. Its release still
+      // reaches the Someday button.
+      await someday.up();
+      await _pumpFrames(tester);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
+          reason: 'no destination may start beside the Habit save');
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+
+      // Held, not disabled: once the Habit save fails, the same tap works.
+      gate.completeError(StateError('habit write failed'));
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
+    });
+
+    testWidgets(
+        'a tap already under the finger does not edit the Outcomes while a '
+        'Habit is being saved', (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+      final linked = await _readCarved(db, 'c1');
+
+      final gate = Completer<void>();
+      await pumpCard(
+        tester,
+        ClarifyMode.nToM,
+        capture,
+        linked: linked,
+        onMakeHabit: ({required String title, String? notes}) async =>
+            gate.future,
+      );
+
+      // One finger on the row's ✕, one on the call to add another Outcome.
+      final retract = await tester.startGesture(
+        tester.getCenter(find.byTooltip('Remove from this Capture')),
+      );
+      final addAnother = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('add_outcome_call'))),
+      );
+      await _pumpFrames(tester);
+      await tester.tap(find.text('Make it a Habit'));
+      await _pumpFrames(tester);
+
+      await retract.up();
+      await addAnother.up();
+      await _pumpFrames(tester);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1'],
+          reason: 'the link must survive the Habit save');
+      expect(find.byKey(const Key('outcome_title')), findsNothing,
+          reason: 'the call to add must not have opened the form');
+
+      gate.completeError(StateError('habit write failed'));
+      await _pumpFrames(tester);
+
+      // And both work again once the save has failed.
+      await tester.tap(find.byKey(const Key('add_outcome_call')));
+      await _pumpFrames(tester);
+      expect(find.byKey(const Key('outcome_title')), findsOneWidget);
+    });
+
+    // A save that settles after the mode changed must not release a lock that
+    // the *new* bar's save still holds: a synced preference can switch the
+    // card from n-m to 1-1 while a destination is being saved.
+    testWidgets(
+        'a routing save that settles after the mode switched does not reopen '
+        "the host's escapes", (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      final service = _SequencedClarificationService(db);
+      final mode = _SwitchableClarifyMode(ClarifyMode.nToM);
+      final busy = <bool>[];
+
+      await pumpCard(
+        tester,
+        ClarifyMode.nToM,
+        capture,
+        modeNotifier: mode,
+        service: service,
+        onProcessingChanged: busy.add,
+      );
+
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'Stretch');
+      await _pumpFrames(tester);
+
+      // The n-m Someday save parks on the first gate.
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(service.gates, hasLength(1));
+      expect(busy.last, isTrue);
+
+      // The mode switches under the open card, as a synced preference does.
+      mode.switchTo(ClarifyMode.oneToOne);
+      await _pumpFrames(tester);
+      expect(find.byType(CaptureOutcomesSection), findsNothing);
+
+      // The 1-1 bar starts its own save, parked on the second gate.
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(service.gates, hasLength(2));
+      expect(busy.last, isTrue);
+
+      // The old save settles first. Its own lock goes; the new one must not.
+      service.gates[0].complete();
+      await _pumpFrames(tester);
+      expect(busy.last, isTrue,
+          reason: "the 1-1 bar's write is still in flight");
+
+      service.gates[1].complete();
+      await _pumpFrames(tester);
+      expect(busy.last, isFalse);
     });
 
     testWidgets('oneToOne keeps PROCESS TO and grows no n-m section',

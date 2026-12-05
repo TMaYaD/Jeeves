@@ -221,18 +221,28 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// True while [ClarifyCard.onMakeHabit] runs.
   bool _makingHabit = false;
 
-  /// True while the routing bar or the n-m Outcome section has a write in
-  /// flight on this Capture. Kept apart from [_makingHabit] so one write
-  /// finishing cannot clear the other's busy state for the host.
-  bool _routingBusy = false;
+  /// How many routing writes the bar or the n-m Outcome section has in flight
+  /// on this Capture. Kept apart from [_makingHabit] so one write finishing
+  /// cannot clear the other's busy state for the host.
+  ///
+  /// A count, not a flag: the bar that started a write can be replaced while
+  /// it is still saving — a synced preference can switch the open card between
+  /// n-m and 1-1 — and each bar reports its own start and end. With a flag, the
+  /// old save's `false` would clear the lock the replacement bar's save still
+  /// holds, and the host would reopen Back mid-write.
+  int _routingInFlight = 0;
   bool _carveBusy = false;
+
+  bool get _routingBusy => _routingInFlight > 0;
 
   bool get _anyCaptureWriteBusy => _makingHabit || _routingBusy || _carveBusy;
 
   void _emitBusy() => widget.onProcessingChanged?.call(_anyCaptureWriteBusy);
 
   void _onRoutingBusy(bool busy) {
-    _routingBusy = busy;
+    _routingInFlight = busy
+        ? _routingInFlight + 1
+        : (_routingInFlight > 0 ? _routingInFlight - 1 : 0);
     if (mounted) setState(() {});
     _emitBusy();
   }
@@ -1267,6 +1277,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         // keyboard. The wrapper is always in the tree and only its flag moves:
         // adding and removing it would rebuild the section and lose what the
         // user typed.
+        //
+        // Neither wrapper reaches a tap whose finger went down before the save
+        // started: its release still arrives at the control it landed on. The
+        // live lock is what makes that release a no-op.
         ExcludeFocus(
           excluding: _makingHabit,
           child: IgnorePointer(
@@ -1281,6 +1295,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
               // are a different in-flight state from the section's merges and
               // retractions, so they reach the host through their own signal.
               onRoutingBusyChanged: _onRoutingBusy,
+              isHostLocked: () => _makingHabit,
               // The Habit button is drawn by the bar, so it sits among the
               // destinations — after Someday, before the closing verdict
               // (#1066). The card still owns the button and its rule.
