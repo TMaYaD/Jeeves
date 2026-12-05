@@ -59,6 +59,14 @@ class FakeLocationSource implements LocationSource {
   /// while the fix is still on its way, which is where a read can go wrong.
   Completer<GeoPoint?>? freshFixGate;
 
+  /// A gate the standing permission check waits on, when the test says when
+  /// the OS answers.
+  ///
+  /// Null means the standing check answers at once. A gate lets a journey
+  /// close the app while a check is still on its way, which is where a read
+  /// of the app's own state can start too late.
+  Completer<void>? permissionGate;
+
   /// A gate the permission request waits on, when the test says when the OS
   /// answers.
   ///
@@ -104,6 +112,8 @@ class FakeLocationSource implements LocationSource {
   @override
   Future<LocationPermission> permission() async {
     calls.add('permission');
+    final gate = permissionGate;
+    if (gate != null) await gate.future;
     return permissionState;
   }
 

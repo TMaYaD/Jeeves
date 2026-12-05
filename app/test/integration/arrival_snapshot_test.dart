@@ -7,10 +7,12 @@
 /// a switched-on Place, and nothing else.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,15 +22,20 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:jeeves/database/daos/habit_dao.dart' show HabitCommitmentDraft;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart' show HabitRepeatKind;
+import 'package:jeeves/models/habit_progress.dart' show HabitHistory;
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/providers/arrival_notification_settings.dart';
 import 'package:jeeves/providers/arrival_snapshot_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/habit_progress_provider.dart'
+    show habitHistoriesProvider;
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/arrival_snapshot.dart';
 import 'package:jeeves/services/arrival_visit_rule.dart';
+import 'package:jeeves/services/geofence_registrar.dart'
+    show arrivalAreaSignature;
 
 import '../helpers/fake_geofence_registrar.dart';
 import '../helpers/fake_location_source.dart';
@@ -36,6 +43,63 @@ import '../helpers/fake_preferences_store.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
+
+/// The lookup of where the files are, held until the test lets it answer.
+///
+/// It says when a write has asked for the files, so a journey closes the app
+/// only once a write is really waiting on the lookup.
+///
+/// [answer] and [fail] say how the lookup ends; [isAnswered] tells whether it
+/// has ended yet, so a journey can end it whatever happens.
+class HeldFilesLookup implements Future<ArrivalFiles> {
+  HeldFilesLookup();
+
+  final Completer<ArrivalFiles> _answer = Completer<ArrivalFiles>();
+
+  bool _wasAsked = false;
+
+  /// Whether a write has asked for the files.
+  bool get wasAsked => _wasAsked;
+
+  /// Whether the lookup has ended.
+  bool get isAnswered => _answer.isCompleted;
+
+  /// Says where the files are.
+  void answer(ArrivalFiles files) => _answer.complete(files);
+
+  /// Says the lookup failed.
+  void fail(Object error) => _answer.completeError(error);
+
+  @override
+  Future<R> then<R>(
+    FutureOr<R> Function(ArrivalFiles value) onValue, {
+    Function? onError,
+  }) {
+    _wasAsked = true;
+    return _answer.future.then(onValue, onError: onError);
+  }
+
+  @override
+  Future<ArrivalFiles> catchError(
+    Function onError, {
+    bool Function(Object error)? test,
+  }) =>
+      _answer.future.catchError(onError, test: test);
+
+  @override
+  Future<ArrivalFiles> whenComplete(FutureOr<void> Function() action) =>
+      _answer.future.whenComplete(action);
+
+  @override
+  Stream<ArrivalFiles> asStream() => _answer.future.asStream();
+
+  @override
+  Future<ArrivalFiles> timeout(
+    Duration timeLimit, {
+    FutureOr<ArrivalFiles> Function()? onTimeout,
+  }) =>
+      _answer.future.timeout(timeLimit, onTimeout: onTimeout);
+}
 
 /// The point of the Place named "Hardware store".
 const double _storeLatitude = 52.3702;
@@ -64,6 +128,10 @@ void main() {
   late FakeGeofenceRegistrar registrar;
   late FakeLocationSource location;
 
+  /// The writer of a test that closed the app itself, so that the teardown
+  /// below does not read a container that is already gone.
+  ArrivalSnapshotWriter? writerOfAClosedApp;
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
@@ -82,13 +150,16 @@ void main() {
     // Nothing else reads the reconciler, so without this it would never run —
     // the same watch `main.dart` makes.
     container.listen(arrivalSnapshotReconcilerProvider, (_, _) {});
+    writerOfAClosedApp = null;
   });
 
   tearDown(() async {
     // The writer may still be writing files into the folder deleted below, so
-    // stop new writes, let the queued ones finish, then close and delete.
-    final writer = container.read(arrivalSnapshotWriterProvider);
-    container.dispose();
+    // stop new writes, let the queued ones finish, then close and delete. A
+    // test that closed the app itself hands its writer over.
+    final closed = writerOfAClosedApp;
+    final writer = closed ?? container.read(arrivalSnapshotWriterProvider);
+    if (closed == null) container.dispose();
     await writer?.settled();
     await db.close();
     if (directory.existsSync()) directory.deleteSync(recursive: true);
@@ -170,6 +241,20 @@ void main() {
         : '(no file)';
     fail('the arrival snapshot never held what the test waited for.\n'
         'file: $raw');
+  }
+
+  /// Waits until the Habit histories the snapshot is built from satisfy
+  /// [done], or fails with [what].
+  Future<void> waitUntilHistoriesShow(
+    bool Function(List<HabitHistory> histories) done,
+    String what,
+  ) async {
+    for (var attempt = 0; attempt < 800; attempt++) {
+      final histories = container.read(habitHistoriesProvider).value;
+      if (histories != null && done(histories)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    fail('never happened: $what');
   }
 
   /// Waits for the visit record on disk to say what the test waits for.
@@ -366,6 +451,22 @@ void main() {
     Future<void> switchOn(String placeId) =>
         container.read(arrivalPlaceIdsProvider.notifier).turnOn(placeId);
 
+    /// Whether the histories hold the pause of [habitId] that starts on
+    /// [from] and, when [until] is given, ends before that day.
+    bool isPaused(
+      List<HabitHistory> histories,
+      String habitId, {
+      required String from,
+      String? until,
+    }) {
+      for (final history in histories) {
+        if (history.habit.id != habitId) continue;
+        return history.inactivePeriods.any((period) =>
+            period.startsOn == from && period.endsBefore == until);
+      }
+      return false;
+    }
+
     test('an every-day Habit is in the snapshot with every day of the week',
         () async {
       final gymId = await createPlace('Gym', _storeLatitude, _storeLongitude);
@@ -478,14 +579,24 @@ void main() {
         today: '2026-11-28',
         now: _clockNow,
       );
+
+      // The snapshot is built from the Habit histories, and the stream that
+      // feeds them re-reads after each write. Switching the Place on before
+      // the stream has seen both pauses lets a snapshot built from older
+      // histories reach the file first, and the test would inspect that one.
+      // So the Place is switched on only once the stream shows both pauses:
+      // every snapshot that holds the Gym from here on was built after them.
+      await waitUntilHistoriesShow(
+        (histories) =>
+            isPaused(histories, pausedBriefly,
+                from: '2026-11-29', until: '2026-12-02') &&
+            isPaused(histories, pausedAlways, from: '2026-11-28'),
+        'both pauses in the Habit histories',
+      );
       await switchOn(gymId);
 
-      // The Habit histories stream re-reads after each write, so the first
-      // snapshot can still hold both Habits from before the second pause
-      // landed. Wait for the settled one: the snapshot that has dropped the
-      // Habit paused for the whole horizon.
       final snapshot = await waitForSnapshot(
-        (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).length == 1,
+        (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).isNotEmpty,
       );
 
       final habits = placeIn(snapshot, gymId)!.dueHabits;
@@ -499,6 +610,16 @@ void main() {
       ]);
     });
   });
+
+  /// Collects everything the app prints from here on, until the test ends.
+  List<String> capturePrints() {
+    final logged = <String>[];
+    final printBefore = debugPrint;
+    debugPrint = (String? message, {int? wrapWidth}) =>
+        logged.add(message ?? '');
+    addTearDown(() => debugPrint = printBefore);
+    return logged;
+  }
 
   /// Waits until [done] holds, or fails with [what].
   Future<void> waitUntil(bool Function() done, String what) async {
@@ -634,6 +755,319 @@ void main() {
           .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 
       await waitUntil(() => registrar.watched.containsKey(homeId), 'retried');
+    });
+  });
+
+  group('the app closing', () {
+    test('a write in flight when the app closes stops quietly', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+
+      // The OS takes its time answering the standing permission check, so the
+      // write that follows the switch-on is still on its way when the app
+      // closes.
+      final gate = Completer<void>();
+      location.permissionGate = gate;
+      // The gate is opened whatever happens, so a wait that never comes true
+      // fails the test instead of leaving the teardown waiting on a write
+      // that is still held at the permission check.
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+        await waitUntil(() => location.calls.contains('permission'),
+            'the write reached the permission check');
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+
+        // Nothing is said about a write the app cancelled, and nothing
+        // reaches the OS after the app is gone.
+        await writer.settled();
+        expect(logged, isEmpty);
+        expect(registrar.registrations, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('a write still queued when the app closes never starts', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+
+      // The first write waits on the OS, so the write the second change
+      // queued is still waiting its turn when the app closes.
+      final gate = Completer<void>();
+      location.permissionGate = gate;
+      // The gate is opened whatever happens, so a wait that never comes true
+      // fails the test instead of leaving the teardown waiting on a write
+      // that is still held at the permission check.
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+        await waitUntil(() => location.calls.contains('permission'),
+            'the first write reached the permission check');
+
+        // The second change arrives while the first write is still on its
+        // way, so the write it sets off is queued behind that one. The queue
+        // is only certain once the reconciler has read the new radius and
+        // written again: wait until the Place stream it reads shows the
+        // radius, then let the reconciler rebuild before closing the app.
+        await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 400);
+        await waitUntil(
+          () =>
+              container.read(namedPlacesProvider).value?.any((place) =>
+                  place.id == homeId && place.radiusMeters == 400) ??
+              false,
+          'the Place stream shows the new radius',
+        );
+        await container.pump();
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+
+        // The queued write never starts, so the OS is asked for the
+        // permission once — by the write that was already on its way — and
+        // says nothing about a write the app cancelled.
+        await writer.settled();
+        expect(logged, isEmpty);
+        final permissionCalls =
+            location.calls.where((call) => call == 'permission');
+        expect(permissionCalls, hasLength(1));
+        expect(registrar.registrations, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('nothing reaches the OS once the app closed while the OS was still '
+        'listing its Places', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      // What the app wrote when it started is finished, and from here on the
+      // OS is held up: every list it is asked for after this point waits at
+      // the gate below.
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+      final listsBeforeTheGate =
+          registrar.calls.where((call) => call == 'list').length;
+
+      // The OS takes its time saying what it watches, so the write that
+      // follows the switch-on is still on its way when the app closes.
+      final gate = Completer<void>();
+      registrar.listGate = gate;
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+        // A list the app asked for before the OS was held up does not count:
+        // the app must not close until a write has really reached the held
+        // OS, or the journey would pass without the OS being held up at all.
+        await waitUntil(
+            () =>
+                registrar.calls.where((call) => call == 'list').length >
+                    listsBeforeTheGate,
+            'a write asked the held OS what it watches');
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+
+        // The app is gone, so nothing more is asked of the OS: the Place is
+        // neither made nor removed, and nothing is said.
+        await writer.settled();
+        expect(logged, isEmpty);
+        expect(registrar.registrations, isEmpty);
+        expect(registrar.removals, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('nothing is said when the OS could not list its Places after the app '
+        'closed', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      // What the app wrote when it started is finished, and from here on the
+      // OS is held up: every list it is asked for after this point waits at
+      // the gate below.
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+      final listsBeforeTheGate =
+          registrar.calls.where((call) => call == 'list').length;
+
+      // The OS takes its time saying what it watches, so the write that
+      // follows the switch-on is still on its way when the app closes.
+      final gate = Completer<void>();
+      registrar.listGate = gate;
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+        // A list the app asked for before the OS was held up does not count:
+        // the app must not close until a write has really reached the held
+        // OS, or the journey would pass without the OS failing to list
+        // anything at all.
+        await waitUntil(
+            () =>
+                registrar.calls.where((call) => call == 'list').length >
+                    listsBeforeTheGate,
+            'a write asked the held OS what it watches');
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        // The OS answers at last, and its answer is that it cannot say what
+        // it watches.
+        registrar.listError = StateError('the phone could not list its places');
+        gate.complete();
+
+        // The app is gone, so nothing is said about a list it never saw.
+        await writer.settled();
+        expect(logged, isEmpty);
+        expect(registrar.registrations, isEmpty);
+        expect(registrar.removals, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('nothing is said when a removal finishes after the app closed',
+        () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      final shopId =
+          await createPlace('Corner shop', _shopLatitude, _shopLongitude);
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(shopId);
+      await waitUntil(
+          () => registrar.registrations.length == 2, 'both registered');
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+
+      // The user now allows the location only while using the app, and
+      // switches one Place off: the OS takes its time dropping that geofence,
+      // and the app closes while the removal is still on its way.
+      location.permissionState = LocationPermission.whileInUse;
+      final gate = Completer<void>();
+      registrar.removeGate = gate;
+      try {
+        await container.read(arrivalPlaceIdsProvider.notifier).turnOff(shopId);
+        await waitUntil(() => registrar.calls.contains('remove'),
+            'the removal reached the OS');
+
+        final logged = capturePrints();
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+
+        // The app is gone, so nothing is said about the Place it still wants
+        // and cannot have watched.
+        await writer.settled();
+        expect(logged, isEmpty);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+
+    test('nothing is said when the lookup of the files fails after the app '
+        'closed', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      final namedPlaces = await db.placeDao.watchNamedPlaces().first;
+
+      // The phone takes its time saying where its support directory is, so
+      // the lookup of the files is still on its way when the app closes.
+      final lookup = HeldFilesLookup();
+      final writer = ArrivalSnapshotWriter(
+        files: lookup,
+        registrar: registrar,
+        permission: () => location.permission(),
+      );
+      // The lookup is ended whatever happens, so a wait that never comes true
+      // fails the test instead of leaving a write waiting on a lookup that is
+      // never answered.
+      try {
+        writer.reconcile(
+          switchedOnPlaceIds: {homeId},
+          namedPlaces: namedPlaces,
+          nextOutcomes: const [],
+          currentPlaces: const {},
+          habitHistories: const [],
+          today: _clockNow,
+        );
+        await waitUntil(() => lookup.wasAsked,
+            'the write asked where the files are');
+
+        final logged = capturePrints();
+
+        // The app closes, and only then does the phone say it cannot say
+        // where the files are.
+        writer.dispose();
+        lookup.fail(
+            StateError('the phone could not say where its files are'));
+
+        // The app is gone, so nothing is said about a lookup it never saw.
+        await writer.settled();
+        expect(logged, isEmpty);
+        expect(registrar.registrations, isEmpty);
+      } finally {
+        if (!lookup.isAnswered) lookup.answer(files);
+      }
+    });
+
+    test('the areas the OS holds are written down when the app closes while '
+        'they are being made', () async {
+      final homeId = await createPlace('Home', _storeLatitude, _storeLongitude);
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(homeId);
+      await waitUntil(() => registrar.registrations.length == 1,
+          'the first registration');
+
+      // The user widens the area, and the OS takes its time making the new
+      // geofence: the app closes while that is still on its way.
+      final gate = Completer<void>();
+      registrar.registerGate = gate;
+      try {
+        await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 400);
+        await waitUntil(
+          () => registrar.calls.where((call) => call == 'register').length == 2,
+          'the second registration reached the OS',
+        );
+
+        final writer = container.read(arrivalSnapshotWriterProvider)!;
+        container.dispose();
+        writerOfAClosedApp = writer;
+        gate.complete();
+        await writer.settled();
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+
+      // The OS holds the wider area, so that is what Jeeves must have written
+      // down: a record that still says the old area would let the next write
+      // believe the OS holds what it does not.
+      expect(registrar.watched[homeId]!.radiusMeters, 400);
+      expect(await files.readRegisteredAreas(),
+          {homeId: arrivalAreaSignature(registrar.watched[homeId]!)});
+
+      // The user puts the area back, and the writer that replaces the closed
+      // one must not take the record's word for what the OS holds.
+      await db.placeDao.updateNamedPlace(placeId: homeId, radiusMeters: 150);
+      final namedPlaces = await db.placeDao.watchNamedPlaces().first;
+      final next = ArrivalSnapshotWriter(
+        files: Future.value(files),
+        registrar: registrar,
+        permission: () async => LocationPermission.always,
+      );
+      next.reconcile(
+        switchedOnPlaceIds: {homeId},
+        namedPlaces: namedPlaces,
+        nextOutcomes: const [],
+        currentPlaces: const {},
+        habitHistories: const [],
+        today: _clockNow,
+      );
+      await next.settled();
+      expect(registrar.watched[homeId]!.radiusMeters, 150);
     });
   });
 }
