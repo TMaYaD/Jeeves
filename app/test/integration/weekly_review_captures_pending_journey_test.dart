@@ -32,8 +32,8 @@ const _userId = 'local';
 final _outcomeTime = DateTime.utc(2020, 1, 1, 9);
 
 /// An Inbox item is a Capture with `clarified_at IS NULL` (ADR-0006).
-Future<void> _insertCapture(GtdDatabase db, String id, {DateTime? createdAt}) async {
-  final now = createdAt ?? DateTime.now();
+Future<void> _insertCapture(GtdDatabase db, String id) async {
+  final now = DateTime.now();
   await db.captureDao.insertCapture(CapturesCompanion(
     id: Value(id),
     title: Value('Inbox item $id'),
@@ -108,8 +108,8 @@ void main() {
     await startPartialSession();
     await review().goToStep(PeriodicReviewNotifier.kStepInbox);
 
-    expect(state().inboxNav.items, containsAll(<String>['c1', 'c2']),
-        reason: 'an unclarified Capture comes back in every session');
+    expect(state().inboxNav.items, unorderedEquals(<String>['c1', 'c2']),
+        reason: 'an unclarified Capture comes back once in every session');
   });
 
   test('a Capture clarified on another surface is gone next session', () async {
@@ -159,6 +159,8 @@ void main() {
     await startPartialSession();
     await review().goToStep(PeriodicReviewNotifier.kStepInbox);
 
-    expect(state().inboxNav.items, containsAll(<String>['c1', 'c5']));
+    expect(state().inboxNav.items, unorderedEquals(<String>['c1', 'c5']));
+    expect(await review().remainingItemCount(), 42,
+        reason: 'the forty uncovered Outcomes plus both pending Captures');
   });
 }
