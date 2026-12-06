@@ -490,4 +490,57 @@ void main() {
       }
     }
   });
+
+  group('a Vacation', () {
+    test('marks its days away, and a Check-in on one done and counted', () {
+      final history = _history(
+        [_commitment(chosenOn: '2026-11-02')],
+        checkIns: [_checkIn('2026-11-04')],
+      ).withVacationDays({'2026-11-03', '2026-11-04', '2026-11-05'});
+      final marks = habitDayMarks(history, _d(11, 8), _d(11, 2), _d(11, 9));
+      expect([for (final m in marks) m.state], [
+        HabitDayState.missed, // 2
+        HabitDayState.away, // 3
+        HabitDayState.done, // 4, checked in while away
+        HabitDayState.away, // 5
+        HabitDayState.missed, // 6
+        HabitDayState.missed, // 7
+        HabitDayState.openToday, // 8
+        HabitDayState.future, // 9
+      ]);
+      expect(marks[1].counted, isFalse);
+      expect(marks[2].counted, isTrue);
+      expect(marks[3].counted, isFalse);
+    });
+
+    test('a partly done measurable day while away is partial and not counted',
+        () {
+      final history = _history(
+        [
+          _commitment(
+            chosenOn: '2026-11-02',
+            unitLabel: 'glasses',
+            dailyTargetAmount: 8,
+          ),
+        ],
+        checkIns: [_checkIn('2026-11-04', amount: 3)],
+      ).withVacationDays({'2026-11-04'});
+      final mark = _markOn(history, _d(11, 8), _d(11, 4));
+      expect(mark.state, HabitDayState.partial);
+      expect(mark.counted, isFalse);
+    });
+
+    test('a day the user paused by hand inside a Vacation is paused', () {
+      final history = _history(
+        [_commitment(chosenOn: '2026-11-02')],
+        periods: [_period('paused', '2026-11-04', '2026-11-06')],
+      ).withVacationDays({'2026-11-03', '2026-11-04', '2026-11-05'});
+      final marks = habitDayMarks(history, _d(11, 8), _d(11, 3), _d(11, 5));
+      expect([for (final m in marks) m.state], [
+        HabitDayState.away,
+        HabitDayState.paused,
+        HabitDayState.paused,
+      ]);
+    });
+  });
 }

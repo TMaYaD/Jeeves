@@ -425,6 +425,7 @@ enum HabitCalendarLegendItem {
   noCheckIn('No Check-in'),
   notDue('Not due'),
   paused('Paused'),
+  away('Vacation'),
   beforeHabit('Before the Habit'),
   repeatChanged('Repeat changed');
 
@@ -448,6 +449,7 @@ String habitDayStateWords(String state) => switch (state) {
   'openToday' => 'not done yet',
   'notDue' => 'not due',
   'paused' => 'paused',
+  'away' => 'on Vacation',
   'archived' => 'archived',
   'beforeHabit' => 'before the Habit',
   _ => 'not yet',

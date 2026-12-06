@@ -1,3 +1,5 @@
+import 'dart:ui' show Canvas, PictureRecorder;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,8 +45,7 @@ void main() {
     );
   });
 
-  testWidgets('the grid takes its colours from a dark theme', (tester) async {
-    final dark = ThemeData(
+  testWidgets('the grid takes its colours from a dark theme', (tester) async {    final dark = ThemeData(
       colorScheme: ColorScheme.fromSeed(
         seedColor: const Color(0xFF2667B7),
         brightness: Brightness.dark,
@@ -73,5 +74,22 @@ void main() {
         .single;
     expect(painter.colors, HabitDayMarkColors.of(dark.colorScheme));
     expect(painter.colors.ink, dark.colorScheme.primary);
+  });
+
+  test('away has its own shape, drawn without error', () {
+    expect(
+      habitDayMarkShapeFor(HabitDayState.away),
+      HabitDayMarkShape.awayRing,
+    );
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    paintHabitDayMark(
+      canvas,
+      const Offset(12, 12),
+      11,
+      HabitDayMarkShape.awayRing,
+      HabitDayMarkColors.of(ColorScheme.fromSeed(seedColor: Colors.teal)),
+    );
+    recorder.endRecording().dispose();
   });
 }
