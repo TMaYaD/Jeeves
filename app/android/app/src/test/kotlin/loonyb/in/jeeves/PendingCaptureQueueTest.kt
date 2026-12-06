@@ -50,6 +50,28 @@ class PendingCaptureQueueTest {
     }
 
     @Test
+    fun `a failed write leaves no temporary file behind`() {
+        val (queue, filesDir) = queue()
+        val inbox = inbox(filesDir)
+        inbox.mkdirs()
+        // A directory where the temporary file should go makes opening the
+        // sink throw, so the write fails after the folder was made. A `.tmp`
+        // is neither counted against a sending app's limit nor drained, so one
+        // left behind here would sit in the queue for ever.
+        File(inbox, "share-1.json.tmp").mkdirs()
+
+        val failed = try {
+            queue.write("share-1.json", "{}")
+            false
+        } catch (error: java.io.IOException) {
+            true
+        }
+
+        assertTrue("expected the write to fail", failed)
+        assertEquals(emptyList<String>(), inbox.list()!!.toList())
+    }
+
+    @Test
     fun `the count for one app does not include another app's files`() {
         val (queue, _) = queue()
         queue.write(queue.pushFileName("com.foo", "push-1"), "{}")

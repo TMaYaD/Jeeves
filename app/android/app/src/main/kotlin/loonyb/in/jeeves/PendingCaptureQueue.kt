@@ -32,13 +32,20 @@ class PendingCaptureQueue(private val filesDir: File) {
         val directory = inbox
         directory.mkdirs()
         val temporary = File(directory, "$fileName.tmp")
-        FileOutputStream(temporary).use { sink ->
-            sink.write(contents.toByteArray(Charsets.UTF_8))
-            sink.fd.sync()
-        }
-        if (!temporary.renameTo(File(directory, fileName))) {
+        try {
+            FileOutputStream(temporary).use { sink ->
+                sink.write(contents.toByteArray(Charsets.UTF_8))
+                sink.fd.sync()
+            }
+            if (!temporary.renameTo(File(directory, fileName))) {
+                throw IOException("could not publish pending capture")
+            }
+        } finally {
+            // A `.tmp` is neither counted against a sending app's limit nor
+            // drained, so one left behind by a write or an fsync that threw
+            // would sit in the queue for ever. After a successful rename there
+            // is nothing at this path, and `delete` then does nothing.
             temporary.delete()
-            throw IOException("could not publish pending capture")
         }
     }
 
