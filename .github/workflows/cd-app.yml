@@ -635,9 +635,15 @@ jobs:
         run: |
           # A tag-push run and a workflow_run for the same commit can both
           # select this tag; the first to publish wins, the other is a no-op.
-          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "::notice::Release ${RELEASE_TAG} already exists; skipping publish"
-            exit 0
+          # An existing *draft* is an interrupted publish (gh creates a draft
+          # before uploading assets): discard it (the tag is kept) and retry.
+          if IS_DRAFT=$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$IS_DRAFT" = "false" ]; then
+              echo "::notice::Release ${RELEASE_TAG} already published; skipping publish"
+              exit 0
+            fi
+            echo "::warning::Release ${RELEASE_TAG} is an incomplete draft; recreating it"
+            gh release delete "$RELEASE_TAG" --repo "${{ github.repository }}" --yes
           fi
           PRERELEASE_FLAG=""
           if [ "${{ needs.version.outputs.is_prerelease }}" = "true" ]; then
