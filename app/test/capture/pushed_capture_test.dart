@@ -154,6 +154,26 @@ void main() {
       expect(fields.notes, '$long\n\nBy Friday');
     });
 
+    test('text over 500 characters: the title is not cut inside a surrogate '
+        'pair', () {
+      // 499 letters, then an emoji whose two UTF-16 units straddle the cut.
+      final long = '${'a' * 499}\u{1F600}${'b' * 10}';
+      final fields = captureFieldsForPush(_push(text: long));
+
+      expect(fields.title, 'a' * 499);
+      expect(fields.title, hasLength(captureTitleMaxLength - 1));
+      expect(fields.notes, long);
+    });
+
+    test('text over 500 characters: an emoji before the cut stays whole', () {
+      final long = '${'a' * 498}\u{1F600}${'b' * 10}';
+      final fields = captureFieldsForPush(_push(text: long));
+
+      expect(fields.title, '${'a' * 498}\u{1F600}');
+      expect(fields.title, hasLength(captureTitleMaxLength));
+      expect(fields.notes, long);
+    });
+
     test('a URL in the text is left alone: this is not the share sheet', () {
       final fields = captureFieldsForPush(
         _push(text: 'Read https://example.com/a tonight'),

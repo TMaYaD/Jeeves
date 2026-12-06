@@ -107,7 +107,19 @@ class PushedCapture {
     return (title: text, notes: push.notes);
   }
   return (
-    title: text.substring(0, captureTitleMaxLength),
+    title: text.substring(0, _titleCutLength(text)),
     notes: push.notes == null ? text : '$text\n\n${push.notes}',
   );
+}
+
+/// Where the title may be cut without splitting a surrogate pair.
+///
+/// `String.length` counts UTF-16 code units, so a cut at 500 can land between
+/// the two halves of an emoji and leave a lone surrogate in the title, which
+/// is not a character. When the last unit kept would be a high surrogate the
+/// cut moves back one unit; the whole text is in the notes either way.
+int _titleCutLength(String text) {
+  final lastUnitKept = text.codeUnitAt(captureTitleMaxLength - 1);
+  final isHighSurrogate = lastUnitKept >= 0xD800 && lastUnitKept <= 0xDBFF;
+  return isHighSurrogate ? captureTitleMaxLength - 1 : captureTitleMaxLength;
 }
