@@ -15,7 +15,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../database/gtd_database.dart' show Todo;
+import '../models/vacation.dart';
 import '../providers/database_provider.dart';
+import '../providers/vacation_provider.dart' show vacationSilencesProvider;
 import 'notification_ids.dart';
 import 'notification_service.dart';
 
@@ -225,6 +227,7 @@ DueDateNotificationPlan planDueDateNotifications(
   required tz.Location location,
   required DateTime now,
   int maxScheduled = kMaxScheduledDueDateNotifications,
+  List<VacationSilence> silences = const [],
 }) =>
     planOutcomeNotifications(
       _dueDateCandidates(outcomes),
@@ -232,6 +235,7 @@ DueDateNotificationPlan planDueDateNotifications(
       location: location,
       now: now,
       maxScheduled: maxScheduled,
+      silences: silences,
     );
 
 List<OutcomeNotificationCandidate> _dueDateCandidates(List<Todo> outcomes) => [
@@ -246,22 +250,40 @@ List<OutcomeNotificationCandidate> _dueDateCandidates(List<Todo> outcomes) => [
 
 /// [planDueDateNotifications] for any [kind]: what should be pending for
 /// [candidates] at [now] in [location].
+///
+/// A candidate whose fire time falls inside one of [silences] is left out
+/// completely — not in `toSchedule`, `keepIds` or `passedFireTimes`, so the
+/// reconciler cancels it whether it is pending, late or in the tray — unless
+/// its day is after that Vacation's last day. Then the first day back would
+/// lose its reminder, so the fire time moves to the end of the silence. Two
+/// Vacations set apart on two devices are both honoured, so a moved fire time
+/// is checked against the others too: one that lands inside a second silence
+/// is left out rather than rung inside it.
 DueDateNotificationPlan planOutcomeNotifications(
   List<OutcomeNotificationCandidate> candidates, {
   required OutcomeNotificationKind kind,
   required tz.Location location,
   required DateTime now,
   int maxScheduled = kMaxScheduledDueDateNotifications,
+  List<VacationSilence> silences = const [],
 }) {
   final keepIds = <int>{};
   final passedFireTimes = <(int, int)>{};
   final futureById = <int, PlannedDueDateNotification>{};
   for (final candidate in candidates) {
+    var fireAt = kind.fireAtOn(candidate.day, location);
+    final silence = silenceCovering(fireAt, silences);
+    if (silence != null) {
+      if (!_isDayAfter(silence.vacation.lastDay, fireAt)) continue;
+      final moved = tz.TZDateTime.from(silence.end, location);
+      if (silenceCovering(moved, silences) != null) continue;
+      fireAt = moved;
+    }
     final planned = PlannedDueDateNotification(
       id: kind.idFor(candidate.outcomeId),
       outcomeId: candidate.outcomeId,
       title: candidate.title,
-      fireAt: kind.fireAtOn(candidate.day, location),
+      fireAt: fireAt,
     );
     if (!planned.fireAt.isAfter(now)) {
       keepIds.add(planned.id);
@@ -292,6 +314,10 @@ DueDateNotificationPlan planOutcomeNotifications(
   );
 }
 
+/// Whether the calendar day of [fireAt], in its own zone, is after [lastDay]'s.
+bool _isDayAfter(DateTime lastDay, tz.TZDateTime fireAt) => DateTime.utc(
+    fireAt.year, fireAt.month, fireAt.day).isAfter(lastDay);
+
 /// Keeps the OS's scheduled notifications of one [OutcomeNotificationKind]
 /// equal to the Outcomes emitted by [candidates]. Runs reconciliations one at
 /// a time.
@@ -302,8 +328,10 @@ class OutcomeNotificationReconciler {
     required this.candidates,
     tz.Location Function()? location,
     DateTime Function()? now,
+    List<VacationSilence>? silences = const [],
   })  : _location = location ?? (() => tz.local),
-        _now = now ?? DateTime.now;
+        _now = now ?? DateTime.now,
+        _silences = silences;
 
   final NotificationService notifications;
   final OutcomeNotificationKind kind;
@@ -311,8 +339,14 @@ class OutcomeNotificationReconciler {
   final tz.Location Function() _location;
   final DateTime Function() _now;
 
+  /// The Vacations' silences, or null while they are not known yet. Pass null
+  /// to the constructor (the app's providers do) to start out not knowing: the
+  /// reconciler does nothing until [updateSilences] gives it the real list, so
+  /// no alarm is armed from facts that could turn out to be inside a Vacation.
+  List<VacationSilence>? _silences;
+
   final _scheduledById = <int, PlannedDueDateNotification>{};
-  List<OutcomeNotificationCandidate> _latestOutcomes = const [];
+  List<OutcomeNotificationCandidate>? _latestOutcomes;
   bool _rescheduleAll = false;
   Future<void> _queue = Future.value();
   StreamSubscription<List<OutcomeNotificationCandidate>>? _subscription;
@@ -341,6 +375,12 @@ class OutcomeNotificationReconciler {
   /// Completes once every reconciliation queued so far has finished.
   Future<void> settled() => _queue;
 
+  /// Stores the Vacations' silences and queues a reconciliation.
+  void updateSilences(List<VacationSilence> silences) {
+    _silences = silences;
+    _enqueue(() => _reconcile());
+  }
+
   void dispose() {
     _subscription?.cancel();
     _lifecycleListener?.dispose();
@@ -354,23 +394,37 @@ class OutcomeNotificationReconciler {
   }
 
   Future<void> _reconcile() async {
+    // Both facts are needed before anything is cancelled: an empty candidate
+    // list is a real answer, while no emission yet says nothing about the
+    // alarms the OS already holds.
+    if (_silences == null || _latestOutcomes == null) return;
     // Ask the OS what is actually pending and delivered; never infer delivery
     // from the clock, since inexact alarms can fire minutes after 09:00.
     // Pending ids are NOT reduced by the delivered ids: one Outcome has one
     // notification id, so an old tray entry and a newer pending alarm can share
     // it. Each pending alarm is judged by the fire instant recorded in it.
     final onDevice = await kind.onDevice(notifications);
+    // The query can take long enough for sync to change an Outcome's date or
+    // the Vacations. Plan from what is current when it answers: planning from
+    // the earlier snapshot could withdraw a delivered notification that a
+    // later pass cannot restore because its fire time has passed.
+    final silences = _silences;
+    final outcomes = _latestOutcomes;
+    if (silences == null || outcomes == null) return;
     final stillPending = onDevice.pending;
     // Plan only after the awaited device query: it can take long enough for
     // a 09:00 alarm to fire meanwhile. Planning earlier would call that alarm
     // still-future, cancel its fresh tray entry and re-schedule a passed time.
+    final now = _now();
     final plan = planOutcomeNotifications(
-      _latestOutcomes,
+      outcomes,
       kind: kind,
       location: _location(),
-      now: _now(),
+      now: now,
+      silences: silences,
     );
     final desiredIds = plan.toSchedule.map((p) => p.id).toSet();
+    final silenceIsActive = silences.any((silence) => silence.covers(now));
     // A pending alarm the plan no longer wants is obsolete (its due date
     // moved, or it fell outside the nearest 50) — unless it is unchanged and
     // merely late: its Outcome still qualifies, 09:00 has passed, and the
@@ -381,7 +435,8 @@ class OutcomeNotificationReconciler {
     for (final id in stillPending.difference(desiredIds)) {
       final recordedMillis = onDevice.pendingFireAtMillis[id];
       final unchangedAwaitingDelivery = recordedMillis != null &&
-          plan.passedFireTimes.contains((id, recordedMillis));
+          plan.passedFireTimes.contains((id, recordedMillis)) &&
+          !silenceIsActive;
       if (!unchangedAwaitingDelivery) await notifications.cancelReminder(id);
     }
     // A delivered notification stays in the tray while its Outcome is overdue
@@ -429,6 +484,7 @@ class DueDateNotificationReconciler extends OutcomeNotificationReconciler {
     required Stream<List<Todo>> outcomes,
     super.location,
     super.now,
+    super.silences,
   }) : super(
           kind: dueDateNotificationKind,
           candidates: outcomes.map(_dueDateCandidates),
@@ -445,7 +501,15 @@ final dueDateNotificationReconcilerProvider =
         .watch(databaseProvider)
         .todoDao
         .watchDueDateNotificationCandidates(),
+    // Not known yet: nothing is armed until the Vacations have loaded.
+    silences: null,
   )..start();
   ref.onDispose(reconciler.dispose);
+  // Listened to, never watched: watching would rebuild this provider, and with
+  // it a second reconciler, while the first is still running.
+  ref.listen(vacationSilencesProvider, (_, next) {
+    if (next == null) return;
+    reconciler.updateSilences(next);
+  }, fireImmediately: true);
   return reconciler;
 });

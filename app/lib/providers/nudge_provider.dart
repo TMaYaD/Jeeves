@@ -12,6 +12,7 @@
 ///   ∧ (no Ceremony performance of this Ritual is currently in progress)
 ///   ∧ (snoozed_until is null OR now > snoozed_until)
 ///   ∧ (dismissed_at is null OR dismissed_at < latest Trigger firing edge)
+///   ∧ (no Vacation is running)
 /// ```
 ///
 /// **Persistence**: `dismissed_at` and `snoozed_until` are stored in
@@ -31,6 +32,7 @@ import 'ceremony_in_progress_provider.dart';
 import 'clock_provider.dart';
 import 'nudge_triggers.dart';
 import 'synced_preferences_provider.dart';
+import 'vacation_provider.dart';
 
 export '../models/nudge_predicates.dart' show NudgeState;
 
@@ -80,6 +82,10 @@ final nudgeVisibleProvider =
     Provider.family<bool, RitualId>((ref, ritual) {
   // Defer until synced prefs have loaded — see [nudgePrefsReadyProvider].
   if (!ref.watch(nudgePrefsReadyProvider)) return false;
+
+  // A Vacation silences every Ritual, on every Trigger. "Not known yet"
+  // counts as quiet, so nothing flashes at app start while a Vacation runs.
+  if (ref.watch(onVacationProvider) != false) return false;
 
   // In-progress hygiene. Hidden regardless of Trigger state.
   if (ref.watch(ceremonyInProgressForProvider(ritual))) return false;

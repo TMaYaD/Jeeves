@@ -35,7 +35,9 @@ import 'package:jeeves/services/geofence_registrar.dart'
     show arrivalGeofenceIdPrefix;
 import 'package:jeeves/services/habit_notification_response.dart';
 import 'package:jeeves/services/location_source.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/services/vacation_silence_cache.dart';
 
 import '../helpers/fake_geofence_registrar.dart';
 import '../helpers/fake_location_source.dart';
@@ -163,6 +165,7 @@ void main() {
         geofenceId: '$arrivalGeofenceIdPrefix$placeId',
         isEnter: enter,
         nowUtc: start.add(Duration(minutes: atMinute)),
+        processingNowUtc: () => start.add(Duration(minutes: atMinute)),
         files: files,
         sink: sink,
       );
@@ -444,4 +447,62 @@ void main() {
       await tester.pumpAndSettle();
     }
   }, timeout: const Timeout(Duration(seconds: 120)));
+
+  group('a Vacation', () {
+    /// Quiet from 08:00 to 18:00 on the day the events arrive on. Written as
+    /// the foreground app writes it; the app is not run again in between.
+    Future<void> vacationToday() => writeVacationSilenceCache([
+          VacationSilence(
+            vacation: Vacation(
+              id: 'v',
+              firstDay: DateTime.utc(2026, 11, 26),
+              lastDay: DateTime.utc(2026, 11, 26),
+            ),
+            start: DateTime.utc(2026, 11, 26, 8),
+            end: DateTime.utc(2026, 11, 26, 18),
+          ),
+        ]);
+
+    test('an arrival processed after the Vacation starts shows nothing', () async {
+      final storeId = await switchedOnStore();
+      await vacationToday();
+
+      await handleArrivalEvent(
+        geofenceId: '$arrivalGeofenceIdPrefix$storeId',
+        isEnter: true,
+        // The geofence fired before the Vacation; Android delivered the
+        // callback after it started.
+        nowUtc: DateTime.utc(2026, 11, 26, 7, 55),
+        processingNowUtc: () => DateTime.utc(2026, 11, 26, 8, 5),
+        files: files,
+        sink: sink,
+      );
+
+      expect(sink.shown, isEmpty);
+      final visit = (await files.readVisits())[storeId]!;
+      expect(visit.lastExitAtUtc, isNull,
+          reason: 'the event time still decides which visit this is');
+      expect(visit.notifiedThisVisit, isFalse);
+    });
+
+    test('an arrival inside a Vacation shows nothing; a new visit after it '
+        'shows the notification', () async {
+      final storeId = await switchedOnStore();
+      await vacationToday();
+
+      await event(storeId, enter: true, atMinute: 0);
+      expect(sink.shown, isEmpty, reason: 'the Vacation is running');
+
+      final visits = await files.readVisits();
+      expect(visits[storeId]?.inside, isTrue,
+          reason: 'the visit is still recorded');
+      expect(visits[storeId]?.notifiedThisVisit, isFalse,
+          reason: 'and it is not marked as told');
+
+      // Out, and back after the Vacation has ended: a new visit.
+      await event(storeId, enter: false, atMinute: 5);
+      await event(storeId, enter: true, atMinute: 400);
+      expect(sink.shown, hasLength(1));
+    });
+  });
 }

@@ -20,6 +20,8 @@ import 'providers/onboarding_provider.dart';
 import 'providers/sync_lifecycle_provider.dart';
 import 'providers/sync_stack_provider.dart';
 import 'providers/tags_provider.dart' show labelTagTypeFoldProvider;
+import 'providers/vacation_provider.dart'
+    show vacationSilenceCacheWriterProvider;
 import 'providers/vault_sync_provider.dart';
 import 'router.dart';
 import 'screens/store_blocked/store_blocked_copy.dart';
@@ -219,6 +221,10 @@ class JeevesApp extends ConsumerWidget {
     // Keeps the Ritual notifications equal to the projection of the Nudge
     // queue over the coming week. Nothing else reads it.
     ref.watch(nudgeNotificationSchedulerProvider);
+    // Keeps the device-local copy of the Vacations' silences in step, so an
+    // arrival and a tap on Snooze — which run with no database — stay quiet
+    // during a Vacation. Nothing else reads it.
+    ref.watch(vacationSilenceCacheWriterProvider);
     // Keeps the device-local arrival snapshot — what is due at each Place the
     // user asked to hear about on arrival — in step with the store. The
     // background arrival code reads that snapshot and may not open the store.
