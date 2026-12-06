@@ -21,9 +21,12 @@ import '../models/habit_days.dart';
 import '../models/habit_for_day.dart';
 import '../models/habit_progress.dart';
 import '../models/habit_stack.dart';
+import '../models/vacation.dart' show VacationSilence, silenceCovering;
 import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
-import '../providers/habit_progress_provider.dart' show habitTodayProvider;
+import '../providers/habit_progress_provider.dart'
+    show habitTodayProvider, habitVacationDaysProvider;
+import '../providers/vacation_provider.dart' show vacationSilencesProvider;
 import 'due_date_notifications.dart' show dueDateNotificationId;
 import 'notification_ids.dart' show fnv1a32;
 import 'notification_service.dart'
@@ -35,7 +38,15 @@ const String kHabitNotificationPayloadPrefix = 'habit:';
 
 /// How many days ahead a habit notification is planned, like the Ritual
 /// notifications' horizon. A week is the most the OS is asked to hold.
+///
+/// A Vacation day is not planned, and does not use up one of those days: the
+/// walk carries on past a Vacation, so the week after it is already armed
+/// with the app closed.
 const int kHabitNotificationHorizonDays = 7;
+
+/// How far the walk may go to find [kHabitNotificationHorizonDays] days that
+/// are not Vacation days.
+const int kHabitNotificationMaxWalkDays = 400;
 
 /// How many habit notifications may be pending at once.
 ///
@@ -284,6 +295,7 @@ HabitNotificationPlan planHabitNotifications({
   required List<HabitHistory> histories,
   required DateTime now,
   required tz.Location location,
+  List<VacationSilence> silences = const [],
   int horizonDays = kHabitNotificationHorizonDays,
   int maxScheduled = kMaxScheduledHabitNotifications,
 }) {
@@ -303,9 +315,20 @@ HabitNotificationPlan planHabitNotifications({
   final upcoming = <PlannedHabitNotification>[];
   final passedToday = <PlannedHabitNotification>[];
 
-  for (var offset = 0; offset < horizonDays; offset++) {
+  // The days are the same for every Habit, so the first history's set is the
+  // whole answer.
+  final vacationDays =
+      histories.isEmpty ? const <String>{} : histories.first.vacationDays;
+
+  var plannedDays = 0;
+  for (var offset = 0;
+      offset <= kHabitNotificationMaxWalkDays && plannedDays < horizonDays;
+      offset++) {
     final day = DateTime.utc(today.year, today.month, today.day + offset);
     final dayKey = habitDayKey(day);
+    // A Vacation day is not planned and does not use up a day of the horizon.
+    if (vacationDays.contains(dayKey)) continue;
+    plannedDays++;
 
     // A pause or an archive is judged on the day it covers, so a pause that
     // ends in three days leaves the Habit active from that day on — planned
@@ -324,6 +347,7 @@ HabitNotificationPlan planHabitNotifications({
         dayKey: dayKey,
         today: today,
         location: location,
+        silences: silences,
       );
       if (planned == null) continue;
       if (day == today && !planned.fireAt.isAfter(now)) {
@@ -352,6 +376,7 @@ PlannedHabitNotification? _planChain({
   required String dayKey,
   required DateTime today,
   required tz.Location location,
+  required List<VacationSilence> silences,
 }) {
   // Only the stack's clock-time Habit carries a time: an after- or
   // before-Habit anchor, a part of the day and no anchor at all never notify
@@ -385,8 +410,11 @@ PlannedHabitNotification? _planChain({
   final commitment =
       commitmentInForceOn(firstHistory.commitments, dayKey);
   final action = _actionFor(first, commitment);
-  final fireAt = tz.TZDateTime(
+  var fireAt = tz.TZDateTime(
       location, day.year, day.month, day.day, time.hour, time.minute);
+  // A time a Vacation's silence still covers waits for the silence to end.
+  final silence = silenceCovering(fireAt, silences);
+  if (silence != null) fireAt = tz.TZDateTime.from(silence.end, location);
   final title = _titleFor(named);
   final body = _bodyFor(first, commitment);
   final signature = habitNotificationSignature(title, body);
@@ -495,8 +523,10 @@ class HabitNotificationReconciler {
     required this.histories,
     tz.Location Function()? location,
     DateTime Function()? now,
+    bool vacationKnown = true,
   })  : _location = location ?? (() => tz.local),
-        _now = now ?? DateTime.now;
+        _now = now ?? DateTime.now,
+        _vacationKnown = vacationKnown;
 
   /// The OS boundary.
   final NotificationService notifications;
@@ -506,6 +536,10 @@ class HabitNotificationReconciler {
 
   final tz.Location Function() _location;
   final DateTime Function() _now;
+
+  bool _vacationKnown;
+  Set<String> _vacationDays = const {};
+  List<VacationSilence> _silences = const [];
 
   List<HabitHistory> _latest = const [];
   bool _rescheduleAll = false;
@@ -536,6 +570,22 @@ class HabitNotificationReconciler {
   /// Completes once every reconciliation queued so far has finished.
   Future<void> settled() => _queue;
 
+  /// Tells the reconciler which days a Vacation covers and which silences it
+  /// produces, and re-plans.
+  ///
+  /// Until the first call the reconciler knows nothing about Vacations, and
+  /// plans nothing at all: an alarm armed before the days were known would
+  /// ring on the beach.
+  void updateVacation({
+    required Set<String> vacationDays,
+    required List<VacationSilence> silences,
+  }) {
+    _vacationDays = vacationDays;
+    _silences = silences;
+    _vacationKnown = true;
+    _enqueue(() => _reconcile());
+  }
+
   void dispose() {
     _subscription?.cancel();
     _lifecycleListener?.dispose();
@@ -549,6 +599,7 @@ class HabitNotificationReconciler {
   }
 
   Future<void> _reconcile() async {
+    if (!_vacationKnown) return;
     // Ask the OS what is actually pending and delivered; never infer delivery
     // from the clock, since an inexact alarm can fire minutes late.
     final onDevice = await notifications.habitNotificationsOnDevice();
@@ -556,9 +607,12 @@ class HabitNotificationReconciler {
     // an alarm to fire meanwhile. Planning earlier would call that alarm
     // still-future, cancel its fresh tray entry and re-schedule a passed time.
     final plan = planHabitNotifications(
-      histories: _latest,
+      histories: [
+        for (final history in _latest) history.withVacationDays(_vacationDays),
+      ],
       now: _now(),
       location: _location(),
+      silences: _silences,
     );
     final desiredIds = {for (final entry in plan.upcoming) entry.id};
     // A notification whose time has passed is kept: it may be on its way, and
@@ -631,7 +685,22 @@ final habitNotificationReconcilerProvider =
     notifications: ref.watch(notificationServiceProvider),
     histories: ref.watch(databaseProvider).habitDao.watchHabitHistories(),
     now: () => ref.read(clockProvider)(),
+    vacationKnown: false,
   )..start();
+
+  // Listened to, never watched: watching would build a second reconciler
+  // while the first still runs.
+  void updateVacation() {
+    final days = ref.read(habitVacationDaysProvider);
+    final silences = ref.read(vacationSilencesProvider);
+    if (days == null || silences == null) return;
+    reconciler.updateVacation(vacationDays: days, silences: silences);
+  }
+
+  ref.listen(habitVacationDaysProvider, (_, _) => updateVacation(),
+      fireImmediately: true);
+  ref.listen(vacationSilencesProvider, (_, _) => updateVacation(),
+      fireImmediately: true);
   ref.onDispose(reconciler.dispose);
   return reconciler;
 });

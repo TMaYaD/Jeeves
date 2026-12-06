@@ -13,6 +13,7 @@ import 'package:jeeves/database/gtd_database.dart'
     show Habit, HabitCheckIn, HabitInactivePeriod;
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/habit_progress.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/services/habit_notifications.dart';
 
 var _sequence = 0;
@@ -593,6 +594,127 @@ void main() {
       expect(entry.fireAt.hour, isNot(2));
       expect(entry.fireAt.isAtSameMomentAs(tz.TZDateTime(newYork, 2026, 3, 8, 3, 30)),
           isTrue);
+    });
+  });
+
+  group('a Vacation', () {
+    /// The days from tomorrow for [length] days, and the silence they make:
+    /// from 08:00 on the first day to 08:00 on the day after the last, in the
+    /// device's own zone.
+    (Set<String>, List<VacationSilence>) vacationOf(int length) {
+      final vacation = Vacation(
+        id: 'v1',
+        firstDay: DateTime.utc(2026, 11, 21),
+        lastDay: DateTime.utc(2026, 11, 20 + length),
+      );
+      return (
+        {
+          for (var d = 21; d <= 20 + length; d++)
+            '2026-11-${d.toString().padLeft(2, '0')}',
+        },
+        [
+          VacationSilence(
+            vacation: vacation,
+            start: tz.TZDateTime(kolkata, 2026, 11, 21, 8),
+            end: tz.TZDateTime(kolkata, 2026, 12, 1, 8),
+          ),
+        ],
+      );
+    }
+
+    HabitHistory dailyAt(String clockTime, Set<String> vacationDays) =>
+        HabitHistory(
+          habit: habit(id: 'h1', anchorClockTime: clockTime),
+          commitments: [commitment(habitId: 'h1')],
+        ).withVacationDays(vacationDays);
+
+    test('plans nothing inside it, and the day back waits for the silence to '
+        'end', () {
+      final (days, silences) = vacationOf(10);
+      // 08:00 in Kolkata: today's 07:00 has already passed.
+      final plan = planHabitNotifications(
+        histories: [dailyAt('07:00', days)],
+        now: DateTime.utc(2026, 11, 20, 2, 30),
+        location: kolkata,
+        silences: silences,
+      );
+
+      expect(plan.upcoming, hasLength(6));
+      expect(plan.passedToday, hasLength(1));
+      expect(plan.passedToday.first.day, '2026-11-20');
+      expect(_daysOf(plan.upcoming), [
+        '2026-12-01',
+        '2026-12-02',
+        '2026-12-03',
+        '2026-12-04',
+        '2026-12-05',
+        '2026-12-06',
+      ]);
+      final dayBack = plan.upcoming.first;
+      expect(dayBack.fireAt.hour, 8);
+      expect(dayBack.fireAt.minute, 0);
+    });
+
+    test('a Habit later than the silence\'s end keeps its own time', () {
+      final (days, silences) = vacationOf(10);
+      final plan = planHabitNotifications(
+        histories: [dailyAt('09:00', days)],
+        now: DateTime.utc(2026, 11, 20, 2, 30),
+        location: kolkata,
+        silences: silences,
+      );
+
+      expect(plan.upcoming.firstWhere((e) => e.day == '2026-12-01').fireAt.hour,
+          9);
+    });
+
+    test('a Vacation longer than the walk plans nothing and does not fail',
+        () {
+      final vacation = Vacation(
+        id: 'v1',
+        firstDay: DateTime.utc(2026, 11, 21),
+        lastDay: DateTime.utc(2027, 12, 31),
+      );
+      final days = <String>{
+        for (var d = vacation.firstDay;
+            !d.isAfter(vacation.lastDay);
+            d = DateTime.utc(d.year, d.month, d.day + 1))
+          habitDayKey(d),
+      };
+      final plan = planHabitNotifications(
+        histories: [dailyAt('07:00', days)],
+        now: DateTime.utc(2026, 11, 20, 2, 30),
+        location: kolkata,
+        silences: [
+          VacationSilence(
+            vacation: vacation,
+            start: tz.TZDateTime(kolkata, 2026, 11, 21, 8),
+            end: tz.TZDateTime(kolkata, 2028, 1, 1, 8),
+          ),
+        ],
+      );
+
+      expect(plan.upcoming, isEmpty);
+      expect(plan.passedToday, hasLength(1));
+    });
+
+    test('with no Vacation the plan is the same seven days', () {
+      final plan = planHabitNotifications(
+        histories: [dailyAt('07:00', const {})],
+        now: _now,
+        location: kolkata,
+        silences: const [],
+      );
+
+      expect(_daysOf(plan.upcoming), [
+        '2026-11-20',
+        '2026-11-21',
+        '2026-11-22',
+        '2026-11-23',
+        '2026-11-24',
+        '2026-11-25',
+        '2026-11-26',
+      ]);
     });
   });
 }
