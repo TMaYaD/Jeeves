@@ -28,6 +28,9 @@ enum HabitDayMarkShape {
   /// Ring with a pause bar: the Habit was paused or archived.
   pauseRing,
 
+  /// Open ring of eight short dashes: a Vacation covers the day.
+  awayRing,
+
   /// Nothing: before the Habit, or after today.
   none,
 }
@@ -39,6 +42,7 @@ HabitDayMarkShape habitDayMarkShapeFor(HabitDayState state) => switch (state) {
   HabitDayState.missed || HabitDayState.openToday => HabitDayMarkShape.ring,
   HabitDayState.notDue => HabitDayMarkShape.dot,
   HabitDayState.paused || HabitDayState.archived => HabitDayMarkShape.pauseRing,
+  HabitDayState.away => HabitDayMarkShape.awayRing,
   HabitDayState.beforeHabit || HabitDayState.future => HabitDayMarkShape.none,
 };
 
@@ -145,6 +149,25 @@ void paintHabitDayMark(
           Offset(center.dx + dx, center.dy - radius * 0.38),
           Offset(center.dx + dx, center.dy + radius * 0.38),
           bar,
+        );
+      }
+    case HabitDayMarkShape.awayRing:
+      // Eight short dashes on the ring's own circle: a shape no other mark
+      // has, in the neutral colour.
+      final dash = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round
+        ..color = colors.neutral;
+      const dashes = 8;
+      const gap = 2 * math.pi / dashes;
+      for (var i = 0; i < dashes; i++) {
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: radius),
+          i * gap,
+          gap * 0.5,
+          false,
+          dash,
         );
       }
   }

@@ -488,7 +488,8 @@ class _DayCell extends StatelessWidget {
         state == HabitDayState.notDue ||
         state == HabitDayState.future ||
         state == HabitDayState.paused ||
-        state == HabitDayState.archived;
+        state == HabitDayState.archived ||
+        state == HabitDayState.away;
     final measurable = mark.totalAmount != null && mark.targetAmount != null;
     final judged =
         state != HabitDayState.beforeHabit && state != HabitDayState.future;
@@ -614,6 +615,10 @@ class _Legend extends StatelessWidget {
                   ),
                   HabitCalendarLegendItem.paused => const HabitDayMarkSwatch(
                     shape: HabitDayMarkShape.pauseRing,
+                    size: 20,
+                  ),
+                  HabitCalendarLegendItem.away => const HabitDayMarkSwatch(
+                    shape: HabitDayMarkShape.awayRing,
                     size: 20,
                   ),
                   HabitCalendarLegendItem.beforeHabit => Center(
