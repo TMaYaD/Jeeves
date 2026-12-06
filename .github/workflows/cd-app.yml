@@ -18,7 +18,9 @@ jobs:
     name: Compute Version
     if: >-
       github.event_name == 'push' ||
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write   # needed to push auto-retag when conventional commits bump target
@@ -26,11 +28,13 @@ jobs:
       version: ${{ steps.compute.outputs.version }}
       pubspec_version: ${{ steps.compute.outputs.pubspec_version }}
       is_release: ${{ steps.compute.outputs.is_release }}
+      release_tag: ${{ steps.compute.outputs.release_tag }}
       is_prerelease: ${{ steps.compute.outputs.is_prerelease }}
       firebase_groups: ${{ steps.compute.outputs.firebase_groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
       - name: Compute version
@@ -56,7 +60,11 @@ jobs:
           # monotonic, decoupled from version name arithmetic.
           # ------------------------------------------------------------------
 
-          HEAD_TAGS=$(git tag --points-at HEAD)
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            HEAD_TAGS="$GITHUB_REF_NAME"
+          else
+            HEAD_TAGS=$(git tag --points-at HEAD)
+          fi
           HEAD_GA=$(echo "$HEAD_TAGS" | grep -E "$GA_PAT" | sort -V | tail -1 || true)
           HEAD_STAGE_TAG=$(echo "$HEAD_TAGS" | grep -E "$STAGE_PAT" | sort -V | tail -1 || true)
 
@@ -68,6 +76,7 @@ jobs:
               echo "version=${VERSION}"
               echo "pubspec_version=${PUBSPEC_VERSION}"
               echo "is_release=true"
+              echo "release_tag=${HEAD_GA}"
               echo "is_prerelease=false"
               echo "target_changed=false"
               # GA fans out to every Firebase channel; testers don't get stuck
@@ -78,7 +87,7 @@ jobs:
             exit 0
           fi
 
-          LAST_STABLE=$(git tag --list 'v*' | grep -E "$GA_PAT" | sort -V | tail -1 || true)
+          LAST_STABLE=$(git tag --merged HEAD --list 'v*' | grep -E "$GA_PAT" | sort -V | tail -1 || true)
 
           # Compute target version from conventional commits since LAST_STABLE.
           if [ -z "$LAST_STABLE" ]; then
@@ -118,10 +127,14 @@ jobs:
 
           # Find the most recent stage tag in HEAD's ancestry (rc beats beta
           # by recency, not by name — most recent ancestor wins).
-          STAGE_TAG=$(git describe --tags --abbrev=0 \
-                        --match 'v[0-9]*.[0-9]*.[0-9]*-beta' \
-                        --match 'v[0-9]*.[0-9]*.[0-9]*-rc' \
-                        HEAD 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            STAGE_TAG="$HEAD_STAGE_TAG"
+          else
+            STAGE_TAG=$(git describe --tags --abbrev=0 \
+                          --match 'v[0-9]*.[0-9]*.[0-9]*-beta' \
+                          --match 'v[0-9]*.[0-9]*.[0-9]*-rc' \
+                          HEAD 2>/dev/null || true)
+          fi
 
           # Discard stage tags from an already-GA'd cycle: after v1.2.0 ships,
           # v1.2.0-rc / v1.2.0-beta remain in HEAD's ancestry but the next
@@ -169,9 +182,11 @@ jobs:
           # tag is mislabelled for this build, so suppress the release. The
           # subsequent auto-retag creates the correctly-named tag for future
           # runs to find via git describe.
+          RELEASE_TAG=""
           EXPECTED_STAGE_TAG="v${TARGET}-${STAGE}"
           if [ -n "$HEAD_STAGE_TAG" ] && [ "$HEAD_STAGE_TAG" = "$EXPECTED_STAGE_TAG" ]; then
             IS_RELEASE="true"
+            RELEASE_TAG="$HEAD_STAGE_TAG"
           else
             IS_RELEASE="false"
           fi
@@ -190,6 +205,7 @@ jobs:
             echo "version=${VERSION}"
             echo "pubspec_version=${PUBSPEC_VERSION}"
             echo "is_release=${IS_RELEASE}"
+            echo "release_tag=${RELEASE_TAG}"
             echo "is_prerelease=true"
             echo "target=${TARGET}"
             echo "stage=${STAGE}"
@@ -237,6 +253,8 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -302,17 +320,49 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # Per-push CI runs may finish out of order, so a CD run for an older
+      # main commit can reach this job after a newer one already distributed
+      # (and versionCode follows run_number, so the older build would win as
+      # "latest"). The exact-SHA build stays; only its distribution is
+      # skipped. Tagged builds are exempt.
+      - name: Skip distribution if a newer main commit already shipped
+        id: freshness
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          THIS_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/actions/workflows/cd-app.yml/runs?event=workflow_run&status=success&branch=main&per_page=30" \
+            --jq '.workflow_runs[].head_sha' | sort -u > shipped_shas.txt
+          while read -r OTHER_SHA; do
+            [ -z "$OTHER_SHA" ] && continue
+            [ "$OTHER_SHA" = "$THIS_SHA" ] && continue
+            RELATION=$(gh api "repos/${REPO}/compare/${THIS_SHA}...${OTHER_SHA}" --jq .status)
+            if [ "$RELATION" = "ahead" ]; then
+              echo "::notice::Skipping distribution: ${OTHER_SHA} is newer than ${THIS_SHA} and already shipped"
+              echo "stale=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < shipped_shas.txt
+          echo "stale=false" >> "$GITHUB_OUTPUT"
+
+      - if: steps.freshness.outputs.stale != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-artifacts
           path: artifacts/android
 
       - name: Compose release notes
+        if: steps.freshness.outputs.stale != 'true'
         id: notes
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -325,6 +375,7 @@ jobs:
 
       - name: Locate APK
         id: find_apk
+        if: steps.freshness.outputs.stale != 'true'
         run: |
           set -euo pipefail
           # upload-artifact v4+ strips the least common ancestor of the
@@ -338,7 +389,8 @@ jobs:
           fi
           echo "path=${APK}" >> "$GITHUB_OUTPUT"
 
-      - uses: wzieba/Firebase-Distribution-Github-Action@bd494989dd4bec0343f78adee87fe66e48279ad6 # v1
+      - if: steps.freshness.outputs.stale != 'true'
+        uses: wzieba/Firebase-Distribution-Github-Action@bd494989dd4bec0343f78adee87fe66e48279ad6 # v1
         with:
           appId: ${{ secrets.FIREBASE_APP_ID_PROD }}
           serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
@@ -355,6 +407,8 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -431,6 +485,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -503,6 +558,8 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -531,6 +588,11 @@ jobs:
     name: Publish Release
     needs: [version, build-android, build-seeker, build-web, start-check-android]
     if: needs.version.outputs.is_release == 'true'
+    # Serialize publication per tag, never cancelling the active publisher:
+    # the release-state check below must not race another run's upload.
+    concurrency:
+      group: publish-release-${{ needs.version.outputs.release_tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -574,12 +636,25 @@ jobs:
       - name: Publish to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.version.outputs.release_tag }}
         run: |
+          # A tag-push run and a workflow_run for the same commit can both
+          # select this tag; the first to publish wins, the other is a no-op.
+          # An existing *draft* is an interrupted publish (gh creates a draft
+          # before uploading assets): discard it (the tag is kept) and retry.
+          if IS_DRAFT=$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$IS_DRAFT" = "false" ]; then
+              echo "::notice::Release ${RELEASE_TAG} already published; skipping publish"
+              exit 0
+            fi
+            echo "::warning::Release ${RELEASE_TAG} is an incomplete draft; recreating it"
+            gh release delete "$RELEASE_TAG" --repo "${{ github.repository }}" --yes
+          fi
           PRERELEASE_FLAG=""
           if [ "${{ needs.version.outputs.is_prerelease }}" = "true" ]; then
             PRERELEASE_FLAG="--prerelease"
           fi
-          gh release create "${{ github.ref_name }}" \
+          gh release create "$RELEASE_TAG" \
             --repo "${{ github.repository }}" \
             --title "Jeeves ${{ needs.version.outputs.version }}" \
             --generate-notes \

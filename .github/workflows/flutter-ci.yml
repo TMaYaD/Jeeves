@@ -30,10 +30,10 @@ permissions:
   contents: read
 
 # Cancel a superseded PR run rather than let it hold a runner — the real-SDK job
-# downloads a full uncached SDK, so a stale run is expensive. Pushes to main are
-# left to complete.
+# downloads a full uncached SDK, so a stale run is expensive. Each push to main gets its own group so GitHub cannot replace
+# a pending run with a newer push.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
