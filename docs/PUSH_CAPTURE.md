@@ -46,7 +46,9 @@ or package visibility hides it:
 ## Fields
 
 Every value is a string. Lengths are counted in UTF-16 code units, which is
-Kotlin's `String.length`, so an emoji counts as two.
+Kotlin's `String.length`, so an emoji counts as two. A value with an unpaired
+surrogate is refused by field name: it is not well-formed text, and writing it
+to disk would turn it into `?`.
 
 | Field | Required | Limit | Rules |
 |---|---|---|---|
@@ -63,7 +65,9 @@ so a typing mistake is visible.
 
 `text` becomes the Capture's title. Over 500 characters the title is the first
 500 and the whole text goes at the top of the notes, followed by a blank line
-and your `notes`.
+and your `notes`. The title is never cut inside a surrogate pair, so an emoji
+that straddles the boundary is left out of the title; the whole text is in the
+notes either way.
 
 ## Link rules
 
@@ -88,7 +92,7 @@ field refuses the whole send.
 
 | Exception | When |
 |---|---|
-| `IllegalArgumentException` | A field is unknown, is not a string, is missing, is blank or is over its limit; the link breaks a rule; the address is not `…/inbox`. |
+| `IllegalArgumentException` | A field is unknown, is not a string, is missing, is blank, is over its limit or has an unpaired surrogate; the link breaks a rule; the address is not `…/inbox`. |
 | `IllegalStateException` | Your app already has 1,000 sends waiting for Jeeves to be opened, or the file could not be written. |
 | `SecurityException` | Android names no calling package. |
 

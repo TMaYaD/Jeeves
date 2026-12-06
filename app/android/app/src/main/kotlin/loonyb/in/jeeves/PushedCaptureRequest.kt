@@ -93,6 +93,7 @@ class PushedCaptureRequest private constructor(
                 if (value !is String) {
                     throw IllegalArgumentException("field $key is not a string")
                 }
+                requireWholeUtf16(value, key)
                 text[key] = value
             }
 
@@ -113,6 +114,37 @@ class PushedCaptureRequest private constructor(
                 appName = checkedAppName,
                 itemId = checkedItemId,
             )
+        }
+
+        /**
+         * Refuses a value that is not well-formed UTF-16, by field name.
+         *
+         * The UTF-8 encoder turns an unpaired surrogate into `?`, so two
+         * different values become the same bytes — and an item id that becomes
+         * `?` would make two different items one Capture. A whole surrogate
+         * pair (an emoji, say) is fine.
+         */
+        private fun requireWholeUtf16(value: String, field: String) {
+            var index = 0
+            while (index < value.length) {
+                val unit = value[index]
+                when {
+                    Character.isHighSurrogate(unit) -> {
+                        if (index + 1 >= value.length ||
+                            !Character.isLowSurrogate(value[index + 1])
+                        ) {
+                            throw IllegalArgumentException(
+                                "field $field has an unpaired surrogate",
+                            )
+                        }
+                        index += 2
+                    }
+                    Character.isLowSurrogate(unit) -> throw IllegalArgumentException(
+                        "field $field has an unpaired surrogate",
+                    )
+                    else -> index += 1
+                }
+            }
         }
 
         /**

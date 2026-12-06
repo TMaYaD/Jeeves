@@ -176,6 +176,54 @@ class PushedCaptureRequestTest {
         )
     }
 
+    // --- whole UTF-16 --------------------------------------------------------
+
+    @Test
+    fun `an unpaired surrogate in id is refused`() {
+        // The UTF-8 encoder turns a lone surrogate into `?`, so two different
+        // item ids could become one Capture id.
+        assertEquals(
+            "field id has an unpaired surrogate",
+            refusal("text" to "Buy milk", "id" to "\uD800"),
+        )
+        assertEquals(
+            "field id has an unpaired surrogate",
+            refusal("text" to "Buy milk", "id" to "m-\uDC00"),
+        )
+    }
+
+    @Test
+    fun `an unpaired surrogate in text is refused`() {
+        assertEquals(
+            "field text has an unpaired surrogate",
+            refusal("text" to "Buy \uD800 milk"),
+        )
+    }
+
+    @Test
+    fun `an unpaired surrogate is refused by field name in every field`() {
+        assertEquals(
+            "field notes has an unpaired surrogate",
+            refusal("text" to "Buy milk", "notes" to "By \uD800 Friday"),
+        )
+        assertEquals(
+            "field app_name has an unpaired surrogate",
+            refusal("text" to "Buy milk", "app_name" to "Mail \uD800 Watcher"),
+        )
+        assertEquals(
+            "field link has an unpaired surrogate",
+            refusal("text" to "Buy milk", "link" to "https://example.com/\uD800"),
+        )
+    }
+
+    @Test
+    fun `a whole surrogate pair is kept`() {
+        // U+1F600 is a high surrogate followed by a low one, and is fine.
+        val request = parse("text" to "Buy \uD83D\uDE00 milk", "id" to "m-\uD83D\uDE00")
+        assertEquals("Buy \uD83D\uDE00 milk", request.text)
+        assertEquals("m-\uD83D\uDE00", request.itemId)
+    }
+
     // --- shape ---------------------------------------------------------------
 
     @Test
