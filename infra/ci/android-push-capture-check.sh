@@ -56,6 +56,9 @@ uninstall() {
   adb uninstall "$package" >/dev/null 2>&1 || true
 }
 
+# Uninstall on every way out, so a local run does not leave the app behind.
+trap uninstall EXIT
+
 # Root, so the app's private queue folder can be read on any image; `run-as`
 # refuses a release build. Both directions are followed by `wait-for-device`,
 # because adbd restarts.
@@ -75,12 +78,26 @@ send() {
   adb shell "content insert --uri content://${authority}/inbox --bind text:s:'Reply to Priya about the lease' --bind notes:s:'She needs an answer by Friday' --bind link:s:'https\://mail.example.com/m/123' --bind app_name:s:'Mail Watcher' --bind id:s:'m-123'"
 }
 
+# The names of the push files waiting in the app's queue folder.
+#
+# Fails when the folder cannot be read (the device went away, or the folder is
+# not there): an unreadable queue is not an empty queue, and a check that read
+# it as empty would pass a Capture that never landed.
 queued_file_names() {
-  adb shell "ls ${inbox_directory} 2>/dev/null" | tr -d '\r' | grep '^push-' || true
+  local listing
+  if ! listing="$(adb shell "ls ${inbox_directory}" 2>&1 | tr -d '\r')"; then
+    echo "::error::Could not read the queue folder on the device:" >&2
+    printf '%s\n' "$listing" >&2
+    return 1
+  fi
+  printf '%s\n' "$listing" | grep '^push-' || true
 }
 
+# How many push files are waiting. Only grep finding no line counts as zero.
 queued_file_count() {
-  queued_file_names | grep -c . || true
+  local names
+  names="$(queued_file_names)" || return 1
+  printf '%s\n' "$names" | grep -c . || true
 }
 
 echo "Installing ${apk_path} (package ${package})"
@@ -92,7 +109,6 @@ accepted_output="$(send 2>&1)"
 if [[ "$accepted_output" == *"Error while accessing provider"* ]]; then
   echo "::error::The documented send was refused:"
   printf '%s\n' "$accepted_output"
-  uninstall
   exit 1
 fi
 
@@ -101,7 +117,6 @@ refused_output="$(adb shell "content insert --uri content://${authority}/inbox -
 if [[ "$refused_output" != *"Error while accessing provider"* ]]; then
   echo "::error::A send with no text was accepted:"
   printf '%s\n' "$refused_output"
-  uninstall
   exit 1
 fi
 
@@ -110,7 +125,6 @@ queued_names="$(queued_file_names)"
 queued="$(printf '%s\n' "$queued_names" | grep -c . || true)"
 if [ "$queued" != "1" ]; then
   echo "::error::Expected one queued push, found ${queued}."
-  uninstall
   exit 1
 fi
 case "$queued_names" in
@@ -118,7 +132,6 @@ case "$queued_names" in
   *)
     echo "::error::The queued push is not from ${expected_sender_prefix}: ${queued_names}"
     echo "Android named another caller, so this run did not send what an app sends."
-    uninstall
     exit 1
     ;;
 esac
@@ -137,14 +150,18 @@ launch_output="$(adb shell monkey -p "$package" -c android.intent.category.LAUNC
 if [[ "$launch_output" != *"Events injected: 1"* ]]; then
   echo "::error::The launcher intent did not start ${package}:"
   printf '%s\n' "$launch_output"
+  exit 1
 fi
 
 as_root
 deadline=$((SECONDS + drain_timeout_seconds))
 while [ "$SECONDS" -lt "$deadline" ]; do
-  if [ "$(queued_file_count)" = "0" ]; then
+  queued_now="$(queued_file_count)" || {
+    echo "::error::Could not read the queue while waiting for it to drain."
+    exit 1
+  }
+  if [ "$queued_now" = "0" ]; then
     echo "OK: the pushed Capture landed and its queue file is gone."
-    uninstall
     exit 0
   fi
   sleep 2
@@ -166,5 +183,4 @@ if [ -n "$app_pid" ]; then
 else
   echo "No ${package} process, so there is no app log to read."
 fi
-uninstall
 exit 1
