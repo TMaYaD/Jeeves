@@ -117,6 +117,26 @@ void main() {
     expect(_isFor(history, _day(25)), isTrue); // Wednesday
   });
 
+  test('a Habit is for no Vacation day, and is back the day after', () {
+    final history = HabitHistory(
+      habit: _habit('h'),
+      commitments: [_commitment('h')],
+    ).withVacationDays({'2026-11-21', '2026-11-22'});
+
+    expect(_isFor(history, _day(21)), isFalse);
+    expect(_isFor(history, _day(22)), isFalse);
+    expect(_isFor(history, _day(23)), isTrue);
+  });
+
+  test('a Habit is not for today when today is a Vacation day', () {
+    final history = HabitHistory(
+      habit: _habit('h'),
+      commitments: [_commitment('h')],
+    ).withVacationDays({'2026-11-20'});
+
+    expect(_isFor(history, _today), isFalse);
+  });
+
   test('a 3-per-week Habit stops being for the week once it reaches 3', () {
     final history = HabitHistory(
       habit: _habit('h'),
