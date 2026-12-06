@@ -19,16 +19,19 @@ class _CalendarOfferRowState extends ConsumerState<CalendarOfferRow> {
 
   Future<void> _ask() async {
     setState(() => _asking = true);
-    final allowed = await ref
-        .read(calendarTimelineProvider.notifier)
-        .switchOnIfAllowed();
-    if (!mounted) return;
-    if (allowed) {
-      ref.invalidate(calendarSwitchProvider);
-    } else {
-      setState(() => _refused = true);
+    try {
+      final allowed = await ref
+          .read(calendarTimelineProvider.notifier)
+          .switchOnIfAllowed();
+      if (!mounted) return;
+      if (allowed) {
+        ref.invalidate(calendarSwitchProvider);
+      } else {
+        setState(() => _refused = true);
+      }
+    } finally {
+      if (mounted) setState(() => _asking = false);
     }
-    setState(() => _asking = false);
   }
 
   Future<void> _dismiss() async {
