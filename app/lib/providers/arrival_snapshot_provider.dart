@@ -204,6 +204,17 @@ class _ResumeObserver with WidgetsBindingObserver {
 ///
 /// The writes are queued, so two changes that arrive together are written one
 /// after the other and the file ends with the newer of them.
+///
+/// Once the app that owns the writer is gone the writer is [dispose]d: a
+/// write still in flight stops at the next step, a write still queued never
+/// starts, and neither says anything. Nothing new is asked of the OS then,
+/// and what the OS was already asked for is still written down, so the record
+/// keeps saying what the OS holds. The provider that made the writer reads
+/// the permission through its own `Ref`, which cannot be used once that
+/// provider is disposed, so a write that carried on would fail on a read the
+/// app can no longer make. A writer thrown away by a rebuild loses nothing:
+/// the reconciler that watches it writes what the app knows now to the new
+/// one.
 class ArrivalSnapshotWriter {
   ArrivalSnapshotWriter({
     required this.files,
@@ -237,6 +248,9 @@ class ArrivalSnapshotWriter {
 
   Future<void> _queue = Future.value();
 
+  /// Whether the app that owns this writer is gone.
+  bool _disposed = false;
+
   /// Writes the snapshot for what the app knows now, and prunes the visit
   /// record to the same Places.
   void reconcile({
@@ -266,7 +280,7 @@ class ArrivalSnapshotWriter {
       final latest = _latest;
       if (latest == null) return;
       final arrivalFiles = await _resolveFiles();
-      if (arrivalFiles == null) return;
+      if (_disposed || arrivalFiles == null) return;
       await _reconcileGeofences(arrivalFiles, latest, renew: true);
     });
   }
@@ -274,10 +288,20 @@ class ArrivalSnapshotWriter {
   /// Completes once every write queued so far has finished.
   Future<void> settled() => _queue;
 
-  void dispose() {}
+  /// Stops the writer: nothing queued starts, and a write in flight stops at
+  /// the next step it takes.
+  void dispose() {
+    _disposed = true;
+  }
 
   Future<void> _enqueue(Future<void> Function() job) {
-    _queue = _queue.then((_) => job()).catchError((Object error, StackTrace stack) {
+    _queue = _queue.then((_) async {
+      if (_disposed) return;
+      await job();
+    }).catchError((Object error, StackTrace stack) {
+      // A write the app cancelled has nothing to report: it stopped because
+      // the app is gone, not because something went wrong.
+      if (_disposed) return;
       debugPrint('Arrival snapshot write failed: $error\n$stack');
     });
     return _queue;
@@ -303,15 +327,17 @@ class ArrivalSnapshotWriter {
     _latest = snapshot;
 
     final arrivalFiles = await _resolveFiles();
-    if (arrivalFiles == null) return;
+    if (_disposed || arrivalFiles == null) return;
 
     final written = _written;
     if (written == null || !_sameSnapshot(written, snapshot)) {
       await arrivalFiles.writeSnapshot(snapshot);
+      if (_disposed) return;
       _written = snapshot;
     }
 
     await _pruneVisits(arrivalFiles, snapshot);
+    if (_disposed) return;
     await _reconcileGeofences(arrivalFiles, snapshot);
   }
 
@@ -322,25 +348,37 @@ class ArrivalSnapshotWriter {
     bool renew = false,
   }) async {
     final before = await arrivalFiles.readRegisteredAreas();
+    if (_disposed) return;
+    final granted = await permission();
+    if (_disposed) return;
     final after = await reconcileGeofences(
       registrar: registrar,
       snapshot: snapshot,
       areas: before,
-      permission: await permission(),
+      permission: granted,
       renew: renew,
+      isCancelled: () => _disposed,
     );
+    // What the OS holds is written down even when the app closed while it was
+    // being asked: a record that says nothing about the geofence the OS now
+    // has would let a later write take its word for the OS's list and skip a
+    // Place whose area is wrong.
     if (!_sameAreas(before, after)) await arrivalFiles.writeRegisteredAreas(after);
   }
 
   /// Where the files are, looked up once.
   ///
   /// A phone that cannot say where its support directory is has no arrival
-  /// snapshot: the lookup is not retried, and the failure is said once.
+  /// snapshot: the lookup is not retried, and the failure is said once — and
+  /// not at all when the app that asked has gone in the meantime: a lookup
+  /// the closed app never saw has nothing to report.
   Future<ArrivalFiles?> _resolveFiles() {
     return _files ??= files.then<ArrivalFiles?>((arrivalFiles) {
       return arrivalFiles;
     }).catchError((Object error, StackTrace stack) {
-      debugPrint('Arrival snapshot has nowhere to live: $error\n$stack');
+      if (!_disposed) {
+        debugPrint('Arrival snapshot has nowhere to live: $error\n$stack');
+      }
       return null;
     });
   }
@@ -352,6 +390,7 @@ class ArrivalSnapshotWriter {
     ArrivalSnapshot snapshot,
   ) async {
     final visits = await arrivalFiles.readVisits();
+    if (_disposed) return;
     final watched = {for (final place in snapshot.places) place.id};
     final kept = <String, PlaceVisit>{
       for (final entry in visits.entries)
