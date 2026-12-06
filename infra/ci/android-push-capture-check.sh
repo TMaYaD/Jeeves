@@ -127,6 +127,11 @@ esac
 # the launch below must not run as root either.
 as_shell
 
+# A fresh install otherwise stops at Android's notification permission dialog
+# before Jeeves builds its first screen, and the share inbox is never drained.
+# The grant only stands in for a user answering that dialog.
+adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+
 echo "Starting ${package} and waiting up to ${drain_timeout_seconds}s for the queue to drain"
 launch_output="$(adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 2>&1 | tr -d '\r' || true)"
 if [[ "$launch_output" != *"Events injected: 1"* ]]; then
@@ -150,9 +155,16 @@ echo "--- queue ---"
 adb shell "ls -l ${inbox_directory}" || true
 echo "--- queued file ---"
 adb shell "cat ${inbox_directory}/push-*" || true
+echo "--- resumed activity ---"
+adb shell dumpsys activity activities | grep topResumedActivity || true
 echo "--- process ---"
-adb shell "pidof ${package}" || true
-echo "--- logcat (share inbox and Jeeves) ---"
-adb logcat -d -t 400 2>/dev/null | grep -iE "share inbox|loonyb\.in\.jeeves|AndroidRuntime" | tail -60 || true
+app_pid="$(adb shell pidof "$package" | tr -d '\r' | awk '{print $1}' || true)"
+printf '%s\n' "${app_pid:-not running}"
+echo "--- app logcat ---"
+if [ -n "$app_pid" ]; then
+  adb logcat -d --pid="$app_pid" 2>/dev/null || true
+else
+  echo "No ${package} process, so there is no app log to read."
+fi
 uninstall
 exit 1
