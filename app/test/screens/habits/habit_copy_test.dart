@@ -1,7 +1,39 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/models/habit_progress.dart'
+    show HabitProgress, HabitRate, HabitTodayState, HabitUnitKind;
 import 'package:jeeves/screens/habits/habit_copy.dart';
 
+HabitProgress _progress(HabitTodayState todayState) => HabitProgress(
+      mainStreakKind: HabitUnitKind.day,
+      currentStreak: 5,
+      bestStreak: 5,
+      brokenStreakLength: null,
+      rates: const [HabitRate(windowLength: 7, value: null)],
+      todayState: todayState,
+    );
+
 void main() {
+  group('a Habit that is away', () {
+    test('says so in its row and on its Today card', () {
+      expect(
+        habitRowStateText(
+          progress: _progress(HabitTodayState.away),
+          commitment: null,
+          todaysCheckIns: const [],
+        ),
+        'On Vacation',
+      );
+      expect(
+        habitTodayCardState(
+          progress: _progress(HabitTodayState.away),
+          commitment: null,
+          todaysCheckIns: const [],
+        ),
+        'On Vacation',
+      );
+    });
+  });
+
   group('habitAmountText', () {
     test('keeps small fractions and drops float noise', () {
       expect(habitAmountText(0.04), '0.04');

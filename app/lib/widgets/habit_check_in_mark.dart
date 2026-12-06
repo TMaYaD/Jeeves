@@ -32,6 +32,11 @@ HabitCheckInMarkState habitMarkState(
           : HabitCheckInMarkState.open,
       HabitTodayState.notDue => HabitCheckInMarkState.notDue,
       HabitTodayState.paused => HabitCheckInMarkState.paused,
+      // Away is not asked for, but a Check-in made while away still counts,
+      // so the mark stays open.
+      HabitTodayState.away => isMeasurable
+          ? HabitCheckInMarkState.addAmount
+          : HabitCheckInMarkState.open,
     };
 
 /// The Check-in mark: a 28×28 circle in a 48×48 tap target.

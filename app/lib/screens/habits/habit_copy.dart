@@ -61,6 +61,7 @@ const habitTitleEmptyMessage = 'A Habit needs a name.';
 
 const habitNotYetLine = 'Not yet';
 const habitPausedLine = 'Paused';
+const habitOnVacationLine = 'On Vacation';
 const habitNotDueLine = 'Not due today';
 
 String habitMarkLabel({
@@ -156,6 +157,8 @@ String? habitRowStateText({
   switch (progress.todayState) {
     case HabitTodayState.paused:
       return null;
+    case HabitTodayState.away:
+      return habitOnVacationLine;
     case HabitTodayState.notDue:
       return habitPeriodComplete(progress)
           ? habitPeriodCompleteLine(commitment)
@@ -201,6 +204,7 @@ String habitTodayCardState({
 }) {
   final period = habitPeriodLine(progress, commitment);
   if (progress.todayState == HabitTodayState.paused) return habitPausedLine;
+  if (progress.todayState == HabitTodayState.away) return habitOnVacationLine;
   if (progress.todayState == HabitTodayState.notDue) {
     return habitPeriodComplete(progress)
         ? habitPeriodCompleteLine(commitment)

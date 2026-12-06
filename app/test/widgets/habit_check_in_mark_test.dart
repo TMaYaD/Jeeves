@@ -51,7 +51,7 @@ void main() {
     });
   }
 
-  test('habitMarkState covers all four HabitTodayStates', () {
+  test('habitMarkState covers every HabitTodayState', () {
     expect(habitMarkState(HabitTodayState.done, false),
         HabitCheckInMarkState.done);
     expect(habitMarkState(HabitTodayState.done, true),
@@ -64,6 +64,14 @@ void main() {
         HabitCheckInMarkState.notDue);
     expect(habitMarkState(HabitTodayState.paused, false),
         HabitCheckInMarkState.paused);
+  });
+
+  test('away is open, or addAmount for a measurable Habit, so it stays '
+      'tappable', () {
+    expect(habitMarkState(HabitTodayState.away, false),
+        HabitCheckInMarkState.open);
+    expect(habitMarkState(HabitTodayState.away, true),
+        HabitCheckInMarkState.addAmount);
   });
 
   testWidgets('under a dark theme the filled mark takes colorScheme.primary',

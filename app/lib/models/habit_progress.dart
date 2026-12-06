@@ -18,9 +18,11 @@ class HabitHistory {
     required Iterable<HabitCommitment> commitments,
     Iterable<HabitInactivePeriod> inactivePeriods = const [],
     Iterable<HabitCheckIn> checkIns = const [],
+    Iterable<String> vacationDays = const [],
   })  : commitments = List.unmodifiable(commitments),
         inactivePeriods = List.unmodifiable(inactivePeriods),
-        checkIns = List.unmodifiable(checkIns);
+        checkIns = List.unmodifiable(checkIns),
+        vacationDays = Set.unmodifiable(vacationDays);
 
   /// The Habit row.
   final Habit habit;
@@ -33,6 +35,20 @@ class HabitHistory {
 
   /// Its Check-ins, on any day.
   final List<HabitCheckIn> checkIns;
+
+  /// The day keys (`yyyy-MM-dd`) a Vacation covers. A day in here that the
+  /// Habit did not achieve is neither kept nor missed; one it did achieve
+  /// counts as on any day. The engine never sees a Vacation, only its days.
+  final Set<String> vacationDays;
+
+  /// A copy of this history with [days] as its Vacation days.
+  HabitHistory withVacationDays(Iterable<String> days) => HabitHistory(
+        habit: habit,
+        commitments: commitments,
+        inactivePeriods: inactivePeriods,
+        checkIns: checkIns,
+        vacationDays: days,
+      );
 }
 
 /// A maximal range of consecutive days judged by one commitment.
@@ -108,7 +124,9 @@ class HabitJudgedUnit {
   /// the target (measurable). Null for a day.
   final int? count;
 
-  /// Whether a week or month is clipped, or contains an inactive day.
+  /// Whether a week or month is clipped, or contains a day the Habit was
+  /// not asked for: an inactive day, or a Vacation day. A partial unit is
+  /// `met` or `skipped`, never `missed`.
   final bool isPartial;
 
   @override
@@ -209,6 +227,9 @@ List<HabitJudgedUnit> _judgeRuns(
   bool inactive(DateTime day) =>
       _isInactiveOn(history.inactivePeriods, habitDayKey(day));
 
+  bool onVacation(DateTime day) =>
+      history.vacationDays.contains(habitDayKey(day));
+
   // Whether the day is achieved under [commitment]: any Check-in for a binary
   // day, the target reached for a measurable one.
   bool achieved(HabitCommitment commitment, DateTime day) {
@@ -237,6 +258,8 @@ List<HabitJudgedUnit> _judgeRuns(
           result = HabitUnitResult.skipped;
         } else if (achieved(commitment, day)) {
           result = HabitUnitResult.done;
+        } else if (onVacation(day)) {
+          result = HabitUnitResult.skipped;
         } else if (day == todayDay) {
           result = HabitUnitResult.inProgress;
         } else {
@@ -262,12 +285,15 @@ List<HabitJudgedUnit> _judgeRuns(
       cursor = _nextDay(fullSpan.end);
 
       var count = 0;
-      var hasInactiveDay = false;
+      var hasDayOff = false;
       for (var day = firstDay; !day.isAfter(lastDay); day = _nextDay(day)) {
         if (inactive(day)) {
-          hasInactiveDay = true;
+          hasDayOff = true;
           continue;
         }
+        // A Vacation day is not asked for, but a Check-in made on it still
+        // counts towards N.
+        if (onVacation(day)) hasDayOff = true;
         if (commitment.isMeasurable) {
           if (achieved(commitment, day)) count++;
         } else {
@@ -280,7 +306,7 @@ List<HabitJudgedUnit> _judgeRuns(
       final containsToday = lastDay == todayDay;
       final isPartial = firstDay != fullSpan.start ||
           (lastDay != fullSpan.end && !containsToday) ||
-          hasInactiveDay;
+          hasDayOff;
       final target = commitment.timesPerPeriod!;
       final HabitUnitResult result;
       if (containsToday) {
@@ -321,6 +347,9 @@ enum HabitTodayState {
 
   /// A paused or archived period covers today.
   paused,
+
+  /// Today is a Vacation day and the Habit is not achieved yet.
+  away,
 }
 
 /// One rate over a window.
@@ -525,6 +554,7 @@ HabitProgress computeHabitProgress(HabitHistory history, DateTime today) {
 
   // Today.
   final inactiveToday = _isInactiveOn(history.inactivePeriods, todayKey);
+  final awayToday = history.vacationDays.contains(todayKey);
   final todaysCheckIns = [
     for (final checkIn in history.checkIns)
       if (checkIn.countsForDay == todayKey) checkIn
@@ -548,6 +578,10 @@ HabitProgress computeHabitProgress(HabitHistory history, DateTime today) {
   } else if (_unitKindOf(commitmentToday) == HabitUnitKind.day) {
     if (inactiveToday) {
       todayState = HabitTodayState.paused;
+    } else if (todayAchieved) {
+      todayState = HabitTodayState.done;
+    } else if (awayToday) {
+      todayState = HabitTodayState.away;
     } else if (!isDueOn(commitmentToday, todayDay)) {
       todayState = HabitTodayState.notDue;
     } else {
@@ -565,6 +599,8 @@ HabitProgress computeHabitProgress(HabitHistory history, DateTime today) {
       todayState = HabitTodayState.paused;
     } else if (todayAchieved) {
       todayState = HabitTodayState.done;
+    } else if (awayToday) {
+      todayState = HabitTodayState.away;
     } else if ((periodCount ?? 0) < periodTarget!) {
       todayState = HabitTodayState.notYet;
     } else {
