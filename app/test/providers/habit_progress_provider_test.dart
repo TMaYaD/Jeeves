@@ -8,10 +8,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/habit_dao.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart';
+import 'package:jeeves/models/habit_progress.dart'
+    show HabitHistory, HabitTodayState;
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/habit_progress_provider.dart';
+import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/vacation_provider.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../test_helpers.dart';
 
 const _userId = 'test-user';
@@ -27,6 +32,7 @@ void main() {
   late ProviderContainer container;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     db = GtdDatabase(NativeDatabase.memory(),
         opCapture: RecordingDomainOpCapture());
@@ -180,5 +186,79 @@ void main() {
     await createHabit('Run', HabitRepeatKind.everyDay);
     await settled(habitHistoriesProvider, (h) => h.hasValue);
     expect(container.read(habitTodayEntriesProvider('nope')), isNull);
+  });
+
+  group('a Vacation', () {
+    test('habitHistoriesProvider has no value before preferences load, and a '
+        'value after', () async {
+      await createHabit('Stretch', HabitRepeatKind.everyDay);
+      container.listen(habitHistoriesProvider, (_, _) {}, fireImmediately: true);
+      expect(container.read(habitHistoriesProvider).hasValue, isFalse);
+
+      await container.read(syncedPreferencesProvider.future);
+      expect(
+        await settled(habitHistoriesProvider, (h) => h.hasValue),
+        isA<AsyncValue<List<HabitHistory>>>(),
+      );
+    });
+
+    test('keeps a daily Habit\'s streak, leaves it out while away and brings '
+        'it back the day after', () async {
+      final habitId = await createHabit('Stretch', HabitRepeatKind.everyDay,
+          at: DateTime(2026, 11, 10, 8));
+      for (var d = 10; d <= 17; d++) {
+        await db.habitDao.addCheckIn(
+            habitId: habitId,
+            userId: _userId,
+            countsForDay: '2026-11-$d',
+            now: DateTime.utc(2026, 11, d, 9));
+      }
+      await container.read(syncedPreferencesProvider.future);
+      await container
+          .read(vacationActionsProvider)
+          .setVacation(DateTime.utc(2026, 11, 18), DateTime.utc(2026, 11, 21));
+
+      final away = await settled(
+          habitProgressProvider(habitId), (p) => p?.todayState == HabitTodayState.away);
+      expect(away!.currentStreak, 8);
+      expect(await settled(habitsForTodayProvider, (_) => true),
+          isNot(contains(habitId)));
+
+      now = DateTime(2026, 11, 22, 9, 30);
+      container.invalidate(habitTodayProvider);
+      final back = await settled(
+          habitsForTodayProvider, (set) => set.contains(habitId));
+      expect(back, contains(habitId));
+      final progress = await settled(
+          habitProgressProvider(habitId), (p) => p?.currentStreak == 8);
+      expect(progress!.currentStreak, 8);
+      expect(progress.todayState, HabitTodayState.notYet);
+    });
+
+    test('ending it early brings the Habit back that day', () async {
+      final habitId = await createHabit('Stretch', HabitRepeatKind.everyDay,
+          at: DateTime(2026, 11, 10, 8));
+      await container.read(syncedPreferencesProvider.future);
+      await container
+          .read(vacationActionsProvider)
+          .setVacation(DateTime.utc(2026, 11, 18), DateTime.utc(2026, 11, 21));
+      await settled(habitsForTodayProvider, (set) => !set.contains(habitId));
+
+      now = DateTime(2026, 11, 19, 9, 30);
+      container.invalidate(habitTodayProvider);
+      await container
+          .read(vacationActionsProvider)
+          .cancelOrEnd(container.read(vacationsProvider)!.single);
+
+      expect(
+        await settled(
+            habitsForTodayProvider, (set) => set.contains(habitId)),
+        contains(habitId),
+      );
+      expect(
+        container.read(habitVacationDaysProvider),
+        {'2026-11-18'},
+      );
+    });
   });
 }

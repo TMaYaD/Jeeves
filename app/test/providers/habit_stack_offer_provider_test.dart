@@ -12,6 +12,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/habit_check_ins_provider.dart';
 import 'package:jeeves/providers/habit_stack_offer_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../test_helpers.dart';
 
 void main() {
@@ -25,6 +26,9 @@ void main() {
   final now = DateTime(2026, 11, 18, 9, 30);
 
   setUp(() {
+    // Habit histories wait for the Vacations, which live in synced
+    // preferences, so the preferences have to load here.
+    SharedPreferences.setMockInitialValues({});
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     db = GtdDatabase(NativeDatabase.memory());
     container = ProviderContainer(overrides: [
