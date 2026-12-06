@@ -28,6 +28,7 @@ jobs:
       version: ${{ steps.compute.outputs.version }}
       pubspec_version: ${{ steps.compute.outputs.pubspec_version }}
       is_release: ${{ steps.compute.outputs.is_release }}
+      release_tag: ${{ steps.compute.outputs.release_tag }}
       is_prerelease: ${{ steps.compute.outputs.is_prerelease }}
       firebase_groups: ${{ steps.compute.outputs.firebase_groups }}
     steps:
@@ -59,7 +60,11 @@ jobs:
           # monotonic, decoupled from version name arithmetic.
           # ------------------------------------------------------------------
 
-          HEAD_TAGS=$(git tag --points-at HEAD)
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            HEAD_TAGS="$GITHUB_REF_NAME"
+          else
+            HEAD_TAGS=$(git tag --points-at HEAD)
+          fi
           HEAD_GA=$(echo "$HEAD_TAGS" | grep -E "$GA_PAT" | sort -V | tail -1 || true)
           HEAD_STAGE_TAG=$(echo "$HEAD_TAGS" | grep -E "$STAGE_PAT" | sort -V | tail -1 || true)
 
@@ -71,6 +76,7 @@ jobs:
               echo "version=${VERSION}"
               echo "pubspec_version=${PUBSPEC_VERSION}"
               echo "is_release=true"
+              echo "release_tag=${HEAD_GA}"
               echo "is_prerelease=false"
               echo "target_changed=false"
               # GA fans out to every Firebase channel; testers don't get stuck
@@ -121,10 +127,14 @@ jobs:
 
           # Find the most recent stage tag in HEAD's ancestry (rc beats beta
           # by recency, not by name — most recent ancestor wins).
-          STAGE_TAG=$(git describe --tags --abbrev=0 \
-                        --match 'v[0-9]*.[0-9]*.[0-9]*-beta' \
-                        --match 'v[0-9]*.[0-9]*.[0-9]*-rc' \
-                        HEAD 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            STAGE_TAG="$HEAD_STAGE_TAG"
+          else
+            STAGE_TAG=$(git describe --tags --abbrev=0 \
+                          --match 'v[0-9]*.[0-9]*.[0-9]*-beta' \
+                          --match 'v[0-9]*.[0-9]*.[0-9]*-rc' \
+                          HEAD 2>/dev/null || true)
+          fi
 
           # Discard stage tags from an already-GA'd cycle: after v1.2.0 ships,
           # v1.2.0-rc / v1.2.0-beta remain in HEAD's ancestry but the next
@@ -172,9 +182,11 @@ jobs:
           # tag is mislabelled for this build, so suppress the release. The
           # subsequent auto-retag creates the correctly-named tag for future
           # runs to find via git describe.
+          RELEASE_TAG=""
           EXPECTED_STAGE_TAG="v${TARGET}-${STAGE}"
           if [ -n "$HEAD_STAGE_TAG" ] && [ "$HEAD_STAGE_TAG" = "$EXPECTED_STAGE_TAG" ]; then
             IS_RELEASE="true"
+            RELEASE_TAG="$HEAD_STAGE_TAG"
           else
             IS_RELEASE="false"
           fi
@@ -193,6 +205,7 @@ jobs:
             echo "version=${VERSION}"
             echo "pubspec_version=${PUBSPEC_VERSION}"
             echo "is_release=${IS_RELEASE}"
+            echo "release_tag=${RELEASE_TAG}"
             echo "is_prerelease=true"
             echo "target=${TARGET}"
             echo "stage=${STAGE}"
@@ -585,12 +598,13 @@ jobs:
       - name: Publish to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.version.outputs.release_tag }}
         run: |
           PRERELEASE_FLAG=""
           if [ "${{ needs.version.outputs.is_prerelease }}" = "true" ]; then
             PRERELEASE_FLAG="--prerelease"
           fi
-          gh release create "${{ github.ref_name }}" \
+          gh release create "$RELEASE_TAG" \
             --repo "${{ github.repository }}" \
             --title "Jeeves ${{ needs.version.outputs.version }}" \
             --generate-notes \
