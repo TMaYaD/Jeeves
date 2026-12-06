@@ -523,6 +523,51 @@ void main() {
           reason: 'the write lands once it is allowed to');
     });
 
+    flowTest(
+        'adding a Capture to an existing Outcome keeps that Outcome when the '
+        'Capture is routed afterwards (#1191)', (tester) async {
+      await insertCapture('c1');
+      await insertCapture('c2');
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Floor the hallway',
+        userId: _userId,
+        notes: 'Measured: 12 m2',
+        now: DateTime.utc(2026, 1, 1, 9),
+      );
+      await pumpApp(tester);
+      await openFlow(tester);
+
+      await _tapInCard(tester, 'Add to an existing Outcome');
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'hall',
+      );
+      await drainRealAsync(tester);
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await drainRealAsync(tester);
+      await tester.tap(find.text('Save'));
+      await drainRealAsync(tester);
+
+      // Saving completes the Capture, so the sitting counts it and moves on.
+      expect(find.text('1 of 2 clarified'), findsOneWidget);
+      expect(await _currentCaptureTitle(tester), 'Capture c2');
+      expect((await db.todoDao.getTodo('o1'))!.notes,
+          'Measured: 12 m2\n\nCapture c1');
+
+      // Back onto the Capture the user just finished, then route it again.
+      await tester.tap(find.byKey(const Key('inbox_clarify_back')));
+      await drainRealAsync(tester);
+      await _tapInCard(tester, 'Someday');
+
+      // The Outcome that already existed survives the re-route, with its
+      // notes.
+      final kept = await db.todoDao.getTodo('o1');
+      expect(kept, isNotNull);
+      expect(kept!.notes, 'Measured: 12 m2\n\nCapture c1');
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isNot(contains('o1')));
+    });
+
     flowTest('a failed snapshot read offers Retry, and Retry loads',
         (tester) async {
       await insertCapture('c1');
