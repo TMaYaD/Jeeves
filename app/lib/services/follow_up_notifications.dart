@@ -17,6 +17,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../database/gtd_database.dart' show Todo;
 import '../models/time_context.dart';
 import '../providers/database_provider.dart';
+import '../providers/vacation_provider.dart' show vacationSilencesProvider;
 import 'due_date_notifications.dart';
 import 'notification_service.dart';
 
@@ -134,7 +135,15 @@ final followUpNotificationReconcilerProvider =
       waitingForOutcomes: db.todoDao.watchPersonTagged(),
       currentTimeContexts: db.actionDao.watchCurrentTimeContexts(),
     ),
+    // Not known yet: nothing is armed until the Vacations have loaded.
+    silences: null,
   )..start();
   ref.onDispose(reconciler.dispose);
+  // Listened to, never watched: watching would rebuild this provider, and with
+  // it a second reconciler, while the first is still running.
+  ref.listen(vacationSilencesProvider, (_, next) {
+    if (next == null) return;
+    reconciler.updateSilences(next);
+  }, fireImmediately: true);
   return reconciler;
 });

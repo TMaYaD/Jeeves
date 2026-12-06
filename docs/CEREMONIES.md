@@ -89,6 +89,7 @@ visible =
   ∧ (no performance of this Ritual is in progress)    ← in-progress hygiene
   ∧ (snoozed_until is null or now > snoozed_until)
   ∧ (dismissed_at is null or earlier than the most recent Trigger firing edge)
+  ∧ (no Vacation is running)
 ```
 
 **Dismiss is scoped to the current firing, not to a window.** It hides the Nudge
@@ -291,5 +292,29 @@ Ritual's notification time over the coming week — and, for Evening Shutdown, a
 each Daily Planning time and at an open session's due time, where its banner
 is raised afresh — whether that Ritual would hold the queue head then — over the same predicates the live queue uses, with current
 facts frozen — and arms only those. It re-plans whenever the facts change and
-whenever the app opens or resumes. Reminders are planned seven days ahead and no
-further, so they stop if the app is not opened for seven days.
+whenever the app opens or resumes. Seven counted days are planned ahead and,
+apart from the return day below, no further. Reminders stop once those planned
+days have passed with the app unopened; a day that lies wholly inside a Vacation
+is skipped rather than counted, so the days after it are planned even when the
+app stays closed through it. If a Vacation starts on the seventh counted day,
+its exact return day is armed as a boundary. Planning stops 100 days from today,
+where alarm ids repeat.
+
+## Vacation
+
+A Vacation is a run of days the user is away, set in Settings. Its silence runs
+from the Daily Planning time on its first day to the same time on the day after
+its last day, or until the user ends it early. Start and end are worked out when
+read, from the days, the current Daily Planning time and the phone's time zone.
+
+While it runs Jeeves says nothing: every Ritual's Nudge on both surfaces, Inbox
+too full, and due-date, follow-up and arrival notifications. A tap on Snooze
+records the snooze but arms no alarm inside the silence. An open FocusSession
+stays open.
+
+What is not quiet: a live Focus keeps its Banner and its Sprint and Break alerts,
+because the Banner is the only way back to a Focus the user started; Habit
+notifications keep ringing.
+
+A device goes quiet once it has synced the Vacation; a phone that is not opened
+between setting it and its start keeps the alarms it already holds.

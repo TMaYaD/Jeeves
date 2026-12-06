@@ -8,6 +8,7 @@ import 'due_date_notifications.dart' show outcomeIdFromNotificationPayload;
 import 'follow_up_notifications.dart'
     show followUpOutcomeIdFromNotificationPayload;
 import 'notification_service.dart';
+import 'vacation_silence_cache.dart' show isSilencedByVacation;
 
 /// Handles a tap on a notification or one of its action buttons (foreground and
 /// background). `main.dart` registers this as the plugin callback.
@@ -82,7 +83,10 @@ Future<void> handleRitualNotificationResponse(
     // covers nothing is known, so no expiry alarm is armed; the next replan
     // restores the reminder.
     final mayNotify = payload?.mayNotifyAt(fireAt);
-    if (mayNotify != false) {
+    // A Vacation silences this too: the snooze is still recorded, but no alarm
+    // is set, exactly as when a higher-priority Ritual holds the surface.
+    final silenced = await isSilencedByVacation(fireAt);
+    if (mayNotify != false && !silenced) {
       await service.scheduleRitualNotification(
         id: ritualSnoozeNotificationId(ritual),
         ritual: ritual,

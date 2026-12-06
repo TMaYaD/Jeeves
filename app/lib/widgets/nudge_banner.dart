@@ -31,6 +31,7 @@ import '../providers/periodic_review_settings_provider.dart'
     show periodicReviewBannerEnabledProvider;
 import '../providers/shutdown_settings_provider.dart';
 import '../providers/task_detail_provider.dart' show taskDetailTodoProvider;
+import '../providers/vacation_provider.dart' show onVacationProvider;
 import '../providers/system_trust_provider.dart'
     show
         inboxTooFullProvider,
@@ -67,6 +68,9 @@ final bannerVisibleRitualProvider = Provider<RitualId?>((ref) {
 /// Focus ahead of everything, then Inbox too full ahead of the Nudge queue,
 /// otherwise the first Banner-enabled member of the queue. Neither of the two
 /// is a Ritual, so they have no Nudge state, no dismiss and no Notification.
+///
+/// A Vacation quiets Inbox too full as well as the queue; a live Focus keeps
+/// its Banner, because it is the only way back to the Focus the user started.
 sealed class NudgeSurfaceHead {
   const NudgeSurfaceHead();
 }
@@ -103,7 +107,11 @@ class RitualHead extends NudgeSurfaceHead {
 final nudgeSurfaceHeadProvider = Provider<NudgeSurfaceHead?>((ref) {
   final liveFocusId = ref.watch(liveFocusOutcomeIdProvider);
   if (liveFocusId != null) return LiveFocusHead(liveFocusId);
-  if (ref.watch(inboxTooFullProvider)) return const InboxTooFullHead();
+  // Inbox too full first, so a test that stubs it to false never reaches the
+  // preferences; "not known yet" counts as quiet.
+  if (ref.watch(inboxTooFullProvider) && ref.watch(onVacationProvider) == false) {
+    return const InboxTooFullHead();
+  }
   final ritual = ref.watch(bannerVisibleRitualProvider);
   return ritual == null ? null : RitualHead(ritual);
 });
