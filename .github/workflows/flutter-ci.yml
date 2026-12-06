@@ -76,7 +76,8 @@ jobs:
   analyze:
     name: Analyze & Test
     needs: android-build-changes
-    if: needs.android-build-changes.outputs.app == 'true'
+    # DIAGNOSTIC ONLY: this branch changes no Dart, so the suite is not run.
+    if: false
     runs-on: ubuntu-latest
     # Bounds this job well above its ~14-minute observed runtime (analyze plus
     # the whole suite), so a hung `flutter test` fails the check instead of
@@ -206,7 +207,8 @@ jobs:
   hook-real-sdk:
     name: Pre-commit hook — real SDK
     needs: android-build-changes
-    if: needs.android-build-changes.outputs.app == 'true' || needs.android-build-changes.outputs.hook == 'true'
+    # DIAGNOSTIC ONLY: not run on this branch.
+    if: false
     runs-on: ubuntu-latest
     # Bounds the uncached SDK download + warm + commit-driven build_runner well
     # above its ~2-minute observed runtime, so a hang cannot hold a runner for
@@ -373,4 +375,12 @@ jobs:
           disable-animations: true
           script: |
             ./infra/ci/android-start-check.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves
-            ./infra/ci/android-push-capture-check.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves
+            ./infra/ci/android-push-drain-diag.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves diag-out
+
+      # DIAGNOSTIC ONLY: the screenshots and full device logs of every trial.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: push-drain-diag
+          path: diag-out
+          if-no-files-found: warn
