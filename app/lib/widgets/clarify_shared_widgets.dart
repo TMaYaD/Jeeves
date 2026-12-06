@@ -33,6 +33,105 @@ const _energyHighColor = Color(0xFFDC2626);
 const _radiusButton = BorderRadius.all(Radius.circular(2));
 const _radiusChip = BorderRadius.all(Radius.circular(4));
 
+/// One option of a clarify picker: what focus, keyboard, tapping and a screen
+/// reader all act on.
+///
+/// Every picker here draws its option as an [AnimatedContainer] and hands it
+/// over as [child]; this widget owns everything else, so all three pickers
+/// behave the same way:
+///
+/// - **Focus.** The option is a tab stop, and the focused one wears an ink
+///   ring just outside its border ([docs/DESIGN.md] § Component contracts).
+///   The ring follows the focus *highlight*, so it shows for keyboard use
+///   only, and a tap never requests focus — a tap leaves the focus where it
+///   was, because the card's text fields save when they lose it.
+/// - **Keyboard.** Enter and Space choose the focused option, which is what
+///   tapping it does: it chooses the option, or clears it when it is already
+///   chosen. Both activation intents are handled: Flutter maps Enter and
+///   Space to [ActivateIntent] everywhere except on the web, where Enter
+///   maps to [ButtonActivateIntent].
+/// - **Screen readers.** One node announces the label, that it is a button,
+///   and whether it is chosen. The children's own semantics are dropped, so
+///   the tap action is declared here as well as on the gesture that carries
+///   it; the focus detector's "focusable" and "focused" state merges into
+///   this node.
+class _ClarifyOption extends StatefulWidget {
+  const _ClarifyOption({
+    required this.semanticsLabel,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String semanticsLabel;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_ClarifyOption> createState() => _ClarifyOptionState();
+}
+
+class _ClarifyOptionState extends State<_ClarifyOption> {
+  bool _showFocusRing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      label: widget.semanticsLabel,
+      selected: widget.selected,
+      onTap: widget.onTap,
+      child: FocusableActionDetector(
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        onShowFocusHighlight: (show) => setState(() => _showFocusRing = show),
+        child: ExcludeSemantics(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                widget.child,
+                if (_showFocusRing)
+                  const Positioned(
+                    left: -4,
+                    top: -4,
+                    right: -4,
+                    bottom: -4,
+                    child: DecoratedBox(
+                      key: Key('clarify_option_focus_ring'),
+                      decoration: BoxDecoration(
+                        border: Border.fromBorderSide(
+                          BorderSide(color: priorityInkColor, width: 2),
+                        ),
+                        borderRadius: BorderRadius.all(Radius.circular(6)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ClarifyFieldLabel extends StatelessWidget {
   const ClarifyFieldLabel(this.label, {super.key});
   final String label;
@@ -75,8 +174,9 @@ class ClarifyEnergyPicker extends StatelessWidget {
       children: _levels.map(((String, String, Color) level) {
         final (value, label, color) = level;
         final isSelected = selected == value;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        return _ClarifyOption(
+          semanticsLabel: label,
+          selected: isSelected,
           onTap: () => onSelect(isSelected ? null : value),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
@@ -135,35 +235,27 @@ class ClarifyPriorityPicker extends StatelessWidget {
     final fill = priorityFillColor(level);
     void select() => onSelect(isSelected ? null : level);
 
-    return Semantics(
-      button: true,
-      label: 'Priority: ${level.label}',
+    return _ClarifyOption(
+      semanticsLabel: 'Priority: ${level.label}',
       selected: isSelected,
-      // The children's semantics are dropped, so the tap action has to be
-      // declared here as well as on the gesture that carries it.
-      excludeSemantics: true,
       onTap: select,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: select,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? fill : Colors.transparent,
-            border: Border.all(
-              color: isSelected ? priorityInkColor : _borderGray,
-              width: isSelected ? 2 : 1,
-            ),
-            borderRadius: _radiusChip,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? fill : Colors.transparent,
+          border: Border.all(
+            color: isSelected ? priorityInkColor : _borderGray,
+            width: isSelected ? 2 : 1,
           ),
-          child: Text(
-            level.label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              color: isSelected ? priorityInkColor : _textGray,
-            ),
+          borderRadius: _radiusChip,
+        ),
+        child: Text(
+          level.label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+            color: isSelected ? priorityInkColor : _textGray,
           ),
         ),
       ),
@@ -211,8 +303,9 @@ class ClarifyEstimateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return _ClarifyOption(
+      semanticsLabel: label,
+      selected: selected,
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),

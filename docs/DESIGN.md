@@ -565,6 +565,8 @@ are listed with their reasons.
 | Arrival switch and sheet — [`arrival_permission_flow.dart`](../app/lib/providers/arrival_permission_flow.dart) | In the editor of a saved Place: a "Tell me when I arrive" switch; and, when the phone does not allow the location for arrivals, the line that says how to allow it, with an "Open settings" button — "All the time" when the background permission is missing, the precise location when the phone allows the location at all times but only approximately. The Places list says "Tells you on arrival" under a Place whose switch is on. | Turning the switch on opens the explanation sheet — one line from a pool, then "Not now" / "Continue". The phone is asked only after "Continue". The switch shows on only while the phone allows the location at all times and to the precision an arrival needs. |
 | [`HabitCheckInMark`](../app/lib/widgets/habit_check_in_mark.dart) | 28px circle in a 48px tap target, theme colours: `primary` ring (open), filled with `onPrimary` check (done), ring with `add` (measurable, below target), dashed `outline` ring with `remove` (not due), `outline` ring on `surfaceContainerHighest` with `pause` (paused). | Tap on open, done and add-amount; none when not due or paused. |
 
+Clarify options mark keyboard focus with an INK ring outside the border.
+
 Energy uses purple `#7C3AED` and `bolt_outlined`; estimate uses blue `#2563EB`
 and `timer_outlined`; logged time uses green `#16A34A` and
 `history_toggle_off_outlined`; due uses red `#DC2626` and `event_outlined`.

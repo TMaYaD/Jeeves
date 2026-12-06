@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
+import 'package:jeeves/widgets/meta_chip.dart' show formatMinutesLabel;
 
 void main() {
   testWidgets('estimate picker selects and clears the same option', (
@@ -93,5 +95,244 @@ void main() {
           .selected,
       isFalse,
     );
+  });
+
+  group('keyboard', () {
+    /// The ring a focused option paints around itself.
+    const ringKey = Key('clarify_option_focus_ring');
+    Finder ring() => find.byKey(ringKey);
+
+    /// The option that owns [label]: the gesture its text sits inside, which
+    /// is also what carries the ring.
+    Finder option(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byType(GestureDetector),
+    );
+
+    /// The labels of every option a picker offers, in order.
+    final energyLabels = ['Low', 'Medium', 'High'];
+    final priorityLabels = [
+      for (final level in OutcomePriority.values) level.label,
+    ];
+    final estimateLabels = [
+      for (final minutes in kEstimateOptionsMinutes) formatMinutesLabel(minutes),
+    ];
+
+    /// Pumps [picker] under a focusable anchor that takes the focus on the
+    /// first frame, so the first Tab reaches the picker's first option.
+    Future<void> pump(WidgetTester tester, Widget picker) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                const Focus(
+                  autofocus: true,
+                  child: SizedBox(width: 8, height: 8),
+                ),
+                picker,
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus,
+        isNotNull,
+        reason: 'the anchor holds the focus',
+      );
+    }
+
+    Future<void> tab(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    /// The pickers under test, each with the option it starts on and the
+    /// option the keyboard has to reach first.
+    final pickers = <String, Widget Function()>{
+      'energy': () => ClarifyEnergyPicker(selected: null, onSelect: (_) {}),
+      'priority': () =>
+          ClarifyPriorityPicker(selected: null, onSelect: (_) {}),
+      'estimate': () =>
+          ClarifyEstimatePicker(selectedMinutes: null, onSelect: (_) {}),
+    };
+    final labels = <String, List<String>>{
+      'energy': energyLabels,
+      'priority': priorityLabels,
+      'estimate': estimateLabels,
+    };
+
+    for (final name in pickers.keys) {
+      testWidgets('$name: Enter and Space choose and clear the focused option', (
+        tester,
+      ) async {
+        String? chosen;
+        Object? chosenValue;
+        await pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => switch (name) {
+              'energy' => ClarifyEnergyPicker(
+                selected: chosen,
+                onSelect: (value) => setState(() => chosen = value),
+              ),
+              'priority' => ClarifyPriorityPicker(
+                selected: chosenValue as OutcomePriority?,
+                onSelect: (value) => setState(() => chosenValue = value),
+              ),
+              _ => ClarifyEstimatePicker(
+                selectedMinutes: chosenValue as int?,
+                onSelect: (value) => setState(() => chosenValue = value),
+              ),
+            },
+          ),
+        );
+
+        final first = labels[name]!.first;
+        await tab(tester);
+        expect(
+          find.descendant(of: option(first), matching: ring()),
+          findsOneWidget,
+          reason: 'the first Tab stops on the first option and marks it',
+        );
+
+        // Enter chooses, and Enter again on the chosen option clears it.
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(chosen ?? chosenValue, isNotNull, reason: 'Enter chooses');
+        expect(
+          find.descendant(of: option(first), matching: ring()),
+          findsOneWidget,
+          reason: 'the focus stays on the option after Enter',
+        );
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(chosen ?? chosenValue, isNull, reason: 'Enter clears');
+
+        // Space does the same.
+        await press(tester, LogicalKeyboardKey.space);
+        expect(chosen ?? chosenValue, isNotNull, reason: 'Space chooses');
+        await press(tester, LogicalKeyboardKey.space);
+        expect(chosen ?? chosenValue, isNull, reason: 'Space clears');
+        expect(
+          find.descendant(of: option(first), matching: ring()),
+          findsOneWidget,
+          reason: 'the focus stays on the option throughout',
+        );
+      });
+
+      testWidgets('$name: Tab visits every option in order, marking each', (
+        tester,
+      ) async {
+        await pump(tester, pickers[name]!());
+
+        for (final label in labels[name]!) {
+          await tab(tester);
+          expect(ring(), findsOneWidget, reason: 'exactly one option is marked');
+          expect(
+            find.descendant(of: option(label), matching: ring()),
+            findsOneWidget,
+            reason: 'the marked option is the one Tab just reached: $label',
+          );
+        }
+      });
+    }
+
+    testWidgets('a tap chooses an option, shows no ring and keeps the focus', (
+      tester,
+    ) async {
+      final fieldFocus = FocusNode(debugLabel: 'field');
+      String? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                TextField(focusNode: fieldFocus),
+                StatefulBuilder(
+                  builder: (context, setState) => ClarifyEnergyPicker(
+                    selected: chosen,
+                    onSelect: (value) => setState(() => chosen = value),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      fieldFocus.requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Medium'));
+      await tester.pumpAndSettle();
+
+      expect(chosen, 'medium');
+      expect(ring(), findsNothing, reason: 'a tap never marks an option');
+      expect(
+        fieldFocus.hasFocus,
+        isTrue,
+        reason: 'a tap leaves the focus where it was',
+      );
+
+      // Unmount before disposing the node, which is still attached here.
+      await tester.pumpWidget(const SizedBox());
+      fieldFocus.dispose();
+    });
+
+    testWidgets('a focused, chosen Priority option is one semantics node', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        ClarifyPriorityPicker(selected: OutcomePriority.medium, onSelect: (_) {}),
+      );
+      await tab(tester); // High
+      await tab(tester); // Medium
+
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Priority: Medium')),
+        isSemantics(
+          label: 'Priority: Medium',
+          isButton: true,
+          hasSelectedState: true,
+          isSelected: true,
+          isFocusable: true,
+          isFocused: true,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the web Enter intent chooses the focused option', (
+      tester,
+    ) async {
+      String? chosen;
+      await pump(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => ClarifyEnergyPicker(
+            selected: chosen,
+            onSelect: (value) => setState(() => chosen = value),
+          ),
+        ),
+      );
+      await tab(tester);
+
+      // The web maps Enter to ButtonActivateIntent, which a headless test
+      // cannot press, so the intent is invoked directly.
+      Actions.invoke(
+        tester.element(find.text('Low')),
+        const ButtonActivateIntent(),
+      );
+      await tester.pumpAndSettle();
+      expect(chosen, 'low');
+    });
   });
 }
