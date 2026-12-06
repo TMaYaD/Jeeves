@@ -11,9 +11,16 @@
 @TestOn('!browser')
 library;
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/daos/place_dao.dart' show pinPlaceKind;
+import 'package:jeeves/database/gtd_database.dart' show CapturesCompanion;
+import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/place_area.dart';
+import 'package:jeeves/models/place_choice.dart';
+import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/sync/ids.dart' show jeevesWorkspaceNamespace;
 import 'package:uuid/uuid.dart';
 
@@ -214,6 +221,76 @@ void main() {
       expect(second.place, isNull,
           reason: '${device.label} resolved a Place that no longer exists');
       expect(await device.domain.placeDao.watchNamedPlaces().first, isEmpty);
+    }
+  });
+
+  test('a pin goes with the Outcome it was dropped for, on both devices',
+      () async {
+    // The journey the user takes: clarify a Capture with a pin on the clarify
+    // card, then discard that Capture. The Outcome goes, and the one-time pin
+    // it owned must go with it — on this device and on every peer.
+    final captureId = _id('capture-1');
+    await a.domain.captureDao.insertCapture(CapturesCompanion(
+      id: Value(captureId),
+      title: const Value('Pick up the parcel'),
+      userId: const Value(_userId),
+      createdAt: Value(a.clock.asDateTime),
+    ));
+    final outcomeId =
+        await DaoClarificationService(a.domain).clarifyCaptureToOutcome(
+      captureId,
+      to: RoutingKind.nextAction,
+      userId: _userId,
+      title: 'Pick up the parcel',
+      action: ActionDraft(
+        text: 'Pick up the parcel',
+        place: PinDraft(
+          area: PlaceArea.create(
+            latitudeDegrees: 51.5074,
+            longitudeDegrees: -0.1278,
+          )!,
+        ),
+      ),
+      now: a.clock.asDateTime,
+    );
+
+    // A named Place on another Outcome is the user's own list entry: it must
+    // survive this delete untouched.
+    final otherOutcomeId = await outcomeWithAction(a, 'outcome-2');
+    final otherActionId = await actionIdOf(a, otherOutcomeId);
+    final namedPlaceId = await hardwareStoreOn(a);
+    await a.domain.actionDao
+        .setNamedPlace(otherActionId, namedPlaceId, now: a.clock.asDateTime);
+
+    await workspace.syncAll();
+
+    for (final device in [a, b]) {
+      final pins = await (device.domain.select(device.domain.places)
+            ..where((p) => p.kind.equals(pinPlaceKind)))
+          .get();
+      expect(pins, hasLength(1),
+          reason: '${device.label} should hold the pin before the delete');
+    }
+
+    await DaoClarificationService(a.domain)
+        .discardCapture(captureId, now: a.clock.asDateTime);
+    await workspace.syncAll();
+
+    for (final device in [a, b]) {
+      final pins = await (device.domain.select(device.domain.places)
+            ..where((p) => p.kind.equals(pinPlaceKind)))
+          .get();
+      expect(pins, isEmpty,
+          reason: '${device.label} kept a pin no Outcome points at');
+      expect(await device.domain.todoDao.getTodo(outcomeId), isNull,
+          reason: '${device.label} kept the deleted Outcome');
+      final named = await device.domain.placeDao.watchNamedPlaces().first;
+      expect(named.map((p) => p.id), contains(namedPlaceId),
+          reason: '${device.label} lost a named Place');
+      final resolved =
+          await device.domain.actionDao.placeAndTimeWindowFor(otherActionId);
+      expect(resolved.place?.id, namedPlaceId,
+          reason: '${device.label} lost the named Place off its Action');
     }
   });
 }

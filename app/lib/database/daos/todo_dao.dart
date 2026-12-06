@@ -2008,12 +2008,27 @@ AND (
     capture.tombstone(collection: todosCollection, entityId: id);
   }
 
+  /// Deletes the Outcome [id] and everything that belongs to it alone.
+  ///
+  /// Returns 1, or 0 when [id] was already gone.
+  ///
+  /// The Outcome's one-time pins go with it: every pin its Actions pointed at
+  /// is deleted and tombstoned in this same transaction, unless another Action
+  /// or a Habit still points at it. A named Place is never touched — it
+  /// belongs to the user's list.
   Future<int> deleteOutcome(String id) async {
     return attachedDatabase.capturing(() async {
       final existed = await (select(todos)..where((t) => t.id.equals(id)))
               .getSingleOrNull() !=
           null;
       if (!existed) return 0;
+      // Read the pins before the Actions go: once the rows are deleted there
+      // is nothing left to say which Places this Outcome owned.
+      final placeIdsOnActions = (await (select(actions)
+                ..where((a) => a.outcomeId.equals(id) & a.placeId.isNotNull()))
+              .map((a) => a.placeId!)
+              .get())
+          .toSet();
       await _captureDeleteOutcomeCascade(id);
       // Cascade the Outcome's Action rows explicitly (ADR-0001 story 2): the op
       // log has no cascade of its own, so carve-undo must enumerate them to
@@ -2024,6 +2039,17 @@ AND (
       // `ON DELETE CASCADE` already removed the row; the connector's fatal-4xx
       // path skips those harmlessly (docs/SYNC.md).
       await (delete(actions)..where((a) => a.outcomeId.equals(id))).go();
+      // Only now that this Outcome's Actions are gone can the reference check
+      // tell a pin nothing points at any more from one something still does.
+      // The drop stays ahead of the `todos` delete, so a failure there rolls
+      // the pin delete back with the rest.
+      var pinsDropped = false;
+      for (final placeId in placeIdsOnActions) {
+        if (await attachedDatabase.placeDao
+            .dropPinIfUnreferenced(placeId)) {
+          pinsDropped = true;
+        }
+      }
       final db = attachedDatabase;
       await (db.delete(db.focusSessionPlanningBypasses)
             ..where((b) => b.taskId.equals(id)))
@@ -2037,6 +2063,7 @@ AND (
       await (delete(todos)..where((t) => t.id.equals(id))).go();
       attachedDatabase.notifyTodosViewWrite();
       attachedDatabase.notifyActionsViewWrite();
+      if (pinsDropped) attachedDatabase.notifyPlacesViewWrite();
       return 1;
     });
   }

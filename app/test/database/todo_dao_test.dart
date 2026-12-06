@@ -4,8 +4,10 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/daos/place_dao.dart' show pinPlaceKind;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_choice.dart';
@@ -669,6 +671,129 @@ void main() {
           reason: 'both the done/superseded chain and the current row go');
       expect((await db.actionDao.getCurrentAction('sibling'))?.actionText,
           'keep me');
+    });
+
+    group('the Outcome\'s one-time pins go with it (#1106)', () {
+      final pinArea = PlaceArea.create(
+        latitudeDegrees: 51.5,
+        longitudeDegrees: -0.12,
+      )!;
+
+      Future<List<Place>> pinsIn(GtdDatabase db) =>
+          (db.select(db.places)..where((p) => p.kind.equals(pinPlaceKind)))
+              .get();
+
+      Future<String> outcomeWithPin(
+        GtdDatabase db, {
+        required String id,
+      }) async {
+        await _insertTodo(db, id: id, title: 'Outcome $id');
+        await db.todoDao.setCurrentActionText(id, 'x');
+        final actionId = (await db.actionDao.getCurrentAction(id))!.id;
+        final pinId = await db.actionDao.setPin(actionId, pinArea);
+        expect(pinId, isNotNull, reason: 'the pin must be minted to test it');
+        return pinId!;
+      }
+
+      test('drops the pin on the current Action', () async {
+        final pinId = await outcomeWithPin(db, id: 'o1');
+        expect(await pinsIn(db), hasLength(1));
+
+        await db.todoDao.deleteOutcome('o1');
+
+        expect(await pinsIn(db), isEmpty);
+        expect(
+          await (db.select(db.places)..where((p) => p.id.equals(pinId))).get(),
+          isEmpty,
+        );
+      });
+
+      test('drops a pin a superseded Action still carries', () async {
+        // Supersession does not copy place_id to the new Action, so the pin
+        // stays on the retired row. deleteOutcome removes Actions of every
+        // role, so that pin is this Outcome's too.
+        final pinId = await outcomeWithPin(db, id: 'o1');
+        await db.actionDao.supersedeCurrentAction('o1', newActionText: 'y');
+        expect(
+          await (db.select(db.places)..where((p) => p.id.equals(pinId))).get(),
+          hasLength(1),
+          reason: 'the pin must outlive supersession for this to mean '
+              'anything',
+        );
+
+        await db.todoDao.deleteOutcome('o1');
+
+        expect(await pinsIn(db), isEmpty);
+      });
+
+      test('keeps a named Place', () async {
+        await _insertTodo(db, id: 'o1', title: 'Outcome o1');
+        await db.todoDao.setCurrentActionText('o1', 'x');
+        final actionId = (await db.actionDao.getCurrentAction('o1'))!.id;
+        final placeId = await db.placeDao.createNamedPlace(
+          name: 'Hardware store',
+          latitudeDegrees: 52.3702,
+          longitudeDegrees: 4.8952,
+          userId: _userId,
+        );
+        await db.actionDao.setNamedPlace(actionId, placeId);
+
+        await db.todoDao.deleteOutcome('o1');
+
+        expect(
+          await (db.select(db.places)..where((p) => p.id.equals(placeId!)))
+              .get(),
+          hasLength(1),
+        );
+        expect(
+          (await db.placeDao.watchNamedPlaces().first).map((p) => p.id),
+          contains(placeId),
+        );
+      });
+
+      test('keeps a pin another Action still points at', () async {
+        // No DAO path shares a pin today, so the second reference is written
+        // directly: the guard is about the state, not about a path.
+        final pinId = await outcomeWithPin(db, id: 'o1');
+        await _insertTodo(db, id: 'sibling', title: 'Sibling');
+        await db.todoDao.setCurrentActionText('sibling', 'keep me');
+        final siblingActionId =
+            (await db.actionDao.getCurrentAction('sibling'))!.id;
+        await (db.update(db.actions)..where((a) => a.id.equals(siblingActionId)))
+            .write(ActionsCompanion(placeId: Value(pinId)));
+
+        await db.todoDao.deleteOutcome('o1');
+
+        expect(
+          await (db.select(db.places)..where((p) => p.id.equals(pinId))).get(),
+          hasLength(1),
+          reason: 'a pin something still points at is not this Outcome\'s '
+              'to take',
+        );
+        final resolved =
+            await db.actionDao.placeAndTimeWindowFor(siblingActionId);
+        expect(resolved.place?.id, pinId);
+      });
+
+      test('rolls the pin delete back with the Outcome', () async {
+        final pinId = await outcomeWithPin(db, id: 'o1');
+        await db.customStatement(
+            'CREATE TRIGGER todos_delete_fails BEFORE DELETE ON todos '
+            "BEGIN SELECT RAISE(ABORT, 'todos is undeletable'); END");
+
+        await expectLater(
+          db.todoDao.deleteOutcome('o1'),
+          throwsA(anything),
+        );
+
+        expect(await db.todoDao.getTodo('o1'), isNotNull);
+        expect(await db.actionDao.getCurrentAction('o1'), isNotNull);
+        expect(
+          await (db.select(db.places)..where((p) => p.id.equals(pinId))).get(),
+          hasLength(1),
+          reason: 'the pin delete must roll back with the Outcome delete',
+        );
+      });
     });
   });
 
