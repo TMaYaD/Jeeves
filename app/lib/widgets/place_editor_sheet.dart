@@ -34,6 +34,25 @@ import 'place_point_input.dart';
 import 'time_window_editor_sheet.dart';
 import 'time_zone_picker_sheet.dart';
 
+/// What the delete confirmation says about what loses the Place.
+///
+/// An Action carries a Place, and so does a Habit: the delete clears both, so
+/// the confirmation names both counts. A Place nothing uses says so.
+String placeDeleteConsequence({
+  required int actionCount,
+  required int habitCount,
+}) {
+  if (actionCount == 0 && habitCount == 0) {
+    return 'No Action or Habit uses it.';
+  }
+  final parts = <String>[
+    if (actionCount > 0)
+      '$actionCount ${actionCount == 1 ? 'Action' : 'Actions'}',
+    if (habitCount > 0) '$habitCount ${habitCount == 1 ? 'Habit' : 'Habits'}',
+  ];
+  return '${parts.join(' and ')} will lose it.';
+}
+
 /// The value the time window dropdown carries for "make a new window".
 ///
 /// A window id is a UUID, so this never names a real window.
@@ -95,6 +114,12 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
   late int _radiusMeters = widget.place?.area.radiusMeters ??
       PlaceArea.defaultRadiusMeters;
   bool _saving = false;
+
+  /// Whether a delete is already counting, asking or writing.
+  ///
+  /// The Habit count is read before the confirmation opens, so a second press
+  /// can arrive while that read is in flight. Only one delete may run.
+  bool _deleting = false;
 
   /// Where the Place's hours come from.
   _PlaceHoursChoice _hoursChoice = _PlaceHoursChoice.none;
@@ -389,6 +414,9 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
   }
 
   Future<void> _save() async {
+    // Save and Delete each answer the editor. While one owns that answer the
+    // other must not write or put a route above the editor for it to pop.
+    if (_saving || _deleting) return;
     final point = _point;
     // The name this save writes, and answers with. Read before the first
     // await: a name typed while the write is in flight must not change what
@@ -396,150 +424,158 @@ class _PlaceEditorSheetState extends ConsumerState<PlaceEditorSheet>
     final name = _name.text.trim();
     if (point == null || name.isEmpty) return;
     setState(() => _saving = true);
-    // Read before the first await: this widget does not survive the write.
-    final source = ref.read(locationSourceProvider);
-    final db = ref.read(databaseProvider);
-    final userId = ref.read(currentUserIdProvider);
-    final place = widget.place;
-    // The hours this save writes, read before the first await too: the sheet
-    // may be dismissed while the Place is written, and the hours still land.
-    final hoursTouched = _hoursTouched;
-    final hoursChoice = _hoursChoice;
-    final timeWindowId = _timeWindowId;
-    final ownHours = _ownHours;
-    final chosenZone = _timeZone;
-    final phoneZoneFuture = hoursTouched &&
-            hoursChoice != _PlaceHoursChoice.none &&
-            chosenZone == null
-        ? ref.read(phoneTimeZoneNameProvider.future)
-        : null;
-    // A window that went missing since Save was enabled is refused before
-    // anything is written: a new Place must not be created and then lose the
-    // hours the user chose, and the editor stays open for another choice.
-    if (hoursTouched &&
-        hoursChoice == _PlaceHoursChoice.timeWindow &&
-        timeWindowId != null) {
-      final windowStillThere = await db.timeWindowDao.timeWindowExists(
-        timeWindowId,
-      );
-      if (!windowStillThere) {
-        if (mounted) {
-          setState(() {
-            _saving = false;
-            _timeWindowId = null;
-          });
+    try {
+      // Read before the first await: this widget does not survive the write.
+      final source = ref.read(locationSourceProvider);
+      final db = ref.read(databaseProvider);
+      final userId = ref.read(currentUserIdProvider);
+      final place = widget.place;
+      // The hours this save writes, read before the first await too: the sheet
+      // may be dismissed while the Place is written, and the hours still land.
+      final hoursTouched = _hoursTouched;
+      final hoursChoice = _hoursChoice;
+      final timeWindowId = _timeWindowId;
+      final ownHours = _ownHours;
+      final chosenZone = _timeZone;
+      final phoneZoneFuture = hoursTouched &&
+              hoursChoice != _PlaceHoursChoice.none &&
+              chosenZone == null
+          ? ref.read(phoneTimeZoneNameProvider.future)
+          : null;
+      // A window that went missing since Save was enabled is refused before
+      // anything is written: a new Place must not be created and then lose the
+      // hours the user chose, and the editor stays open for another choice.
+      if (hoursTouched &&
+          hoursChoice == _PlaceHoursChoice.timeWindow &&
+          timeWindowId != null) {
+        final windowStillThere = await db.timeWindowDao.timeWindowExists(
+          timeWindowId,
+        );
+        if (!windowStillThere) {
+          if (mounted) {
+            setState(() => _timeWindowId = null);
+          }
+          return;
         }
-        return;
       }
-    }
-    String? placeId;
-    var saved = false;
-    if (place == null) {
-      placeId = await db.placeDao.createNamedPlace(
-        name: name,
-        latitudeDegrees: point.latitudeDegrees,
-        longitudeDegrees: point.longitudeDegrees,
-        radiusMeters: _radiusMeters,
-        userId: userId,
-      );
-      saved = placeId != null;
-    } else {
-      placeId = place.id;
-      saved = await db.placeDao.updateNamedPlace(
-        placeId: place.id,
-        name: name,
-        latitudeDegrees: point.latitudeDegrees,
-        longitudeDegrees: point.longitudeDegrees,
-        radiusMeters: _radiusMeters,
-      );
-    }
-    if (placeId == null) {
-      if (mounted) setState(() => _saving = false);
-      return;
-    }
-    // The hours travel in one write: the window, the hours of the Place's
-    // own and the zone they are read on. A Place whose hours nobody touched
-    // is not written at all. The write finishes whether or not the sheet is
-    // still open.
-    if (hoursTouched) {
-      String? zone = chosenZone;
-      if (hoursChoice == _PlaceHoursChoice.none) {
-        zone = null;
-      } else if (zone == null && phoneZoneFuture != null) {
-        // A phone whose zone cannot be read keeps the phone's clock (null).
-        try {
-          zone = await phoneZoneFuture;
-        } catch (_) {
+      String? placeId;
+      var saved = false;
+      if (place == null) {
+        placeId = await db.placeDao.createNamedPlace(
+          name: name,
+          latitudeDegrees: point.latitudeDegrees,
+          longitudeDegrees: point.longitudeDegrees,
+          radiusMeters: _radiusMeters,
+          userId: userId,
+        );
+        saved = placeId != null;
+      } else {
+        placeId = place.id;
+        saved = await db.placeDao.updateNamedPlace(
+          placeId: place.id,
+          name: name,
+          latitudeDegrees: point.latitudeDegrees,
+          longitudeDegrees: point.longitudeDegrees,
+          radiusMeters: _radiusMeters,
+        );
+      }
+      if (placeId == null) return;
+      // The hours travel in one write: the window, the hours of the Place's
+      // own and the zone they are read on. A Place whose hours nobody touched
+      // is not written at all. The write finishes whether or not the sheet is
+      // still open.
+      if (hoursTouched) {
+        String? zone = chosenZone;
+        if (hoursChoice == _PlaceHoursChoice.none) {
           zone = null;
+        } else if (zone == null && phoneZoneFuture != null) {
+          // A phone whose zone cannot be read keeps the phone's clock (null).
+          try {
+            zone = await phoneZoneFuture;
+          } catch (_) {
+            zone = null;
+          }
         }
+        await db.placeDao.setPlaceHours(
+          placeId: placeId,
+          timeWindowId:
+              hoursChoice == _PlaceHoursChoice.timeWindow ? timeWindowId : null,
+          hours: hoursChoice == _PlaceHoursChoice.own ? ownHours : null,
+          timeZone: zone,
+        );
       }
-      await db.placeDao.setPlaceHours(
-        placeId: placeId,
-        timeWindowId:
-            hoursChoice == _PlaceHoursChoice.timeWindow ? timeWindowId : null,
-        hours: hoursChoice == _PlaceHoursChoice.own ? ownHours : null,
-        timeZone: zone,
-      );
+      if (!mounted) return;
+      // The first saved Place is the first time Jeeves may ask for the
+      // location while using — the only time outside "Use where I am"; the
+      // arrival switch asks for "all the time" instead. The ask happens before
+      // the sheet closes, so its own dialog has a live context. A Place that
+      // was not written is no Place saved, so it asks nothing.
+      if (saved) {
+        await askForLocationAfterFirstSave(context, source);
+      }
+      if (!mounted) return;
+      Navigator.pop(context, (id: placeId, name: name));
+    } finally {
+      // A failed or refused write must not leave Save owning the editor:
+      // Delete and a later Save have to work while the sheet stays open.
+      if (mounted) setState(() => _saving = false);
     }
-    if (!mounted) return;
-    // The first saved Place is the first time Jeeves may ask for the
-    // location while using — the only time outside "Use where I am"; the
-    // arrival switch asks for "all the time" instead. The ask happens before
-    // the sheet closes, so its own dialog has a live context. A Place that
-    // was not written is no Place saved, so it asks nothing.
-    if (saved) {
-      await askForLocationAfterFirstSave(context, source);
-    }
-    if (!mounted) return;
-    Navigator.pop(context, (id: placeId, name: name));
   }
 
   Future<void> _delete() async {
     final place = widget.place;
-    if (place == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        final consequence = place.useCount == 0
-            ? 'No Action uses it.'
-            : place.useCount == 1
-                ? '1 Action will lose it.'
-                : '${place.useCount} Actions will lose it.';
-        return AlertDialog(
-          title: Text('Delete ${place.name}?'),
-          content: Text('$consequence This cannot be undone.'),
-          actions: [
-            TextButton(
-              key: const Key('place_editor_delete_cancel'),
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Keep'),
-            ),
-            FilledButton(
-              key: const Key('place_editor_delete_confirm'),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed != true || !mounted) return;
-    // Read before the first await: the sheet may be dismissed while the
-    // delete is in flight, and the notifier must outlive it.
-    final db = ref.read(databaseProvider);
-    final arrivalIds = ref.read(arrivalPlaceIdsProvider.notifier);
-    await db.placeDao.deletePlace(place.id);
-    // The Place is gone: its id must not come back with the next write. A
-    // phone that would not keep the record is said in the log; the editor
-    // closes all the same, because the Place it edits is gone.
+    if (place == null || _saving || _deleting) return;
+    _deleting = true;
     try {
-      await arrivalIds.forget(place.id);
-    } on ArrivalPreferenceWriteFailed catch (error) {
-      debugPrint('The arrival record still names the deleted Place: $error');
+      // Read before the first await: the sheet may be dismissed while the
+      // count is in flight, and the database must outlive it.
+      final db = ref.read(databaseProvider);
+      final habitCount = await db.placeDao.countHabitsUsingPlace(place.id);
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          final consequence = placeDeleteConsequence(
+            actionCount: place.useCount,
+            habitCount: habitCount,
+          );
+          return AlertDialog(
+            title: Text('Delete ${place.name}?'),
+            content: Text('$consequence This cannot be undone.'),
+            actions: [
+              TextButton(
+                key: const Key('place_editor_delete_cancel'),
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Keep'),
+              ),
+              FilledButton(
+                key: const Key('place_editor_delete_confirm'),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          );
+        },
+      );
+      if (confirmed != true || !mounted) return;
+      // Read before the first await: the sheet may be dismissed while the
+      // delete is in flight, and the notifier must outlive it.
+      final arrivalIds = ref.read(arrivalPlaceIdsProvider.notifier);
+      await db.placeDao.deletePlace(place.id);
+      // The Place is gone: its id must not come back with the next write. A
+      // phone that would not keep the record is said in the log; the editor
+      // closes all the same, because the Place it edits is gone.
+      try {
+        await arrivalIds.forget(place.id);
+      } on ArrivalPreferenceWriteFailed catch (error) {
+        debugPrint('The arrival record still names the deleted Place: $error');
+      }
+      if (!mounted) return;
+      // A deleted Place is not a saved Place: the editor answers nothing.
+      Navigator.pop(context);
+    } finally {
+      _deleting = false;
     }
-    if (!mounted) return;
-    // A deleted Place is not a saved Place: the editor answers nothing.
-    Navigator.pop(context);
   }
 
   /// The dropdown of the user's named time windows.

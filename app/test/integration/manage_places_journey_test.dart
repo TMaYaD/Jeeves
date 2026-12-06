@@ -15,7 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jeeves/database/daos/habit_dao.dart'
+    show defaultNewHabitCommitment;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/habit_commitment.dart' show habitDayKey;
 import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
@@ -508,6 +511,249 @@ void main() {
     final resolved =
         await _real(tester, () => db.actionDao.placeAndTimeWindowFor(actionId));
     expect(resolved.place, isNull);
+  });
+
+  testWidgets('deleting a Place says how many Habits lose it, and they end '
+      'up without one', (tester) async {
+    // Two Habits at "Home", and no Action there at all.
+    late String placeId;
+    late String firstHabitId;
+    late String secondHabitId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+      final now = DateTime.now();
+      firstHabitId = await db.habitDao.createHabit(
+        userId: 'local',
+        title: 'Walk the dog',
+        today: habitDayKey(now),
+        now: now,
+        firstCommitment: defaultNewHabitCommitment,
+        placeId: placeId,
+      );
+      secondHabitId = await db.habitDao.createHabit(
+        userId: 'local',
+        title: 'Stretch',
+        today: habitDayKey(now),
+        now: now,
+        firstCommitment: defaultNewHabitCommitment,
+        placeId: placeId,
+      );
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('place_editor_delete')));
+    await _settle(tester);
+
+    // The confirm names the Habits, and no longer says no Action uses it.
+    expect(find.textContaining('2 Habits will lose it.'), findsOneWidget);
+    expect(find.textContaining('No Action'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    // Neither Habit carries a Place any more.
+    final habitPlaces =
+        await _real(tester, () => db.habitDao.watchHabitPlaces().first);
+    expect(habitPlaces.containsKey(firstHabitId), isFalse);
+    expect(habitPlaces.containsKey(secondHabitId), isFalse);
+  });
+
+  testWidgets('pressing Delete place twice opens one confirmation, and '
+      'confirming closes the editor', (tester) async {
+    late String placeId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+
+    // Two presses arrive while the Habit count is still being read. A second
+    // press must not start a second confirmation.
+    final deleteButton = tester.widget<TextButton>(
+      find.byKey(const Key('place_editor_delete')),
+    );
+    deleteButton.onPressed!();
+    deleteButton.onPressed!();
+    await _settle(tester);
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('place_editor_delete')), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    final places = await _real(tester, () => db.select(db.places).get());
+    expect(places, isEmpty);
+  });
+
+  testWidgets('Save while Delete place is counting does not close the '
+      'confirmation', (tester) async {
+    late String placeId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+
+    // Save arrives while the Habit count is still being read. Its answer
+    // belongs to the editor, so it must not resolve the confirmation.
+    final deleteButton = tester.widget<TextButton>(
+      find.byKey(const Key('place_editor_delete')),
+    );
+    final saveButton = tester.widget<FilledButton>(
+      find.byKey(const Key('place_editor_save')),
+    );
+    deleteButton.onPressed!();
+    saveButton.onPressed!();
+    await _settle(tester);
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('place_editor_delete')), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    final places = await _real(tester, () => db.select(db.places).get());
+    expect(places, isEmpty);
+  });
+
+  testWidgets('Delete place while Save is writing does not open a '
+      'confirmation', (tester) async {
+    late String placeId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+
+    // Delete arrives while Save is writing. Save owns the editor's answer,
+    // so Delete must not put a confirmation above it.
+    final deleteButton = tester.widget<TextButton>(
+      find.byKey(const Key('place_editor_delete')),
+    );
+    final saveButton = tester.widget<FilledButton>(
+      find.byKey(const Key('place_editor_save')),
+    );
+    saveButton.onPressed!();
+    deleteButton.onPressed!();
+    await _settle(tester);
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const Key('place_editor_delete')), findsNothing);
+    final places = await _real(tester, () => db.select(db.places).get());
+    expect(places, hasLength(1));
+  });
+
+  testWidgets('Delete place works after Save fails while writing hours',
+      (tester) async {
+    late String placeId;
+    await _real(tester, () async {
+      placeId = await makePlace('Home');
+      await db.customStatement(
+        'CREATE TRIGGER place_hours_update_fails '
+        'BEFORE UPDATE OF hours ON places '
+        "WHEN NEW.hours IS NOT NULL "
+        "BEGIN SELECT RAISE(ABORT, 'place hours are unwritable'); END",
+      );
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+    await tester.enterText(
+        find.byKey(const Key('place_editor_name')), 'The house');
+    await setOwnHours(tester);
+
+    // Save's button callback is fire-and-forget, so its failed Future is
+    // caught in its own zone here instead of failing the test framework.
+    final saveFailure = Completer<Object>();
+    final saveButton = tester.widget<FilledButton>(
+      find.byKey(const Key('place_editor_save')),
+    );
+    runZonedGuarded(saveButton.onPressed!, (error, _) {
+      if (!saveFailure.isCompleted) saveFailure.complete(error);
+    });
+    await _settle(tester);
+    expect(await saveFailure.future, isA<Exception>());
+
+    // The hours write failed, so the editor stays open on the renamed Place.
+    expect(find.byKey(const Key('place_editor_delete')), findsOneWidget);
+    final renamed = await _real(
+        tester, () => db.placeDao.watchNamedPlaces().first);
+    expect(renamed.single.name, 'The house');
+
+    // The failed Save must not own the editor for the rest of its life.
+    await tapInEditor(tester, find.byKey(const Key('place_editor_delete')));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.byKey(const Key('place_editor_delete_confirm')));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('place_editor_delete')), findsNothing);
+    final places = await _real(tester, () => db.select(db.places).get());
+    expect(places, isEmpty);
+  });
+
+  testWidgets('deleting a Place names the Action and the Habit that lose it',
+      (tester) async {
+    // An Outcome whose current Action is at "Home", and one Habit there.
+    late String placeId;
+    await _real(tester, () async {
+      final now = DateTime.now();
+      await db.into(db.todos).insert(TodosCompanion(
+            id: const Value('o1'),
+            title: const Value('Outcome o1'),
+            userId: const Value('local'),
+            intent: const Value('next'),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+      await seedCurrentAction(db,
+          outcomeId: 'o1', text: 'work on o1', userId: 'local');
+      final actionId = (await db.actionDao.getCurrentAction('o1'))!.id;
+      placeId = await makePlace('Home');
+      await db.actionDao.setNamedPlace(actionId, placeId);
+      await db.habitDao.createHabit(
+        userId: 'local',
+        title: 'Walk the dog',
+        today: habitDayKey(now),
+        now: now,
+        firstCommitment: defaultNewHabitCommitment,
+        placeId: placeId,
+      );
+    });
+
+    location.permissionState = LocationPermission.whileInUse;
+
+    await openManagePlaces(tester);
+    await tester.tap(find.byKey(Key('place_management_row_$placeId')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('place_editor_delete')));
+    await _settle(tester);
+
+    expect(
+      find.textContaining('1 Action and 1 Habit will lose it.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a Place carries hours of its own, and Manage Places says so',
