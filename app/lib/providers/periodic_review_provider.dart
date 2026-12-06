@@ -620,7 +620,9 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     }
   }
 
-  /// Re-read durable progress, including skips and Captures added this session.
+  /// What the open review still holds, read from storage: the Inbox's
+  /// unclarified Captures plus the Outcomes not covered since the period
+  /// opened.
   Future<int> remainingItemCount() async {
     await ref.read(syncedPreferencesProvider.future);
     final captures = await _db.captureDao.watchInbox().first;
