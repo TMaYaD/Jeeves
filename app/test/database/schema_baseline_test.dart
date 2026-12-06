@@ -82,16 +82,16 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   group('schema version', () {
-    test('is 19 — eighteen onUpgrade steps behind the fresh baseline', () async {
+    test('is 20 — nineteen onUpgrade steps behind the fresh baseline', () async {
       final db = _openInMemory();
       addTearDown(db.close);
-      expect(db.schemaVersion, 19);
+      expect(db.schemaVersion, 20);
       // A fresh file runs onCreate at the current version, not the ladder.
       expect(
         await db.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
     });
   });
@@ -302,7 +302,7 @@ void main() {
       await seed.customStatement('PRAGMA user_version = 1');
       await seed.close();
 
-      // Open 2: Drift sees user_version=1 and schemaVersion=19, so it runs the
+      // Open 2: Drift sees user_version=1 and schemaVersion=20, so it runs the
       // whole ladder — the v2 drop asserted here, and the v3 `tags` recreate the
       // group below owns.
       final upgraded = GtdDatabase(
@@ -314,7 +314,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
       expect(await _columnNames(upgraded, 'todos'),
           isNot(contains('time_spent_minutes')),
@@ -441,7 +441,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
       expect(await _uniqueConstraintIndexes(upgraded, 'tags'), isEmpty,
           reason: 'v3 drops UNIQUE (name, type)');
@@ -501,7 +501,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
       expect(await _objects(upgraded, 'table'), contains('capture_attachments'));
       expect(await _rows(upgraded, 'captures'), hasLength(1));
@@ -606,7 +606,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
       expect(await _columnNames(upgraded, 'todos'), isNot(contains('clarified')),
           reason: 'v5 drops the dead flag');
@@ -707,7 +707,7 @@ void main() {
           await upgraded.customSelect('PRAGMA user_version').getSingle().then(
                 (r) => r.read<int>('user_version'),
               ),
-          19,
+          20,
         );
         expect(await _rows(upgraded, 'todos'), todosBefore);
         expect(await _rows(upgraded, 'captures'), capturesBefore);
@@ -1278,7 +1278,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
 
       for (final entry in habitTables.entries) {
@@ -1508,7 +1508,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
 
       for (final entry in placeTables.entries) {
@@ -1604,7 +1604,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
       expect(await _columnNames(upgraded, 'habit_time_logs'),
           {'id', 'user_id', 'habit_id', 'started_at', 'ended_at'});
@@ -1685,7 +1685,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
 
       expect(await _columnNames(upgraded, 'habits'),
@@ -1777,7 +1777,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
 
       expect(await _columnNames(upgraded, 'places'),
@@ -1876,7 +1876,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        19,
+        20,
       );
 
       expect(await _columnNames(upgraded, 'actions'),
@@ -1913,6 +1913,103 @@ void main() {
 
       expect(await _columnNames(upgraded, 'actions'),
           contains('stopped_at_limit_at'));
+    });
+  });
+
+  group('v20 onUpgrade adds captures.source_app_name and captures.source_link',
+      () {
+    test('adds two nullable columns and keeps every existing Capture row',
+        () async {
+      final raw = sqlite3.openInMemory();
+      addTearDown(raw.close);
+
+      final seed = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      var seedClosed = false;
+      Future<void> closeSeed() async {
+        if (seedClosed) return;
+        seedClosed = true;
+        await seed.close();
+      }
+
+      addTearDown(closeSeed);
+
+      // A v19 `captures` table: the current declaration with the two v20
+      // columns cut out of the CREATE statement Drift itself emitted.
+      final createSql = (await seed
+              .customSelect("SELECT sql FROM sqlite_master "
+                  "WHERE type = 'table' AND name = 'captures'")
+              .getSingle())
+          .read<String>('sql');
+      var v19Sql = createSql;
+      for (final column in ['source_app_name', 'source_link']) {
+        v19Sql = v19Sql.replaceFirst(
+          RegExp(',\\s*"?$column"?\\s+\\w+\\s+NULL', caseSensitive: false),
+          '',
+        );
+      }
+      expect(v19Sql, isNot(contains('source_app_name')),
+          reason: 'the fixture is only a v19 store without the column');
+      expect(v19Sql, isNot(contains('source_link')),
+          reason: 'the fixture is only a v19 store without the column');
+      await seed.customStatement('DROP TABLE captures');
+      await seed.customStatement(v19Sql);
+
+      await seed.customStatement(
+        'INSERT INTO captures (id, title, created_at, user_id) '
+        "VALUES ('c1', 'Reply to Priya', '2026-11-26T09:00:00.000Z', 'u1')",
+      );
+      await seed.customStatement('PRAGMA user_version = 19');
+      await closeSeed();
+
+      final upgraded = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      addTearDown(upgraded.close);
+      final fresh = GtdDatabase(NativeDatabase.memory());
+      addTearDown(fresh.close);
+
+      expect(
+        await upgraded.customSelect('PRAGMA user_version').getSingle().then(
+              (r) => r.read<int>('user_version'),
+            ),
+        20,
+      );
+
+      expect(await _columnNames(upgraded, 'captures'),
+          await _columnNames(fresh, 'captures'),
+          reason: 'the upgraded store matches a fresh one');
+
+      // The Capture from before the columns existed is still there, and reads
+      // as coming from no app and carrying no link.
+      final captures = await upgraded.select(upgraded.captures).get();
+      expect(captures, hasLength(1));
+      expect(captures.single.id, 'c1');
+      expect(captures.single.title, 'Reply to Priya');
+      expect(captures.single.sourceAppName, isNull);
+      expect(captures.single.sourceLink, isNull);
+    });
+
+    test('a store that already carries the columns upgrades without failing',
+        () async {
+      final raw = sqlite3.openInMemory();
+      addTearDown(raw.close);
+
+      final seed = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      await seed.customStatement('SELECT 1');
+      await seed.customStatement('PRAGMA user_version = 19');
+      await seed.close();
+
+      final upgraded = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      addTearDown(upgraded.close);
+
+      expect(await _columnNames(upgraded, 'captures'),
+          containsAll(['source_app_name', 'source_link']));
     });
   });
 }

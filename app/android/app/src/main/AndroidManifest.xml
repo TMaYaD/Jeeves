@@ -62,6 +62,18 @@
                 <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
+        <!-- Lets another app on the phone push a Capture into the Inbox in the
+             background, with no screen and without Jeeves running. Open with no
+             permission on purpose: the share target above already is, the user is
+             not asked to allow each app, and anything an app can send the user
+             can discard. What a sender may send is bounded by the field rules in
+             PushedCaptureRequest, and one app's queue by a limit. See
+             docs/PUSH_CAPTURE.md. -->
+        <provider
+            android:name=".PushedCaptureProvider"
+            android:authorities="${applicationId}.captures"
+            android:exported="true"
+            android:grantUriPermissions="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

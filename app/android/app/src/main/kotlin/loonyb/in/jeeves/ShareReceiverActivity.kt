@@ -26,9 +26,10 @@ import java.util.UUID
  * process writing the database and op log.
  *
  * Contract — `filesDir/share_inbox/<shareId>.json`, version 1; the pinned
- * fixtures in `app/test/fixtures/share_inbox/` document the format. The file is
- * written to `.tmp`, fsynced, then renamed, so the toast only appears once the
- * share is durable. Images go straight to `filesDir/capture_attachments/`.
+ * fixtures in `app/test/fixtures/share_inbox/` document the format.
+ * `PendingCaptureQueue` publishes the file (to `.tmp`, fsynced, then renamed),
+ * so the toast only appears once the share is durable. Images go straight to
+ * `filesDir/capture_attachments/`.
  *
  * Dart finds these files through `getApplicationSupportDirectory()`, so the
  * contract depends on `path_provider_android` implementing that call as
@@ -111,17 +112,7 @@ class ShareReceiverActivity : Activity() {
                 json.put("attachment", JSONObject.NULL)
             }
 
-            val inbox = File(filesDir, INBOX_DIRECTORY)
-            inbox.mkdirs()
-            val temporary = File(inbox, "$shareId.json.tmp")
-            FileOutputStream(temporary).use { sink ->
-                sink.write(json.toString().toByteArray(Charsets.UTF_8))
-                sink.fd.sync()
-            }
-            if (!temporary.renameTo(File(inbox, "$shareId.json"))) {
-                temporary.delete()
-                throw IllegalStateException("could not publish pending share")
-            }
+            PendingCaptureQueue(filesDir).write("$shareId.json", json.toString())
         } catch (error: Exception) {
             storedImage?.delete()
             throw error
@@ -161,7 +152,6 @@ class ShareReceiverActivity : Activity() {
         }
 
     private companion object {
-        const val INBOX_DIRECTORY = "share_inbox"
         const val ATTACHMENT_DIRECTORY = "capture_attachments"
     }
 }

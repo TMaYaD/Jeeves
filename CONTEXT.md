@@ -198,7 +198,7 @@ _Avoid_: health score, score, System Health
 #### Flagged ambiguities
 
 - The **title-as-action fallback** is stated for **Next** and **Waiting For**; the implementation covers Waiting For only on the clarify surfaces. The shared `ProcessToHandlers` Waiting For button, which the review steps use against an *existing* Outcome, routes intent-only. The model is right and the implementation lags.
-- **Draft attributes have no home on a Capture.** A Capture carries title and notes only. Priority, due date, energy and time estimate live as in-memory draft and land at clarification, surviving Skip and Back but not process death. Tag *hints* are the exception: they alone persist on the Capture and seed the new Outcome's tags.
+- **Draft attributes have no home on a Capture.** A Capture carries title, notes and, for a push, where it came from. Priority, due date, energy and time estimate live as in-memory draft and land at clarification, surviving Skip and Back but not process death. Tag *hints* are the exception: they alone persist on the Capture and seed the new Outcome's tags.
 - **The codebase says "Todo" and "Task" for what the model calls an Outcome.** The rename is unstarted, and `docs/proposals/blockers-and-contexts.md` still uses the old names throughout.
 - The proposal's four long-term states collapse two independent axes into one enum; the code's `intent` column and `done_at` keep them apart.
 - A trivially-actionable Capture ("call John") could in principle skip Outcome creation and land directly as an Action. The model says no — every Capture clarifies through an Outcome.

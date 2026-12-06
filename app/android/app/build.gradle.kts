@@ -129,6 +129,9 @@ dependencies {
     // Mobile Wallet Adapter client — lets SWS sign-in work with any MWA-compatible
     // Solana wallet app installed on the device (Phantom, Solflare, etc.).
     implementation("com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.2.1")
+    // JVM unit tests for the plain-Kotlin native code (PushedCaptureRequest,
+    // PendingCaptureQueue), run by CI in the Android build job.
+    testImplementation("junit:junit:4.13.2")
 }
 
 flutter {

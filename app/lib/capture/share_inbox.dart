@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../database/gtd_database.dart';
+import 'pushed_capture.dart';
 
 /// Longest `captures.title` the schema accepts.
 const int captureTitleMaxLength = 500;
@@ -124,6 +125,24 @@ const String shareInboxDirectoryName = 'share_inbox';
 /// Databases a drain is currently running against.
 final Expando<bool> _draining = Expando<bool>('share inbox drain');
 
+/// One queued file, already parsed. A version-1 share and a version-2 push
+/// are different formats that happen to share a folder and a drain.
+class _QueuedFile {
+  _QueuedFile.share(this.file, this.share) : push = null;
+
+  _QueuedFile.push(this.file, this.push) : share = null;
+
+  final File file;
+  final PendingShare? share;
+  final PushedCapture? push;
+
+  DateTime get receivedAtUtc =>
+      share != null ? share!.receivedAtUtc : push!.receivedAtUtc;
+
+  /// The Capture this file makes, whatever its format.
+  String get captureId => share?.shareId ?? push!.captureId;
+}
+
 /// Turns every queued share into a raw Capture (plus attachment row) and
 /// deletes its file once the database commit has happened.
 ///
@@ -131,6 +150,10 @@ final Expando<bool> _draining = Expando<bool>('share inbox drain');
 /// its file deleted. A file that does not parse, or whose share carries nothing
 /// to capture, is logged and left in place. Returns the number of Captures
 /// created. A second call against the same database while one is running returns 0.
+///
+/// Pushes (version 2) ride the same queue: the parser is picked by the file's
+/// `version`, and a file of a version this build does not know is left in
+/// place, so an older build never destroys a push a newer one understands.
 Future<int> drainShareInbox({
   required GtdDatabase db,
   required Directory filesDirectory,
@@ -142,50 +165,72 @@ Future<int> drainShareInbox({
     final inbox = Directory(p.join(filesDirectory.path, shareInboxDirectoryName));
     if (!await inbox.exists()) return 0;
 
-    final queued = <(File, PendingShare)>[];
+    final queued = <_QueuedFile>[];
     await for (final entity in inbox.list()) {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
-        final share = PendingShare.fromJson(jsonDecode(await entity.readAsString()));
-        queued.add((entity, share));
+        final json = jsonDecode(await entity.readAsString());
+        queued.add(json is Map<String, Object?> && json['version'] == 2
+            ? _QueuedFile.push(entity, PushedCapture.fromJson(json))
+            : _QueuedFile.share(entity, PendingShare.fromJson(json)));
       } on Object catch (error) {
         debugPrint('share inbox: leaving unreadable ${entity.path}: $error');
       }
     }
-    queued.sort((a, b) => a.$2.receivedAtUtc.compareTo(b.$2.receivedAtUtc));
+    queued.sort((a, b) => a.receivedAtUtc.compareTo(b.receivedAtUtc));
 
     var created = 0;
-    for (final (file, share) in queued) {
+    for (final queuedFile in queued) {
+      final file = queuedFile.file;
       try {
         final existing = await (db.select(db.captures)
-              ..where((c) => c.id.equals(share.shareId)))
+              ..where((c) => c.id.equals(queuedFile.captureId)))
             .getSingleOrNull();
         if (existing == null) {
-          final fields = captureFieldsForShare(share);
-          if (fields == null) {
-            debugPrint('share inbox: leaving empty share ${file.path}');
-            continue;
+          final share = queuedFile.share;
+          final push = queuedFile.push;
+          if (share != null) {
+            final fields = captureFieldsForShare(share);
+            if (fields == null) {
+              debugPrint('share inbox: leaving empty share ${file.path}');
+              continue;
+            }
+            await db.captureDao.insertSharedCapture(
+              CapturesCompanion(
+                id: Value(share.shareId),
+                title: Value(fields.title),
+                notes: Value(fields.notes),
+                captureSource: const Value('share_sheet'),
+                userId: Value(userId),
+                createdAt: Value(share.receivedAtUtc),
+                updatedAt: Value(share.receivedAtUtc),
+              ),
+              attachment: share.hasAttachment
+                  ? CaptureAttachmentsCompanion(
+                      captureId: Value(share.shareId),
+                      relativePath: Value(share.attachmentRelativePath!),
+                      mimeType: Value(share.attachmentMimeType!),
+                      createdAt: Value(share.receivedAtUtc),
+                      userId: Value(userId),
+                    )
+                  : null,
+            );
+          } else {
+            final fields = captureFieldsForPush(push!);
+            await db.captureDao.insertPushedCapture(
+              CapturesCompanion(
+                id: Value(push.captureId),
+                title: Value(fields.title),
+                notes: Value(fields.notes),
+                captureSource: const Value('app_push'),
+                sourceAppName: Value(push.appName),
+                sourceLink: Value(push.link),
+                userId: Value(userId),
+                createdAt: Value(push.receivedAtUtc),
+                updatedAt: Value(push.receivedAtUtc),
+              ),
+            );
           }
-          await db.captureDao.insertSharedCapture(
-            CapturesCompanion(
-              id: Value(share.shareId),
-              title: Value(fields.title),
-              notes: Value(fields.notes),
-              captureSource: const Value('share_sheet'),
-              userId: Value(userId),
-              createdAt: Value(share.receivedAtUtc),
-              updatedAt: Value(share.receivedAtUtc),
-            ),
-            attachment: share.hasAttachment
-                ? CaptureAttachmentsCompanion(
-                    captureId: Value(share.shareId),
-                    relativePath: Value(share.attachmentRelativePath!),
-                    mimeType: Value(share.attachmentMimeType!),
-                    createdAt: Value(share.receivedAtUtc),
-                    userId: Value(userId),
-                  )
-                : null,
-          );
           created++;
         }
         await file.delete();
