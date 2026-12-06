@@ -1099,6 +1099,44 @@ void main() {
           collectionCodecs[capturesCollection]!.columns.keys.toSet());
     });
 
+    test('a pushed Capture carries its app name and link on the wire',
+        () async {
+      await db.captureDao.insertCapture(CapturesCompanion(
+        id: const Value('pushed-1'),
+        title: const Value('Reply to Priya about the lease'),
+        captureSource: const Value('app_push'),
+        sourceAppName: const Value('Mail Watcher'),
+        sourceLink: const Value('https://mail.example.com/m/123'),
+        userId: const Value(_userId),
+        createdAt: Value(_ts),
+        updatedAt: Value(_ts),
+      ));
+      final op = only(capturesCollection);
+      expect(op.fields['capture_source'], 'app_push');
+      expect(op.fields['source_app_name'], 'Mail Watcher');
+      expect(op.fields['source_link'], 'https://mail.example.com/m/123');
+    });
+
+    test('an update asserts the new columns only when it carries them',
+        () async {
+      await seedCapture();
+      capture.clear();
+      await db.captureDao.upsertCapture(
+        id: 'c1',
+        createColumns: CapturesCompanion(
+          title: const Value('should not be used'),
+          userId: const Value(_userId),
+          createdAt: Value(_ts),
+        ),
+        updateColumns: CapturesCompanion(
+          sourceLink: const Value('https://mail.example.com/m/123'),
+          updatedAt: Value(_ts),
+        ),
+      );
+      expect(only(capturesCollection).fields.keys.toSet(),
+          {'source_link', 'updated_at'});
+    });
+
     test('stamp is idempotent on the wire; unstamp is a null field write',
         () async {
       await seedCapture();

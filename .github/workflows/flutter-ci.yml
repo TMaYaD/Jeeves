@@ -11,6 +11,7 @@ on:
     paths:
       - "app/**"
       - "infra/ci/android-start-check.sh"
+      - "infra/ci/android-push-capture-check.sh"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
       - ".github/workflows/flutter-ci.yml"
@@ -19,6 +20,7 @@ on:
     paths:
       - "app/**"
       - "infra/ci/android-start-check.sh"
+      - "infra/ci/android-push-capture-check.sh"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
       - ".github/workflows/flutter-ci.yml"
@@ -62,6 +64,7 @@ jobs:
               - 'app/pubspec.lock'
               - 'app/.fvmrc'
               - 'infra/ci/android-start-check.sh'
+              - 'infra/ci/android-push-capture-check.sh'
               - '.github/workflows/flutter-ci.yml'
             app:
               - 'app/**'
@@ -337,6 +340,14 @@ jobs:
           done
           exit 1
 
+      # JVM unit tests for the plain-Kotlin native code (the push field rules and
+      # the queue). They run here, next to the build they belong to, so a rule
+      # that stops compiling or stops holding fails the same job that builds the
+      # APK.
+      - name: Android unit tests
+        working-directory: app/android
+        run: ./gradlew :app:testProductionDebugUnitTest --console=plain
+
       # The emulator needs /dev/kvm, which the runner image exposes but leaves
       # with permissions the runner user cannot use; the udev rule below is
       # what grants them.
@@ -360,4 +371,6 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           disable-animations: true
-          script: ./infra/ci/android-start-check.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves
+          script: |
+            ./infra/ci/android-start-check.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves
+            ./infra/ci/android-push-capture-check.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves

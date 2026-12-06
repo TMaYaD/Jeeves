@@ -199,6 +199,41 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
     });
   }
 
+  /// Insert a Capture another Android app pushed in.
+  ///
+  /// The row is the usual whole Capture, but the create op asserts every field
+  /// **except `clarified_at`**, and that omission is the point. A second device
+  /// can drain the same item after the first one clarified it and before it has
+  /// synced: a create that asserted `clarified_at = null` under the later clock
+  /// would win last-writer-wins and put the Capture back in the Inbox, undoing
+  /// a clarification the user made. Leaving the field out says only "this
+  /// Capture exists, and here is what it says", so a device that already holds
+  /// the clarification keeps it. A device that has never seen the Capture
+  /// builds it from the codec's required columns, with `clarified_at` null —
+  /// which is where a Capture starts.
+  Future<void> insertPushedCapture(CapturesCompanion companion) async {
+    await attachedDatabase.capturing(() async {
+      await into(captures).insert(companion);
+      attachedDatabase.notifyCapturesViewWrite();
+      final id = companion.id.present ? companion.id.value : null;
+      final row = id == null
+          ? null
+          : await (select(captures)..where((c) => c.id.equals(id)))
+              .getSingleOrNull();
+      if (row == null) return;
+      attachedDatabase.opCapture.write(
+        collection: capturesCollection,
+        entityId: row.id,
+        fields: _pushedCaptureRowFields(row),
+      );
+    });
+  }
+
+  /// The whole synced row minus `clarified_at` — what [insertPushedCapture]
+  /// asserts. See there for why the field is left out.
+  static Map<String, Object?> _pushedCaptureRowFields(Capture row) =>
+      _wholeCaptureRowFields(row)..remove('clarified_at');
+
   /// The whole synced row, as the op-log fields a create asserts. Exactly
   /// `collectionCodecs[capturesCollection].columns` — the contract test pins the
   /// two sets equal, so a new synced column has one place to be added.
@@ -206,6 +241,8 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
         'title': row.title,
         'notes': row.notes,
         'capture_source': row.captureSource,
+        'source_app_name': row.sourceAppName,
+        'source_link': row.sourceLink,
         'created_at': encodeInstant(row.createdAt),
         'clarified_at': encodeInstant(row.clarifiedAt),
         'updated_at': encodeInstant(row.updatedAt),
@@ -221,6 +258,10 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
         if (companion.notes.present) 'notes': companion.notes.value,
         if (companion.captureSource.present)
           'capture_source': companion.captureSource.value,
+        if (companion.sourceAppName.present)
+          'source_app_name': companion.sourceAppName.value,
+        if (companion.sourceLink.present)
+          'source_link': companion.sourceLink.value,
         if (companion.createdAt.present)
           'created_at': encodeInstant(companion.createdAt.value),
         if (companion.clarifiedAt.present)

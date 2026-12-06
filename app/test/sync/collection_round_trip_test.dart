@@ -7,8 +7,11 @@
 @TestOn('!browser')
 library;
 
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/capture/share_inbox.dart';
 import 'package:jeeves/models/time_context.dart';
 
 import 'package:jeeves/database/daos/action_dao.dart' show ActionDao;
@@ -18,8 +21,9 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/sync/ids.dart'
-    show focusSessionTaskIdFor, jeevesWorkspaceNamespace;
+    show focusSessionTaskIdFor, jeevesWorkspaceNamespace, pushedCaptureIdFor;
 import 'package:uuid/uuid.dart';
+import 'package:path/path.dart' as p;
 
 import '../test_helpers.dart';
 import 'harness/reduced_state.dart';
@@ -183,7 +187,9 @@ void main() {
     await a.domain.captureDao.insertCapture(CapturesCompanion(
       id: Value(_id('capture-1')),
       title: const Value('a stray thought'),
-      captureSource: const Value('voice'),
+      captureSource: const Value('app_push'),
+      sourceAppName: const Value('Mail Watcher'),
+      sourceLink: const Value('https://mail.example.com/m/123'),
       userId: const Value(_userId),
       createdAt: Value(a.clock.asDateTime),
     ));
@@ -196,6 +202,11 @@ void main() {
     await expectTableConverges('captures');
     await expectTableConverges('capture_outcomes');
     await expectTableConverges('capture_tags');
+
+    // The app a pushed Capture came from, and its link back, travel with it.
+    final onB = await b.domain.captureDao.getCapture(_id('capture-1'));
+    expect(onB!.sourceAppName, 'Mail Watcher');
+    expect(onB.sourceLink, 'https://mail.example.com/m/123');
   });
 
   test('time_logs round-trip with their opaque TEXT timestamps', () async {
@@ -504,5 +515,106 @@ void main() {
       await canonicalReducedState(b.database),
       await canonicalReducedState(a.database),
     );
+  });
+
+  // A push arrives while the phone is offline, and the tablet never receives
+  // it at all. The tablet has to build the Capture from the phone's create
+  // alone — including the `clarified_at` that create deliberately leaves out,
+  // which is what keeps the Capture in the Inbox on a device that only ever saw
+  // the ops.
+  test('a push drained on offline A arrives on B after sync', () async {
+    final filesA = await Directory.systemTemp.createTemp('push_offline_a');
+    addTearDown(() async => filesA.delete(recursive: true));
+
+    a.goOffline();
+    final inbox = Directory(p.join(filesA.path, 'share_inbox'))
+      ..createSync(recursive: true);
+    File('test/fixtures/share_inbox/pushed_full.json')
+        .copySync(p.join(inbox.path, 'push-com.example.mailwatcher-1.json'));
+    expect(
+      await drainShareInbox(
+          db: a.domain, filesDirectory: filesA, userId: _userId),
+      1,
+    );
+
+    final captureId = pushedCaptureIdFor('com.example.mailwatcher', 'm-123');
+    expect(await b.domain.captureDao.getCapture(captureId), isNull,
+        reason: 'the tablet never received the push');
+
+    a.goOnline();
+    await workspace.syncAll();
+
+    final onB = await b.domain.captureDao.getCapture(captureId);
+    expect(onB, isNotNull);
+    expect(onB!.title, 'Reply to Priya about the lease');
+    expect(onB.notes, 'She needs an answer by Friday');
+    expect(onB.sourceLink, 'https://mail.example.com/m/123');
+    expect(onB.sourceAppName, 'Mail Watcher');
+    expect(onB.captureSource, 'app_push');
+    expect(onB.clarifiedAt, isNull,
+        reason: 'the create left clarified_at out, so nothing stamps it');
+    await expectTableConverges('captures');
+  });
+
+  // A push arrives while the phone is offline, and the tablet drains the same
+  // item after the phone's user has already clarified it. The tablet's create
+  // must not undo the clarification: a Capture is never rewritten, and a
+  // create asserting `clarified_at = null` under the later clock would win
+  // last-writer-wins and put the Capture back in the Inbox.
+  test('a pushed Capture drained on a second device does not undo the '
+      'clarification the first device made', () async {
+    final filesA = await Directory.systemTemp.createTemp('push_a');
+    final filesB = await Directory.systemTemp.createTemp('push_b');
+    addTearDown(() async {
+      await filesA.delete(recursive: true);
+      await filesB.delete(recursive: true);
+    });
+
+    Future<void> queue(Directory files) async {
+      final inbox = Directory(p.join(files.path, 'share_inbox'))
+        ..createSync(recursive: true);
+      File('test/fixtures/share_inbox/pushed_full.json')
+          .copySync(p.join(inbox.path, 'push-com.example.mailwatcher-1.json'));
+    }
+
+    // The phone is offline when the push arrives, so nothing has left it.
+    a.goOffline();
+    await queue(filesA);
+    expect(
+      await drainShareInbox(
+          db: a.domain, filesDirectory: filesA, userId: _userId),
+      1,
+    );
+
+    final captureId = pushedCaptureIdFor('com.example.mailwatcher', 'm-123');
+    await a.domain.captureDao
+        .stampClarified(captureId, at: a.clock.asDateTime);
+
+    // The phone pushes both ops. The tablet has pulled neither.
+    a.goOnline();
+    await a.client.flushOutbox();
+    expect(await b.domain.captureDao.getCapture(captureId), isNull);
+
+    // The tablet drains the same item and pushes its own create.
+    await queue(filesB);
+    expect(
+      await drainShareInbox(
+          db: b.domain, filesDirectory: filesB, userId: _userId),
+      1,
+    );
+    await b.client.flushOutbox();
+
+    await workspace.syncAll();
+
+    expect(await a.domain.select(a.domain.captures).get(), hasLength(1));
+    expect(await b.domain.select(b.domain.captures).get(), hasLength(1));
+    final onA = await a.domain.captureDao.getCapture(captureId);
+    final onB = await b.domain.captureDao.getCapture(captureId);
+    expect(onA!.clarifiedAt, isNotNull,
+        reason: 'the phone clarified it, and nothing may undo that');
+    expect(onB!.clarifiedAt, onA.clarifiedAt,
+        reason: 'the tablet created the same Capture, already clarified');
+    expect(onB.sourceAppName, 'Mail Watcher');
+    expect(onB.sourceLink, 'https://mail.example.com/m/123');
   });
 }

@@ -229,5 +229,6 @@ stores stub out on web and throw, which is honest rather than a gap.
 | What are we building, and why that? | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | What should it look like? | [DESIGN.md](DESIGN.md) |
 | How is it tested, and what bites? | [TESTING.md](TESTING.md) |
+| How does another Android app push a Capture in? | [PUSH_CAPTURE.md](PUSH_CAPTURE.md) |
 | Server conventions and deployment | [BACKEND_GUIDELINES.md](BACKEND_GUIDELINES.md) |
 | What surprised a previous agent? | [NOTES.md](../NOTES.md) |

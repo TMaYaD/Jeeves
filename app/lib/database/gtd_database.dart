@@ -208,7 +208,7 @@ class GtdDatabase extends _$GtdDatabase {
   /// build refuses it: opening it would relabel the file with a version it
   /// does not understand, and the newer build would then find a store it
   /// believes is old.
-  static const int supportedSchemaVersion = 19;
+  static const int supportedSchemaVersion = 20;
 
   /// Completes with the [OpeningDetails] of this store's one open.
   ///
@@ -592,6 +592,26 @@ class GtdDatabase extends _$GtdDatabase {
             if (!existing.any((row) =>
                 row.read<String>('name') == 'stopped_at_limit_at')) {
               await m.addColumn(actions, actions.stoppedAtLimitAt);
+            }
+          }
+          // v20 (issue #1204): `captures.source_app_name` and
+          // `captures.source_link` — what the app that pushed a Capture called
+          // itself, and its link back to the original item. Two nullable
+          // `ADD COLUMN`s, guarded on their absence like v18: every existing
+          // Capture reads NULL (it came from no app and carries no link), and
+          // nothing is lost. There is no backfill — nothing held these before
+          // this build.
+          if (from < 20) {
+            final existing = await m.database
+                .customSelect('PRAGMA table_info(captures)')
+                .get();
+            bool has(String name) =>
+                existing.any((row) => row.read<String>('name') == name);
+            if (!has('source_app_name')) {
+              await m.addColumn(captures, captures.sourceAppName);
+            }
+            if (!has('source_link')) {
+              await m.addColumn(captures, captures.sourceLink);
             }
           }
         }),

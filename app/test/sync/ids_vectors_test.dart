@@ -46,4 +46,11 @@ void main() {
     expect(vaultHandEditedTagIdFor('Home', 'label'),
         'f6fb429c-ffb2-5b21-a068-d662b1c0959b');
   });
+
+  test('the id a pushed Capture derives is pinned', () {
+    // A phone and a tablet running the same sending app make one Capture, so
+    // the derivation is protocol identity: it must never move.
+    expect(pushedCaptureIdFor('com.example.mailwatcher', 'm-123'),
+        'd0d4668c-f33c-533f-ba7c-620a32b09485');
+  });
 }

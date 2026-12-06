@@ -483,8 +483,19 @@ class Captures extends Table {
   TextColumn get notes => text().nullable()();
 
   /// How this Capture entered the system:
-  /// manual | share_sheet | voice | ai_parse | nirvana_import (nullable).
+  /// manual | share_sheet | voice | ai_parse | nirvana_import | app_push
+  /// (nullable).
   TextColumn get captureSource => text().nullable()();
+
+  /// What the app that pushed this Capture called itself, when it said.
+  /// **Unverified**: it is the sending app's own word, not something Android
+  /// or Jeeves checked. Null for a Capture that did not arrive by a push.
+  TextColumn get sourceAppName => text().nullable()();
+
+  /// The sending app's link back to the original item. Checked when the push
+  /// arrives (docs/PUSH_CAPTURE.md); #1205 checks it again before opening it,
+  /// because links also arrive by sync, vault and import.
+  TextColumn get sourceLink => text().nullable()();
 
   DateTimeColumn get createdAt => dateTime()();
 
