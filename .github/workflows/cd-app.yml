@@ -320,18 +320,49 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # Per-push CI runs may finish out of order, so a CD run for an older
+      # main commit can reach this job after a newer one already distributed
+      # (and versionCode follows run_number, so the older build would win as
+      # "latest"). The exact-SHA build stays; only its distribution is
+      # skipped. Tagged builds are exempt.
+      - name: Skip distribution if a newer main commit already shipped
+        id: freshness
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          THIS_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/actions/workflows/cd-app.yml/runs?event=workflow_run&status=success&branch=main&per_page=30" \
+            --jq '.workflow_runs[].head_sha' | sort -u > shipped_shas.txt
+          while read -r OTHER_SHA; do
+            [ -z "$OTHER_SHA" ] && continue
+            [ "$OTHER_SHA" = "$THIS_SHA" ] && continue
+            RELATION=$(gh api "repos/${REPO}/compare/${THIS_SHA}...${OTHER_SHA}" --jq .status)
+            if [ "$RELATION" = "ahead" ]; then
+              echo "::notice::Skipping distribution: ${OTHER_SHA} is newer than ${THIS_SHA} and already shipped"
+              echo "stale=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < shipped_shas.txt
+          echo "stale=false" >> "$GITHUB_OUTPUT"
+
+      - if: steps.freshness.outputs.stale != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-artifacts
           path: artifacts/android
 
       - name: Compose release notes
+        if: steps.freshness.outputs.stale != 'true'
         id: notes
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -344,6 +375,7 @@ jobs:
 
       - name: Locate APK
         id: find_apk
+        if: steps.freshness.outputs.stale != 'true'
         run: |
           set -euo pipefail
           # upload-artifact v4+ strips the least common ancestor of the
@@ -357,7 +389,8 @@ jobs:
           fi
           echo "path=${APK}" >> "$GITHUB_OUTPUT"
 
-      - uses: wzieba/Firebase-Distribution-Github-Action@bd494989dd4bec0343f78adee87fe66e48279ad6 # v1
+      - if: steps.freshness.outputs.stale != 'true'
+        uses: wzieba/Firebase-Distribution-Github-Action@bd494989dd4bec0343f78adee87fe66e48279ad6 # v1
         with:
           appId: ${{ secrets.FIREBASE_APP_ID_PROD }}
           serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
@@ -600,6 +633,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.version.outputs.release_tag }}
         run: |
+          # A tag-push run and a workflow_run for the same commit can both
+          # select this tag; the first to publish wins, the other is a no-op.
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "::notice::Release ${RELEASE_TAG} already exists; skipping publish"
+            exit 0
+          fi
           PRERELEASE_FLAG=""
           if [ "${{ needs.version.outputs.is_prerelease }}" = "true" ]; then
             PRERELEASE_FLAG="--prerelease"
