@@ -16,6 +16,7 @@ import 'package:jeeves/database/gtd_database.dart'
     show Habit, HabitCheckIn, HabitInactivePeriod;
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/habit_progress.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/services/habit_notifications.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -264,8 +265,7 @@ void main() {
     expect(os.scheduled.length, greaterThan(before));
   });
 
-  test('one refused alarm does not stop the rest', () async {
-    final histories2 = [
+  test('one refused alarm does not stop the rest', () async {    final histories2 = [
       HabitHistory(
         habit: habit(id: 'h1', anchorClockTime: '07:00'),
         commitments: [commitment(habitId: 'h1')],
@@ -285,5 +285,110 @@ void main() {
     expect(os.pending.containsKey(refusedId), isFalse);
     expect(os.pending.containsKey(habitNotificationId('h2', '2026-11-20')),
         isTrue);
+  });
+
+  group('a Vacation', () {
+    final vacation = Vacation(
+      id: 'v1',
+      firstDay: DateTime.utc(2026, 11, 20),
+      lastDay: DateTime.utc(2026, 11, 25),
+    );
+    final vacationDays = {
+      for (var d = 20; d <= 25; d++)
+        '2026-11-${d.toString().padLeft(2, '0')}',
+    };
+
+    Set<String> pendingDays() => {
+          for (final payload in os.pending.values)
+            parseHabitNotificationPayload(payload)!.day,
+        };
+
+    test('before the first update nothing is scheduled or cancelled',
+        () async {
+      final ownHistories = StreamController<List<HabitHistory>>();
+      addTearDown(ownHistories.close);
+      final quiet = HabitNotificationReconciler(
+        notifications: os,
+        histories: ownHistories.stream,
+        location: () => kolkata,
+        now: () => now,
+        vacationKnown: false,
+      )..start(listenToLifecycle: false);
+      addTearDown(quiet.dispose);
+
+      ownHistories.add([oneHabit()]);
+      await pumpEventQueue();
+      await quiet.settled();
+
+      expect(os.scheduled, isEmpty);
+      expect(os.cancelled, isEmpty);
+    });
+
+    test('an update cancels the alarms inside it and withdraws a delivered '
+        'one, and an empty update arms them again', () async {
+      await emit([oneHabit()]);
+      final todayId = habitNotificationId('h1', '2026-11-20');
+      expect(os.pending.containsKey(todayId), isTrue);
+      // Today's alarm has fired and sits in the tray.
+      os.pending.remove(todayId);
+      os.delivered.add(todayId);
+
+      reconciler.updateVacation(
+        vacationDays: vacationDays,
+        silences: [
+          VacationSilence(
+            vacation: vacation,
+            start: tz.TZDateTime(kolkata, 2026, 11, 20, 8),
+            end: tz.TZDateTime(kolkata, 2026, 11, 26, 8),
+          ),
+        ],
+      );
+      await settle();
+
+      expect(pendingDays().intersection(vacationDays), isEmpty);
+      expect(os.delivered, isEmpty);
+      expect(os.cancelled, contains(todayId));
+      // The week after the Vacation is already armed.
+      expect(pendingDays(), contains('2026-11-26'));
+
+      reconciler.updateVacation(vacationDays: const {}, silences: const []);
+      await settle();
+
+      expect(pendingDays(), contains('2026-11-20'));
+      expect(os.pending, hasLength(7));
+    });
+
+    test('a Check-in made while away does not bring an alarm back', () async {
+      reconciler.updateVacation(
+        vacationDays: vacationDays,
+        silences: [
+          VacationSilence(
+            vacation: vacation,
+            start: tz.TZDateTime(kolkata, 2026, 11, 20, 8),
+            end: tz.TZDateTime(kolkata, 2026, 11, 26, 8),
+          ),
+        ],
+      );
+      await settle();
+      expect(pendingDays().intersection(vacationDays), isEmpty);
+
+      await emit([
+        HabitHistory(
+          habit: habit(id: 'h1'),
+          commitments: [commitment(habitId: 'h1')],
+          checkIns: [
+            HabitCheckIn(
+              id: 'ci-1',
+              userId: 'user-1',
+              habitId: 'h1',
+              countsForDay: '2026-11-22',
+              checkedInAt: '2026-11-22T06:00:00.000Z',
+            )
+          ],
+        ),
+      ]);
+
+      expect(pendingDays().intersection(vacationDays), isEmpty);
+    });
   });
 }
