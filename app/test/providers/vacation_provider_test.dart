@@ -100,7 +100,7 @@ void main() {
       final changed = await actions.changeDays(
           vacation, DateTime.utc(2026, 12, 25), DateTime.utc(2027, 1, 3));
 
-      expect(changed, isTrue);
+      expect(changed, VacationDaysChangeResult.changed);
       final stored = c.read(vacationsProvider)!.single;
       expect(stored.id, vacation.id, reason: 'a change keeps the Vacation');
       expect(stored.firstDay, DateTime.utc(2026, 12, 25));
@@ -127,7 +127,7 @@ void main() {
       expect(
         await actions.changeDays(
             stale, DateTime.utc(2026, 12, 25), DateTime.utc(2027, 1, 3)),
-        isFalse,
+        VacationDaysChangeResult.alreadyStarted,
         reason: 'the stored Vacation has already started',
       );
       expect(c.read(vacationsProvider)!.single.firstDay,
@@ -152,7 +152,7 @@ void main() {
       expect(
         await actions.changeDays(
             stale, DateTime.utc(2026, 12, 25), DateTime.utc(2027, 1, 3)),
-        isFalse,
+        VacationDaysChangeResult.cancelled,
       );
       await actions.cancelOrEnd(stale);
 
@@ -170,7 +170,7 @@ void main() {
       final changed = await actions.changeDays(
           vacation, DateTime.utc(2026, 12, 26), DateTime.utc(2027, 1, 3));
 
-      expect(changed, isFalse);
+      expect(changed, VacationDaysChangeResult.alreadyStarted);
       final stored = c.read(vacationsProvider)!.single;
       expect(stored.firstDay, DateTime.utc(2026, 12, 24));
       expect(stored.lastDay, DateTime.utc(2027, 1, 2));

@@ -541,7 +541,35 @@ void main() {
       expect(os.pending, isEmpty);
     });
 
+    test('candidates changed during the device query keep a delivered alarm',
+        () async {
+      final id = dueDateNotificationId('a');
+      final today = _dueDay(kolkata, 2026, 11, 10);
+      final firesAt = dueDateNotificationFireAt(today, kolkata);
+      await insert('a', dueDate: _dueDay(kolkata, 2026, 11, 11));
+      os.pending[id] = _Pending('Title a', 'Due today', firesAt,
+          dueDateNotificationPayload('a', fireAt: firesAt));
+      now = DateTime.utc(2026, 11, 10, 3, 29, 59); // 08:59:59 in Kolkata.
+      reconciler.dispose();
+      os.duringDeviceQuery = () async {
+        // Sync restores today's due date while the query is in flight, and
+        // the OS delivers the alarm before answering.
+        await db.todoDao.rescheduleTask('a', today);
+        now = DateTime.utc(2026, 11, 10, 3, 30, 1);
+        os.pending.remove(id);
+        os.delivered.add(id);
+        os.duringDeviceQuery = null;
+        await pumpEventQueue();
+      };
+      reconciler = startReconciler();
+      await settle();
+
+      expect(os.delivered, {id},
+          reason: 'the latest candidates say this notification is still due');
+    });
+
     test('nothing is reconciled until the candidates have emitted', () async {
+      reconciler.dispose();
       final outcomes = StreamController<List<Todo>>();
       addTearDown(outcomes.close);
       final waiting = DueDateNotificationReconciler(

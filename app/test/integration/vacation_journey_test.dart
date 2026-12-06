@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/ritual.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
@@ -250,6 +251,70 @@ void main() {
           reason: 'a running Vacation is ended, and its days are kept');
       expect(find.text('Set a Vacation'), findsOneWidget,
           reason: 'the tile offers a new Vacation');
+    } finally {
+      await tearDownApp(tester);
+    }
+  });
+
+  testWidgets('a Vacation cancelled elsewhere says it was cancelled',
+      (tester) async {
+    try {
+      await pumpApp(tester, '/settings');
+      final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
+      await tester.runAsync(() => c
+          .read(vacationActionsProvider)
+          .setVacation(tomorrow, tomorrow));
+      await _flush(tester);
+
+      await tester.ensureVisible(tile);
+      await tester.tap(tile);
+      await _flush(tester);
+      await tester.tap(find.byKey(const Key('vacation_dialog_keep')));
+      await _flush(tester);
+      expect(find.text('First and last day away'), findsOneWidget);
+
+      // Another device cancels it while the picker is open.
+      await tester.runAsync(() => c
+          .read(syncedPreferencesProvider.notifier)
+          .remove(vacationKey(c.read(vacationsProvider)!.single.id)));
+      await _flush(tester);
+      await tester.tap(find.text('Save'));
+      await _flush(tester);
+
+      expect(find.text('This Vacation was cancelled.'), findsOneWidget);
+      expect(find.text('Your Vacation has already started.'), findsNothing);
+      expect(c.read(vacationsProvider), isEmpty);
+    } finally {
+      await tearDownApp(tester);
+    }
+  });
+
+  testWidgets('a Vacation that started while picking says it has started',
+      (tester) async {
+    try {
+      await pumpApp(tester, '/settings');
+      final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
+      await tester.runAsync(() => c
+          .read(vacationActionsProvider)
+          .setVacation(tomorrow, tomorrow));
+      await _flush(tester);
+
+      await tester.ensureVisible(tile);
+      await tester.tap(tile);
+      await _flush(tester);
+      await tester.tap(find.byKey(const Key('vacation_dialog_keep')));
+      await _flush(tester);
+      expect(find.text('First and last day away'), findsOneWidget);
+
+      // The Vacation starts while the picker is open.
+      await setClock(tester,
+          DateTime(now.year, now.month, now.day + 1, 9));
+      await tester.tap(find.text('Save'));
+      await _flush(tester);
+
+      expect(find.text('Your Vacation has already started.'), findsOneWidget);
+      expect(find.text('This Vacation was cancelled.'), findsNothing);
+      expect(c.read(vacationsProvider)!.single.firstDay, tomorrow);
     } finally {
       await tearDownApp(tester);
     }

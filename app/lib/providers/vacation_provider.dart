@@ -164,6 +164,18 @@ final vacationSilenceCacheWriterProvider = Provider<void>((ref) {
 const _vacationSilenceCacheWriteAttempts = 3;
 const _vacationSilenceCacheRetryDelay = Duration(milliseconds: 100);
 
+/// What happened when a user asked to move a Vacation to new days.
+enum VacationDaysChangeResult {
+  /// The days were stored.
+  changed,
+
+  /// The Vacation has started, so its days can no longer be changed.
+  alreadyStarted,
+
+  /// Another device cancelled the Vacation while the picker was open.
+  cancelled,
+}
+
 /// The writes a user can make to a Vacation.
 final vacationActionsProvider = Provider<VacationActions>(VacationActions.new);
 
@@ -184,9 +196,10 @@ class VacationActions {
     await syncedPrefs(_ref).set(vacationKey(id), vacation.toStored());
   }
 
-  /// Moves [vacation] to new days. Returns false, and writes nothing, once it
-  /// has started: a running Vacation can only be ended.
-  Future<bool> changeDays(
+  /// Moves [vacation] to new days. Writes nothing when the stored Vacation
+  /// has started (a running Vacation can only be ended) or no longer exists
+  /// because another device cancelled it.
+  Future<VacationDaysChangeResult> changeDays(
     Vacation vacation,
     DateTime firstDay,
     DateTime lastDay,
@@ -194,13 +207,16 @@ class VacationActions {
     // The dialog holds a snapshot. Read the stored record again so an edit or
     // cancellation from another device while it was open is honoured.
     final current = _stored(vacation.id);
-    if (current == null || _hasStarted(current)) return false;
+    if (current == null) return VacationDaysChangeResult.cancelled;
+    if (_hasStarted(current)) {
+      return VacationDaysChangeResult.alreadyStarted;
+    }
     final next = current.copyWith(
       firstDay: _calendarDay(firstDay),
       lastDay: _calendarDay(lastDay),
     );
     await syncedPrefs(_ref).set(vacationKey(current.id), next.toStored());
-    return true;
+    return VacationDaysChangeResult.changed;
   }
 
   /// Cancels [vacation] before it starts, or ends it early once it is running.

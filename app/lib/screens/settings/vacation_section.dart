@@ -171,10 +171,14 @@ class VacationSection extends ConsumerWidget {
       await actions.setVacation(firstDay, lastDay);
       return;
     }
-    final changed = await actions.changeDays(current.vacation, firstDay, lastDay);
-    if (changed || !context.mounted) return;
+    final result = await actions.changeDays(current.vacation, firstDay, lastDay);
+    if (result == VacationDaysChangeResult.changed || !context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Your Vacation has already started.')),
+      SnackBar(
+        content: Text(result == VacationDaysChangeResult.cancelled
+            ? 'This Vacation was cancelled.'
+            : 'Your Vacation has already started.'),
+      ),
     );
   }
 }

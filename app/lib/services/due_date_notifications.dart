@@ -394,18 +394,23 @@ class OutcomeNotificationReconciler {
   }
 
   Future<void> _reconcile() async {
-    final silences = _silences;
-    final outcomes = _latestOutcomes;
     // Both facts are needed before anything is cancelled: an empty candidate
     // list is a real answer, while no emission yet says nothing about the
     // alarms the OS already holds.
-    if (silences == null || outcomes == null) return;
+    if (_silences == null || _latestOutcomes == null) return;
     // Ask the OS what is actually pending and delivered; never infer delivery
     // from the clock, since inexact alarms can fire minutes after 09:00.
     // Pending ids are NOT reduced by the delivered ids: one Outcome has one
     // notification id, so an old tray entry and a newer pending alarm can share
     // it. Each pending alarm is judged by the fire instant recorded in it.
     final onDevice = await kind.onDevice(notifications);
+    // The query can take long enough for sync to change an Outcome's date or
+    // the Vacations. Plan from what is current when it answers: planning from
+    // the earlier snapshot could withdraw a delivered notification that a
+    // later pass cannot restore because its fire time has passed.
+    final silences = _silences;
+    final outcomes = _latestOutcomes;
+    if (silences == null || outcomes == null) return;
     final stillPending = onDevice.pending;
     // Plan only after the awaited device query: it can take long enough for
     // a 09:00 alarm to fire meanwhile. Planning earlier would call that alarm
