@@ -588,6 +588,11 @@ jobs:
     name: Publish Release
     needs: [version, build-android, build-seeker, build-web, start-check-android]
     if: needs.version.outputs.is_release == 'true'
+    # Serialize publication per tag, never cancelling the active publisher:
+    # the release-state check below must not race another run's upload.
+    concurrency:
+      group: publish-release-${{ needs.version.outputs.release_tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
