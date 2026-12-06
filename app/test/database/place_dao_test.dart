@@ -11,6 +11,9 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/daos/habit_dao.dart'
+    show defaultNewHabitCommitment;
+import 'package:jeeves/models/habit_commitment.dart' show habitDayKey;
 import 'package:jeeves/database/daos/place_dao.dart' show pinPlaceKind;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/place_area.dart';
@@ -549,6 +552,68 @@ void main() {
       final place = await placeRow(placeId);
       expect(place.timeZone, isNull);
       expect(capture.recorded, isEmpty);
+    });
+  });
+
+  group('countHabitsUsingPlace', () {
+    /// A Habit on [placeId], created through the DAO the Habit editor uses.
+    Future<String> createHabitOn(String? placeId, {String title = 'Read'}) {
+      final now = DateTime.now();
+      return db.habitDao.createHabit(
+        userId: _userId,
+        title: title,
+        today: habitDayKey(now),
+        now: now,
+        firstCommitment: defaultNewHabitCommitment,
+        placeId: placeId,
+      );
+    }
+
+    test('a Place no Habit uses counts none', () async {
+      final id = await createHardwareStore();
+
+      expect(await db.placeDao.countHabitsUsingPlace(id!), 0);
+    });
+
+    test('only the Habits on the Place count', () async {
+      final id = await createHardwareStore();
+      final other = await db.placeDao.createNamedPlace(
+        name: 'Office',
+        latitudeDegrees: 52.3702,
+        longitudeDegrees: 4.8952,
+        radiusMeters: 150,
+        userId: _userId,
+        now: _ts,
+      );
+      await createHabitOn(id, title: 'Read');
+      await createHabitOn(id, title: 'Stretch');
+      await createHabitOn(other);
+
+      expect(await db.placeDao.countHabitsUsingPlace(id!), 2);
+    });
+
+    test('an archived Habit on the Place still counts', () async {
+      final id = await createHardwareStore();
+      final habitId = await createHabitOn(id);
+      final now = DateTime.now();
+      await db.habitDao.archive(
+        habitId: habitId,
+        userId: _userId,
+        today: habitDayKey(now),
+        now: now,
+      );
+
+      expect(await db.placeDao.countHabitsUsingPlace(id!), 1);
+    });
+
+    test('after the delete, no Habit uses the Place', () async {
+      final id = await createHardwareStore();
+      await createHabitOn(id);
+      await createHabitOn(id, title: 'Stretch');
+
+      await db.placeDao.deletePlace(id!, now: _ts);
+
+      expect(await db.placeDao.countHabitsUsingPlace(id), 0);
     });
   });
 }
