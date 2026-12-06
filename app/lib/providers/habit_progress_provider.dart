@@ -15,8 +15,10 @@ import '../models/habit_day_marks.dart';
 import '../models/habit_days.dart' show parseHabitDay;
 import '../models/habit_progress.dart';
 import '../models/habit_stack.dart';
+import '../models/habit_vacation_days.dart';
 import 'clock_provider.dart';
 import 'database_provider.dart';
+import 'vacation_provider.dart';
 
 /// Today's day key (`yyyy-MM-dd`, local date of [clockProvider]).
 ///
@@ -53,9 +55,33 @@ class _HabitDayResumeObserver with WidgetsBindingObserver {
   }
 }
 
+/// The day keys every Vacation covers, or null while preferences load.
+///
+/// `null` means "not known yet", never "no Vacation": a history built before
+/// the days are known would flash a streak as broken at app start.
+final habitVacationDaysProvider = Provider<Set<String>?>((ref) {
+  final vacations = ref.watch(vacationsProvider);
+  if (vacations == null) return null;
+  return habitVacationDayKeys(vacations);
+});
+
 /// Every Habit with its full history, re-emitted after any Habit write.
+///
+/// Nothing is emitted until [habitVacationDaysProvider] has a value, so every
+/// reader below sees the Vacation days with no further change of its own.
 final habitHistoriesProvider = StreamProvider<List<HabitHistory>>((ref) {
-  return ref.watch(databaseProvider).habitDao.watchHabitHistories();
+  final vacationDays = ref.watch(habitVacationDaysProvider);
+  if (vacationDays == null) {
+    return Stream.fromFuture(Completer<List<HabitHistory>>().future);
+  }
+  return ref
+      .watch(databaseProvider)
+      .habitDao
+      .watchHabitHistories()
+      .map((histories) => [
+            for (final history in histories)
+              history.withVacationDays(vacationDays),
+          ]);
 });
 
 /// The Habits that are neither paused nor archived today, oldest first.

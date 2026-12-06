@@ -15,6 +15,7 @@ import 'package:jeeves/providers/habit_check_ins_provider.dart';
 import 'package:jeeves/providers/habit_progress_provider.dart';
 import 'package:jeeves/providers/shutdown_habits_provider.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../test_helpers.dart';
 
 const _userId = 'test-user';
@@ -30,6 +31,9 @@ void main() {
   late ProviderContainer container;
 
   setUp(() {
+    // Habit histories wait for the Vacations, which live in synced
+    // preferences, so the preferences have to load here.
+    SharedPreferences.setMockInitialValues({});
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     db = GtdDatabase(NativeDatabase.memory(),
         opCapture: RecordingDomainOpCapture());
