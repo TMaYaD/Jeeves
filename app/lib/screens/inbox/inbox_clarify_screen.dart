@@ -89,8 +89,15 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
   Widget build(BuildContext context) {
     return PopScope(
       // Platform back is the one escape no widget owns, so it needs the guard
-      // here rather than an `enabled:` flag.
-      canPop: !_routing,
+      // here rather than an `enabled:` flag. `canPop` is held at false and the
+      // decision is taken when the back arrives: a `canPop` that only turns
+      // false on the next rebuild leaves one frame in which a back landing
+      // right after the tap that started a write still pops the screen.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop || _routing) return;
+        Navigator.of(context).pop(result);
+      },
       child: Scaffold(
         backgroundColor: Colors.white,
         // The back arrow is gated while a route transition is in flight via
@@ -98,6 +105,13 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
         appBar: AppTitleBar(
           title: 'Clarify',
           leadingEnabled: !_routing,
+          // Same reason as the PopScope above: `leadingEnabled` is read at
+          // build, so the arrow's own handler is what refuses a tap that
+          // arrives before the rebuild that greys it out.
+          onLeadingPressed: () {
+            if (_routing) return;
+            Navigator.of(context).pop();
+          },
           // Suppress capture while a route is in flight, alongside the back
           // arrow. Belt-and-braces: the sheet mounts on the root navigator so
           // the pop below can no longer strand a user on top of it, but a
