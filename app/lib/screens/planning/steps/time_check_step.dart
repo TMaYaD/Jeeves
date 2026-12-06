@@ -11,6 +11,7 @@ import '../../../providers/clock_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../providers/shutdown_settings_provider.dart';
 import '../../../services/calendar/calendar_types.dart';
+import 'calendar_offer_row.dart';
 
 class TimeCheckStep extends ConsumerStatefulWidget {
   const TimeCheckStep({super.key});
@@ -124,7 +125,12 @@ class _TimeCheckStepState extends ConsumerState<TimeCheckStep> {
     final events = dayEnd == null
         ? const <CalendarEvent>[]
         : timedEventsWithin(calendar.events, flowOrigin, dayEnd);
-    final message = switch (calendar.status) {
+    final showCalendarOffer =
+        calendar.status == CalendarTimelineStatus.notConnected &&
+            ref.watch(calendarOfferProvider).asData?.value == true;
+    final message = showCalendarOffer
+        ? null
+        : switch (calendar.status) {
       CalendarTimelineStatus.notConnected =>
         'No calendar connected. You can show it in Settings, or tell me '
             'below how much time you have.',
@@ -165,6 +171,7 @@ class _TimeCheckStepState extends ConsumerState<TimeCheckStep> {
                 style: const TextStyle(fontSize: 14),
               ),
             ),
+          if (showCalendarOffer) const CalendarOfferRow(),
           if (message != null)
             Text(message, style: const TextStyle(color: Colors.grey)),
           if (canRetry)

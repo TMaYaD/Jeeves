@@ -16,6 +16,10 @@ import 'clock_provider.dart';
 /// the synced preferences.
 const kShowCalendarOnTimelineKey = 'calendar_show_on_timeline';
 
+/// Device-local: the calendar permission is per device, so this is not one of
+/// the synced preferences. Absent means the Time Check may offer access.
+const kCalendarOfferDismissedKey = 'calendar_offer_dismissed';
+
 /// The adapter. Tests override this with an `InMemoryCalendarSource`.
 final calendarSourceProvider =
     Provider<CalendarSource>((ref) => createPlatformCalendarSource());
@@ -104,6 +108,16 @@ class CalendarTimelineNotifier extends Notifier<CalendarTimelineState> {
     return _switchOn;
   }
 
+  /// Asks for permission before turning the switch on. A refusal changes
+  /// nothing, so an offer that was refused leaves the calendar off.
+  Future<bool> switchOnIfAllowed() async {
+    await _switchLoaded;
+    final granted = await ref.read(calendarSourceProvider).requestPermission();
+    if (!granted) return false;
+    await setSwitch(true);
+    return true;
+  }
+
   /// Turns the switch on or off. Turning it on asks for the permission; a
   /// refusal leaves the switch on with the `permissionRefused` state so the
   /// timeline can say so.
@@ -115,6 +129,7 @@ class CalendarTimelineNotifier extends Notifier<CalendarTimelineState> {
     _readGeneration++;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(kShowCalendarOnTimelineKey, on);
+    if (on) await prefs.remove(kCalendarOfferDismissedKey);
     // A later switch change overtook this one, and it decides the state.
     if (_switchOn != on) return;
     if (!on) {
@@ -183,3 +198,31 @@ final calendarSwitchProvider = FutureProvider<bool>((ref) async {
   ref.watch(calendarTimelineProvider);
   return ref.read(calendarTimelineProvider.notifier).isSwitchedOn();
 });
+
+/// Whether the Time Check should offer access to the device calendar.
+final calendarOfferProvider =
+    AsyncNotifierProvider<CalendarOfferNotifier, bool>(
+  CalendarOfferNotifier.new,
+);
+
+class CalendarOfferNotifier extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() async {
+    if (!ref.watch(calendarSourceProvider).isSupported) return false;
+    if (await ref.watch(calendarSwitchProvider.future)) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return !(prefs.getBool(kCalendarOfferDismissedKey) ?? false);
+    } on Object {
+      // Preferences unavailable: do not offer an action that cannot be saved.
+      return false;
+    }
+  }
+
+  /// Hides the offer on this device until the calendar switch turns on.
+  Future<void> dismiss() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(kCalendarOfferDismissedKey, true);
+    state = const AsyncData(false);
+  }
+}

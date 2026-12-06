@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/providers/calendar_timeline_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/services/calendar/calendar_types.dart';
+import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A fixed morning, so the day the provider reads is exact.
@@ -64,6 +65,19 @@ void main() {
       calendarSourceProvider.overrideWithValue(source),
       clockProvider.overrideWithValue(() => _now),
     ]);
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  ProviderContainer containerWithSource(CalendarSource source) {
+    final container = ProviderContainer(overrides: [
+      calendarSourceProvider.overrideWithValue(source),
+      clockProvider.overrideWithValue(() => _now),
+    ]);
+    // Keep the offer mounted as a screen would. Its stored-switch dependency
+    // rebuilds while the calendar loads, and a temporary `read` would dispose
+    // that dependency before it emits.
+    container.listen(calendarOfferProvider, (_, _) {});
     addTearDown(container.dispose);
     return container;
   }
@@ -135,6 +149,88 @@ void main() {
       final state = container.read(calendarTimelineProvider);
       expect(state.status, CalendarTimelineStatus.notConnected);
       expect(state.events, isEmpty);
+    });
+  });
+
+  group('calendar offer', () {
+    test('is shown while the supported calendar switch is off', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = containerWithSource(InMemoryCalendarSource());
+
+      expect(await container.read(calendarOfferProvider.future), isTrue);
+    });
+
+    test('a refused permission leaves the switch off and the offer shown',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final source = InMemoryCalendarSource(permissionGranted: false);
+      final container = containerWithSource(source);
+      final notifier = container.read(calendarTimelineProvider.notifier);
+
+      expect(await notifier.switchOnIfAllowed(), isFalse);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(kShowCalendarOnTimelineKey), isNot(true));
+      expect(container.read(calendarTimelineProvider).status,
+          CalendarTimelineStatus.notConnected);
+      expect(await container.read(calendarOfferProvider.future), isTrue);
+    });
+
+    test('a granted permission turns the switch on and hides the offer',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = containerWithSource(InMemoryCalendarSource());
+      final notifier = container.read(calendarTimelineProvider.notifier);
+
+      expect(await notifier.switchOnIfAllowed(), isTrue);
+      await _flush();
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(kShowCalendarOnTimelineKey), isTrue);
+      expect(container.read(calendarTimelineProvider).status,
+          CalendarTimelineStatus.ready);
+      expect(await container.read(calendarOfferProvider.future), isFalse);
+    });
+
+    test('dismiss stores the flag and survives a new container', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = containerWithSource(InMemoryCalendarSource());
+
+      await container.read(calendarOfferProvider.notifier).dismiss();
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(kCalendarOfferDismissedKey), isTrue);
+      expect(await container.read(calendarOfferProvider.future), isFalse);
+
+      final nextContainer = containerWithSource(InMemoryCalendarSource());
+      expect(await nextContainer.read(calendarOfferProvider.future), isFalse);
+    });
+
+    test('turning the switch on clears a stored dismissal', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = containerWithSource(InMemoryCalendarSource());
+      final notifier = container.read(calendarTimelineProvider.notifier);
+      await container.read(calendarOfferProvider.notifier).dismiss();
+
+      await notifier.setSwitch(true);
+      await notifier.setSwitch(false);
+
+      expect(await container.read(calendarOfferProvider.future), isTrue);
+    });
+
+    test('is hidden while the stored switch is on', () async {
+      SharedPreferences.setMockInitialValues({kShowCalendarOnTimelineKey: true});
+      final container = containerWithSource(InMemoryCalendarSource());
+
+      expect(await container.read(calendarOfferProvider.future), isFalse);
+    });
+
+    test('is hidden where no calendar is supported', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container =
+          containerWithSource(InMemoryCalendarSource(isSupported: false));
+
+      expect(await container.read(calendarOfferProvider.future), isFalse);
     });
   });
 }
