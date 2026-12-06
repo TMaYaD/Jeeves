@@ -52,6 +52,8 @@ if [ ! -f "$apk_path" ]; then
   exit 1
 fi
 
+# ShellCheck does not recognise a function referenced only by `trap`.
+# shellcheck disable=SC2329
 uninstall() {
   adb uninstall "$package" >/dev/null 2>&1 || true
 }
