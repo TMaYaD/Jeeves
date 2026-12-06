@@ -34,8 +34,11 @@ final placeHoursProvider =
 ///
 /// The store already leaves out every Outcome whose current Action carries a
 /// time of its own — a named window or a Time context, readable or not — so
-/// the Place's hours never apply to it (decision D2). This provider is the one
-/// every surface reads, so the gate, the chip and the time page agree.
+/// the Place's hours never apply to it (decision D2). The surfaces that judge
+/// an Outcome by its Place's hours read this provider, so the gate, the chip
+/// and the time page agree. The Now screen's day timeline reads
+/// [placeHoursProvider] instead: it must not lose an Outcome's hours for a
+/// moment while the current Action is replaced.
 final currentPlaceHoursProvider = Provider<Map<String, ActionPlaceHours>>((ref) {
   final placeHours = ref.watch(placeHoursProvider).value ?? const {};
   final currentActions = ref.watch(currentActionsProvider).value ?? const {};

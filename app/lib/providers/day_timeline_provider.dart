@@ -4,7 +4,8 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/action_place_and_time_window.dart' show ActionTimeWindow;
+import '../models/action_place_and_time_window.dart'
+    show ActionPlaceHours, ActionTimeWindow;
 import '../models/day_timeline.dart';
 import '../models/time_context.dart';
 import 'database_provider.dart';
@@ -12,6 +13,7 @@ import 'focus_session_planning_provider.dart'
     show kFallbackAvailableMinutes, kLastSessionAvailableMinutesKey;
 import 'focus_session_planning_settings_provider.dart';
 import 'focus_settings_provider.dart';
+import 'place_hours_provider.dart' show placeHoursProvider;
 import 'synced_preferences_provider.dart' show syncedPreferencesProvider;
 import 'time_window_provider.dart' show currentTimeWindowsProvider;
 
@@ -107,6 +109,14 @@ final planningTimeWindowsProvider =
   return ref.watch(databaseProvider).actionDao.getCurrentTimeWindows();
 });
 
+/// The hours of the named Place each Outcome's current Action is at, read
+/// once when the planning completion screen opens, for the same reason as
+/// [planningTimeContextsProvider].
+final planningPlaceHoursProvider =
+    FutureProvider.autoDispose<Map<String, ActionPlaceHours>>((ref) {
+  return ref.watch(databaseProvider).actionDao.getCurrentPlaceHours();
+});
+
 /// The recorded Sprints, read once when the planning completion screen opens,
 /// for the same reason as [planningTimeContextsProvider].
 final planningSprintMarksProvider =
@@ -149,6 +159,8 @@ class NowTimelineExtras {
     this.timeContexts = const {},
     this.timeWindows = const {},
     this.timeWindowsLoaded = true,
+    this.placeHours = const {},
+    this.placeHoursLoaded = true,
     this.contextTags = const {},
     this.batchState = const {},
     this.sprintMarks = const [],
@@ -168,6 +180,14 @@ class NowTimelineExtras {
   /// for it: laid out without windows, a windowed Outcome would start before
   /// its window opens, and a started piece does not move when they arrive.
   final bool timeWindowsLoaded;
+
+  /// Each Outcome's named Place's hours, so a picked Outcome keeps the time
+  /// the planning timeline gave it.
+  final Map<String, ActionPlaceHours> placeHours;
+
+  /// False until the first read of [placeHours] lands. The Now timeline waits
+  /// for it as it waits for the windows.
+  final bool placeHoursLoaded;
 
   /// Each Plan Outcome's context tags, for the small-task suggestion.
   final Map<String, List<({String id, String name})>> contextTags;
@@ -201,6 +221,14 @@ final nowTimelineExtrasProvider = Provider<NowTimelineExtras>((ref) {
         ref.watch(currentTimeContextsProvider).asData?.value ?? const {},
     timeWindows: ref.watch(currentTimeWindowsProvider).value ?? const {},
     timeWindowsLoaded: ref.watch(currentTimeWindowsProvider).hasValue,
+    // The raw stream, not currentPlaceHoursProvider: that one drops an
+    // Outcome's hours for a moment whenever its current Action is replaced,
+    // because it compares two streams. For a list that moment is harmless; on
+    // the timeline it would lay the Outcome out at "now", and a started piece
+    // does not move. The raw stream keeps the previous answer until the new
+    // one lands.
+    placeHours: ref.watch(placeHoursProvider).value ?? const {},
+    placeHoursLoaded: ref.watch(placeHoursProvider).hasValue,
     contextTags:
         ref.watch(activeSessionContextTagsProvider).asData?.value ?? const {},
     batchState:

@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/models/action_place_and_time_window.dart'
+    show PlaceHours;
 import 'package:jeeves/models/autoflow.dart';
 import 'package:jeeves/models/batch_suggestion.dart';
 import 'package:jeeves/models/day_timeline.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 
 DateTime _at(int hour, [int minute = 0]) =>
     DateTime(2026, 11, 16, hour, minute);
@@ -21,6 +24,8 @@ DayTimelineEntry _entry(
   bool done = false,
   bool engaged = false,
   TimeContext? timeContext,
+  TimeWindowHours? timeWindowHours,
+  PlaceHours? placeHours,
 }) =>
     DayTimelineEntry(
       outcomeId: id,
@@ -34,7 +39,20 @@ DayTimelineEntry _entry(
       isDone: done,
       isEngaged: engaged || done,
       timeContext: timeContext,
+      timeWindowHours: timeWindowHours,
+      placeHours: placeHours,
     );
+
+/// The hours of a Place that is open every day from 11:00 to 20:00.
+final _storePlaceHours = (
+  timeWindowId: null,
+  timeWindowName: null,
+  hours: TimeWindowHours.create({
+    for (var day = 1; day <= 7; day++)
+      day: (startMinute: 11 * 60, endMinute: 20 * 60),
+  })!,
+  location: null,
+);
 
 DayLayout _layout(List<DayTimelineEntry> entries,
         {List<BusyInterval> events = const []}) =>
@@ -121,6 +139,29 @@ void main() {
     ]) {
       expect(_suggest([base, other]), isNull, reason: other.layoutSignature);
     }
+  });
+
+  test('an entry with a named time window is excluded', () {
+    // Accepting a suggestion pins its members in the first free gap, which can
+    // be outside the window the Outcome follows.
+    final windowed = _entry(
+      'b',
+      5,
+      timeWindowHours: TimeWindowHours.create({
+        for (var day = 1; day <= 7; day++)
+          day: (startMinute: 11 * 60, endMinute: 20 * 60),
+      }),
+    );
+    expect(_suggest([_entry('a', 5), windowed]), isNull);
+  });
+
+  test('an entry with a place\'s hours is excluded', () {
+    // The same rule for the hours of the place the Outcome is at: accepting a
+    // suggestion would put it back outside them.
+    expect(
+      _suggest([_entry('a', 5), _entry('b', 5, placeHours: _storePlaceHours)]),
+      isNull,
+    );
   });
 
   test('the earliest gap that takes two wins; a gap holding one is skipped', () {
