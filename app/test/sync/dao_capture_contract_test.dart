@@ -1121,9 +1121,11 @@ void main() {
       // it, travel with the Capture to the user's other Devices.
       expect(op.fields['source_package'], 'com.example.mailwatcher');
       expect(op.fields['source_package_label'], 'Mail');
-      // A create asserts the whole synced row.
+      // A create asserts the whole synced row, minus `clarified_at`: a pushed
+      // Capture has never been clarified, so it does not say so on the wire.
       expect(op.fields.keys.toSet(),
-          collectionCodecs[capturesCollection]!.columns.keys.toSet());
+          collectionCodecs[capturesCollection]!.columns.keys.toSet()
+            ..remove('clarified_at'));
     });
 
     test('an update asserts the new columns only when it carries them',
