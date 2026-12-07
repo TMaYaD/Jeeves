@@ -11,8 +11,11 @@ import 'clarification_service.dart' show CaptureNotFoundError;
 
 /// Creates a Habit from the Inbox Capture [captureId], in one transaction.
 ///
-/// 1. Creates the Habit titled [title] with the default commitment (every day,
-///    binary), and with [notes] when they are not blank.
+/// 1. Creates the Habit titled [title] with [commitment] (every day, binary
+///    when the caller gives none), and with [notes] when they are not blank.
+///    When [anchorKind] is not [HabitAnchorKind.none] the Habit is anchored in
+///    the same transaction, so a refused anchor leaves no Habit and the
+///    Capture in the Inbox.
 /// 2. Carries the Capture's Area (the first `area` hint by name) and its
 ///    Labels (`context` and `label` hints). Project and Person hints are not
 ///    carried: a Habit has neither. They stay on the Capture as its record.
@@ -31,6 +34,11 @@ Future<String> makeHabitFromCapture(
   required String userId,
   required String today,
   DateTime? now,
+  HabitCommitmentDraft commitment = defaultNewHabitCommitment,
+  HabitAnchorKind anchorKind = HabitAnchorKind.none,
+  String? anchorPartOfDay,
+  String? anchorClockTime,
+  String? anchorHabitId,
 }) {
   return db.capturing(() async {
     final capture = await db.captureDao.getCapture(captureId);
@@ -43,8 +51,20 @@ Future<String> makeHabitFromCapture(
       title: title,
       today: today,
       now: moment,
-      firstCommitment: defaultNewHabitCommitment,
+      firstCommitment: commitment,
     );
+    if (anchorKind != HabitAnchorKind.none) {
+      await db.habitDao.setAnchor(
+        habitId: habitId,
+        userId: userId,
+        today: today,
+        now: moment,
+        kind: anchorKind,
+        partOfDay: anchorPartOfDay,
+        clockTime: anchorClockTime,
+        anchorHabitId: anchorHabitId,
+      );
+    }
     final trimmedNotes = notes?.trim();
     if (trimmedNotes != null && trimmedNotes.isNotEmpty) {
       await db.habitDao.updateHabitDetails(
