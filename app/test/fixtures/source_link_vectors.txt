@@ -1,0 +1,42 @@
+# The link rules, as one set of vectors both implementations are held to:
+# the Kotlin check a push runs when a Capture arrives, and the Dart check that
+# runs again before a stored link is opened (a link also arrives by sync, vault
+# and import, which never pass the Android side).
+#
+# One case per line: `allow<TAB>link` or `refuse<TAB>link`. Blank lines and
+# lines starting with `#` are ignored. A case where Dart is stricter than Kotlin
+# belongs in the Dart test only, never here.
+#
+# The over-length case is asserted in code on both sides, not pasted here.
+
+# --- allowed: mail, chat, web and the schemes apps own -----------------------
+allow	https://mail.example.com/m/123
+allow	slack://channel?id=1
+allow	tg://resolve?domain=x
+allow	mailto:a@example.com
+allow	tel:+15551234
+allow	https://example.com/a%20b?q=1#top
+allow	https://example.com:8443/path
+
+# --- refused: schemes that reach inside the phone or run script --------------
+refuse	javascript:alert(1)
+refuse	JavaScript:alert(1)
+refuse	intent://x#Intent;end
+refuse	file:///sdcard/x
+refuse	content://x/y
+refuse	data:text/html,x
+refuse	about:blank
+refuse	blob:https://example.com/uuid
+refuse	jar:file:///x!/y
+refuse	vbscript:msgbox(1)
+refuse	android-app://com.example/x
+refuse	android.resource://com.example/x
+
+# --- refused: not a link the phone can hand to an app -----------------------
+refuse	relative/path
+refuse	https:///path
+refuse	https://exa mple.com
+refuse	https://exämple.com
+refuse	https://a.example/%zz
+refuse	https://bank.com@evil.example
+refuse	https://under_score.example/

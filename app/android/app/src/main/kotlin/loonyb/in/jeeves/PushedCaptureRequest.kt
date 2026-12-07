@@ -224,8 +224,13 @@ class PushedCaptureRequest private constructor(
          * The link rules. A link is stored so a later story can open it, so a
          * link that could start a hidden component, read a file or run script
          * must never reach the store.
+         *
+         * `internal` rather than private so the Android channel that opens a
+         * stored link runs the very same rules again (a link also arrives by
+         * sync, vault and import), and so one set of vectors can hold this and
+         * the Dart check to the same answers.
          */
-        private fun checkLink(link: String) {
+        internal fun checkLink(link: String) {
             if (link.length > MAX_LINK_LENGTH) {
                 throw IllegalArgumentException(
                     "field link is over $MAX_LINK_LENGTH characters",
