@@ -307,13 +307,17 @@ its last day, or until the user ends it early. Start and end are worked out when
 read, from the days, the current Daily Planning time and the phone's time zone.
 
 While it runs Jeeves says nothing: every Ritual's Nudge on both surfaces, Inbox
-too full, and due-date, follow-up and arrival notifications. A tap on Snooze
-records the snooze but arms no alarm inside the silence. An open FocusSession
-stays open.
+too full, and due-date, follow-up, arrival and Habit notifications. A tap on
+Snooze records the snooze but arms no alarm inside the silence. An open
+FocusSession stays open.
+
+Habits sit out the Vacation days, first to last day, or up to the day it is
+ended early. Such a day is neither kept nor missed and is left out of the rates;
+a Check-in on it still counts. A Habit's own Pause is untouched. Reminders on
+the day back wait for the silence to end.
 
 What is not quiet: a live Focus keeps its Banner and its Sprint and Break alerts,
-because the Banner is the only way back to a Focus the user started; Habit
-notifications keep ringing.
+because the Banner is the only way back to a Focus the user started.
 
 A device goes quiet once it has synced the Vacation; a phone that is not opened
 between setting it and its start keeps the alarms it already holds.
