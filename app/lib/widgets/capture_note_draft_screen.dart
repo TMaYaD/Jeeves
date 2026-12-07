@@ -280,7 +280,7 @@ class _CaptureNoteDraftScreenState
     if (_gone) {
       return const Center(
         child: Text(
-          'This Outcome is no longer here',
+          _kMissingItemMessage,
           style: TextStyle(fontSize: 15, color: _textGray),
         ),
       );

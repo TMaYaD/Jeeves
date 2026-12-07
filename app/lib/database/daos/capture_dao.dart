@@ -507,8 +507,10 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
       // Only a delete that matched authors a tombstone. An idempotent or
       // stale-state call holds no such junction, and a delete op for the
       // deterministic id would bury a link another device created concurrently.
-      // (`linkOutcome` authors unconditionally on purpose — a re-link is a new
-      // clarifying act — so the asymmetry is deliberate.)
+      // (`linkOutcome` authors unconditionally on purpose — a re-link
+      // re-asserts the row with the link's own `created_at`, so the pair
+      // stays the same link on every Device — so the asymmetry is
+      // deliberate.)
       if (rows > 0) {
         attachedDatabase.opCapture.tombstone(
           collection: captureOutcomesCollection,

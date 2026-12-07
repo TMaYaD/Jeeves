@@ -327,7 +327,7 @@ void main() {
   testWidgets('an Outcome that is gone offers no way to save', (tester) async {
     await openDraft(tester);
 
-    expect(find.text('This Outcome is no longer here'), findsOneWidget);
+    expect(find.text('This item is no longer here'), findsOneWidget);
     expect(find.text('Save'), findsNothing);
   });
 

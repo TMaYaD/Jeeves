@@ -485,6 +485,34 @@ void main() {
 
       expect(find.byKey(const Key('outcome_match_o1')), findsNothing);
     });
+
+    testWidgets("the Capture's own Outcomes do not use up the result page",
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      for (var i = 1; i <= 8; i++) {
+        await db.todoDao.insertOutcome(
+          id: 'x$i',
+          title: 'Ship $i',
+          userId: _userId,
+        );
+        await db.captureDao.linkOutcome('c1', 'x$i', _userId);
+      }
+      await db.todoDao.insertOutcome(
+        id: 'x9',
+        title: 'Ship 9',
+        userId: _userId,
+      );
+      await pumpSection(tester, capture);
+
+      await tester.tap(find.byKey(const Key('add_outcome_call')));
+      await _pumpFrames(tester);
+      await tester.enterText(find.byKey(const Key('outcome_title')), 'Ship');
+      await settle(tester);
+
+      // The Capture's own Outcomes are excluded in the query, so they cannot
+      // fill the eight-row page and hide an eligible Outcome.
+      expect(find.byKey(const Key('outcome_match_x9')), findsOneWidget);
+    });
   });
 
   group('adding a Capture to an existing Outcome (#1191)', () {

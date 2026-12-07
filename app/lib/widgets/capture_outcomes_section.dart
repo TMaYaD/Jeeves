@@ -232,7 +232,13 @@ class _CaptureOutcomesSectionState
       found = await ref
           .read(databaseProvider)
           .todoDao
-          .searchOutcomesByTitle(query);
+          .searchOutcomesByTitle(
+            query,
+            // The Capture's own Outcomes are not suggestions: they are
+            // already linked. Excluding them in the query keeps them from
+            // using up the eight-row page and hiding an eligible Outcome.
+            excludedIds: _knownOutcomeIds,
+          );
     } catch (_) {
       // A failed *search* costs the user their merge suggestions, not their
       // clarification: what they typed still names a new Outcome, and routing
