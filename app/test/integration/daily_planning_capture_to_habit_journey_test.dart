@@ -166,21 +166,12 @@ void main() {
   ///
   /// The absence of the card's controls also holds while the page is still on
   /// its loading spinner, so the completed state is asserted directly: the
-  /// last page shows its inbox icon only once the counts have arrived.
+  /// last page shows its headline only once the counts have arrived. The
+  /// headline is found by its key, so this does not depend on its wording.
   void expectLastPageShown(WidgetTester tester) {
     expect(find.byIcon(Icons.inbox_outlined), findsOneWidget);
-    const headlines = <String>{
-      'The one Capture of this sitting is clarified, sir.',
-      'That Capture is clarified, sir. None of this sitting waits in the Inbox.',
-      '1 Capture of this sitting is clarified, sir.',
-    };
-    expect(
-      tester
-          .widgetList<Text>(find.byType(Text))
-          .any((text) => headlines.contains(text.data)),
-      isTrue,
-      reason: 'the last page shows its headline',
-    );
+    expect(find.byKey(const Key('clarify_last_page_headline')), findsOneWidget,
+        reason: 'the last page shows its headline');
   }
 
   testWidgets('1-1: confirming makes the Habit and shows the next Capture',

@@ -456,6 +456,7 @@ class _LastPageBody extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(
                   headline,
+                  key: const Key('clarify_last_page_headline'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 18,
