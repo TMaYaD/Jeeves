@@ -443,6 +443,14 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// than overwritten. [userId] is denormalized onto the junction row so it
   /// carries its owner without a JOIN, and must match the parent Capture's
   /// `user_id`.
+  ///
+  /// A repeat link keeps that first `created_at`, on the row and on the op.
+  /// The link's timestamp is what says whether this Capture **created** the
+  /// Outcome it claims (see [outcomeIdsCreatedFrom]): a carve writes the
+  /// Outcome and the link at one instant, so the two match. Re-asserting the
+  /// link's timestamp at a later clarifying act would break that match, and
+  /// the Outcome a carve left behind would then survive a reroute as an
+  /// orphan instead of being withdrawn with it.
   Future<void> linkOutcome(
     String captureId,
     String outcomeId,
@@ -451,27 +459,34 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   }) async {
     final ts = (at ?? DateTime.now()).toUtc();
     await attachedDatabase.capturing(() async {
+      final existing = await (select(captureOutcomes)
+            ..where(
+              (l) =>
+                  l.captureId.equals(captureId) & l.outcomeId.equals(outcomeId),
+            ))
+          .getSingleOrNull();
+      final linkCreatedAt = existing?.createdAt ?? ts;
       await into(captureOutcomes).insert(
         CaptureOutcomesCompanion(
           id: Value(captureOutcomeIdFor(captureId, outcomeId)),
           captureId: Value(captureId),
           outcomeId: Value(outcomeId),
-          createdAt: Value(ts),
+          createdAt: Value(linkCreatedAt),
           userId: Value(userId),
         ),
         mode: InsertMode.insertOrIgnore,
       );
-      // Deliberate divergence from the local INSERT-OR-IGNORE nuance: on the
-      // log a re-link re-asserts `created_at` at the new clarifying act's time.
-      // A re-link *is* a new clarifying micro-act, and a junction whose fields
-      // depended on whether the local row happened to exist could not converge.
+      // The op re-asserts the row so a Device that has never seen the pair
+      // converges on it. It carries the link's own `created_at`: the value
+      // that keeps the "created by this Capture" reading stable, whether the
+      // pair was already here or is being linked for the first time.
       attachedDatabase.opCapture.write(
         collection: captureOutcomesCollection,
         entityId: captureOutcomeIdFor(captureId, outcomeId),
         fields: {
           'capture_id': captureId,
           'outcome_id': outcomeId,
-          'created_at': encodeInstant(ts),
+          'created_at': encodeInstant(linkCreatedAt),
           'user_id': userId,
         },
       );

@@ -706,6 +706,63 @@ void main() {
       hostExit.complete();
       await settle(tester);
     });
+
+    testWidgets('a tap already on its way does not open the picker while a '
+        'write of this Capture runs', (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      final habitGate = Completer<void>();
+      addTearDown(() {
+        if (!habitGate.isCompleted) habitGate.complete();
+      });
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        onMakeHabit: ({required title, notes}) => habitGate.future,
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollTo(tester, 'Add to an existing Outcome');
+      final addButton = tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('Add to an existing Outcome'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      final onPressed = addButton.onPressed;
+      expect(onPressed, isNotNull);
+
+      // Another write of this Capture starts: the Habit button's save is
+      // parked, so the card is busy.
+      await _scrollAndTap(tester, 'Make it a Habit');
+      await _pumpFrames(tester, frames: 5);
+
+      // The tap that was already on its way now arrives.
+      onPressed!();
+      await settle(tester);
+
+      expect(find.byKey(const Key('outcome_picker_search')), findsNothing,
+          reason: 'the picker opened while a write was running');
+      expect(find.text('Add to an existing Outcome'), findsOneWidget);
+
+      habitGate.complete();
+      await settle(tester);
+    });
+
+    testWidgets('a failure to read the Capture\'s links is reported',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+
+      // The read of the Capture's links fails: the table is gone.
+      await db.customStatement('DROP TABLE capture_outcomes');
+
+      await _scrollAndTap(tester, 'Add to an existing Outcome');
+      await settle(tester);
+
+      expect(find.textContaining("Couldn't open your Outcomes"), findsOneWidget);
+      expect(find.byKey(const Key('outcome_picker_search')), findsNothing);
+    });
   });
 
   group('ClarifyCard — Next on a Capture asks for the action (#689)', () {

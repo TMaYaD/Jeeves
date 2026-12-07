@@ -87,6 +87,11 @@ const _kMakeHabitFailedMessage =
 /// is finishing up, not the clarification.
 const _kFinishUpFailedMessage = 'Saved, but finishing up failed.';
 
+/// Shown when the Outcomes the Capture already claims cannot be read, so the
+/// picker never opens. Nothing was written.
+const _kPickerFailedMessage =
+    "Couldn't open your Outcomes. The Capture is still in your Inbox.";
+
 /// What a clarify surface does with the subject's tags — and, inseparably, how
 /// it reads them.
 ///
@@ -1391,18 +1396,31 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// host's own exit runs — the same one the n-m verdict uses, which records
   /// no routing because none was chosen.
   Future<void> _addToExistingOutcome() async {
-    if (_addingToExisting) return;
+    // Another write of this Capture (a routing verdict, a carve, the Habit
+    // button) owns the Capture while it runs. The button's enabled state
+    // already reflects that, but a tap that was already on its way is not
+    // rejected by it, so the guard is repeated here.
+    if (_addingToExisting || _anyCaptureWriteBusy) return;
     setState(() => _addingToExisting = true);
     _emitBusy();
     try {
       // An Outcome this Capture already claims would append the same text a
       // second time, so it is not offered. A ceremony Back can return to this
       // card after the link has landed.
-      final linkedOutcomeIds = (await ref
-              .read(databaseProvider)
-              .captureDao
-              .outcomeIdsForCapture(_subjectId))
-          .toSet();
+      final Set<String> linkedOutcomeIds;
+      try {
+        linkedOutcomeIds = (await ref
+                .read(databaseProvider)
+                .captureDao
+                .outcomeIdsForCapture(_subjectId))
+            .toSet();
+      } catch (_) {
+        // The read failed, so the picker would offer an Outcome the Capture
+        // already claims. Report it instead: the Capture and its Outcomes are
+        // exactly as they were.
+        if (mounted) _report(_kPickerFailedMessage);
+        return;
+      }
       if (!mounted) return;
       final outcome = await showOutcomePickerSheet(
         context,
@@ -1426,7 +1444,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         _report(_kFinishUpFailedMessage);
       }
     } finally {
-      if (mounted) setState(() => _addingToExisting = false);
+      // The flag is cleared whether or not the card is still mounted: the
+      // host's exit may have removed it, and the busy signal has to be
+      // released either way or the host stays locked.
+      _addingToExisting = false;
+      if (mounted) setState(() {});
       _emitBusy();
     }
   }

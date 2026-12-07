@@ -28,6 +28,18 @@ const _errorRed = Color(0xFFDC2626);
 /// nothing was written — so the whole draft is still theirs to try again.
 const _kSaveFailedMessage = "Couldn't save. Nothing was changed.";
 
+/// Shown when the Capture or the Outcome the page is editing is gone. The
+/// state is terminal: every further save would fail the same way, so the page
+/// offers no recovery prompt (REQUIREMENTS.md, "Edits to a removed item are
+/// dropped").
+const _kMissingItemMessage = 'This item is no longer here';
+
+/// Shown when the Outcome's notes changed on another Device while the draft
+/// was open. Nothing was written; the draft stays open, and Save becomes
+/// "Save anyway" so the user can overwrite the other change on purpose.
+const _kNotesConflictMessage =
+    'These notes changed on another device. Your text was not saved.';
+
 /// Opens the draft page and answers whether something was saved.
 ///
 /// [completesClarification] is the caller's mode: true in 1-1 (saving marks
@@ -90,6 +102,21 @@ class _CaptureNoteDraftScreenState
   bool _gone = false;
   bool _readFailed = false;
 
+  /// True when the Capture or the Outcome was removed after the page opened.
+  /// The state is terminal: the page shows the missing-item state and offers
+  /// no way to write the draft, because the item it belongs to no longer
+  /// exists and every further save would fail the same way.
+  bool _missing = false;
+
+  /// The Outcome's notes as they were read when the page opened. They are
+  /// the baseline a save is held against, so another Device's edit is never
+  /// overwritten without the user knowing.
+  String? _baselineNotes;
+
+  /// True once a save was held back because the Outcome's notes changed
+  /// elsewhere. The next save overwrites them on purpose.
+  bool _conflict = false;
+
   /// True while a save or a link-only write is in flight.
   bool _saving = false;
 
@@ -134,8 +161,9 @@ class _CaptureNoteDraftScreenState
       });
       return;
     }
+    final found = outcome;
     final draft = notesWithCaptureAdded(
-      existingNotes: outcome.notes,
+      existingNotes: found.notes,
       captureTitle: widget.captureTitle,
       captureNotes: widget.captureNotes,
     );
@@ -144,7 +172,8 @@ class _CaptureNoteDraftScreenState
     // to edit.
     _notes.selection = TextSelection.collapsed(offset: draft.length);
     setState(() {
-      _outcome = outcome;
+      _outcome = found;
+      _baselineNotes = found.notes;
       _loading = false;
     });
   }
@@ -158,6 +187,31 @@ class _CaptureNoteDraftScreenState
     });
     try {
       await write();
+    } on CaptureNotFoundError {
+      // The Capture is gone: nothing this page holds can be written any more.
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _missing = true;
+      });
+      return;
+    } on OutcomeNotFoundError {
+      // The Outcome is gone: the same.
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _missing = true;
+      });
+      return;
+    } on OutcomeNotesConflictError {
+      // Another Device changed the notes while the draft was open. Nothing
+      // was written; the draft stays open and the user decides.
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _conflict = true;
+      });
+      return;
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -184,6 +238,11 @@ class _CaptureNoteDraftScreenState
               outcomeNotes: _notes.text,
               completesClarification: widget.completesClarification,
               userId: ref.read(currentUserIdProvider),
+              // Held against the notes as they were read: another Device's
+              // edit is never overwritten by accident. After a conflict the
+              // user has seen it and says so.
+              expectedOutcomeNotes: _baselineNotes,
+              checkOutcomeNotes: !_conflict,
             ),
       );
 
@@ -234,6 +293,14 @@ class _CaptureNoteDraftScreenState
         ),
       );
     }
+    if (_missing) {
+      return const Center(
+        child: Text(
+          _kMissingItemMessage,
+          style: TextStyle(fontSize: 15, color: _textGray),
+        ),
+      );
+    }
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         24,
@@ -270,12 +337,20 @@ class _CaptureNoteDraftScreenState
               style: const TextStyle(fontSize: 13, color: _errorRed),
             ),
           ],
+          if (_conflict) ...[
+            const SizedBox(height: 12),
+            Text(
+              _kNotesConflictMessage,
+              key: const Key('capture_note_draft_conflict'),
+              style: const TextStyle(fontSize: 13, color: _errorRed),
+            ),
+          ],
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
               onPressed: _saving ? null : () => unawaited(_save()),
-              child: const Text('Save'),
+              child: Text(_conflict ? 'Save anyway' : 'Save'),
             ),
           ),
           if (!widget.completesClarification) ...[

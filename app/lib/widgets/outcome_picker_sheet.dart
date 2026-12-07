@@ -115,7 +115,13 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
       found = await ref
           .read(databaseProvider)
           .todoDao
-          .searchOutcomesByTitle(query);
+          .searchOutcomesByTitle(
+            query,
+            // Excluded in the query, not after it: the search caps its
+            // results, so filtering afterwards could hide every eligible
+            // match behind the excluded ones.
+            excludedIds: widget.excludedOutcomeIds,
+          );
     } catch (_) {
       if (!mounted || token != _searchToken) return;
       setState(() {
@@ -127,10 +133,7 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
     }
     if (!mounted || token != _searchToken) return;
     setState(() {
-      _matches = [
-        for (final match in found)
-          if (!widget.excludedOutcomeIds.contains(match.id)) match,
-      ];
+      _matches = found;
       _failed = false;
       _searched = true;
     });

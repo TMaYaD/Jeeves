@@ -45,6 +45,8 @@ class _FailingNoteService extends DaoClarificationService {
     required bool completesClarification,
     required String userId,
     DateTime? now,
+    String? expectedOutcomeNotes,
+    bool checkOutcomeNotes = false,
   }) async {
     if (failNext) {
       failNext = false;
@@ -57,6 +59,8 @@ class _FailingNoteService extends DaoClarificationService {
       completesClarification: completesClarification,
       userId: userId,
       now: now,
+      expectedOutcomeNotes: expectedOutcomeNotes,
+      checkOutcomeNotes: checkOutcomeNotes,
     );
   }
 }
@@ -76,6 +80,8 @@ class _GatedNoteService extends DaoClarificationService {
     required bool completesClarification,
     required String userId,
     DateTime? now,
+    String? expectedOutcomeNotes,
+    bool checkOutcomeNotes = false,
   }) async {
     await gate.future;
     return super.addCaptureAsNote(
@@ -85,6 +91,8 @@ class _GatedNoteService extends DaoClarificationService {
       completesClarification: completesClarification,
       userId: userId,
       now: now,
+      expectedOutcomeNotes: expectedOutcomeNotes,
+      checkOutcomeNotes: checkOutcomeNotes,
     );
   }
 }
@@ -321,5 +329,64 @@ void main() {
 
     expect(find.text('This Outcome is no longer here'), findsOneWidget);
     expect(find.text('Save'), findsNothing);
+  });
+
+  testWidgets('a Capture that is gone leaves the page with no way to save',
+      (tester) async {
+    await seedOutcome(notes: 'Measured: 12 m2');
+
+    await openDraft(tester);
+    // The Capture is removed on another Device while the draft is open.
+    await db.customStatement('DELETE FROM captures WHERE id = ?', ['c1']);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+
+    // The state is terminal: no retry is offered, because every retry would
+    // fail the same way.
+    expect(find.text('This item is no longer here'), findsOneWidget);
+    expect(find.text('Save'), findsNothing);
+    expect(find.text('Save anyway'), findsNothing);
+    // Nothing was written.
+    expect((await db.todoDao.getTodo('o1'))!.notes, 'Measured: 12 m2');
+    expect(saved, isNull, reason: 'the page is still open');
+  });
+
+  testWidgets('notes changed elsewhere are not overwritten', (tester) async {
+    await seedOutcome(notes: 'Measured: 12 m2');
+
+    await openDraft(tester);
+    // Another Device changes the Outcome's notes while the draft is open.
+    await db.todoDao.updateFields('o1', notes: 'Measured: 14 m2');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+
+    expect(
+      find.text('These notes changed on another device. Your text was not saved.'),
+      findsOneWidget,
+    );
+    expect(find.text('Save'), findsNothing);
+    expect(find.text('Save anyway'), findsOneWidget);
+    // The other Device's text is intact, and nothing was linked or stamped.
+    expect((await db.todoDao.getTodo('o1'))!.notes, 'Measured: 14 m2');
+    expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
+    expect(saved, isNull, reason: 'the page is still open');
+    // The draft keeps the user's text.
+    expect(draftText(tester), 'Measured: 12 m2\n\nTry the cork underlay\n6 mm sheet');
+  });
+
+  testWidgets('Save anyway overwrites the other change on purpose',
+      (tester) async {
+    await seedOutcome(notes: 'Measured: 12 m2');
+
+    await openDraft(tester);
+    await db.todoDao.updateFields('o1', notes: 'Measured: 14 m2');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    await tester.tap(find.text('Save anyway'));
+    await settle(tester);
+
+    expect(saved, isTrue);
+    expect((await db.todoDao.getTodo('o1'))!.notes,
+        'Measured: 12 m2\n\nTry the cork underlay\n6 mm sheet');
   });
 }

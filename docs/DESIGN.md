@@ -600,7 +600,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Next all-hidden empty state — [`next_empty_state.dart`](../app/lib/screens/next/next_empty_state.dart) | Jeeves pair from a pool, drawn once; Time and Places links | Replaces Next's empty state only when Next has Outcomes and time or place hides every one | Go to the time page or the place page |
 | Habit list and detail — `screens/habits/habits_screen.dart` | Title, Place, anchor, state; notes, Check-in, Repeat, Area, Labels, Place, energy, estimate | Detail beside the list from 840 px; theme colours | Edit in place; sheets with Done/Cancel; pause, archive, restore |
 | Check-in calendar — `screens/habits/habit_calendar_screen.dart` | Month of day marks (done, partial, missed, not due, paused, away, before the Habit); "5 of 8", "2×", repeat-changed flag; legend | Round marks by shape, never colour; missed is never red; one painter for month, year and strip; phone layout on every width | Title opens the year; a day opens the day sheet: add, change, remove at once with no confirmation or undo |
-| Add to an existing Outcome — `widgets/capture_note_draft_screen.dart` | Title, notes draft | Full page | Save; Link only (n-m) |
+| Add to an existing Outcome — `widgets/capture_note_draft_screen.dart` | Title, notes draft | Full page | Save; Save anyway when the notes changed elsewhere; Link only (n-m) |
 | Linked Outcomes — `widgets/capture_outcomes_section.dart` | Title, next Action, contexts, Capture provenance count | Framed `OutcomeRow` | Unlink |
 
 ### Deliberate variations

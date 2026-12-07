@@ -44,6 +44,26 @@ class CaptureNotFoundError extends StateError {
   CaptureNotFoundError(String captureId) : super('Capture $captureId not found');
 }
 
+/// Thrown by a write whose Outcome is no longer in local storage. The check
+/// runs inside the write's transaction, which the throw rolls back.
+///
+/// Typed so a screen can tell a **vanished item** from a transient write
+/// failure: a vanished item is terminal and offers no retry, because every
+/// retry would fail the same way.
+class OutcomeNotFoundError extends StateError {
+  OutcomeNotFoundError(String outcomeId) : super('Outcome $outcomeId not found');
+}
+
+/// Thrown when the Outcome's notes changed on another Device while a draft
+/// was open, so the draft would overwrite that change.
+///
+/// The write is rolled back and the draft stays open, so the user can decide
+/// what to do with their text.
+class OutcomeNotesConflictError extends StateError {
+  OutcomeNotesConflictError(String outcomeId)
+      : super('Outcome $outcomeId changed while the draft was open');
+}
+
 /// Interface for every write the clarification UI flows perform, plus the
 /// reads those flows need to guard their writes (row-existence pre-checks,
 /// person-tag pre-seeding for the Waiting For picker).
@@ -190,6 +210,15 @@ abstract class ClarificationService {
   ///
   /// Creates no Outcome, and never writes the Capture's own text (ADR-0023).
   /// [now] is injectable for deterministic testing.
+  ///
+  /// [expectedOutcomeNotes] is the Outcome's notes as the caller read them,
+  /// and [checkOutcomeNotes] says whether to hold the write against them.
+  /// When the check is on and the stored notes differ, the write throws
+  /// [OutcomeNotesConflictError] and nothing is written: another Device
+  /// changed the notes while the draft was open, and the draft must not
+  /// overwrite that change without the user's say-so. The check compares the
+  /// **stored** notes with the ones that were read, so the user may still
+  /// edit or clear the whole draft.
   Future<void> addCaptureAsNote(
     String captureId,
     String outcomeId, {
@@ -197,6 +226,8 @@ abstract class ClarificationService {
     required bool completesClarification,
     required String userId,
     DateTime? now,
+    String? expectedOutcomeNotes,
+    bool checkOutcomeNotes = false,
   });
 
   /// Retracts this Capture's claim on [outcomeId].
@@ -667,7 +698,7 @@ class DaoClarificationService implements ClarificationService {
       // vanish the same way. Guard it too rather than writing a link whose FK
       // has no target.
       if (await _db.todoDao.getTodo(outcomeId) == null) {
-        throw StateError('Outcome $outcomeId not found');
+        throw OutcomeNotFoundError(outcomeId);
       }
       await _db.captureDao.linkOutcome(captureId, outcomeId, userId, at: now);
     });
@@ -681,6 +712,8 @@ class DaoClarificationService implements ClarificationService {
     required bool completesClarification,
     required String userId,
     DateTime? now,
+    String? expectedOutcomeNotes,
+    bool checkOutcomeNotes = false,
   }) async {
     final ts = (now ?? DateTime.now()).toUtc();
     await _db.capturing(() async {
@@ -691,8 +724,15 @@ class DaoClarificationService implements ClarificationService {
       if (await _db.captureDao.getCapture(captureId) == null) {
         throw CaptureNotFoundError(captureId);
       }
-      if (await _db.todoDao.getTodo(outcomeId) == null) {
-        throw StateError('Outcome $outcomeId not found');
+      final outcome = await _db.todoDao.getTodo(outcomeId);
+      if (outcome == null) {
+        throw OutcomeNotFoundError(outcomeId);
+      }
+      // Another Device may have changed these notes while the draft was open.
+      // The write below would replace that change without a word, so it is
+      // held back and the caller is told the draft conflicts.
+      if (checkOutcomeNotes && outcome.notes != expectedOutcomeNotes) {
+        throw OutcomeNotesConflictError(outcomeId);
       }
       if (completesClarification) {
         await _dropOwnOutcomes(captureId, keepOutcomeId: outcomeId);

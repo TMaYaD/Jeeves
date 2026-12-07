@@ -262,6 +262,86 @@ void main() {
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
     });
+
+    test('names a vanished Outcome, so the screen can call it terminal',
+        () async {
+      await _insertCapture(db, id: 'c1');
+
+      await expectLater(
+        service.addCaptureAsNote(
+          'c1',
+          'gone',
+          outcomeNotes: 'Changed',
+          completesClarification: true,
+          userId: _userId,
+        ),
+        throwsA(isA<OutcomeNotFoundError>()),
+      );
+    });
+  });
+
+  group('the notes the draft was opened against', () {
+    test('a change made elsewhere stops the write', () async {
+      await _insertCapture(db, id: 'c1');
+      await _insertExistingOutcome(db, id: 'o1', notes: 'Measured: 12 m2');
+      // Another Device changes the notes while the draft is open.
+      await db.todoDao.updateFields('o1', notes: 'Measured: 14 m2');
+
+      await expectLater(
+        service.addCaptureAsNote(
+          'c1',
+          'o1',
+          outcomeNotes: 'Measured: 12 m2\n\nTry the cork underlay',
+          completesClarification: true,
+          userId: _userId,
+          expectedOutcomeNotes: 'Measured: 12 m2',
+          checkOutcomeNotes: true,
+        ),
+        throwsA(isA<OutcomeNotesConflictError>()),
+      );
+
+      // Nothing was written: the other Device's text is intact.
+      expect((await _todo(db, 'o1'))!.notes, 'Measured: 14 m2');
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+    });
+
+    test('an unchanged baseline lets the write through', () async {
+      await _insertCapture(db, id: 'c1');
+      await _insertExistingOutcome(db, id: 'o1', notes: 'Measured: 12 m2');
+
+      await service.addCaptureAsNote(
+        'c1',
+        'o1',
+        outcomeNotes: 'Measured: 12 m2\n\nTry the cork underlay',
+        completesClarification: true,
+        userId: _userId,
+        expectedOutcomeNotes: 'Measured: 12 m2',
+        checkOutcomeNotes: true,
+      );
+
+      expect((await _todo(db, 'o1'))!.notes,
+          'Measured: 12 m2\n\nTry the cork underlay');
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+    });
+
+    test('the draft may still be cleared when the baseline is unchanged',
+        () async {
+      await _insertCapture(db, id: 'c1');
+      await _insertExistingOutcome(db, id: 'o1', notes: 'Measured: 12 m2');
+
+      await service.addCaptureAsNote(
+        'c1',
+        'o1',
+        outcomeNotes: '   ',
+        completesClarification: true,
+        userId: _userId,
+        expectedOutcomeNotes: 'Measured: 12 m2',
+        checkOutcomeNotes: true,
+      );
+
+      expect((await _todo(db, 'o1'))!.notes, isNull);
+    });
   });
 
   group('addCaptureAsNote, without completing (n-m)', () {
@@ -393,6 +473,28 @@ void main() {
 
       expect(await _todo(db, carved), isNull);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+    });
+
+    test('linking the same pair again keeps the carve classification',
+        () async {
+      await _insertCapture(db, id: 'c1');
+      final carved = await service.clarifyCaptureToOutcome(
+        'c1',
+        to: RoutingKind.nextAction,
+        userId: _userId,
+        title: 'Try the cork underlay',
+      );
+
+      // Linking the pair a second time (a merge, or a note added to the
+      // Outcome the Capture carved) must not move the link's timestamp: that
+      // timestamp is what says the Capture created the Outcome, and a moved
+      // one would leave the carved Outcome behind on the next withdrawal.
+      await service.mergeIntoOutcome('c1', carved, userId: _userId);
+      expect(await db.captureDao.outcomeIdsCreatedFrom('c1'), [carved]);
+
+      await service.discardCapture('c1');
+
+      expect(await _todo(db, carved), isNull);
     });
   });
 }

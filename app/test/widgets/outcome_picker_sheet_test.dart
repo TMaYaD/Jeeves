@@ -138,6 +138,34 @@ void main() {
     expect(find.byKey(const Key('outcome_match_linked')), findsNothing);
   });
 
+  testWidgets('excluded Outcomes do not use up the result page',
+      (tester) async {
+    for (var i = 1; i <= 9; i++) {
+      await db.todoDao.insertOutcome(
+        id: 'x$i',
+        title: 'Ship $i',
+        userId: _userId,
+      );
+    }
+    await db.todoDao.insertOutcome(
+      id: 'later',
+      title: 'Zebra ship',
+      userId: _userId,
+    );
+
+    await openSheet(
+      tester,
+      excludedOutcomeIds: {for (var i = 1; i <= 8; i++) 'x$i'},
+    );
+    await search(tester, 'Ship');
+
+    // The excluded rows are gone before the page is counted, so the eligible
+    // ones are still offered.
+    expect(find.byKey(const Key('outcome_match_x1')), findsNothing);
+    expect(find.byKey(const Key('outcome_match_x9')), findsOneWidget);
+    expect(find.byKey(const Key('outcome_match_later')), findsOneWidget);
+  });
+
   testWidgets('a query that matches nothing says so', (tester) async {
     await db.todoDao
         .insertOutcome(id: 'o1', title: 'Floor the hallway', userId: _userId);
