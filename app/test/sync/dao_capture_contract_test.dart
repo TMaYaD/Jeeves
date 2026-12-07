@@ -1099,14 +1099,16 @@ void main() {
           collectionCodecs[capturesCollection]!.columns.keys.toSet());
     });
 
-    test('a pushed Capture carries its app name and link on the wire',
-        () async {
-      await db.captureDao.insertCapture(CapturesCompanion(
+    test('a pushed Capture carries its app name, link and verified sender on '
+        'the wire', () async {
+      await db.captureDao.insertPushedCapture(CapturesCompanion(
         id: const Value('pushed-1'),
         title: const Value('Reply to Priya about the lease'),
         captureSource: const Value('app_push'),
         sourceAppName: const Value('Mail Watcher'),
         sourceLink: const Value('https://mail.example.com/m/123'),
+        sourcePackage: const Value('com.example.mailwatcher'),
+        sourcePackageLabel: const Value('Mail'),
         userId: const Value(_userId),
         createdAt: Value(_ts),
         updatedAt: Value(_ts),
@@ -1115,6 +1117,13 @@ void main() {
       expect(op.fields['capture_source'], 'app_push');
       expect(op.fields['source_app_name'], 'Mail Watcher');
       expect(op.fields['source_link'], 'https://mail.example.com/m/123');
+      // The package Android verified as the caller, and the name Android gave
+      // it, travel with the Capture to the user's other Devices.
+      expect(op.fields['source_package'], 'com.example.mailwatcher');
+      expect(op.fields['source_package_label'], 'Mail');
+      // A create asserts the whole synced row.
+      expect(op.fields.keys.toSet(),
+          collectionCodecs[capturesCollection]!.columns.keys.toSet());
     });
 
     test('an update asserts the new columns only when it carries them',

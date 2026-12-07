@@ -208,7 +208,7 @@ class GtdDatabase extends _$GtdDatabase {
   /// build refuses it: opening it would relabel the file with a version it
   /// does not understand, and the newer build would then find a store it
   /// believes is old.
-  static const int supportedSchemaVersion = 20;
+  static const int supportedSchemaVersion = 21;
 
   /// Completes with the [OpeningDetails] of this store's one open.
   ///
@@ -612,6 +612,25 @@ class GtdDatabase extends _$GtdDatabase {
             }
             if (!has('source_link')) {
               await m.addColumn(captures, captures.sourceLink);
+            }
+          }
+          // v21 (issue #1205): `captures.source_package` and
+          // `captures.source_package_label` — the package Android verified as
+          // the caller of a push, and the name Android gave that package at
+          // receipt. Two nullable `ADD COLUMN`s, guarded on their absence like
+          // v20: every existing Capture reads NULL (the package is not
+          // recoverable for a push already drained), and nothing is lost.
+          if (from < 21) {
+            final existing = await m.database
+                .customSelect('PRAGMA table_info(captures)')
+                .get();
+            bool has(String name) =>
+                existing.any((row) => row.read<String>('name') == name);
+            if (!has('source_package')) {
+              await m.addColumn(captures, captures.sourcePackage);
+            }
+            if (!has('source_package_label')) {
+              await m.addColumn(captures, captures.sourcePackageLabel);
             }
           }
         }),

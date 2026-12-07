@@ -113,6 +113,10 @@ void main() {
     expect(capture!.captureSource, 'app_push');
     expect(capture.sourceAppName, 'Mail Watcher');
     expect(capture.sourceLink, 'https://mail.example.com/m/123');
+    // Who Android verified as the caller is kept, not just used to derive the
+    // id: it is what Jeeves trusts for the sender's name.
+    expect(capture.sourcePackage, 'com.example.mailwatcher');
+    expect(capture.sourcePackageLabel, isNull);
     expect(capture.notes, 'She needs an answer by Friday');
     expect(capture.clarifiedAt, isNull);
     expect(queue().listSync(), isEmpty);

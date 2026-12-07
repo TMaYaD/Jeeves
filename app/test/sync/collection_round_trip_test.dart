@@ -190,6 +190,8 @@ void main() {
       captureSource: const Value('app_push'),
       sourceAppName: const Value('Mail Watcher'),
       sourceLink: const Value('https://mail.example.com/m/123'),
+      sourcePackage: const Value('com.example.mailwatcher'),
+      sourcePackageLabel: const Value('Mail'),
       userId: const Value(_userId),
       createdAt: Value(a.clock.asDateTime),
     ));
@@ -207,6 +209,10 @@ void main() {
     final onB = await b.domain.captureDao.getCapture(_id('capture-1'));
     expect(onB!.sourceAppName, 'Mail Watcher');
     expect(onB.sourceLink, 'https://mail.example.com/m/123');
+    // So does who Android said sent it: the verified package and the name
+    // Android gave that package when the push arrived.
+    expect(onB.sourcePackage, 'com.example.mailwatcher');
+    expect(onB.sourcePackageLabel, 'Mail');
   });
 
   test('time_logs round-trip with their opaque TEXT timestamps', () async {

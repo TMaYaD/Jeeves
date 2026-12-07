@@ -225,6 +225,7 @@ Future<int> drainShareInbox({
                 captureSource: const Value('app_push'),
                 sourceAppName: Value(push.appName),
                 sourceLink: Value(push.link),
+                sourcePackage: Value(push.senderPackage),
                 userId: Value(userId),
                 createdAt: Value(push.receivedAtUtc),
                 updatedAt: Value(push.receivedAtUtc),

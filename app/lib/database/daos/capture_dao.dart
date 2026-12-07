@@ -243,6 +243,8 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
         'capture_source': row.captureSource,
         'source_app_name': row.sourceAppName,
         'source_link': row.sourceLink,
+        'source_package': row.sourcePackage,
+        'source_package_label': row.sourcePackageLabel,
         'created_at': encodeInstant(row.createdAt),
         'clarified_at': encodeInstant(row.clarifiedAt),
         'updated_at': encodeInstant(row.updatedAt),
@@ -262,6 +264,10 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
           'source_app_name': companion.sourceAppName.value,
         if (companion.sourceLink.present)
           'source_link': companion.sourceLink.value,
+        if (companion.sourcePackage.present)
+          'source_package': companion.sourcePackage.value,
+        if (companion.sourcePackageLabel.present)
+          'source_package_label': companion.sourcePackageLabel.value,
         if (companion.createdAt.present)
           'created_at': encodeInstant(companion.createdAt.value),
         if (companion.clarifiedAt.present)

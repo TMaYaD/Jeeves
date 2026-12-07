@@ -497,6 +497,20 @@ class Captures extends Table {
   /// because links also arrive by sync, vault and import.
   TextColumn get sourceLink => text().nullable()();
 
+  /// The package Android verified as the caller of the push that created this
+  /// Capture. Not the sender's word: Android named it. Null for a Capture that
+  /// did not arrive by a push, and for one pushed before this column existed.
+  TextColumn get sourcePackage => text().nullable()();
+
+  /// What Android called [sourcePackage] at the moment the push arrived,
+  /// resolved once at receipt and never refreshed — on Android 11+ another
+  /// app's package is visible to Jeeves only while that app is talking to it,
+  /// and on the user's other Devices the sending app may not be installed at
+  /// all. This is a record of what Android said then, not a cache: nothing
+  /// recomputes it. Null when Android gave no label or the push predates the
+  /// column.
+  TextColumn get sourcePackageLabel => text().nullable()();
+
   DateTimeColumn get createdAt => dateTime()();
 
   /// NULL = still in the Inbox. Stamped once when the clarify act completes.
