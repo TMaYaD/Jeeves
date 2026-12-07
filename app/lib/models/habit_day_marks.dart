@@ -33,6 +33,9 @@ enum HabitDayState {
   /// A paused period covers the day.
   paused,
 
+  /// A Vacation covers the day and it has no Check-in to show.
+  away,
+
   /// An archived period covers the day.
   archived,
 
@@ -195,6 +198,7 @@ List<HabitDayMark> habitDayMarks(
     final reached = measurable ? total >= target! : onDay.isNotEmpty;
 
     final inactive = inactiveKindOn(history.inactivePeriods, day);
+    final onVacation = history.vacationDays.contains(habitDayKey(day));
     final dayBased = commitment.repeatKind != HabitRepeatKind.timesPerWeek &&
         commitment.repeatKind != HabitRepeatKind.timesPerMonth;
     final due = dayBased && isDueOn(commitment, day);
@@ -208,6 +212,8 @@ List<HabitDayMark> habitDayMarks(
           : HabitDayState.paused;
     } else if (measurable && total > 0) {
       state = HabitDayState.partial;
+    } else if (onVacation) {
+      state = HabitDayState.away;
     } else if (due) {
       state = missedDays.contains(day)
           ? HabitDayState.missed
@@ -226,7 +232,9 @@ List<HabitDayMark> habitDayMarks(
       targetAmount: target,
       unitLabel: commitment.unitLabel,
       commitmentStartsHere: changeDays.contains(day),
-      counted: inactive == null && (!dayBased || due),
+      counted: inactive == null &&
+          (!dayBased || due) &&
+          !(onVacation && !reached),
     ));
   }
   return marks;

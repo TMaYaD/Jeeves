@@ -36,6 +36,7 @@ bool isHabitForDay(
 }) {
   final dayKey = habitDayKey(day);
   if (isHabitInactiveOn(history.inactivePeriods, dayKey)) return false;
+  if (history.vacationDays.contains(dayKey)) return false;
   if (day == today) {
     return todayProgress.todayState == HabitTodayState.notYet;
   }

@@ -17,8 +17,10 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/services/habit_notifications.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
 
@@ -39,7 +41,10 @@ void main() {
   // Habit notifies at.
   var now = DateTime.utc(2026, 11, 20, 1);
 
-  setUp(() {
+  setUp(() async {
+    // The reconciler plans nothing until the Vacations are known, and they
+    // live in synced preferences.
+    SharedPreferences.setMockInitialValues({});
     kolkata = tz.getLocation('Asia/Kolkata');
     tz.setLocalLocation(kolkata);
     db = GtdDatabase(NativeDatabase.memory());
@@ -51,6 +56,7 @@ void main() {
         clockProvider.overrideWithValue(() => now),
       ],
     );
+    await container.read(syncedPreferencesProvider.future);
     container.read(habitNotificationReconcilerProvider);
   });
 
