@@ -113,4 +113,69 @@ void main() {
       );
     }
   });
+
+  test('a carve stays recognisable on device B after sync', () async {
+    final workspace = await SimWorkspace.create();
+    addTearDown(workspace.close);
+    final a = workspace.a;
+    final b = workspace.b;
+    final clock = workspace.clock;
+
+    clock.advance(1000);
+    await a.domain.captureDao.insertCapture(CapturesCompanion(
+      id: Value(_id('carved-capture')),
+      title: const Value('Try the cork underlay'),
+      captureSource: const Value('manual'),
+      userId: const Value(_userId),
+      createdAt: Value(clock.asDateTime),
+    ));
+
+    // A creates the Outcome by routing the Capture. The carve writes the
+    // Outcome and its link at one instant.
+    final firstCarve = await DaoClarificationService(a.domain)
+        .clarifyCaptureToOutcome(
+      _id('carved-capture'),
+      to: RoutingKind.maybe,
+      userId: _userId,
+      title: 'Try the cork underlay',
+      now: clock.asDateTime,
+    );
+    await workspace.syncAll();
+
+    // The provenance test has to survive the op-log round trip: B must still
+    // recognise the Outcome as this Capture's own carve.
+    expect(
+      await b.domain.captureDao.outcomeIdsCreatedFrom(_id('carved-capture')),
+      [firstCarve],
+    );
+
+    // B re-routes the same Capture. Its retraction deletes the first carve and
+    // keeps only the new one on both devices.
+    clock.advance(1000);
+    final secondCarve = await DaoClarificationService(b.domain)
+        .clarifyCaptureToOutcome(
+      _id('carved-capture'),
+      to: RoutingKind.maybe,
+      userId: _userId,
+      title: 'Try the cork underlay',
+      now: clock.asDateTime,
+    );
+    await workspace.syncAll();
+
+    expect(secondCarve, isNot(firstCarve));
+    for (final device in [a, b]) {
+      expect(
+        await device.domain.todoDao.getTodo(firstCarve),
+        isNull,
+        reason: 'the first carve survived on ${device.label}',
+      );
+      expect(
+        await device.domain.captureDao.outcomeIdsForCapture(
+          _id('carved-capture'),
+        ),
+        [secondCarve],
+        reason: 'the Capture links to another Outcome on ${device.label}',
+      );
+    }
+  });
 }

@@ -382,6 +382,10 @@ Widget _captureHarness(
   // exercised by clarify_surface_parity_test.dart.
   ClarifyTagSection tagSection = ClarifyTagSection.editablePickers,
   Future<void> Function({required String title, String? notes})? onMakeHabit,
+  // The host's exit after a Capture is completed without choosing a routing
+  // destination. Held open by tests that need to observe the card while the
+  // exit is still running.
+  Future<void> Function()? onCaptureCompleted,
   // The clarify-mode preference, when a test needs to flip it under an open
   // card. Left null everywhere else, where the real notifier's default
   // (`oneToOne`) is what every other test in this file exercises.
@@ -421,6 +425,7 @@ Widget _captureHarness(
           onAfterRoute: onAfterRoute,
           retention: retention,
           onMakeHabit: onMakeHabit,
+          onCaptureCompleted: onCaptureCompleted,
         ),
       ),
     ),
@@ -622,6 +627,84 @@ void main() {
       expect(draft, 'Measured: 12 m2\n\nTry the cork underlay');
       // Nothing is written until Save.
       expect((await db.todoDao.getTodo('o1'))!.notes, 'Measured: 12 m2');
+    });
+
+    testWidgets('does not offer an Outcome the Capture already claims',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Floor the hallway',
+        userId: _userId,
+        notes: 'Measured: 12 m2',
+      );
+      await db.captureDao.linkOutcome('x', 'o1', _userId);
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollAndTap(tester, 'Add to an existing Outcome');
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'hall',
+      );
+      await settle(tester);
+
+      expect(find.byKey(const Key('outcome_match_o1')), findsNothing);
+      expect(find.text('No matching Outcomes'), findsOneWidget);
+    });
+
+    testWidgets('keeps destinations disabled while the host exit runs',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Floor the hallway',
+        userId: _userId,
+        notes: 'Measured: 12 m2',
+      );
+      final hostExit = Completer<void>();
+      addTearDown(() {
+        if (!hostExit.isCompleted) hostExit.complete();
+      });
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        onCaptureCompleted: () => hostExit.future,
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollAndTap(tester, 'Add to an existing Outcome');
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'hall',
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await settle(tester);
+      await tester.tap(find.text('Save'));
+      // Long enough for the draft's own exit transition, while the host exit
+      // below stays parked.
+      await settle(tester, rounds: 30);
+
+      expect(find.byKey(const Key('capture_note_draft')), findsNothing);
+      for (final label in [
+        'Someday',
+        'Add to an existing Outcome',
+        'Already done',
+      ]) {
+        final button = tester.widget<OutlinedButton>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.byType(OutlinedButton),
+          ),
+        );
+        expect(button.onPressed, isNull, reason: '$label stayed enabled');
+      }
+
+      hostExit.complete();
+      await settle(tester);
     });
   });
 

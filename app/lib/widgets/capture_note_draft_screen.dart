@@ -93,6 +93,10 @@ class _CaptureNoteDraftScreenState
   /// True while a save or a link-only write is in flight.
   bool _saving = false;
 
+  /// True once that write has landed and the page is waiting one frame to
+  /// leave. The controls stay shut; only the route's pop guard reopens.
+  bool _leaving = false;
+
   /// Set when one of those writes fails, cleared when the next one starts.
   String? _failure;
 
@@ -163,6 +167,13 @@ class _CaptureNoteDraftScreenState
       return;
     }
     if (!mounted) return;
+    // The page blocks every pop while a write is in flight. A write that
+    // takes longer than one frame has already built that guard, so reopen the
+    // route before asking it to leave. Keep every control shut until the pop:
+    // the write has landed and must not be started a second time.
+    setState(() => _leaving = true);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
     Navigator.of(context).pop(true);
   }
 
@@ -188,7 +199,7 @@ class _CaptureNoteDraftScreenState
   Widget build(BuildContext context) {
     return PopScope(
       // Platform back must not interrupt a write that is landing.
-      canPop: !_saving,
+      canPop: !_saving || _leaving,
       child: Scaffold(
         appBar: AppTitleBar(
           title: 'Add to Outcome',

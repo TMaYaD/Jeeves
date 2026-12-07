@@ -248,7 +248,8 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   bool get _routingBusy => _routingInFlight > 0;
 
-  bool get _anyCaptureWriteBusy => _makingHabit || _routingBusy || _carveBusy;
+  bool get _anyCaptureWriteBusy =>
+      _makingHabit || _addingToExisting || _routingBusy || _carveBusy;
 
   void _emitBusy() => widget.onProcessingChanged?.call(_anyCaptureWriteBusy);
 
@@ -1149,7 +1150,12 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           child: ProcessToHandlers(
             subject: subject,
             titleAsActionOnWaitingFor: true,
-            disabled: disabled,
+            // A saved draft has already clarified the Capture. Until the
+            // host's exit finishes, every destination must stay closed so a
+            // second act cannot land on the same Capture.
+            disabled: _addingToExisting
+                ? ProcessAction.values.toSet()
+                : disabled,
             // The `nextActionDialog` modifier is now on for **both** arms (issue
             // #723). On a **Capture** it opens seeded from the title mirror. On an
             // **Outcome** it offers the planned queue for one-tap promotion and,
@@ -1386,9 +1392,22 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// no routing because none was chosen.
   Future<void> _addToExistingOutcome() async {
     if (_addingToExisting) return;
-    _addingToExisting = true;
+    setState(() => _addingToExisting = true);
+    _emitBusy();
     try {
-      final outcome = await showOutcomePickerSheet(context);
+      // An Outcome this Capture already claims would append the same text a
+      // second time, so it is not offered. A ceremony Back can return to this
+      // card after the link has landed.
+      final linkedOutcomeIds = (await ref
+              .read(databaseProvider)
+              .captureDao
+              .outcomeIdsForCapture(_subjectId))
+          .toSet();
+      if (!mounted) return;
+      final outcome = await showOutcomePickerSheet(
+        context,
+        excludedOutcomeIds: linkedOutcomeIds,
+      );
       if (outcome == null || !mounted) return;
       // The card's live text, not the row's: a rewording made here must reach
       // the Outcome's notes.
@@ -1407,7 +1426,8 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         _report(_kFinishUpFailedMessage);
       }
     } finally {
-      _addingToExisting = false;
+      if (mounted) setState(() => _addingToExisting = false);
+      _emitBusy();
     }
   }
 
