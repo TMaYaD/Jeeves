@@ -36,6 +36,11 @@ Future<String?> showMakeHabitFromCaptureSheet(
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
+    // A drag closes the modal with a direct pop that `PopScope` does not
+    // stop. With the drag on, a drag that ends during the write would leave
+    // the sheet with `null` although the Habit was written, and the wizard
+    // would not advance. Cancel, a barrier tap and system back still work.
+    enableDrag: false,
     backgroundColor: Theme.of(context).colorScheme.surface,
     builder: (_) => MakeHabitFromCaptureSheet(
       captureId: captureId,
@@ -136,6 +141,16 @@ class _MakeHabitFromCaptureSheetState
         _error = "Couldn't make it a Habit. Please try again.";
       });
     }
+  }
+
+  /// Leaves the sheet without writing anything.
+  ///
+  /// The live state is read here, not only in the button's `onPressed`: the
+  /// button may still hold the callback of the build before the confirm
+  /// started, and that callback must not pop the sheet while the write runs.
+  void _cancel() {
+    if (_committing) return;
+    Navigator.of(context).pop();
   }
 
   Future<void> _editCheckIn() async {
@@ -257,9 +272,7 @@ class _MakeHabitFromCaptureSheetState
                 children: [
                   TextButton(
                     key: const Key('make_habit_cancel'),
-                    onPressed: _committing
-                        ? null
-                        : () => Navigator.of(context).pop(),
+                    onPressed: _committing ? null : _cancel,
                     child: const Text('Cancel'),
                   ),
                   FilledButton(

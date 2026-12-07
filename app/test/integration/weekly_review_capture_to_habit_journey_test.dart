@@ -41,7 +41,21 @@ void main() {
   late ProviderContainer container;
   final now = DateTime(2026, 12, 7, 9);
 
-  Future<void> seedCapture(String id, String title, {String? notes}) async {
+  /// The container is disposed once, whether the test or the teardown does it.
+  var containerDisposed = false;
+
+  void disposeContainer() {
+    if (containerDisposed) return;
+    containerDisposed = true;
+    container.dispose();
+  }
+
+  Future<void> seedCapture(
+    String id,
+    String title, {
+    String? notes,
+    DateTime? createdAt,
+  }) async {
     await db.captureDao.insertCapture(
       CapturesCompanion(
         id: Value(id),
@@ -49,8 +63,8 @@ void main() {
         notes: Value(notes),
         captureSource: const Value('manual'),
         userId: const Value(_userId),
-        createdAt: Value(now),
-        updatedAt: Value(now),
+        createdAt: Value(createdAt ?? now),
+        updatedAt: Value(createdAt ?? now),
       ),
     );
   }
@@ -58,7 +72,12 @@ void main() {
   /// The Capture the journey makes a Habit from, with an Area and a Label
   /// hint.
   Future<void> seedStretch() async {
-    await seedCapture('c1', 'Stretch every morning', notes: 'Hips and back');
+    await seedCapture(
+      'c1',
+      'Stretch every morning',
+      notes: 'Hips and back',
+      createdAt: now.subtract(const Duration(minutes: 1)),
+    );
     final area = await db.tagDao.findOrCreateTag('Health', 'area', _userId);
     final label = await db.tagDao.findOrCreateTag('home', 'context', _userId);
     await db.captureDao.assignTagHint('c1', area, _userId);
@@ -68,12 +87,16 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
+    containerDisposed = false;
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => now),
       notificationServiceProvider
           .overrideWithValue(StubPeriodicReviewNotificationService()),
     ]);
+    // Registered right after the container exists, so it is disposed even if
+    // the preference initialisation below throws.
+    addTearDown(disposeContainer);
     await container.read(syncedPreferencesProvider.future);
   });
 
@@ -103,7 +126,7 @@ void main() {
   Future<void> closeApp(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() => pumpEventQueue());
-    container.dispose();
+    disposeContainer();
     await tester.pump(const Duration(milliseconds: 10));
   }
 
@@ -132,10 +155,31 @@ void main() {
       .controller!
       .text;
 
+  /// The last page has finished loading and shows its headline.
+  ///
+  /// The absence of the card's controls also holds while the page is still on
+  /// its loading spinner, so the completed state is asserted directly: the
+  /// last page shows its inbox icon only once the counts have arrived.
+  void expectLastPageShown(WidgetTester tester) {
+    expect(find.byIcon(Icons.inbox_outlined), findsOneWidget);
+    const headlines = <String>{
+      'The one Capture of this sitting is clarified, sir.',
+      'That Capture is clarified, sir. None of this sitting waits in the Inbox.',
+      '1 Capture of this sitting is clarified, sir.',
+    };
+    expect(
+      tester
+          .widgetList<Text>(find.byType(Text))
+          .any((text) => headlines.contains(text.data)),
+      isTrue,
+      reason: 'the last page shows its headline',
+    );
+  }
+
   testWidgets('1-1: confirming makes the Habit and shows the next Capture',
       (tester) async {
-    // The snapshot walks the Inbox newest first, so the Capture made into a
-    // Habit must be the last one seeded to be the first one on screen.
+    // The snapshot lists the Inbox oldest first, so the Capture made into a
+    // Habit must be the oldest one to be the first one on screen.
     await seedCapture('c2', 'Call Bob');
     await seedStretch();
     await openZeroInbox(tester);
@@ -202,6 +246,7 @@ void main() {
       expect(find.text('Make it a Habit'), findsNothing);
       expect(find.byKey(const Key('clarify_last_page_remaining')),
           findsNothing);
+      expectLastPageShown(tester);
     } finally {
       await closeApp(tester);
     }

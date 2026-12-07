@@ -103,6 +103,14 @@ void main() {
     () async => (await db.captureDao.getCapture('c1'))!.clarifiedAt,
   );
 
+  /// The sheet has left the screen.
+  ///
+  /// A dismissal that does nothing also pops nothing, so the sheet's absence
+  /// is what tells a dismissal apart from a sheet that stayed open.
+  void expectSheetClosed(WidgetTester tester) {
+    expect(find.byType(MakeHabitFromCaptureSheet), findsNothing);
+  }
+
   testWidgets('opens prefilled with the title and notes', (tester) async {
     await openSheet(tester);
 
@@ -179,6 +187,7 @@ void main() {
     expect(popped, isNull);
     expect(await habits(tester), isEmpty);
     expect(await clarifiedAt(tester), isNull);
+    expectSheetClosed(tester);
   });
 
   testWidgets('a barrier tap writes nothing', (tester) async {
@@ -190,6 +199,7 @@ void main() {
     expect(popped, isNull);
     expect(await habits(tester), isEmpty);
     expect(await clarifiedAt(tester), isNull);
+    expectSheetClosed(tester);
   });
 
   testWidgets('system back writes nothing', (tester) async {
@@ -201,6 +211,7 @@ void main() {
     expect(popped, isNull);
     expect(await habits(tester), isEmpty);
     expect(await clarifiedAt(tester), isNull);
+    expectSheetClosed(tester);
   });
 
   testWidgets('a Capture clarified elsewhere pops null with nothing written',
@@ -215,5 +226,6 @@ void main() {
 
     expect(popped, isNull);
     expect(await habits(tester), isEmpty);
+    expectSheetClosed(tester);
   });
 }
