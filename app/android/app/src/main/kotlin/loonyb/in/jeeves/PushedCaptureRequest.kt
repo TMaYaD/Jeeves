@@ -24,14 +24,23 @@ class PushedCaptureRequest private constructor(
     /**
      * The version-2 queue file for this push, in the key order the fixture in
      * `app/test/fixtures/share_inbox/pushed_full.json` pins. Every key is
-     * always present; [itemId], [notes], [link] and [appName] are null when the
-     * sender left them out.
+     * always present; [itemId], [notes], [link], [appName] and [senderLabel] are
+     * null when there is none.
+     *
+     * [senderLabel] is what Android called [senderPackage] at the moment the
+     * push arrived — not the sender's `app_name`. A build from before it
+     * existed reads a file without the key as no label.
      *
      * Written by hand rather than through `org.json`, whose key order is not
      * guaranteed: the Dart reader and this writer are held to one file, and that
      * only means something if the bytes are the same every time.
      */
-    fun toJson(pushId: String, receivedAt: String, senderPackage: String): String =
+    fun toJson(
+        pushId: String,
+        receivedAt: String,
+        senderPackage: String,
+        senderLabel: String?,
+    ): String =
         buildString {
             append('{')
             append("\"version\":2")
@@ -43,6 +52,7 @@ class PushedCaptureRequest private constructor(
             append(",\"notes\":").append(jsonStringOrNull(notes))
             append(",\"link\":").append(jsonStringOrNull(link))
             append(",\"appName\":").append(jsonStringOrNull(appName))
+            append(",\"senderLabel\":").append(jsonStringOrNull(senderLabel))
             append('}')
         }
 

@@ -21,6 +21,7 @@ PushedCapture _push({
   String? notes,
   String? link,
   String? appName,
+  String? senderLabel,
 }) =>
     PushedCapture(
       pushId: pushId,
@@ -31,6 +32,7 @@ PushedCapture _push({
       notes: notes,
       link: link,
       appName: appName,
+      senderLabel: senderLabel,
     );
 
 /// Writes [json] into a fresh queue directory under [filesDirectory] and
@@ -50,6 +52,7 @@ String _pushJson({
   String? notes,
   String? link,
   String? appName,
+  String? senderLabel,
   String receivedAt = '2026-12-05T08:00:00Z',
 }) =>
     jsonEncode({
@@ -62,6 +65,7 @@ String _pushJson({
       'notes': notes,
       'link': link,
       'appName': appName,
+      'senderLabel': senderLabel,
     });
 
 void main() {
@@ -79,6 +83,27 @@ void main() {
       expect(push.notes, 'She needs an answer by Friday');
       expect(push.link, 'https://mail.example.com/m/123');
       expect(push.appName, 'Mail Watcher');
+      expect(push.senderLabel, isNull);
+    });
+
+    test('reads the name Android gave the sender from the pinned fixture', () {
+      final json = jsonDecode(
+          File('$_fixtures/pushed_with_sender_label.json').readAsStringSync());
+      final push = PushedCapture.fromJson(json);
+      expect(push.senderLabel, 'Mail');
+      expect(push.appName, 'Mail Watcher');
+    });
+
+    test('a file written before senderLabel existed reads as no label', () {
+      final json = jsonDecode(_pushJson(pushId: 'push-1'))
+        ..remove('senderLabel');
+      expect(PushedCapture.fromJson(json).senderLabel, isNull);
+    });
+
+    test('refuses a senderLabel that is not a string', () {
+      final json = jsonDecode(_pushJson(pushId: 'push-1'));
+      json['senderLabel'] = 42;
+      expect(() => PushedCapture.fromJson(json), throwsFormatException);
     });
 
     test('reads the pinned text-only fixture, whose optional fields are null',
@@ -214,6 +239,8 @@ void main() {
       expect(capture.captureSource, 'app_push');
       expect(capture.sourceAppName, 'Mail Watcher');
       expect(capture.sourceLink, 'https://mail.example.com/m/123');
+      expect(capture.sourcePackage, 'com.example.mailwatcher');
+      expect(capture.sourcePackageLabel, isNull);
       expect(capture.createdAt, DateTime.utc(2026, 12, 5, 8));
       expect(capture.clarifiedAt, isNull);
       expect(
@@ -221,6 +248,19 @@ void main() {
             .listSync(),
         isEmpty,
       );
+    });
+
+    test('a pushed Capture stores the name Android gave the sender', () async {
+      _queue(filesDirectory, 'push-com.example.mailwatcher-1.json',
+          File('$_fixtures/pushed_with_sender_label.json').readAsStringSync());
+
+      expect(await drain(), 1);
+
+      final capture = await db.select(db.captures).getSingle();
+      expect(capture.sourcePackage, 'com.example.mailwatcher');
+      expect(capture.sourcePackageLabel, 'Mail');
+      // The sender's own claim is kept as it was, and is not the label.
+      expect(capture.sourceAppName, 'Mail Watcher');
     });
 
     test('the same id queued twice before a drain makes one Capture, with the '

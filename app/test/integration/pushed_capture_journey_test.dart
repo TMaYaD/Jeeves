@@ -125,6 +125,23 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a push that carries the name Android gave the sender keeps '
+      'that name on the Capture', (tester) async {
+    queueFixture('pushed_with_sender_label');
+
+    await openInbox(tester);
+
+    final capture = await db.captureDao.getCapture(pushedId);
+    expect(capture, isNotNull);
+    expect(capture!.sourcePackage, 'com.example.mailwatcher');
+    expect(capture.sourcePackageLabel, 'Mail');
+    // The sender's own claim stays on the row, and is never the label.
+    expect(capture.sourceAppName, 'Mail Watcher');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('the same id pushed again after a clarify is still one Capture, '
       'out of the Inbox', (tester) async {
     queueFixture('pushed_full');
