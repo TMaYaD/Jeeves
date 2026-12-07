@@ -443,6 +443,14 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// than overwritten. [userId] is denormalized onto the junction row so it
   /// carries its owner without a JOIN, and must match the parent Capture's
   /// `user_id`.
+  ///
+  /// A repeat link keeps that first `created_at`, on the row and on the op.
+  /// The link's timestamp is what says whether this Capture **created** the
+  /// Outcome it claims (see [outcomeIdsCreatedFrom]): a carve writes the
+  /// Outcome and the link at one instant, so the two match. Re-asserting the
+  /// link's timestamp at a later clarifying act would break that match, and
+  /// the Outcome a carve left behind would then survive a reroute as an
+  /// orphan instead of being withdrawn with it.
   Future<void> linkOutcome(
     String captureId,
     String outcomeId,
@@ -451,27 +459,34 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   }) async {
     final ts = (at ?? DateTime.now()).toUtc();
     await attachedDatabase.capturing(() async {
+      final existing = await (select(captureOutcomes)
+            ..where(
+              (l) =>
+                  l.captureId.equals(captureId) & l.outcomeId.equals(outcomeId),
+            ))
+          .getSingleOrNull();
+      final linkCreatedAt = existing?.createdAt ?? ts;
       await into(captureOutcomes).insert(
         CaptureOutcomesCompanion(
           id: Value(captureOutcomeIdFor(captureId, outcomeId)),
           captureId: Value(captureId),
           outcomeId: Value(outcomeId),
-          createdAt: Value(ts),
+          createdAt: Value(linkCreatedAt),
           userId: Value(userId),
         ),
         mode: InsertMode.insertOrIgnore,
       );
-      // Deliberate divergence from the local INSERT-OR-IGNORE nuance: on the
-      // log a re-link re-asserts `created_at` at the new clarifying act's time.
-      // A re-link *is* a new clarifying micro-act, and a junction whose fields
-      // depended on whether the local row happened to exist could not converge.
+      // The op re-asserts the row so a Device that has never seen the pair
+      // converges on it. It carries the link's own `created_at`: the value
+      // that keeps the "created by this Capture" reading stable, whether the
+      // pair was already here or is being linked for the first time.
       attachedDatabase.opCapture.write(
         collection: captureOutcomesCollection,
         entityId: captureOutcomeIdFor(captureId, outcomeId),
         fields: {
           'capture_id': captureId,
           'outcome_id': outcomeId,
-          'created_at': encodeInstant(ts),
+          'created_at': encodeInstant(linkCreatedAt),
           'user_id': userId,
         },
       );
@@ -492,8 +507,10 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
       // Only a delete that matched authors a tombstone. An idempotent or
       // stale-state call holds no such junction, and a delete op for the
       // deterministic id would bury a link another device created concurrently.
-      // (`linkOutcome` authors unconditionally on purpose — a re-link is a new
-      // clarifying act — so the asymmetry is deliberate.)
+      // (`linkOutcome` authors unconditionally on purpose — a re-link
+      // re-asserts the row with the link's own `created_at`, so the pair
+      // stays the same link on every Device — so the asymmetry is
+      // deliberate.)
       if (rows > 0) {
         attachedDatabase.opCapture.tombstone(
           collection: captureOutcomesCollection,
@@ -511,6 +528,41 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
           ..where((l) => l.captureId.equals(captureId)))
         .get();
     return [for (final r in rows) r.outcomeId];
+  }
+
+  /// The Outcome ids this Capture **created** — the ones whose `created_at` is
+  /// the very instant of the link that claims them.
+  ///
+  /// A carve writes the Outcome and its link at one instant
+  /// ([ClarificationService.clarifyCaptureToOutcome] /
+  /// [ClarificationService.carveOutcome]), so the two timestamps are equal for
+  /// an Outcome that came out of this Capture and different for one that was
+  /// already there. That is what lets a retraction delete a carve without
+  /// destroying the user's existing work (#1191).
+  ///
+  /// Compared as instants in Dart rather than as stored text, so the answer
+  /// does not depend on how each side spells a timestamp: an op-log value
+  /// arrives with three fractional digits and a locally authored one may carry
+  /// more, and both still name the same moment.
+  ///
+  /// Deliberately conservative: a link written by an older build, or one whose
+  /// timestamp does not survive a round trip, reads as "not created", and the
+  /// Outcome is kept. Keeping work the Capture may have created is the safe
+  /// direction; deleting work it did not is not.
+  Future<List<String>> outcomeIdsCreatedFrom(String captureId) async {
+    final rows = await (select(captureOutcomes).join([
+      innerJoin(todos, todos.id.equalsExp(captureOutcomes.outcomeId)),
+    ])
+          ..where(captureOutcomes.captureId.equals(captureId)))
+        .get();
+    return [
+      for (final row in rows)
+        if (row
+            .readTable(captureOutcomes)
+            .createdAt
+            .isAtSameMomentAs(row.readTable(todos).createdAt))
+          row.readTable(captureOutcomes).outcomeId,
+    ];
   }
 
   /// The Capture ids still claiming [outcomeId] — the inverse of
