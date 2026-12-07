@@ -28,6 +28,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
+import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/capture_outcomes_section.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
@@ -72,6 +73,16 @@ Future<List<CarvedOutcome>> _readCarved(GtdDatabase db, String captureId) =>
 /// emitting, so `pumpAndSettle` never reaches a quiet frame.
 Future<void> _pumpFrames(WidgetTester tester, {int frames = 20}) async {
   for (var i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+}
+
+/// Drains the real event loop, then draws frames: the picker and the draft
+/// page read the store for real, which bounded fake-frame pumping alone never
+/// sees.
+Future<void> settle(WidgetTester tester, {int rounds = 8}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(() => pumpEventQueue());
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
@@ -422,7 +433,7 @@ void main() {
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
     });
 
-    testWidgets('picking a match merges into the existing Outcome',
+    testWidgets('picking a match and Link only merges into the existing Outcome',
         (tester) async {
       final capture = await _insertCapture(db, 'c1');
       await db.todoDao
@@ -433,7 +444,10 @@ void main() {
       await _pumpFrames(tester);
       expect(find.byKey(const Key('outcome_match_o1')), findsOneWidget);
       await tester.tap(find.byKey(const Key('outcome_match_o1')));
-      await _pumpFrames(tester);
+      await settle(tester);
+      await tester.tap(find.text('Link only'));
+      await settle(tester);
+      await refresh(tester, 'c1');
 
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
       // Merge links, never consumes: the Outcome is untouched and the Capture
@@ -471,6 +485,164 @@ void main() {
       await _pumpFrames(tester);
 
       expect(find.byKey(const Key('outcome_match_o1')), findsNothing);
+    });
+
+    testWidgets("the Capture's own Outcomes do not use up the result page",
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      for (var i = 1; i <= 8; i++) {
+        await db.todoDao.insertOutcome(
+          id: 'x$i',
+          title: 'Ship $i',
+          userId: _userId,
+        );
+        await db.captureDao.linkOutcome('c1', 'x$i', _userId);
+      }
+      await db.todoDao.insertOutcome(
+        id: 'x9',
+        title: 'Ship 9',
+        userId: _userId,
+      );
+      await pumpSection(tester, capture);
+
+      await tester.tap(find.byKey(const Key('add_outcome_call')));
+      await _pumpFrames(tester);
+      await tester.enterText(find.byKey(const Key('outcome_title')), 'Ship');
+      await settle(tester);
+
+      // The Capture's own Outcomes are excluded in the query, so they cannot
+      // fill the eight-row page and hide an eligible Outcome.
+      expect(find.byKey(const Key('outcome_match_x9')), findsOneWidget);
+    });
+  });
+
+  group('adding a Capture to an existing Outcome (#1191)', () {
+    testWidgets('a reworded draft is saved, linked, and does not end the '
+        'clarify act', (tester) async {
+      final capture =
+          await _insertCapture(db, 'c1', title: 'Cork underlay', notes: '6 mm');
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Plan the trip',
+        userId: _userId,
+        notes: 'Measured: 12 m2',
+      );
+      await pumpSection(tester, capture);
+
+      await tester.enterText(find.byKey(const Key('outcome_title')), 'Plan');
+      await _pumpFrames(tester);
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await settle(tester);
+
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('capture_note_draft')))
+            .controller!
+            .text,
+        'Measured: 12 m2\n\nCork underlay\n6 mm',
+      );
+      await tester.enterText(
+        find.byKey(const Key('capture_note_draft')),
+        'Measured: 12 m2\n\nCork underlay, 6 mm',
+      );
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      await refresh(tester, 'c1');
+
+      expect((await db.todoDao.getTodo('o1'))!.notes,
+          'Measured: 12 m2\n\nCork underlay, 6 mm');
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+      // In n-m only the user's own verdict ends the clarify act.
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+      expect(find.byKey(const Key('linked_outcome_o1')), findsOneWidget);
+      expect(find.text('Done with this Capture'), findsOneWidget);
+    });
+
+    testWidgets('the destination works with an empty Outcome field',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1', title: 'Cork underlay');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await pumpSection(tester, capture);
+
+      await tester.tap(find.text('Add to an existing Outcome'));
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'Plan',
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await settle(tester);
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      await refresh(tester, 'c1');
+
+      expect((await db.todoDao.getTodo('o1'))!.notes, 'Cork underlay');
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+    });
+
+    testWidgets('an Outcome this Capture already claims is not offered',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1', title: 'Cork underlay');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+      await pumpSection(tester, capture);
+
+      await tester.tap(find.byKey(const Key('add_outcome_call')));
+      await _pumpFrames(tester);
+      await tester.tap(find.text('Add to an existing Outcome'));
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'Plan',
+      );
+      await settle(tester);
+
+      expect(find.byKey(const Key('outcome_match_o1')), findsNothing);
+      expect(find.text('No matching Outcomes'), findsOneWidget);
+    });
+
+    testWidgets('the destination hides while the form is collapsed',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1', title: 'Cork underlay');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+      await pumpSection(tester, capture);
+
+      expect(find.text('Add to an existing Outcome'), findsNothing);
+    });
+
+    testWidgets('backing out of the draft links nothing and keeps the form',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1', title: 'Cork underlay');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await pumpSection(tester, capture);
+
+      await tester.enterText(find.byKey(const Key('outcome_title')), 'Plan');
+      await _pumpFrames(tester);
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('capture_note_draft')),
+        'Never saved',
+      );
+      await tester.tap(find.byKey(appTitleBarLeadingKey));
+      await settle(tester);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
+      expect((await db.todoDao.getTodo('o1'))!.notes, isNull);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('outcome_title')))
+            .controller!
+            .text,
+        'Plan',
+        reason: 'the half-written form is still there',
+      );
     });
   });
 
@@ -536,7 +708,10 @@ void main() {
       // user picked belongs to the Outcome this form would have created, and
       // the Outcome they linked to is the user's own work.
       await tester.tap(find.byKey(const Key('outcome_match_o1')));
-      await _pumpFrames(tester, frames: 10);
+      await settle(tester);
+      await tester.tap(find.text('Link only'));
+      await settle(tester);
+      await refresh(tester, 'c1');
 
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
       expect((await db.todoDao.getTodo('o1'))!.priority, isNull);

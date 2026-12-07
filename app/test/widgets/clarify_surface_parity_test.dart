@@ -502,6 +502,37 @@ void main() {
     }
   });
 
+  // The Add-to-an-existing-Outcome destination is on the shared card, so it
+  // belongs to every Capture host configuration rather than to one of them
+  // (#1191).
+  group('Add to an existing Outcome shows under every Capture host', () {
+    for (final tagSection in ClarifyTagSection.values) {
+      testWidgets('$tagSection', (tester) async {
+        tester.view.physicalSize = const Size(500, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        final capture = await _insertCapture(db, id: 'x', title: 'Buy milk');
+
+        await tester.pumpWidget(_card(
+          db,
+          capture,
+          tagSection: tagSection,
+          tagHintsStream: tagSection == ClarifyTagSection.editablePickers
+              ? Stream.value(const <Tag>[])
+              : null,
+        ));
+        await _pumpFrames(tester, frames: 5);
+
+        expect(find.text('Add to an existing Outcome'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump(const Duration(milliseconds: 10));
+      });
+    }
+  });
+
   group('the body renders no chrome and never pops', () {
     testWidgets('no Scaffold, AppBar or PopScope of its own', (tester) async {
       // Scoped to descendants of the card, and pumped inside a host Scaffold,

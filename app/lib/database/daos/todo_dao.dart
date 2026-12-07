@@ -963,21 +963,40 @@ AND (
   /// never the verdict they meant. Ordered by title so the same query always
   /// offers the same rows in the same order; [limit] keeps the suggestion list
   /// short enough to scan.
-  Future<List<Todo>> searchOutcomesByTitle(String query, {int limit = 8}) {
+  ///
+  /// [excludedIds] are Outcomes the caller will not accept — the ones the
+  /// Capture already claims. They are excluded **in the query**, before
+  /// [limit] applies: excluding them afterwards would let a handful of
+  /// already-claimed rows fill the whole page and hide every eligible match
+  /// behind them.
+  Future<List<Todo>> searchOutcomesByTitle(
+    String query, {
+    int limit = 8,
+    Set<String> excludedIds = const {},
+  }) {
     final term = query.trim();
     if (term.isEmpty) return Future.value(const []);
     // Escape the LIKE wildcards so a user typing `%` or `_` searches for that
     // character rather than matching everything.
     final escaped =
         term.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
+    final excluded = excludedIds.toList(growable: false);
+    final exclusionClause = excluded.isEmpty
+        ? ''
+        : 'AND todos.id NOT IN (${List.filled(excluded.length, '?').join(', ')}) ';
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE todos.title LIKE ? ESCAPE '\\' "
       'AND todos.done_at IS NULL '
       "AND (todos.intent IS NULL OR todos.intent != 'trash') "
+      '$exclusionClause'
       'ORDER BY todos.title '
       'LIMIT ?',
-      variables: [Variable('%$escaped%'), Variable<int>(limit)],
+      variables: [
+        Variable('%$escaped%'),
+        for (final id in excluded) Variable<String>(id),
+        Variable<int>(limit),
+      ],
       readsFrom: {todos, actions},
     ).get().then((rows) => rows.map((r) => todos.map(r.data)).toList());
   }

@@ -382,6 +382,10 @@ Widget _captureHarness(
   // exercised by clarify_surface_parity_test.dart.
   ClarifyTagSection tagSection = ClarifyTagSection.editablePickers,
   Future<void> Function({required String title, String? notes})? onMakeHabit,
+  // The host's exit after a Capture is completed without choosing a routing
+  // destination. Held open by tests that need to observe the card while the
+  // exit is still running.
+  Future<void> Function()? onCaptureCompleted,
   // The clarify-mode preference, when a test needs to flip it under an open
   // card. Left null everywhere else, where the real notifier's default
   // (`oneToOne`) is what every other test in this file exercises.
@@ -421,6 +425,7 @@ Widget _captureHarness(
           onAfterRoute: onAfterRoute,
           retention: retention,
           onMakeHabit: onMakeHabit,
+          onCaptureCompleted: onCaptureCompleted,
         ),
       ),
     ),
@@ -516,6 +521,247 @@ void main() {
       await _pumpFrames(tester, frames: 5);
 
       expect(find.textContaining("It's still in your Inbox"), findsOneWidget);
+    });
+  });
+
+  group('ClarifyCard — Add to an existing Outcome (#1191)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    /// Drains the real event loop, then draws frames: the picker and the
+    /// draft page read the store for real.
+    Future<void> settle(WidgetTester tester, {int rounds = 8}) async {
+      for (var i = 0; i < rounds; i++) {
+        await tester.runAsync(() => pumpEventQueue());
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    testWidgets('sits after Someday and above the Habit button', (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        onMakeHabit: ({required title, notes}) async {},
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollTo(tester, 'Add to an existing Outcome');
+
+      expect(
+        _topOf(tester, 'Someday'),
+        lessThan(_topOf(tester, 'Add to an existing Outcome')),
+      );
+      expect(
+        _topOf(tester, 'Add to an existing Outcome'),
+        lessThan(_topOf(tester, 'Make it a Habit')),
+      );
+      expect(
+        _topOf(tester, 'Make it a Habit'),
+        lessThan(_topOf(tester, 'Already done')),
+      );
+    });
+
+    testWidgets('is absent on the Outcome shape', (tester) async {
+      final todo = await _insertInboxTodo(db, id: 'o1', title: 'Existing');
+      await tester.pumpWidget(_harness(db, todo: todo));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollTo(tester, 'Someday');
+
+      expect(find.text('Add to an existing Outcome'), findsNothing);
+    });
+
+    testWidgets('is disabled while the title is blank', (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+      await tester.enterText(find.byKey(const Key('clarify_title')), '   ');
+      await _pumpFrames(tester, frames: 3);
+
+      await _scrollTo(tester, 'Add to an existing Outcome');
+      final button = tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('Add to an existing Outcome'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+
+      expect(button.onPressed, isNull);
+    });
+
+    testWidgets('carries the title reworded on the card into the draft',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Floor the hallway',
+        userId: _userId,
+        notes: 'Measured: 12 m2',
+      );
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+
+      await tester.enterText(
+        find.byKey(const Key('clarify_title')),
+        'Try the cork underlay',
+      );
+      await _pumpFrames(tester, frames: 3);
+
+      await _scrollAndTap(tester, 'Add to an existing Outcome');
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'hall',
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await settle(tester);
+
+      final draft = tester
+          .widget<TextField>(find.byKey(const Key('capture_note_draft')))
+          .controller!
+          .text;
+      expect(draft, 'Measured: 12 m2\n\nTry the cork underlay');
+      // Nothing is written until Save.
+      expect((await db.todoDao.getTodo('o1'))!.notes, 'Measured: 12 m2');
+    });
+
+    testWidgets('does not offer an Outcome the Capture already claims',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Floor the hallway',
+        userId: _userId,
+        notes: 'Measured: 12 m2',
+      );
+      await db.captureDao.linkOutcome('x', 'o1', _userId);
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollAndTap(tester, 'Add to an existing Outcome');
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'hall',
+      );
+      await settle(tester);
+
+      expect(find.byKey(const Key('outcome_match_o1')), findsNothing);
+      expect(find.text('No matching Outcomes'), findsOneWidget);
+    });
+
+    testWidgets('keeps destinations disabled while the host exit runs',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Floor the hallway',
+        userId: _userId,
+        notes: 'Measured: 12 m2',
+      );
+      final hostExit = Completer<void>();
+      addTearDown(() {
+        if (!hostExit.isCompleted) hostExit.complete();
+      });
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        onCaptureCompleted: () => hostExit.future,
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollAndTap(tester, 'Add to an existing Outcome');
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')),
+        'hall',
+      );
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('outcome_match_o1')));
+      await settle(tester);
+      await tester.tap(find.text('Save'));
+      // Long enough for the draft's own exit transition, while the host exit
+      // below stays parked.
+      await settle(tester, rounds: 30);
+
+      expect(find.byKey(const Key('capture_note_draft')), findsNothing);
+      for (final label in [
+        'Someday',
+        'Add to an existing Outcome',
+        'Already done',
+      ]) {
+        final button = tester.widget<OutlinedButton>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.byType(OutlinedButton),
+          ),
+        );
+        expect(button.onPressed, isNull, reason: '$label stayed enabled');
+      }
+
+      hostExit.complete();
+      await settle(tester);
+    });
+
+    testWidgets('a tap already on its way does not open the picker while a '
+        'write of this Capture runs', (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      final habitGate = Completer<void>();
+      addTearDown(() {
+        if (!habitGate.isCompleted) habitGate.complete();
+      });
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        onMakeHabit: ({required title, notes}) => habitGate.future,
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollTo(tester, 'Add to an existing Outcome');
+      final addButton = tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('Add to an existing Outcome'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      final onPressed = addButton.onPressed;
+      expect(onPressed, isNotNull);
+
+      // Another write of this Capture starts: the Habit button's save is
+      // parked, so the card is busy.
+      await _scrollAndTap(tester, 'Make it a Habit');
+      await _pumpFrames(tester, frames: 5);
+
+      // The tap that was already on its way now arrives.
+      onPressed!();
+      await settle(tester);
+
+      expect(find.byKey(const Key('outcome_picker_search')), findsNothing,
+          reason: 'the picker opened while a write was running');
+      expect(find.text('Add to an existing Outcome'), findsOneWidget);
+
+      habitGate.complete();
+      await settle(tester);
+    });
+
+    testWidgets('a failure to read the Capture\'s links is reported',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await tester.pumpWidget(_captureHarness(db, capture: capture));
+      await _pumpFrames(tester, frames: 5);
+
+      // The read of the Capture's links fails: the table is gone.
+      await db.customStatement('DROP TABLE capture_outcomes');
+
+      await _scrollAndTap(tester, 'Add to an existing Outcome');
+      await settle(tester);
+
+      expect(find.textContaining("Couldn't open your Outcomes"), findsOneWidget);
+      expect(find.byKey(const Key('outcome_picker_search')), findsNothing);
     });
   });
 

@@ -57,11 +57,13 @@ import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
 import 'async_subject.dart';
 import 'autosaved_field.dart';
+import 'capture_note_draft_screen.dart';
 import 'capture_outcomes_section.dart';
 import 'clarify_retention.dart';
 import 'clarify_shared_widgets.dart';
 import 'meta_chip.dart' show MetaChip, formatDueDateLabel;
 import 'context_tag_picker.dart';
+import 'outcome_picker_sheet.dart';
 import 'place_picker_sheet.dart';
 import 'process_to_handlers.dart';
 import 'project_picker.dart';
@@ -79,6 +81,16 @@ const _kTextSaveFailedMessage =
 /// Shown when [ClarifyCard.onMakeHabit] throws; nothing was written.
 const _kMakeHabitFailedMessage =
     "Couldn't make it a Habit. It's still in your Inbox.";
+
+/// Shown when the save landed but the host's own exit did not. The notes and
+/// the link are written, so "try again" would be wrong advice — what failed
+/// is finishing up, not the clarification.
+const _kFinishUpFailedMessage = 'Saved, but finishing up failed.';
+
+/// Shown when the Outcomes the Capture already claims cannot be read, so the
+/// picker never opens. Nothing was written.
+const _kPickerFailedMessage =
+    "Couldn't open your Outcomes. The Capture is still in your Inbox.";
 
 /// What a clarify surface does with the subject's tags — and, inseparably, how
 /// it reads them.
@@ -223,6 +235,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// True while [ClarifyCard.onMakeHabit] runs.
   bool _makingHabit = false;
 
+  /// True while the picker or the note draft this card opened is in front of
+  /// the user. A second tap must not open a second one.
+  bool _addingToExisting = false;
+
   /// How many routing writes the bar or the n-m Outcome section has in flight
   /// on this Capture. Kept apart from [_makingHabit] so one write finishing
   /// cannot clear the other's busy state for the host.
@@ -237,7 +253,8 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   bool get _routingBusy => _routingInFlight > 0;
 
-  bool get _anyCaptureWriteBusy => _makingHabit || _routingBusy || _carveBusy;
+  bool get _anyCaptureWriteBusy =>
+      _makingHabit || _addingToExisting || _routingBusy || _carveBusy;
 
   void _emitBusy() => widget.onProcessingChanged?.call(_anyCaptureWriteBusy);
 
@@ -1138,7 +1155,12 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           child: ProcessToHandlers(
             subject: subject,
             titleAsActionOnWaitingFor: true,
-            disabled: disabled,
+            // A saved draft has already clarified the Capture. Until the
+            // host's exit finishes, every destination must stay closed so a
+            // second act cannot land on the same Capture.
+            disabled: _addingToExisting
+                ? ProcessAction.values.toSet()
+                : disabled,
             // The `nextActionDialog` modifier is now on for **both** arms (issue
             // #723). On a **Capture** it opens seeded from the title mirror. On an
             // **Outcome** it offers the planned queue for one-tap promotion and,
@@ -1159,14 +1181,18 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             liveTitle: () async => _titleCtrl?.text.trim(),
             // The Habit button is drawn by the bar, so it sits among the
             // destinations — after Someday, before the closing verdict
-            // (#1066). The card still owns the button and its rule.
-            afterSomeday: widget.onMakeHabit == null
-                ? null
-                : _makeHabitButton(
-                    enabled: !_titleIsBlank,
-                    title: () => _titleCtrl?.text ?? '',
-                    notes: () => _notesCtrl?.text,
-                  ),
+            // (#1066). The card still owns the button and its rule. On a
+            // Capture the slot also carries **Add to an existing Outcome**
+            // (#1191), directly after Someday and above the Habit button.
+            afterSomeday: _isCapture
+                ? _captureAfterSomeday()
+                : widget.onMakeHabit == null
+                    ? null
+                    : _makeHabitButton(
+                        enabled: !_titleIsBlank,
+                        title: () => _titleCtrl?.text ?? '',
+                        notes: () => _notesCtrl?.text,
+                      ),
           ),
         ),
       ],
@@ -1337,6 +1363,94 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         ),
       ],
     );
+  }
+
+  /// The Capture shape's slot after Someday: **Add to an existing Outcome**,
+  /// and the Habit button under it when the host offers one.
+  Widget _captureAfterSomeday() {
+    final add = AddToExistingOutcomeButton(
+      enabled: !_titleIsBlank && !_anyCaptureWriteBusy,
+      onTap: () => unawaited(_addToExistingOutcome()),
+    );
+    if (widget.onMakeHabit == null) return add;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        add,
+        const SizedBox(height: 8),
+        _makeHabitButton(
+          enabled: !_titleIsBlank,
+          title: () => _titleCtrl?.text ?? '',
+          notes: () => _notesCtrl?.text,
+        ),
+      ],
+    );
+  }
+
+  /// Puts this Capture's text into the notes of an Outcome that already
+  /// exists (#1191).
+  ///
+  /// The picker and the draft page write nothing until the user saves, so
+  /// every exit short of Save leaves the Capture in the Inbox and the Outcome
+  /// as it was. Only a saved draft completes the clarification, and then the
+  /// host's own exit runs — the same one the n-m verdict uses, which records
+  /// no routing because none was chosen.
+  Future<void> _addToExistingOutcome() async {
+    // Another write of this Capture (a routing verdict, a carve, the Habit
+    // button) owns the Capture while it runs. The button's enabled state
+    // already reflects that, but a tap that was already on its way is not
+    // rejected by it, so the guard is repeated here.
+    if (_addingToExisting || _anyCaptureWriteBusy) return;
+    setState(() => _addingToExisting = true);
+    _emitBusy();
+    try {
+      // An Outcome this Capture already claims would append the same text a
+      // second time, so it is not offered. A ceremony Back can return to this
+      // card after the link has landed.
+      final Set<String> linkedOutcomeIds;
+      try {
+        linkedOutcomeIds = (await ref
+                .read(databaseProvider)
+                .captureDao
+                .outcomeIdsForCapture(_subjectId))
+            .toSet();
+      } catch (_) {
+        // The read failed, so the picker would offer an Outcome the Capture
+        // already claims. Report it instead: the Capture and its Outcomes are
+        // exactly as they were.
+        if (mounted) _report(_kPickerFailedMessage);
+        return;
+      }
+      if (!mounted) return;
+      final outcome = await showOutcomePickerSheet(
+        context,
+        excludedOutcomeIds: linkedOutcomeIds,
+      );
+      if (outcome == null || !mounted) return;
+      // The card's live text, not the row's: a rewording made here must reach
+      // the Outcome's notes.
+      final saved = await openCaptureNoteDraft(
+        context,
+        captureId: _subjectId,
+        outcomeId: outcome.id,
+        captureTitle: _titleCtrl?.text ?? '',
+        captureNotes: _notesCtrl?.text,
+        completesClarification: true,
+      );
+      if (!saved || !mounted) return;
+      try {
+        await _onCaptureCompleted();
+      } catch (_) {
+        _report(_kFinishUpFailedMessage);
+      }
+    } finally {
+      // The flag is cleared whether or not the card is still mounted: the
+      // host's exit may have removed it, and the busy signal has to be
+      // released either way or the host stays locked.
+      _addingToExisting = false;
+      if (mounted) setState(() {});
+      _emitBusy();
+    }
   }
 
   Widget _makeHabitButton({

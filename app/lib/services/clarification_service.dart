@@ -44,6 +44,26 @@ class CaptureNotFoundError extends StateError {
   CaptureNotFoundError(String captureId) : super('Capture $captureId not found');
 }
 
+/// Thrown by a write whose Outcome is no longer in local storage. The check
+/// runs inside the write's transaction, which the throw rolls back.
+///
+/// Typed so a screen can tell a **vanished item** from a transient write
+/// failure: a vanished item is terminal and offers no retry, because every
+/// retry would fail the same way.
+class OutcomeNotFoundError extends StateError {
+  OutcomeNotFoundError(String outcomeId) : super('Outcome $outcomeId not found');
+}
+
+/// Thrown when the Outcome's notes changed on another Device while a draft
+/// was open, so the draft would overwrite that change.
+///
+/// The write is rolled back and the draft stays open, so the user can decide
+/// what to do with their text.
+class OutcomeNotesConflictError extends StateError {
+  OutcomeNotesConflictError(String outcomeId)
+      : super('Outcome $outcomeId changed while the draft was open');
+}
+
 /// Interface for every write the clarification UI flows perform, plus the
 /// reads those flows need to guard their writes (row-existence pre-checks,
 /// person-tag pre-seeding for the Waiting For picker).
@@ -169,6 +189,47 @@ abstract class ClarificationService {
     DateTime? now,
   });
 
+  /// Writes the Capture [captureId] into the **notes of the existing Outcome**
+  /// [outcomeId] and links the two — the "Add to an existing Outcome" path
+  /// (#1191). In one transaction:
+  ///
+  /// 1. When [completesClarification] (1-1 mode), drops every other Outcome
+  ///    this Capture claims — keeping 1-1's "at most one Outcome" after a
+  ///    Ceremony Back, and never the Outcome just picked.
+  /// 2. Writes [outcomeNotes] — the whole text the user saved, trimmed — onto
+  ///    the Outcome, stamping `last_clarified_at` as any notes edit does. It is
+  ///    written even when the text is unchanged: saving *is* the clarifying
+  ///    act.
+  /// 3. Links the Capture to the Outcome (`capture_outcomes` provenance).
+  /// 4. When [completesClarification], stamps `captures.clarified_at` so the
+  ///    Capture leaves the Inbox.
+  ///
+  /// In n-m mode ([completesClarification] false) nothing is dropped and the
+  /// Capture stays in the Inbox until the user's explicit verdict, exactly as
+  /// [carveOutcome] and [mergeIntoOutcome] leave it (CONTEXT.md § GTD Core).
+  ///
+  /// Creates no Outcome, and never writes the Capture's own text (ADR-0023).
+  /// [now] is injectable for deterministic testing.
+  ///
+  /// [expectedOutcomeNotes] is the Outcome's notes as the caller read them,
+  /// and [checkOutcomeNotes] says whether to hold the write against them.
+  /// When the check is on and the stored notes differ, the write throws
+  /// [OutcomeNotesConflictError] and nothing is written: another Device
+  /// changed the notes while the draft was open, and the draft must not
+  /// overwrite that change without the user's say-so. The check compares the
+  /// **stored** notes with the ones that were read, so the user may still
+  /// edit or clear the whole draft.
+  Future<void> addCaptureAsNote(
+    String captureId,
+    String outcomeId, {
+    required String outcomeNotes,
+    required bool completesClarification,
+    required String userId,
+    DateTime? now,
+    String? expectedOutcomeNotes,
+    bool checkOutcomeNotes = false,
+  });
+
   /// Retracts this Capture's claim on [outcomeId].
   ///
   /// The link always goes. Whether the Outcome goes with it depends on where
@@ -180,6 +241,9 @@ abstract class ClarificationService {
   ///
   /// Even with [deleteCarved] the delete is gated on no *other* Capture
   /// claiming the Outcome, for the reason [_dropOwnOutcomes] documents.
+  ///
+  /// This method deletes on the caller's word alone; [_dropOwnOutcomes] asks
+  /// the storage instead (see [CaptureDao.outcomeIdsCreatedFrom]).
   Future<void> unlinkOutcome(
     String captureId,
     String outcomeId, {
@@ -390,7 +454,7 @@ class DaoClarificationService implements ClarificationService {
         timeEstimate: action?.timeEstimateMinutes,
         dueDate: dueDate,
         priority: priority,
-        now: now,
+        now: ts,
       );
       for (final tagId in tagIds) {
         await _db.tagDao.assignTag(id, tagId, userId);
@@ -473,7 +537,10 @@ class DaoClarificationService implements ClarificationService {
           actionChanged = actionChanged || changed;
         }
       }
-      await _db.captureDao.linkOutcome(captureId, id, userId, at: now);
+      // One instant for the Outcome and its link: that equality is what marks
+      // the Outcome as this Capture's own carve, so a later retraction may
+      // delete it (see [CaptureDao.outcomeIdsCreatedFrom]).
+      await _db.captureDao.linkOutcome(captureId, id, userId, at: ts);
       await _db.captureDao.stampClarified(captureId, at: now);
     });
     // The Place and time writes touched the Action row (and, for a pin, a `places` row),
@@ -499,21 +566,38 @@ class DaoClarificationService implements ClarificationService {
     });
   }
 
-  /// Unlinks every Outcome [captureId] currently claims and deletes the ones
-  /// left with **no other Capture** pointing at them.
+  /// Unlinks every Outcome [captureId] currently claims except
+  /// [keepOutcomeId], and deletes the ones **this Capture created** and no
+  /// other Capture claims.
   ///
   /// Capture↔Outcome is many-to-many: a merge (issue #184 Phase 3) links
   /// several Captures to one shared Outcome. Re-routing or discarding one of
   /// those Captures must retract only *its own* claim — hard-deleting a shared
   /// Outcome would destroy another Capture's clarified work (and cascade its
   /// provenance links away). So the delete is gated on the post-unlink link
-  /// count: an Outcome nobody else claims was carved by this Capture alone and
-  /// is safe to drop; a still-claimed one survives, merely unlinked.
+  /// count: an Outcome nobody else claims and that this Capture carved is safe
+  /// to drop; a still-claimed one survives, merely unlinked.
+  ///
+  /// **An Outcome that existed before the link is only unlinked** (#1191). The
+  /// orphan gate alone cannot tell a carve from an existing Outcome the
+  /// Capture was added to, and with "Add to an existing Outcome" the second
+  /// kind is one Back-and-reroute away from being deleted. Provenance answers
+  /// it: a carve writes the Outcome and its link at one instant, so only an
+  /// Outcome whose `created_at` is the link's own moment is this Capture's to
+  /// delete ([CaptureDao.outcomeIdsCreatedFrom]). A link an older build wrote
+  /// counts as "not created", which keeps the Outcome — the safe direction.
   ///
   /// Callers must already be inside the write transaction.
-  Future<void> _dropOwnOutcomes(String captureId) async {
+  Future<void> _dropOwnOutcomes(String captureId, {String? keepOutcomeId}) async {
+    final created = (await _db.captureDao.outcomeIdsCreatedFrom(captureId))
+        .toSet();
     for (final oid in await _db.captureDao.outcomeIdsForCapture(captureId)) {
-      await _retractClaim(captureId, oid, deleteIfOrphaned: true);
+      if (oid == keepOutcomeId) continue;
+      await _retractClaim(
+        captureId,
+        oid,
+        deleteIfOrphaned: created.contains(oid),
+      );
     }
   }
 
@@ -557,6 +641,7 @@ class DaoClarificationService implements ClarificationService {
     DateTime? now,
   }) async {
     final id = outcomeId ?? uuid.v4();
+    final ts = (now ?? DateTime.now()).toUtc();
     return _db.capturing(() async {
       // Same commit-time guard as clarifyCaptureToOutcome: a Capture that
       // vanished between render and tap must not mint an orphan Outcome behind
@@ -575,7 +660,7 @@ class DaoClarificationService implements ClarificationService {
         timeEstimate: action?.timeEstimateMinutes,
         dueDate: dueDate,
         priority: priority,
-        now: now,
+        now: ts,
       );
       for (final tagId in tagIds) {
         await _db.tagDao.assignTag(id, tagId, userId);
@@ -591,7 +676,9 @@ class DaoClarificationService implements ClarificationService {
           now: now,
         );
       }
-      await _db.captureDao.linkOutcome(captureId, id, userId, at: now);
+      // One instant for the Outcome and its link — see
+      // [CaptureDao.outcomeIdsCreatedFrom].
+      await _db.captureDao.linkOutcome(captureId, id, userId, at: ts);
       return id;
     });
   }
@@ -611,9 +698,58 @@ class DaoClarificationService implements ClarificationService {
       // vanish the same way. Guard it too rather than writing a link whose FK
       // has no target.
       if (await _db.todoDao.getTodo(outcomeId) == null) {
-        throw StateError('Outcome $outcomeId not found');
+        throw OutcomeNotFoundError(outcomeId);
       }
       await _db.captureDao.linkOutcome(captureId, outcomeId, userId, at: now);
+    });
+  }
+
+  @override
+  Future<void> addCaptureAsNote(
+    String captureId,
+    String outcomeId, {
+    required String outcomeNotes,
+    required bool completesClarification,
+    required String userId,
+    DateTime? now,
+    String? expectedOutcomeNotes,
+    bool checkOutcomeNotes = false,
+  }) async {
+    final ts = (now ?? DateTime.now()).toUtc();
+    await _db.capturing(() async {
+      // Both sides are snapshot-driven picks, so either can vanish between
+      // render and tap — guard them inside the transaction, as
+      // [mergeIntoOutcome] does, rather than writing against a row that is
+      // gone.
+      if (await _db.captureDao.getCapture(captureId) == null) {
+        throw CaptureNotFoundError(captureId);
+      }
+      final outcome = await _db.todoDao.getTodo(outcomeId);
+      if (outcome == null) {
+        throw OutcomeNotFoundError(outcomeId);
+      }
+      // Another Device may have changed these notes while the draft was open.
+      // The write below would replace that change without a word, so it is
+      // held back and the caller is told the draft conflicts.
+      if (checkOutcomeNotes && outcome.notes != expectedOutcomeNotes) {
+        throw OutcomeNotesConflictError(outcomeId);
+      }
+      if (completesClarification) {
+        await _dropOwnOutcomes(captureId, keepOutcomeId: outcomeId);
+      }
+      final notes = outcomeNotes.trim();
+      // Always written, even when the text is unchanged: saving is the
+      // clarifying act, and the stamp it carries is part of the feature.
+      await _db.todoDao.updateFields(
+        outcomeId,
+        notes: notes.isEmpty ? null : notes,
+        clearNotes: notes.isEmpty,
+        now: ts,
+      );
+      await _db.captureDao.linkOutcome(captureId, outcomeId, userId, at: ts);
+      if (completesClarification) {
+        await _db.captureDao.stampClarified(captureId, at: ts);
+      }
     });
   }
 

@@ -15,10 +15,13 @@
 /// **One field, two verbs.** The form's Outcome field is the whole merge
 /// affordance: typing matches live Outcomes by title, and picking one *links*
 /// this Capture to work that already exists — merge links, it never consumes.
-/// A trailing `Create "…"` row keeps what was typed and carves a new Outcome
-/// instead. There are deliberately no separate "new" and "link existing"
-/// controls: splitting one Capture into several Outcomes and merging several
-/// Captures into one are the same gesture, so they get the same control.
+/// Picking a match opens that Outcome's notes with the Capture's text added as
+/// an editable draft, written only when the user saves; **Link only** on that
+/// draft keeps the bare link. A trailing `Create "…"` row keeps what was typed
+/// and carves a new Outcome instead. There are deliberately no separate "new"
+/// and "link existing" controls: splitting one Capture into several Outcomes
+/// and merging several Captures into one are the same gesture, so they get the
+/// same control.
 ///
 /// **Routing narrows to four destinations.** Next Action / Waiting For /
 /// Someday / Already done, with Trash parameterised out of the shared
@@ -44,6 +47,8 @@
 /// (ARCHITECTURE.md § Sync Engine).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -51,12 +56,14 @@ import '../database/daos/capture_dao.dart' show CarvedOutcome;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
 import '../models/outcome_priority.dart';
-import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../services/clarification_service.dart';
 import 'async_list.dart';
+import 'capture_note_draft_screen.dart';
 import 'clarify_shared_widgets.dart';
+import 'outcome_picker_sheet.dart'
+    show OutcomeMatchTile, showOutcomePickerSheet;
 import 'outcome_row.dart';
 import 'meta_chip.dart';
 import 'process_to_handlers.dart';
@@ -178,6 +185,10 @@ class _CaptureOutcomesSectionState
   /// True while one of this surface's own writes is in flight.
   bool _busy = false;
 
+  /// True while the picker or the note draft this surface opened is in front
+  /// of the user. A second tap must not open a second one.
+  bool _addingToExisting = false;
+
   /// Set when one of those writes fails, cleared when the next one starts.
   String? _error;
 
@@ -221,7 +232,13 @@ class _CaptureOutcomesSectionState
       found = await ref
           .read(databaseProvider)
           .todoDao
-          .searchOutcomesByTitle(query);
+          .searchOutcomesByTitle(
+            query,
+            // The Capture's own Outcomes are not suggestions: they are
+            // already linked. Excluding them in the query keeps them from
+            // using up the eight-row page and hiding an eligible Outcome.
+            excludedIds: _knownOutcomeIds,
+          );
     } catch (_) {
       // A failed *search* costs the user their merge suggestions, not their
       // clarification: what they typed still names a new Outcome, and routing
@@ -256,16 +273,45 @@ class _CaptureOutcomesSectionState
     }
   }
 
-  /// Links the Capture to an Outcome that already exists, and closes the form
-  /// over it — the merge is the whole act, so there is nothing left to route.
-  Future<void> _merge(Todo outcome) => _run(() async {
-        await _clarification.mergeIntoOutcome(
-          widget.capture.id,
-          outcome.id,
-          userId: ref.read(currentUserIdProvider),
+  /// Adds this Capture to an Outcome that already exists (#1191): the picker
+  /// finds one when no id is given, and the draft page opens with that
+  /// Outcome's notes and the Capture's text added.
+  ///
+  /// Nothing is written until the user saves there, so every exit short of
+  /// Save leaves the form as it was. In n-m mode saving writes the notes and
+  /// the link and does **not** end the clarify act — only the user's own
+  /// verdict does that — so a saved draft collapses the form and lets the
+  /// Outcome join the list.
+  Future<void> _addToExisting({String? outcomeId}) async {
+    if (_busy || _hostLocked || _addingToExisting) return;
+    _addingToExisting = true;
+    try {
+      var id = outcomeId;
+      if (id == null) {
+        final picked = await showOutcomePickerSheet(
+          context,
+          // An Outcome this Capture already claims would be a no-op row.
+          excludedOutcomeIds: _knownOutcomeIds,
         );
-        _resetForm(open: false);
-      });
+        if (picked == null || !mounted) return;
+        id = picked.id;
+      }
+      // The Capture's own text: in n-m the Capture is the record of what was
+      // thought, and the form's fields describe a *new* Outcome.
+      final saved = await openCaptureNoteDraft(
+        context,
+        captureId: widget.capture.id,
+        outcomeId: id,
+        captureTitle: widget.capture.title,
+        captureNotes: widget.capture.notes,
+        completesClarification: false,
+      );
+      if (!saved || !mounted) return;
+      _resetForm(open: false);
+    } finally {
+      _addingToExisting = false;
+    }
+  }
 
   /// Retracts this Capture's claim on [outcomeId] — deleting it when this
   /// session carved it, detaching it when it pre-existed.
@@ -352,6 +398,25 @@ class _CaptureOutcomesSectionState
       ids.where((id) => !_idsBeforeCarve.contains(id)),
     );
     _resetForm(open: false);
+  }
+
+  /// The slot after Someday while the form is open: **Add to an existing
+  /// Outcome** (#1191), with the host's own button under it.
+  ///
+  /// Unlike the destinations it needs no title in the form — it creates no
+  /// Outcome, and the Capture's own text is what it carries. It hides with
+  /// the form: with the form collapsed there is nothing to add to.
+  Widget _afterSomedaySlot() {
+    final add = AddToExistingOutcomeButton(
+      enabled: !_busy,
+      onTap: () => unawaited(_addToExisting()),
+    );
+    final host = widget.afterSomeday;
+    if (host == null) return add;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [add, const SizedBox(height: 8), host],
+    );
   }
 
   @override
@@ -461,7 +526,8 @@ class _CaptureOutcomesSectionState
                         if (!linkedIds.contains(m.id)) m,
                     ],
                     enabled: !_busy,
-                    onMerge: _merge,
+                    onMerge: (match) =>
+                        unawaited(_addToExisting(outcomeId: match.id)),
                   ),
           ),
         const SizedBox(height: 20),
@@ -485,7 +551,7 @@ class _CaptureOutcomesSectionState
           onCompleted: widget.onCompleted,
           onRoutingBusyChanged: widget.onRoutingBusyChanged,
           isHostLocked: widget.isHostLocked,
-          afterSomeday: widget.afterSomeday,
+          afterSomeday: formOpen ? _afterSomedaySlot() : widget.afterSomeday,
         ),
       ],
     );
@@ -805,13 +871,10 @@ class _Suggestions extends StatelessWidget {
       child: Column(
         children: [
           for (final match in matches)
-            ListTile(
-              key: Key('outcome_match_${match.id}'),
-              dense: true,
-              leading: const Icon(Icons.link, size: 18, color: _textGray),
-              title: Text(match.title, style: const TextStyle(fontSize: 14)),
+            OutcomeMatchTile(
+              outcome: match,
               enabled: enabled,
-              onTap: enabled ? () => onMerge(match) : null,
+              onTap: () => onMerge(match),
             ),
           // Last, and present whenever anything is typed: the field must never
           // dead-end on "none of these is what I meant". Not tappable — the
