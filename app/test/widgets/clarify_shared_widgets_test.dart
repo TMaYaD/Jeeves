@@ -74,6 +74,63 @@ void main() {
     expect(selected, 480);
   });
 
+  testWidgets('the seven estimate options share one row at 320dp', (
+    tester,
+  ) async {
+    const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+
+    for (final scale in [1.0, 2.0]) {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: ClarifyEstimatePicker(
+                selectedMinutes: null,
+                onSelect: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double? top;
+      var left = -1.0;
+      for (final label in labels) {
+        final rect = tester.getRect(
+          find.widgetWithText(ClarifyEstimateChip, label),
+        );
+        if (top != null) {
+          expect(rect.top, top,
+              reason: '$label shares the row of the options before it '
+                  'at $scale× text');
+        }
+        expect(rect.left, greaterThan(left),
+            reason: '$label comes after the option before it at $scale× text');
+        top = rect.top;
+        left = rect.left;
+      }
+      expect(
+        tester.getRect(find.widgetWithText(ClarifyEstimateChip, '8h')).right,
+        lessThanOrEqualTo(304),
+        reason: 'the row stays inside the 16dp margins at $scale× text',
+      );
+      expect(tester.takeException(), isNull,
+          reason: 'the seven options overflow at $scale× text');
+    }
+  });
+
   testWidgets('priority picker selects and clears the same option', (
     tester,
   ) async {

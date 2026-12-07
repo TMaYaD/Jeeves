@@ -1716,6 +1716,34 @@ void main() {
       expect(confirm.left, greaterThanOrEqualTo(0.0));
       expect(confirm.right, lessThanOrEqualTo(320.0));
       expect(confirm.width, greaterThan(0.0));
+
+      // The seven estimate options share one row in the sheet at this width.
+      const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+      final picker = find.byKey(const Key('plan_action_estimate'));
+      double? top;
+      var left = -1.0;
+      for (final label in labels) {
+        final rect = tester.getRect(find.descendant(
+          of: picker,
+          matching: find.widgetWithText(ClarifyEstimateChip, label),
+        ));
+        if (top != null) {
+          expect(rect.top, top, reason: '$label shares the row');
+        }
+        expect(rect.left, greaterThan(left), reason: '$label comes after');
+        top = rect.top;
+        left = rect.left;
+      }
+      expect(
+        tester
+            .getRect(find.descendant(
+              of: picker,
+              matching: find.widgetWithText(ClarifyEstimateChip, '8h'),
+            ))
+            .right,
+        lessThanOrEqualTo(320.0),
+      );
+
       expect(tester.takeException(), isNull,
           reason: 'no RenderFlex overflow laying out the sheet at 320dp');
     });

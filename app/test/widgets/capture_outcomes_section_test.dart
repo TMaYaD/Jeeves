@@ -222,8 +222,9 @@ void main() {
     // Leaves the link stream silent, so the surface stays on the loading
     // state and the test can drive it to error or to a first value itself.
     bool seedLinks = true,
+    Size viewSize = const Size(1200, 4000),
   }) async {
-    tester.view.physicalSize = const Size(1200, 4000);
+    tester.view.physicalSize = viewSize;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(ProviderScope(
@@ -577,6 +578,46 @@ void main() {
       expect(outcome.energyLevel, 'high');
       expect(outcome.timeEstimate, 60);
       expect(outcome.intent, 'next');
+    });
+
+    testWidgets('the estimate options share one row at 320dp', (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await pumpSection(tester, capture, viewSize: const Size(320, 4000));
+
+      const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+      final picker = find.byType(ClarifyEstimatePicker);
+      expect(picker, findsOneWidget);
+
+      double? top;
+      var left = -1.0;
+      for (final label in labels) {
+        final rect = tester.getRect(find.descendant(
+          of: picker,
+          matching: find.widgetWithText(ClarifyEstimateChip, label),
+        ));
+        if (top != null) {
+          expect(rect.top, top, reason: '$label shares the row');
+        }
+        expect(rect.left, greaterThan(left), reason: '$label comes after');
+        top = rect.top;
+        left = rect.left;
+      }
+      expect(
+        tester
+            .getRect(find.descendant(
+              of: picker,
+              matching: find.widgetWithText(ClarifyEstimateChip, '8h'),
+            ))
+            .right,
+        lessThanOrEqualTo(320),
+      );
+      // The Capture form's own PROCESS TO bar already overflows at 320dp, so
+      // the check here is that the estimate row is not the thing that does.
+      final error = tester.takeException();
+      if (error != null) {
+        expect('$error', isNot(contains('clarify_shared_widgets.dart')),
+            reason: 'the estimate row itself lays out clean at 320dp');
+      }
     });
 
     testWidgets('the routing destination lands on the carve', (tester) async {

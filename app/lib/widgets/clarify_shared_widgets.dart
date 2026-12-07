@@ -263,7 +263,11 @@ class ClarifyPriorityPicker extends StatelessWidget {
   }
 }
 
-/// The shared estimate ladder. Tapping the selected option clears it.
+/// The shared estimate picker: the coarse options in one row.
+///
+/// All seven options share one row at every width: each chip takes an equal
+/// share of the row and its label shrinks to fit rather than wrapping, so the
+/// picker cannot overflow on a narrow screen.
 class ClarifyEstimatePicker extends StatelessWidget {
   const ClarifyEstimatePicker({
     super.key,
@@ -275,16 +279,24 @@ class ClarifyEstimatePicker extends StatelessWidget {
   final ValueChanged<int?> onSelect;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
+  Widget build(BuildContext context) => Row(
+    // The chips are aligned to the top of the row, so every option starts at
+    // the same height even when its label had to shrink.
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      for (final minutes in kEstimateOptionsMinutes)
-        ClarifyEstimateChip(
-          label: formatMinutesLabel(minutes),
-          selected: selectedMinutes == minutes,
-          onTap: () => onSelect(selectedMinutes == minutes ? null : minutes),
+      for (final (index, minutes) in kEstimateOptionsMinutes.indexed) ...[
+        // The gap keeps the focus ring, which extends 4dp outside a chip,
+        // clear of the next chip.
+        if (index > 0) const SizedBox(width: 6),
+        Expanded(
+          child: ClarifyEstimateChip(
+            compact: true,
+            label: formatMinutesLabel(minutes),
+            selected: selectedMinutes == minutes,
+            onTap: () => onSelect(selectedMinutes == minutes ? null : minutes),
+          ),
         ),
+      ],
     ],
   );
 }
@@ -295,21 +307,38 @@ class ClarifyEstimateChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.compact = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
+  /// Whether the chip takes only the share of a row it is given.
+  ///
+  /// A compact chip centres its label and shrinks it to fit, so a row of
+  /// chips of any number fits the width it is given. A chip that is not
+  /// compact keeps its own padding and its label's natural size.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
+    final text = Text(
+      label,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: selected ? Colors.white : _textGray,
+      ),
+    );
     return _ClarifyOption(
       semanticsLabel: label,
       selected: selected,
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 2 : 14, vertical: 7),
+        alignment: compact ? Alignment.center : null,
         decoration: BoxDecoration(
           color: selected ? _chipBlue : Colors.transparent,
           border: Border.all(
@@ -317,14 +346,9 @@ class ClarifyEstimateChip extends StatelessWidget {
           ),
           borderRadius: _radiusChip,
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : _textGray,
-          ),
-        ),
+        child: compact
+            ? FittedBox(fit: BoxFit.scaleDown, child: text)
+            : text,
       ),
     );
   }

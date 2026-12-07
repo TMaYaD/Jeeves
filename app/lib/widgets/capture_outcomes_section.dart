@@ -732,17 +732,9 @@ class _NewOutcomeForm extends StatelessWidget {
         const SizedBox(height: 20),
         const ClarifyFieldLabel('TIME ESTIMATE'),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: kEstimateOptionsMinutes.map((m) {
-            final selected = timeEstimate == m;
-            return ClarifyEstimateChip(
-              label: formatMinutesLabel(m),
-              selected: selected,
-              onTap: () => onEstimate(selected ? null : m),
-            );
-          }).toList(),
+        ClarifyEstimatePicker(
+          selectedMinutes: timeEstimate,
+          onSelect: onEstimate,
         ),
         const SizedBox(height: 20),
         const ClarifyFieldLabel('DUE DATE'),
