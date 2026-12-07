@@ -14,6 +14,10 @@ is on disk before your call returns.
 - The same `id` from the same app makes **one** Capture, for ever. Sending it
   again changes nothing: the first send wins.
 - The Capture syncs like any other, so it reaches the user's other devices.
+- Jeeves shows your `link` on the Capture — in the Inbox, on the clarify screen
+  and on the page of every Outcome the Capture is clarified into — beside the
+  name **Android** gives your app. One tap opens the original in the app that
+  owns it.
 - Jeeves does not filter, review or group what you send. What to send is your
   app's decision, and so are your settings.
 
@@ -23,8 +27,6 @@ is on disk before your call returns.
 - It does not update or delete a Capture.
 - It does not ask the user to allow your app. Any app can already send to the
   Jeeves share target.
-- It does not show your link or your app name yet. They are stored; showing and
-  opening them comes later.
 
 ## Address
 
@@ -55,7 +57,7 @@ to disk would turn it into `?`.
 | `text` | yes | 10,000 | Trimmed; blank or missing is refused. |
 | `notes` | no | 20,000 | Trimmed; blank counts as absent. |
 | `link` | no | 2,048 | See the link rules below. Blank counts as absent. |
-| `app_name` | no | 80 | What your app calls itself. Trimmed, one line: a control character — including U+0080 to U+009F — or a line or paragraph separator (U+2028, U+2029) is refused. Blank counts as absent. **Not verified** — it is your app's word. |
+| `app_name` | no | 80 | What your app calls itself. Trimmed, one line: a control character — including U+0080 to U+009F — or a line or paragraph separator (U+2028, U+2029) is refused. Blank counts as absent. **Not verified** — it is your app's word, so Jeeves stores it and never shows it: the name on the Capture is the one Android gives your app. |
 | `id` | no | 512 | Your id for the item, used exactly as given. Blank is refused. With no `id`, every send makes a Capture. |
 
 In `text` and `notes`, control characters other than newline, carriage return
@@ -71,8 +73,10 @@ notes either way.
 
 ## Link rules
 
-A link is stored so a later version of Jeeves can open it, so a link that could
-start a hidden app component, read a private file or run script is refused.
+A link is stored so Jeeves can open it, so a link that could start a hidden app
+component, read a private file or run script is refused. The same rules are
+checked again when the user opens the link, because a link also reaches a device
+by sync, export/import and the vault, which never pass the check below.
 
 1. Every character is printable ASCII without spaces. Other characters must be
    percent-encoded, and an international host name must be in its `xn--` form.

@@ -18,6 +18,7 @@ import '../../providers/sprint_timer_provider.dart' show sprintTimerProvider;
 import '../../providers/task_detail_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
+import '../../widgets/capture/capture_source_link.dart';
 import '../../widgets/async_subject.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_attribute_editors.dart';
@@ -589,6 +590,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                                       contentWidget: const Text('Coming Soon', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Color(0xFF9CA3AF))),
                                       onTap: null,
                                     ),
+                                    // The links the Captures this Outcome was
+                                    // clarified from came with (issue #1205).
+                                    // Outside the collapsed provenance section,
+                                    // so reaching the original costs one tap
+                                    // rather than two.
+                                    _CaptureSourceLinks(outcomeId: widget.todoId),
                                     // "Captured from…" provenance — hidden when
                                     // the Outcome has no capture links (issue
                                     // #184 Phase 4).
@@ -791,6 +798,37 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       );
     }
     return body;
+  }
+}
+
+/// The links back to the originals this Outcome was clarified from (issue
+/// #1205).
+///
+/// Reads the same provenance [_CapturedFromSection] reads — `capture_outcomes`
+/// — so a link survives into the Outcome without the Capture ever being
+/// rewritten (ADR-0023). One row per source Capture that has a link; nothing
+/// for a Capture that carries none.
+class _CaptureSourceLinks extends ConsumerWidget {
+  const _CaptureSourceLinks({required this.outcomeId});
+
+  final String outcomeId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final capturesAsync = ref.watch(capturesForOutcomeProvider(outcomeId));
+    final captures = capturesAsync.asData?.value ?? const <Capture>[];
+    final linked = captures.where((c) => c.sourceLink != null).toList();
+    if (linked.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final capture in linked) CaptureSourceLink(capture: capture),
+        ],
+      ),
+    );
   }
 }
 

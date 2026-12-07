@@ -18,11 +18,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/capture/share_inbox.dart';
 import 'package:jeeves/capture/share_inbox_host.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/onboarding_provider.dart';
 import 'package:jeeves/providers/source_link_opener_provider.dart';
 import 'package:jeeves/screens/inbox/inbox_clarify_screen.dart';
 import 'package:jeeves/screens/inbox/inbox_screen.dart';
+import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
+import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/source_link_opener.dart';
 import 'package:jeeves/sync/ids.dart';
 import 'package:path/path.dart' as p;
@@ -126,6 +129,14 @@ void main() {
     await _settle(tester);
   }
 
+  Future<void> openOutcome(WidgetTester tester, String outcomeId) async {
+    await tester.runAsync(() async {
+      await tester.pumpWidget(scope(TaskDetailScreen(todoId: outcomeId)));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await _settle(tester);
+  }
+
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -205,6 +216,99 @@ void main() {
     expect(find.text('Jeeves does not open this kind of link.'),
         findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
+
+    await close(tester);
+  });
+
+  testWidgets('an Outcome clarified from a pushed Capture offers the same '
+      'link and sender name', (tester) async {
+    queueFixture('pushed_with_sender_label');
+    await openInbox(tester);
+    await close(tester);
+
+    final outcomeId = await tester.runAsync(() =>
+        DaoClarificationService(db).clarifyCaptureToOutcome(
+          pushedId,
+          to: RoutingKind.nextAction,
+          userId: 'local',
+          title: 'Reply to Priya about the lease',
+          now: DateTime.utc(2026, 12, 5, 9),
+        ));
+
+    await openOutcome(tester, outcomeId!);
+
+    expect(find.text('From Mail'), findsOneWidget);
+    expect(find.text('https://mail.example.com/m/123'), findsOneWidget);
+
+    // The row sits at the foot of the page, so bring it into view first.
+    await tester.ensureVisible(find.byKey(const Key('capture_source_link')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('capture_source_link')));
+    await _settle(tester);
+    expect(opener.opened, ['https://mail.example.com/m/123']);
+
+    await close(tester);
+  });
+
+  testWidgets('an Outcome merged from two linked Captures shows both rows',
+      (tester) async {
+    queueFixture('pushed_with_sender_label');
+    await openInbox(tester);
+    await close(tester);
+
+    await db.captureDao.insertCapture(CapturesCompanion(
+      id: const Value('second-push'),
+      title: const Value('Reply to Priya about the rent'),
+      captureSource: const Value('app_push'),
+      sourcePackage: const Value('com.example.chat'),
+      sourcePackageLabel: const Value('Chat'),
+      sourceLink: const Value('https://chat.example.com/m/7'),
+      userId: const Value('local'),
+      createdAt: Value(DateTime.utc(2026, 12, 5, 8, 30)),
+      updatedAt: Value(DateTime.utc(2026, 12, 5, 8, 30)),
+    ));
+
+    final outcomeId = await tester.runAsync(() =>
+        DaoClarificationService(db).clarifyCaptureToOutcome(
+          pushedId,
+          to: RoutingKind.nextAction,
+          userId: 'local',
+          title: 'Reply to Priya',
+          now: DateTime.utc(2026, 12, 5, 9),
+        ));
+    await tester.runAsync(() => db.captureDao.linkOutcome(
+        'second-push', outcomeId!, 'local',
+        at: DateTime.utc(2026, 12, 5, 9)));
+
+    await openOutcome(tester, outcomeId!);
+
+    expect(find.byKey(const Key('capture_source_link')), findsNWidgets(2));
+    expect(find.text('From Mail'), findsOneWidget);
+    expect(find.text('From Chat'), findsOneWidget);
+
+    await close(tester);
+  });
+
+  testWidgets('an Outcome clarified from a Capture with no link shows no row',
+      (tester) async {
+    queueFixture('pushed_text_only');
+    await openInbox(tester);
+    await close(tester);
+
+    final captureId =
+        (await db.select(db.captures).getSingle()).id;
+    final outcomeId = await tester.runAsync(() =>
+        DaoClarificationService(db).clarifyCaptureToOutcome(
+          captureId,
+          to: RoutingKind.nextAction,
+          userId: 'local',
+          title: 'Buy milk',
+          now: DateTime.utc(2026, 12, 5, 9),
+        ));
+
+    await openOutcome(tester, outcomeId!);
+
+    expect(find.byKey(const Key('capture_source_link')), findsNothing);
 
     await close(tester);
   });
