@@ -67,12 +67,13 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
     context.pop();
   }
 
-  /// Makes a Habit from the Capture and replaces this screen with its detail,
-  /// so one Back from the Habit lands on the Inbox. Making a Habit ends the
-  /// clarify: the Capture is clarified, and the Habit is where the user is.
-  Future<void> _makeHabit({required String title, String? notes}) async {
+  /// Makes a Habit from the Capture and returns its id.
+  ///
+  /// The exit is a separate hook ([_afterHabitMade]) because the card has to
+  /// drop this Capture's retained draft before the host leaves.
+  Future<String?> _makeHabit({required String title, String? notes}) async {
     final now = ref.read(clockProvider)();
-    final habitId = await makeHabitFromCapture(
+    return makeHabitFromCapture(
       ref.read(databaseProvider),
       captureId: widget.captureId,
       title: title,
@@ -81,6 +82,12 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
       today: habitDayKey(now),
       now: now,
     );
+  }
+
+  /// Replaces this screen with the new Habit's detail, so one Back from the
+  /// Habit lands on the Inbox. Making a Habit ends the clarify: the Capture is
+  /// clarified, and the Habit is where the user is.
+  Future<void> _afterHabitMade(String habitId) async {
     if (!mounted) return;
     openHabitDetail(context, habitId, justCreated: true, replace: true);
   }
@@ -140,6 +147,7 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
           // Both hooks are wired: the 1-1 routing verdict and the n-m
           // completing one.
           onMakeHabit: _makeHabit,
+          onHabitMade: _afterHabitMade,
           onAfterRoute: (_) => _afterVerdict(),
           onCaptureCompleted: _afterVerdict,
         ),

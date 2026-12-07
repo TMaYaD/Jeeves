@@ -83,9 +83,12 @@ const _kTextSaveFailedMessage =
 const _kMakeHabitFailedMessage =
     "Couldn't make it a Habit. It's still in your Inbox.";
 
-/// Shown when the save landed but the host's own exit did not. The notes and
+/// Shown when the write landed but the host's own exit did not. The notes and
 /// the link are written, so "try again" would be wrong advice — what failed
 /// is finishing up, not the clarification.
+///
+/// Also shown when [ClarifyCard.onHabitMade] throws: the Habit has landed and
+/// the Capture has left the Inbox, so "still in your Inbox" would be false.
 const _kFinishUpFailedMessage = 'Saved, but finishing up failed.';
 
 /// Shown when the Outcomes the Capture already claims cannot be read, so the
@@ -125,6 +128,7 @@ class ClarifyCard extends ConsumerStatefulWidget {
     this.missingCta,
     this.onProcessingChanged,
     this.onMakeHabit,
+    this.onHabitMade,
   }) : todoId = null;
 
   /// Re-clarify an Outcome that has already been through the flow once.
@@ -146,7 +150,8 @@ class ClarifyCard extends ConsumerStatefulWidget {
        // The one host is [ReclarifyRoute], which owns its own chrome.
        missingCta = null,
        onProcessingChanged = null,
-       onMakeHabit = null;
+       onMakeHabit = null,
+       onHabitMade = null;
 
   /// The Capture being clarified, or null when re-clarifying an Outcome.
   final String? captureId;
@@ -210,8 +215,25 @@ class ClarifyCard extends ConsumerStatefulWidget {
   /// The card owns the button and its in-flight state; the host owns the
   /// write and where to go next. A throw is reported in a SnackBar and leaves
   /// the Capture in the Inbox.
-  final Future<void> Function({required String title, String? notes})?
+  ///
+  /// The host returns the new Habit's id, or `null` when the user backed out
+  /// of making one. Only an id ends the clarify: on `null` the card does
+  /// nothing more, keeps the Capture and its retained draft, and the button
+  /// becomes usable again.
+  final Future<String?> Function({required String title, String? notes})?
   onMakeHabit;
+
+  /// Where the host goes once [ClarifyCard.onMakeHabit] has made a Habit.
+  ///
+  /// A separate hook from [ClarifyCard.onMakeHabit] because the card has to
+  /// drop this Capture's retained draft *before* the host leaves: a wizard
+  /// advances a cursor, and the rebuild that follows disposes the card, which
+  /// would otherwise stash the spent draft straight back for a Capture that
+  /// has already been clarified.
+  ///
+  /// A throw here is reported as "Saved, but finishing up failed." — the
+  /// Habit has landed, so the write itself did not fail.
+  final Future<void> Function(String habitId)? onHabitMade;
 
   @override
   ConsumerState<ClarifyCard> createState() => _ClarifyCardState();
@@ -1478,7 +1500,19 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     setState(() => _makingHabit = true);
     _emitBusy();
     try {
-      await widget.onMakeHabit!(title: title, notes: notes);
+      final habitId = await widget.onMakeHabit!(title: title, notes: notes);
+      // The user backed out: nothing was written, so the Capture keeps its
+      // draft and its place on the card.
+      if (habitId == null) return;
+      // Making a Habit ends the clarify, exactly as the n-m completing verdict
+      // does. Latch and discard before the host leaves, or the dispose that
+      // follows the host's exit would stash the spent draft back.
+      _discardRetainedDraft(ProcessAction.completeCapture);
+      try {
+        await widget.onHabitMade?.call(habitId);
+      } catch (_) {
+        _report(_kFinishUpFailedMessage);
+      }
     } catch (_) {
       _report(_kMakeHabitFailedMessage);
     } finally {
