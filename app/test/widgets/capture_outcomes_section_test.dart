@@ -561,7 +561,7 @@ void main() {
         ),
       );
       await _pumpFrames(tester);
-      await tester.tap(find.text('45m'));
+      await tester.tap(find.text('1h'));
       await _pumpFrames(tester);
       await tester.tap(find.text('Next Action'));
       await _pumpFrames(tester, frames: 10);
@@ -575,7 +575,7 @@ void main() {
       final outcome = (await db.todoDao.getTodo(id))!;
       expect(outcome.notes, 'Morning departure');
       expect(outcome.energyLevel, 'high');
-      expect(outcome.timeEstimate, 45);
+      expect(outcome.timeEstimate, 60);
       expect(outcome.intent, 'next');
     });
 

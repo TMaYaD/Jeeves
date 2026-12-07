@@ -11,11 +11,27 @@ import 'package:jeeves/models/estimate.dart';
 
 void main() {
   group('the ladder', () {
-    test('the shared options come first, in order', () {
-      expect(
-        estimateLadderMinutes.sublist(0, kEstimateOptionsMinutes.length),
-        kEstimateOptionsMinutes,
-      );
+    test('the options are 5, 10, 30, 60, 120, 240 and 480 minutes', () {
+      expect(kEstimateOptionsMinutes, [5, 10, 30, 60, 120, 240, 480]);
+    });
+
+    test('every option is a value on the ladder', () {
+      for (final minutes in kEstimateOptionsMinutes) {
+        expect(estimateLadderMinutes, contains(minutes));
+      }
+    });
+
+    test('the ladder is unchanged', () {
+      expect(estimateLadderMinutes, [
+        5,
+        10,
+        15,
+        30,
+        45,
+        60,
+        90,
+        for (var m = 120; m <= kMaxEstimateMinutes; m += 30) m,
+      ]);
     });
 
     test('the steps continue in half hours to the top', () {
@@ -53,6 +69,24 @@ void main() {
       expect(stepEstimateDown(25), 15);
       expect(stepEstimateDown(130), 120);
     });
+
+    test('off the ladder below the floor there is no estimate', () {
+      expect(stepEstimateDown(3), isNull);
+    });
+
+    test('off the ladder between values it steps to the nearest one', () {
+      expect(stepEstimateDown(20), 15);
+      expect(stepEstimateDown(155), 150);
+    });
+
+    test('off the ladder above the top it steps down to the top', () {
+      expect(stepEstimateDown(615), 600);
+    });
+
+    test('the 4h and 8h options step by half hours', () {
+      expect(stepEstimateDown(240), 210);
+      expect(stepEstimateDown(480), 450);
+    });
   });
 
   group('stepping up', () {
@@ -70,9 +104,35 @@ void main() {
       expect(stepEstimateUp(kMaxEstimateMinutes), isNull);
     });
 
+    test('the top is ten hours', () {
+      expect(kMaxEstimateMinutes, 600);
+      expect(stepEstimateUp(570), 600);
+      expect(stepEstimateDown(600), 570);
+    });
+
     test('a value off the ladder steps to the nearest one above it', () {
       expect(stepEstimateUp(25), 30);
       expect(stepEstimateUp(130), 150);
+    });
+
+    test('off the ladder below the floor it steps up to the floor', () {
+      expect(stepEstimateUp(3), 5);
+    });
+
+    test('off the ladder between values it steps to the nearest one', () {
+      expect(stepEstimateUp(20), 30);
+      expect(stepEstimateUp(155), 180);
+    });
+
+    test('off the ladder above the top there is nowhere to go', () {
+      expect(stepEstimateUp(615), isNull);
+    });
+
+    test('the 4h and 8h options step by half hours', () {
+      expect(stepEstimateUp(210), 240);
+      expect(stepEstimateUp(240), 270);
+      expect(stepEstimateUp(450), 480);
+      expect(stepEstimateUp(480), 510);
     });
   });
 }

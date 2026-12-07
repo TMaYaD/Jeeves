@@ -37,6 +37,43 @@ void main() {
     expect(selected, 120);
   });
 
+  testWidgets('the estimate picker offers 5m to 8h', (tester) async {
+    int? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => ClarifyEstimatePicker(
+              selectedMinutes: selected,
+              onSelect: (minutes) => setState(() => selected = minutes),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+    for (final label in labels) {
+      expect(find.text(label), findsOneWidget, reason: '$label is offered');
+    }
+    // The fine-grained options are gone.
+    expect(find.text('15m'), findsNothing);
+    expect(find.text('45m'), findsNothing);
+    expect(find.text('1h 30m'), findsNothing);
+
+    // In order, left to right.
+    var previousLeft = -1.0;
+    for (final label in labels) {
+      final left = tester.getTopLeft(find.text(label)).dx;
+      expect(left, greaterThan(previousLeft), reason: '$label comes after');
+      previousLeft = left;
+    }
+
+    await tester.tap(find.text('8h'));
+    await tester.pumpAndSettle();
+    expect(selected, 480);
+  });
+
   testWidgets('priority picker selects and clears the same option', (
     tester,
   ) async {

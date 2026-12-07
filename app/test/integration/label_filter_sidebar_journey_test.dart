@@ -129,7 +129,7 @@ void main() {
     await outcome('s2', 'Learn the banjo', 'maybe');
     await outcome('n1', 'Fix the tap', 'next', label: 'home', energyLevel: 'low', timeEstimate: 10);
     await outcome('n2', 'Buy stamps', 'next',
-        label: 'errands', energyLevel: 'medium', timeEstimate: 15);
+        label: 'errands', energyLevel: 'medium', timeEstimate: 10);
     // An active Outcome carrying no Label, so the Search journey can tell a
     // Label-narrowed search from an unfiltered one.
     await outcome('n3', 'Fix the bike', 'next');
@@ -752,12 +752,16 @@ void main() {
       await _untilFound(tester, find.text('Fix the tap'));
       await _settle(tester);
 
-      // A ceiling of 15 minutes: the 10 and 15 minute Outcomes stay; the 30
+      // A ceiling of 10 minutes: the two 10 minute Outcomes stay; the 30
       // and 120 minute ones go, and so does the one with no estimate.
       await openSidebar(tester);
-      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      // The sidebar offers the coarse estimates only.
+      expect(find.text('≤ 4h'), findsOneWidget);
+      expect(find.text('≤ 8h'), findsOneWidget);
+      expect(find.text('≤ 15m'), findsNothing);
+      await tester.tap(find.byKey(const Key('time_estimate_filter_10')));
       await _settle(tester);
-      expect(container!.read(timeEstimateCeilingMinutesProvider), 15);
+      expect(container!.read(timeEstimateCeilingMinutesProvider), 10);
       await closeSidebar(tester);
       await _settle(tester);
       await _untilFound(tester, find.text('Fix the tap'));
@@ -771,9 +775,9 @@ void main() {
       expect(_filterFilled, findsOneWidget);
       expect(find.byKey(const Key('active_filter_time_estimate')),
           findsOneWidget);
-      expect(find.text('≤ 15m'), findsOneWidget);
+      expect(find.text('≤ 10m'), findsOneWidget);
 
-      // 30 replaces 15; it does not join it.
+      // 30 replaces 10; it does not join it.
       await openSidebar(tester);
       await tester.tap(find.byKey(const Key('time_estimate_filter_30')));
       await _settle(tester);
@@ -803,9 +807,9 @@ void main() {
       expect(_filterOutlined, findsOneWidget);
       expect(_filterFilled, findsNothing);
 
-      // 15 minutes and Low together: only the Low Outcome that fits.
+      // 10 minutes and Low together: only the Low Outcome that fits.
       await openSidebar(tester);
-      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await tester.tap(find.byKey(const Key('time_estimate_filter_10')));
       await tester.tap(find.byKey(const Key('energy_filter_low')));
       await _settle(tester);
       await closeSidebar(tester);
@@ -865,9 +869,9 @@ void main() {
       expect(container!.read(energyFilterProvider), isEmpty);
       expect(container!.read(tagFilterProvider), isEmpty);
 
-      // Set 15 once more and clear it from the sidebar this time.
+      // Set 10 once more and clear it from the sidebar this time.
       await openSidebar(tester);
-      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await tester.tap(find.byKey(const Key('time_estimate_filter_10')));
       await _settle(tester);
       await tester.tap(find.byKey(const Key('filter_sidebar_clear_all')));
       await _settle(tester);
@@ -886,7 +890,7 @@ void main() {
     try {
       await openApp(tester);
 
-      // Drawer → Next, and set 15 minutes from the sidebar.
+      // Drawer → Next, and set 10 minutes from the sidebar.
       await tester.tap(find.byKey(appTitleBarLeadingKey));
       await _settle(tester);
       await tester.tap(find.text('Next'));
@@ -894,7 +898,7 @@ void main() {
       await _untilFound(tester, find.text('Fix the tap'));
       await _settle(tester);
       await openSidebar(tester);
-      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await tester.tap(find.byKey(const Key('time_estimate_filter_10')));
       await _settle(tester);
       await closeSidebar(tester);
       await _settle(tester);
@@ -932,9 +936,9 @@ void main() {
       expect(find.text('Fix the radio'), findsOneWidget);
       expect(_filterOutlined, findsOneWidget);
 
-      // Set 15 from the funnel on Search itself: narrowed again, no retyping.
+      // Set 10 from the funnel on Search itself: narrowed again, no retyping.
       await openSidebar(tester);
-      await tester.tap(find.byKey(const Key('time_estimate_filter_15')));
+      await tester.tap(find.byKey(const Key('time_estimate_filter_10')));
       await _settle(tester);
       await closeSidebar(tester);
       await _settle(tester);

@@ -177,7 +177,7 @@ void main() {
 
       // The user says what it cost them, even though the work is over.
       await tapOnCard(tester, 'Medium', within: find.byType(ClarifyEnergyPicker));
-      await tapOnCard(tester, '15m');
+      await tapOnCard(tester, '4h');
 
       await tapClarifyCardButton(tester, 'Already done');
       await _settle(tester);
@@ -190,7 +190,7 @@ void main() {
       expect(created.single.title, 'Filed the tax return');
       expect(created.single.notes, 'Before the deadline');
       expect(created.single.energyLevel, 'medium');
-      expect(created.single.timeEstimate, 15);
+      expect(created.single.timeEstimate, 240);
       expect(await outcomeTagNames(created.single.id), {'Home', 'home'});
 
       // No Action: a finished Outcome has no next step to take.
