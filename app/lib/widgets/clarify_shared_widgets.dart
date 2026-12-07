@@ -280,8 +280,8 @@ class ClarifyEstimatePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-    // The chips are aligned to the top of the row, so every option starts at
-    // the same height even when its label had to shrink.
+    // The chips are aligned to the top of the row. Every chip has the same
+    // height, because a compact chip's label sits in a box of a fixed height.
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       for (final (index, minutes) in kEstimateOptionsMinutes.indexed) ...[
@@ -316,13 +316,16 @@ class ClarifyEstimateChip extends StatelessWidget {
 
   /// Whether the chip takes only the share of a row it is given.
   ///
-  /// A compact chip centres its label and shrinks it to fit, so a row of
-  /// chips of any number fits the width it is given. A chip that is not
-  /// compact keeps its own padding and its label's natural size.
+  /// A compact chip shrinks its label to fit, so a row of chips of any number
+  /// fits the width it is given. Its label sits in a box whose height depends
+  /// on the text scale only, so every compact chip is exactly as tall as its
+  /// neighbours however much one of the labels had to shrink. A chip that is
+  /// not compact keeps its own padding and its label's natural size.
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final scaledFontSize = MediaQuery.textScalerOf(context).scale(13);
     final text = Text(
       label,
       style: TextStyle(
@@ -331,6 +334,19 @@ class ClarifyEstimateChip extends StatelessWidget {
         color: selected ? Colors.white : _textGray,
       ),
     );
+    final labelBox = compact
+        ? SizedBox(
+            // A fixed height for the label box. A label that had to shrink to
+            // fit its share of the row then does not make its chip shorter
+            // than its neighbours. The height follows the text scale, so a
+            // larger text gets a taller chip.
+            width: double.infinity,
+            height: scaledFontSize * _compactLabelHeightFactor,
+            // The FittedBox fills the box and centres the label in it, so the
+            // label sits in the middle of the chip.
+            child: FittedBox(fit: BoxFit.scaleDown, child: text),
+          )
+        : text;
     return _ClarifyOption(
       semanticsLabel: label,
       selected: selected,
@@ -338,7 +354,6 @@ class ClarifyEstimateChip extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: EdgeInsets.symmetric(horizontal: compact ? 2 : 14, vertical: 7),
-        alignment: compact ? Alignment.center : null,
         decoration: BoxDecoration(
           color: selected ? _chipBlue : Colors.transparent,
           border: Border.all(
@@ -346,13 +361,15 @@ class ClarifyEstimateChip extends StatelessWidget {
           ),
           borderRadius: _radiusChip,
         ),
-        child: compact
-            ? FittedBox(fit: BoxFit.scaleDown, child: text)
-            : text,
+        child: labelBox,
       ),
     );
   }
 }
+
+/// The height of a compact chip's label box, as a multiple of the font size.
+const double _compactLabelHeightFactor = 1.4;
+
 
 class ClarifyDestinationButton extends StatelessWidget {
   const ClarifyDestinationButton({

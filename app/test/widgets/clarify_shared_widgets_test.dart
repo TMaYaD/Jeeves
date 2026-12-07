@@ -95,9 +95,16 @@ void main() {
           home: Scaffold(
             body: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: ClarifyEstimatePicker(
-                selectedMinutes: null,
-                onSelect: (_) {},
+              // The picker sits in a column, as it does on every real
+              // surface, so the chips are laid out at their own height rather
+              // than stretched to the height of the screen.
+              child: Column(
+                children: [
+                  ClarifyEstimatePicker(
+                    selectedMinutes: null,
+                    onSelect: (_) {},
+                  ),
+                ],
               ),
             ),
           ),
@@ -107,6 +114,7 @@ void main() {
 
       double? top;
       var left = -1.0;
+      double? height;
       for (final label in labels) {
         final rect = tester.getRect(
           find.widgetWithText(ClarifyEstimateChip, label),
@@ -118,8 +126,26 @@ void main() {
         }
         expect(rect.left, greaterThan(left),
             reason: '$label comes after the option before it at $scale× text');
+        if (height != null) {
+          expect(rect.height, height,
+              reason: '$label is as tall as the option before it at '
+                  '$scale× text');
+        }
         top = rect.top;
         left = rect.left;
+        height = rect.height;
+      }
+      expect(height, isNotNull, reason: 'the chips were measured');
+      expect(height!, lessThan(80),
+          reason: 'the chips are laid out at their own height, not stretched '
+              'to the height of the screen, at $scale× text');
+      for (final label in labels) {
+        final chip = tester.getRect(
+          find.widgetWithText(ClarifyEstimateChip, label),
+        );
+        final text = tester.getRect(find.text(label));
+        expect(text.center.dy, closeTo(chip.center.dy, 0.5),
+            reason: '$label sits in the middle of its chip at $scale× text');
       }
       expect(
         tester.getRect(find.widgetWithText(ClarifyEstimateChip, '8h')).right,

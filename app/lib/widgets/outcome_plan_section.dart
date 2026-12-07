@@ -429,7 +429,7 @@ class _OutcomePlanSectionState extends ConsumerState<OutcomePlanSection> {
 ///
 /// One widget, one parameter: [initial] null adds, non-null edits. The pickers
 /// are the same [ClarifyEnergyPicker] / [ClarifyEstimateChip] the clarify
-/// surfaces use, over the same [kEstimateOptionsMinutes] ladder, so effort
+/// surfaces use, offering the same coarse estimate options, so effort
 /// means the same thing wherever it is set.
 ///
 /// **An empty title cannot delete the row.** In edit mode a blank field just

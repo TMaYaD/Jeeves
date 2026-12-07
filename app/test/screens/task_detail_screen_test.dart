@@ -1722,6 +1722,7 @@ void main() {
       final picker = find.byKey(const Key('plan_action_estimate'));
       double? top;
       var left = -1.0;
+      double? height;
       for (final label in labels) {
         final rect = tester.getRect(find.descendant(
           of: picker,
@@ -1731,9 +1732,15 @@ void main() {
           expect(rect.top, top, reason: '$label shares the row');
         }
         expect(rect.left, greaterThan(left), reason: '$label comes after');
+        if (height != null) {
+          expect(rect.height, height,
+              reason: '$label is as tall as the option before it');
+        }
         top = rect.top;
         left = rect.left;
+        height = rect.height;
       }
+      expect(height, isNotNull, reason: 'the chips were measured');
       expect(
         tester
             .getRect(find.descendant(
