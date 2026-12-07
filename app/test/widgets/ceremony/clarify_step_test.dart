@@ -457,6 +457,20 @@ void main() {
       expect(titleText(tester), 'Call Bob back');
     });
 
+    testWidgets('the card offers Make it a Habit (#1065)', (tester) async {
+      await tester.pumpWidget(stepAt(0, ClarifyRetention()));
+      await pumpFrames(tester);
+
+      for (var i = 0; i < 15 &&
+          find.text('Make it a Habit').evaluate().isEmpty; i++) {
+        await tester.drag(
+            find.byType(Scrollable).first, const Offset(0, -200));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.text('Make it a Habit'), findsOneWidget);
+    });
+
     // The host half of #689. `InboxClarificationStep` records a routing and
     // advances the cursor from this hook, so what the hook says has to be
     // true of the database: before the dialog reached a Capture surface,
