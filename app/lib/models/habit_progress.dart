@@ -578,9 +578,7 @@ HabitProgress computeHabitProgress(HabitHistory history, DateTime today) {
   } else if (_unitKindOf(commitmentToday) == HabitUnitKind.day) {
     if (inactiveToday) {
       todayState = HabitTodayState.paused;
-    } else if (todayAchieved) {
-      todayState = HabitTodayState.done;
-    } else if (awayToday) {
+    } else if (awayToday && !todayAchieved) {
       todayState = HabitTodayState.away;
     } else if (!isDueOn(commitmentToday, todayDay)) {
       todayState = HabitTodayState.notDue;

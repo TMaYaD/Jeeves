@@ -79,4 +79,12 @@ void main() {
   test('no Vacation gives no days', () {
     expect(habitVacationDayKeys(const []), isEmpty);
   });
+
+  test('a runaway Vacation is cut off at the walk bound', () {
+    final keys = habitVacationDayKeys([
+      _vacation(DateTime.utc(2026, 12, 24), DateTime.utc(9999, 12, 31)),
+    ]);
+    expect(keys.length, kMaxHabitVacationDays);
+    expect(keys.first, '2026-12-24');
+  });
 }

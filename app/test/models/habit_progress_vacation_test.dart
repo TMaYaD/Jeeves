@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart'
     show Habit, HabitCheckIn, HabitInactivePeriod;
 import 'package:jeeves/models/habit_commitment.dart';
+import 'package:jeeves/models/habit_for_day.dart';
 import 'package:jeeves/models/habit_progress.dart';
 
 // Calendar used throughout: Monday 2026-11-02 starts a week; Friday
@@ -312,6 +313,44 @@ void main() {
           vacationDays: away(20, 23),
         ),
         day(20),
+      );
+      expect(progress.todayState, HabitTodayState.away);
+    });
+  });
+
+  group('a Habit that is not due today', () {
+    // Mondays and Wednesdays: 2 November 2026 is a Monday, 3 November a
+    // Tuesday.
+    final twiceAWeek = [
+      commitment(
+        chosenOn: '2026-11-02',
+        repeatKind: HabitRepeatKind.chosenWeekdays,
+        chosenWeekdays: [1, 3],
+      ),
+    ];
+
+    test('stays not due when a Check-in landed on the off day', () {
+      final h = history(twiceAWeek, checkIns: checkInsOn([2, 3]));
+      final progress = computeHabitProgress(h, day(3));
+      expect(progress.todayState, HabitTodayState.notDue);
+      expect(
+        isHabitForDay(h, progress, day: day(3), today: day(3)),
+        isFalse,
+      );
+    });
+
+    test('stays not due on an off day that is also a Vacation day', () {
+      final progress = computeHabitProgress(
+        history(twiceAWeek, checkIns: checkInsOn([2, 3]), vacationDays: away(3, 3)),
+        day(3),
+      );
+      expect(progress.todayState, HabitTodayState.notDue);
+    });
+
+    test('is away on an off day that is a Vacation day without a Check-in', () {
+      final progress = computeHabitProgress(
+        history(twiceAWeek, checkIns: checkInsOn([2]), vacationDays: away(3, 3)),
+        day(3),
       );
       expect(progress.todayState, HabitTodayState.away);
     });
