@@ -236,17 +236,18 @@ back from the first item of the following step returns to the intro.
 Where a surface collects routing destinations *and* one terminal verdict, the
 verdict occupies the slot a withheld destination leaves behind, laid out by
 the same parent as the destinations — not positioned to match them by hand.
-Two separately-tuned paddings drift; one parent cannot.
 
 The clarify surfaces are the reference case. Their routing bar offers four
 destinations — Next Action, Waiting For, Someday, **Already done** — and
 withholds **Trash** on a Capture. The Capture-level verdict renders in that
 vacated slot, through the same button as the destinations, so its horizontal
 inset, height, corner radius and the gap above it are theirs by construction.
-Where offered, **Make it a Habit** sits between Someday and Already done.
+Where offered, **Make it a Habit** sits between Someday and Already done. In
+the wizards it opens a bottom sheet, like the Waiting For person picker; the
+standalone Inbox clarify screen opens the new Habit's detail instead.
 
-Exactly one verdict shows at a time, and its label swaps with meaning rather
-than splitting into two buttons behind a conditional: **"Done with this
+Exactly one verdict shows at a time, and its label swaps with meaning:
+**"Done with this
 Capture"** once the Capture has yielded at least one Outcome, **"Discard
 Capture"** at zero. Each takes its meaning's colour — `#16A34A` (routing-Done
 green) for the completing verdict, `#DC2626`
@@ -254,9 +255,6 @@ green) for the completing verdict, `#DC2626`
 clarification verdict, not a destructive escape hatch, so it earns that slot
 rather than sitting permanently beside the happy path where it would read as a
 warning. Neither verdict opens a confirmation dialog.
-
-This is the wizard footer one-affordance-in-one-slot principle, applied to a
-terminal verdict.
 
 ## Voice
 
@@ -564,6 +562,7 @@ are listed with their reasons.
 | Place editor — [`place_editor_sheet.dart`](../app/lib/widgets/place_editor_sheet.dart) | Name, point, area, and optional Hours: a time window or hours of its own, with a time zone that starts as the phone's. The area runs 50 m – 2 km in 50 m steps and is shown in metres. | Saves a named Place; the point comes from "Use where I am", an address or coordinates. The coordinate field is the point: a pair that is one makes the Place saveable, and one that is not leaves it without a point. Delete says how many Actions and Habits lose the Place. |
 | Arrival switch and sheet — [`arrival_permission_flow.dart`](../app/lib/providers/arrival_permission_flow.dart) | In the editor of a saved Place: a "Tell me when I arrive" switch; and, when the phone does not allow the location for arrivals, the line that says how to allow it, with an "Open settings" button — "All the time" when the background permission is missing, the precise location when the phone allows the location at all times but only approximately. The Places list says "Tells you on arrival" under a Place whose switch is on. | Turning the switch on opens the explanation sheet — one line from a pool, then "Not now" / "Continue". The phone is asked only after "Continue". The switch shows on only while the phone allows the location at all times and to the precision an arrival needs. |
 | [`CaptureSourceLink`](../app/lib/widgets/capture/capture_source_link.dart) | "From <sender>" over the link, one line, where the sender is the name Android gave the verified package; "Original item" when there is none. Absent with no link. | Own tap target: opens the original. An inline message under the row when nothing can open it or the link breaks the link rules. |
+| Make it a Habit sheet — [`make_habit_from_capture_sheet.dart`](../app/lib/screens/habits/make_habit_from_capture_sheet.dart) | Title and notes prefilled from the Capture, then Check-in, Repeat and Anchor rows, each opening the Habit detail's own sheet. The Capture's Area and Labels come from its hints. | Confirm creates the Habit and clarifies the Capture, then the wizard advances; Cancel, the barrier and system back write nothing. |
 | [`HabitCheckInMark`](../app/lib/widgets/habit_check_in_mark.dart) | 28px circle in a 48px tap target, theme colours: `primary` ring (open), filled with `onPrimary` check (done), ring with `add` (measurable, below target), dashed `outline` ring with `remove` (not due), `outline` ring on `surfaceContainerHighest` with `pause` (paused). | Tap on open, done and add-amount; none when not due or paused. |
 
 Clarify options mark keyboard focus with an INK ring outside the border.

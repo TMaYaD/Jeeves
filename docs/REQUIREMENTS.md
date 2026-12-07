@@ -7,8 +7,8 @@ To build a hybrid productivity application that merges the rigid organizational 
 
 ## 2. Core Principles
 * **Action over Organization:** The interface must drive the user toward execution, hiding the complexity of the larger GTD inventory during focus phases.
-* **System Integrity is Paramount:** A productivity system fails when the data rots. The app will enforce necessary friction (guardrails) to ensure the user reviews and updates their inventory.
-* **Local-First Performance:** Task capture and execution (timers/state changes) must work flawlessly offline to prevent user frustration.
+* **System Integrity is Paramount:** A productivity system fails when the data rots. The app enforces friction (guardrails) so the user reviews and updates their inventory.
+* **Local-First Performance:** Task capture and execution (timers/state changes) must work flawlessly offline.
 * **Consistent Outcome representations:** Surfaces compose shared metadata, row, review-card and detail contracts; deliberate variations are recorded in [DESIGN.md](DESIGN.md#outcome-representations). Due dates use the local calendar day and `MMM d, y`.
 
 ---
@@ -122,7 +122,7 @@ To build a hybrid productivity application that merges the rigid organizational 
 * **Changes apply from the current period.**
 * **Streak Tracking:** Current and best streak, 7/30/90-day rates. Rest days and Vacation days don't break streaks.
 * **Visualization:** Per-habit history; any past day can be corrected.
-* **From the Inbox:** Clarify a Capture into a Habit.
+* **From the Inbox:** Clarify a Capture into a Habit, from the Inbox or inside Daily Planning and the Weekly Review.
 * **GTD Integration:** Daily Planning summary (outside task capacity), Evening Shutdown, optional Focus Mode.
 
 ### Epic 10: Extended Capture Channels
