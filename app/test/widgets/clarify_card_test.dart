@@ -2625,6 +2625,40 @@ void main() {
       expect(energyShown(tester), 'low');
     });
 
+    testWidgets('an estimate stored off the chips selects none and is kept',
+        (tester) async {
+      await _insertInboxTodo(db, id: 't');
+      await db.todoDao.updateFields('t', timeEstimate: 45);
+      final todo = (await db.todoDao.getTodo('t'))!;
+      final feed = StreamController<Todo?>.broadcast();
+      addTearDown(feed.close);
+
+      await tester.pumpWidget(
+        _harness(db, todo: todo, todoStream: feed.stream),
+      );
+      feed.add(todo);
+      await _pumpFrames(tester, frames: 5);
+
+      // 45 is not one of the options, so no chip is selected.
+      expect(
+        tester
+            .widget<ClarifyEstimatePicker>(find.byType(ClarifyEstimatePicker))
+            .selectedMinutes,
+        45,
+      );
+      expect(
+        tester
+            .widgetList<ClarifyEstimateChip>(find.byType(ClarifyEstimateChip))
+            .any((chip) => chip.selected),
+        isFalse,
+      );
+
+      // Opening and closing the picker without a tap keeps the value.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect((await _rawTodoRow(db, 't')).timeEstimate, 45);
+    });
+
     testWidgets('a failed time-estimate save says so and shows the stored '
         'estimate', (tester) async {
       await _insertInboxTodo(db, id: 't');
@@ -2646,7 +2680,7 @@ void main() {
       );
 
       await failWritesTo('time_estimate');
-      await _scrollAndTapIn(tester, find.byType(ClarifyEstimatePicker), '45m');
+      await _scrollAndTapIn(tester, find.byType(ClarifyEstimatePicker), '1h');
       await settleSave(tester);
 
       expect(find.text("Couldn't save the time estimate. Try again."),

@@ -1,9 +1,9 @@
 /// The estimate ladder: the values an estimate can take.
 ///
 /// One ladder, so an estimate means the same number of minutes wherever it
-/// was set. The shared options are what every estimate surface offers; the
-/// stepper walks the same options and then 30-minute steps, because an
-/// estimate that means "most of the morning" has to be sayable.
+/// was set. The options are the coarse picks every estimate surface offers;
+/// the stepper walks the whole ladder, because an estimate that means "most
+/// of the morning" has to be sayable.
 library;
 
 /// The time-estimate options, in minutes, every effort picker offers.
@@ -11,24 +11,29 @@ library;
 /// One list so the clarify card, the standalone clarify screen, the n-m New
 /// Outcome form and the Plan section's action sheet cannot drift apart — a
 /// user who learns the ladder on one surface meets the same one everywhere.
-const List<int> kEstimateOptionsMinutes = [5, 10, 15, 30, 45, 60, 90, 120];
+///
+/// These are coarse picks, a subset of the ladder: 5, 10, 30 and 60 minutes,
+/// then 2, 4 and 8 hours.
+const List<int> kEstimateOptionsMinutes = [5, 10, 30, 60, 120, 240, 480];
 
 /// The largest estimate the ladder offers: ten hours.
 const int kMaxEstimateMinutes = 600;
 
-/// The whole ladder: the shared options, then 30-minute steps to the top.
+/// The whole ladder: the fine-grained steps, then half hours to the top.
 ///
-/// The steps continue the ladder's own grain — 120 to 150 is half an hour,
-/// like 15 to 30 and 30 to 45 — so a value read off the stepper always
-/// belongs to the same family as the ones below it.
+/// The ladder is the stepper's own list, not the options' list: it keeps the
+/// half-hour grain, so a Timeboxed raise steps by half an hour rather than
+/// jumping from 2h to 4h. The top is ten hours, so a raise can pass the 8h
+/// option.
 List<int> get estimateLadderMinutes => [
-  ...kEstimateOptionsMinutes,
-  for (
-    var m = kEstimateOptionsMinutes.last + 30;
-    m <= kMaxEstimateMinutes;
-    m += 30
-  )
-    m,
+  5,
+  10,
+  15,
+  30,
+  45,
+  60,
+  90,
+  for (var m = 120; m <= kMaxEstimateMinutes; m += 30) m,
 ];
 
 /// The value one step below [minutes] on the ladder; null for "no estimate".

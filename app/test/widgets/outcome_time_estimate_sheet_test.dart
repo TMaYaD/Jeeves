@@ -222,6 +222,22 @@ void main() {
     expect(find.text('15m'), findsOneWidget);
   });
 
+  testWidgets('an 8h estimate steps by half hours', (tester) async {
+    await openSheet(tester, current: 480);
+
+    expect(find.text('8h'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('estimate_sheet_more')));
+    await tester.pump();
+    expect(find.text('8h 30m'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('estimate_sheet_less')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('estimate_sheet_less')));
+    await tester.pump();
+    expect(find.text('7h 30m'), findsOneWidget);
+  });
+
   testWidgets('stepping below the shortest value leaves no estimate', (
     tester,
   ) async {

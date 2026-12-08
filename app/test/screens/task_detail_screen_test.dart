@@ -1329,7 +1329,7 @@ void main() {
           find.byKey(const Key('plan_action_text')), 'draft the brief');
       await tester.pump();
       await pickEnergy(tester, 'High');
-      await pickEstimate(tester, '45m');
+      await pickEstimate(tester, '1h');
       await tester.tap(find.byKey(const Key('plan_action_confirm')));
       await tester.pumpAndSettle();
       await h.settleWrite();
@@ -1338,7 +1338,7 @@ void main() {
       var rows = await h.plannedRows();
       expect(rows.single.actionText, 'draft the brief');
       expect(rows.single.energyLevel, 'high');
-      expect(rows.single.timeEstimate, 45);
+      expect(rows.single.timeEstimate, 60);
 
       // The row renders both chips.
       final rowId = rows.single.id;
@@ -1364,7 +1364,7 @@ void main() {
         reason: 'the sheet prefills from the row it was opened on',
       );
       await pickEnergy(tester, 'Low');
-      await pickEstimate(tester, '15m');
+      await pickEstimate(tester, '30m');
       await tester.tap(find.byKey(const Key('plan_action_confirm')));
       await tester.pumpAndSettle();
       await h.settleWrite();
@@ -1372,10 +1372,10 @@ void main() {
 
       rows = await h.plannedRows();
       expect(rows.single.energyLevel, 'low');
-      expect(rows.single.timeEstimate, 15);
+      expect(rows.single.timeEstimate, 30);
       // Chips refresh with the edit.
       expect(find.text('Low'), findsOneWidget);
-      expect(find.text('15m'), findsOneWidget);
+      expect(find.text('30m'), findsOneWidget);
 
       // --- Promote: the effort travels, and the mirror is re-established ---
       await tester.tap(find.byKey(Key('plan_promote_$rowId')));
@@ -1384,11 +1384,11 @@ void main() {
 
       final promoted = await h.currentRow();
       expect(promoted!.energyLevel, 'low');
-      expect(promoted.timeEstimate, 15);
+      expect(promoted.timeEstimate, 30);
       final cols = await h.todoColumns();
       expect(cols.energy, 'low',
           reason: 'promotion re-establishes the D1 mirror');
-      expect(cols.time, 15);
+      expect(cols.time, 30);
     });
 
     testWidgets(
@@ -1440,7 +1440,7 @@ void main() {
       final h = await mountPlan(tester, 'eff2');
       await tester.runAsync(() => db.actionDao.addPlannedAction(
           'eff2', 'has effort',
-          energyLevel: 'high', timeEstimate: 45));
+          energyLevel: 'high', timeEstimate: 60));
       await h.refresh();
       final rowId = (await h.plannedRows()).single.id;
 
@@ -1448,7 +1448,7 @@ void main() {
       await tester.pumpAndSettle();
       // Tapping the selected chip deselects it.
       await pickEnergy(tester, 'High');
-      await pickEstimate(tester, '45m');
+      await pickEstimate(tester, '1h');
       await tester.tap(find.byKey(const Key('plan_action_confirm')));
       await tester.pumpAndSettle();
       await h.settleWrite();
@@ -1461,6 +1461,71 @@ void main() {
       expect(row.timeEstimate, isNull);
       expect(find.byKey(Key('planned_effort_unset_$rowId')), findsOneWidget);
       expect(find.byKey(Key('planned_energy_$rowId')), findsNothing);
+    });
+
+    testWidgets('a planned estimate off the chips shows and survives the sheet',
+        (tester) async {
+      final h = await mountPlan(tester, 'eff8');
+      await tester.runAsync(() => db.actionDao.addPlannedAction(
+          'eff8', 'an estimate between chips', timeEstimate: 45));
+      await h.refresh();
+      final rowId = (await h.plannedRows()).single.id;
+
+      // The row shows the stored value as it is.
+      expect(
+        find.descendant(
+          of: find.byKey(Key('planned_time_$rowId')),
+          matching: find.text('45m'),
+        ),
+        findsOneWidget,
+      );
+
+      // The sheet offers no chip for it: 45 is not one of the options.
+      final rowFinder = find.byKey(Key('planned_action_$rowId'));
+      await tester.ensureVisible(rowFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: rowFinder,
+        matching: find.text('an estimate between chips'),
+      ));
+      await tester.pumpAndSettle();
+      final selected = tester
+          .widgetList<ClarifyEstimateChip>(
+            find.descendant(
+              of: find.byKey(const Key('plan_action_estimate')),
+              matching: find.byType(ClarifyEstimateChip),
+            ),
+          )
+          .where((chip) => chip.selected)
+          .length;
+      expect(selected, 0);
+
+      // Dismissing the sheet changes nothing.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan_action_confirm')), findsNothing,
+          reason: 'the sheet is closed');
+      expect((await h.plannedRows()).single.timeEstimate, 45);
+
+      // A phrase-only edit keeps it too.
+      await tester.ensureVisible(rowFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: rowFinder,
+        matching: find.text('an estimate between chips'),
+      ));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('plan_action_text')),
+          'an estimate between chips, revised');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('plan_action_confirm')));
+      await tester.pumpAndSettle();
+      await h.settleWrite();
+      await h.refresh();
+
+      final row = (await h.plannedRows()).single;
+      expect(row.actionText, 'an estimate between chips, revised');
+      expect(row.timeEstimate, 45);
     });
 
     testWidgets('a planned row with no effort shows the Set affordance and no '
@@ -1651,6 +1716,41 @@ void main() {
       expect(confirm.left, greaterThanOrEqualTo(0.0));
       expect(confirm.right, lessThanOrEqualTo(320.0));
       expect(confirm.width, greaterThan(0.0));
+
+      // The seven estimate options share one row in the sheet at this width.
+      const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+      final picker = find.byKey(const Key('plan_action_estimate'));
+      double? top;
+      var left = -1.0;
+      double? height;
+      for (final label in labels) {
+        final rect = tester.getRect(find.descendant(
+          of: picker,
+          matching: find.widgetWithText(ClarifyEstimateChip, label),
+        ));
+        if (top != null) {
+          expect(rect.top, top, reason: '$label shares the row');
+        }
+        expect(rect.left, greaterThan(left), reason: '$label comes after');
+        if (height != null) {
+          expect(rect.height, height,
+              reason: '$label is as tall as the option before it');
+        }
+        top = rect.top;
+        left = rect.left;
+        height = rect.height;
+      }
+      expect(height, isNotNull, reason: 'the chips were measured');
+      expect(
+        tester
+            .getRect(find.descendant(
+              of: picker,
+              matching: find.widgetWithText(ClarifyEstimateChip, '8h'),
+            ))
+            .right,
+        lessThanOrEqualTo(320.0),
+      );
+
       expect(tester.takeException(), isNull,
           reason: 'no RenderFlex overflow laying out the sheet at 320dp');
     });

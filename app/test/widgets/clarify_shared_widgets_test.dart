@@ -37,6 +37,126 @@ void main() {
     expect(selected, 120);
   });
 
+  testWidgets('the estimate picker offers 5m to 8h', (tester) async {
+    int? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => ClarifyEstimatePicker(
+              selectedMinutes: selected,
+              onSelect: (minutes) => setState(() => selected = minutes),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+    for (final label in labels) {
+      expect(find.text(label), findsOneWidget, reason: '$label is offered');
+    }
+    // The fine-grained options are gone.
+    expect(find.text('15m'), findsNothing);
+    expect(find.text('45m'), findsNothing);
+    expect(find.text('1h 30m'), findsNothing);
+
+    // In order, left to right.
+    var previousLeft = -1.0;
+    for (final label in labels) {
+      final left = tester.getTopLeft(find.text(label)).dx;
+      expect(left, greaterThan(previousLeft), reason: '$label comes after');
+      previousLeft = left;
+    }
+
+    await tester.tap(find.text('8h'));
+    await tester.pumpAndSettle();
+    expect(selected, 480);
+  });
+
+  testWidgets('the seven estimate options share one row at 320dp', (
+    tester,
+  ) async {
+    const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+
+    for (final scale in [1.0, 2.0]) {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              // The picker sits in a column, as it does on every real
+              // surface, so the chips are laid out at their own height rather
+              // than stretched to the height of the screen.
+              child: Column(
+                children: [
+                  ClarifyEstimatePicker(
+                    selectedMinutes: null,
+                    onSelect: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double? top;
+      var left = -1.0;
+      double? height;
+      for (final label in labels) {
+        final rect = tester.getRect(
+          find.widgetWithText(ClarifyEstimateChip, label),
+        );
+        if (top != null) {
+          expect(rect.top, top,
+              reason: '$label shares the row of the options before it '
+                  'at $scale× text');
+        }
+        expect(rect.left, greaterThan(left),
+            reason: '$label comes after the option before it at $scale× text');
+        if (height != null) {
+          expect(rect.height, height,
+              reason: '$label is as tall as the option before it at '
+                  '$scale× text');
+        }
+        top = rect.top;
+        left = rect.left;
+        height = rect.height;
+      }
+      expect(height, isNotNull, reason: 'the chips were measured');
+      expect(height!, lessThan(80),
+          reason: 'the chips are laid out at their own height, not stretched '
+              'to the height of the screen, at $scale× text');
+      for (final label in labels) {
+        final chip = tester.getRect(
+          find.widgetWithText(ClarifyEstimateChip, label),
+        );
+        final text = tester.getRect(find.text(label));
+        expect(text.center.dy, closeTo(chip.center.dy, 0.5),
+            reason: '$label sits in the middle of its chip at $scale× text');
+      }
+      expect(
+        tester.getRect(find.widgetWithText(ClarifyEstimateChip, '8h')).right,
+        lessThanOrEqualTo(304),
+        reason: 'the row stays inside the 16dp margins at $scale× text',
+      );
+      expect(tester.takeException(), isNull,
+          reason: 'the seven options overflow at $scale× text');
+    }
+  });
+
   testWidgets('priority picker selects and clears the same option', (
     tester,
   ) async {
