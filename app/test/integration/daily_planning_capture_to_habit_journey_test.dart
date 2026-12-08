@@ -157,10 +157,24 @@ void main() {
 
   /// The title the clarify card currently holds, read from its controller:
   /// the card's title is an editable field, not a `Text`.
-  String cardTitle(WidgetTester tester) => tester
-      .widget<TextField>(find.byKey(const Key('clarify_title')))
-      .controller!
-      .text;
+  ///
+  /// The card is a list, so the title field is only built while it is on
+  /// screen. The card has been scrolled down to reach the Habit button, so
+  /// the list is scrolled back up before the field is read.
+  Future<String> cardTitle(WidgetTester tester) async {
+    if (find.byKey(const Key('clarify_title')).evaluate().isEmpty) {
+      await tester.dragUntilVisible(
+        find.byKey(const Key('clarify_title')),
+        find.byType(Scrollable).first,
+        const Offset(0, 200),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    return tester
+        .widget<TextField>(find.byKey(const Key('clarify_title')))
+        .controller!
+        .text;
+  }
 
   /// The last page has finished loading and shows its headline.
   ///
@@ -229,7 +243,7 @@ void main() {
       expect(r.capture!.clarifiedAt, isNotNull);
 
       // The wizard moved on to the next Capture.
-      expect(cardTitle(tester), 'Call Bob');
+      expect(await cardTitle(tester), 'Call Bob');
     } finally {
       await closeApp(tester);
     }
@@ -285,7 +299,7 @@ void main() {
           ));
       expect(result!.habits, isEmpty);
       expect(result.capture!.clarifiedAt, isNull);
-      expect(cardTitle(tester), 'Stretch every morning',
+      expect(await cardTitle(tester), 'Stretch every morning',
           reason: 'the Capture stays on the card');
 
       await tapMakeItAHabit(tester);
@@ -298,7 +312,7 @@ void main() {
           ));
       expect(result!.habits, isEmpty);
       expect(result.capture!.clarifiedAt, isNull);
-      expect(cardTitle(tester), 'Stretch every morning');
+      expect(await cardTitle(tester), 'Stretch every morning');
     } finally {
       await closeApp(tester);
     }
