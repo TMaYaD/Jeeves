@@ -192,6 +192,47 @@ class _SequencedClarificationService extends DaoClarificationService {
   }
 }
 
+/// The real service with one write parked on a gate of its own, so a test can
+/// hold a save open and watch what the surface does beside it.
+///
+/// A subclass rather than a fake: every other write on it is still the
+/// production one. A gate completed with an error makes the write fail, which
+/// is how the "it works again afterwards" half of the contract is observed.
+class _HeldWritesService extends DaoClarificationService {
+  _HeldWritesService(super.db);
+
+  /// Held while a retraction is written.
+  Completer<void>? retractGate;
+
+  /// Held while the closing verdict is written.
+  Completer<void>? verdictGate;
+
+  @override
+  Future<void> unlinkOutcome(
+    String captureId,
+    String outcomeId, {
+    required bool deleteCarved,
+  }) async {
+    final gate = retractGate;
+    if (gate != null) await gate.future;
+    return super.unlinkOutcome(
+      captureId,
+      outcomeId,
+      deleteCarved: deleteCarved,
+    );
+  }
+
+  @override
+  Future<void> completeCaptureClarification(
+    String captureId, {
+    DateTime? now,
+  }) async {
+    final gate = verdictGate;
+    if (gate != null) await gate.future;
+    return super.completeCaptureClarification(captureId, now: now);
+  }
+}
+
 /// The real service with retraction made to fail, so the surface's own error
 /// path is observable. A subclass rather than a fake: every other write on it
 /// is still the production one.
@@ -228,6 +269,7 @@ void main() {
     WidgetTester tester,
     Capture capture, {
     VoidCallback? onCompleted,
+    ValueChanged<bool>? onBusyChanged,
     Set<String> tagIds = const {},
     ClarificationService? service,
     // Leaves the link stream silent, so the surface stays on the loading
@@ -259,6 +301,7 @@ void main() {
               capture: capture,
               tagIds: tagIds,
               onCompleted: () async => onCompleted?.call(),
+              onBusyChanged: onBusyChanged,
             ),
           ),
         ),
@@ -1151,6 +1194,160 @@ void main() {
       // And the surface must not latch shut behind the throw.
       expect(find.text('Done with this Capture'), findsOneWidget);
     });
+  });
+
+  // One tap does one thing (#1262). A link to an Outcome and a destination are
+  // two different gestures, and while one is being written the other must not
+  // start — neither the tap that arrives during the write nor the finger that
+  // was already down when it began.
+  group('one tap does one thing while a link is saved (#1262)', () {
+    /// The bar's Someday button, so a test can read whether it is shut.
+    OutlinedButton somedayButton(WidgetTester tester) =>
+        tester.widget<OutlinedButton>(find.ancestor(
+          of: find.text('Someday'),
+          matching: find.byType(OutlinedButton),
+        ));
+
+    testWidgets(
+        'no destination or verdict starts while a link is being removed',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+
+      final service = _HeldWritesService(db);
+      final gate = Completer<void>();
+      service.retractGate = gate;
+      await pumpSection(tester, capture, service: service);
+
+      // Name a second Outcome, so a destination would have something to
+      // carve and the Capture would gain two Outcomes from one gesture.
+      await tester.tap(find.byKey(const Key('add_outcome_call')));
+      await _pumpFrames(tester);
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'Second');
+      await _pumpFrames(tester);
+
+      // The retraction is held open.
+      await tester.tap(find.byTooltip('Remove from this Capture'));
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Someday'), warnIfMissed: false);
+      await tester.tap(
+          find.text('Done with this Capture'), warnIfMissed: false);
+      await _pumpFrames(tester);
+
+      // Nothing started: no Outcome was carved, the Capture is not finished,
+      // and the bar is shut.
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+      expect(
+        await db.select(db.todos).get(),
+        hasLength(1),
+        reason: 'no Outcome was carved beside the link write',
+      );
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+      expect(somedayButton(tester).onPressed, isNull);
+
+      // The link write lands, and the bar works again.
+      gate.complete();
+      await _pumpFrames(tester);
+      await refresh(tester, 'c1');
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      final ids = await db.captureDao.outcomeIdsForCapture('c1');
+      expect(ids, hasLength(1));
+      expect((await db.todoDao.getTodo(ids.single))!.title, 'Second');
+    });
+
+    testWidgets(
+        'a finger already on a destination does not start while a link is '
+        'being removed', (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+
+      final service = _HeldWritesService(db);
+      final gate = Completer<void>();
+      service.retractGate = gate;
+      await pumpSection(tester, capture, service: service);
+
+      await tester.tap(find.byKey(const Key('add_outcome_call')));
+      await _pumpFrames(tester);
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'Second');
+      await _pumpFrames(tester);
+
+      // Two fingers: one rests on Someday, the other removes the link.
+      final someday = await tester.startGesture(
+        tester.getCenter(find.text('Someday')),
+      );
+      await _pumpFrames(tester);
+      await tester.tap(find.byTooltip('Remove from this Capture'));
+      await _pumpFrames(tester);
+
+      // The first finger lifts inside the link write. Its release still
+      // reaches the Someday button.
+      await someday.up();
+      await _pumpFrames(tester);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+      expect(
+        await db.select(db.todos).get(),
+        hasLength(1),
+        reason: 'no destination may start beside the link write',
+      );
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+
+      // Held, not disabled: once the link write fails, the same tap works.
+      gate.completeError(StateError('write failed'));
+      await _pumpFrames(tester);
+      expect(find.byKey(const Key('capture_outcomes_error')), findsOneWidget);
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(2));
+    });
+
+    testWidgets('no destination starts while the existing-Outcome picker is '
+        'open', (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      final busy = <bool>[];
+      await pumpSection(tester, capture, onBusyChanged: busy.add);
+
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'Plan');
+      await _pumpFrames(tester);
+
+      // One finger rests on Someday, the other opens the picker.
+      final someday = await tester.startGesture(
+        tester.getCenter(find.text('Someday')),
+      );
+      await _pumpFrames(tester);
+      await tester.tap(find.text('Add to an existing Outcome'));
+      await settle(tester);
+
+      await someday.up();
+      await _pumpFrames(tester);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
+          reason: 'no destination may start beside the picker');
+      expect(busy.last, isTrue,
+          reason: 'the host learns that a link is being written');
+
+      // Backing out of the picker ends the window, and the bar works again.
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+      expect(busy.last, isFalse);
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
+    });
+
   });
 
   group('provenance', () {

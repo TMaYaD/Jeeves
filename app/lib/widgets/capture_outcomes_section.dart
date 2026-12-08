@@ -212,6 +212,14 @@ class _CaptureOutcomesSectionState
   /// runs.
   bool get _hostLocked => widget.isHostLocked?.call() ?? false;
 
+  /// True while a link to an Outcome is being added or removed.
+  ///
+  /// One tap must do one thing: while a link is written, no destination and no
+  /// verdict may start beside it. A destination would carve a second Outcome
+  /// out of the title being typed, and the Capture would gain two Outcomes
+  /// from one gesture.
+  bool get _linking => _busy || _addingToExisting;
+
   @override
   void dispose() {
     _titleCtrl.dispose();
@@ -258,7 +266,7 @@ class _CaptureOutcomesSectionState
   /// nothing. The `_busy` reset stays in the `finally` so a throw cannot latch
   /// the surface shut.
   Future<void> _run(Future<void> Function() write) async {
-    if (_busy || _hostLocked) return;
+    if (_linking || _hostLocked) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -284,8 +292,14 @@ class _CaptureOutcomesSectionState
   /// verdict does that — so a saved draft collapses the form and lets the
   /// Outcome join the list.
   Future<void> _addToExisting({String? outcomeId}) async {
-    if (_busy || _hostLocked || _addingToExisting) return;
-    _addingToExisting = true;
+    if (_linking || _hostLocked) return;
+    setState(() => _addingToExisting = true);
+    // The host learns that a link is being written, so it can shut what must
+    // not overlap it — the Habit button in particular. The signal has to be
+    // truthful, so nothing else may report a link write while this one runs:
+    // [_run] refuses to start beside it, and this refuses to start beside a
+    // [_run].
+    widget.onBusyChanged?.call(true);
     try {
       var id = outcomeId;
       if (id == null) {
@@ -311,6 +325,9 @@ class _CaptureOutcomesSectionState
       _resetForm(open: false);
     } finally {
       _addingToExisting = false;
+      if (mounted) setState(() {});
+      // Reported even when this surface is gone: the host counts the signal.
+      widget.onBusyChanged?.call(false);
     }
   }
 
@@ -409,7 +426,7 @@ class _CaptureOutcomesSectionState
   /// the form: with the form collapsed there is nothing to add to.
   Widget _afterSomedaySlot() {
     final add = AddToExistingOutcomeButton(
-      enabled: !_busy,
+      enabled: !_linking,
       onTap: () => unawaited(_addToExisting()),
     );
     final host = widget.afterSomeday;
@@ -551,7 +568,10 @@ class _CaptureOutcomesSectionState
           onCarved: _onCarved,
           onCompleted: widget.onCompleted,
           onRoutingBusyChanged: widget.onRoutingBusyChanged,
-          isHostLocked: widget.isHostLocked,
+          // The bar reads its lock live, so a tap whose finger went down
+          // before a link write started is a no-op too.
+          isHostLocked: () => _hostLocked || _linking,
+          linking: _linking,
           afterSomeday: formOpen ? _afterSomedaySlot() : widget.afterSomeday,
         ),
       ],
@@ -925,6 +945,7 @@ class _RoutingAndVerdict extends StatelessWidget {
     required this.onCompleted,
     this.onRoutingBusyChanged,
     this.isHostLocked,
+    this.linking = false,
     this.afterSomeday,
   });
 
@@ -951,6 +972,13 @@ class _RoutingAndVerdict extends StatelessWidget {
 
   /// See [CaptureOutcomesSection.isHostLocked].
   final bool Function()? isHostLocked;
+
+  /// True while a link to an Outcome is being added or removed.
+  ///
+  /// While it holds, no destination and no verdict may start: one tap must
+  /// do one thing. The bar's own live lock refuses the tap as well, so a
+  /// finger that was already down when the link write started is a no-op too.
+  final bool linking;
 
   /// A host-owned button drawn just after Someday's place in the order. See
   /// [ProcessToHandlers.afterSomeday].
@@ -1004,6 +1032,9 @@ class _RoutingAndVerdict extends StatelessWidget {
         // way to finish would make the surface a dead end. Completing is safe
         // either way — it stamps the Capture and destroys nothing.
         if (outcomesPending) ProcessAction.completeCapture,
+        // A link write owns the Capture for as long as it lasts: no
+        // destination and no verdict may start beside it.
+        if (linking) ...ProcessAction.values,
       },
       afterSomeday: afterSomeday,
       onProcessingChanged: onRoutingBusyChanged,
