@@ -18,10 +18,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/capture/share_inbox.dart';
 import 'package:jeeves/capture/share_inbox_host.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
+import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/onboarding_provider.dart';
 import 'package:jeeves/providers/source_link_opener_provider.dart';
+import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/inbox/inbox_clarify_screen.dart';
 import 'package:jeeves/screens/inbox/inbox_screen.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
@@ -37,6 +41,12 @@ const _fixtures = 'test/fixtures/share_inbox';
 
 const MethodChannel _pathProviderChannel =
     MethodChannel('plugins.flutter.io/path_provider');
+
+/// The n-m clarify mode, pinned so a test can exercise that body.
+class _NToMClarifyMode extends ClarifyModeNotifier {
+  @override
+  ClarifyMode build() => ClarifyMode.nToM;
+}
 
 /// Records what it was asked to open, and answers with [result].
 class _RecordingOpener implements SourceLinkOpener {
@@ -178,6 +188,39 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('the n-m clarify body offers the same link', (tester) async {
+    queueFixture('pushed_with_sender_label');
+    await openInbox(tester);
+    await close(tester);
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          hasAnyItemProvider.overrideWith((ref) => Stream.value(true)),
+          sourceLinkOpenerProvider.overrideWithValue(opener),
+          clarifyModeProvider.overrideWith(() => _NToMClarifyMode()),
+          // The n-m body watches the carved Outcomes. A one-shot stream keeps
+          // a pending drift timer out of the test.
+          carvedOutcomesProvider(pushedId)
+              .overrideWith((_) => Stream.value(const <CarvedOutcome>[])),
+        ],
+        child: MaterialApp(home: InboxClarifyScreen(captureId: pushedId)),
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await _settle(tester);
+
+    expect(find.text('From Mail'), findsOneWidget);
+    expect(find.text('https://mail.example.com/m/123'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('capture_source_link')));
+    await _settle(tester);
+    expect(opener.opened, ['https://mail.example.com/m/123']);
+
+    await close(tester);
+  });
+
   testWidgets('a Capture with no link shows nothing extra', (tester) async {
     queueFixture('pushed_text_only');
 
@@ -185,6 +228,18 @@ void main() {
 
     expect(find.text('Buy milk'), findsOneWidget);
     expect(find.byKey(const Key('capture_source_link')), findsNothing);
+
+    await close(tester);
+  });
+
+  testWidgets('a push Android gave no name for shows the package, never the '
+      'name the sender typed', (tester) async {
+    queueFixture('pushed_full');
+
+    await openInbox(tester);
+
+    expect(find.text('From com.example.mailwatcher'), findsOneWidget);
+    expect(find.text('From Mail Watcher'), findsNothing);
 
     await close(tester);
   });
