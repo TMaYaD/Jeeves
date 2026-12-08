@@ -40,3 +40,20 @@ refuse	https://exämple.com
 refuse	https://a.example/%zz
 refuse	https://bank.com@evil.example
 refuse	https://under_score.example/
+
+# --- refused: a host Java cannot name -----------------------------------------
+# Java reads a host whose last label is only digits as an attempt at an IPv4
+# address, and leaves the host empty when the attempt fails. It reads a port
+# it cannot use the same way. A link with no host names no page.
+refuse	https://0x7f.1/
+refuse	https://1.2.3/
+refuse	http://999.999.999.999/
+refuse	https://example.123/
+refuse	https://a.example:99999999999/
+refuse	https://a.example:-1/
+
+# --- refused: not a URI at all ------------------------------------------------
+# A second `#`, and a scheme with nothing after its colon.
+refuse	https://a.example/#a#b
+refuse	mailto:
+refuse	x:

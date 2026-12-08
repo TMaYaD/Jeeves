@@ -7,10 +7,11 @@
 /// widget and the opener can both ask it before touching the platform.
 ///
 /// Dart's `Uri.parse` is more lenient than `java.net.URI`: it percent-encodes
-/// or accepts what Java refuses. So the characters and escapes Java rejects are
-/// refused here explicitly, before parsing, and the host rule is spelled out
-/// rather than read off `Uri.host`. Where the two differ, this check may only
-/// be stricter — it refuses an IPv6-literal host, which Java allows.
+/// or accepts what Java refuses, and it cannot say why Java said no. So the
+/// link is read here the way Java reads it — scheme, then authority, then
+/// host and port — and a link Java would refuse is refused here too. Where the
+/// two differ, this check may only be stricter: it refuses an IPv6-literal
+/// host and a trailing dot in a host, both of which Java allows.
 library;
 
 /// The most a link may be, in characters — the push limit.
@@ -33,7 +34,7 @@ const Set<String> _refusedSchemes = {
   'jar',
 };
 
-/// Characters `java.net.URI` refuses that Dart's parser would take.
+/// Characters `java.net.URI` refuses that Dart's parser would let through.
 const String _charactersJavaRefuses = '"<>\\^`{|}[]';
 
 /// Why [link] may not be opened, or null when it may.
@@ -63,44 +64,137 @@ String? sourceLinkRefusal(String link) {
     }
   }
   // 3. Parses, and is absolute.
-  final Uri uri;
-  try {
-    uri = Uri.parse(link);
-  } on FormatException {
-    return 'the link is not a URI';
-  }
-  if (!uri.hasScheme) {
+  final colon = link.indexOf(':');
+  if (colon <= 0) {
     return 'the link is not absolute';
   }
+  final scheme = link.substring(0, colon);
+  if (!_isSchemeName(scheme)) {
+    return 'the link is not a URI';
+  }
+  // Java's parser gives a fragment everything after the first `#`, and
+  // refuses a `#` inside it (`https://a.example/#a#b`).
+  if ('#'.allMatches(link).length > 1) {
+    return 'the link is not a URI';
+  }
+  final body = _bodyBeforeFragment(link, colon + 1);
+  final lowerScheme = scheme.toLowerCase();
   // 4. Not a scheme that can reach inside the phone.
-  final scheme = uri.scheme.toLowerCase();
-  if (_refusedSchemes.contains(scheme)) {
-    return 'the link uses the refused scheme $scheme';
+  if (_refusedSchemes.contains(lowerScheme)) {
+    return 'the link uses the refused scheme $lowerScheme';
+  }
+  if (!body.startsWith('//')) {
+    // An opaque link (`mailto:a@example.com`) needs something after its colon:
+    // Java refuses `mailto:` and `x:` outright.
+    if (body.isEmpty) {
+      return 'the link is not a URI';
+    }
+    return null;
+  }
+  // A hierarchical link names an authority.
+  final authority = _authorityOf(body);
+  if (authority.isEmpty) {
+    return 'the link has no host';
   }
   // 5. A web link names a plain host and carries no credentials
   // (`https://bank.com@evil.example`).
-  if (scheme == 'http' || scheme == 'https') {
-    if (uri.userInfo.isNotEmpty) {
+  if (lowerScheme == 'http' || lowerScheme == 'https') {
+    if (authority.contains('@')) {
       return 'the link carries a user name or password';
     }
-    if (!_isPlainHost(uri.host)) {
+    final host = _hostOf(authority);
+    if (host == null) {
+      return 'the link has no host';
+    }
+    final port = _portOf(authority);
+    if (port != null && !_isValidPort(port)) {
+      return 'the link has no host';
+    }
+    if (!_isPlainHost(host)) {
       return 'the link has no host';
     }
   }
   return null;
 }
 
+/// Everything between the scheme's colon and the fragment.
+String _bodyBeforeFragment(String link, int start) {
+  final hash = link.indexOf('#', start);
+  return hash < 0 ? link.substring(start) : link.substring(start, hash);
+}
+
+/// The authority of a hierarchical link: what sits between `//` and the
+/// path, the query or the fragment.
+String _authorityOf(String body) {
+  var end = body.length;
+  for (var index = 2; index < body.length; index++) {
+    final character = body[index];
+    if (character == '/' || character == '?' || character == '#') {
+      end = index;
+      break;
+    }
+  }
+  return body.substring(2, end);
+}
+
+/// The host of an authority, or null when the authority carries no host
+/// (`a.example:-1`, `a.example:99999999999`).
+String? _hostOf(String authority) {
+  final colon = authority.lastIndexOf(':');
+  if (colon < 0) return authority.isEmpty ? null : authority;
+  final host = authority.substring(0, colon);
+  return host.isEmpty ? null : host;
+}
+
+/// The port of an authority, or null when it carries none.
+String? _portOf(String authority) {
+  final colon = authority.lastIndexOf(':');
+  if (colon < 0) return null;
+  return authority.substring(colon + 1);
+}
+
+/// A scheme name: a letter, then letters, digits, `+`, `-` or `.`.
+bool _isSchemeName(String scheme) {
+  if (scheme.isEmpty) return false;
+  if (!_isAsciiLetter(scheme.codeUnitAt(0))) return false;
+  for (var index = 1; index < scheme.length; index++) {
+    final unit = scheme.codeUnitAt(index);
+    final isDigit = unit >= 0x30 && unit <= 0x39;
+    final isAllowed = unit == 0x2B || unit == 0x2D || unit == 0x2E;
+    if (!isDigit && !isAllowed && !_isAsciiLetter(unit)) return false;
+  }
+  return true;
+}
+
+bool _isAsciiLetter(int unit) =>
+    (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
+
 bool _isHexDigit(int unit) =>
     (unit >= 0x30 && unit <= 0x39) || // 0-9
     (unit >= 0x41 && unit <= 0x46) || // A-F
     (unit >= 0x61 && unit <= 0x66); // a-f
 
-/// A host made of dot-separated labels of letters, digits and inner hyphens.
+/// A port: digits only, and a value a phone can use.
+bool _isValidPort(String port) {
+  if (port.isEmpty) return false;
+  for (final unit in port.codeUnits) {
+    if (unit < 0x30 || unit > 0x39) return false;
+  }
+  return int.tryParse(port) != null && int.parse(port) <= 65535;
+}
+
+/// A host Java would name: an IPv4 address, or a domain name.
 ///
-/// `under_score.example` and an IPv6 literal both fail, as does an empty host.
+/// `java.net.URI` reads a host whose last label is all digits as an attempt
+/// at an IPv4 address, and leaves the host empty when the attempt fails
+/// (`https://example.123/`, `https://0x7f.1/`, `https://1.2.3/`). A host with
+/// an underscore, an empty label or a character a domain name may not carry
+/// fails the same way.
 bool _isPlainHost(String host) {
   if (host.isEmpty) return false;
-  for (final label in host.split('.')) {
+  if (_isIpv4Address(host)) return true;
+  final labels = host.split('.');
+  for (final label in labels) {
     if (label.isEmpty) return false;
     if (label.startsWith('-') || label.endsWith('-')) return false;
     for (final unit in label.codeUnits) {
@@ -109,6 +203,26 @@ bool _isPlainHost(String host) {
           (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
       if (!isDigit && !isLetter && unit != 0x2D) return false;
     }
+  }
+  // A last label of only digits is read as an IPv4 address, and a broken one
+  // leaves the host empty.
+  final lastLabel = labels.last;
+  for (final unit in lastLabel.codeUnits) {
+    if (unit < 0x30 || unit > 0x39) return true;
+  }
+  return false;
+}
+
+/// Whether [host] is a dotted-quad IPv4 address, each part 0 to 255.
+bool _isIpv4Address(String host) {
+  final parts = host.split('.');
+  if (parts.length != 4) return false;
+  for (final part in parts) {
+    if (part.isEmpty || part.length > 3) return false;
+    for (final unit in part.codeUnits) {
+      if (unit < 0x30 || unit > 0x39) return false;
+    }
+    if (int.parse(part) > 255) return false;
   }
   return true;
 }

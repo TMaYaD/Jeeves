@@ -33,6 +33,17 @@ void main() {
       // `java.net.URI` allows it; Dart may only be stricter, so it does not.
       expect(sourceLinkRefusal('https://[::1]/path'), isNotNull);
     });
+
+    test('a host with a trailing dot is refused', () {
+      // Java allows `https://a.example./`; Dart may only be stricter.
+      expect(sourceLinkRefusal('https://a.example./'), isNotNull);
+    });
+
+    test('a port a phone cannot use is refused', () {
+      // Java allows any digits; Dart may only be stricter.
+      expect(sourceLinkRefusal('https://a.example:70000/'), isNotNull);
+      expect(sourceLinkRefusal('https://a.example:/x'), isNotNull);
+    });
   });
 
   group('the rules the vector file leaves to code', () {
