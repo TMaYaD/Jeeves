@@ -52,6 +52,21 @@ class PushedCaptureProvider : ContentProvider() {
 
         val queue = PendingCaptureQueue(context!!.filesDir)
         val pushId = UUID.randomUUID().toString()
+        // What Android calls the sending app, asked now, while the caller is
+        // talking to Jeeves: from Android 11 another app's package is visible
+        // only for as long as that app is interacting with this provider, and
+        // the user's other Devices may not have the app at all. A lookup that
+        // fails leaves no label; it never refuses the push.
+        val senderLabel = try {
+            val packageManager = context!!.packageManager
+            SenderLabel.clean(
+                packageManager.getApplicationLabel(
+                    packageManager.getApplicationInfo(senderPackage, 0),
+                ),
+            )
+        } catch (error: Exception) {
+            null
+        }
         // Android calls a provider on several threads at once, so counting and
         // writing have to be one step: an app sending in parallel would
         // otherwise pass the limit by however many sends were in flight.
@@ -62,7 +77,7 @@ class PushedCaptureProvider : ContentProvider() {
             try {
                 queue.write(
                     queue.pushFileName(senderPackage, pushId),
-                    request.toJson(pushId, Instant.now().toString(), senderPackage),
+                    request.toJson(pushId, Instant.now().toString(), senderPackage, senderLabel),
                 )
             } catch (error: IOException) {
                 // An IOException cannot cross a binder call as itself.

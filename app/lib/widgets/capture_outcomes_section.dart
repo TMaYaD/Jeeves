@@ -60,6 +60,7 @@ import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../services/clarification_service.dart';
 import 'async_list.dart';
+import 'capture/capture_source_link.dart';
 import 'capture_note_draft_screen.dart';
 import 'clarify_shared_widgets.dart';
 import 'outcome_picker_sheet.dart'
@@ -609,6 +610,9 @@ class _CaptureText extends StatelessWidget {
             ],
           ),
         ),
+        // Where the Capture came from, when another app pushed it with a link
+        // back to the original (issue #1205).
+        CaptureSourceLink(capture: capture),
       ],
     );
   }

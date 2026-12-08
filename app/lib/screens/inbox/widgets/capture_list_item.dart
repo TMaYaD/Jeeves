@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../database/gtd_database.dart';
+import '../../../widgets/capture/capture_source_link.dart';
 
 /// A single row in the inbox list — one unclarified [Capture].
 class CaptureListItem extends StatelessWidget {
@@ -47,6 +48,10 @@ class CaptureListItem extends StatelessWidget {
                       color: Color(0xFF6B7280),
                     ),
                   ),
+                  // Where the Capture came from, when another app pushed it
+                  // with a link back to the original. Its own InkWell, so the
+                  // tap opens the link rather than the clarify screen.
+                  CaptureSourceLink(capture: capture),
                 ],
               ),
             ),

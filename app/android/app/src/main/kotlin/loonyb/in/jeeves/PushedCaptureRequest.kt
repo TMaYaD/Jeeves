@@ -24,14 +24,23 @@ class PushedCaptureRequest private constructor(
     /**
      * The version-2 queue file for this push, in the key order the fixture in
      * `app/test/fixtures/share_inbox/pushed_full.json` pins. Every key is
-     * always present; [itemId], [notes], [link] and [appName] are null when the
-     * sender left them out.
+     * always present; [itemId], [notes], [link], [appName] and [senderLabel] are
+     * null when there is none.
+     *
+     * [senderLabel] is what Android called [senderPackage] at the moment the
+     * push arrived — not the sender's `app_name`. A build from before it
+     * existed reads a file without the key as no label.
      *
      * Written by hand rather than through `org.json`, whose key order is not
      * guaranteed: the Dart reader and this writer are held to one file, and that
      * only means something if the bytes are the same every time.
      */
-    fun toJson(pushId: String, receivedAt: String, senderPackage: String): String =
+    fun toJson(
+        pushId: String,
+        receivedAt: String,
+        senderPackage: String,
+        senderLabel: String?,
+    ): String =
         buildString {
             append('{')
             append("\"version\":2")
@@ -43,6 +52,7 @@ class PushedCaptureRequest private constructor(
             append(",\"notes\":").append(jsonStringOrNull(notes))
             append(",\"link\":").append(jsonStringOrNull(link))
             append(",\"appName\":").append(jsonStringOrNull(appName))
+            append(",\"senderLabel\":").append(jsonStringOrNull(senderLabel))
             append('}')
         }
 
@@ -214,8 +224,13 @@ class PushedCaptureRequest private constructor(
          * The link rules. A link is stored so a later story can open it, so a
          * link that could start a hidden component, read a file or run script
          * must never reach the store.
+         *
+         * `internal` rather than private so the Android channel that opens a
+         * stored link runs the very same rules again (a link also arrives by
+         * sync, vault and import), and so one set of vectors can hold this and
+         * the Dart check to the same answers.
          */
-        private fun checkLink(link: String) {
+        internal fun checkLink(link: String) {
             if (link.length > MAX_LINK_LENGTH) {
                 throw IllegalArgumentException(
                     "field link is over $MAX_LINK_LENGTH characters",

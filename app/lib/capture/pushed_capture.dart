@@ -7,8 +7,10 @@ import 'share_inbox.dart' show captureTitleMaxLength;
 /// The format is version 2 and is pinned by the fixtures in
 /// `test/fixtures/share_inbox/pushed_*.json`; the Kotlin writer
 /// (`PushedCaptureRequest.toJson`) is held to the same file. Every key is
-/// always present: `itemId`, `notes`, `link` and `appName` may be null, the
-/// rest may not.
+/// always present in a file this build writes: `itemId`, `notes`, `link`,
+/// `appName` and `senderLabel` may be null, the rest may not. `senderLabel` is
+/// the one key a file written by an older build may leave out, and it then
+/// reads as null.
 ///
 /// A file of a version this build does not know is left in the queue by
 /// [drainShareInbox], so an older build never destroys a push a newer one
@@ -23,6 +25,7 @@ class PushedCapture {
     this.notes,
     this.link,
     this.appName,
+    this.senderLabel,
   });
 
   /// Identifies this one send. With no [itemId] it is also the Capture id, so
@@ -39,6 +42,10 @@ class PushedCapture {
   final String? notes;
   final String? link;
   final String? appName;
+
+  /// What Android called [senderPackage] at the moment the push arrived. Null
+  /// when Android gave no label, and in a file written before this key existed.
+  final String? senderLabel;
 
   /// The id the sending app gave the item, when it gave one.
   final String? itemId;
@@ -80,6 +87,16 @@ class PushedCapture {
       return value;
     }
 
+    // The one key an older build does not write: absent reads as no label.
+    String? textOrAbsent(String key) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! String) {
+        throw FormatException('pending push $key is not a string');
+      }
+      return value;
+    }
+
     return PushedCapture(
       pushId: requiredText('pushId'),
       // A malformed instant is a FormatException from `DateTime.parse` itself.
@@ -90,6 +107,7 @@ class PushedCapture {
       notes: optionalText('notes'),
       link: optionalText('link'),
       appName: optionalText('appName'),
+      senderLabel: textOrAbsent('senderLabel'),
     );
   }
 }

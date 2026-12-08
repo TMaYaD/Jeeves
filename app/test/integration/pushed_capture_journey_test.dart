@@ -113,9 +113,30 @@ void main() {
     expect(capture!.captureSource, 'app_push');
     expect(capture.sourceAppName, 'Mail Watcher');
     expect(capture.sourceLink, 'https://mail.example.com/m/123');
+    // Who Android verified as the caller is kept, not just used to derive the
+    // id: it is what Jeeves trusts for the sender's name.
+    expect(capture.sourcePackage, 'com.example.mailwatcher');
+    expect(capture.sourcePackageLabel, isNull);
     expect(capture.notes, 'She needs an answer by Friday');
     expect(capture.clarifiedAt, isNull);
     expect(queue().listSync(), isEmpty);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a push that carries the name Android gave the sender keeps '
+      'that name on the Capture', (tester) async {
+    queueFixture('pushed_with_sender_label');
+
+    await openInbox(tester);
+
+    final capture = await db.captureDao.getCapture(pushedId);
+    expect(capture, isNotNull);
+    expect(capture!.sourcePackage, 'com.example.mailwatcher');
+    expect(capture.sourcePackageLabel, 'Mail');
+    // The sender's own claim stays on the row, and is never the label.
+    expect(capture.sourceAppName, 'Mail Watcher');
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

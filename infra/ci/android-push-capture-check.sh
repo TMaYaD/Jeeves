@@ -138,6 +138,19 @@ case "$queued_names" in
     ;;
 esac
 
+# The queued file has to carry the name Android gives the sending app, so the
+# Capture can show who it came from without trusting the sender's `app_name`.
+# Root is still on here, which is the only way to read a release build's file.
+queued_content="$(adb shell "cat ${inbox_directory}/${queued_names}" 2>&1 | tr -d '\r')"
+case "$queued_content" in
+  *'"senderLabel":"'*) ;;
+  *)
+    echo "::error::The queued push carries no senderLabel:"
+    printf '%s\n' "$queued_content"
+    exit 1
+    ;;
+esac
+
 # Everything that has to happen as a normal app happens before root is dropped:
 # the launch below must not run as root either.
 as_shell

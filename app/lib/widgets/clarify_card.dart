@@ -57,6 +57,7 @@ import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
 import 'async_subject.dart';
 import 'autosaved_field.dart';
+import 'capture/capture_source_link.dart';
 import 'capture_note_draft_screen.dart';
 import 'capture_outcomes_section.dart';
 import 'clarify_retention.dart';
@@ -1007,6 +1008,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           maxLines: 4,
           minLines: 2,
         ),
+        // Where the Capture came from, when another app pushed it with a link
+        // back to the original. Never on an Outcome subject: an Outcome has
+        // provenance, not a source link of its own.
+        if (subject is CaptureSubject)
+          CaptureSourceLink(capture: subject.capture),
         const SizedBox(height: 20),
 
         if (widget.tagSection == ClarifyTagSection.editablePickers) ...[

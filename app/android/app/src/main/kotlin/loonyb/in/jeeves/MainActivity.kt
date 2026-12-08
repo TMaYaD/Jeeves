@@ -1,5 +1,6 @@
 package loonyb.`in`.jeeves
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -97,6 +98,50 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
 
+        // The link a pushed Capture came from, asked for by
+        // lib/services/source_link_opener.dart. A plain ACTION_VIEW with
+        // CATEGORY_BROWSABLE, so the app that owns the scheme takes it and
+        // nothing can name a component inside Jeeves or another app:
+        // `Intent.parseUri` is never used here, and neither is `setPackage`.
+        //
+        // The link rules a push is held to run again on this side, because a
+        // link also reaches a Device by sync, vault and import, which never
+        // pass the check at the push.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SOURCE_LINK_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openSourceLink" -> {
+                        val link = call.argument<String>("link")
+                        if (link == null) {
+                            result.success("refused")
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            PushedCaptureRequest.checkLink(link)
+                        } catch (error: IllegalArgumentException) {
+                            result.success("refused")
+                            return@setMethodCallHandler
+                        }
+                        // No resolveActivity pre-check: it would need a
+                        // <queries> entry per scheme, and the start attempt is
+                        // the check.
+                        val opened = try {
+                            startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
+                                    addCategory(Intent.CATEGORY_BROWSABLE)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                            true
+                        } catch (error: ActivityNotFoundException) {
+                            false
+                        }
+                        result.success(if (opened) "opened" else "no_app")
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         // The name the platform gives this device, asked for by
         // lib/services/platform_device_name.dart. The OS device name is what
         // the user calls the phone ("Galaxy S23", or whatever they renamed it
@@ -136,6 +181,7 @@ class MainActivity : FlutterFragmentActivity() {
         const val DEVICE_NAME_CHANNEL = "jeeves/device_name"
         const val APP_SETTINGS_CHANNEL = "jeeves/app_settings"
         const val NAVIGATION_APP_CHANNEL = "jeeves/navigation_app"
+        const val SOURCE_LINK_CHANNEL = "jeeves/source_link"
         const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
     }
 }

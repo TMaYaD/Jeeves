@@ -7,27 +7,27 @@
 ### Testing Hierarchy
 
 1. **Write Journey Tests First**
-   Start in `test/integration/`, which is the outermost tier that executes here: a journey test drives the real route against a real database, headless, in the ordinary `flutter test` run.
-   - *Workflow:* Write test that exercises the full user flow → Test fails → Implement.
+   Start in `test/integration/`, the outermost tier that executes here: a journey test drives the real route against a real database, headless, in the ordinary `flutter test` run.
+   - *Workflow:* Write a test that exercises the full user flow → it fails → implement.
 
 2. **Write Integration Tests Second**
-   Test component interactions at the boundaries (e.g., API boundaries, database access boundaries).
+   Test component interactions at the boundaries (API, database access).
 
 3. **Write Unit Tests Third**
-   Test pure business logic, utilities, and parsers in complete isolation.
+   Test pure business logic, utilities and parsers in isolation.
 
-**There is no on-device test tier.** Flutter's `integration_test/` harness is not part of this project. The one on-device step is a CI check, not a test: it installs each release APK on an emulator and fails unless the app stays running (`infra/ci/android-start-check.sh`, in the Android Gradle Build check and in App CD before distribution). It drives no screens. Other on-device verification is **manual** — see § Manual testing on the Android emulator below. The vault's Android folder half is manual for the same reason: the `jeeves/folder` channel is checked by hand, while CI runs the same contract over `dart:io`. If the tier ever returns, add its CI job in the same change. The decision: [#713](https://github.com/TMaYaD/Jeeves/issues/713); the narrowing: [#1138](https://github.com/TMaYaD/Jeeves/issues/1138).
+**There is no on-device test tier.** Flutter's `integration_test/` harness is not used here. The one on-device step is a CI check, not a test: it installs each release APK on an emulator and fails unless the app stays running (`infra/ci/android-start-check.sh`, in the Android Gradle Build check and in App CD before distribution). It drives no screens. Other on-device verification is **manual** — see § Manual testing below. The vault's Android folder half is manual too: the `jeeves/folder` channel is checked by hand, while CI runs the same contract over `dart:io`. If the tier ever returns, add its CI job in the same change. The decision: [#713](https://github.com/TMaYaD/Jeeves/issues/713); the narrowing: [#1138](https://github.com/TMaYaD/Jeeves/issues/1138).
 
 ### Implementation Workflow
 
-Write a failing test → make it pass with the minimum code → refactor → check for regressions.
+Write a failing test → make it pass with the minimum code → refactor → check regressions.
 
 ## Core Testing Principles
 
-- **Test Real Behavior Only**: Avoid mocking system components whenever possible. Test code as it would run in production. A component too complex to test without excessive mocking should be redesigned.
+- **Test Real Behavior Only**: Avoid mocking system components. Test code as it would run in production. A component too complex to test without excessive mocking should be redesigned.
 - **Tests verify behaviour, not styling choices.** Never assert on visual styling — corner radii, colors, fonts, sizes, spacing or exact copy. A styling assert either restates a shared design token (proves nothing) or hardcodes a value that fires on every deliberate design tweak (a change-detector, not a guard). Design decisions live in `docs/DESIGN.md` and are enforced by construction, not by tests. Asserting a widget's *presence*, *state* or *wiring* is behaviour; how it is painted is not.
-- **Automation First**: Linter and analyzer pass locally before anything is pushed; the full suite passes in CI on every PR (see Test tiers below).
-- **No Unverified Work**: Code is incomplete until it has automated tests demonstrating its correctness.
+- **Automation First**: Linter and analyzer pass locally before anything is pushed; the full suite passes in CI on every PR (see Test tiers).
+- **No Unverified Work**: Code is incomplete until automated tests demonstrate its correctness.
 
 ## Test tiers
 
@@ -40,18 +40,18 @@ Two tiers, different jobs: the hook catches the obvious break as you make it; CI
 
 The Outcome due-date widget and peek journey tests, and the System Trust provider test (spring-forward day count), also run with
 `TZ=America/Los_Angeles` in CI to exercise the local-day boundary; the full suite
-keeps the runner's UTC timezone. See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
+keeps UTC. See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
 
 **CI is the enforcement point.** Nothing reaches `main` without a full pass, so a commit may be locally under-tested.
 
-**Selection is by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. The gap is deliberate: editing a widely-depended-on file runs *its* test, not its dependents'.
+**Selection is by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. The gap is deliberate: a widely-depended-on file runs *its* test, not its dependents'.
 
 **Two environment overrides:**
 
-- `JEEVES_FULL_TESTS=1` — run the whole Flutter suite in the hook anyway.
+- `JEEVES_FULL_TESTS=1` — run the whole Flutter suite in the hook.
 - `JEEVES_TEST_CONCURRENCY=N` — override `flutter test --concurrency`. Flutter's default is `cores - 2`; **3 is the measured optimum on the agent host**. Do not go higher: beyond it the suite gets slower *and* times out tests that pass below it.
 
-**The codegen skip is stamp-based**, and the stamp lives where a fresh worktree cannot inherit it, so a new checkout always builds. What invalidates it — including cases a naive mtime check misses — is spelled out in [`.githooks/pre-commit`](../.githooks/pre-commit), with each pinned in [`test-pre-commit-hook.sh`](../.githooks/tests/test-pre-commit-hook.sh).
+**The codegen skip is stamp-based**, and the stamp lives where a fresh worktree cannot inherit it, so a new checkout always builds. What invalidates it — including cases a naive mtime check misses — is in [`.githooks/pre-commit`](../.githooks/pre-commit), pinned in [`test-pre-commit-hook.sh`](../.githooks/tests/test-pre-commit-hook.sh).
 
 Why these tiers exist, and the measurements behind them: [#440](https://github.com/TMaYaD/Jeeves/issues/440).
 
@@ -59,8 +59,8 @@ Why these tiers exist, and the measurements behind them: [#440](https://github.c
 
 ### Frontend (Flutter)
 
-- **Framework**: `flutter_test`. There is no `integration_test` dependency — see the Testing Hierarchy above.
-- **Journey**: `test/integration/`, driving a real route against a real database, headless and in the ordinary run.
+- **Framework**: `flutter_test`; no `integration_test` dependency (see the Testing Hierarchy above).
+- **Journey**: `test/integration/`, a real route against a real database, headless, in the ordinary run.
 - **Unit/Widget**: Widget tests and standard Dart unit tests for Riverpod providers and logic.
 - **The store probe opens read-only first.** A read-write open folds an uncheckpointed log into the store, changing the file the gate promises to leave alone; read-write is only the fallback.
 - **Riverpod retries a failed provider unless the failure is an `Error`.** An `Exception` arrives tens of seconds late, and in a widget test never: the run hangs. A failure retrying cannot fix is an `Error`, like `StoreVersionTooNewError`.
@@ -170,11 +170,11 @@ The test skips when `DATABASE_URL` does not point at Postgres, so local SQLite-o
 
 ## Ritual reminder delivery (manual, on an Android phone)
 
-The recording stand-in proves what the scheduler asked for, not what the OS delivers. On the PR's APK, with notifications allowed: for each Ritual in turn, set its time two or three minutes ahead where it heads the Nudge queue, lock the phone, confirm the notification arrives and note how late. Then deny notifications in system settings, reopen the app and confirm the denied row appears under each enabled reminder switch.
+The recording stand-in proves what the scheduler asked for, not what the OS delivers. On the PR's APK, with notifications allowed: set each Ritual's time two or three minutes ahead where it heads the Nudge queue, lock the phone, confirm the notification arrives and note how late. Then deny notifications in system settings, reopen the app and confirm the denied row appears under each enabled switch.
 
 **Device calendar (debug dev build).** Add a today event, turn on "Show my calendar on the timeline" and Allow: it is drawn hatched, no tile over it. Move it: the timeline re-flows with Undo. After `pm revoke … READ_CALENDAR` it says access was refused; `adb logcat -d` holds no event title.
 
-**Notification buttons (debug dev build).** With the app not running (`adb shell am kill`, check `pidof` is empty; never `force-stop`, it cancels the app's alarms), raise a Ritual reminder and tap each button from the shade. Open: the app comes forward on that Ritual. Skip: the notification goes, and `run-as … cat shared_prefs/FlutterSharedPreferences.xml` shows one `nudge_action_outbox.` entry. Snooze: same entry, `dumpsys alarm` lists an alarm at now plus the snooze, logcat has no `LateInitializationError`, and the reminder returns on time. A Habit's **Check in** leaves one `habit_check_in_outbox.` entry, and reopening the app writes the Check-in. Record device, Android version and SHA.
+**Notification buttons (debug dev build).** With the app not running (`adb shell am kill`, `pidof` empty; never `force-stop`, it cancels alarms), raise a Ritual reminder and tap each button from the shade. Open: the app comes forward on that Ritual. Skip: the notification goes, and `run-as … cat shared_prefs/FlutterSharedPreferences.xml` shows one `nudge_action_outbox.` entry. Snooze: same entry, `dumpsys alarm` lists an alarm at now plus the snooze, logcat has no `LateInitializationError`, and the reminder returns on time. A Habit's **Check in** leaves one `habit_check_in_outbox.` entry, and reopening the app writes the Check-in. Record device, Android version and SHA.
 
 ## Sync conflict resolution (manual)
 
@@ -515,6 +515,7 @@ For flows that are impractical to cover with `flutter_test` / integration tests 
   ```
 - Use `adb shell monkey -p loonyb.in.jeeves.dev -c android.intent.category.LAUNCHER 1` to cold-launch; prefix with `adb shell am force-stop loonyb.in.jeeves.dev` for a clean start.
 - Share-sheet capture (queued natively, drained into the Inbox on next start/resume): `adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://example.com' --es android.intent.extra.SUBJECT 'Title' -n loonyb.in.jeeves.dev/loonyb.in.jeeves.ShareReceiverActivity` (toast "Added to Inbox"). For an image, push a PNG and share from Photos. The receiver accepts only `content://` streams from other apps, so an `--eu android.intent.extra.STREAM file:///sdcard/x.png -t image/png` intent must toast the failure and leave `files/share_inbox` and `files/capture_attachments` untouched; so must `--eu android.intent.extra.STREAM content://<own provider authority>/x` and its user-prefixed form `content://0@<own provider authority>/x` (no native tests cover the share receiver itself; this is the manual check). Pending files: `adb shell run-as loonyb.in.jeeves.dev ls files/share_inbox`.
+- Source link on a pushed Capture: send `adb shell "content insert --uri content://loonyb.in.jeeves.dev.captures/inbox --bind text:s:'Read this' --bind link:s:'https\://example.com'"`, open Jeeves and tap the link row: the browser opens. Send the same with `link:s:'nosuchscheme\://x'` and tap: the inline message shows under the row.
 - Stream Flutter errors: `adb logcat > /tmp/jeeves.log &` then grep for `flutter:` and `AndroidRuntime`. MWA failures surface as `com.solana.mobilewalletadapter.clientlib.*` stacks.
 
 ### Inspecting the on-device database

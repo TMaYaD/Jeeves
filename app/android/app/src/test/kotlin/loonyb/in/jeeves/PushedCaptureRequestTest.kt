@@ -364,6 +364,7 @@ class PushedCaptureRequestTest {
             pushId = "55555555-5555-4555-8555-555555555555",
             receivedAt = "2026-12-05T08:00:00Z",
             senderPackage = "com.example.mailwatcher",
+            senderLabel = null,
         )
         assertEquals(fixture("pushed_full.json"), json)
     }
@@ -374,8 +375,41 @@ class PushedCaptureRequestTest {
             pushId = "66666666-6666-4666-8666-666666666666",
             receivedAt = "2026-12-05T08:01:00Z",
             senderPackage = "com.example.mailwatcher",
+            senderLabel = null,
         )
         assertEquals(fixture("pushed_text_only.json"), json)
+    }
+
+    @Test
+    fun `the name Android gave the sender is written as senderLabel`() {
+        val request = parse(
+            "text" to "Reply to Priya about the lease",
+            "notes" to "She needs an answer by Friday",
+            "link" to "https://mail.example.com/m/123",
+            "app_name" to "Mail Watcher",
+            "id" to "m-123",
+        )
+        val json = request.toJson(
+            pushId = "55555555-5555-4555-8555-555555555555",
+            receivedAt = "2026-12-05T08:00:00Z",
+            senderPackage = "com.example.mailwatcher",
+            senderLabel = "Mail",
+        )
+        assertEquals(fixture("pushed_with_sender_label.json"), json)
+    }
+
+    @Test
+    fun `a senderLabel that is not a plain label is escaped`() {
+        val json = parse("text" to "Buy milk").toJson(
+            pushId = "p",
+            receivedAt = "2026-12-05T08:00:00Z",
+            senderPackage = "com.example.mailwatcher",
+            senderLabel = "say \"hi\"\\",
+        )
+        assertTrue(
+            "unexpected encoding: $json",
+            json.contains("\"senderLabel\":\"say \\\"hi\\\"\\\\\""),
+        )
     }
 
     @Test
@@ -384,6 +418,7 @@ class PushedCaptureRequestTest {
             pushId = "p",
             receivedAt = "2026-12-05T08:00:00Z",
             senderPackage = "com.example.mailwatcher",
+            senderLabel = null,
         )
         assertTrue(
             "unexpected encoding: $json",
