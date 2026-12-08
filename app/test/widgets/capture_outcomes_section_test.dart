@@ -1348,6 +1348,149 @@ void main() {
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
     });
 
+    testWidgets('the form holds while a destination is being saved',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      final service = _SequencedClarificationService(db);
+      await pumpSection(tester, capture, service: service);
+
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'First');
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(service.gates, hasLength(1));
+
+      // The form is shut while the destination saves.
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('outcome_title'))).enabled,
+        isFalse,
+      );
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('outcome_notes'))).enabled,
+        isFalse,
+      );
+
+      // Nothing on the form may be changed either.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ClarifyPriorityPicker),
+          matching: find.text('Low'),
+        ),
+        warnIfMissed: false,
+      );
+      await tester.tap(find.text('Add to an existing Outcome'),
+          warnIfMissed: false);
+      await _pumpFrames(tester);
+      expect(find.byKey(const Key('outcome_picker_search')), findsNothing);
+      expect(
+        tester
+            .widget<ClarifyPriorityPicker>(find.byType(ClarifyPriorityPicker))
+            .selected,
+        isNull,
+      );
+
+      // The save fails: the form comes back with what was typed.
+      service.gates[0].completeError(StateError('write failed'));
+      await _pumpFrames(tester);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('outcome_title')))
+            .controller!
+            .text,
+        'First',
+      );
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('outcome_title'))).enabled,
+        isTrue,
+      );
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(service.gates, hasLength(2));
+      service.gates[1].complete();
+      await _pumpFrames(tester);
+      await refresh(tester, 'c1');
+
+      final id = (await db.captureDao.outcomeIdsForCapture('c1')).single;
+      expect((await db.todoDao.getTodo(id))!.priority, isNull,
+          reason: 'the Priority picked during the save did nothing');
+    });
+
+    testWidgets('the list holds while a destination is being saved',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+      final service = _SequencedClarificationService(db);
+      await pumpSection(tester, capture, service: service);
+
+      await tester.tap(find.byKey(const Key('add_outcome_call')));
+      await _pumpFrames(tester);
+      await tester.enterText(
+          find.byKey(const Key('outcome_title')), 'Second');
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester);
+      expect(service.gates, hasLength(1));
+
+      // The row's ✕ is shut while the destination saves.
+      await tester.tap(find.byTooltip('Remove from this Capture'),
+          warnIfMissed: false);
+      await _pumpFrames(tester);
+
+      service.gates[0].complete();
+      await _pumpFrames(tester);
+      await refresh(tester, 'c1');
+
+      final ids = await db.captureDao.outcomeIdsForCapture('c1');
+      expect(ids, hasLength(2));
+      expect(ids, contains('o1'),
+          reason: 'the link must survive the destination save');
+    });
+
+    testWidgets('the list holds while the closing verdict is being saved',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+
+      final service = _HeldWritesService(db);
+      final gate = Completer<void>();
+      service.verdictGate = gate;
+      await pumpSection(tester, capture, service: service);
+
+      // The list holds an Outcome, so the form is collapsed and the verdict
+      // is the completing one.
+      expect(find.byKey(const Key('add_outcome_call')), findsOneWidget);
+
+      await tester.tap(find.text('Done with this Capture'));
+      await _pumpFrames(tester);
+
+      await tester.tap(find.byTooltip('Remove from this Capture'),
+          warnIfMissed: false);
+      await tester.tap(find.byKey(const Key('add_outcome_call')),
+          warnIfMissed: false);
+      await _pumpFrames(tester);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+      expect(find.byKey(const Key('outcome_title')), findsNothing,
+          reason: 'the call to add must not have opened the form');
+      expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+
+      // The verdict fails: the list works again.
+      gate.completeError(StateError('write failed'));
+      await _pumpFrames(tester);
+
+      await tester.tap(find.byTooltip('Remove from this Capture'));
+      await _pumpFrames(tester);
+      await refresh(tester, 'c1');
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
+    });
   });
 
   group('provenance', () {
