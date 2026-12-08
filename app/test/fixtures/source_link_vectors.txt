@@ -17,6 +17,8 @@ allow	mailto:a@example.com
 allow	tel:+15551234
 allow	https://example.com/a%20b?q=1#top
 allow	https://example.com:8443/path
+allow	https://localhost/
+allow	https://1a/
 
 # --- refused: schemes that reach inside the phone or run script --------------
 refuse	javascript:alert(1)
@@ -51,6 +53,22 @@ refuse	http://999.999.999.999/
 refuse	https://example.123/
 refuse	https://a.example:99999999999/
 refuse	https://a.example:-1/
+
+# --- refused: a web link that names no host ----------------------------------
+# Java reads `https:example.com` as a link with no host, and a browser reads
+# it as `https://example.com/`, so it is refused here too.
+refuse	https:example.com
+refuse	https:/example.com/p
+refuse	http:a
+refuse	HTTPS:/a
+
+# --- refused: a host whose last label cannot be a domain name ----------------
+# With more than one label, the last label has to start with a letter. One
+# that starts with a digit is read as an IPv4 attempt that fails.
+refuse	https://example.1a/
+refuse	https://a.0x7f/
+refuse	https://a.1-a/
+refuse	https://a.1/
 
 # --- refused: not a URI at all ------------------------------------------------
 # A second `#`, and a scheme with nothing after its colon.

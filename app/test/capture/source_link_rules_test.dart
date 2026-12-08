@@ -46,6 +46,26 @@ void main() {
     });
   });
 
+  group('the rules Java holds a link to', () {
+    test('a web link with no `//` after the scheme is refused', () {
+      // Java reads `https:example.com` as a link with no host; a browser
+      // reads it as `https://example.com/`.
+      expect(sourceLinkRefusal('https:example.com'), isNotNull);
+      expect(sourceLinkRefusal('https:/example.com/p'), isNotNull);
+      expect(sourceLinkRefusal('http:a'), isNotNull);
+      expect(sourceLinkRefusal('HTTPS:/a'), isNotNull);
+    });
+
+    test('a host with more than one label ends in a label that starts with a letter', () {
+      expect(sourceLinkRefusal('https://example.1a/'), isNotNull);
+      expect(sourceLinkRefusal('https://a.0x7f/'), isNotNull);
+      expect(sourceLinkRefusal('https://a.1-a/'), isNotNull);
+      // A host with one label is the sender's own business, as in Java.
+      expect(sourceLinkRefusal('https://1a/'), isNull);
+      expect(sourceLinkRefusal('https://localhost/'), isNull);
+    });
+  });
+
   group('the rules the vector file leaves to code', () {
     test('a link at the length limit is allowed, and over it is refused', () {
       const prefix = 'https://example.com/';

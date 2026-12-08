@@ -89,6 +89,11 @@ String? sourceLinkRefusal(String link) {
     if (body.isEmpty) {
       return 'the link is not a URI';
     }
+    // A web link with no `//` names no host in Java (`https:example.com`),
+    // and a browser reads it as `https://example.com/`.
+    if (lowerScheme == 'http' || lowerScheme == 'https') {
+      return 'the link has no host';
+    }
     return null;
   }
   // A hierarchical link names an authority.
@@ -187,8 +192,10 @@ bool _isValidPort(String port) {
 ///
 /// `java.net.URI` reads a host whose last label is all digits as an attempt
 /// at an IPv4 address, and leaves the host empty when the attempt fails
-/// (`https://example.123/`, `https://0x7f.1/`, `https://1.2.3/`). A host with
-/// an underscore, an empty label or a character a domain name may not carry
+/// (`https://example.123/`, `https://0x7f.1/`, `https://1.2.3/`). With more
+/// than one label the last label has to start with a letter, or the host is
+/// empty (`https://example.1a/`, `https://a.0x7f/`). A host with an
+/// underscore, an empty label or a character a domain name may not carry
 /// fails the same way.
 bool _isPlainHost(String host) {
   if (host.isEmpty) return false;
@@ -204,9 +211,16 @@ bool _isPlainHost(String host) {
       if (!isDigit && !isLetter && unit != 0x2D) return false;
     }
   }
+  final lastLabel = labels.last;
+  if (labels.length > 1) {
+    // Java reads the last label of a host with more than one label as a
+    // domain name, and it has to start with a letter. A label that starts
+    // with a digit is read as an IPv4 attempt that fails, and the host is
+    // left empty (`https://example.1a/`, `https://a.0x7f/`).
+    if (!_isAsciiLetter(lastLabel.codeUnitAt(0))) return false;
+  }
   // A last label of only digits is read as an IPv4 address, and a broken one
   // leaves the host empty.
-  final lastLabel = labels.last;
   for (final unit in lastLabel.codeUnits) {
     if (unit < 0x30 || unit > 0x39) return true;
   }
