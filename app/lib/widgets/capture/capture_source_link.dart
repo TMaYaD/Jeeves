@@ -53,6 +53,15 @@ class _CaptureSourceLinkState extends ConsumerState<CaptureSourceLink> {
   String? _message;
 
   @override
+  void didUpdateWidget(CaptureSourceLink oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A reused row must not answer for the Capture it used to show.
+    if (oldWidget.capture.id != widget.capture.id) {
+      _message = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final link = widget.capture.sourceLink;
     if (link == null) return const SizedBox.shrink();
@@ -90,6 +99,8 @@ class _CaptureSourceLinkState extends ConsumerState<CaptureSourceLink> {
                       children: [
                         Text(
                           firstLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
