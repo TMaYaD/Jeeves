@@ -41,8 +41,19 @@ Findings (2026-05-03 manual run):
     drawer only navigates now, so steps 7-8 drive the sidebar.
 """
 
+import os
+import sys
 import time
+
 import uiautomator2 as u2
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from shell_nav import (  # noqa: E402
+    capture_inbox_item,
+    open_drawer,
+    tap_drawer_entry,
+)
 
 PKG = "loonyb.in.jeeves"
 TITLE = "CtxFilter_G14"
@@ -55,26 +66,8 @@ def tap(d, x, y, wait=0.8):
 
 
 def assert_present(d, text, timeout=5):
-    assert d(textContains=text).wait(timeout=timeout) or \
-        d(descriptionContains=text).wait(timeout=timeout), \
+    assert d(descriptionContains=text).wait(timeout=timeout), \
         f"Expected to find '{text}' on screen"
-
-
-def open_drawer(d):
-    """Open the navigation drawer with the hamburger.
-
-    The hamburger is the shared title bar's leading button. Its position is
-    computed from the layout, not measured: the title bar's row sits at
-    y 170 and the leading's centre is 40dp from the left edge (105px on a
-    1080-wide screen at dpr 2.625); the older large-header row at y 423 is
-    tried second. The drawer is open when its Search row is on screen.
-    """
-    for x, y in ((105, 170), (105, 423)):
-        d.click(x, y)
-        time.sleep(1.2)
-        if d(textContains="Search").exists or d(descriptionContains="Search").exists:
-            return
-    raise AssertionError("could not open drawer")
 
 
 def open_filter_sidebar(d):
@@ -102,21 +95,6 @@ def close_filter_sidebar(d):
     time.sleep(1.0)
 
 
-def tap_drawer_entry(d, *labels):
-    """Tap a navigation-drawer entry by any of the names it has carried.
-
-    The Now entry used to be called Focus; either name finds it. The drawer
-    entry is the only node with that label while the drawer is open, unless
-    the current route's title bar repeats it.
-    """
-    for label in labels:
-        if d(description=label).exists:
-            d(description=label).click()
-            time.sleep(1.5)
-            return
-    raise AssertionError(f"no drawer entry named {' or '.join(labels)}")
-
-
 def goto_filtered_route(d):
     """Get to the Next list — a route the Label filter narrows.
 
@@ -133,11 +111,8 @@ def main():
     d.app_start(PKG, stop=False)
     time.sleep(2)
 
-    # 1. Capture inbox item via quick add
-    tap(d, 380, 605, wait=1.2)            # focus quick add EditText
-    d.send_keys(TITLE)
-    time.sleep(0.4)
-    tap(d, 740, 605, wait=1.5)            # tap "Add"
+    # 1. Capture inbox item via quick add, focused by its hint.
+    capture_inbox_item(d, TITLE)
     assert_present(d, TITLE)
 
     # 2. Open task detail
@@ -164,7 +139,7 @@ def main():
 
     # 6. Run planning ritual to clarify the new item
     open_drawer(d)
-    tap_drawer_entry(d, "Now", "Focus")
+    tap_drawer_entry(d, "Now")
     d(descriptionContains="Plan the Day").click()
     time.sleep(2.0)
 

@@ -541,28 +541,28 @@ Pull all three files — the WAL usually holds the most recent writes. Every syn
 
 ### Navigation tree with tap coordinates
 
-Coordinates are `(x, y)` in device pixels. The drawer lives under a hamburger icon on every main shell route.
+Coordinates are `(x, y)` in device pixels. The drawer button is the shared title bar's leading slot on every main shell route.
 
 | Location | Coords | Notes |
 |---|---|---|
-| **App shell (Inbox etc.)** → hamburger / drawer | `(105, 423)` | Top-left button below the large title header; bounds `[42,360][168,486]`. |
+| **App shell (Inbox etc.)** → hamburger / drawer | `(105, 170)` | The shared title bar's leading slot, on the same row as the title — the slot the Settings back arrow also occupies. Computed, not measured: the toolbar row's centre sits at y 170 and the leading slot's centre is 40dp from the left edge (105px on a 1080-wide screen at dpr 2.625). The older position below the large title header (`(105, 423)`) now lands on the list and opens a task. |
 | **Shell list route (not Inbox)** → capture | `(890, 170)` | Left of the funnel. Computed, not measured. |
 | **Shell list route** → funnel (pinned filter) | `(1016, 170)` | Rightmost title-bar slot on Next, Time, Places, Waiting For, Someday/Maybe, Done, Trash, Search. Computed from the layout (48dp slots, 411dp-wide device, dpr 2.625), not measured. An icon-only button carries no accessibility label — Flutter sends a tooltip as the node's tooltip text, not its content description — so `description=` cannot find it and the button is found by coordinate. |
 | **Filter sidebar** → Energy "Low" | `(420, 349)` | First energy chip, under the Energy heading. Computed, not measured: the sidebar's own layout on the 1080×2400 / dpr 2.625 device, with the app's own font (Manrope) loaded, and the funnel's centre placed at the documented `(1016, 170)`. |
 | **Filter sidebar** → Energy "Medium" | `(620, 349)` | Second energy chip, same row. Computed, not measured, as above. |
 | **Filter sidebar** → Energy "High" | `(824, 349)` | Third energy chip, same row: in the app's own font the three chips are narrow enough to fit on one row. Computed, not measured, as above. |
-| **Drawer** → Settings row | `(250, 2280)` | Near bottom of drawer; wait ~1s after opening. |
+| **Drawer** → Settings row | `(250, 2280)` | Near bottom of drawer; wait ~1s after opening. Measured on the pre-title-bar build; the drawer is bottom-anchored, so the shared title bar did not move it. |
 | **Filter sidebar** → close | `(100, 1200)` | Tap the scrim left of the sidebar. |
-| **Settings** → back arrow | `(106, 170)` | Top-left `BackButton`. |
-| **Settings (signed-in)** → Sign out tile | `(540, 440)` | The only tile under SYNC when signed in. |
-| **Settings (signed-out)** → "Sign in to sync across devices" tile | `(540, 440)` | First tile under SYNC. |
-| **Sign-out confirm dialog** → red "Sign out" | `(844, 1378)` | Right-side action. |
-| **Sign-out confirm dialog** → "Cancel" | `(284, 1378)` | Left-side action. |
-| **Login screen** → "Connect wallet" button | `(540, 1416)` | Center. In SWS mode this is the only action. |
-| **Login screen (canPop=true)** → close (X) | `(88, 140)` | Only present when reached via push (e.g. from Settings). |
-| **Notification permission dialog** → "Don't allow" | `(540, 1452)` | First-launch prompt. Tapping it disables every notification, Ritual reminders included; Settings then shows the denied row under each enabled reminder. |
-| **Mock MWA Wallet — connect prompt** → "Connect" | `(810, 2200)` | Green button, bottom-right. |
-| **Mock MWA Wallet — SIWS sign message** → "Approve" | `(800, 2160)` | Green button, bottom-right. |
+| **Settings** → back arrow | `(106, 170)` | Top-left `BackButton`. Measured on the pre-title-bar build; the shared title bar did not move this screen. |
+| **Settings (signed-in)** → Sign out tile | `(540, 440)` | The only tile under SYNC when signed in. Measured on the pre-title-bar build; the shared title bar did not move this screen. |
+| **Settings (signed-out)** → "Sign in to sync across devices" tile | `(540, 440)` | First tile under SYNC. Measured on the pre-title-bar build; the shared title bar did not move this screen. |
+| **Sign-out confirm dialog** → red "Sign out" | `(844, 1378)` | Right-side action. Measured on the pre-title-bar build; the shared title bar did not move this dialog. |
+| **Sign-out confirm dialog** → "Cancel" | `(284, 1378)` | Left-side action. Measured on the pre-title-bar build; the shared title bar did not move this dialog. |
+| **Login screen** → "Connect wallet" button | `(540, 1416)` | Center. In SWS mode this is the only action. Measured on the pre-title-bar build; the shared title bar did not move this screen. |
+| **Login screen (canPop=true)** → close (X) | `(88, 140)` | Only present when reached via push (e.g. from Settings). Measured on the pre-title-bar build; the shared title bar did not move this screen. |
+| **Notification permission dialog** → "Don't allow" | `(540, 1452)` | First-launch prompt. Tapping it disables every notification, Ritual reminders included; Settings then shows the denied row under each enabled reminder. Measured on the pre-title-bar build; the shared title bar did not move this dialog. |
+| **Mock MWA Wallet — connect prompt** → "Connect" | `(810, 2200)` | Green button, bottom-right. Measured on the pre-title-bar build; the shared title bar did not move this screen. |
+| **Mock MWA Wallet — SIWS sign message** → "Approve" | `(800, 2160)` | Green button, bottom-right. Measured on the pre-title-bar build; the shared title bar did not move this screen. |
 
 **Habits** has no device coordinates yet. Its tap path (drawer → Habits → Add a Habit → type a title) runs in `app/test/integration/habit_list_detail_journey_test.dart`.
 
