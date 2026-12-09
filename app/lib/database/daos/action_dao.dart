@@ -753,12 +753,16 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   /// a planned row carries no engagement or history worth a `superseded`
   /// tombstone, ADR-0004 story 5). No-op — and never a delete — if the row is
   /// gone or is not `planned`. Stamps.
+  ///
+  /// The Action's one-time pin goes with it, unless another Action or a Habit
+  /// still points at that pin. A named Place stays in the user's list.
   Future<void> removePlannedAction(String actionId, {DateTime? now}) async {
     final ts = (now ?? DateTime.now()).toUtc();
-    final effect = await attachedDatabase.capturing(
+    final result = await attachedDatabase.capturing(
       () => applyRemovePlannedAction(actionId, ts: ts),
     );
-    _notify(effect);
+    _notify(result.effect);
+    if (result.placesChanged) attachedDatabase.notifyPlacesViewWrite();
   }
 
   void _notify(ActionWriteEffect effect) {
@@ -2013,23 +2017,41 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     return (changed: true, stamped: true, logChanged: false);
   }
 
-  Future<ActionWriteEffect> applyRemovePlannedAction(
+  /// Transaction-body variant of [removePlannedAction].
+  ///
+  /// Returns the Action write effect and whether a one-time pin went with the
+  /// removed Action, so the caller can notify the places view.
+  Future<({ActionWriteEffect effect, bool placesChanged})>
+      applyRemovePlannedAction(
     String actionId, {
     required DateTime ts,
   }) async {
     final row = await (select(actions)..where((a) => a.id.equals(actionId)))
         .getSingleOrNull();
-    if (row == null || row.role != 'planned') return _noEffect;
+    if (row == null || row.role != 'planned') {
+      return (effect: _noEffect, placesChanged: false);
+    }
 
     await (delete(actions)..where((a) => a.id.equals(actionId))).go();
     // A hard delete on the log is a tombstone op, never row absence — that is
     // what stops a replayed create from resurrecting the removed row.
     attachedDatabase.opCapture
         .tombstone(collection: actionsCollection, entityId: actionId);
+    // The Action's one-time pin belongs to the Action that points at it, so
+    // the removal takes the pin with it — unless another Action or a Habit
+    // still points at that pin. Only now that the row is gone can the
+    // reference check tell a pin nothing points at from one something still
+    // does. A named Place is left alone: it belongs to the user's list.
+    final placeId = row.placeId;
+    final pinDropped = placeId != null &&
+        await attachedDatabase.placeDao.dropPinIfUnreferenced(placeId);
     // The gap the delete leaves in `position` is display-only: the read
     // tie-break covers it and the next reorder re-densifies.
     await _stampOutcome(row.outcomeId, ts);
-    return (changed: true, stamped: true, logChanged: false);
+    return (
+      effect: (changed: true, stamped: true, logChanged: false),
+      placesChanged: pinDropped,
+    );
   }
 
   // ---------------------------------------------------------------------------
