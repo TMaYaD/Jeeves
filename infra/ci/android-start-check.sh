@@ -9,9 +9,10 @@
 # APK statically cannot tell that a removed constructor is reached at run time.
 #
 # The check is deliberately narrow: install, start through the launcher intent,
-# wait a fixed settle window, then ask whether the app's own activity is the
-# resumed one. It drives no screens and asserts nothing about the UI, so it
-# cannot rot the way an on-device test tier did (#713).
+# wait a fixed settle window, then ask two questions about the app. Is its own
+# activity the resumed one, and did its start-up raise an error? It drives no
+# screens and asserts nothing about the UI, so it cannot rot the way an
+# on-device test tier did (#713).
 #
 # The permission to notify is granted before the launch. On Android 13 and
 # later a fresh install has no POST_NOTIFICATIONS grant, so the app opens the
@@ -20,14 +21,20 @@
 # permission request had been reached (#1284). A live process behind a system
 # dialog is not a started app.
 #
+# The app's own log is the second question. A Dart error during the start-up
+# leaves the process alive with the app's own activity resumed, so the resumed
+# activity alone cannot tell a broken start-up from a working one; the engine
+# logs the unhandled exception, and that is what the check reads.
+#
 # Usage: infra/ci/android-start-check.sh <apk-path> <package> [activity]
 #   <apk-path>  path to the APK to install, relative to the current directory
 #   <package>   application id to launch, and to look for in the crash buffer
 #   [activity]  launcher activity that must be resumed; defaults to MainActivity
 #
-# Exit status: 0 when the app is alive and its own activity is resumed after
-# the settle window, 1 when it died, crashed or never got past a system
-# dialog, 2 when called with the wrong number of arguments.
+# Exit status: 0 when the app is alive, its own activity is resumed and its
+# start-up raised no error after the settle window, 1 when it died, crashed,
+# never got past a system dialog or raised an error while starting up, 2 when
+# called with the wrong number of arguments.
 set -euo pipefail
 
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
