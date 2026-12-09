@@ -54,13 +54,19 @@ if ! grep -q '^start_settle_seconds=0$' "${START_CHECK}"; then
   exit 1
 fi
 
-# The stub answers the two questions the script asks. STUB_PID is the
+# The stub answers the questions the script asks. STUB_PID is the
 # package's process id (empty when the app has died); STUB_CRASH_FILE is the
-# crash buffer; STUB_CRASH_READ_FAILS makes reading the crash buffer fail.
+# crash buffer; STUB_CRASH_READ_FAILS makes reading the crash buffer fail;
+# STUB_RESUMED_ACTIVITY is the activity that is on top when the settle window
+# ends (empty when the app is stuck behind a system dialog that holds no
+# activity of its own); STUB_GRANT_FAILS makes the permission grant fail.
+# Every call is appended to STUB_ADB_LOG, so the tests can check the order of
+# the calls and not only their results.
 must_succeed mkdir -p "${WORK}/bin"
 if ! cat > "${WORK}/bin/adb" <<'STUB'
 #!/usr/bin/env bash
 set -uo pipefail
+printf '%s\n' "${*}" >> "${STUB_ADB_LOG:-/dev/null}"
 command="${1:-}"
 shift || true
 case "${command}" in
@@ -81,6 +87,17 @@ case "${command}" in
     case "${1:-}" in
       pidof) printf '%s' "${STUB_PID:-}" ;;
       monkey) ;;
+      pm)
+        if [ "${2:-}" = "grant" ] && [ -n "${STUB_GRANT_FAILS:-}" ]; then
+          echo 'Operation not allowed: java.lang.SecurityException' >&2
+          exit 1
+        fi
+        ;;
+      dumpsys)
+        if [ -n "${STUB_RESUMED_ACTIVITY:-}" ]; then
+          printf '  topResumedActivity=ActivityRecord{8a2b u0 %s t42}\n' "${STUB_RESUMED_ACTIVITY}"
+        fi
+        ;;
     esac
     exit 0
     ;;
@@ -138,6 +155,15 @@ run_check() { # run_check <apk> -> sets RC and OUT
   RC=$?
 }
 
+# The resumed activity the stub reports. The app's own activity is the
+# default: the cases below say so explicitly when they mean something else.
+export STUB_RESUMED_ACTIVITY="${PACKAGE}/.MainActivity"
+
+# The order of the adb calls, one per line.
+ADB_LOG="${WORK}/adb-calls.log"
+: > "${ADB_LOG}"
+export STUB_ADB_LOG="${ADB_LOG}"
+
 expect_rc() { # expect_rc <expected> <description>
   if [ "${RC}" -eq "$1" ]; then ok "$2 (exit ${RC})"
   else bad "$2: expected exit $1, got ${RC}: ${OUT}"; fi
@@ -189,6 +215,53 @@ run_check "${APK}"
 expect_rc 1 "an unreadable crash buffer fails the check"
 expect_says "Could not read the crash buffer" "says the crash buffer could not be read"
 unset STUB_CRASH_READ_FAILS
+
+start_case "the notification permission is granted before the launch"
+: > "${ADB_LOG}"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+run_check "${APK}"
+expect_rc 0 "the app starts"
+grant_line="$(grep -n 'pm grant' "${ADB_LOG}" | head -n1 || true)"
+launch_line="$(grep -n 'monkey' "${ADB_LOG}" | head -n1 || true)"
+if [ -z "${grant_line}" ]; then
+  bad "the permission is granted: no 'pm grant' call was made"
+elif [ -z "${launch_line}" ]; then
+  bad "the permission is granted: the app was never launched"
+elif [ "${grant_line%%:*}" -gt "${launch_line%%:*}" ]; then
+  bad "the permission is granted: the grant came after the launch"
+else
+  ok "the permission is granted before the launch"
+fi
+expect_says "android.permission.POST_NOTIFICATIONS" "says which permission it granted"
+
+start_case "the app is alive but a system dialog is on top"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY='com.android.permissioncontroller.permission.ui/.GrantPermissionsActivity'
+run_check "${APK}"
+expect_rc 1 "a dialog on top fails the check"
+expect_says "Resumed activity: com.android.permissioncontroller.permission.ui/.GrantPermissionsActivity" "says what was resumed instead"
+
+start_case "the app is alive and no activity could be read"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY=''
+run_check "${APK}"
+expect_rc 1 "an unreadable resumed activity fails the check"
+expect_says "none could be read" "says that no resumed activity could be read"
+
+start_case "the app is alive and its own activity is resumed"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY="${PACKAGE}.MainActivity"
+run_check "${APK}"
+expect_rc 0 "the long spelling of the activity passes"
+expect_says "is resumed" "says the activity is resumed"
+
+start_case "the permission cannot be granted"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY="${PACKAGE}/.MainActivity" STUB_GRANT_FAILS=1
+run_check "${APK}"
+expect_rc 0 "a failed grant alone does not fail the check"
+expect_says "Could not grant" "says the grant failed"
+unset STUB_GRANT_FAILS
 
 start_case "called with the wrong number of arguments"
 OUT=$("${START_CHECK}" "${APK}" 2>&1); RC=$?

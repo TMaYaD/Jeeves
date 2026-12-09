@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install an Android APK on the running emulator, start it, and fail unless the
-# app is still alive afterwards.
+# app got past its first screen afterwards.
 #
 # The code shrinker runs on release builds only, and until this script existed
 # nothing ever started a release build: a build that died on launch reached
@@ -9,25 +9,45 @@
 # APK statically cannot tell that a removed constructor is reached at run time.
 #
 # The check is deliberately narrow: install, start through the launcher intent,
-# wait a fixed settle window, then ask whether the process is still alive. It
-# drives no screens and asserts nothing about the UI, so it cannot rot the way
-# an on-device test tier did (#713).
+# wait a fixed settle window, then ask whether the app's own activity is the
+# resumed one. It drives no screens and asserts nothing about the UI, so it
+# cannot rot the way an on-device test tier did (#713).
 #
-# Usage: infra/ci/android-start-check.sh <apk-path> <package>
+# The permission to notify is granted before the launch. On Android 13 and
+# later a fresh install has no POST_NOTIFICATIONS grant, so the app opens the
+# system permission dialog and waits there: the process stays alive, so the
+# check used to pass while `runApp` had never run and nothing after the
+# permission request had been reached (#1284). A live process behind a system
+# dialog is not a started app.
+#
+# Usage: infra/ci/android-start-check.sh <apk-path> <package> [activity]
 #   <apk-path>  path to the APK to install, relative to the current directory
 #   <package>   application id to launch, and to look for in the crash buffer
+#   [activity]  launcher activity that must be resumed; defaults to MainActivity
 #
-# Exit status: 0 when the app is alive after the settle window, 1 when it died
-# or crashed, 2 when called with the wrong number of arguments.
+# Exit status: 0 when the app is alive and its own activity is resumed after
+# the settle window, 1 when it died, crashed or never got past a system
+# dialog, 2 when called with the wrong number of arguments.
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-  echo "usage: $0 <apk-path> <package>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  echo "usage: $0 <apk-path> <package> [activity]" >&2
   exit 2
 fi
 
 apk_path="$1"
 package="$2"
+activity_name="${3:-MainActivity}"
+
+# The activity that must be resumed when the app has really started. Both
+# spellings are accepted: dumpsys writes the short form (`pkg/.MainActivity`)
+# on most builds and the long one (`pkg.MainActivity`) on others.
+expected_activity="${package}.${activity_name}"
+expected_activity_short="${package}/.${activity_name}"
+
+# The permission the app asks for at start-up. Without it the launch stops in
+# the system permission dialog and nothing after the request is reached.
+notification_permission='android.permission.POST_NOTIFICATIONS'
 
 # How long the app has to stay alive after the launch intent before the check
 # calls it started. A fault the shrinker causes dies at process start, within a
@@ -42,6 +62,16 @@ fi
 
 echo "Installing ${apk_path} (package ${package})"
 adb install -r "$apk_path"
+
+# Grant the notification permission before the launch, so the app runs past
+# the system permission dialog. A failed grant is not fatal on its own: the
+# resumed-activity check below is the real gate, and it says which activity
+# was resumed when the app did not get that far. But a grant that fails is
+# the most likely reason for that, so it is reported.
+echo "Granting ${notification_permission} to ${package}"
+if ! grant_output="$(adb shell pm grant "$package" "$notification_permission" 2>&1)"; then
+  echo "::warning::Could not grant ${notification_permission} to ${package}: ${grant_output}"
+fi
 
 # Clear the crash buffer right before the launch, so a crash that happened
 # earlier — Play services crashes on some system images — is not read as ours.
@@ -94,7 +124,41 @@ if [ -z "$pid" ] || [[ "$crash_buffer" == *"$package"* ]]; then
   exit 1
 fi
 
-echo "OK: ${package} is running (pid ${pid})"
+# Which activity is on top. A live process is not enough: the app can sit
+# behind a system dialog (the permission dialog, for one) with its own
+# activity never resumed, and everything the app does after the start-up
+# request stays unreached.
+echo "Reading the resumed activity"
+activity_dump="$(adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' || true)"
+resumed_line="$(printf '%s\n' "${activity_dump}" | grep -m1 -E 'topResumedActivity|mResumedActivity' || true)"
+# The activity sits inside the ActivityRecord braces, after the record hash and
+# the user id. The component is the field with a slash in it (`pkg/.Activity`);
+# when there is none, the long spelling (`pkg.Activity`) is the last dotted
+# field.
+resumed_fields="$(printf '%s\n' "${resumed_line}" | sed -e 's/^[^{]*{//' -e 's/}[^}]*$//' | tr ' ' '\n' | grep -v '^$' || true)"
+resumed_activity="$(printf '%s\n' "${resumed_fields}" | grep '/' | head -n1 || true)"
+if [ -z "${resumed_activity}" ]; then
+  resumed_activity="$(printf '%s\n' "${resumed_fields}" | grep -E '^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$' | tail -n1 || true)"
+fi
+
+if [ "${resumed_activity}" != "${expected_activity}" ] && [ "${resumed_activity}" != "${expected_activity_short}" ]; then
+  echo "::error::${package} did not reach its first screen: ${expected_activity} is not the resumed activity."
+  if [ -n "${resumed_activity}" ]; then
+    echo "::error::Resumed activity: ${resumed_activity}"
+  else
+    echo "::error::Resumed activity: none could be read from dumpsys."
+  fi
+  if [ -n "${resumed_line}" ]; then
+    echo "--- resumed activity line ---"
+    printf '%s\n' "${resumed_line}"
+  fi
+  echo "--- last 300 lines of the log ---"
+  adb logcat -d 2>/dev/null | tail -300 || true
+  adb uninstall "$package" || true
+  exit 1
+fi
+
+echo "OK: ${package} is running (pid ${pid}) and ${resumed_activity} is resumed"
 
 # Uninstall so a second APK of the same package can be started in the same
 # emulator session.
