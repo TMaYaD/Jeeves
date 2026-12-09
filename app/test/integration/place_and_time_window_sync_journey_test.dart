@@ -293,4 +293,58 @@ void main() {
           reason: '${device.label} lost the named Place off its Action');
     }
   });
+
+  test('a pin goes with the planned Action it was dropped for, on both devices',
+      () async {
+    // The journey the user takes: plan a step with a one-time pin on it, then
+    // remove that planned step. The pin belongs to the Action that points at
+    // it, so it must go with it — on this device and on every peer. A named
+    // Place on another planned step stays in the user's list.
+    final outcomeId = await outcomeWithAction(a, 'outcome-1');
+    final pinnedActionId = await actionIdOf(a, outcomeId);
+    await a.domain.actionDao.setPin(
+      pinnedActionId,
+      PlaceArea.create(latitudeDegrees: 51.5074, longitudeDegrees: -0.1278)!,
+      now: a.clock.asDateTime,
+    );
+    await a.domain.actionDao
+        .demoteCurrentAction(pinnedActionId, now: a.clock.asDateTime);
+
+    // A second planned step on the same Outcome, this one with a named Place.
+    await a.domain.todoDao
+        .setCurrentActionText(outcomeId, 'Buy a hammer', now: a.clock.asDateTime);
+    final namedActionId = await actionIdOf(a, outcomeId);
+    final namedPlaceId = await hardwareStoreOn(a);
+    await a.domain.actionDao
+        .setNamedPlace(namedActionId, namedPlaceId, now: a.clock.asDateTime);
+    await a.domain.actionDao
+        .demoteCurrentAction(namedActionId, now: a.clock.asDateTime);
+
+    await workspace.syncAll();
+
+    for (final device in [a, b]) {
+      final pins = await (device.domain.select(device.domain.places)
+            ..where((p) => p.kind.equals(pinPlaceKind)))
+          .get();
+      expect(pins, hasLength(1),
+          reason: '${device.label} should hold the pin before the removal');
+    }
+
+    await a.domain.actionDao
+        .removePlannedAction(pinnedActionId, now: a.clock.asDateTime);
+    await a.domain.actionDao
+        .removePlannedAction(namedActionId, now: a.clock.asDateTime);
+    await workspace.syncAll();
+
+    for (final device in [a, b]) {
+      final pins = await (device.domain.select(device.domain.places)
+            ..where((p) => p.kind.equals(pinPlaceKind)))
+          .get();
+      expect(pins, isEmpty,
+          reason: '${device.label} kept a pin no Action points at');
+      final named = await device.domain.placeDao.watchNamedPlaces().first;
+      expect(named.map((p) => p.id), contains(namedPlaceId),
+          reason: '${device.label} lost a named Place');
+    }
+  });
 }
