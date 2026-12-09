@@ -104,6 +104,9 @@ Future<void> registerNotificationCallbacks({
   );
   await NotificationService.instance.requestPermissions();
 
+  // DELIBERATE FAULT (demonstration for #1284). Never merged.
+  throw StateError('deliberate start-up fault after requestPermissions()');
+
   // Cold-start: if the user tapped a notification to launch the app from a
   // terminated state, onDidReceiveNotificationResponse will not fire; the
   // launch details must be fetched explicitly and dispatched.
