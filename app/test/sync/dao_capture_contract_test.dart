@@ -392,13 +392,14 @@ void main() {
       expect(placeOps.single.entityId, pinId);
       expect(placeOps.single.tombstone, isTrue);
 
-      // A removal that rolls back authors nothing: the pin tombstone must
-      // not reach the log when the Outcome stamp fails.
+      // A named Place is never tombstoned.
       capture.clear();
       await db.actionDao.removePlannedAction(namedActionId, now: _ts);
       expect(capture.forCollection(placesCollection), isEmpty,
           reason: 'a named Place is never tombstoned');
 
+      // A removal that rolls back authors nothing: the pin tombstone must
+      // not reach the log when the Outcome stamp fails.
       final second = await seedOutcome(id: 'outcome-planned-pinned-2');
       await db.todoDao.setCurrentActionText(second, 'Draft the memo', now: _ts);
       final secondActionId = (await db.actionDao.getCurrentAction(second))!.id;
