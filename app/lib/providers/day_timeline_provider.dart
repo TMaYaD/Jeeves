@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/action_place_and_time_window.dart'
     show ActionPlaceHours, ActionTimeWindow;
+import '../models/current_action.dart' show CurrentActionTimesAndPlaceHours;
 import '../models/day_timeline.dart';
 import '../models/time_context.dart';
 import 'database_provider.dart';
@@ -94,31 +95,21 @@ final dayTimelineSprintsProvider =
       .map(tileSprintMarks);
 });
 
-/// The same, read once when the planning completion screen opens: a screen
-/// that is left within a minute needs no live query.
-final planningTimeContextsProvider =
-    FutureProvider.autoDispose<Map<String, TimeContext>>((ref) {
-  return ref.watch(databaseProvider).actionDao.getCurrentTimeContexts();
-});
-
-/// The named time windows' hours of each Outcome, read once when the planning
-/// completion screen opens, for the same reason as
-/// [planningTimeContextsProvider].
-final planningTimeWindowsProvider =
-    FutureProvider.autoDispose<Map<String, ActionTimeWindow>>((ref) {
-  return ref.watch(databaseProvider).actionDao.getCurrentTimeWindows();
-});
-
-/// The hours of the named Place each Outcome's current Action is at, read
-/// once when the planning completion screen opens, for the same reason as
-/// [planningTimeContextsProvider].
-final planningPlaceHoursProvider =
-    FutureProvider.autoDispose<Map<String, ActionPlaceHours>>((ref) {
-  return ref.watch(databaseProvider).actionDao.getCurrentPlaceHours();
+/// The Time contexts, named windows and Place hours of the current Actions,
+/// read once, together, when the planning completion screen opens.
+///
+/// **One read, one snapshot.** The three maps describe the same Actions, so
+/// a write that lands while they are read — a sync write, or "Replace current
+/// action" — must not give an Outcome a time neither its old nor its new
+/// Action allows. One provider over one DAO read is what keeps them
+/// together.
+final planningCurrentTimesProvider =
+    FutureProvider.autoDispose<CurrentActionTimesAndPlaceHours>((ref) {
+  return ref.watch(databaseProvider).actionDao.getCurrentTimesAndPlaceHours();
 });
 
 /// The recorded Sprints, read once when the planning completion screen opens,
-/// for the same reason as [planningTimeContextsProvider].
+/// for the same reason as [planningCurrentTimesProvider].
 final planningSprintMarksProvider =
     FutureProvider.autoDispose<List<TileSprintMark>>((ref) {
   return ref

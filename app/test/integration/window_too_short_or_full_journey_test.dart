@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
-import 'package:jeeves/models/action_place_and_time_window.dart';
+import 'package:jeeves/models/current_action.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/calendar_timeline_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
@@ -88,7 +88,7 @@ void main() {
   }
 
   Future<void> setUpApp(
-      {Completer<Map<String, ActionTimeWindow>>? windows}) async {
+      {Completer<CurrentActionTimesAndPlaceHours>? times}) async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
     container = ProviderContainer(overrides: [
@@ -96,8 +96,8 @@ void main() {
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
       calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),
       clockProvider.overrideWithValue(() => _now),
-      if (windows != null)
-        planningTimeWindowsProvider.overrideWith((_) => windows.future),
+      if (times != null)
+        planningCurrentTimesProvider.overrideWith((_) => times.future),
     ]);
     router = GoRouter(
       initialLocation: '/focus-session-planning',
