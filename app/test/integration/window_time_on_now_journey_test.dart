@@ -145,6 +145,8 @@ void main() {
       await _pumpFrames(tester, frames: 20);
       // No window data yet: no tile is drawn, so none can start at 09:00.
       expect(find.byKey(const Key('day_timeline_tile_store_1')), findsNothing);
+      // A read that is still pending is not a failed read: no error is shown.
+      expect(find.byKey(const Key('now_timeline_read_error')), findsNothing);
 
       windows.add(realWindows);
       await _pumpFrames(tester, frames: 20);
@@ -174,6 +176,70 @@ void main() {
         held.dispose();
         await pumpEventQueue();
         await windows.close();
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+  });
+
+  testWidgets('the Now timeline offers Try again when the windows cannot be '
+      'read', (tester) async {
+    // A failed read says nothing about the windows: a day worked out without
+    // them puts a windowed Outcome at the flow origin, and the day keeps that
+    // placement. So a failed read works no day out, and says so with a retry
+    // (issue #1271).
+    final attempts = <StreamController<Map<String, ActionTimeWindow>>>[];
+    final realWindows = (await tester
+        .runAsync(() => db.actionDao.getCurrentTimeWindows()))!;
+    final held = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      clockProvider.overrideWithValue(
+          () => _sessionStart.add(const Duration(minutes: 5))),
+      notificationServiceProvider.overrideWithValue(StubNotificationService()),
+      currentTimeWindowsProvider.overrideWith((_) {
+        final attempt = StreamController<Map<String, ActionTimeWindow>>();
+        attempts.add(attempt);
+        return attempt.stream;
+      }),
+    ]);
+    try {
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: held,
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await _pumpFrames(tester, frames: 20);
+      expect(attempts.length, 1);
+
+      attempts.first.addError(StateError('the read failed'));
+      await _pumpFrames(tester, frames: 20);
+
+      // The read failed: no day is worked out, and the user is told.
+      expect(find.byKey(const Key('day_timeline_tile_store_1')), findsNothing);
+      expect(find.byKey(const Key('now_timeline_read_error')), findsOneWidget);
+
+      // Trying again reads the windows afresh.
+      await tester.tap(find.byKey(const Key('now_timeline_read_retry')));
+      await _pumpFrames(tester, frames: 20);
+      expect(attempts.length, 2);
+
+      // The read that succeeds works the day out.
+      attempts.last.add(realWindows);
+      await _pumpFrames(tester, frames: 20);
+      expect(find.byKey(const Key('now_timeline_read_error')), findsNothing);
+      double top(String id) => tester
+          .getTopLeft(find.byKey(Key('day_timeline_tile_${id}_1')))
+          .dy;
+      expect(top('store') - top('plain'), greaterThanOrEqualTo(120));
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      // Every per-attempt controller is closed inside the runAsync that
+      // disposes the container, as the trap in docs/TESTING.md says.
+      await tester.runAsync(() async {
+        held.dispose();
+        await pumpEventQueue();
+        for (final attempt in attempts) {
+          await attempt.close();
+        }
       });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 10));

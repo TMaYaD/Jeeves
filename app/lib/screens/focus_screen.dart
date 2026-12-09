@@ -18,6 +18,8 @@ import '../models/day_timeline.dart';
 import '../utils/uuid.dart';
 import '../providers/clock_provider.dart';
 import '../providers/day_timeline_provider.dart';
+import '../providers/place_hours_provider.dart';
+import '../providers/time_window_provider.dart';
 import '../utils/sprint_hint.dart';
 import '../widgets/day_timeline/day_timeline.dart';
 import '../widgets/meta_chip.dart';
@@ -636,6 +638,18 @@ class _NowTimeline extends ConsumerWidget {
     // them, a windowed Outcome or one at a Place with hours would start before
     // its time opens and stay there once started.
     if (!extras.timeWindowsLoaded || !extras.placeHoursLoaded) {
+      // A failed read says nothing about the windows or the Place's hours: an
+      // empty map would lay a windowed Outcome out before its window opens,
+      // and the day keeps that placement. So a failed read works no day out
+      // and asks the user to try again, the same way the planning screen does.
+      if (extras.timeWindowsReadFailed || extras.placeHoursReadFailed) {
+        return _NowTimelineReadError(
+          timeWindowsReadFailed: extras.timeWindowsReadFailed,
+          placeHoursReadFailed: extras.placeHoursReadFailed,
+        );
+      }
+      // A read that is only pending is not a failure: nothing is shown until
+      // it lands.
       return const SizedBox.shrink();
     }
     // Which Outcomes are Timeboxed (issue #923): their tile carries the
@@ -702,6 +716,52 @@ class _NowTimeline extends ConsumerWidget {
             pinnedStartAt: startAt,
           ),
       pixelsPerMinute: pixelsPerMinute,
+    );
+  }
+}
+
+/// The Now timeline could not read the time windows or the Place's hours, so
+/// no day is worked out: the user is told and offered a retry.
+///
+/// The look copies the planning screen's error and retry
+/// (`planning_timeline_read_error`).
+class _NowTimelineReadError extends ConsumerWidget {
+  const _NowTimelineReadError({
+    required this.timeWindowsReadFailed,
+    required this.placeHoursReadFailed,
+  });
+
+  /// The windows read failed, so Try again reads them again.
+  final bool timeWindowsReadFailed;
+
+  /// The Place's hours read failed, so Try again reads them again.
+  final bool placeHoursReadFailed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Could not load today\'s time windows and place hours.',
+          key: const Key('now_timeline_read_error'),
+          style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+        ),
+        TextButton(
+          key: const Key('now_timeline_read_retry'),
+          onPressed: () {
+            // Only the source that failed is read again: a source that
+            // succeeded keeps its answer.
+            if (timeWindowsReadFailed) {
+              ref.invalidate(currentTimeWindowsProvider);
+            }
+            if (placeHoursReadFailed) {
+              ref.invalidate(placeHoursProvider);
+            }
+          },
+          child: const Text('Try again'),
+        ),
+      ],
     );
   }
 }
