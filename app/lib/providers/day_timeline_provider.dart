@@ -159,8 +159,10 @@ class NowTimelineExtras {
     this.timeContexts = const {},
     this.timeWindows = const {},
     this.timeWindowsLoaded = true,
+    this.timeWindowsReadFailed = false,
     this.placeHours = const {},
     this.placeHoursLoaded = true,
+    this.placeHoursReadFailed = false,
     this.contextTags = const {},
     this.batchState = const {},
     this.sprintMarks = const [],
@@ -181,6 +183,13 @@ class NowTimelineExtras {
   /// its window opens, and a started piece does not move when they arrive.
   final bool timeWindowsLoaded;
 
+  /// The first read of [timeWindows] failed and no value has arrived since.
+  /// A failed read says nothing about the windows: an empty map here would
+  /// lay a windowed Outcome out before its window opens, and the day keeps
+  /// that placement. So the Now timeline shows an error with "Try again"
+  /// instead of the day (issue #1271).
+  final bool timeWindowsReadFailed;
+
   /// Each Outcome's named Place's hours, so a picked Outcome keeps the time
   /// the planning timeline gave it.
   final Map<String, ActionPlaceHours> placeHours;
@@ -188,6 +197,10 @@ class NowTimelineExtras {
   /// False until the first read of [placeHours] lands. The Now timeline waits
   /// for it as it waits for the windows.
   final bool placeHoursLoaded;
+
+  /// The first read of [placeHours] failed and no value has arrived since.
+  /// The same as [timeWindowsReadFailed], for the Place's hours.
+  final bool placeHoursReadFailed;
 
   /// Each Plan Outcome's context tags, for the small-task suggestion.
   final Map<String, List<({String id, String name})>> contextTags;
@@ -211,6 +224,8 @@ final nowTimelineExtrasProvider = Provider<NowTimelineExtras>((ref) {
       .asData
       ?.value
       .get<int>(kLastSessionAvailableMinutesKey);
+  final timeWindows = ref.watch(currentTimeWindowsProvider);
+  final placeHours = ref.watch(placeHoursProvider);
   return NowTimelineExtras(
     pinnedStarts:
         ref.watch(activeSessionPinnedStartsProvider).asData?.value ?? const {},
@@ -219,16 +234,18 @@ final nowTimelineExtrasProvider = Provider<NowTimelineExtras>((ref) {
             const {},
     timeContexts:
         ref.watch(currentTimeContextsProvider).asData?.value ?? const {},
-    timeWindows: ref.watch(currentTimeWindowsProvider).value ?? const {},
-    timeWindowsLoaded: ref.watch(currentTimeWindowsProvider).hasValue,
+    timeWindows: timeWindows.value ?? const {},
+    timeWindowsLoaded: timeWindows.hasValue,
+    timeWindowsReadFailed: timeWindows.hasError && !timeWindows.hasValue,
     // The raw stream, not currentPlaceHoursProvider: that one drops an
     // Outcome's hours for a moment whenever its current Action is replaced,
     // because it compares two streams. For a list that moment is harmless; on
     // the timeline it would lay the Outcome out at "now", and a started piece
     // does not move. The raw stream keeps the previous answer until the new
     // one lands.
-    placeHours: ref.watch(placeHoursProvider).value ?? const {},
-    placeHoursLoaded: ref.watch(placeHoursProvider).hasValue,
+    placeHours: placeHours.value ?? const {},
+    placeHoursLoaded: placeHours.hasValue,
+    placeHoursReadFailed: placeHours.hasError && !placeHours.hasValue,
     contextTags:
         ref.watch(activeSessionContextTagsProvider).asData?.value ?? const {},
     batchState:

@@ -186,6 +186,8 @@ void main() {
       await _pumpFrames(tester, frames: 20);
       // No Place hours yet: no tile is drawn, so none can start at 09:00.
       expect(find.byKey(const Key('day_timeline_tile_store_1')), findsNothing);
+      // A read that is still pending is not a failed read: no error is shown.
+      expect(find.byKey(const Key('now_timeline_read_error')), findsNothing);
 
       placeHours.add(realPlaceHours);
       await _pumpFrames(tester, frames: 20);
@@ -200,6 +202,79 @@ void main() {
         held.dispose();
         await pumpEventQueue();
         await placeHours.close();
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      router.dispose();
+    }
+  });
+
+  testWidgets('the Now timeline offers Try again when the place hours cannot '
+      'be read', (tester) async {
+    // A failed read says nothing about the Place's hours: a day worked out
+    // without them puts an Outcome at a Place at the flow origin, outside its
+    // hours, and the day keeps that placement. So a failed read works no day
+    // out, and says so with a retry (issue #1271).
+    await db.focusSessionDao.openSession(
+      userId: _userId,
+      taskIds: ['store'],
+      now: _now,
+    );
+    final attempts = <StreamController<Map<String, ActionPlaceHours>>>[];
+    final realPlaceHours = await db.actionDao.getCurrentPlaceHours();
+    final held = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      notificationServiceProvider.overrideWithValue(StubNotificationService()),
+      calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),
+      clockProvider.overrideWithValue(() => _now),
+      placeHoursProvider.overrideWith((_) {
+        final attempt = StreamController<Map<String, ActionPlaceHours>>();
+        attempts.add(attempt);
+        return attempt.stream;
+      }),
+    ]);
+    final router = GoRouter(
+      initialLocation: '/focus',
+      routes: [
+        GoRoute(path: '/focus', builder: (_, _) => const FocusScreen()),
+      ],
+    );
+    try {
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: held,
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await _pumpFrames(tester, frames: 20);
+      expect(attempts.length, 1);
+
+      attempts.first.addError(StateError('the read failed'));
+      await _pumpFrames(tester, frames: 20);
+
+      // The read failed: no day is worked out, and the user is told.
+      expect(find.byKey(const Key('day_timeline_tile_store_1')), findsNothing);
+      expect(find.byKey(const Key('now_timeline_read_error')), findsOneWidget);
+
+      // Trying again reads the Place's hours afresh.
+      await tester.tap(find.byKey(const Key('now_timeline_read_retry')));
+      await _pumpFrames(tester, frames: 20);
+      expect(attempts.length, 2);
+
+      // The read that succeeds works the day out, at the Place's hours.
+      attempts.last.add(realPlaceHours);
+      await _pumpFrames(tester, frames: 20);
+      expect(find.byKey(const Key('now_timeline_read_error')), findsNothing);
+      expect(find.byKey(const Key('day_timeline_tile_store_1')), findsOneWidget);
+      expect(find.textContaining(_suggestedTime), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      // Every per-attempt controller is closed inside the runAsync that
+      // disposes the container, as the trap in docs/TESTING.md says.
+      await tester.runAsync(() async {
+        held.dispose();
+        await pumpEventQueue();
+        for (final attempt in attempts) {
+          await attempt.close();
+        }
       });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 10));
