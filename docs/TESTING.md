@@ -8,7 +8,6 @@
 
 1. **Write Journey Tests First**
    Start in `test/integration/`, the outermost tier that executes here: a journey test drives the real route against a real database, headless, in the ordinary `flutter test` run.
-   - *Workflow:* Write a test that exercises the full user flow → it fails → implement.
 
 2. **Write Integration Tests Second**
    Test component interactions at the boundaries (API, database access).
@@ -16,7 +15,7 @@
 3. **Write Unit Tests Third**
    Test pure business logic, utilities and parsers in isolation.
 
-**There is no on-device test tier.** Flutter's `integration_test/` harness is not used here. The one on-device step is a CI check, not a test: it installs each release APK on an emulator and fails unless the app stays running (`infra/ci/android-start-check.sh`, in the Android Gradle Build check and in App CD before distribution). It drives no screens. Other on-device verification is **manual** — see § Manual testing below. The vault's Android folder half is manual too: the `jeeves/folder` channel is checked by hand, while CI runs the same contract over `dart:io`. If the tier ever returns, add its CI job in the same change. The decision: [#713](https://github.com/TMaYaD/Jeeves/issues/713); the narrowing: [#1138](https://github.com/TMaYaD/Jeeves/issues/1138).
+**There is no on-device test tier.** `integration_test` is not used here. The one on-device step is a CI check: it installs each release APK on an emulator and fails unless the app reaches its first screen (`infra/ci/android-start-check.sh`, in the Android Gradle Build check and in App CD before distribution). It grants notification permission before the launch, requires the app's own activity resumed when the settle window ends, and fails when the app's log shows an unhandled exception. It drives no screens. Other on-device verification is **manual** (§ Manual testing). The vault's Android folder half is manual too: `jeeves/folder` is checked by hand, while CI runs the same contract over `dart:io`. If the tier returns, add its CI job in the same change. The decision: [#713](https://github.com/TMaYaD/Jeeves/issues/713); the narrowing: [#1138](https://github.com/TMaYaD/Jeeves/issues/1138).
 
 ### Implementation Workflow
 
@@ -42,7 +41,7 @@ The Outcome due-date widget and peek journey tests, and the System Trust provide
 `TZ=America/Los_Angeles` in CI to exercise the local-day boundary; the full suite
 keeps UTC. See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
 
-**CI is the enforcement point.** Nothing reaches `main` without a full pass, so a commit may be locally under-tested.
+**CI is the enforcement point.** Nothing reaches `main` without a full pass.
 
 **Selection is by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. The gap is deliberate: a widely-depended-on file runs *its* test, not its dependents'.
 
