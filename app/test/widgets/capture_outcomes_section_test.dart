@@ -1187,7 +1187,7 @@ void main() {
     Widget cardHarness(
       ClarifyMode mode,
       Capture capture, {
-      Future<void> Function({required String title, String? notes})?
+      Future<String?> Function({required String title, String? notes})?
           onMakeHabit,
       ValueChanged<bool>? onProcessingChanged,
       ClarifyModeNotifier? modeNotifier,
@@ -1229,7 +1229,7 @@ void main() {
       WidgetTester tester,
       ClarifyMode mode,
       Capture capture, {
-      Future<void> Function({required String title, String? notes})?
+      Future<String?> Function({required String title, String? notes})?
           onMakeHabit,
       // The link list to emit, for a test that needs the form collapsed.
       List<CarvedOutcome>? linked,
@@ -1283,8 +1283,10 @@ void main() {
         tester,
         ClarifyMode.nToM,
         capture,
-        onMakeHabit: ({required String title, String? notes}) async =>
-            gate.future,
+        onMakeHabit: ({required String title, String? notes}) async {
+          await gate.future;
+          return null;
+        },
       );
 
       // Naming the Outcome makes every destination live and offers the merge
@@ -1396,8 +1398,10 @@ void main() {
         ClarifyMode.nToM,
         capture,
         linked: linked,
-        onMakeHabit: ({required String title, String? notes}) async =>
-            gate.future,
+        onMakeHabit: ({required String title, String? notes}) async {
+          await gate.future;
+          return null;
+        },
       );
 
       // The Capture already claims an Outcome, so the form is collapsed and
@@ -1445,8 +1449,10 @@ void main() {
         tester,
         ClarifyMode.nToM,
         capture,
-        onMakeHabit: ({required String title, String? notes}) async =>
-            gate.future,
+        onMakeHabit: ({required String title, String? notes}) async {
+          await gate.future;
+          return null;
+        },
       );
 
       await tester.enterText(
@@ -1494,8 +1500,10 @@ void main() {
         ClarifyMode.nToM,
         capture,
         linked: linked,
-        onMakeHabit: ({required String title, String? notes}) async =>
-            gate.future,
+        onMakeHabit: ({required String title, String? notes}) async {
+          await gate.future;
+          return null;
+        },
       );
 
       // One finger on the row's ✕, one on the call to add another Outcome.

@@ -43,6 +43,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../models/clarify_tally.dart';
+import '../../screens/habits/make_habit_from_capture_sheet.dart';
 import '../../utils/snapshot_nav.dart';
 import '../../widgets/clarify_card.dart';
 import '../../widgets/clarify_retention.dart';
@@ -341,6 +342,18 @@ class _ClarifyStepState extends State<ClarifyStep> {
       lastAction: widget.routings[index]?.toProcessAction(),
       onAfterRoute: widget.onAfterRoute,
       onCaptureCompleted: widget.onAdvance,
+      // Every wizard that clarifies Captures offers **Make it a Habit**: the
+      // button opens the sheet over the wizard, so the wizard stays where it
+      // is. The Capture is clarified by the write, so the host's exit is the
+      // step's own "one Capture forward, record no routing" advance.
+      onMakeHabit: ({required title, notes}) =>
+          showMakeHabitFromCaptureSheet(
+            context,
+            captureId: captureId,
+            title: title,
+            notes: notes,
+          ),
+      onHabitMade: (_) => widget.onAdvance(),
       // The Capture on screen can be deleted while the user has it open. The
       // step offers the way out itself, so all three hosts show the same one:
       // Continue moves on to the next Capture, and the walk carries on.
@@ -443,6 +456,7 @@ class _LastPageBody extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(
                   headline,
+                  key: const Key('clarify_last_page_headline'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 18,

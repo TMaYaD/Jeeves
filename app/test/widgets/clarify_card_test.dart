@@ -381,7 +381,8 @@ Widget _captureHarness(
   // The ceremony default. The standalone screen's `draftInputOnly` is
   // exercised by clarify_surface_parity_test.dart.
   ClarifyTagSection tagSection = ClarifyTagSection.editablePickers,
-  Future<void> Function({required String title, String? notes})? onMakeHabit,
+  Future<String?> Function({required String title, String? notes})? onMakeHabit,
+  Future<void> Function(String habitId)? onHabitMade,
   // The host's exit after a Capture is completed without choosing a routing
   // destination. Held open by tests that need to observe the card while the
   // exit is still running.
@@ -425,6 +426,7 @@ Widget _captureHarness(
           onAfterRoute: onAfterRoute,
           retention: retention,
           onMakeHabit: onMakeHabit,
+          onHabitMade: onHabitMade,
           onCaptureCompleted: onCaptureCompleted,
         ),
       ),
@@ -479,7 +481,10 @@ void main() {
       await tester.pumpWidget(_captureHarness(
         db,
         capture: capture,
-        onMakeHabit: ({required title, notes}) async => madeTitle = title,
+        onMakeHabit: ({required title, notes}) async {
+          madeTitle = title;
+          return null;
+        },
       ));
       await _pumpFrames(tester, frames: 5);
 
@@ -495,7 +500,10 @@ void main() {
       await tester.pumpWidget(_captureHarness(
         db,
         capture: capture,
-        onMakeHabit: ({required title, notes}) async => calls++,
+        onMakeHabit: ({required title, notes}) async {
+          calls++;
+          return null;
+        },
       ));
       await _pumpFrames(tester, frames: 5);
       await tester.enterText(find.byType(TextField).first, '   ');
@@ -522,6 +530,91 @@ void main() {
 
       expect(find.textContaining("It's still in your Inbox"), findsOneWidget);
     });
+
+    // #1065: the write and the host's exit are two hooks, so the card can drop
+    // this Capture's retained draft in between. Without that, a wizard's
+    // cursor advance disposes the card and stashes the spent draft back for a
+    // Capture that has already been clarified.
+    testWidgets('backing out keeps the draft and leaves the button usable',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      final retention = ClarifyRetention();
+      var calls = 0;
+      var exits = 0;
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        retention: retention,
+        onMakeHabit: ({required title, notes}) async {
+          calls++;
+          return null;
+        },
+        onHabitMade: (_) async => exits++,
+      ));
+      await _pumpFrames(tester, frames: 5);
+      await tester.enterText(
+          find.byKey(const Key('clarify_title')), 'Stretch daily');
+      await tester.pump();
+
+      await _scrollAndTap(tester, 'Make it a Habit');
+      await _pumpFrames(tester, frames: 5);
+
+      expect(calls, 1);
+      expect(exits, 0, reason: 'nothing was written, so the host stays');
+      // The button is usable again: a second tap reaches the host.
+      await _scrollAndTap(tester, 'Make it a Habit');
+      await _pumpFrames(tester, frames: 5);
+      expect(calls, 2);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => pumpEventQueue());
+      expect(retention.read('x')?.title, 'Stretch daily');
+    });
+
+    testWidgets('a made Habit exits through the host and spends the draft',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      final retention = ClarifyRetention();
+      String? exitedWith;
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        retention: retention,
+        onMakeHabit: ({required title, notes}) async => 'h1',
+        onHabitMade: (habitId) async => exitedWith = habitId,
+      ));
+      await _pumpFrames(tester, frames: 5);
+      await tester.enterText(
+          find.byKey(const Key('clarify_title')), 'Stretch daily');
+      await tester.pump();
+
+      await _scrollAndTap(tester, 'Make it a Habit');
+      await _pumpFrames(tester, frames: 5);
+
+      expect(exitedWith, 'h1');
+
+      // The host's exit disposes the card; the spent draft must not come back.
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => pumpEventQueue());
+      expect(retention.read('x'), isNull);
+    });
+
+    testWidgets('a failing exit says the Habit was saved', (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        onMakeHabit: ({required title, notes}) async => 'h1',
+        onHabitMade: (_) async => throw StateError('no'),
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollAndTap(tester, 'Make it a Habit');
+      await _pumpFrames(tester, frames: 5);
+
+      expect(find.textContaining('Saved, but finishing up failed.'),
+          findsOneWidget);
+    });
   });
 
   group('ClarifyCard — Add to an existing Outcome (#1191)', () {
@@ -544,7 +637,7 @@ void main() {
       await tester.pumpWidget(_captureHarness(
         db,
         capture: capture,
-        onMakeHabit: ({required title, notes}) async {},
+        onMakeHabit: ({required title, notes}) async => null,
       ));
       await _pumpFrames(tester, frames: 5);
 
@@ -710,9 +803,9 @@ void main() {
     testWidgets('a tap already on its way does not open the picker while a '
         'write of this Capture runs', (tester) async {
       final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
-      final habitGate = Completer<void>();
+      final habitGate = Completer<String?>();
       addTearDown(() {
-        if (!habitGate.isCompleted) habitGate.complete();
+        if (!habitGate.isCompleted) habitGate.complete(null);
       });
       await tester.pumpWidget(_captureHarness(
         db,
@@ -744,7 +837,7 @@ void main() {
           reason: 'the picker opened while a write was running');
       expect(find.text('Add to an existing Outcome'), findsOneWidget);
 
-      habitGate.complete();
+      habitGate.complete(null);
       await settle(tester);
     });
 

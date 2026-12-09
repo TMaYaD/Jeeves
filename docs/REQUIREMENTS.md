@@ -6,9 +6,9 @@
 To build a hybrid productivity application that merges the rigid organizational trust of a Getting Things Done (GTD) inventory (e.g., Nirvana) with the focused, day-to-day execution layer of a daily planner and timeboxer (e.g., Sunsama). The system prioritizes immediate execution through Pomodoro constraints and maintains data integrity through forced behavioral guardrails.
 
 ## 2. Core Principles
-* **Action over Organization:** The interface must drive the user toward execution, hiding the complexity of the larger GTD inventory during focus phases.
-* **System Integrity is Paramount:** A productivity system fails when the data rots. The app will enforce necessary friction (guardrails) to ensure the user reviews and updates their inventory.
-* **Local-First Performance:** Task capture and execution (timers/state changes) must work flawlessly offline to prevent user frustration.
+* **Action over Organization:** The interface must drive the user toward execution, hiding the larger GTD inventory's complexity during focus phases.
+* **System Integrity is Paramount:** A productivity system fails when the data rots. The app enforces friction (guardrails) so the user reviews and updates it.
+* **Local-First Performance:** Task capture and execution (timers/state changes) must work flawlessly offline.
 * **Consistent Outcome representations:** Surfaces compose shared metadata, row, review-card and detail contracts; deliberate variations are recorded in [DESIGN.md](DESIGN.md#outcome-representations). Due dates use the local calendar day and `MMM d, y`.
 
 ---
@@ -113,7 +113,7 @@ To build a hybrid productivity application that merges the rigid organizational 
 * **Conversational Capture:** Audio interface for brain-dumping, where the system prompts the user verbally to define GTD parameters.
 * **Interactive Verbal Clarifier:** Structured verbal Q&A that prompts the user through GTD clarification questions for a single task, distinct from the passive conversational brain dump.
 * **AI-Powered Tag Summary:** On-demand AI-generated summary of all tasks under a given tag — task count, completion status, overdue highlights, and next actions.
-* **Graceful AI Degradation:** Every AI-powered feature falls back when the AI service is unavailable; the core GTD workflows stay functional without them.
+* **Graceful AI Degradation:** Every AI-powered feature falls back when the AI service is unavailable; core GTD workflows stay functional without them.
 
 ### Epic 9: Habit Tracking
 **Goal:** Support recurring behavioral commitments that don't fit the "complete and forget" model of a GTD task. Design and decisions: TMaYaD/Jeeves#400.
@@ -122,7 +122,7 @@ To build a hybrid productivity application that merges the rigid organizational 
 * **Changes apply from the current period.**
 * **Streak Tracking:** Current and best streak, 7/30/90-day rates. Rest days and Vacation days don't break streaks.
 * **Visualization:** Per-habit history; any past day can be corrected.
-* **From the Inbox:** Clarify a Capture into a Habit.
+* **From the Inbox:** Clarify a Capture into a Habit, from the Inbox or inside Daily Planning and the Weekly Review.
 * **GTD Integration:** Daily Planning summary (outside task capacity), Evening Shutdown, optional Focus Mode.
 
 ### Epic 10: Extended Capture Channels

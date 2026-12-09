@@ -50,6 +50,11 @@ void main() {
     String captureId, {
     String title = 'Stretch',
     String? notes,
+    HabitCommitmentDraft commitment = defaultNewHabitCommitment,
+    HabitAnchorKind anchorKind = HabitAnchorKind.none,
+    String? anchorPartOfDay,
+    String? anchorClockTime,
+    String? anchorHabitId,
   }) => makeHabitFromCapture(
     db,
     captureId: captureId,
@@ -57,6 +62,11 @@ void main() {
     notes: notes,
     userId: _userId,
     today: today,
+    commitment: commitment,
+    anchorKind: anchorKind,
+    anchorPartOfDay: anchorPartOfDay,
+    anchorClockTime: anchorClockTime,
+    anchorHabitId: anchorHabitId,
   );
 
   test('creates a Habit with the passed title and notes and the default '
@@ -146,6 +156,99 @@ void main() {
     await _insertCapture(db, 'c1', 'Stretch');
 
     await expectLater(make('c1', title: '   '), throwsA(isA<ArgumentError>()));
+
+    expect(await db.select(db.habits).get(), isEmpty);
+    expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+  });
+
+  test('a chosen repeat rule is stored as the single commitment', () async {
+    await _insertCapture(db, 'c1', 'Stretch');
+
+    final habitId = await make(
+      'c1',
+      commitment: const HabitCommitmentDraft(
+        repeatKind: HabitRepeatKind.chosenWeekdays,
+        chosenWeekdays: [1, 3, 5],
+      ),
+    );
+
+    final commitments = await db.select(db.habitCommitments).get();
+    expect(commitments, hasLength(1));
+    expect(commitments.single.habitId, habitId);
+    expect(
+      commitments.single.repeatKind,
+      HabitRepeatKind.chosenWeekdays.storedValue,
+    );
+    expect(commitments.single.chosenWeekdays, '[1,3,5]');
+  });
+
+  test('a measurable target is stored', () async {
+    await _insertCapture(db, 'c1', 'Stretch');
+
+    final habitId = await make(
+      'c1',
+      commitment: const HabitCommitmentDraft(
+        repeatKind: HabitRepeatKind.everyDay,
+        unitLabel: 'pages',
+        dailyTargetAmount: 20,
+      ),
+    );
+
+    final commitment = (await db.select(db.habitCommitments).get()).single;
+    expect(commitment.habitId, habitId);
+    expect(commitment.unitLabel, 'pages');
+    expect(commitment.dailyTargetAmount, 20);
+  });
+
+  test('a part-of-day anchor is stored on the Habit', () async {
+    await _insertCapture(db, 'c1', 'Stretch');
+
+    final habitId = await make(
+      'c1',
+      anchorKind: HabitAnchorKind.partOfDay,
+      anchorPartOfDay: 'morning',
+    );
+
+    final habit = (await db.habitDao.habitById(habitId))!;
+    expect(habit.anchorKind, HabitAnchorKind.partOfDay.storedValue);
+    expect(habit.anchorPartOfDay, 'morning');
+    expect(habit.anchorHabitId, isNull);
+  });
+
+  test('an after-Habit anchor pointing at an existing Habit is stored',
+      () async {
+    await _insertCapture(db, 'c1', 'Stretch');
+    final other = await db.habitDao.createHabit(
+      userId: _userId,
+      title: 'Coffee',
+      today: today,
+      now: DateTime.now(),
+      firstCommitment: defaultNewHabitCommitment,
+    );
+
+    final habitId = await make(
+      'c1',
+      anchorKind: HabitAnchorKind.afterHabit,
+      anchorHabitId: other,
+    );
+
+    final habit = (await db.habitDao.habitById(habitId))!;
+    expect(habit.anchorKind, HabitAnchorKind.afterHabit.storedValue);
+    expect(habit.anchorHabitId, other);
+  });
+
+  test('an anchor on a Habit that does not exist throws and writes nothing',
+      () async {
+    await _insertCapture(db, 'c1', 'Stretch');
+
+    await expectLater(
+      make(
+        'c1',
+        anchorKind: HabitAnchorKind.afterHabit,
+        anchorHabitId: 'nope',
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
 
     expect(await db.select(db.habits).get(), isEmpty);
     expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
