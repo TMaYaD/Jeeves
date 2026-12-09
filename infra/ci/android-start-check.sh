@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install an Android APK on the running emulator, start it, and fail unless the
-# app got past its first screen afterwards.
+# app reached its first screen afterwards.
 #
 # The code shrinker runs on release builds only, and until this script existed
 # nothing ever started a release build: a build that died on launch reached
@@ -47,8 +47,9 @@ package="$2"
 activity_name="${3:-MainActivity}"
 
 # The activity that must be resumed when the app has really started. Both
-# spellings are accepted: dumpsys writes the short form (`pkg/.MainActivity`)
-# on most builds and the long one (`pkg.MainActivity`) on others.
+# spellings are accepted: dumpsys writes the short form (`pkg/.MainActivity`),
+# and the long one (`pkg.MainActivity`) is kept as a defensive match for a
+# dump that spells the component without a slash.
 expected_activity="${package}.${activity_name}"
 expected_activity_short="${package}/.${activity_name}"
 
@@ -173,10 +174,24 @@ fi
 # activity cannot tell that apart from an app that works, so the app's own log
 # is what does: the engine logs the unhandled exception.
 echo "Reading the app log"
+app_log_read=1
 if ! app_log="$(adb logcat -d --pid="${pid}" 2>/dev/null)"; then
   # Older images do not know --pid. Take the whole buffer and keep the lines
   # that belong to the app's process.
-  app_log="$(adb logcat -d -v threadtime 2>/dev/null | awk -v pid="${pid}" '$3 == pid' || true)"
+  if ! app_log="$(adb logcat -d -v threadtime 2>/dev/null | awk -v pid="${pid}" '$3 == pid')"; then
+    app_log_read=0
+  fi
+fi
+# The app's log has to be readable, for the same reason the crash buffer has
+# to be: an unreadable log is not an empty one. Swallowing the failure would
+# turn a broken read into a pass, which is the one outcome this check must
+# not produce.
+if [ "${app_log_read}" -eq 0 ]; then
+  echo "::error::Could not read the app log for ${package}."
+  echo "--- last 300 lines of the log ---"
+  adb logcat -d 2>/dev/null | tail -300 || true
+  adb uninstall "$package" || true
+  exit 1
 fi
 if [[ "${app_log}" == *"Unhandled Exception:"* ]] || [[ "${app_log}" == *"Unhandled exception:"* ]]; then
   echo "::error::${package} logged an unhandled exception during the start-up: the app did not get past it."

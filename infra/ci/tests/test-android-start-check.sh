@@ -81,10 +81,25 @@ case "${command}" in
       fi
       cat "${STUB_CRASH_FILE:-/dev/null}"
     fi
+    case "${*}" in
+      *threadtime*)
+        # The fallback read of the app's log, on images without --pid.
+        if [ -n "${STUB_APP_LOG_FALLBACK_READ_FAILS:-}" ]; then
+          echo 'adb: cannot read the log' >&2
+          exit 1
+        fi
+        cat "${STUB_APP_LOG_FALLBACK:-/dev/null}"
+        exit 0
+        ;;
+    esac
     for argument in "$@"; do
       case "${argument}" in
         --pid=*)
           # The app's own log: what the engine wrote while it was running.
+          if [ -n "${STUB_APP_LOG_PID_READ_FAILS:-}" ]; then
+            echo 'adb: unknown option --pid' >&2
+            exit 1
+          fi
           cat "${STUB_APP_LOG:-/dev/null}"
           exit 0
           ;;
@@ -135,6 +150,11 @@ printf 'E AndroidRuntime: Process: %s, PID: 3310\n' "${PACKAGE}" > "${CRASH_OURS
 APP_LOG_FAULT="${WORK}/app-log-fault.txt"
 printf '12-09 19:14:34.663  4695  4695 E flutter : [ERROR:flutter/runtime/dart_vm_initializer.cc(40)] Unhandled Exception: Bad state: deliberate start-up fault after requestPermissions()\n' > "${APP_LOG_FAULT}"
 
+# The whole buffer as the fallback read sees it, in the threadtime format:
+# the process id is the third field.
+APP_LOG_FALLBACK_FAULT="${WORK}/app-log-fallback-fault.txt"
+printf '12-09 19:14:34.663  1234  1234 E flutter : [ERROR:flutter/runtime/dart_vm_initializer.cc(40)] Unhandled Exception: Bad state: deliberate start-up fault after requestPermissions()\n' > "${APP_LOG_FALLBACK_FAULT}"
+
 # A log with nothing wrong in it.
 APP_LOG_CLEAN="${WORK}/app-log-clean.txt"
 printf '12-09 19:14:34.663  4695  4695 I flutter : The Dart VM service is listening on http://127.0.0.1:1234/\n' > "${APP_LOG_CLEAN}"
@@ -168,8 +188,12 @@ CRASH_OTHER_BIG="${WORK}/crash-other-big.txt"
 
 RC=0
 OUT=''
-run_check() { # run_check <apk> -> sets RC and OUT
-  OUT=$("${START_CHECK}" "$1" "${PACKAGE}" 2>&1)
+run_check() { # run_check <apk> [activity] -> sets RC and OUT
+  if [ "$#" -ge 2 ]; then
+    OUT=$("${START_CHECK}" "$1" "${PACKAGE}" "$2" 2>&1)
+  else
+    OUT=$("${START_CHECK}" "$1" "${PACKAGE}" 2>&1)
+  fi
   RC=$?
 }
 
@@ -270,8 +294,15 @@ start_case "the app is alive and its own activity is resumed"
 export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
 export STUB_RESUMED_ACTIVITY="${PACKAGE}.MainActivity"
 run_check "${APK}"
-expect_rc 0 "the long spelling of the activity passes"
+expect_rc 0 "the defensive long spelling of the activity passes"
 expect_says "is resumed" "says the activity is resumed"
+
+start_case "the activity is named on the command line"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY="${PACKAGE}/.SecondActivity"
+run_check "${APK}" 'SecondActivity'
+expect_rc 0 "the named activity is the one that has to be resumed"
+export STUB_RESUMED_ACTIVITY="${PACKAGE}/.MainActivity"
 
 start_case "the app logged an unhandled exception during the start-up"
 export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
@@ -286,6 +317,24 @@ export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
 export STUB_RESUMED_ACTIVITY="${PACKAGE}/.MainActivity" STUB_APP_LOG="${APP_LOG_CLEAN}"
 run_check "${APK}"
 expect_rc 0 "a clean log passes"
+
+start_case "the app log cannot be read"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY="${PACKAGE}/.MainActivity"
+export STUB_APP_LOG_PID_READ_FAILS=1 STUB_APP_LOG_FALLBACK_READ_FAILS=1
+run_check "${APK}"
+expect_rc 1 "an unreadable app log fails the check"
+expect_says "Could not read the app log" "says the app log could not be read"
+unset STUB_APP_LOG_PID_READ_FAILS STUB_APP_LOG_FALLBACK_READ_FAILS
+
+start_case "the app log is read without --pid and shows an unhandled exception"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY="${PACKAGE}/.MainActivity"
+export STUB_APP_LOG_PID_READ_FAILS=1 STUB_APP_LOG_FALLBACK="${APP_LOG_FALLBACK_FAULT}"
+run_check "${APK}"
+expect_rc 1 "an unhandled exception in the fallback read fails the check"
+expect_says "unhandled exception" "says the start-up raised an error"
+unset STUB_APP_LOG_PID_READ_FAILS STUB_APP_LOG_FALLBACK
 
 start_case "the permission cannot be granted"
 export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
