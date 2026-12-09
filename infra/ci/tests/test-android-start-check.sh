@@ -81,6 +81,15 @@ case "${command}" in
       fi
       cat "${STUB_CRASH_FILE:-/dev/null}"
     fi
+    for argument in "$@"; do
+      case "${argument}" in
+        --pid=*)
+          # The app's own log: what the engine wrote while it was running.
+          cat "${STUB_APP_LOG:-/dev/null}"
+          exit 0
+          ;;
+      esac
+    done
     exit 0
     ;;
   shell)
@@ -120,6 +129,15 @@ EMPTY_CRASH="${WORK}/crash-empty.txt"
 # A crash buffer that names our package on its first line, followed by noise.
 CRASH_OURS_SMALL="${WORK}/crash-ours-small.txt"
 printf 'E AndroidRuntime: Process: %s, PID: 3310\n' "${PACKAGE}" > "${CRASH_OURS_SMALL}"
+
+# The app's own log, as the Flutter engine writes it: a Dart error that
+# nothing ever answers leaves the process alive and its activity resumed.
+APP_LOG_FAULT="${WORK}/app-log-fault.txt"
+printf '12-09 19:14:34.663  4695  4695 E flutter : [ERROR:flutter/runtime/dart_vm_initializer.cc(40)] Unhandled Exception: Bad state: deliberate start-up fault after requestPermissions()\n' > "${APP_LOG_FAULT}"
+
+# A log with nothing wrong in it.
+APP_LOG_CLEAN="${WORK}/app-log-clean.txt"
+printf '12-09 19:14:34.663  4695  4695 I flutter : The Dart VM service is listening on http://127.0.0.1:1234/\n' > "${APP_LOG_CLEAN}"
 
 # 94 KB is over a pipe buffer (64 KB on the Linux runners), so a reader that
 # stops at the first match kills the writer mid-write. That is the case the
@@ -254,6 +272,20 @@ export STUB_RESUMED_ACTIVITY="${PACKAGE}.MainActivity"
 run_check "${APK}"
 expect_rc 0 "the long spelling of the activity passes"
 expect_says "is resumed" "says the activity is resumed"
+
+start_case "the app logged an unhandled exception during the start-up"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY="${PACKAGE}/.MainActivity" STUB_APP_LOG="${APP_LOG_FAULT}"
+run_check "${APK}"
+expect_rc 1 "an unhandled exception fails the check"
+expect_says "unhandled exception" "says the start-up raised an error"
+expect_says "deliberate start-up fault" "prints the error"
+
+start_case "the app logged nothing but its own noise"
+export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"
+export STUB_RESUMED_ACTIVITY="${PACKAGE}/.MainActivity" STUB_APP_LOG="${APP_LOG_CLEAN}"
+run_check "${APK}"
+expect_rc 0 "a clean log passes"
 
 start_case "the permission cannot be granted"
 export STUB_PID=1234 STUB_CRASH_FILE="${EMPTY_CRASH}"

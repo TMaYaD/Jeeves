@@ -75,7 +75,9 @@ fi
 
 # Clear the crash buffer right before the launch, so a crash that happened
 # earlier — Play services crashes on some system images — is not read as ours.
-adb logcat -b crash -c
+# The main buffer goes with it: the app's own log is read below, and only what
+# this launch wrote may count.
+adb logcat -c
 
 echo "Starting ${package}"
 adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1
@@ -158,7 +160,28 @@ if [ "${resumed_activity}" != "${expected_activity}" ] && [ "${resumed_activity}
   exit 1
 fi
 
-echo "OK: ${package} is running (pid ${pid}) and ${resumed_activity} is resumed"
+# A Dart error during the start-up leaves the app alive, with its own activity
+# resumed: the process is up and the top activity is the app's, but everything
+# the start-up does after the error never runs. A live process and a resumed
+# activity cannot tell that apart from an app that works, so the app's own log
+# is what does: the engine logs the unhandled exception.
+echo "Reading the app log"
+if ! app_log="$(adb logcat -d --pid="${pid}" 2>/dev/null)"; then
+  # Older images do not know --pid. Take the whole buffer and keep the lines
+  # that belong to the app's process.
+  app_log="$(adb logcat -d -v threadtime 2>/dev/null | awk -v pid="${pid}" '$3 == pid' || true)"
+fi
+if [[ "${app_log}" == *"Unhandled Exception:"* ]] || [[ "${app_log}" == *"Unhandled exception:"* ]]; then
+  echo "::error::${package} logged an unhandled exception during the start-up: the app did not get past it."
+  echo "--- the unhandled exception ---"
+  printf '%s\n' "${app_log}" | grep -i -A 10 'unhandled exception' || true
+  echo "--- last 300 lines of the log ---"
+  adb logcat -d 2>/dev/null | tail -300 || true
+  adb uninstall "$package" || true
+  exit 1
+fi
+
+echo "OK: ${package} is running (pid ${pid}), ${resumed_activity} is resumed and the start-up raised no error"
 
 # Uninstall so a second APK of the same package can be started in the same
 # emulator session.
