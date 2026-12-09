@@ -14,7 +14,11 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/daos/habit_dao.dart'
+    show defaultNewHabitCommitment;
+import 'package:jeeves/database/daos/place_dao.dart' show pinPlaceKind;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/habit_commitment.dart' show habitDayKey;
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
@@ -954,6 +958,133 @@ void main() {
 
       expect((await _current(db, 'o1'))!['text'], 'live');
       expect(await _lastClarified(db, 'o1'), _t1, reason: 'no-op → no stamp');
+    });
+  });
+
+  group('removePlannedAction drops its one-time pin (#1281)', () {
+    final pinArea = PlaceArea.create(
+      latitudeDegrees: 51.5,
+      longitudeDegrees: -0.12,
+    )!;
+
+    Future<List<Place>> pinsIn(GtdDatabase db) =>
+        (db.select(db.places)..where((p) => p.kind.equals(pinPlaceKind))).get();
+
+    /// A planned Action on [outcomeId] that points at a fresh one-time pin.
+    /// Returns the Action's id and the pin's id.
+    Future<(String actionId, String pinId)> plannedActionWithPin(
+      GtdDatabase db,
+      String outcomeId,
+    ) async {
+      await db.actionDao.setCurrentAction(outcomeId, 'pinned', now: _t1);
+      final actionId = (await db.actionDao.getCurrentAction(outcomeId))!.id;
+      final pinId = await db.actionDao.setPin(actionId, pinArea, now: _t2);
+      expect(pinId, isNotNull, reason: 'the pin must be minted to test it');
+      await db.actionDao.demoteCurrentAction(actionId, now: _t3);
+      return (actionId, pinId!);
+    }
+
+    test('drops the pin the removed Action pointed at', () async {
+      final (actionId, pinId) = await plannedActionWithPin(db, 'o1');
+      expect(await pinsIn(db), hasLength(1));
+
+      await db.actionDao.removePlannedAction(actionId, now: _t4);
+
+      expect(await pinsIn(db), isEmpty);
+      expect(
+        await (db.select(db.places)..where((p) => p.id.equals(pinId))).get(),
+        isEmpty,
+      );
+    });
+
+    test('keeps a named Place', () async {
+      await db.actionDao.setCurrentAction('o1', 'named', now: _t1);
+      final actionId = (await db.actionDao.getCurrentAction('o1'))!.id;
+      final placeId = await db.placeDao.createNamedPlace(
+        name: 'Hardware store',
+        latitudeDegrees: 52.3702,
+        longitudeDegrees: 4.8952,
+        userId: _userId,
+        now: _t1,
+      );
+      await db.actionDao.setNamedPlace(actionId, placeId, now: _t2);
+      await db.actionDao.demoteCurrentAction(actionId, now: _t3);
+
+      await db.actionDao.removePlannedAction(actionId, now: _t4);
+
+      expect(
+        await (db.select(db.places)..where((p) => p.id.equals(placeId!))).get(),
+        hasLength(1),
+      );
+      expect(
+        (await db.placeDao.watchNamedPlaces().first).map((p) => p.id),
+        contains(placeId),
+      );
+    });
+
+    test('keeps a pin another Action points at', () async {
+      // No DAO path shares a pin today, so the second reference is written
+      // directly: the guard is about the state, not about a path.
+      final (actionId, pinId) = await plannedActionWithPin(db, 'o1');
+      await _seedOutcome(db, id: 'o2');
+      await db.actionDao.setCurrentAction('o2', 'keep me', now: _t1);
+      final otherActionId = (await db.actionDao.getCurrentAction('o2'))!.id;
+      await (db.update(db.actions)..where((a) => a.id.equals(otherActionId)))
+          .write(ActionsCompanion(placeId: Value(pinId)));
+
+      await db.actionDao.removePlannedAction(actionId, now: _t4);
+
+      expect(
+        await (db.select(db.places)..where((p) => p.id.equals(pinId))).get(),
+        hasLength(1),
+        reason: 'a pin something still points at is not this Action\'s to take',
+      );
+      final resolved = await db.actionDao.placeAndTimeWindowFor(otherActionId);
+      expect(resolved.place?.id, pinId);
+    });
+
+    test('keeps a pin a Habit points at', () async {
+      final (actionId, pinId) = await plannedActionWithPin(db, 'o1');
+      final habitId = await db.habitDao.createHabit(
+        userId: _userId,
+        title: 'Read',
+        today: habitDayKey(_t1),
+        now: _t1,
+        firstCommitment: defaultNewHabitCommitment,
+      );
+      await (db.update(db.habits)..where((h) => h.id.equals(habitId)))
+          .write(HabitsCompanion(placeId: Value(pinId)));
+
+      await db.actionDao.removePlannedAction(actionId, now: _t4);
+
+      expect(
+        await (db.select(db.places)..where((p) => p.id.equals(pinId))).get(),
+        hasLength(1),
+        reason: 'a pin a Habit still points at is not this Action\'s to take',
+      );
+    });
+
+    test('rolls the pin delete back with the Action', () async {
+      final (actionId, pinId) = await plannedActionWithPin(db, 'o1');
+      await db.customStatement(
+          'CREATE TRIGGER todos_update_fails BEFORE UPDATE ON todos '
+          "BEGIN SELECT RAISE(ABORT, 'todos is frozen'); END");
+
+      await expectLater(
+        db.actionDao.removePlannedAction(actionId, now: _t4),
+        throwsA(anything),
+      );
+
+      expect(
+        await (db.select(db.actions)..where((a) => a.id.equals(actionId))).get(),
+        hasLength(1),
+        reason: 'the Action delete must roll back with the pin delete',
+      );
+      expect(
+        await (db.select(db.places)..where((p) => p.id.equals(pinId))).get(),
+        hasLength(1),
+        reason: 'the pin delete must roll back with the Action delete',
+      );
     });
   });
 

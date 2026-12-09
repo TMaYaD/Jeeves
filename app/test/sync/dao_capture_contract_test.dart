@@ -355,6 +355,72 @@ void main() {
           reason: 'a rolled-back scope authors no places op');
     });
 
+    test('removePlannedAction tombstones its pin and not a named Place',
+        () async {
+      // The pin goes with the removed planned Action, and the log has to say
+      // so or a peer keeps a row nothing points at. A named Place belongs to
+      // the user's list: the log must not mention it at all.
+      final pinned = await seedOutcome(id: 'outcome-planned-pinned');
+      await db.todoDao.setCurrentActionText(pinned, 'Draft the memo', now: _ts);
+      final pinnedActionId = (await db.actionDao.getCurrentAction(pinned))!.id;
+      final pinId = await db.actionDao.setPin(
+        pinnedActionId,
+        PlaceArea.create(latitudeDegrees: 51.5, longitudeDegrees: -0.12)!,
+        now: _ts,
+      );
+      await db.actionDao.demoteCurrentAction(pinnedActionId, now: _ts);
+
+      final named = await seedOutcome(id: 'outcome-planned-named');
+      await db.todoDao.setCurrentActionText(named, 'Buy a hammer', now: _ts);
+      final namedActionId = (await db.actionDao.getCurrentAction(named))!.id;
+      final placeId = await db.placeDao.createNamedPlace(
+        name: 'Hardware store',
+        latitudeDegrees: 52.3702,
+        longitudeDegrees: 4.8952,
+        userId: _userId,
+        now: _ts,
+      );
+      await db.actionDao.setNamedPlace(namedActionId, placeId, now: _ts);
+      await db.actionDao.demoteCurrentAction(namedActionId, now: _ts);
+      capture.clear();
+
+      await db.actionDao.removePlannedAction(pinnedActionId, now: _ts);
+
+      final placeOps = capture.forCollection(placesCollection);
+      expect(placeOps, hasLength(1),
+          reason: 'exactly the pin is asserted, and nothing else');
+      expect(placeOps.single.entityId, pinId);
+      expect(placeOps.single.tombstone, isTrue);
+
+      // A removal that rolls back authors nothing: the pin tombstone must
+      // not reach the log when the Outcome stamp fails.
+      capture.clear();
+      await db.actionDao.removePlannedAction(namedActionId, now: _ts);
+      expect(capture.forCollection(placesCollection), isEmpty,
+          reason: 'a named Place is never tombstoned');
+
+      final second = await seedOutcome(id: 'outcome-planned-pinned-2');
+      await db.todoDao.setCurrentActionText(second, 'Draft the memo', now: _ts);
+      final secondActionId = (await db.actionDao.getCurrentAction(second))!.id;
+      await db.actionDao.setPin(
+        secondActionId,
+        PlaceArea.create(latitudeDegrees: 51.5, longitudeDegrees: -0.12)!,
+        now: _ts,
+      );
+      await db.actionDao.demoteCurrentAction(secondActionId, now: _ts);
+      capture.clear();
+      await db.customStatement(
+          'CREATE TRIGGER todos_update_fails BEFORE UPDATE ON todos '
+          "BEGIN SELECT RAISE(ABORT, 'todos is frozen'); END");
+
+      await expectLater(
+          db.actionDao.removePlannedAction(secondActionId, now: _ts),
+          throwsA(anything));
+
+      expect(capture.forCollection(placesCollection), isEmpty,
+          reason: 'a rolled-back scope authors no places op');
+    });
+
     test('upsertOutcome asserts the whole row when it creates one', () async {
       await db.todoDao.upsertOutcome(
         id: 'imported-1',
