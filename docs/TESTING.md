@@ -552,7 +552,7 @@ Coordinates are `(x, y)` in device pixels. The drawer button is the shared title
 | **Filter sidebar** → Energy "Medium" | `(620, 349)` | Second energy chip, same row. Computed, not measured, as above. |
 | **Filter sidebar** → Energy "High" | `(824, 349)` | Third energy chip, same row: in the app's own font the three chips are narrow enough to fit on one row. Computed, not measured, as above. |
 | **Drawer** → Settings row | `(250, 2280)` | Near bottom of drawer; wait ~1s after opening. Measured on the pre-title-bar build; the drawer is bottom-anchored, so the shared title bar did not move it. |
-| **Filter sidebar** → close | `(100, 1200)` | Tap the scrim left of the sidebar. |
+| **Filter sidebar** → close | `(100, 1200)` | Tap the scrim left of the sidebar. Computed, not measured: any point of the scrim left of the sidebar's own edge closes it, and `(100, 1200)` is well clear of the sidebar. |
 | **Settings** → back arrow | `(106, 170)` | Top-left `BackButton`. Measured on the pre-title-bar build; the shared title bar did not move this screen. |
 | **Settings (signed-in)** → Sign out tile | `(540, 440)` | The only tile under SYNC when signed in. Measured on the pre-title-bar build; the shared title bar did not move this screen. |
 | **Settings (signed-out)** → "Sign in to sync across devices" tile | `(540, 440)` | First tile under SYNC. Measured on the pre-title-bar build; the shared title bar did not move this screen. |

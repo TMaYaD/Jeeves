@@ -8,9 +8,11 @@ row. Two consequences matter to the scripts:
   large title header. The slot's centre is computed from the layout (see
   [DRAWER_BUTTON_XY]); the older position under the large header now lands
   on a list row and opens a task, so no script may tap it.
-- The drawer opens below the title bar and leaves the title bar on screen, so
-  a drawer's "Now" row and the title bar's own "Now" title are two nodes
-  carrying the same label. The helpers pick the drawer's copy by position.
+- The drawer is the shell Scaffold's own drawer, so it is full height and
+  covers the title bar rather than sliding in under it. Its navigation rows
+  still start well below the title bar, while the title bar's own "Now" title
+  sits above them, so the two nodes carrying the same label are told apart by
+  position.
 
 Flutter renders a label into the node's content description, so `description=`
 is the selector that matches a Flutter label; `text=` never does.
@@ -30,7 +32,9 @@ DRAWER_MARKER_LABEL = "Search"
 
 # Lower edge of the shared title bar's band on the 1080x2400 emulator: the
 # status-bar inset plus the 56dp toolbar row ends around y 247. Every node
-# the title bar owns lies above that; every drawer row lies below it.
+# the title bar owns lies above that. The drawer's navigation rows lie below
+# it too, but the drawer's own Search row sits above it (around y 204), so
+# "Search" is not a label this module can tap.
 TITLE_BAR_BOTTOM_PX = 300
 
 # Centre of the title bar's leading slot, computed from the layout, not
@@ -48,8 +52,17 @@ def _bounds_top(node):
 
 
 def _nodes_with_label(d, label):
-    """Every node whose content description is exactly `label`."""
-    return d.xpath(f'//*[@content-desc="{label}"]').all()
+    """Every node whose content description starts with `label`.
+
+    A drawer row is a ListTile, and Flutter merges the tile's title and its
+    trailing text into one accessibility node, so a row that shows a count
+    reads "Next\\n1" rather than "Next". The label is therefore matched on
+    the first line of the description only, so "Next" never picks up
+    "Next Action".
+    """
+    nodes = d.xpath(f'//*[starts-with(@content-desc, "{label}")]').all()
+    return [n for n in nodes
+            if n.attrib.get("content-desc", "").split("\n")[0].strip() == label]
 
 
 def drawer_is_open(d):
@@ -75,8 +88,9 @@ def open_drawer(d, wait=1.2):
         if drawer_is_open(d):
             return
     raise AssertionError(
-        "could not open the navigation drawer: no '"
-        f"{DRAWER_BUTTON_LABEL}' button on screen"
+        "could not open the navigation drawer: neither the "
+        f"'{DRAWER_BUTTON_LABEL}' button nor the leading-slot coordinate "
+        f"{DRAWER_BUTTON_XY} opened it within {4 * wait:.1f}s"
     )
 
 
@@ -85,7 +99,9 @@ def tap_drawer_entry(d, *labels, timeout=6.0):
 
     The drawer repeats some of the title bar's titles ("Now"), so the drawer's
     copy is the one below the title bar. Picking by position keeps the
-    selector from ever hitting the title bar's title of the same name.
+    selector from ever hitting the title bar's title of the same name. A row
+    that shows a count is matched on the label alone, so the count does not
+    have to be known.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
