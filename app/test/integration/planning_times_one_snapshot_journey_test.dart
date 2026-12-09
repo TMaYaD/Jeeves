@@ -8,6 +8,8 @@
 /// hours (14:00) or the Action's own window (11:00), never neither.
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -38,10 +40,6 @@ var _now = DateTime(2026, 11, 23, 9, 0);
 const _placeOpensMinute = 5 * 60;
 const _placeClosesMinute = 11 * 60;
 
-/// Minutes from the top of the timeline at which the Action's own window
-/// opens (11:00).
-const _windowOpensMinute = 2 * 60;
-
 Future<void> _pumpFrames(WidgetTester tester, {int frames = 8}) async {
   for (var i = 0; i < frames; i++) {
     await tester.runAsync(() => pumpEventQueue());
@@ -54,7 +52,7 @@ Future<void> _pumpFrames(WidgetTester tester, {int frames = 8}) async {
 /// The write is the one a sync pull would land: the current Action is given
 /// a time window of its own, so the Place's hours no longer apply to it.
 /// Wall clock cannot schedule a write into that gap; intercepting the
-/// executor can — the write lands the moment the snapshot of the current
+/// executor can — the write lands the moment the read of the current
 /// Actions answers, and nothing else about the database is faked.
 class _WriteInTheGap extends QueryInterceptor {
   _WriteInTheGap(this.landWrite);
@@ -76,15 +74,23 @@ class _WriteInTheGap extends QueryInterceptor {
     List<Object?> args,
   ) async {
     final rows = await super.runSelect(executor, statement, args);
-    // The snapshot of the current Actions is the one statement that reads
-    // them together with the window each names.
-    if (armed && statement.contains('AS action_windows')) {
+    // The read of the current Actions is the select over `"actions"` joined
+    // with `"time_windows"` — drift quotes the identifiers it generates,
+    // while the Place-hours query is raw SQL and does not quote them.
+    if (armed &&
+        statement.contains('"actions"') &&
+        statement.contains('"time_windows"')) {
       armed = false;
       firedCount++;
       // Fire the write and do not wait for it: the statement that is
       // answering is still running. Waiting for the write here would wait
       // for that statement, which waits for this hook.
-      landWrite();
+      //
+      // The write is fired from the root zone, outside the zone of the read
+      // that called this hook and outside the zone of the transaction the
+      // snapshot opens: a write from another zone waits for an open
+      // transaction, so it lands after the snapshot has closed.
+      Zone.root.run(landWrite);
       await Future<void>.delayed(Duration.zero);
     }
     return rows;
@@ -229,9 +235,6 @@ void main() {
       expect(start, closeTo(_placeOpensMinute, 1));
       expect(start, isNot(closeTo(0, 1)));
       expect(start + 60, lessThanOrEqualTo(_placeClosesMinute));
-      // The Action's own window would open at 11:00: that is the other state,
-      // and the day may be built from it, but not from a mix of the two.
-      expect(start == _windowOpensMinute || start == _placeOpensMinute, isTrue);
     } finally {
       await teardownApp(tester);
     }

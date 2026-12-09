@@ -111,10 +111,14 @@ class GtdDatabase extends _$GtdDatabase {
     return result;
   }
 
-  /// A transaction for writes that must **never** author ops — the one
-  /// deliberate un-captured write path. Its sole production caller is
-  /// [DomainProjector], which materialises reduced state that is already on the
-  /// op log: re-authoring it would be a feedback loop. Runs [action] inside a
+  /// A transaction for work that must **never** author ops: the one
+  /// deliberate un-captured write path, and read-only snapshots.
+  ///
+  /// Its write-path callers are [DomainProjector], which materialises reduced
+  /// state that is already on the op log (re-authoring it would be a feedback
+  /// loop), and read-only snapshots that must not straddle a write — a read
+  /// that another write commits between would see two states of one row.
+  /// Runs [action] inside a
   /// real [transaction] but marks the capturing zone, so nested DAO writes it
   /// makes (the projector's own `customStatement`s never describe effects, but
   /// the marker keeps the [transaction] guard satisfied) do not trip the guard.

@@ -7,6 +7,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,27 +54,47 @@ class _WriteInTheGap extends QueryInterceptor {
   /// The rival write, so a test can wait for it to land.
   Future<void>? pendingWrite;
 
+  /// The statements this interceptor saw, so a test can check what it matched.
+  final statements = <String>[];
+
   @override
   Future<List<Map<String, Object?>>> runSelect(
     QueryExecutor executor,
     String statement,
     List<Object?> args,
   ) async {
+    statements.add(statement);
     final rows = await super.runSelect(executor, statement, args);
     // The first statement that reads the current Actions after the test armed
     // the gap: whichever read comes first in the implementation under test.
-    if (armed && statement.contains('actions')) {
+    if (armed && _readsCurrentActions(statement)) {
       armed = false;
       firedCount++;
       // Fire the write and do not wait for it: the statement that is
       // answering is still running. Waiting for the write here would wait for
       // that statement, which waits for this hook.
-      pendingWrite = landWrite();
+      //
+      // The write is fired from the root zone, outside the zone of the read
+      // that called this hook — and outside the zone of the transaction the
+      // snapshot opens. A write from another zone waits for an open
+      // transaction, so it lands after the snapshot has closed; a write from
+      // inside the transaction's own zone would join that transaction, which
+      // is what a test in this zone would do.
+      pendingWrite = Zone.root.run(landWrite);
       await Future<void>.delayed(Duration.zero);
     }
     return rows;
   }
 }
+
+/// Whether [statement] is the read of the current Actions and the window
+/// each names.
+///
+/// drift quotes the identifiers it generates, so this is the select over
+/// `"actions"` joined with `"time_windows"`; the Place-hours query is raw
+/// SQL and does not quote them.
+bool _readsCurrentActions(String statement) =>
+    statement.contains('"actions"') && statement.contains('"time_windows"');
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -147,6 +169,20 @@ void main() {
       times.placeHours['todo-errand']!.hours.hours.hoursForDay(1),
       (startMinute: 14 * 60, endMinute: 20 * 60),
     );
+  });
+
+  test('the one read gives the same maps as the two reads it replaces',
+      () async {
+    db = GtdDatabase(NativeDatabase.memory());
+    await seed();
+
+    final times = await db.actionDao.getCurrentTimesAndPlaceHours();
+    final currentTimes = await db.actionDao.getCurrentTimes();
+    final placeHours = await db.actionDao.getCurrentPlaceHours();
+
+    expect(times.windows, currentTimes.windows);
+    expect(times.contexts, currentTimes.contexts);
+    expect(times.placeHours, placeHours);
   });
 
   test('a write that lands while the snapshot is read does not split it',
