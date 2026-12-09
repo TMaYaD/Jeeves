@@ -932,6 +932,133 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     return _timesOf(await getCurrentActions());
   }
 
+  /// The time every Outcome's current Action carries — its named window, or
+  /// its Time context — and the hours of the Place it is at, from **one
+  /// snapshot** of the current Actions.
+  ///
+  /// The three maps describe the same Actions, which three separate reads
+  /// cannot promise: the current Action of an Outcome can change between them
+  /// — a sync write, or "Replace current action" — and a rule that read the
+  /// halves separately would then place an Outcome at a time neither its old
+  /// nor its new Action allows.
+  ///
+  /// **One statement, not a transaction.** The app's reads and its writes
+  /// share one database connection, and a write that lands while a
+  /// transaction is open joins that transaction: the reads after it see the
+  /// new state, so a transaction does not give a snapshot either. A single
+  /// statement is the read that cannot straddle a write.
+  Future<CurrentActionTimesAndPlaceHours> getCurrentTimesAndPlaceHours() async {
+    final rows = await _currentTimesAndPlaceHoursQuery().get();
+    return _timesAndPlaceHoursFromRows(rows);
+  }
+
+  /// The query behind [getCurrentTimesAndPlaceHours]: one statement that
+  /// reads the current Actions with the window each names and the Place each
+  /// is at.
+  ///
+  /// The winning current Action of each Outcome is chosen in SQL, the same
+  /// rule every other read of the current Actions uses (greatest
+  /// `COALESCE(updated_at, created_at)`, then smallest id).
+  Selectable<QueryRow> _currentTimesAndPlaceHoursQuery() => customSelect(
+        'SELECT actions.id AS action_id, '
+        'actions.outcome_id AS outcome_id, '
+        'actions.time_window_id AS action_window_id, '
+        'actions.time_context AS action_time_context, '
+        'action_windows.id AS window_id, '
+        'action_windows.name AS window_name, '
+        'action_windows.hours AS window_hours, '
+        'places.id AS place_id, '
+        'places.kind AS place_kind, '
+        'places.name AS place_name, '
+        'places.time_window_id AS place_window_id, '
+        'places.hours AS place_own_hours, '
+        'places.time_zone AS place_time_zone, '
+        'place_windows.name AS place_window_name, '
+        'place_windows.hours AS place_window_hours '
+        'FROM actions '
+        'LEFT OUTER JOIN time_windows AS action_windows '
+        'ON action_windows.id = actions.time_window_id '
+        'LEFT OUTER JOIN places ON places.id = actions.place_id '
+        'LEFT OUTER JOIN time_windows AS place_windows '
+        'ON place_windows.id = places.time_window_id '
+        "WHERE actions.role = 'current' "
+        // The same rule [_winnerFirst] applies, spelled for the subquery's
+        // alias: greatest COALESCE(updated_at, created_at), then smallest id.
+        'AND actions.id = ('
+        'SELECT mca.id FROM actions mca '
+        'WHERE mca.outcome_id = actions.outcome_id AND mca.role = \'current\' '
+        'ORDER BY COALESCE(mca.updated_at, mca.created_at) DESC, mca.id ASC '
+        'LIMIT 1)',
+        readsFrom: {actions, places, timeWindows},
+      );
+
+  /// The rows of [_currentTimesAndPlaceHoursQuery] as the three maps the
+  /// planning screen reads.
+  ///
+  /// The rules are the ones the separate reads carry: a window the Action
+  /// names governs its time (issue #239), so the Time context beside it is
+  /// ignored while it is named; a window the app cannot read is no window,
+  /// and never hides an Outcome; and an Action's own time replaces the
+  /// Place's hours, so an Action that names a window or holds a Time context
+  /// carries none.
+  static CurrentActionTimesAndPlaceHours _timesAndPlaceHoursFromRows(
+    List<QueryRow> rows,
+  ) {
+    final windows = <String, ActionTimeWindow>{};
+    final contexts = <String, TimeContext>{};
+    final placeHours = <String, ActionPlaceHours>{};
+    for (final row in rows) {
+      final outcomeId = row.read<String>('outcome_id');
+      final actionWindowId = row.readNullable<String>('action_window_id');
+      final actionContext = row.readNullable<String>('action_time_context');
+      // The window governs the Action's time (issue #239): when both are set
+      // — only possible after two devices edited while apart — the Time
+      // context beside it is ignored until the next edit clears one of them.
+      // An unreadable window still governs: the Action names one.
+      if (actionWindowId != null) {
+        final hours = row.readNullable<String>('window_hours');
+        final parsed = hours == null ? null : TimeWindowHours.tryParse(hours);
+        if (parsed != null) {
+          windows[outcomeId] = (
+            id: row.read<String>('window_id'),
+            hours: parsed,
+            name: row.read<String>('window_name'),
+          );
+        }
+      } else {
+        final context = TimeContext.tryParse(actionContext);
+        if (context != null) contexts[outcomeId] = context;
+      }
+      // An Action's own time replaces the Place's hours, so an Action that
+      // names a window or holds a Time context carries none — however
+      // readable the value is. The raw columns decide, so a window that is
+      // gone, or a context the app cannot parse, never lets the Place's
+      // hours apply.
+      if (actionWindowId != null || actionContext != null) continue;
+      final placeId = row.readNullable<String>('place_id');
+      if (placeId == null) continue;
+      // Only a named Place carries hours: a one-time pin never does.
+      if (row.read<String>('place_kind') != namedPlaceKind) continue;
+      final hours = resolvePlaceHours(
+        timeWindowId: row.readNullable<String>('place_window_id'),
+        timeWindowName: row.readNullable<String>('place_window_name'),
+        timeWindowHoursText: row.readNullable<String>('place_window_hours'),
+        ownHoursText: row.readNullable<String>('place_own_hours'),
+        timeZoneName: row.readNullable<String>('place_time_zone'),
+      );
+      // A Place whose hours the app cannot read has no hours, and a Place
+      // with no hours hides nothing.
+      if (hours == null) continue;
+      placeHours[outcomeId] = (
+        actionId: row.read<String>('action_id'),
+        placeId: placeId,
+        placeName: row.readNullable<String>('place_name') ?? '',
+        hours: hours,
+      );
+    }
+    return (windows: windows, contexts: contexts, placeHours: placeHours);
+  }
+
   /// Live sibling of [getCurrentTimes]: one snapshot of the current Actions,
   /// and the two maps that describe it.
   Stream<CurrentActionTimes> watchCurrentTimes() {

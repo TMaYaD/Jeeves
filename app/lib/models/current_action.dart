@@ -32,3 +32,18 @@ typedef CurrentActionTimes = ({
   Map<String, ActionTimeWindow> windows,
   Map<String, TimeContext> contexts,
 });
+
+/// The time every Outcome's current Action carries — its named window, or
+/// its Time context — and the hours of the Place it is at, keyed by Outcome
+/// id.
+///
+/// The three maps come from **one snapshot** of the current Actions. Read
+/// apart, they can describe two states of one Action: the current Action of
+/// an Outcome can change between two reads — a sync write, or "Replace
+/// current action" — and a rule that read the halves separately would then
+/// judge an Outcome by a time neither its old nor its new Action allows.
+typedef CurrentActionTimesAndPlaceHours = ({
+  Map<String, ActionTimeWindow> windows,
+  Map<String, TimeContext> contexts,
+  Map<String, ActionPlaceHours> placeHours,
+});
