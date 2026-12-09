@@ -85,7 +85,7 @@ This is acceptable at single-contributor scale. Switch to a release branch (`rel
 - The workflow triggers on `workflow_run` of `Flutter CI` on `main` (alpha builds) and on `push` of GA / stage tags (release builds).
 - CI builds (CD and PR APKs) pass `--dart-define=JEEVES_GIT_SHA=<short sha>`; local builds omit it. Settings → About shows `Version <versionName> (<versionCode>)`, plus ` · sha` when the build carries one. Among mainline alpha builds, a higher versionCode means a later CD run; a tagged build can build an older commit, so to claim a device contains a merge, check that the merge is an ancestor of the sha shown, not the versionCode.
 - GitHub Releases are created only when HEAD carries a GA or stage tag. Mid-stage builds (alphas, post-tag betas/rcs) produce artifacts but no Release entry.
-- No APK is sent to Firebase or attached to a GitHub Release until the `start-check-android` job has installed it on an emulator and seen it stay running. A release build that dies on launch stops there, instead of reaching a tester (#1138).
+- No APK is sent to Firebase or attached to a GitHub Release until the `start-check-android` job has installed it on an emulator and seen it get past its first screen and stay running: the app's own activity has to be the resumed one when the settle window ends. A release build that dies on launch — or that never gets past the system permission dialog — stops there, instead of reaching a tester (#1138, #1284).
 
 ## Firebase App Distribution channels
 
