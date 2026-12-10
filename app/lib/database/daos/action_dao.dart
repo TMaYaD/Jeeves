@@ -936,6 +936,33 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     return _timesOf(await getCurrentActions());
   }
 
+  /// The time every Outcome's current Action carries — its named window, or
+  /// its Time context — and the hours of the Place it is at, from **one
+  /// snapshot** of the current Actions.
+  ///
+  /// The three maps describe the same Actions, which three separate reads
+  /// cannot promise: the current Action of an Outcome can change between them
+  /// — a sync write, or "Replace current action" — and a rule that read the
+  /// halves separately would then place an Outcome at a time neither its old
+  /// nor its new Action allows.
+  ///
+  ///
+  /// **One transaction, so the two reads cannot straddle a write.** A write
+  /// that commits while the transaction is open — a sync write, or "Replace
+  /// current action" — waits for it, so both reads describe the same state
+  /// of the current Actions. The transaction authors no ops: it is a
+  /// read-only snapshot.
+  Future<CurrentActionTimesAndPlaceHours> getCurrentTimesAndPlaceHours() =>
+      attachedDatabase.uncapturedTransaction(() async {
+        final times = await getCurrentTimes();
+        final placeHours = await getCurrentPlaceHours();
+        return (
+          windows: times.windows,
+          contexts: times.contexts,
+          placeHours: placeHours,
+        );
+      });
+
   /// Live sibling of [getCurrentTimes]: one snapshot of the current Actions,
   /// and the two maps that describe it.
   Stream<CurrentActionTimes> watchCurrentTimes() {

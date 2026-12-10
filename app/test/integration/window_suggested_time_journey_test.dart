@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_place_and_time_window.dart';
+import 'package:jeeves/models/current_action.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/calendar_timeline_provider.dart';
@@ -87,7 +88,7 @@ void main() {
   }
 
   Future<void> setUpApp(
-      {Completer<Map<String, ActionTimeWindow>>? windows}) async {
+      {Completer<CurrentActionTimesAndPlaceHours>? times}) async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
     container = ProviderContainer(overrides: [
@@ -97,8 +98,8 @@ void main() {
       clockProvider.overrideWithValue(() => _now),
       // A test that needs to say when the windows are read hands in its own
       // read; the others read them from the database.
-      if (windows != null)
-        planningTimeWindowsProvider.overrideWith((_) => windows.future),
+      if (times != null)
+        planningCurrentTimesProvider.overrideWith((_) => times.future),
     ]);
     router = GoRouter(
       initialLocation: '/focus-session-planning',
@@ -213,8 +214,8 @@ void main() {
     // the read lands that placement has "started", so the day keeps it and the
     // window never applies to it. The timeline waits for the read, so the
     // window is known before anything is worked out.
-    final windows = Completer<Map<String, ActionTimeWindow>>();
-    await setUpApp(windows: windows);
+    final times = Completer<CurrentActionTimesAndPlaceHours>();
+    await setUpApp(times: times);
     try {
       await insert('store', 60);
       _now = DateTime(2026, 11, 23, 9, 5);
@@ -232,16 +233,20 @@ void main() {
       // The clock moves past the flow origin, and only then do the windows
       // arrive.
       _now = DateTime(2026, 11, 23, 9, 5, 1);
-      windows.complete({
-        'store': (
-          id: 'store-hours',
-          name: 'Store hours',
-          hours: TimeWindowHours.create({
-            for (var day = 1; day <= 7; day++)
-              day: (startMinute: 11 * 60, endMinute: 20 * 60),
-          })!,
-        ),
-      });
+      times.complete((
+        windows: <String, ActionTimeWindow>{
+          'store': (
+            id: 'store-hours',
+            name: 'Store hours',
+            hours: TimeWindowHours.create({
+              for (var day = 1; day <= 7; day++)
+                day: (startMinute: 11 * 60, endMinute: 20 * 60),
+            })!,
+          ),
+        },
+        contexts: const <String, TimeContext>{},
+        placeHours: const <String, ActionPlaceHours>{},
+      ));
       await _pumpFrames(tester);
 
       final start = tileMinute(tester, 'store');

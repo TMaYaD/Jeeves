@@ -112,29 +112,33 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
   Widget _timeline(List<Todo> tasks, bool isWide) {
     final planning = ref.watch(focusSessionPlanningProvider);
     final settings = ref.watch(dayTimelineSettingsProvider);
-    final contexts = ref.watch(planningTimeContextsProvider);
-    final windows = ref.watch(planningTimeWindowsProvider);
-    final placeHours = ref.watch(planningPlaceHoursProvider);
-    // The three one-shot reads land before the day is worked out. A layout
-    // worked out without them puts an Outcome with a Time context, a time
-    // window or a Place's hours at the flow origin, and its tile jumps when
-    // the read lands. The Now timeline waits the same way, for the same reason
+    final times = ref.watch(planningCurrentTimesProvider);
+    // The one-shot read lands before the day is worked out. A layout worked
+    // out without it puts an Outcome with a Time context, a time window or a
+    // Place's hours at the flow origin, and its tile jumps when the read
+    // lands. The Now timeline waits the same way, for the same reason
     // (see NowTimelineExtras.timeWindowsLoaded): a placement made without the
     // window is a placement the day keeps.
+    //
+    // The read is one snapshot of the current Actions, so the windows, the
+    // Time contexts and the Place's hours always describe the same Actions:
+    // a write that lands while it is read cannot leave an Outcome with a
+    // time neither its old nor its new Action allows.
     //
     // A failed read is not a landed read: it says nothing about the windows,
     // and a day worked out without them is a day the app keeps. So the day is
     // worked out from reads that succeeded — an empty map is a successful
     // read — and a failed read asks the user to try again.
-    if (!contexts.hasValue || !windows.hasValue || !placeHours.hasValue) {
-      if (contexts.hasError || windows.hasError || placeHours.hasError) {
+    if (!times.hasValue) {
+      if (times.hasError) {
         return _timelineReadError();
       }
       return const SizedBox.shrink();
     }
-    final timeContexts = contexts.value ?? const {};
-    final timeWindows = windows.value ?? const {};
-    final hoursByOutcome = placeHours.value ?? const {};
+    final snapshot = times.requireValue;
+    final timeContexts = snapshot.contexts;
+    final timeWindows = snapshot.windows;
+    final hoursByOutcome = snapshot.placeHours;
     // The Sprints done, read from the record: the same lane the Now screen
     // draws, so the two timelines of one day read alike.
     final sprintMarks =
@@ -194,9 +198,7 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
         TextButton(
           key: const Key('planning_timeline_read_retry'),
           onPressed: () {
-            ref.invalidate(planningTimeContextsProvider);
-            ref.invalidate(planningTimeWindowsProvider);
-            ref.invalidate(planningPlaceHoursProvider);
+            ref.invalidate(planningCurrentTimesProvider);
           },
           child: const Text('Try again'),
         ),
