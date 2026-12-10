@@ -435,6 +435,11 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         );
       }
       await _repointTagReferences(from: sourceTagId, to: targetTagId);
+      // Merging onto a removed Person brings them back: a merge is the user
+      // saying "these are the same Person" (#1184).
+      if (target.removedAt != null && source.removedAt == null) {
+        await _restorePerson(targetTagId);
+      }
       await (delete(tags)..where((t) => t.id.equals(sourceTagId))).go();
       attachedDatabase.opCapture
           .tombstone(collection: tagsCollection, entityId: sourceTagId);
@@ -686,6 +691,17 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
                   (userId == null ? const Constant(true) : t.userId.equals(userId)) &
                   t.id.equals(keepId).not()))
             .get();
+
+        // A fold of a removed and a live "Alice" must not leave the survivor
+        // removed: two devices' fork must not come out hidden because the
+        // removed copy had the lower id (#1184).
+        final survivor = await (select(tags)..where((t) => t.id.equals(keepId)))
+            .getSingleOrNull();
+        if (survivor != null &&
+            survivor.removedAt != null &&
+            losers.any((loser) => loser.removedAt == null)) {
+          await _restorePerson(keepId);
+        }
 
         for (final loser in losers) {
           await _repointTagReferences(from: loser.id, to: keepId);

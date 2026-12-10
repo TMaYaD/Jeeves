@@ -260,4 +260,53 @@ void main() {
     });
   });
 
+
+  group('merging and folding onto a removed Person', () {
+    test('merging a live Person onto a removed one brings them back', () async {
+      await person('alice', 'Alice');
+      await person('alicia', 'Alicia');
+      await db.tagDao.removePerson('alice', now: _now);
+
+      await db.tagDao.merge('alicia', 'alice');
+
+      final row = await tagRow('alice');
+      expect(row.removedAt, isNull,
+          reason: 'a merge says they are the same Person');
+      expect(await db.select(db.tags).get(), hasLength(1));
+    });
+
+    test('a fold of a removed and a live Alice leaves a live survivor', () async {
+      await person('a-removed', 'Alice');
+      await person('b-live', 'Alice');
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('a-removed'),
+        removedAt: Value(_now),
+      ));
+
+      await db.tagDao.foldDuplicateTags();
+
+      final rows = await db.select(db.tags).get();
+      expect(rows, hasLength(1));
+      expect(rows.single.removedAt, isNull,
+          reason: 'the survivor is MIN(id), and a live loser brings them back');
+    });
+
+    test('a fold of two removed Alices leaves them removed', () async {
+      await person('a', 'Alice');
+      await person('b', 'Alice');
+      for (final id in ['a', 'b']) {
+        await db.tagDao.upsertTag(TagsCompanion(
+          id: Value(id),
+          removedAt: Value(_now),
+        ));
+      }
+
+      await db.tagDao.foldDuplicateTags();
+
+      final rows = await db.select(db.tags).get();
+      expect(rows, hasLength(1));
+      expect(rows.single.removedAt, isNotNull);
+    });
+  });
+
 }

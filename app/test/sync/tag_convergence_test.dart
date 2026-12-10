@@ -958,6 +958,82 @@ void main() {
       expect(faulty.forcedOnEachCall, [false, true, false]);
     });
   });
+  group('removing a Person', () {
+    late SimWorkspace workspace;
+    late SimDevice a;
+    late SimDevice b;
+
+    setUp(() async {
+      workspace = await SimWorkspace.create();
+      addTearDown(workspace.close);
+      a = workspace.a;
+      b = workspace.b;
+      await workspace.syncAll();
+    });
+
+    test('a removal reaches the other device', () async {
+      final tagId =
+          await a.domain.tagDao.findOrCreateTag('Alice', 'person', _userId);
+      final openOutcome = await outcomeOn(a, 'open');
+      final doneOutcome = await outcomeOn(a, 'done');
+      await a.domain.todoDao.markDone(doneOutcome, now: a.clock.asDateTime);
+      await a.domain.tagDao.assignTag(openOutcome, tagId, _userId);
+      await a.domain.tagDao.assignTag(doneOutcome, tagId, _userId);
+      await workspace.syncAll();
+
+      await a.domain.tagDao.removePerson(tagId);
+      await workspace.syncAll();
+
+      final onB = await b.domain.tagDao.findPersonTagByName('Alice');
+      expect(onB, isNotNull);
+      expect(onB!.removedAt, isNotNull,
+          reason: 'the removal travels to the peer');
+
+      final links = await domainRows(b.domain, 'todo_tags');
+      expect(
+        links.where((row) => row['tag_id'] == tagId).map((row) => row['todo_id']),
+        {doneOutcome},
+        reason: 'the open wait ended on the peer too; the done Outcome stays',
+      );
+    });
+
+    test('a peer that assigns the Person offline keeps the wait', () async {
+      final tagId =
+          await a.domain.tagDao.findOrCreateTag('Alice', 'person', _userId);
+      await workspace.syncAll();
+
+      b.goOffline();
+      await a.domain.tagDao.removePerson(tagId);
+      final assigned = await outcomeOn(b, 'assigned-offline');
+      await b.domain.tagDao.assignTag(assigned, tagId, _userId);
+      b.goOnline();
+      await settle([a, b]);
+
+      final links = await domainRows(b.domain, 'todo_tags');
+      expect(
+        links.where((row) => row['tag_id'] == tagId).map((row) => row['todo_id']),
+        contains(assigned),
+        reason: 'a wait that comes back keeps the Person on the Outcome',
+      );
+    });
+
+    test('a fold of a removed and a live Alice leaves a live survivor', () async {
+      final ids = _idsInMinOrder(['alice-removed', 'alice-live']);
+      b.goOffline();
+      await tagWithId(a, ids.first);
+      await a.domain.tagDao.removePerson(ids.first);
+      await tagWithId(b, ids.last);
+      b.goOnline();
+      await settle([a, b]);
+
+      final onA = await personTags(a);
+      expect(onA, hasLength(1));
+      expect(onA.single['removed_at'], isNull,
+          reason: 'two devices\' fork must not come out removed');
+      await expectConverged([a, b], 'tags');
+    });
+  });
+
 }
 
 /// The real reconciler, with a fault the pull tail has to survive.
