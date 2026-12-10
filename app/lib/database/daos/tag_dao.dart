@@ -469,8 +469,11 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       }
       await _repointTagReferences(from: sourceTagId, to: targetTagId);
       // Merging onto a removed Person brings them back: a merge is the user
-      // saying "these are the same Person" (#1184).
-      if (target.removedAt != null && source.removedAt == null) {
+      // saying "these are the same Person" (#1184). The user's explicit
+      // confirmation restores the target whatever the source's own state is —
+      // renaming a removed Person onto a removed one is still a decision that
+      // this Person is wanted.
+      if (target.removedAt != null) {
         await _restorePerson(targetTagId);
       }
       await (delete(tags)..where((t) => t.id.equals(sourceTagId))).go();

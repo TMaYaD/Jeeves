@@ -301,6 +301,20 @@ void main() {
       expect(await db.select(db.tags).get(), hasLength(1));
     });
 
+    test('merging a removed Person onto a removed one brings them back',
+        () async {
+      await person('alice', 'Alice');
+      await person('alicia', 'Alicia');
+      await db.tagDao.removePerson('alice', now: _now);
+      await db.tagDao.removePerson('alicia', now: _now);
+
+      await db.tagDao.merge('alicia', 'alice');
+
+      final row = await tagRow('alice');
+      expect(row.removedAt, isNull,
+          reason: 'the user confirmed the merge, so this Person is wanted');
+    });
+
     test('a fold of a removed and a live Alice leaves a live survivor', () async {
       await person('a-removed', 'Alice');
       await person('b-live', 'Alice');

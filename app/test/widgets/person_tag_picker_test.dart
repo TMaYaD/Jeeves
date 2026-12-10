@@ -709,6 +709,25 @@ void main() {
       expect(tile.value, isTrue, reason: 'the Outcome still waits on them');
     });
 
+    testWidgets('the catalogue record wins over the assigned snapshot',
+        (tester) async {
+      // A peer renamed Alice to Alicia while the picker was open: the
+      // catalogue carries the current name, the assigned snapshot the old one.
+      final observed = _Observed();
+
+      await tester.pumpWidget(_harness(
+        db,
+        observed: observed,
+        assignedPersonTagIds: const {'alice'},
+        assignedPersonTags: [_personTag('alice', 'Alice')],
+        personTags: [_personTag('alice', 'Alicia')],
+      ));
+      await _openPicker(tester);
+
+      expect(find.text('Alicia'), findsOneWidget);
+      expect(find.text('Alice'), findsNothing);
+    });
+
     testWidgets('typing the name brings the same Person back', (tester) async {
       await _insertPersonTag(db, id: 'alice', name: 'Alice');
       await db.tagDao.removePerson('alice');

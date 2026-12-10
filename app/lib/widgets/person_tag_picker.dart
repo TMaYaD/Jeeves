@@ -294,9 +294,17 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
   /// The second list holds only the assigned People, so a Person who was
   /// removed but is still on this Outcome stays listed and ticked, and no
   /// other removed Person sneaks in (#1184).
-  static List<Tag> _mergePeople(List<Tag>? people, List<Tag>? pickable) {
+  ///
+  /// The catalogue record wins over the assigned snapshot for the same id: a
+  /// rename that arrived while the sheet was open must show its current name,
+  /// not the name the caller captured. The assigned record is only a fallback
+  /// for a Person the catalogue does not list (a removed one).
+  static List<Tag> _mergePeople(
+    List<Tag>? catalogue,
+    List<Tag>? assigned,
+  ) {
     final byId = <String, Tag>{};
-    for (final tag in [...?people, ...?pickable]) {
+    for (final tag in [...?assigned, ...?catalogue]) {
       byId[tag.id] = tag;
     }
     final merged = byId.values.toList()

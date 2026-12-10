@@ -76,7 +76,7 @@ How much an Outcome matters to the user: High, Medium or Low, or none (the defau
 _Avoid_: Importance, Urgency, Rank
 
 **Person**:
-A person the user knows or depends on, named by the user. First-class, independent of any Blocker or Outcome: one Person can be referenced from many Outcomes' PersonBlockers and Action text. A Person is **removed**, never deleted — removal ends their open waits and hides them from the pickers and lists; their record stays (REQUIREMENTS).
+A person the user knows or depends on, named by the user. First-class, independent of any Blocker or Outcome: one Person can be referenced from many Outcomes' PersonBlockers and Action text. A Person is **removed**, never deleted — removal ends their open waits and hides them from the pickers and lists, except a picker's assigned People and a waiting Outcome; their record stays (REQUIREMENTS).
 _Avoid_: Contact, User (an authenticating identity), Collaborator
 
 **Area** *(of Focus)*:
@@ -88,11 +88,11 @@ A user-defined, free-form grouping, and the system's only cross-cutting one: an 
 _Avoid_: Context tag (older copy and code still say it; new surfaces say Label), Tag (the storage shape, not the concept), Bucket, Area (the exclusive home; Label is the cross-cutting one)
 
 **Blocker**:
-Outside-the-user world-state relevant to an Outcome that is unresolved. Attaches to the Outcome (it describes the outcome's situation), and *coexists* with the Outcome's current Action — a Blocker does not preclude a current Action, and the current Action may be the very thing that resolves the Blocker.
+Outside-the-user world-state relevant to an Outcome that is unresolved. Attaches to the Outcome (it describes the outcome's situation), and *coexists* with its current Action — a Blocker does not preclude a current Action, and the current Action may be the very thing that resolves it.
 _Avoid_: Block, Dependency, Constraint (Constraint is reserved for action-level predicates — see Context)
 
 **PersonBlocker**:
-A Blocker whose unresolved world-state is "this Person has not yet acted." References a specific **Person**; existence of the reference is the wait, removal is its resolution. The user-visible list grouping Outcomes-by-Person is called **Waiting For**.
+A Blocker whose unresolved world-state is "this Person has not yet acted." References a specific **Person**; existence of the reference is the wait, removal is its resolution. Outcomes grouped by Person form **Waiting For**.
 _Avoid_: WaitingFor (as an entity name), Wait, PendingPerson
 
 **Context** *(time as TimeContext or a time window; place as a Place)*:
@@ -151,7 +151,7 @@ The user engages with the row's *current Action* — but the List contains Outco
 _Avoid_: Next Actions (the list is of Outcomes, not Actions — though "Next Action" remains the user-facing label for the role of the row's current Action), Todo, Ready
 
 **Waiting For**:
-The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person. An Outcome blocked on multiple Persons appears under each Person it is blocked on. **Overlaps with Next when the Outcome has a current Action**: it appears on Next (the Action is doable) *and* under Waiting For (the dependency is real), by design — it surfaces "I can do this *while* waiting" without losing either fact. An actionless PersonBlocked Outcome appears here only, excluded from Next by the rule above.
+The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person. An Outcome blocked on multiple Persons appears under each Person it is blocked on. **Overlaps with Next when the Outcome has a current Action**: it appears on Next (the Action is doable) *and* under Waiting For (the dependency is real), by design — it surfaces "I can do this *while* waiting" without losing either fact. An actionless PersonBlocked Outcome appears here only, excluded from Next.
 _Avoid_: Waiting, Blocked, Pending
 
 **Someday/Maybe**:
