@@ -227,4 +227,50 @@ void main() {
 
     expect(recordedPace()!.captureCount, 5);
   });
+
+  test('Skipping twice keeps the count at the Captures walked', () async {
+    for (var index = 0; index < 5; index++) {
+      await insertCapture('c$index');
+    }
+    final notifier = container.read(periodicReviewProvider.notifier);
+    notifier.onReviewScreenMounted();
+    await notifier.loadAllSnapshots();
+    await notifier.startSession();
+
+    now = now.add(const Duration(minutes: 1));
+    notifier.advanceInbox();
+    now = now.add(const Duration(minutes: 1));
+    notifier.advanceInbox();
+    // The first Skip sets the remaining three Captures aside.
+    notifier.skipInbox();
+    // A second Skip sets nothing aside: the Captures the first Skip set
+    // aside were not walked, so they are not handled.
+    notifier.skipInbox();
+    await reachSummary(notifier);
+    await settle();
+
+    expect(recordedPace()!.captureCount, 2);
+  });
+
+  test('walking past the end of the inbox does not count a Capture',
+      () async {
+    for (var index = 0; index < 5; index++) {
+      await insertCapture('c$index');
+    }
+    final notifier = container.read(periodicReviewProvider.notifier);
+    notifier.onReviewScreenMounted();
+    await notifier.loadAllSnapshots();
+    await notifier.startSession();
+
+    for (var index = 0; index < 5; index++) {
+      now = now.add(const Duration(minutes: 1));
+      notifier.advanceInbox();
+    }
+    // The walk is over; one more call must not record a sixth Capture.
+    notifier.advanceInbox();
+    await reachSummary(notifier);
+    await settle();
+
+    expect(recordedPace()!.captureCount, 5);
+  });
 }

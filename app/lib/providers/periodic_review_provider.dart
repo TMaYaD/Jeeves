@@ -662,8 +662,13 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   // ---------------------------------------------------------------------------
 
   void advanceInbox() {
+    // A walk that is already over has no Capture left to walk: the cursor
+    // must not run past the end of the snapshot, and the count must not
+    // rise above the Captures the snapshot holds.
+    if (state.inboxNav.isComplete) return;
     final nav = state.inboxNav.next();
-    _capturesWalked = nav.index > _capturesWalked ? nav.index : _capturesWalked;
+    final walked = nav.index > nav.length ? nav.length : nav.index;
+    if (walked > _capturesWalked) _capturesWalked = walked;
     state = state.copyWith(inboxNav: nav);
   }
 
@@ -681,9 +686,13 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   void skipInbox() {
     // The Captures the Skip sets aside were not walked; the ones before
     // them were, and they keep their count.
-    final walked = state.inboxNav.index;
+    // A walk that is already over has nothing left to set aside: a second
+    // Skip must not count the Captures the first Skip set aside.
+    if (state.inboxNav.isComplete) return;
+    final nav = state.inboxNav;
+    final walked = nav.index > nav.length ? nav.length : nav.index;
     if (walked > _capturesWalked) _capturesWalked = walked;
-    state = state.copyWith(inboxNav: state.inboxNav.skipRest());
+    state = state.copyWith(inboxNav: nav.skipRest());
   }
 
   void previousInbox() {
