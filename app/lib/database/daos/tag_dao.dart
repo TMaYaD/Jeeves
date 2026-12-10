@@ -32,7 +32,7 @@ class TagWithCount {
   final int count;
 }
 
-@DriftAccessor(tables: [Tags, TodoTags, Todos, CaptureTags, HabitTags])
+@DriftAccessor(tables: [Tags, TodoTags, Todos, CaptureTags, Captures, HabitTags])
 class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   TagDao(super.db);
 
@@ -74,7 +74,17 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
             ..orderBy([(t) => OrderingTerm.asc(t.id)])
             ..limit(1))
           .getSingleOrNull();
-      if (existing != null) return existing.id;
+      if (existing != null) {
+        // A removed Person comes back when the same name is typed or picked
+        // again — with their record, not as a new Person (#1184).
+        if (existing.removedAt != null) {
+          await upsertTag(TagsCompanion(
+            id: Value(existing.id),
+            removedAt: const Value(null),
+          ));
+        }
+        return existing.id;
+      }
       final id = uuid.v4();
       final colorHex = tagColorToHex(tagColorForName(trimmed));
       await upsertTag(TagsCompanion(
@@ -472,6 +482,85 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
       attachedDatabase.notifyCapturesViewWrite();
     });
+  }
+
+  /// Remove the Person [tagId]: hide them from the lists that offer them and
+  /// end the open waits on them, while keeping their record (#1184).
+  ///
+  /// **The row stays**, with its colour and every link on a done or trashed
+  /// Outcome, so those Outcomes still name them. Only the open waits
+  /// (`done_at IS NULL AND intent != 'trash'`) end, and their links are
+  /// tombstoned so a peer drops them too.
+  ///
+  /// A hint on a Capture that is not clarified yet goes too: clarify would
+  /// otherwise make the removed Person wait again. Hints on clarified Captures
+  /// stay. `habit_tags` rows stay.
+  ///
+  /// Does not stamp `last_clarified_at`: removing a Person from a management
+  /// list is not thinking about each Outcome.
+  ///
+  /// Throws [ArgumentError] when [tagId] is not a `person`-typed Tag. Returns
+  /// without writing when the row is gone or already removed.
+  Future<void> removePerson(String tagId, {DateTime? now}) {
+    return attachedDatabase.capturing(() async {
+      final existing = await (select(tags)..where((t) => t.id.equals(tagId)))
+          .getSingleOrNull();
+      if (existing == null) return;
+      if (existing.type != 'person') {
+        throw ArgumentError.value(tagId, 'tagId', 'is not a person tag');
+      }
+      if (existing.removedAt != null) return;
+
+      await upsertTag(TagsCompanion(
+        id: Value(tagId),
+        removedAt: Value(now ?? DateTime.now().toUtc()),
+      ));
+
+      // The open waits end. The links on done and trashed Outcomes stay, so
+      // those Outcomes keep naming them.
+      final openLinks = await customSelect(
+        'SELECT tt.todo_id AS todo_id FROM todo_tags tt '
+        'JOIN todos t ON t.id = tt.todo_id '
+        'WHERE tt.tag_id = ? AND t.done_at IS NULL AND t.intent != ?',
+        variables: [Variable(tagId), Variable('trash')],
+        readsFrom: {todoTags, todos},
+      ).get();
+      for (final row in openLinks) {
+        await unassignTag(row.read<String>('todo_id'), tagId);
+      }
+
+      // The hints on Captures that are not clarified yet go: a hint is a
+      // proposed wait, and clarify would make the removed Person wait again.
+      final hints = await customSelect(
+        'SELECT ct.capture_id AS capture_id FROM capture_tags ct '
+        'JOIN captures c ON c.id = ct.capture_id '
+        'WHERE ct.tag_id = ? AND c.clarified_at IS NULL',
+        variables: [Variable(tagId)],
+        readsFrom: {captureTags, captures},
+      ).get();
+      for (final row in hints) {
+        final captureId = row.read<String>('capture_id');
+        final removed = await (delete(captureTags)
+              ..where((ct) =>
+                  ct.captureId.equals(captureId) & ct.tagId.equals(tagId)))
+            .go();
+        if (removed > 0) _tombstoneCaptureTag(captureId, tagId);
+      }
+
+      attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
+      attachedDatabase.notifyCapturesViewWrite();
+      attachedDatabase.notifyTagsViewWrite();
+    });
+  }
+
+  /// Clear the removal flag on [tagId] — a Person who is live again.
+  ///
+  /// The write goes through [upsertTag], so it travels to a peer as an op.
+  Future<void> _restorePerson(String tagId) async {
+    await upsertTag(TagsCompanion(
+      id: Value(tagId),
+      removedAt: const Value(null),
+    ));
   }
 
   /// Associate a tag with a todo (idempotent).

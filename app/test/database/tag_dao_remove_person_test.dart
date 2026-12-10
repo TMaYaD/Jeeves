@@ -128,4 +128,136 @@ void main() {
 
 
 
+
+  group('removePerson', () {
+    test('ends the open waits and keeps the record', () async {
+      await person('alice', 'Alice', color: '#ff8800');
+      await outcome('open');
+      await outcome('maybe', intent: 'maybe');
+      await outcome('done', doneAt: _now);
+      await outcome('trashed', intent: 'trash');
+      await link('open', 'alice');
+      await link('maybe', 'alice');
+      await link('done', 'alice');
+      await link('trashed', 'alice');
+      await captureRow('fresh');
+      await captureRow('clarified', clarifiedAt: _now);
+      await hint('fresh', 'alice');
+      await hint('clarified', 'alice');
+
+      final todosBefore = await db.select(db.todos).get();
+      final capturesBefore = await db.select(db.captures).get();
+      final actionsBefore = await db.select(db.actions).get();
+
+      await db.tagDao.removePerson('alice', now: _now);
+
+      // The open waits end; the done and trashed ones stay, so those Outcomes
+      // still name them.
+      expect(await todoTagsOf('open'), isEmpty);
+      expect(await todoTagsOf('maybe'), isEmpty);
+      expect(await todoTagsOf('done'), {'alice'});
+      expect(await todoTagsOf('trashed'), {'alice'});
+
+      // The hint on the Capture that is not clarified yet goes: clarify would
+      // make the removed Person wait again. The clarified one stays.
+      expect(await captureTagsOf('fresh'), isEmpty);
+      expect(await captureTagsOf('clarified'), {'alice'});
+
+      // Nothing was deleted.
+      expect(await db.select(db.todos).get(), hasLength(todosBefore.length));
+      expect(await db.select(db.captures).get(), hasLength(capturesBefore.length));
+      expect(await db.select(db.actions).get(), hasLength(actionsBefore.length));
+      final row = await tagRow('alice');
+      expect(row.removedAt, _now);
+      expect(row.color, '#ff8800');
+    });
+
+    test('does not stamp last_clarified_at', () async {
+      await person('alice', 'Alice');
+      await outcome('open', lastClarifiedAt: _now);
+      await link('open', 'alice');
+      final before = (await db.select(db.todos).getSingle()).lastClarifiedAt;
+
+      await db.tagDao.removePerson('alice', now: _now);
+
+      expect((await db.select(db.todos).getSingle()).lastClarifiedAt, before);
+    });
+
+    test('tombstones the links it ended', () async {
+      await person('alice', 'Alice');
+      await outcome('open');
+      await outcome('done', doneAt: _now);
+      await link('open', 'alice');
+      await link('done', 'alice');
+      await captureRow('fresh');
+      await hint('fresh', 'alice');
+      capture.clear();
+
+      await db.tagDao.removePerson('alice', now: _now);
+
+      final todoOps = {
+        for (final op in capture.forCollection(todoTagsCollection))
+          op.entityId: op.tombstone,
+      };
+      expect(todoOps[todoTagIdFor('open', 'alice')], isTrue);
+      expect(todoOps.containsKey(todoTagIdFor('done', 'alice')), isFalse);
+
+      final captureOps = capture.forCollection(captureTagsCollection);
+      expect(captureOps, hasLength(1));
+      expect(captureOps.single.entityId, captureTagIdFor('fresh', 'alice'));
+      expect(captureOps.single.tombstone, isTrue);
+
+      // The removal itself travels as an op.
+      final tagOps = capture.forCollection(tagsCollection);
+      expect(tagOps, hasLength(1));
+      expect(tagOps.single.entityId, 'alice');
+      expect(tagOps.single.tombstone, isFalse);
+    });
+
+    test('a Tag that is not a Person throws', () async {
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('label'),
+        name: const Value('urgent'),
+        type: const Value('context'),
+        userId: const Value(_userId),
+      ));
+      await expectLater(
+        db.tagDao.removePerson('label'),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+
+    test('a second removal writes nothing', () async {
+      await person('alice', 'Alice');
+      await db.tagDao.removePerson('alice', now: _now);
+      capture.clear();
+
+      await db.tagDao.removePerson('alice', now: _now);
+
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('an unknown Person writes nothing', () async {
+      capture.clear();
+      await db.tagDao.removePerson('nobody');
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('the same name brings the Person back with their record', () async {
+      await person('alice', 'Alice', color: '#ff8800');
+      await outcome('done', doneAt: _now);
+      await link('done', 'alice');
+      await db.tagDao.removePerson('alice', now: _now);
+
+      final id = await db.tagDao.createPersonTag('Alice', _userId);
+
+      expect(id, 'alice', reason: 'the same Person comes back, not a new one');
+      final row = await tagRow('alice');
+      expect(row.removedAt, isNull);
+      expect(row.color, '#ff8800');
+      expect(await todoTagsOf('done'), {'alice'},
+          reason: 'the done Outcome still names them');
+    });
+  });
+
 }
