@@ -41,7 +41,7 @@ class _PickerCopy {
 /// The copy for the tag types the app offers today. A type with no entry
 /// falls back to its own name, capitalised.
 const _kPickerCopyByType = <String, _PickerCopy>{
-  'project': _PickerCopy(
+  folderTagType: _PickerCopy(
     emptyLabel: 'No project',
     selectTitle: 'Select project',
     removeLabel: 'Remove project',
@@ -91,7 +91,7 @@ class ProjectPickerWidget extends ConsumerWidget {
     required this.onAssign,
     required this.onClear,
     this.customChild,
-    this.tagType = 'project',
+    this.tagType = folderTagType,
     this.onCreateFailed,
   });
 
@@ -119,7 +119,7 @@ class ProjectPickerWidget extends ConsumerWidget {
     final copy = _copyFor(tagType);
     // The project rows keep their own provider, so every Outcome surface
     // reads exactly the tags it read before the picker grew a tag type.
-    final tagsAsync = tagType == 'project'
+    final tagsAsync = tagType == folderTagType
         ? ref.watch(projectTagsProvider)
         : ref.watch(tagsByTypeProvider(tagType));
 

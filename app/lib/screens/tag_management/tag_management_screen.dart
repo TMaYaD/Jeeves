@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../database/tables.dart' show folderTagType;
 import '../../providers/tags_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
@@ -17,7 +18,7 @@ enum TagManagementKind {
     emptyText: 'No labels yet.',
   ),
   projects(
-    type: 'project',
+    type: folderTagType,
     routePath: '/manage/projects',
     title: 'Projects',
     emptyText: 'No projects yet.',

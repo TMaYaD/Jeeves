@@ -614,10 +614,10 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     final rows = await customSelect(
       'SELECT tt.todo_id AS todo_id, tt.tag_id AS tag_id '
       'FROM todo_tags tt JOIN tags t ON t.id = tt.tag_id '
-      "WHERE t.type = 'project' AND tt.todo_id IN ("
+      "WHERE t.type = '$folderTagType' AND tt.todo_id IN ("
       '  SELECT tt2.todo_id FROM todo_tags tt2 '
       '  JOIN tags t2 ON t2.id = tt2.tag_id '
-      "  WHERE t2.type = 'project' "
+      "  WHERE t2.type = '$folderTagType' "
       '  GROUP BY tt2.todo_id HAVING COUNT(*) > 1) '
       'ORDER BY tt.todo_id, tt.tag_id',
       readsFrom: {todoTags, tags},
@@ -743,7 +743,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
 
       // Find IDs of all project-typed tags
       final projectTagIds =
-          await (select(tags)..where((t) => t.type.equals('project')))
+          await (select(tags)..where((t) => t.type.equals(folderTagType)))
               .map((t) => t.id)
               .get();
 
@@ -782,7 +782,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   Future<void> removeProjectFromTodo(String todoId) async {
     await attachedDatabase.capturing(() async {
       final projectTagIds =
-          await (select(tags)..where((t) => t.type.equals('project')))
+          await (select(tags)..where((t) => t.type.equals(folderTagType)))
               .map((t) => t.id)
               .get();
       if (projectTagIds.isEmpty) return;
@@ -884,7 +884,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     await attachedDatabase.capturing(() async {
       final tag = await _tagOfTypeOrNull(projectTagId);
       if (tag == null) return;
-      if (tag.type != 'project') {
+      if (tag.type != folderTagType) {
         throw ArgumentError.value(
             projectTagId, 'projectTagId', 'is not a project tag');
       }
@@ -900,7 +900,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   }
 
   static void _requireBulkTagType(Tag tag) {
-    if (tag.type == 'person' || tag.type == 'project') {
+    if (tag.type == 'person' || tag.type == folderTagType) {
       throw ArgumentError.value(tag.id, 'tagId',
           'bulk tag edits do not accept a ${tag.type} tag');
     }

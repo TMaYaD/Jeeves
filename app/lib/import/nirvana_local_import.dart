@@ -175,7 +175,7 @@ Future<ImportResult> importNirvanaLocally({
   // --- Scope 1: project tags ---
   await db.capturing(() async {
     final existingTagRows = await (db.select(db.tags)
-          ..where((t) => t.type.equals('project')))
+          ..where((t) => t.type.equals(folderTagType)))
         .get();
     final existingProjectNames = {for (final t in existingTagRows) t.name};
 
@@ -188,7 +188,7 @@ Future<ImportResult> importNirvanaLocally({
       if (!existingProjectNames.contains(projectName)) {
         final tagId = await db.tagDao.findOrCreateTag(
           projectName,
-          'project',
+          folderTagType,
           userId,
         );
         projectTagIds[projectName] = tagId;

@@ -725,7 +725,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   Future<void> _saveAssignProject(String tagId) async {
     if (!_isCapture) {
       await _reportIfSaveFails(
-        'project',
+        folderTagType,
         () => _tagNotifier.assignProject(tagId),
       );
       return;
@@ -740,7 +740,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<void> _saveClearProject() async {
     if (!_isCapture) {
-      await _reportIfSaveFails('project', () => _tagNotifier.clearProject());
+      await _reportIfSaveFails(folderTagType, () => _tagNotifier.clearProject());
       return;
     }
     final db = ref.read(databaseProvider);
@@ -946,7 +946,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     // intentionally excluded here — they are edited via the Waiting For
     // routing button (which opens PersonTagPickerSheet), never on this card.
     final allTags = tags;
-    final projectTags = allTags.where((t) => t.type == 'project').toList();
+    final projectTags = allTags.where((t) => t.type == folderTagType).toList();
     final projectTag = projectTags.isEmpty ? null : projectTags.first;
     final contextTags = allTags.where((t) => t.type == 'context').toList();
 
@@ -1050,7 +1050,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // are hints, and the picker's other hosts keep today's behaviour.
             onCreateFailed: _isCapture
                 ? null
-                : () => _report(_failedSaveMessage('project')),
+                : () => _report(_failedSaveMessage(folderTagType)),
             onAssign: (t) {
               _draftReplaceOfType(t, projectTags);
               unawaited(_saveAssignProject(t.id));

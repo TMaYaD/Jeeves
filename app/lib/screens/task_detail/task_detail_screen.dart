@@ -245,7 +245,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           }
 
           final tags = tagsAsync.asData?.value ?? [];
-          final projectTag = tags.where((t) => t.type == 'project').firstOrNull;
+          final projectTag =
+              tags.where((t) => t.type == folderTagType).firstOrNull;
           final contextTags = tags.where((t) => t.type == 'context').toList();
           final personTags = tags.where((t) => t.type == 'person').toList();
 

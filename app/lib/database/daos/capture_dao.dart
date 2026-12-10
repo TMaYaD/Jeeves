@@ -756,7 +756,7 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
     String userId,
   ) async {
     await attachedDatabase.capturing(() async {
-      await _deleteHintsOfType(captureId, 'project');
+      await _deleteHintsOfType(captureId, folderTagType);
       await assignTagHint(captureId, tagId, userId);
     });
   }
@@ -764,7 +764,7 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// Drop the Capture's project-typed tag hint, if any.
   Future<void> clearProjectHint(String captureId) async {
     await attachedDatabase.capturing(() async {
-      await _deleteHintsOfType(captureId, 'project');
+      await _deleteHintsOfType(captureId, folderTagType);
       attachedDatabase.notifyCapturesViewWrite();
     });
   }

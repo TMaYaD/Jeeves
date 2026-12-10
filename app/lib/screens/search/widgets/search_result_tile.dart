@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../database/gtd_database.dart' show Tag;
+import '../../../database/gtd_database.dart' show Tag, folderTagType;
 import '../../../models/search_result.dart';
 import '../../../widgets/meta_chip.dart';
 import '../../../widgets/outcome_row.dart';
@@ -80,7 +80,7 @@ class _MatchHint extends StatelessWidget {
     }
     if (matchedFields.contains(SearchMatchField.projectTag)) {
       final project =
-          tags.where((t) => t.type == 'project').firstOrNull;
+          tags.where((t) => t.type == folderTagType).firstOrNull;
       if (project != null) hints.add('project: ${project.name}');
     }
     if (matchedFields.contains(SearchMatchField.contextTag)) {

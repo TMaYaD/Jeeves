@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../database/gtd_database.dart' show Tag;
+import '../../database/gtd_database.dart' show Tag, folderTagType;
 import '../../providers/tags_provider.dart';
 
 /// The user-facing noun for a tag row of [type]: `context` rows are "labels",
 /// `project` rows "projects" and `person` rows "people" (singular "person").
 String tagKindNoun(String type) => switch (type) {
-      'project' => 'project',
+      folderTagType => 'project',
       'person' => 'person',
       _ => 'label',
     };
@@ -169,7 +169,7 @@ class TagManagementSheet extends ConsumerWidget {
   void _showDeleteDialog(BuildContext context, ProviderContainer container) {
     final noun = tagKindNoun(tag.type);
     final consequence = switch (tag.type) {
-      'project' => 'Its outcomes stay, without a project.',
+      folderTagType => 'Its outcomes stay, without a project.',
       'person' => 'Outcomes waiting on them stop waiting; the outcomes stay.',
       _ => 'It is removed from every item that carries it; the items stay.',
     };
