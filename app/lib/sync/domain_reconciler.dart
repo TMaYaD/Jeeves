@@ -16,8 +16,8 @@
 ///    ([TagDao.foldDuplicateTags]).
 /// 3. **Rehome** — repoint junction rows whose `tag_id` has no row in `tags` at
 ///    all.
-/// 4. **One Project** — when an Outcome holds links to more than one Project
-///    ([resolveMultipleProjects]), keep the most recently asserted and unassign
+/// 4. **One Folder** — when an Outcome holds links to more than one Folder
+///    ([resolveMultipleFolders]), keep the most recently asserted and unassign
 ///    the rest.
 ///
 /// **The retype runs before the fold, and the order is load-bearing.** A Tag
@@ -59,7 +59,7 @@ class DomainReconciler {
   /// Reduced state, read for two things: the last-asserted `(name, type)` of a
   /// Tag entity whose row is gone (recoverable nowhere else; without it
   /// duplicates stay on screen for ever), and the clock of each `todo_tags` link
-  /// (to pick the most recently assigned Project link as the survivor). It is a
+  /// (to pick the most recently assigned Folder link as the survivor). It is a
   /// deliberately widened seam (a domain repair reading the sync substrate),
   /// reviewed as such rather than absorbed as a detail.
   final CollectionRegistry registry;
@@ -106,22 +106,22 @@ class DomainReconciler {
     await domain.tagDao.retypeRetiredLabelTags();
     await domain.tagDao.foldDuplicateTags();
     await rehomeDanglingTagLinks();
-    await resolveMultipleProjects();
+    await resolveMultipleFolders();
   }
 
-  /// Leave each Outcome with one Project: the link with the greatest clock wins
+  /// Leave each Outcome with one Folder: the link with the greatest clock wins
   /// (ties go to the smaller tag id), and every other link is unassigned through
   /// [TagDao.unassignTag] so the tombstone travels to peers.
   ///
-  /// Each link is its own sync entity, so two devices assigning different Projects
-  /// author entities last-write-wins never compares; the writer's single-Project
+  /// Each link is its own sync entity, so two devices assigning different Folders
+  /// author entities last-write-wins never compares; the writer's single-Folder
   /// rule can only remove links its own device can see. The winner is not
   /// re-asserted: that would stamp it "now" and beat a genuinely later assignment
   /// from a device still offline. An Outcome with a link that has no clock on
   /// record is left alone — a local write not yet in merge state — and retried on
   /// the next reconcile.
-  Future<void> resolveMultipleProjects() async {
-    final contested = await domain.tagDao.outcomesWithMultipleProjects();
+  Future<void> resolveMultipleFolders() async {
+    final contested = await domain.tagDao.outcomesWithMultipleFolders();
     if (contested.isEmpty) return;
 
     final linksView = registry.register(todoTagsCollection);

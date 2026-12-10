@@ -716,7 +716,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   // moment (matches task_detail_screen behaviour).
   //
   // On a Capture the same edits persist as tag *hints* (`capture_tags`), which
-  // seed the Outcome's tags at clarification. CaptureDao.assignProjectHint
+  // seed the Outcome's tags at clarification. CaptureDao.assignFolderHint
   // enforces the same single-project invariant so a hint can't seed an Outcome
   // that violates it.
   TaskDetailNotifier get _tagNotifier =>
@@ -734,7 +734,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     final userId = ref.read(currentUserIdProvider);
     await db.captureDao.writeIfCapturePresent(
       _subjectId,
-      () => db.captureDao.assignProjectHint(_subjectId, tagId, userId),
+      () => db.captureDao.assignFolderHint(_subjectId, tagId, userId),
     );
   }
 
@@ -746,7 +746,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     final db = ref.read(databaseProvider);
     await db.captureDao.writeIfCapturePresent(
       _subjectId,
-      () => db.captureDao.clearProjectHint(_subjectId),
+      () => db.captureDao.clearFolderHint(_subjectId),
     );
   }
 

@@ -449,7 +449,7 @@ class SearchDao {
       if (!tag.name.toLowerCase().contains(term)) continue;
       switch (tag.type) {
         case folderTagType:
-          fields.add(SearchMatchField.projectTag);
+          fields.add(SearchMatchField.folderTag);
         case 'area':
           fields.add(SearchMatchField.areaTag);
         default:

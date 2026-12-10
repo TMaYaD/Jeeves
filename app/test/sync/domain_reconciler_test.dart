@@ -655,7 +655,7 @@ void main() {
       await link('o1', _large, wallMs: 2000);
       capture.clear();
 
-      await db.tagDao.outcomesWithMultipleProjects().then(
+      await db.tagDao.outcomesWithMultipleFolders().then(
             (contested) => expect(contested, isEmpty),
           );
       expect(await linkedTags('o1'), {_small, _large});

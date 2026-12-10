@@ -29,16 +29,16 @@ void main() {
     await device.domain.todoDao.insertOutcome(id: outcome, title: 'Outcome', userId: user);
     final a = await device.domain.tagDao.findOrCreateTag('Project A', 'folder', user);
     final b = await device.domain.tagDao.findOrCreateTag('Project B', 'folder', user);
-    await device.domain.tagDao.enforceSingleProject(outcome, user, b);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, b);
     device.wall.advance();
-    await device.domain.tagDao.enforceSingleProject(outcome, user, a);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, a);
 
     // Hold the ordinary durable outbox, as when startup has not attached its
     // drainer yet, or another drain is queued behind work already in flight.
     device.capture.detach();
     device.wall.advance();
-    await device.domain.tagDao.enforceSingleProject(outcome, user, b);
-    expect(await device.domain.tagDao.outcomesWithMultipleProjects(), isEmpty);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, b);
+    expect(await device.domain.tagDao.outcomesWithMultipleFolders(), isEmpty);
     expect(await device.domain.customSelect('SELECT * FROM pending_changes').get(), isNotEmpty);
 
     // A peer reassigns A after our switch to B. Its link wins over our pending
@@ -58,7 +58,7 @@ void main() {
     device.capture.attach(host);
     await host.drain();
     expect(await device.domain.customSelect('SELECT * FROM pending_changes').get(), isEmpty);
-    expect(await device.domain.tagDao.outcomesWithMultipleProjects(), isEmpty,
+    expect(await device.domain.tagDao.outcomesWithMultipleFolders(), isEmpty,
         reason: 'the one-Project pass must have run on the remote assignment');
     final links = await device.domain.customSelect(
       'SELECT tag_id FROM todo_tags WHERE todo_id = ?',

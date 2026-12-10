@@ -1,7 +1,7 @@
 import '../database/gtd_database.dart' show Capture, Tag, Todo;
 
 /// Which field(s) of a task matched the search query.
-enum SearchMatchField { title, notes, projectTag, contextTag, areaTag }
+enum SearchMatchField { title, notes, folderTag, contextTag, areaTag }
 
 /// A search hit: the matching row, its tags, and metadata about what matched.
 ///

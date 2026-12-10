@@ -149,7 +149,7 @@ final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
 final projectOutcomesProvider =
     StreamProvider.family<List<Todo>, String>((ref, projectTagId) {
   final db = ref.watch(databaseProvider);
-  return db.todoDao.watchByProject(projectTagId);
+  return db.todoDao.watchByFolder(projectTagId);
 });
 
 /// Stream of completed todos ordered by done_at descending.

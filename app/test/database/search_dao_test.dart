@@ -146,7 +146,7 @@ void main() {
           .first;
 
       expect(results.length, 1);
-      expect(results.first.matchedFields, contains(SearchMatchField.projectTag));
+      expect(results.first.matchedFields, contains(SearchMatchField.folderTag));
     });
 
     test('area tag match', () async {

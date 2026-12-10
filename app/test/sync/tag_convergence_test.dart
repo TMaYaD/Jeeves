@@ -678,7 +678,7 @@ void main() {
     });
 
     Future<void> assignProject(SimDevice device, String projectId) =>
-        device.domain.tagDao.enforceSingleProject(outcome, _userId, projectId);
+        device.domain.tagDao.enforceSingleFolder(outcome, _userId, projectId);
 
     Future<void> expectOneProject(
       List<SimDevice> devices, {
@@ -757,10 +757,10 @@ void main() {
       y.goOffline();
       z.goOffline();
       await y.domain.tagDao
-          .enforceSingleProject(threeOutcome, _userId, projectOne);
+          .enforceSingleFolder(threeOutcome, _userId, projectOne);
       threeWay.clock.advance(60000);
       await z.domain.tagDao
-          .enforceSingleProject(threeOutcome, _userId, projectTwo);
+          .enforceSingleFolder(threeOutcome, _userId, projectTwo);
 
       // The later assignment (z) syncs first; the older one (y) arrives last.
       z.goOnline();
@@ -812,7 +812,7 @@ void main() {
       for (final id in [outcome, otherOutcome]) {
         await a.domain.tagDao.assignTag(id, contextTag, _userId);
         await a.domain.tagDao.assignTag(id, personTag, _userId);
-        await a.domain.tagDao.enforceSingleProject(id, _userId, projectTag);
+        await a.domain.tagDao.enforceSingleFolder(id, _userId, projectTag);
       }
       await workspace.syncAll();
       await settle([a, b]);

@@ -442,7 +442,7 @@ class TaskDetailNotifier {
 
   Future<bool> assignProject(String tagId) =>
       _ifOutcomePresent(
-          () => _db.tagDao.enforceSingleProject(_todoId, _userId, tagId));
+          () => _db.tagDao.enforceSingleFolder(_todoId, _userId, tagId));
 
   /// Clears this Outcome's Project link, leaving the Project Tag itself.
   ///
@@ -450,7 +450,7 @@ class TaskDetailNotifier {
   /// transaction, so the removal reaches the sync host instead of living on
   /// this device until the next pull restores the Project.
   Future<bool> clearProject() =>
-      _ifOutcomePresent(() => _db.tagDao.removeProjectFromTodo(_todoId));
+      _ifOutcomePresent(() => _db.tagDao.removeFolderFromTodo(_todoId));
 
   Future<bool> assignContextTag(String tagId) =>
       _ifOutcomePresent(() async {

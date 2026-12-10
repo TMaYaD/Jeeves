@@ -712,7 +712,7 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   }
 
   /// Live tag hints on a Capture, alphabetical — drives the clarify card's
-  /// project / context pickers. These are hints, not Organising: they seed the
+  /// folder / context pickers. These are hints, not Organising: they seed the
   /// Outcome's tags when the Capture is clarified and mean nothing on their
   /// own (CONTEXT.md).
   Stream<List<Tag>> watchTagHints(String captureId) {
@@ -745,12 +745,12 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
         .get();
   }
 
-  /// Attach a project-typed tag hint, replacing any existing one.
+  /// Attach a Folder-typed tag hint, replacing any existing one.
   ///
-  /// A Capture carries at most one project hint, mirroring the single-project
+  /// A Capture carries at most one Folder hint, mirroring the single-Folder
   /// invariant [TaskDetailNotifier.assignProject] enforces on Outcomes — the
   /// hint would otherwise seed an Outcome that violates it.
-  Future<void> assignProjectHint(
+  Future<void> assignFolderHint(
     String captureId,
     String tagId,
     String userId,
@@ -761,8 +761,8 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
     });
   }
 
-  /// Drop the Capture's project-typed tag hint, if any.
-  Future<void> clearProjectHint(String captureId) async {
+  /// Drop the Capture's Folder-typed tag hint, if any.
+  Future<void> clearFolderHint(String captureId) async {
     await attachedDatabase.capturing(() async {
       await _deleteHintsOfType(captureId, folderTagType);
       attachedDatabase.notifyCapturesViewWrite();

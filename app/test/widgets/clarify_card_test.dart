@@ -1419,7 +1419,7 @@ void main() {
       final joined = await _joinedTagIds(db, 't-proj-switch');
       expect(joined, contains('p2'));
       expect(joined, isNot(contains('p1')),
-          reason: 'enforceSingleProject swaps the old project for the new one');
+          reason: 'enforceSingleFolder swaps the old project for the new one');
     });
 
     // Orthogonality invariant (ARCHITECTURE.md): tag edits must not touch the

@@ -122,7 +122,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
                     currentTag: null,
                     onClear: () {},
                     onAssign: (tag) => database.tagDao
-                        .setProjectForOutcomes(selectedIds, tag.id, userId)
+                        .setFolderForOutcomes(selectedIds, tag.id, userId)
                         .ignore(),
                     customChild: const _BarButton(
                         icon: Icons.folder_outlined, label: 'Project'),

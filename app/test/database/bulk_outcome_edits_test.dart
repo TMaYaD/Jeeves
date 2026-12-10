@@ -78,7 +78,7 @@ void main() {
       final project = await db.tagDao.findOrCreateTag('P', 'folder', _userId);
 
       await db.tagDao.assignTagToOutcomes({'a', 'b'}, tag, _userId);
-      await db.tagDao.setProjectForOutcomes({'a', 'b'}, project, _userId);
+      await db.tagDao.setFolderForOutcomes({'a', 'b'}, project, _userId);
 
       final after = await row('a');
       expect(after.lastClarifiedAt, before.lastClarifiedAt);
@@ -86,16 +86,16 @@ void main() {
       expect(capture.forCollection(todosCollection), isEmpty);
     });
 
-    test('setProjectForOutcomes replaces the old Project with a tombstone',
+    test('setFolderForOutcomes replaces the old Project with a tombstone',
         () async {
       await seed(['a', 'b']);
       final first = await db.tagDao.findOrCreateTag('P1', 'folder', _userId);
       final second = await db.tagDao.findOrCreateTag('P2', 'folder', _userId);
-      await db.tagDao.enforceSingleProject('a', _userId, first);
+      await db.tagDao.enforceSingleFolder('a', _userId, first);
       capture.clear();
 
       final written =
-          await db.tagDao.setProjectForOutcomes({'a', 'b', 'gone'}, second, _userId);
+          await db.tagDao.setFolderForOutcomes({'a', 'b', 'gone'}, second, _userId);
 
       expect(written, {'a', 'b'});
       expect(await tagIdsOf('a'), {second});
@@ -110,11 +110,11 @@ void main() {
       expect(byId.containsKey(todoTagIdFor('gone', second)), isFalse);
     });
 
-    test('setProjectForOutcomes writes nothing when the Project is gone',
+    test('setFolderForOutcomes writes nothing when the Project is gone',
         () async {
       await seed(['a']);
       final written =
-          await db.tagDao.setProjectForOutcomes({'a'}, 'no-such-tag', _userId);
+          await db.tagDao.setFolderForOutcomes({'a'}, 'no-such-tag', _userId);
       expect(written, isEmpty);
       expect(capture.recorded, isEmpty);
     });

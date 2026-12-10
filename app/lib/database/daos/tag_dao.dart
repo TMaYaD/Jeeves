@@ -1,4 +1,4 @@
-/// DAO for typed tags (context / project / area / label) and their todo associations.
+/// DAO for typed tags (context / folder / area / label) and their todo associations.
 library;
 
 import 'package:drift/drift.dart';
@@ -266,7 +266,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// A link this device never held describes no effect, so the tombstone is
   /// gated on the delete having removed a row: a repeated or stale removal
   /// must not tombstone a pair a peer may have just assigned. Every other
-  /// removal path in this DAO — [removeProjectFromTodo], [removeTagFromOutcomes]
+  /// removal path in this DAO — [removeFolderFromTodo], [removeTagFromOutcomes]
   /// and the bulk Person set in `TodoDao.setPersonTagsForTodo` — tombstones
   /// only the links it found.
   Future<void> unassignTag(String todoId, String tagId) async {
@@ -388,7 +388,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   ///
   /// Throws [ArgumentError] if [sourceTagId] equals [targetTagId] — a
   /// self-merge would silently delete the tag and strip every association — or
-  /// if either tag is missing or the two differ in `type`: a project folded
+  /// if either tag is missing or the two differ in `type`: a Folder folded
   /// into a person is never what the user meant.
   Future<void> merge(String sourceTagId, String targetTagId) {
     if (sourceTagId == targetTagId) {
@@ -427,7 +427,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   }
 
   /// Delete [tagId] outright — the *user's* deliberate removal of a Tag,
-  /// Project or Person from every Outcome and Capture hint that carried it.
+  /// Folder or Person from every Outcome and Capture hint that carried it.
   /// The Outcomes and Captures themselves stay.
   ///
   /// The op log has no foreign-key cascade, so every junction row the tag held
@@ -607,10 +607,10 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     });
   }
 
-  /// Outcomes holding more than one link to a live `project`-typed Tag, as
-  /// `{todo id: [project tag ids]}`. A link whose Tag has no row is not counted;
+  /// Outcomes holding more than one link to a live `folder`-typed Tag, as
+  /// `{todo id: [folder tag ids]}`. A link whose Tag has no row is not counted;
   /// the rehome pass owns it.
-  Future<Map<String, List<String>>> outcomesWithMultipleProjects() async {
+  Future<Map<String, List<String>>> outcomesWithMultipleFolders() async {
     final rows = await customSelect(
       'SELECT tt.todo_id AS todo_id, tt.tag_id AS tag_id '
       'FROM todo_tags tt JOIN tags t ON t.id = tt.tag_id '
@@ -729,74 +729,74 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     }
   }
 
-  /// Remove any existing project tag from [todoId], then assign [newProjectTagId].
+  /// Remove any existing Folder tag from [todoId], then assign [newFolderTagId].
   ///
-  /// Enforces the single-project-per-todo invariant on the client side.
+  /// Enforces the single-folder-per-todo invariant on the client side.
   /// Silently returns without changes if [todoId] does not exist.
-  Future<void> enforceSingleProject(
-      String todoId, String userId, String newProjectTagId) async {
+  Future<void> enforceSingleFolder(
+      String todoId, String userId, String newFolderTagId) async {
     await attachedDatabase.capturing(() async {
       // Verify the todo exists before mutating
       final todo = await (select(todos)..where((t) => t.id.equals(todoId)))
           .getSingleOrNull();
       if (todo == null) return;
 
-      // Find IDs of all project-typed tags
-      final projectTagIds =
+      // Find IDs of all folder-typed tags
+      final folderTagIds =
           await (select(tags)..where((t) => t.type.equals(folderTagType)))
               .map((t) => t.id)
               .get();
 
-      if (projectTagIds.isNotEmpty) {
+      if (folderTagIds.isNotEmpty) {
         final displaced = await (select(todoTags)
               ..where(
-                (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(projectTagIds),
+                (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(folderTagIds),
               ))
             .get();
-        // Remove existing project associations for this todo
+        // Remove existing folder associations for this todo
         await (delete(todoTags)
               ..where(
-                (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(projectTagIds),
+                (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(folderTagIds),
               ))
             .go();
         for (final row in displaced) {
-          if (row.tagId == newProjectTagId) continue;
+          if (row.tagId == newFolderTagId) continue;
           _tombstoneTodoTag(todoId, row.tagId);
         }
       }
 
-      await assignTag(todoId, newProjectTagId, userId);
+      await assignTag(todoId, newFolderTagId, userId);
     });
   }
 
-  /// Removes the Outcome's Project link — the link, not the Project Tag.
+  /// Removes the Outcome's Folder link — the link, not the Folder Tag.
   ///
-  /// The removal-side counterpart of [enforceSingleProject]: an Outcome holds
-  /// at most one Project, so clearing it drops the junction row and authors
+  /// The removal-side counterpart of [enforceSingleFolder]: an Outcome holds
+  /// at most one Folder, so clearing it drops the junction row and authors
   /// the tombstone a peer needs to drop it too. Without that tombstone the
-  /// removal stays on this device, and the next pull restores the Project the
+  /// removal stays on this device, and the next pull restores the Folder the
   /// user just cleared.
   ///
   /// A junction that was not there to begin with describes no effect, so
-  /// clearing an Outcome that holds no Project authors nothing.
-  Future<void> removeProjectFromTodo(String todoId) async {
+  /// clearing an Outcome that holds no Folder authors nothing.
+  Future<void> removeFolderFromTodo(String todoId) async {
     await attachedDatabase.capturing(() async {
-      final projectTagIds =
+      final folderTagIds =
           await (select(tags)..where((t) => t.type.equals(folderTagType)))
               .map((t) => t.id)
               .get();
-      if (projectTagIds.isEmpty) return;
+      if (folderTagIds.isEmpty) return;
 
       final held = await (select(todoTags)
             ..where(
-              (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(projectTagIds),
+              (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(folderTagIds),
             ))
           .get();
       if (held.isEmpty) return;
 
       await (delete(todoTags)
             ..where(
-              (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(projectTagIds),
+              (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(folderTagIds),
             ))
           .go();
       for (final row in held) {
@@ -827,9 +827,9 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// Adds the [tagId] Tag (a `context`-typed tag) to every present Outcome in
   /// [outcomeIds]. Returns the ids written; empty if the Tag is gone.
   ///
-  /// Throws [ArgumentError] for a `person` or `project` tag: a person tag is a
-  /// PersonBlocker (a Clarification, owned by the status action) and a project
-  /// tag must go through [setProjectForOutcomes]'s single-Project rule.
+  /// Throws [ArgumentError] for a `person` or `folder` tag: a person tag is a
+  /// PersonBlocker (a Clarification, owned by the status action) and a Folder
+  /// tag must go through [setFolderForOutcomes]'s single-Folder rule.
   Future<Set<String>> assignTagToOutcomes(
       Set<String> outcomeIds, String tagId, String userId) async {
     final written = <String>{};
@@ -875,21 +875,21 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return removed;
   }
 
-  /// Makes [projectTagId] the one Project of every present Outcome in
-  /// [outcomeIds] (the body of [enforceSingleProject], per Outcome). Returns the
-  /// ids written; empty if the Project tag is gone.
-  Future<Set<String>> setProjectForOutcomes(
-      Set<String> outcomeIds, String projectTagId, String userId) async {
+  /// Makes [folderTagId] the one Folder of every present Outcome in
+  /// [outcomeIds] (the body of [enforceSingleFolder], per Outcome). Returns the
+  /// ids written; empty if the Folder tag is gone.
+  Future<Set<String>> setFolderForOutcomes(
+      Set<String> outcomeIds, String folderTagId, String userId) async {
     final written = <String>{};
     await attachedDatabase.capturing(() async {
-      final tag = await _tagOfTypeOrNull(projectTagId);
+      final tag = await _tagOfTypeOrNull(folderTagId);
       if (tag == null) return;
       if (tag.type != folderTagType) {
         throw ArgumentError.value(
-            projectTagId, 'projectTagId', 'is not a project tag');
+            folderTagId, 'folderTagId', 'is not a Folder tag');
       }
       for (final id in await _presentOutcomeIds(outcomeIds)) {
-        await enforceSingleProject(id, userId, projectTagId);
+        await enforceSingleFolder(id, userId, folderTagId);
         written.add(id);
       }
     });

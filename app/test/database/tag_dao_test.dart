@@ -270,7 +270,7 @@ void main() {
       expect(renamed.userId, _userId);
     });
 
-    test('enforceSingleProject removes old project and assigns new one',
+    test('enforceSingleFolder removes old project and assigns new one',
         () async {
       final now = DateTime.now();
       await db.into(db.todos).insert(TodosCompanion(
@@ -296,9 +296,9 @@ void main() {
       ));
 
       // Assign first project.
-      await db.tagDao.enforceSingleProject('todo2', _userId, 'p1');
+      await db.tagDao.enforceSingleFolder('todo2', _userId, 'p1');
       // Reassign to second project.
-      await db.tagDao.enforceSingleProject('todo2', _userId, 'p2');
+      await db.tagDao.enforceSingleFolder('todo2', _userId, 'p2');
 
       // Only the second project should remain.
       final rows = await (db.select(db.todoTags)
