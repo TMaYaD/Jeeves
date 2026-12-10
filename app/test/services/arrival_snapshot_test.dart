@@ -67,6 +67,32 @@ HabitForDayFacts _facts({
       vacationDayKeys: const {},
     );
 
+/// The facts of a measurable Habit: a per-week rule with a target, a pause
+/// span, a Check-in day and a Vacation day.
+HabitForDayFacts _measurableFacts() => HabitForDayFacts(
+      todayKey: '2026-11-28',
+      openToday: true,
+      periodCountToday: 1,
+      commitments: [
+        HabitCommitment(
+          id: 'c-measurable',
+          habitId: 'h-2',
+          chosenOn: '2026-11-02',
+          createdAt: DateTime.utc(2026, 11, 2, 9),
+          repeatKind: HabitRepeatKind.timesPerWeek,
+          timesPerPeriod: 3,
+          preferredDays: const [1, 3],
+          unitLabel: 'pages',
+          dailyTargetAmount: 30,
+        ),
+      ],
+      inactiveSpans: const [
+        (startsOn: '2026-11-28', endsBefore: '2026-12-05'),
+      ],
+      checkInDayKeys: const {'2026-11-29'},
+      vacationDayKeys: const {'2026-12-10'},
+    );
+
 /// Whether two snapshots say the same thing.
 ///
 /// A record compares its lists by identity, so the Places are compared one by
@@ -149,6 +175,52 @@ void main() {
           isTrue);
     });
 
+    test('carries a measurable Habit, a pause span and a Vacation day '
+        'through a round trip', () {
+      final facts = _measurableFacts();
+      final ArrivalSnapshot snapshot = (
+        places: [
+          (
+            id: 'place-1',
+            name: 'Gym',
+            latitudeMicrodegrees: 52370200,
+            longitudeMicrodegrees: 4895200,
+            radiusMeters: 150,
+            dueCount: 0,
+            dueTitles: [],
+            dueHabits: [
+              (
+                title: 'Read',
+                rule: facts,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final decoded = decodeArrivalSnapshot(encodeArrivalSnapshot(snapshot));
+      final rule = decoded.places.single.dueHabits.single.rule;
+
+      expect(rule.todayKey, '2026-11-28');
+      expect(rule.openToday, isTrue);
+      expect(rule.periodCountToday, 1);
+      expect(rule.commitments.single.timesPerPeriod, 3);
+      expect(rule.commitments.single.preferredDays, [1, 3]);
+      expect(rule.commitments.single.unitLabel, 'pages');
+      expect(rule.commitments.single.dailyTargetAmount, 30);
+      expect(rule.inactiveSpans,
+          [(startsOn: '2026-11-28', endsBefore: '2026-12-05')]);
+      expect(rule.checkInDayKeys, {'2026-11-29'});
+      expect(rule.vacationDayKeys, {'2026-12-10'});
+
+      // The rule answers the same on the days that follow.
+      for (var offset = 0; offset < 60; offset++) {
+        final day = DateTime.utc(2026, 11, 28 + offset);
+        expect(isHabitForDay(rule, day: day), isHabitForDay(facts, day: day),
+            reason: 'the day $day');
+      }
+    });
+
     test('reads as empty when the text is not a snapshot', () {
       expect(decodeArrivalSnapshot('this is not a snapshot'),
           emptyArrivalSnapshot);
@@ -188,6 +260,10 @@ void main() {
            'createdAtUtc': '2026-11-02T09:00:00.000Z', 'repeatKind': 'every_other_day'},
         ])}}, '
         '{"title": "Bad day", "rule": ${_ruleJson(todayKey: 'the 28th')}}, '
+        '{"title": "Bad chosen day", "rule": ${_ruleJson(commitments: [
+          {'id': 'c-1', 'habitId': 'h-1', 'chosenOn': 'the 2nd of November',
+           'createdAtUtc': '2026-11-02T09:00:00.000Z', 'repeatKind': 'every_day'},
+        ])}}, '
         '{"title": "Workout", "rule": ${_ruleJson()}}'
         ']}]}',
       );

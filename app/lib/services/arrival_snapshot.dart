@@ -413,7 +413,11 @@ Set<String> _readStringSet(Object? value) =>
 int? _readNullableInt(Object? value) => value is int ? value : null;
 
 /// The double [value] holds, or null.
-double? _readNullableDouble(Object? value) => value is double ? value : null;
+///
+/// A whole number is read as a double: a target written as `30` by another
+/// writer is still a target.
+double? _readNullableDouble(Object? value) =>
+    value is num ? value.toDouble() : null;
 
 /// The ints [value] holds, or null.
 List<int>? _readIntList(Object? value) {

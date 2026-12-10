@@ -88,8 +88,13 @@ bool isHabitInactiveOn(Iterable<HabitInactiveSpan> spans, String dayKey) {
 /// per-month ones.
 ///
 /// [day] is a UTC calendar day, as is the day the facts were taken on.
+///
+/// A day before the day the facts were taken on is for no day: the facts say
+/// nothing about it, and a Check-in or a pause that covered it was taken off
+/// them.
 bool isHabitForDay(HabitForDayFacts facts, {required DateTime day}) {
   final dayKey = habitDayKey(day);
+  if (dayKey.compareTo(facts.todayKey) < 0) return false;
   if (isHabitInactiveOn(facts.inactiveSpans, dayKey)) return false;
   if (facts.vacationDayKeys.contains(dayKey)) return false;
   if (dayKey == facts.todayKey) return facts.openToday;

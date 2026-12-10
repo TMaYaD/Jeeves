@@ -116,6 +116,19 @@ void main() {
     expect(_isFor(history, _day(25)), isTrue); // Wednesday
   });
 
+  test('a Habit is for no day before the day the facts were taken', () {
+    final history = HabitHistory(
+      habit: _habit('h'),
+      commitments: [_commitment('h')],
+      // A Check-in before today is taken off the facts, so the facts say
+      // nothing about that day.
+      checkIns: [_checkIn('h', '2026-11-19')],
+    );
+
+    expect(_isFor(history, _day(19)), isFalse);
+    expect(_isFor(history, _today), isTrue);
+  });
+
   test('a Habit is for no Vacation day, and is back the day after', () {
     final history = HabitHistory(
       habit: _habit('h'),
