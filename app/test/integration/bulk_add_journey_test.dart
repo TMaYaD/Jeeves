@@ -6,6 +6,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +21,7 @@ import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/outcome_filter_provider.dart';
+import 'package:jeeves/services/bulk_add_service.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/bulk_add/bulk_add_screen.dart';
 import 'package:jeeves/screens/project/project_screen.dart';
@@ -183,6 +186,12 @@ void main() {
   Future<Todo> row(String todoId) async =>
       (db.select(db.todos)..where((t) => t.id.equals(todoId))).getSingle();
 
+  /// Opens the filter sidebar over the list.
+  Future<void> openSidebar(WidgetTester tester) async {
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await _settle(tester);
+  }
+
   testWidgets('only the open Outcomes are listed', (tester) async {
     await openPage(tester);
     expect(find.text('Paint the fence'), findsOneWidget);
@@ -312,6 +321,102 @@ void main() {
     await _settle(tester);
 
     expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+  });
+
+  testWidgets('a target deleted while the sidebar is open still leaves the page',
+      (tester) async {
+    await openPage(tester);
+    await openSidebar(tester);
+
+    // The target is gone while the sidebar stands over the list. The page
+    // must leave: a pop with the sidebar open closes the sidebar only, and
+    // the page would be left standing with a dead Back.
+    await tester.runAsync(() => db.tagDao.deleteTag('proj'));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+  });
+
+  testWidgets('the Back still works after a Back only closed the sidebar',
+      (tester) async {
+    await openPage(tester);
+    await openSidebar(tester);
+
+    // A system Back with the sidebar open closes the sidebar and leaves the
+    // page standing. The title bar's Back must still leave the page.
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(find.byKey(const Key('bulk_add_search')), findsOneWidget);
+
+    await tester.tap(find.byKey(appTitleBarLeadingKey));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+  });
+
+  testWidgets('a Back during a write in flight leaves the page once',
+      (tester) async {
+    // The write waits for a gate, so it is still in flight when the user
+    // backs out.
+    final gate = Completer<void>();
+    final slowContainer = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        nudgeQueueProvider.overrideWith((ref) => const <RitualId>[]),
+        bulkAddServiceProvider.overrideWith((ref) =>
+            _GatedBulkAddService(ref.watch(databaseProvider), gate)),
+      ],
+    );
+    addTearDown(slowContainer.dispose);
+    final slowRouter = GoRouter(
+      initialLocation: '/projects/proj',
+      routes: [
+        ShellRoute(
+          builder: (_, _, child) => AppShell(child: child),
+          routes: [
+            GoRoute(
+              path: '/projects/:id',
+              builder: (_, state) =>
+                  ProjectScreen(projectTagId: state.pathParameters['id']!),
+            ),
+          ],
+        ),
+        GoRoute(
+          path: '/bulk-add/:tagId',
+          builder: (_, state) =>
+              BulkAddScreen(targetTagId: state.pathParameters['tagId']!),
+        ),
+      ],
+    );
+    addTearDown(slowRouter.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: slowContainer,
+        child: MaterialApp.router(routerConfig: slowRouter),
+      ),
+    );
+    await _settle(tester);
+    slowRouter.push('/bulk-add/proj');
+    await _untilFound(tester, find.byKey(const Key('bulk_add_search')));
+    await _settle(tester);
+
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('bulk_add_confirm')));
+    await tester.pump();
+
+    // The user backs out while the write is in flight.
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+
+    gate.complete();
+    await _settle(tester);
+
+    // The page left once. The caller's page is still there: a second pop
+    // would have closed it.
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+    expect(find.byKey(const Key('project_bulk_add')), findsOneWidget);
   });
 
   testWidgets('the Project page offers Bulk add, and it fills the Project',
@@ -502,4 +607,28 @@ void main() {
     expect(find.text('Rename'), findsOneWidget);
     expect(find.byKey(const Key('tag_bulk_add')), findsNothing);
   });
+}
+
+/// A write path that waits for a gate before it writes, so a test can hold a
+/// write in flight.
+class _GatedBulkAddService extends BulkAddService {
+  _GatedBulkAddService(super.db, this._gate);
+
+  final Completer<void> _gate;
+
+  @override
+  Future<Set<String>> addOutcomes({
+    required Set<String> selectedIds,
+    required String targetTagId,
+    required String targetType,
+    required String userId,
+  }) async {
+    await _gate.future;
+    return super.addOutcomes(
+      selectedIds: selectedIds,
+      targetTagId: targetTagId,
+      targetType: targetType,
+      userId: userId,
+    );
+  }
 }

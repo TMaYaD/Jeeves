@@ -38,17 +38,24 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   /// searching or filtering never drops a selection.
   Set<String> _selectedIds = {};
 
-  /// Set once the page has asked to leave, so a rebuild cannot ask twice.
-  bool _leaving = false;
+  /// The Scaffold, so the page can tell whether the filter sidebar is open.
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  /// Set once the page has really left: the route was popped (by the system
+  /// Back, the back gesture, or this page) or the page went to the Inbox.
+  ///
+  /// The latch is set only when the route is really gone. A pop that the open
+  /// filter sidebar swallows leaves the page standing, and then Back must
+  /// still work.
+  bool _left = false;
+
+  /// Set while the page waits for the filter sidebar to close before it
+  /// leaves, because a pop with the sidebar open closes the sidebar only.
+  bool _leavingAfterSidebarCloses = false;
 
   /// Set once the target has been found to be unusable, so the rebuild that
   /// follows does not ask to leave again.
   bool _invalidTargetHandled = false;
-
-  /// Set when the platform popped the route (the Back gesture or the system
-  /// Back). A write that is still in flight then finishes without popping a
-  /// second time, which would close the caller's page.
-  bool _poppedByPlatform = false;
 
   /// Set while a write is in flight, so a second tap cannot start a second
   /// write (and a second pop).
@@ -148,13 +155,23 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   /// platform pops the route while a write is still in flight — the write
   /// finishes and asks to leave, and the second pop would close the caller's
   /// page.
+  ///
+  /// The filter sidebar stands between the page and the pop: while it is
+  /// open, the route holds a local history entry for it, and a pop removes
+  /// that entry and closes the sidebar instead of the page. So the sidebar is
+  /// closed first, and the page leaves once it is.
   void _leave() {
-    if (_leaving) return;
-    _leaving = true;
-    if (_poppedByPlatform) return;
+    if (_left) return;
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold != null && scaffold.isEndDrawerOpen) {
+      _leavingAfterSidebarCloses = true;
+      scaffold.closeEndDrawer();
+      return;
+    }
     if (context.canPop()) {
       context.pop();
     } else {
+      _left = true;
       context.go('/inbox');
     }
   }
@@ -213,14 +230,25 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
       // page learns about it here: a write that is still in flight then
       // finishes without popping a second time.
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _poppedByPlatform = true;
+        // The route is really gone. A write that is still in flight then
+        // finishes without popping a second time, which would close the
+        // caller's page.
+        if (didPop) _left = true;
       },
       child: Scaffold(
+        key: _scaffoldKey,
         // The sidebar filters narrow the list, so the sidebar belongs here.
         endDrawer: const FilterSidebar(),
         onEndDrawerChanged: (isOpen) {
           if (!isOpen) {
             ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
+            if (_leavingAfterSidebarCloses) {
+              _leavingAfterSidebarCloses = false;
+              // The sidebar has closed, so the pop now reaches the page.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _leave();
+              });
+            }
           }
         },
         appBar: AppTitleBar(
