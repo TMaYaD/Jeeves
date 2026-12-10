@@ -482,11 +482,12 @@ re-running the same export completes it — the ids are deterministic, so nothin
 
 ## Manual testing on the Android emulator (for agents)
 
-For flows impractical to cover with `flutter_test` / integration tests — in particular the Sign-In With Solana round-trip, which needs a real MWA-compatible wallet — drive the running emulator via `adb`. This section captures the stable coordinates and navigation paths so successive sessions need not re-discover them.
+For flows impractical to cover with `flutter_test` / integration tests — in particular the Sign-In With Solana round-trip, which needs a real MWA-compatible wallet — drive the running emulator via `adb`. This section holds the stable coordinates.
 
 ### Device & app context
 
-- Emulator physical size: **1080x2400** (`adb shell wm size` to confirm); all coordinates below assume it.
+- Emulator physical size: **1080x2400** at dpr 2.625 (411×914 dp); all coordinates below assume it.
+- Navigation: **gesture** (24dp bottom inset, 63px) or three-button (48dp, 126px).
 - Jeeves package (dev flavor debug): `loonyb.in.jeeves.dev`
 - Mock MWA Wallet: `com.solana.mwallet`, PIN **1234** (the "Mock" is the wallet — the app itself must NOT be mocked).
 - Compose stack: `podman compose -f infra/docker-compose.yml up -d` (backend reachable from emulator at `http://10.0.2.2:8000`).
@@ -504,12 +505,12 @@ For flows impractical to cover with `flutter_test` / integration tests — in pa
   ```
   adb shell input tap 105 170    # open drawer
   sleep 1.5
-  adb shell input tap 250 2280   # Settings
+  adb shell input tap 250 2232   # Settings
   sleep 1.2
   adb shell uiautomator dump     # find the "Sign out" tile's bounds
   adb shell input tap X Y        # Sign out tile, at those bounds
   sleep 1
-  adb shell input tap 844 1378   # confirm
+  adb shell input tap 844 1330   # confirm
   sleep 2
   adb shell screencap -p /sdcard/s.png && adb pull /sdcard/s.png /tmp/s.png
   ```
@@ -548,22 +549,22 @@ Coordinates are `(x, y)` in device pixels; a target with no stable position is g
 |---|---|---|
 | **App shell (Inbox etc.)** → hamburger / drawer | `(105, 170)` | The shared title bar's leading slot, on the same row as the title — the slot the Settings back arrow also occupies. Computed, not measured: the toolbar row's centre sits at y 170 and the leading slot's centre is 40dp from the left edge (105px on a 1080-wide screen at dpr 2.625). The older position below the large title header (`(105, 423)`) now lands on the list and opens a task. |
 | **Shell list route (not Inbox)** → capture | `(890, 170)` | Left of the funnel. Computed, not measured. |
-| **Shell list route** → funnel (pinned filter) | `(1016, 170)` | Rightmost title-bar slot on Next, Time, Places, Waiting For, Someday/Maybe, Done, Trash, Search. Computed from the layout (48dp slots, 411dp-wide device, dpr 2.625), not measured. An icon-only button carries no accessibility label — Flutter sends a tooltip as the node's tooltip text, not its content description — so `description=` cannot find it and the button is found by coordinate. |
-| **Filter sidebar** → Energy "Low" | `(420, 349)` | First energy chip, under the Energy heading. Computed, not measured: the sidebar's own layout on the 1080×2400 / dpr 2.625 device, with the app's own font (Manrope) loaded, and the funnel's centre placed at the documented `(1016, 170)`. |
+| **Shell list route** → funnel (pinned filter) | `(1016, 170)` | Rightmost title-bar slot on Next, Time, Places, Waiting For, Someday/Maybe, Done, Trash, Search. Computed from the layout (48dp slots, 411dp-wide device, dpr 2.625), not measured. An icon-only button carries no accessibility label (Flutter sends a tooltip as the node's tooltip text, not its content description), so `description=` cannot find it; the button is found by coordinate. |
+| **Filter sidebar** → Energy "Low" | `(420, 349)` | First energy chip, under the Energy heading. Computed, not measured: the sidebar's own layout on the 1080×2400 / dpr 2.625 device, with the app's font (Manrope) loaded and the funnel's centre at the documented `(1016, 170)`. |
 | **Filter sidebar** → Energy "Medium" | `(620, 349)` | Second energy chip, same row. Computed, not measured, as above. |
 | **Filter sidebar** → Energy "High" | `(824, 349)` | Third energy chip, same row: in the app's own font the three chips are narrow enough to fit on one row. Computed, not measured, as above. |
-| **Drawer** → Settings row | `(250, 2280)` | The drawer's last row; wait ~1s after opening. Computed, not measured: the Settings tile is the last child of the drawer's `SafeArea` column, so it sits one 56dp tile above the bottom inset (1080×2400, dpr 2.625: 2400 − 48 inset − 147 tile ≈ 2205–2352). |
+| **Drawer** → Settings row | `(250, 2232)` | The drawer's last row; wait ~1s after opening. Computed, not measured: the Settings tile is the last child of the drawer's `SafeArea` column, so it sits one 56dp tile (147px) above that column's bottom edge — y 2190–2337 with gesture navigation, y 2127–2274 with three-button navigation. 2232 is inside the tile in either mode. |
 | **Filter sidebar** → close | `(100, 1200)` | Tap the scrim left of the sidebar. Computed, not measured: any point of the scrim left of the sidebar's own edge closes it, and `(100, 1200)` is well clear of the sidebar. |
 | **Settings** → back arrow | `(105, 170)` | The shared title bar's leading slot — the same slot the drawer button uses. Computed, not measured, as above. |
 | **Settings (signed-in)** → Sign out tile | by label `Sign out` | The tile's row moves with the account state: the rows above SYNC — SYSTEM TRUST, "Bypassed after", VACATION, the device name and the vault rows — come and go with it, so no fixed y holds for every state. Find the tile in `adb shell uiautomator dump` and tap its bounds. |
 | **Settings (signed-out)** → "Sign in to sync across devices" tile | by label `Sign in to sync across devices` | As the row above: the tile's row moves with the account state, so it has no fixed y. |
-| **Sign-out confirm dialog** → red "Sign out" | `(844, 1378)` | The app's own alert, centred on the screen: its height follows its fixed text (a title, two content lines and a 48dp action row ≈ 180dp), so the action row's centre falls at y ≈ 1378 and the right-hand action at x ≈ 844. Computed, not measured; a centred dialog does not move with the title bar. |
-| **Sign-out confirm dialog** → "Cancel" | `(284, 1378)` | The same row, left-hand action. Computed, not measured, as above. |
-| **Login screen** → "Connect wallet" button | `(540, 1416)` | In SWS mode this is the only action. Computed as far as the app owns it: the login screen's body is a centred column on a 1080-wide screen, so x = 540, and the shared title bar does not reach this screen; the button itself is the wallet provider's own widget, so its height is the wallet's. |
+| **Sign-out confirm dialog** → red "Sign out" | `(844, 1330)` | The app's own alert, centred on the screen. Material 3's own paddings give it about 208dp (a title, two content lines, a 48dp action row), so the action row falls in y ≈ 1250–1410 depending on the system navigation inset; 1330 is inside the button in either case. The actions are trailing-aligned, so "Sign out" is the right-hand one, at x ≈ 844 (the dialog spans x 105–975). |
+| **Sign-out confirm dialog** → "Cancel" | by label `Cancel` | The left-hand action of that same trailing-aligned row, so it is not at the dialog's left edge: it sits immediately left of "Sign out". Find it by its label. |
+| **Login screen** → "Connect wallet" button | by label `Connect wallet` | In SWS mode this is the only action. The button is the app's own `ElevatedButton` (key `connect_wallet_button`), not a wallet widget, but its y moves with the screen: lower when shown first (no app bar) than when pushed from Settings (a 56dp app bar). Find it by its label. |
 | **Login screen (canPop=true)** → close (X) | by label `Back` | Only present when reached via push (e.g. from Settings). The login screen keeps a plain Material `AppBar`, so this is that AppBar's own leading button, not the shared title bar's slot; find it by its label. |
-| **Notification permission dialog** → "Don't allow" | `(540, 1452)` | First-launch prompt. Tapping it disables every notification, Ritual reminders included; Settings then shows the denied row under each enabled reminder. The platform draws this dialog, not the app: x 540 is the centred button on the 1080-wide screen, and the platform, not the app, chooses the row's height — the shared title bar cannot move a platform dialog. |
-| **Mock MWA Wallet — connect prompt** → "Connect" | `(810, 2200)` | Green button, bottom-right. The wallet app's own screen, not the app's: the action sits at the bottom right of that window, and the app's title bar cannot move another app's window. |
-| **Mock MWA Wallet — SIWS sign message** → "Approve" | `(800, 2160)` | Green button, bottom-right. The wallet app's own screen, as above. |
+| **Notification permission dialog** → "Don't allow" | `(540, 1452)` | First-launch prompt. Tapping it disables every notification, Ritual reminders included; Settings then shows the denied row under each enabled reminder. The platform draws this dialog, so x 540 is the centred button and the platform chooses the row's height; the shared title bar cannot move a platform dialog. The number was measured on a device before the title bar. |
+| **Mock MWA Wallet — connect prompt** → "Connect" | `(810, 2200)` | Green button, bottom-right. Another app's own screen: the action sits at the bottom right of that window, and the title bar cannot move another app's window. Measured on a device before the title bar. |
+| **Mock MWA Wallet — SIWS sign message** → "Approve" | `(800, 2160)` | Green button, bottom-right. The wallet app's own screen, as above. Measured on a device before the title bar. |
 
 **Habits** has no device coordinates; its tap path (drawer → Habits → Add a Habit → type a title) runs in `app/test/integration/habit_list_detail_journey_test.dart`.
 
@@ -571,13 +572,13 @@ Coordinates are `(x, y)` in device pixels; a target with no stable position is g
 
 **First-launch SWS sign-in** (assumes Mock MWA Wallet already installed):
 1. Dismiss notification permission: `tap 540 1452`
-2. Connect wallet: `tap 540 1416`, wait ~2s for wallet UI
+2. Connect wallet: tap the button by the label "Connect wallet", wait ~2s for wallet UI
 3. Wallet "Connect": `tap 810 2200`, wait ~2–3s for SIWS dialog
 4. Wallet "Approve": `tap 800 2160`, wait ~3s
 5. Verify: `/inbox` visible with "What's on your mind?"; `POST /auth/sws/challenge` and `POST /auth/sws` both 200 in backend logs; row in `users` with `solana_public_key` populated.
 
 **Sign-out from Settings** (should stay on Settings in its signed-out state):
-1. From `/inbox`: `tap 105 170` → `tap 250 2280` → `/settings`
+1. From `/inbox`: `tap 105 170` → `tap 250 2232` → `/settings`
 2. Find the "Sign out" tile in `adb shell uiautomator dump` and tap its centre → dialog
-3. `tap 844 1378` (red confirm)
+3. `tap 844 1330` (red confirm)
 4. Verify: still on `/settings`, SYNC section now shows the "Sign in to sync across devices" tile in place of "Sign out".
