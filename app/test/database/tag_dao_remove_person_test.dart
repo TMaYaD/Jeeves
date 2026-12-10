@@ -309,4 +309,48 @@ void main() {
     });
   });
 
+
+  group('the lists that offer People', () {
+    test('a removed Person is not offered', () async {
+      await person('alice', 'Alice');
+      await db.tagDao.removePerson('alice', now: _now);
+
+      final people = await db.tagDao.watchPersonTags().first;
+      expect(people.map((t) => t.id), isNot(contains('alice')));
+
+      final withCount = await db.tagDao.watchTagsWithActiveCount('person').first;
+      expect(withCount.map((e) => e.tag.id), isNot(contains('alice')));
+    });
+
+    test('a Person an open Outcome waits on is offered again', () async {
+      await person('alice', 'Alice');
+      await outcome('open');
+      await link('open', 'alice');
+      await db.tagDao.removePerson('alice', now: _now);
+      expect((await db.tagDao.watchPersonTags().first).map((t) => t.id),
+          isNot(contains('alice')),
+          reason: 'the removal ended the open wait');
+
+      // The wait comes back — a peer assigned the Person offline, or a done
+      // Outcome was reopened. The Person shows again while something waits on
+      // them.
+      await link('open', 'alice');
+      expect((await db.tagDao.watchPersonTags().first).map((t) => t.id),
+          contains('alice'));
+      final withCount = await db.tagDao.watchTagsWithActiveCount('person').first;
+      expect(withCount.map((e) => e.tag.id), contains('alice'));
+    });
+
+    test('a Label is never hidden', () async {
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('urgent'),
+        name: const Value('urgent'),
+        type: const Value('context'),
+        userId: const Value(_userId),
+      ));
+      final labels = await db.tagDao.watchByType('context').first;
+      expect(labels.map((t) => t.id), contains('urgent'));
+    });
+  });
+
 }

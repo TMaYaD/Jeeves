@@ -37,12 +37,36 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   TagDao(super.db);
 
   /// Stream of all tags of [type], ordered by name.
+  ///
+  /// A removed Person is not listed: they are hidden while they are removed
+  /// and no open Outcome waits on them (#1184). A wait that comes back — a
+  /// done Outcome reopened, or a peer that assigned the Person offline — puts
+  /// them back in the list, because the open wait is the truth about whether
+  /// they are still wanted.
   Stream<List<Tag>> watchByType(String type) {
-    return (select(tags)
-          ..where((t) => t.type.equals(type))
-          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
-        .watch();
+    return customSelect(
+      'SELECT tags.* FROM tags WHERE tags.type = ? AND ('
+      'tags.removed_at IS NULL OR EXISTS ('
+      'SELECT 1 FROM todo_tags tt JOIN todos t ON t.id = tt.todo_id '
+      "WHERE tt.tag_id = tags.id AND t.done_at IS NULL AND t.intent != 'trash'"
+      ')) ORDER BY tags.name',
+      variables: [Variable(type)],
+      readsFrom: {tags, todoTags, todos},
+    ).watch().map((rows) => rows.map(_tagFromRow).toList());
   }
+
+  /// A [Tag] row as a raw query row carries.
+  ///
+  /// The removal instant is read from the raw SQLite value: Drift stores a
+  /// `dateTime` as a unix timestamp, and a raw row is not converted for us.
+  static Tag _tagFromRow(QueryRow row) => Tag(
+        id: row.read<String>('id'),
+        name: row.read<String>('name'),
+        color: row.readNullable<String>('color'),
+        type: row.read<String>('type'),
+        userId: row.read<String>('user_id'),
+        removedAt: row.readNullable<DateTime>('removed_at'),
+      );
 
   /// Stream of all person-typed tags, ordered by name.
   Stream<List<Tag>> watchPersonTags() => watchByType('person');
@@ -156,11 +180,16 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   Stream<List<TagWithCount>> watchTagsWithActiveCount(String type) {
     return customSelect(
       'SELECT tags.id, tags.name, tags.color, tags.type, tags.user_id, '
+      'tags.removed_at, '
       'COUNT(t.id) AS active_count '
       'FROM tags '
       'LEFT JOIN todo_tags tt ON tt.tag_id = tags.id '
       'LEFT JOIN todos t ON t.id = tt.todo_id AND t.done_at IS NULL '
-      'WHERE tags.type = ? '
+      'WHERE tags.type = ? AND ('
+      'tags.removed_at IS NULL OR EXISTS ('
+      'SELECT 1 FROM todo_tags tt2 JOIN todos t2 ON t2.id = tt2.todo_id '
+      "WHERE tt2.tag_id = tags.id AND t2.done_at IS NULL AND t2.intent != 'trash'"
+      ')) '
       'GROUP BY tags.id '
       'ORDER BY tags.name',
       variables: [
@@ -177,6 +206,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
                     color: row.readNullable<String>('color'),
                     type: row.read<String>('type'),
                     userId: row.read<String>('user_id'),
+                    removedAt: row.readNullable<DateTime>('removed_at'),
                   ),
                   count: row.read<int>('active_count'),
                 ),

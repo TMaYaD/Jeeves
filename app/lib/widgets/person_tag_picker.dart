@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/gtd_database.dart' show Tag;
 import '../models/follow_up_change.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
@@ -49,6 +50,7 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
     super.key,
     this.todoId,
     required this.assignedPersonTagIds,
+    this.assignedPersonTags = const [],
     this.requireSelection = false,
     this.offerFollowUp = false,
     this.initialFollowUpDate,
@@ -67,6 +69,13 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
 
   /// IDs of person-tags currently assigned to the todo.
   final Set<String> assignedPersonTagIds;
+
+  /// The person-tags currently assigned to the todo, with their names.
+  ///
+  /// A Person who was removed but is still on the Outcome stays listed and
+  /// ticked here: the record says the Outcome waits on them, and the picker
+  /// must not drop that silently (#1184).
+  final List<Tag> assignedPersonTags;
 
   /// When true, "Done" is a no-op if no person is selected — prevents routing
   /// without a waiter (e.g., the inbox "Waiting For" destination).
@@ -126,8 +135,13 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final allPersonTagsAsync = ref.watch(personTagsProvider);
-    final allPersonTags = allPersonTagsAsync.asData?.value ?? [];
+    // The Persons already on this Outcome stay listed, even when they were
+    // removed: the record says the Outcome waits on them (#1184).
+    final peopleAsync = ref.watch(personTagsProvider);
+    final allPersonTags = _mergePeople(
+      peopleAsync.asData?.value,
+      widget.assignedPersonTags,
+    );
     final visible = _filter.isEmpty
         ? allPersonTags
         : allPersonTags
@@ -272,6 +286,22 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
         ),
       ),
     );
+  }
+
+  /// The People the sheet offers: the ones the app knows, plus the ones
+  /// already on this Outcome.
+  ///
+  /// The second list holds only the assigned People, so a Person who was
+  /// removed but is still on this Outcome stays listed and ticked, and no
+  /// other removed Person sneaks in (#1184).
+  static List<Tag> _mergePeople(List<Tag>? people, List<Tag>? pickable) {
+    final byId = <String, Tag>{};
+    for (final tag in [...?people, ...?pickable]) {
+      byId[tag.id] = tag;
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return merged;
   }
 
   Widget _followUpRow(BuildContext context) {
@@ -420,12 +450,14 @@ Future<Set<String>?> showPersonTagPicker(
   BuildContext context, {
   String? todoId,
   required Set<String> assignedPersonTagIds,
+  List<Tag> assignedPersonTags = const [],
   bool requireSelection = false,
 }) async {
   final result = await showPersonPicker(
     context,
     todoId: todoId,
     assignedPersonTagIds: assignedPersonTagIds,
+    assignedPersonTags: assignedPersonTags,
     requireSelection: requireSelection,
   );
   return result?.people;
@@ -438,6 +470,7 @@ Future<PersonPickerResult?> showPersonPicker(
   BuildContext context, {
   String? todoId,
   required Set<String> assignedPersonTagIds,
+  List<Tag> assignedPersonTags = const [],
   bool requireSelection = false,
   bool offerFollowUp = false,
   DateTime? initialFollowUpDate,
@@ -449,6 +482,7 @@ Future<PersonPickerResult?> showPersonPicker(
     builder: (_) => PersonTagPickerSheet(
       todoId: todoId,
       assignedPersonTagIds: assignedPersonTagIds,
+      assignedPersonTags: assignedPersonTags,
       requireSelection: requireSelection,
       offerFollowUp: offerFollowUp,
       initialFollowUpDate: initialFollowUpDate,
