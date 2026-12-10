@@ -233,8 +233,8 @@ const Set<String> habitPartsOfDay = {'morning', 'afternoon', 'evening'};
 /// A Label is a tag the Outcome Labels editor offers. `context` is in the set
 /// because #997 has not decided which of the two the `context` rows are, and
 /// a Habit should take the Labels the user can see wherever they live. An
-/// Area, a Project and a Person are not Labels: an Area is set with
-/// `setArea` and there is one per Habit, and a Project and a Person belong to
+/// Area, a Folder and a Person are not Labels: an Area is set with
+/// `setArea` and there is one per Habit, and a Folder and a Person belong to
 /// an Outcome.
 const Set<String> habitLabelTagTypes = {'label', 'context'};
 
@@ -901,8 +901,8 @@ class HabitDao extends DatabaseAccessor<GtdDatabase> with _$HabitDaoMixin {
   /// A Habit takes any number of Labels. Which tags may be one is
   /// [habitLabelTagTypes] — the tags the Outcome Labels editor offers.
   ///
-  /// An Area, a Project and a Person are refused: an Area is set with
-  /// [setArea] and there is one per Habit, and a Project and a Person belong
+  /// An Area, a Folder and a Person are refused: an Area is set with
+  /// [setArea] and there is one per Habit, and a Folder and a Person belong
   /// to an Outcome. A row carrying one of them here would be a claim the
   /// Habit has no business making.
   ///

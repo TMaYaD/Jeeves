@@ -8,7 +8,7 @@
 /// write goes through `TaskDetailNotifier`; opening or dismissing without an
 /// edit writes nothing. It never reads or writes the pick-up/skip selection
 /// (the modal sits *over* the never-unmounted list, preserving scroll and
-/// selection). Status changes and project assignment are not offered here.
+/// selection). Status changes and Folder assignment are not offered here.
 ///
 /// Time logged is derived from the `time_logs` table via
 /// [TimeLogDao.totalMinutesForTask] — the only source of truth for time spent

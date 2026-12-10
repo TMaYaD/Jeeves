@@ -245,14 +245,14 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           }
 
           final tags = tagsAsync.asData?.value ?? [];
-          final projectTag =
+          final folderTag =
               tags.where((t) => t.type == folderTagType).firstOrNull;
           final contextTags = tags.where((t) => t.type == 'context').toList();
           final personTags = tags.where((t) => t.type == 'person').toList();
 
           return Scaffold(
             backgroundColor: Colors.white,
-            appBar: _buildTitleBar(todo, projectTag),
+            appBar: _buildTitleBar(todo, folderTag),
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -268,7 +268,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                     children: [
                       // Project Picker Custom UI
                       FolderPickerWidget(
-                        currentTag: projectTag,
+                        currentTag: folderTag,
                         onAssign: (tag) => _notifier.assignFolder(tag.id).ignore(),
                         onClear: () => _notifier.clearFolder().ignore(),
                         customChild: Padding(
@@ -279,7 +279,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                               const Icon(Icons.folder_outlined, color: Color(0xFF2563EB), size: 16),
                               const SizedBox(width: 4),
                               Text(
-                                projectTag?.name.toUpperCase() ?? 'ADD PROJECT',
+                                folderTag?.name.toUpperCase() ?? 'ADD PROJECT',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
@@ -628,15 +628,15 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
   void _back() => context.pop();
 
   /// The screen's chrome. The bar carries the read-only identity of
-  /// the Outcome — project as the overline, title as the title — while the
-  /// body keeps the editable title field and project picker.
-  AppTitleBar _buildTitleBar(Todo todo, Tag? projectTag) {
+  /// the Outcome — Folder as the overline, title as the title — while the
+  /// body keeps the editable title field and Folder picker.
+  AppTitleBar _buildTitleBar(Todo todo, Tag? folderTag) {
     return AppTitleBar(
       title: todo.title,
-      overline: projectTag == null
+      overline: folderTag == null
           ? null
           : AppTitleBarOverline(
-              label: projectTag.name,
+              label: folderTag.name,
               icon: Icons.folder_outlined,
               iconColor: const Color(0xFF2563EB),
             ),

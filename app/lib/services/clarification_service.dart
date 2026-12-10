@@ -85,7 +85,7 @@ abstract class ClarificationService {
   /// 2. Puts [action]'s Place on the Action the routing mints, when [to] is
   ///    Next or Waiting For and the draft carried one.
   /// 3. Attaches the non-person [tagIds] the card carried into the draft (its
-  ///    seeded tag hints plus any context/project edits) and, when [to] is
+  ///    seeded tag hints plus any context/Folder edits) and, when [to] is
   ///    Waiting For, the [personTagIds] delegate set.
   /// 4. Links the Capture to the new Outcome (`capture_outcomes` provenance).
   /// 5. Stamps `captures.clarified_at` (1-1 mode: the first link completes the

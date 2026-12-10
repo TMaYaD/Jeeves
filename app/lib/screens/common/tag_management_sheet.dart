@@ -5,7 +5,8 @@ import '../../database/gtd_database.dart' show Tag, folderTagType;
 import '../../providers/tags_provider.dart';
 
 /// The user-facing noun for a tag row of [type]: `context` rows are "labels",
-/// `project` rows "projects" and `person` rows "people" (singular "person").
+/// `folder` rows are the Folder kind and `person` rows "people" (singular
+/// "person").
 String tagKindNoun(String type) => switch (type) {
       folderTagType => 'project',
       'person' => 'person',
@@ -13,7 +14,7 @@ String tagKindNoun(String type) => switch (type) {
     };
 
 /// A bottom sheet with rename, recolour (labels only), merge and delete
-/// actions for a [tag] — which may be a label, a project or a person.
+/// actions for a [tag] — which may be a label, a Folder or a person.
 class TagManagementSheet extends ConsumerWidget {
   const TagManagementSheet({super.key, required this.tag});
 

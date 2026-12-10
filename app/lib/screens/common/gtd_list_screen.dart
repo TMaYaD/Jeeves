@@ -9,11 +9,11 @@ import '../../widgets/active_filter_bar.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
 
-/// Shared list screen for all GTD views (Next, Someday/Maybe, Project, etc.).
+/// Shared list screen for all GTD views (Next, Someday/Maybe, Folder, etc.).
 ///
 /// Displays todos in a scrollable list. Tapping a todo navigates to
 /// `/task/:id` for editing and state transitions. Where [selectable], a
-/// long-press enters multi-select for bulk Project, Tag and status changes.
+/// long-press enters multi-select for bulk Folder, Tag and status changes.
 class GtdListScreen extends ConsumerStatefulWidget {
   const GtdListScreen({
     super.key,
@@ -33,7 +33,7 @@ class GtdListScreen extends ConsumerStatefulWidget {
   final String emptyTitle;
   final String? emptySubtitle;
 
-  /// Whether to render the [ActiveFilterBar]. The Project page passes false:
+  /// Whether to render the [ActiveFilterBar]. The Folder page passes false:
   /// its stream ignores the context-tag filter, so showing a filter bar the
   /// list doesn't apply would lie to the user.
   final bool showFilterBar;

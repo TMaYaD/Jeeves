@@ -35,7 +35,7 @@ class AppTitleBarAction {
 
 /// The small label — with an optional icon — that sits above the title.
 ///
-/// Names the thing the title belongs to: the project above a task title, the
+/// Names the thing the title belongs to: the Folder above a task title, the
 /// ceremony above a step title.
 class AppTitleBarOverline {
   const AppTitleBarOverline({required this.label, this.icon, this.iconColor});

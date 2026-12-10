@@ -7,7 +7,7 @@ import '../../providers/tags_provider.dart';
 import '../common/gtd_list_screen.dart';
 
 /// A Folder's page: every active Outcome tagged with the Folder, whatever
-/// its Intent (issue #703). Reached from the drawer's PROJECTS section.
+/// its Intent (issue #703). Reached from the drawer's Folder section.
 ///
 /// When the Folder is merged away or deleted — here or on another device —
 /// the page leaves for Next Actions rather than render an empty list under a

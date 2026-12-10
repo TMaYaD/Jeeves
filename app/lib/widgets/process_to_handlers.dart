@@ -2,7 +2,7 @@
 ///
 /// Replaces the four near-parallel button strips that used to live inline in
 /// [ClarifyCard], the planning ritual's task-review card, and three
-/// periodic-review steps (Waiting For, Projects, Someday/Maybe). Owns its
+/// periodic-review steps (Waiting For, Folders, Someday/Maybe). Owns its
 /// writes, delegated to [ClarificationService]; callsites configure
 /// presentation only and never see [RoutingKind].
 ///
@@ -295,7 +295,7 @@ class ClarifyDraft {
   /// The Priority the new Outcome carries, or null when the user picked none.
   final OutcomePriority? priority;
 
-  /// Non-person tags (context / project) to attach to the new Outcome. Person
+  /// Non-person tags (context / folder) to attach to the new Outcome. Person
   /// tags travel separately — the Waiting For picker supplies them.
   final Set<String> tagIds;
 

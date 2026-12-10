@@ -106,7 +106,7 @@ const _kPickerFailedMessage =
 /// and "watch or read once?" would make "no pickers, live watch" writable,
 /// and it is wrong in both directions.
 enum ClarifyTagSection {
-  /// Editable project and context pickers, whose edits persist immediately as
+  /// Editable Folder and context pickers, whose edits persist immediately as
   /// tag hints. Requires a live subscription so the chips re-render on change.
   editablePickers,
 
@@ -708,21 +708,21 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   }
 
   // Tag edits on an Outcome route through [TaskDetailNotifier], which owns the
-  // single-project invariant and user-scoped writes. None of these methods
+  // single-Folder invariant and user-scoped writes. None of these methods
   // touches `todos.intent` or person-tag join rows, so the intent ⊥ delegate
   // orthogonality invariant (ARCHITECTURE.md) is preserved structurally.
-  // Unlike the person-tag methods, context/project edits deliberately do NOT
+  // Unlike the person-tag methods, context/Folder edits deliberately do NOT
   // stamp `last_clarified_at` — the categorisation axes are not the clarified
   // moment (matches task_detail_screen behaviour).
   //
   // On a Capture the same edits persist as tag *hints* (`capture_tags`), which
   // seed the Outcome's tags at clarification. CaptureDao.assignFolderHint
-  // enforces the same single-project invariant so a hint can't seed an Outcome
+  // enforces the same single-Folder invariant so a hint can't seed an Outcome
   // that violates it.
   TaskDetailNotifier get _tagNotifier =>
       ref.read(taskDetailNotifierProvider(_subjectId));
 
-  Future<void> _saveAssignProject(String tagId) async {
+  Future<void> _saveAssignFolder(String tagId) async {
     if (!_isCapture) {
       await _reportIfSaveFails(
         folderTagType,
@@ -738,7 +738,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     );
   }
 
-  Future<void> _saveClearProject() async {
+  Future<void> _saveClearFolder() async {
     if (!_isCapture) {
       await _reportIfSaveFails(folderTagType, () => _tagNotifier.clearFolder());
       return;
@@ -802,7 +802,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   }
 
   /// Swap [t] in for whatever tags of the same axis are currently drafted —
-  /// the single-project invariant, applied to the draft as well as the DB.
+  /// the single-Folder invariant, applied to the draft as well as the DB.
   void _draftReplaceOfType(Tag t, List<Tag> current) {
     if (!_isCapture) return;
     setState(
@@ -947,7 +947,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     // routing button (which opens PersonTagPickerSheet), never on this card.
     final allTags = tags;
     final folderTags = allTags.where((t) => t.type == folderTagType).toList();
-    final projectTag = folderTags.isEmpty ? null : folderTags.first;
+    final folderTag = folderTags.isEmpty ? null : folderTags.first;
     final contextTags = allTags.where((t) => t.type == 'context').toList();
 
     // Title is required to route to anything except Trash. Disable the
@@ -1044,7 +1044,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           // matches task_detail_screen.dart. Its "No project" state doubles as
           // the optional-tag hint.
           FolderPickerWidget(
-            currentTag: projectTag,
+            currentTag: folderTag,
             // Creating a Project is a change to the Outcome's project, so a
             // creation that fails is reported here as one. A Capture's tags
             // are hints, and the picker's other hosts keep today's behaviour.
@@ -1053,11 +1053,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
                 : () => _report(_failedSaveMessage(folderTagType)),
             onAssign: (t) {
               _draftReplaceOfType(t, folderTags);
-              unawaited(_saveAssignProject(t.id));
+              unawaited(_saveAssignFolder(t.id));
             },
             onClear: () {
               _draftRemoveAll(folderTags);
-              unawaited(_saveClearProject());
+              unawaited(_saveClearFolder());
             },
           ),
           const SizedBox(height: 20),

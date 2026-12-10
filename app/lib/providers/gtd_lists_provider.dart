@@ -140,11 +140,11 @@ final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
       .map((all) => narrow(all));
 });
 
-/// Stream of every active Outcome tagged with the Project [folderTagId],
+/// Stream of every active Outcome tagged with the Folder [folderTagId],
 /// whether it is on the Next List, Waiting For or Maybe.
 ///
 /// Deliberately ignores [tagFilterProvider] and the sidebar's energy and
-/// time-estimate filters: the Project page is a place of its own, not a
+/// time-estimate filters: the Folder page is a place of its own, not a
 /// filtered view of Next.
 final folderOutcomesProvider =
     StreamProvider.family<List<Todo>, String>((ref, folderTagId) {

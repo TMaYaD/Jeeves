@@ -49,7 +49,7 @@ Widget selectableOutcomeRow({
 }
 
 /// Bar above a list while Outcomes are selected: count, select-all, and the
-/// three bulk actions (Project, Tags, Status). Each action is one DAO call that
+/// three bulk actions (Folder, Tags, Status). Each action is one DAO call that
 /// writes in a single transaction and skips any Outcome deleted meanwhile.
 class OutcomeSelectionBar extends ConsumerWidget {
   const OutcomeSelectionBar({

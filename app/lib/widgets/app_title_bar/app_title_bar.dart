@@ -42,7 +42,7 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
   /// Ellipsised on one line; gets whatever width the actions leave.
   final String title;
 
-  /// Optional small label above the title (project, ceremony, …).
+  /// Optional small label above the title (Folder, ceremony, …).
   final AppTitleBarOverline? overline;
 
   /// Optional count beside the title (the Inbox's unprocessed count).

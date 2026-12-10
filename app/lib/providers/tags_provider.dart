@@ -9,7 +9,7 @@ import 'database_provider.dart';
 
 export '../database/daos/tag_dao.dart' show TagWithCount;
 
-/// Stream of all project tags.
+/// Stream of all Folder tags.
 final folderTagsProvider = StreamProvider<List<Tag>>((ref) {
   final db = ref.watch(databaseProvider);
   return db.tagDao.watchByType(folderTagType);
@@ -21,7 +21,7 @@ final contextTagsProvider = StreamProvider<List<Tag>>((ref) {
   return db.tagDao.watchByType('context');
 });
 
-/// Stream of the tags of one [type] (`area`, `context`, `project`, …).
+/// Stream of the tags of one [type] (`area`, `context`, `folder`, …).
 ///
 /// The single-choice tag picker reads the rows of the type it was given.
 final tagsByTypeProvider =
@@ -42,7 +42,7 @@ final contextTagsWithCountProvider = StreamProvider<List<TagWithCount>>((ref) {
   return db.tagDao.watchTagsWithActiveCount('context');
 });
 
-/// Tags of one [type] (`context`, `project` or `person`) with their
+/// Tags of one [type] (`context`, `folder` or `person`) with their
 /// active-Outcome counts — the rows of the management list screen.
 final tagsWithCountByTypeProvider =
     StreamProvider.family<List<TagWithCount>, String>((ref, type) {
