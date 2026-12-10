@@ -176,12 +176,13 @@ Future<StoreProfile> seedStoreProfile(
 /// The same walk the sync host does at start-up, taken to completion here so
 /// that the launch the measurement times finds merge state already filled.
 Future<void> _seedMergeState(Directory directory) async {
+  SyncDatabase? sync;
   final container = ProviderContainer(overrides: [
     domainStoreProvider.overrideWith((ref) async {
       return openDomainStoreIn(directory.path);
     }),
     syncDatabaseProvider.overrideWith((ref) async {
-      return SyncDatabase(
+      return sync = SyncDatabase(
         NativeDatabase(File(p.join(directory.path, 'jeeves_sync.sqlite'))),
       );
     }),
@@ -192,6 +193,7 @@ Future<void> _seedMergeState(Directory directory) async {
   } finally {
     container.read(hostedDomainOpCaptureProvider).detach();
     container.dispose();
+    await sync?.close();
   }
 }
 

@@ -37,13 +37,13 @@ Two tiers, different jobs: the hook catches the obvious break as you make it; CI
 | **Fast** | `build_runner` (skipped when no codegen input changed), `flutter analyze`, and only the Flutter tests covering the staged changes. Backend keeps its whole `pytest` — it costs seconds. | `.githooks/pre-commit`, every commit |
 | **Full** | Both suites, entire | CI, every PR — `flutter-ci.yml`, `backend-ci.yml` |
 
-The Outcome due-date widget and peek journey tests, and the System Trust provider test (spring-forward day count), also run with
-`TZ=America/Los_Angeles` in CI to exercise the local-day boundary; the full suite
-keeps UTC. See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
+The Outcome due-date widget and peek journey tests, and the System Trust provider test, also run with
+`TZ=America/Los_Angeles` in CI; the full suite keeps UTC.
+See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
 
 **CI is the enforcement point.** Nothing reaches `main` without a full pass.
 
-**Selection is by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. The gap is deliberate: a widely-depended-on file runs *its* test, not its dependents'.
+**Selection is by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. A widely-depended-on file runs *its* test, not its dependents'.
 
 **Two environment overrides:**
 
@@ -83,6 +83,7 @@ Why these tiers exist: [#440](https://github.com/TMaYaD/Jeeves/issues/440).
 - **Restore `debugPrint` inside the test body, never in `addTearDown`.** To assert on what a widget logged you swap `debugPrint` for a collector, but it is a foundation debug variable and the harness runs `debugAssertAllFoundationVarsUnset` at the end of the *test body* — before any tear-down fires. Restoring via `addTearDown` therefore fails every time with "The value of a foundation debug variable was changed by the test", pointing at the test rather than at the restore. Wrap the logging window in `try`/`finally` and reassign the original there; see the refresh-error case in `async_subject_test.dart`.
 - **Grepping for UI copy must be case-insensitive.** `_SectionLabel` (`plan_summary_step.dart`) renders `label.toUpperCase()`, so a widget test asserts the rendered form (`'UP NEXT (3)'`), never the source string. A case-sensitive grep for the mixed-case label misses every assertion that needs updating after a rename, and the check then proves nothing. `plan_summary_multi_select_test.dart` is the case this was caught in.
 - **`test/measurement/` runs on purpose, never in CI**: `flutter test --tags measurement --run-skipped test/measurement/` times a launch's write lag (#1069).
+- **`test/integration/upgrade_launch_journey_test.dart` covers both launches** — the first after an update, and an ordinary one — over a real store on disk (#1069).
 - **A deeply-nested worktree path can break `flutter test` before a single test runs.** The native-assets step relinks a bundled dylib with `install_name_tool`, which fails when the rewritten install name does not fit the dylib's existing header padding: `changing install names or rpaths can't be redone … larger updated load commands do not fit`. The dylib was built for a path under the repo root, so a worktree nested a few levels deeper than that overflows the padding. Deleting `app/build/native_assets` does not help — the next run rebuilds it and fails identically. (The mechanism is generic to any bundled native asset.)
 
   Two things make this expensive to diagnose. It reports as a *build* error, not a test failure, so the run produces no test counts at all; and piping the command through `tail` discards the non-zero exit status, so a run that executed zero tests reads as a pass. Create agent worktrees at a short path (`/tmp/<name>`), and capture exit codes explicitly (`cmd > log 2>&1; echo "exit=$?"`).
