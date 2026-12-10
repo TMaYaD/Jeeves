@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../database/daos/todo_dao.dart' show BulkAddCandidate;
 import '../../providers/bulk_add_provider.dart';
+import '../../providers/database_provider.dart';
 import '../../providers/outcome_filter_provider.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/outcome_multi_select.dart';
 import '../common/filter_sidebar.dart';
@@ -54,6 +56,48 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
 
   void _clear() {
     setState(() => _selectedIds = {});
+  }
+
+  /// Puts every ticked Outcome into the target, in one action.
+  ///
+  /// The DAO and the user id are read before the await: the page can be
+  /// disposed while the write is in flight, which invalidates `ref`.
+  Future<void> _confirm() async {
+    if (_selectedIds.isEmpty) return;
+    final db = ref.read(databaseProvider);
+    final userId = ref.read(currentUserIdProvider);
+    final target = ref.read(bulkAddTargetProvider(widget.targetTagId)).value;
+    if (target == null) {
+      if (mounted) context.pop();
+      return;
+    }
+    final selected = {..._selectedIds};
+    try {
+      // An Outcome already in the target is not written again.
+      final already = await db.tagDao.outcomeIdsCarryingTag(selected, target.id);
+      final toWrite = selected.difference(already);
+      if (toWrite.isEmpty) {
+        if (mounted) context.pop();
+        return;
+      }
+      if (target.type == 'project') {
+        // The single-Project rule: an Outcome that sat in another Project
+        // moves, and its old link is tombstoned.
+        await db.tagDao.setProjectForOutcomes(toWrite, target.id, userId);
+      } else {
+        await db.tagDao.assignTagToOutcomes(toWrite, target.id, userId);
+      }
+    } catch (_) {
+      // The page and the selection stay: nothing is lost, and the user can
+      // try again.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not add the Outcomes')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    context.pop();
   }
 
   /// The line under a row's title: where the Outcome is now, and what a
@@ -148,7 +192,7 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
               onSelectAll: () => setState(() {
                 _selectedIds = {..._selectedIds, ...selectableIds};
               }),
-              onConfirm: null,
+              onConfirm: _selectedIds.isEmpty ? null : _confirm,
             ),
             Expanded(
               child: visible.isEmpty

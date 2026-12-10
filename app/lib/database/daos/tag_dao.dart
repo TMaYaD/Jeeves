@@ -1053,6 +1053,19 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return written;
   }
 
+  /// The ids in [outcomeIds] that already carry the [tagId] Tag.
+  ///
+  /// A read, not a write: a bulk add asks it which Outcomes to leave alone,
+  /// because an Outcome already in the target is not written again.
+  Future<Set<String>> outcomeIdsCarryingTag(
+      Set<String> outcomeIds, String tagId) async {
+    if (outcomeIds.isEmpty) return <String>{};
+    final rows = await (select(todoTags)
+          ..where((tt) => tt.tagId.equals(tagId) & tt.todoId.isIn(outcomeIds)))
+        .get();
+    return {for (final row in rows) row.todoId};
+  }
+
   /// Removes the [tagId] Tag from every Outcome in [outcomeIds] that holds it,
   /// authoring a tombstone per removed junction (none for an Outcome that never
   /// held it). Returns the ids it was removed from. Same type guard as

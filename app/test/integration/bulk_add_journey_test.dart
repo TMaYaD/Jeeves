@@ -13,10 +13,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/outcome_filter_provider.dart';
+import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/bulk_add/bulk_add_screen.dart';
+import 'package:jeeves/screens/project/project_screen.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
@@ -97,13 +102,28 @@ void main() {
     await db.tagDao.assignTag('o3', 'proj', _userId);
 
     container = ProviderContainer(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        // The Nudge queue would otherwise reach into the Trigger chain and
+        // build a second store; an empty queue keeps the shell quiet.
+        nudgeQueueProvider.overrideWith((ref) => const <RitualId>[]),
+      ],
     );
     addTearDown(container.dispose);
     router = GoRouter(
-      initialLocation: '/',
+      initialLocation: '/projects/proj',
       routes: [
-        GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('home'))),
+        ShellRoute(
+          builder: (_, _, child) => AppShell(child: child),
+          routes: [
+            GoRoute(
+              path: '/projects/:id',
+              builder: (_, state) =>
+                  ProjectScreen(projectTagId: state.pathParameters['id']!),
+            ),
+          ],
+        ),
+        // The bulk add page sits outside the shell, as in router.dart.
         GoRoute(
           path: '/bulk-add/:tagId',
           builder: (_, state) => BulkAddScreen(
@@ -117,7 +137,7 @@ void main() {
   });
   tearDown(() async => db.close());
 
-  Future<void> openPage(WidgetTester tester, {String tagId = 'proj'}) async {
+  Future<void> openApp(WidgetTester tester) async {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -125,6 +145,11 @@ void main() {
       ),
     );
     await _settle(tester);
+  }
+
+  /// Opens the bulk add page for [tagId] over the Project page.
+  Future<void> openPage(WidgetTester tester, {String tagId = 'proj'}) async {
+    await openApp(tester);
     router.push('/bulk-add/$tagId');
     await _untilFound(tester, find.byKey(const Key('bulk_add_search')));
     await _settle(tester);
@@ -136,6 +161,9 @@ void main() {
         .get();
     return {for (final r in rows) r.tagId};
   }
+
+  Future<Todo> row(String todoId) async =>
+      (db.select(db.todos)..where((t) => t.id.equals(todoId))).getSingle();
 
   testWidgets('only the open Outcomes are listed', (tester) async {
     await openPage(tester);
@@ -232,6 +260,49 @@ void main() {
     await _settle(tester);
 
     expect(find.byKey(const Key('bulk_add_search')), findsNothing);
-    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('the Project page offers Bulk add, and it fills the Project',
+      (tester) async {
+    await openApp(tester);
+    await _untilFound(tester, find.byKey(const Key('project_bulk_add')));
+    final before = await row('o1');
+
+    await tester.tap(find.byKey(const Key('project_bulk_add')));
+    await _untilFound(tester, find.byKey(const Key('bulk_add_search')));
+    await _settle(tester);
+
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    await tester.tap(find.text('Order the seeds'));
+    await _settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('bulk_add_confirm')));
+    await _settle(tester);
+
+    // The page is gone, and the Project lists both Outcomes.
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('Order the seeds'), findsOneWidget);
+
+    // The moved Outcome left its old Project.
+    expect(await tagIdsOf('o2'), {'proj'});
+    expect(await tagIdsOf('o1'), {'proj'});
+    // The Outcome already in the Project was not written again.
+    expect(capture.forCollection(todoTagsCollection).where(
+        (op) => op.entityId == todoTagIdFor('o3', 'proj')),
+        isEmpty);
+
+    // Organising stamps nothing.
+    expect((await row('o1')).lastClarifiedAt, before.lastClarifiedAt);
+    expect(capture.forCollection(todosCollection), isEmpty);
+
+    // One write per added Outcome, plus the tombstone of the moved link.
+    final todoTagOps = capture.forCollection(todoTagsCollection);
+    expect(todoTagOps.where((op) => !op.tombstone).map((op) => op.entityId),
+        {todoTagIdFor('o1', 'proj'), todoTagIdFor('o2', 'proj')});
+    expect(todoTagOps.where((op) => op.tombstone).map((op) => op.entityId),
+        {todoTagIdFor('o2', 'other')});
   });
 }

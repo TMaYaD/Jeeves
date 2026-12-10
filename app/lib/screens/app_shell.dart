@@ -118,8 +118,8 @@ class AppShell extends ConsumerWidget {
     // user is in an open session (the shutdown-callout state,
     // #499) — mirroring the Inbox badge: the same route-derived condition,
     // supplied top-down to the bar rather than hand-rolled inside the screen.
-    // The Inbox and Now routes are the two that supply page actions; every
-    // other shell route supplies none.
+    // The Inbox, Now and Project routes are the three that supply page
+    // actions; every other shell route supplies none.
     final showReplan =
         location == '/focus' && ref.watch(hasOpenSessionProvider);
     // While a live Focus, Inbox too full or the Weekly Review holds the Today's
@@ -132,7 +132,19 @@ class AppShell extends ConsumerWidget {
         (head is LiveFocusHead ||
             head is InboxTooFullHead ||
             (head is RitualHead && head.ritual == RitualId.weeklyReview));
-    final pageActions = inboxHoldsCaptures
+    final projectPageActions = projectId != null
+        ? [
+            // Bulk add fills the Project from one searchable list of open
+            // Outcomes (#1070). The page is pushed, so back returns here.
+            AppTitleBarAction(
+              key: const Key('project_bulk_add'),
+              icon: Icons.playlist_add,
+              label: 'Bulk add',
+              onPressed: () => context.push('/bulk-add/$projectId'),
+            ),
+          ]
+        : const <AppTitleBarAction>[];
+    final otherPageActions = inboxHoldsCaptures
         ? [
             // Clarify walks the Inbox one Capture at a time (#1232) — the
             // same flow the Inbox too full Banner opens, at any Inbox size.
@@ -173,6 +185,8 @@ class AppShell extends ConsumerWidget {
                     ),
                   ]
                 : const <AppTitleBarAction>[];
+    // The Project's own action joins the shell's, never replaces it.
+    final pageActions = [...projectPageActions, ...otherPageActions];
 
     return Shortcuts(
       shortcuts: {
