@@ -194,9 +194,9 @@ void main() {
       await _settle(tester);
       drawerKey.currentState!.openDrawer();
       await _settle(tester);
-      expect(find.text('Home'), findsOneWidget,
+      expect(find.textContaining('Home'), findsOneWidget,
           reason: 'the drawer shows the Labels');
-      expect(find.text('Alice'), findsNothing,
+      expect(find.textContaining('Alice'), findsNothing,
           reason: 'the drawer shows no People');
 
       // Waiting For has no Alice group and no Outcome waiting on her.
