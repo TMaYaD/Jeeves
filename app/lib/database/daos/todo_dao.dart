@@ -401,6 +401,49 @@ EXISTS (
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
+  /// Stream of every open Outcome a bulk add to [targetTagId] can offer.
+  ///
+  /// The list is the open Outcomes: not done, not trashed, `next` or `maybe`.
+  /// Each row also carries the Outcome's current Project — an Outcome holds at
+  /// most one — and whether it already carries the target, so a selection page
+  /// can mark the ones already there and name the Project a confirm would move
+  /// the Outcome out of.
+  ///
+  /// [labelTagIds] narrows the list with the same AND semantics as every
+  /// other filtered list.
+  Stream<List<BulkAddCandidate>> watchBulkAddCandidates(
+    String targetTagId, {
+    Set<String> labelTagIds = const {},
+  }) {
+    return customSelect(
+      'SELECT ${todoProjectionSql('todos')}, '
+      "(SELECT pt.tag_id FROM todo_tags pt "
+      "JOIN tags ptag ON ptag.id = pt.tag_id "
+      "WHERE pt.todo_id = todos.id AND ptag.type = 'project' LIMIT 1) "
+      'AS project_tag_id, '
+      "(SELECT ptag.name FROM todo_tags pt "
+      "JOIN tags ptag ON ptag.id = pt.tag_id "
+      "WHERE pt.todo_id = todos.id AND ptag.type = 'project' LIMIT 1) "
+      'AS project_name, '
+      'EXISTS (SELECT 1 FROM todo_tags it '
+      'WHERE it.todo_id = todos.id AND it.tag_id = ?) AS in_target '
+      'FROM todos '
+      'WHERE done_at IS NULL '
+      "AND intent IN ('next', 'maybe') "
+      '${_carriesAllTagsSql(labelTagIds)}'
+      'ORDER BY created_at',
+      variables: [Variable(targetTagId), ...labelTagIds.map(Variable.new)],
+      readsFrom: {todos, todoTags, tags, actions},
+    ).watch().map((rows) => rows
+        .map((row) => BulkAddCandidate(
+              outcome: todos.map(row.data),
+              projectTagId: row.read<String?>('project_tag_id'),
+              projectName: row.read<String?>('project_name'),
+              inTarget: row.read<int>('in_target') == 1,
+            ))
+        .toList());
+  }
+
   /// Stream of "Waiting For" todos.
   ///
   /// Returns non-done, intent='next' todos that have at least one
@@ -2113,6 +2156,30 @@ class _RoutingEffects {
   /// An Action was closed at its Timeboxed limit (issue #49). The `actions`
   /// row changed, so the actions view must be notified.
   bool stoppedAtLimit = false;
+}
+
+/// One open Outcome a bulk add can offer, with the context a selection page
+/// needs beside it: the Project the Outcome currently sits in, and whether it
+/// already carries the target Project or Label.
+class BulkAddCandidate {
+  const BulkAddCandidate({
+    required this.outcome,
+    this.projectTagId,
+    this.projectName,
+    this.inTarget = false,
+  });
+
+  /// The Outcome itself.
+  final Todo outcome;
+
+  /// The id of the Project the Outcome currently belongs to, if any.
+  final String? projectTagId;
+
+  /// The name of that Project, for the row's second line.
+  final String? projectName;
+
+  /// Whether the Outcome already carries the target Project or Label.
+  final bool inTarget;
 }
 
 /// Thrown by [TodoDao.applyRoutingToOutcomes] when a requested Person no
