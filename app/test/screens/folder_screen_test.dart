@@ -38,7 +38,7 @@ void main() {
     tearDown(() async => db.close());
 
     Widget buildScreen() => buildRecordSurfaceApp(db,
-        path: '/projects/proj',
+        path: '/folders/proj',
         screen: const FolderScreen(folderTagId: 'proj'));
 
     testWidgets(
@@ -99,10 +99,10 @@ void main() {
     // nowhere to land. This one does, and the assertions name the destination.
     Widget buildScreenWithNextActions() {
       final router = GoRouter(
-        initialLocation: '/projects/proj',
+        initialLocation: '/folders/proj',
         routes: [
           GoRoute(
-            path: '/projects/proj',
+            path: '/folders/proj',
             builder: (_, _) => const FolderScreen(folderTagId: 'proj'),
           ),
           GoRoute(

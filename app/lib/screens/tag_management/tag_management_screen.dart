@@ -8,7 +8,7 @@ import '../../widgets/capture/capture_action.dart';
 import '../common/tag_management_sheet.dart';
 
 /// The three kinds of entry the user can manage from Settings. Each maps to a
-/// `tags.type` value: Labels are `context` rows, Projects `project`, People
+/// `tags.type` value: Labels are `context` rows, Folders `folder`, People
 /// `person`.
 enum TagManagementKind {
   tags(
@@ -17,9 +17,9 @@ enum TagManagementKind {
     title: 'Labels',
     emptyText: 'No labels yet.',
   ),
-  projects(
+  folders(
     type: folderTagType,
-    routePath: '/manage/projects',
+    routePath: '/manage/folders',
     title: 'Projects',
     emptyText: 'No projects yet.',
   ),

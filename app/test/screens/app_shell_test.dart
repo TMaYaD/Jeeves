@@ -139,7 +139,7 @@ Widget _buildShellOnly({
                         builder: (_, _) => const Scaffold(body: Text('Places body')),
                       ),
                       GoRoute(
-                        path: '/projects/:id',
+                        path: '/folders/:id',
                         builder: (_, state) => Scaffold(
                             body: Text('Project body ${state.pathParameters['id']}')),
                       ),
@@ -590,7 +590,7 @@ void main() {
         '/inbox',
         '/focus',
         '/habits',
-        '/projects/p1',
+        '/folders/p1',
       ]) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));
         await tester.pump();

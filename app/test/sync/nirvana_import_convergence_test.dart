@@ -104,7 +104,7 @@ void main() {
 
     final result = await _import(a.domain);
     expect(result.importedCount, 3);
-    expect(result.projectTagsCreated, 1);
+    expect(result.folderTagsCreated, 1);
 
     await workspace.syncAll();
 

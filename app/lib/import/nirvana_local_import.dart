@@ -8,7 +8,7 @@
 ///
 /// **A batch is the transaction and the capturing scope.**
 /// [nirvanaImportTaskBatchSize] tasks commit their rows and author their ops
-/// together, then the next batch opens a fresh scope; the project-tag prologue
+/// together, then the next batch opens a fresh scope; the Folder-tag prologue
 /// is a scope of its own. The import is
 /// *not* all-or-nothing across the file, deliberately: `GtdDatabase.capturing`
 /// emits only after its transaction commits, and until each op is signed and
@@ -21,7 +21,7 @@
 /// converges on the same entities and completes what was left. Nothing surfaces
 /// that state to the user yet (issue #642).
 ///
-/// A consequence worth stating: the prologue commits project tags before any
+/// A consequence worth stating: the prologue commits Folder tags before any
 /// task batch, so an interruption between them leaves Tags with no Tasks. That
 /// is harmless — an empty Tag converges on peers like any other entity — and it
 /// resolves on the re-run.
@@ -56,13 +56,13 @@ class ImportResult {
   const ImportResult({
     required this.importedCount,
     required this.skippedCount,
-    required this.projectTagsCreated,
+    required this.folderTagsCreated,
     this.failedRecords = const <ImportFailure>[],
   });
 
   final int importedCount;
   final int skippedCount;
-  final int projectTagsCreated;
+  final int folderTagsCreated;
 
   /// Records the import could not take, each named with the reason.
   ///
@@ -143,56 +143,56 @@ Future<ImportResult> importNirvanaLocally({
 
   if (items.isEmpty) {
     return ImportResult(
-        importedCount: 0, skippedCount: skipped, projectTagsCreated: 0);
+        importedCount: 0, skippedCount: skipped, folderTagsCreated: 0);
   }
 
-  // Build project lookups from parsed items.
-  // JSON format: nirvana item UUID → project name
-  final idToProject = <String, String>{};
-  // CSV format: project name → project name
-  final nameToProject = <String, String>{};
-  final allProjectNames = <String>{};
+  // Build Folder lookups from parsed items.
+  // JSON format: nirvana item UUID → Folder name
+  final idToFolder = <String, String>{};
+  // CSV format: Folder name → Folder name
+  final nameToFolder = <String, String>{};
+  final allFolderNames = <String>{};
 
   for (final item in items) {
     if (item.type == 'project') {
-      allProjectNames.add(item.name);
-      idToProject[item.id] = item.name;
-      nameToProject[item.name] = item.name;
+      allFolderNames.add(item.name);
+      idToFolder[item.id] = item.name;
+      nameToFolder[item.name] = item.name;
     }
   }
 
   int importedCount = 0;
-  int projectTagsCreated = 0;
+  int folderTagsCreated = 0;
 
   // In-memory caches for tag ids — avoids redundant SELECTs when the same tag
   // appears on many tasks. They live **outside** the scopes so they survive
   // across batch boundaries; the tags themselves were committed by an earlier
   // scope, so a later batch's junction rows always reference live rows.
-  final projectTagIds = <String, String>{};
+  final folderTagIds = <String, String>{};
   final contextTagIds = <String, String>{};
   final personTagIds = <String, String>{};
 
-  // --- Scope 1: project tags ---
+  // --- Scope 1: Folder tags ---
   await db.capturing(() async {
     final existingTagRows = await (db.select(db.tags)
           ..where((t) => t.type.equals(folderTagType)))
         .get();
-    final existingProjectNames = {for (final t in existingTagRows) t.name};
+    final existingFolderNames = {for (final t in existingTagRows) t.name};
 
-    // Map project name → tag id (pre-existing OR newly inserted).
-    projectTagIds.addAll({
+    // Map Folder name → tag id (pre-existing OR newly inserted).
+    folderTagIds.addAll({
       for (final t in existingTagRows) t.name: t.id,
     });
 
-    for (final projectName in allProjectNames) {
-      if (!existingProjectNames.contains(projectName)) {
+    for (final folderName in allFolderNames) {
+      if (!existingFolderNames.contains(folderName)) {
         final tagId = await db.tagDao.findOrCreateTag(
-          projectName,
+          folderName,
           folderTagType,
           userId,
         );
-        projectTagIds[projectName] = tagId;
-        projectTagsCreated++;
+        folderTagIds[folderName] = tagId;
+        folderTagsCreated++;
       }
     }
   });
@@ -220,9 +220,9 @@ Future<ImportResult> importNirvanaLocally({
             item,
             userId: userId,
             now: now,
-            idToProject: idToProject,
-            nameToProject: nameToProject,
-            projectTagIds: projectTagIds,
+            idToFolder: idToFolder,
+            nameToFolder: nameToFolder,
+            folderTagIds: folderTagIds,
             contextTagIds: contextTagIds,
             personTagIds: personTagIds,
           );
@@ -321,17 +321,17 @@ Future<ImportResult> importNirvanaLocally({
           await db.todoDao.setIntent(todoId, Intent.trash, now: now);
         }
 
-        // Resolve project tag for this task.
-        String? projectTagId;
-        if (item.parentId != null && idToProject.containsKey(item.parentId)) {
-          projectTagId = projectTagIds[idToProject[item.parentId]!];
+        // Resolve the Folder tag for this task.
+        String? folderTagId;
+        if (item.parentId != null && idToFolder.containsKey(item.parentId)) {
+          folderTagId = folderTagIds[idToFolder[item.parentId]!];
         } else if (item.parentName != null &&
-            nameToProject.containsKey(item.parentName)) {
-          projectTagId = projectTagIds[nameToProject[item.parentName]!];
+            nameToFolder.containsKey(item.parentName)) {
+          folderTagId = folderTagIds[nameToFolder[item.parentName]!];
         }
 
-        if (projectTagId != null) {
-          await db.tagDao.assignTag(todoId, projectTagId, userId);
+        if (folderTagId != null) {
+          await db.tagDao.assignTag(todoId, folderTagId, userId);
         }
 
         // Upsert generic (context) tags.
@@ -357,7 +357,7 @@ Future<ImportResult> importNirvanaLocally({
   return ImportResult(
     importedCount: importedCount,
     skippedCount: skipped,
-    projectTagsCreated: projectTagsCreated,
+    folderTagsCreated: folderTagsCreated,
   );
 }
 
@@ -375,9 +375,9 @@ Future<void> _importInboxCapture(
   NirvanaItem item, {
   required String userId,
   required DateTime now,
-  required Map<String, String> idToProject,
-  required Map<String, String> nameToProject,
-  required Map<String, String> projectTagIds,
+  required Map<String, String> idToFolder,
+  required Map<String, String> nameToFolder,
+  required Map<String, String> folderTagIds,
   required Map<String, String> contextTagIds,
   required Map<String, String> personTagIds,
 }) async {
@@ -404,16 +404,16 @@ Future<void> _importInboxCapture(
     updateColumns: exportOwnedColumns,
   );
 
-  // Project tag hint.
-  String? projectTagId;
-  if (item.parentId != null && idToProject.containsKey(item.parentId)) {
-    projectTagId = projectTagIds[idToProject[item.parentId]!];
+  // Folder tag hint.
+  String? folderTagId;
+  if (item.parentId != null && idToFolder.containsKey(item.parentId)) {
+    folderTagId = folderTagIds[idToFolder[item.parentId]!];
   } else if (item.parentName != null &&
-      nameToProject.containsKey(item.parentName)) {
-    projectTagId = projectTagIds[nameToProject[item.parentName]!];
+      nameToFolder.containsKey(item.parentName)) {
+    folderTagId = folderTagIds[nameToFolder[item.parentName]!];
   }
-  if (projectTagId != null) {
-    await db.captureDao.assignTagHint(captureId, projectTagId, userId);
+  if (folderTagId != null) {
+    await db.captureDao.assignTagHint(captureId, folderTagId, userId);
   }
 
   // Context (generic) tag hints.

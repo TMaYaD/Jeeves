@@ -38,9 +38,9 @@ const Map<String, String> shellRouteTitles = {
   '/trash': 'Trash',
 };
 
-/// The Project tag id in a `/projects/:id` location, else null.
-String? projectIdFromLocation(String location) {
-  const prefix = '/projects/';
+/// The Folder tag id in a `/folders/:id` location, else null.
+String? folderIdFromLocation(String location) {
+  const prefix = '/folders/';
   return location.startsWith(prefix) ? location.substring(prefix.length) : null;
 }
 
@@ -80,17 +80,17 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.path;
-    final projectId = projectIdFromLocation(location);
-    final projectName = projectId == null
+    final folderId = folderIdFromLocation(location);
+    final folderName = folderId == null
         ? null
         : ref
             .watch(folderTagsProvider)
             .asData
             ?.value
-            .where((t) => t.id == projectId)
+            .where((t) => t.id == folderId)
             .map((t) => t.name)
             .firstOrNull;
-    final title = projectName ?? shellRouteTitles[location] ?? '';
+    final title = folderName ?? shellRouteTitles[location] ?? '';
 
     // The sidebar filters narrow these routes' lists, so these are the routes
     // that carry the funnel and the filter sidebar.
@@ -359,10 +359,10 @@ class CustomDrawer extends ConsumerWidget {
                         title: Text(t.name,
                             style: const TextStyle(
                                 fontSize: 14, color: Color(0xFF374151))),
-                        selected: location == '/projects/${t.id}',
+                        selected: location == '/folders/${t.id}',
                         selectedTileColor: const Color(0xFFEFF6FF),
                         onTap: () {
-                          context.go('/projects/${t.id}');
+                          context.go('/folders/${t.id}');
                           Navigator.pop(context);
                         },
                       )),

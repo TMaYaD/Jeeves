@@ -175,7 +175,7 @@ final appRouter = GoRouter(
           builder: (context, state) => const TimePageScreen(),
         ),
         GoRoute(
-          path: '/projects/:id',
+          path: '/folders/:id',
           builder: (context, state) =>
               FolderScreen(folderTagId: state.pathParameters['id']!),
         ),

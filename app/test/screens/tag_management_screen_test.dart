@@ -60,7 +60,7 @@ void main() {
     await _tag(db, 'p1', 'Garden', 'folder');
     await _tag(db, 'w1', 'work', 'context');
     await _tag(db, 'a1', 'Alice', 'person');
-    await pump(tester, TagManagementKind.projects);
+    await pump(tester, TagManagementKind.folders);
     expect(find.text('Garden'), findsOneWidget);
     expect(find.text('work'), findsNothing);
     expect(find.text('Alice'), findsNothing);
@@ -71,7 +71,7 @@ void main() {
     await _tag(db, 'p1', 'Garden', 'folder');
     await _tag(db, 'w1', 'work', 'context');
 
-    await pump(tester, TagManagementKind.projects);
+    await pump(tester, TagManagementKind.folders);
     await tester.tap(find.byKey(const Key('tag_management_row_p1')));
     await _settle(tester);
     expect(find.text('Recolour'), findsNothing);

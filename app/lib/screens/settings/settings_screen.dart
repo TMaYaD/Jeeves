@@ -204,7 +204,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               leading: Icon(
                 switch (kind) {
                   TagManagementKind.tags => Icons.label_outline,
-                  TagManagementKind.projects => Icons.folder_outlined,
+                  TagManagementKind.folders => Icons.folder_outlined,
                   TagManagementKind.people => Icons.people_outline,
                 },
                 color: const Color(0xFF9CA3AF),

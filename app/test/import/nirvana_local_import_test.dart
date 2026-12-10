@@ -65,7 +65,7 @@ void main() {
 
       expect(result.importedCount, 4); // 4 tasks (project is skipped as task)
       expect(result.skippedCount, 0);
-      expect(result.projectTagsCreated, 1);
+      expect(result.folderTagsCreated, 1);
     });
 
     test('project tag is created and assigned to child tasks', () async {
@@ -199,7 +199,7 @@ void main() {
       );
 
       expect(result.importedCount, 0);
-      expect(result.projectTagsCreated, 0);
+      expect(result.folderTagsCreated, 0);
     });
 
     test('Inbox state → a Capture (not a clarified=false todo), issue #184',
@@ -410,7 +410,7 @@ void main() {
 
       expect(result.importedCount, 4); // 4 tasks; project not counted
       expect(result.skippedCount, 2); // cancelled + deleted
-      expect(result.projectTagsCreated, 1);
+      expect(result.folderTagsCreated, 1);
     });
 
     test('parent-child relationship resolved via parentid', () async {
@@ -451,8 +451,8 @@ void main() {
         db: db,
       );
 
-      expect(first.projectTagsCreated, 1);
-      expect(second.projectTagsCreated, 0);
+      expect(first.folderTagsCreated, 1);
+      expect(second.folderTagsCreated, 0);
 
       final tags = await db.tagDao.watchByType('folder').first;
       expect(tags.length, 1);
