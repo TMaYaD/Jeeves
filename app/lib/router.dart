@@ -7,6 +7,7 @@ import 'screens/add_to_plan/add_to_plan_screen.dart';
 import 'screens/app_shell.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/register_screen.dart';
+import 'screens/bulk_add/bulk_add_screen.dart';
 import 'screens/done/done_screen.dart';
 import 'screens/enrolment/enrolment_ceremony_screen.dart';
 import 'screens/habits/habit_calendar_screen.dart';
@@ -245,6 +246,18 @@ final appRouter = GoRouter(
       builder: (context, state) => const ActiveFocusScreen(),
     ),
     GoRoute(path: '/import', builder: (context, state) => const ImportScreen()),
-    GoRoute(path: '/search', builder: (context, state) => const SearchScreen()),
+    GoRoute(
+      path: '/search',
+      builder: (context, state) => const SearchScreen(),
+    ),
+    // The bulk add page: fill a Project or a Label from one searchable list.
+    // Outside the shell, like /search: it is a page over the list the user
+    // came from, not a place in the app.
+    GoRoute(
+      path: BulkAddScreen.routePath,
+      builder: (context, state) => BulkAddScreen(
+        targetTagId: state.pathParameters['tagId']!,
+      ),
+    ),
   ],
 );

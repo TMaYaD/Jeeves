@@ -1,0 +1,237 @@
+/// Journey: the bulk add page — fill a Project or a Label from one
+/// searchable, filterable list of open Outcomes.
+///
+/// The real page inside a real router, over a real in-memory database and a
+/// recording op-capture seam.
+@TestOn('!browser')
+library;
+
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/outcome_filter_provider.dart';
+import 'package:jeeves/screens/bulk_add/bulk_add_screen.dart';
+import 'package:jeeves/sync/collection_codecs.dart';
+import 'package:jeeves/sync/domain_op_capture.dart';
+import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
+
+import '../test_helpers.dart';
+
+const _userId = 'local';
+
+Future<void> _settle(WidgetTester tester, [int frames = 6]) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _untilFound(
+  WidgetTester tester,
+  Finder finder, {
+  int rounds = 20,
+}) async {
+  for (var i = 0; i < rounds && finder.evaluate().isEmpty; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  late RecordingDomainOpCapture capture;
+  late GtdDatabase db;
+  late ProviderContainer container;
+  late GoRouter router;
+
+  setUp(() async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    capture = RecordingDomainOpCapture();
+    db = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
+    for (final (id, name, type) in const [
+      ('proj', 'Garden', 'project'),
+      ('other', 'Kitchen', 'project'),
+      ('home', 'Home', 'context'),
+    ]) {
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: Value(id),
+        name: Value(name),
+        type: Value(type),
+        userId: const Value(_userId),
+      ));
+    }
+    final now = DateTime.utc(2026, 7, 28, 9);
+    Future<void> outcome(
+      String id,
+      String title, {
+      String intent = 'next',
+      bool done = false,
+      String? energyLevel,
+    }) async {
+      await db.into(db.todos).insert(TodosCompanion(
+            id: Value(id),
+            title: Value(title),
+            intent: Value(intent),
+            doneAt: Value(done ? '2026-07-28T10:00:00.000Z' : null),
+            energyLevel: Value(energyLevel),
+            userId: const Value(_userId),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+    }
+
+    await outcome('o1', 'Paint the fence', energyLevel: 'low');
+    await outcome('o2', 'Order the seeds', intent: 'maybe');
+    await outcome('o3', 'Fix the tap');
+    await outcome('o4', 'Old chore', intent: 'trash');
+    await outcome('o5', 'Finished chore', done: true);
+    // o2 sits in another Project; o3 already sits in the target.
+    await db.tagDao.assignTag('o2', 'other', _userId);
+    await db.tagDao.assignTag('o3', 'proj', _userId);
+
+    container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+    router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('home'))),
+        GoRoute(
+          path: '/bulk-add/:tagId',
+          builder: (_, state) => BulkAddScreen(
+            targetTagId: state.pathParameters['tagId']!,
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    capture.clear();
+  });
+  tearDown(() async => db.close());
+
+  Future<void> openPage(WidgetTester tester, {String tagId = 'proj'}) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await _settle(tester);
+    router.push('/bulk-add/$tagId');
+    await _untilFound(tester, find.byKey(const Key('bulk_add_search')));
+    await _settle(tester);
+  }
+
+  Future<Set<String>> tagIdsOf(String todoId) async {
+    final rows = await (db.select(db.todoTags)
+          ..where((tt) => tt.todoId.equals(todoId)))
+        .get();
+    return {for (final r in rows) r.tagId};
+  }
+
+  testWidgets('only the open Outcomes are listed', (tester) async {
+    await openPage(tester);
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('Order the seeds'), findsOneWidget);
+    expect(find.text('Fix the tap'), findsOneWidget);
+    expect(find.text('Old chore'), findsNothing);
+    expect(find.text('Finished chore'), findsNothing);
+  });
+
+  testWidgets('an Outcome already in the target is marked and cannot be ticked',
+      (tester) async {
+    await openPage(tester);
+    expect(find.text('Already in Garden'), findsOneWidget);
+    final checkbox = tester.widget<Checkbox>(
+      find.descendant(
+        of: find.byKey(const Key('bulk_add_row_o3')),
+        matching: find.byType(Checkbox),
+      ),
+    );
+    expect(checkbox.value, isTrue);
+    expect(checkbox.onChanged, isNull);
+    // Tapping it changes nothing.
+    await tester.tap(find.text('Fix the tap'));
+    await _settle(tester);
+    expect(find.text('0 selected'), findsOneWidget);
+  });
+
+  testWidgets('an Outcome in another Project says it moves here',
+      (tester) async {
+    await openPage(tester);
+    expect(find.text('In Kitchen · moves here'), findsOneWidget);
+  });
+
+  testWidgets('search narrows the list and keeps the selection', (tester) async {
+    await openPage(tester);
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+
+    await tester.enterText(
+        find.byKey(const Key('bulk_add_search')), 'seeds');
+    await _settle(tester);
+    expect(find.text('Order the seeds'), findsOneWidget);
+    expect(find.text('Paint the fence'), findsNothing);
+    // The Outcome that is out of view is still selected.
+    expect(find.text('1 selected'), findsOneWidget);
+
+    // Clearing the search brings it back, still selected.
+    await tester.enterText(find.byKey(const Key('bulk_add_search')), '');
+    await _settle(tester);
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('1 selected'), findsOneWidget);
+  });
+
+  testWidgets('an energy filter narrows the list and keeps the selection',
+      (tester) async {
+    await openPage(tester);
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('energy_filter_low')));
+    await _settle(tester);
+    expect(container.read(energyFilterProvider), contains('low'));
+
+    // Only the low-energy Outcome is left, and the selection survives.
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('Order the seeds'), findsNothing);
+    expect(find.text('1 selected'), findsOneWidget);
+  });
+
+  testWidgets('back writes nothing', (tester) async {
+    await openPage(tester);
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+
+    expect(await tagIdsOf('o1'), isEmpty);
+    expect(capture.forCollection(todoTagsCollection), isEmpty);
+    expect(capture.forCollection(todosCollection), isEmpty);
+  });
+
+  testWidgets('a deleted target pops the page', (tester) async {
+    await openPage(tester);
+    expect(find.byKey(const Key('bulk_add_search')), findsOneWidget);
+
+    await tester.runAsync(() => db.tagDao.deleteTag('proj'));
+    await _settle(tester);
+
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+  });
+}

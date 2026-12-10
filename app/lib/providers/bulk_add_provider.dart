@@ -1,10 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/todo_dao.dart' show BulkAddCandidate;
-import '../database/gtd_database.dart' show Todo;
+import '../database/gtd_database.dart' show Tag, Todo;
 import 'database_provider.dart';
 import 'outcome_filter_provider.dart';
 import 'tag_filter_provider.dart';
+
+/// The Tag a bulk add is filling: the Project or the Label the Outcomes will
+/// join. Null when the Tag is gone (deleted or merged away).
+final bulkAddTargetProvider =
+    StreamProvider.autoDispose.family<Tag?, String>((ref, tagId) {
+  final db = ref.watch(databaseProvider);
+  return db.tagDao.watchTagById(tagId);
+});
 
 /// The open Outcomes a bulk add to [targetTagId] can offer.
 ///

@@ -172,6 +172,25 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     });
   }
 
+  /// Stream of the Tag with [tagId], or null when it is gone (deleted or
+  /// merged away).
+  Stream<Tag?> watchTagById(String tagId) {
+    return customSelect(
+      'SELECT tags.id, tags.name, tags.color, tags.type, tags.user_id '
+      'FROM tags WHERE tags.id = ?',
+      variables: [Variable(tagId)],
+      readsFrom: {tags},
+    ).watchSingleOrNull().map((row) => row == null
+        ? null
+        : Tag(
+            id: row.read<String>('id'),
+            name: row.read<String>('name'),
+            color: row.readNullable<String>('color'),
+            type: row.read<String>('type'),
+            userId: row.read<String>('user_id'),
+          ));
+  }
+
   /// Stream of tags of [type] paired with their active-task count.
   ///
   /// "Active" means done_at IS NULL (Inbox Captures are not todos).  Tags
