@@ -45,7 +45,7 @@ once, under its own synced preference (see SYNC.md). A Daily Planning sitting co
 it walked, so an item walked again counts again; the Weekly Review counts each
 item of a walked step once. A budget is filled from one pool
 across all steps, in rank order, and stops at the first item that does not
-fit: 30 minutes holds 10 Captures and 20 Outcomes. Selection preserves the
+fit: 30 minutes holds 10 Captures and 20 Outcomes at the default costs. Selection preserves the
 existing order within each step. The ranker is replaceable through
 `periodicReviewRankerProvider`.
 

@@ -364,6 +364,14 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// twice writes the same key.
   String? _sittingId;
 
+  /// How many Captures this sitting walked, each counted once.
+  ///
+  /// The cursor alone cannot say: after the last Capture the user can go
+  /// Back and then Skip, which leaves the cursor before the end of the
+  /// snapshot and would report one Capture fewer than the user walked.
+  /// This keeps the highest position the walk reached.
+  int _capturesWalked = 0;
+
   @override
   PeriodicReviewState build() => const PeriodicReviewState();
 
@@ -628,6 +636,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
       }
       // The clock starts with the sitting, not with the screen: a session
       // begun from the intro is on screen from here on.
+      _capturesWalked = 0;
       _sittingId ??= uuid.v4();
       _resumeSittingClock();
       await advanceStep();
@@ -652,8 +661,11 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   // Per-item navigation
   // ---------------------------------------------------------------------------
 
-  void advanceInbox() =>
-      state = state.copyWith(inboxNav: state.inboxNav.next());
+  void advanceInbox() {
+    final nav = state.inboxNav.next();
+    _capturesWalked = nav.index > _capturesWalked ? nav.index : _capturesWalked;
+    state = state.copyWith(inboxNav: nav);
+  }
 
   /// Sets the rest of the inbox snapshot aside: the cursor jumps to the end
   /// of the snapshot and the walk is over.
@@ -666,8 +678,13 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// This is the Process Inbox footer's Skip. Routing and the n-m "Done with
   /// this Capture" verdict still advance one Capture at a time
   /// ([advanceInbox]).
-  void skipInbox() =>
-      state = state.copyWith(inboxNav: state.inboxNav.skipRest());
+  void skipInbox() {
+    // The Captures the Skip sets aside were not walked; the ones before
+    // them were, and they keep their count.
+    final walked = state.inboxNav.index;
+    if (walked > _capturesWalked) _capturesWalked = walked;
+    state = state.copyWith(inboxNav: state.inboxNav.skipRest());
+  }
 
   void previousInbox() {
     if (!state.inboxNav.canGoBack) return;
@@ -906,13 +923,9 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   }
 
   /// How many Captures this sitting handled: the ones the inbox walk
-  /// reached. Captures the Skip set aside were not handled.
-  int get _capturesHandled {
-    final nav = state.inboxNav;
-    final skippedFrom = nav.skippedFromIndex;
-    if (skippedFrom != null) return skippedFrom;
-    return nav.index.clamp(0, nav.length);
-  }
+  /// reached, each counted once. Captures the Skip set aside were not
+  /// handled.
+  int get _capturesHandled => _capturesWalked;
 
   /// How many Outcomes this sitting handled: the Bypassed ones it decided,
   /// plus every Outcome in the steps it walked.
@@ -1025,6 +1038,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     _captureCreatedAtCache.clear();
     _sittingClock.reset();
     _sittingId = null;
+    _capturesWalked = 0;
     _loadingInboxSnapshot = false;
     _loadingBypassedSnapshot = false;
     _loadingWaitingForSnapshot = false;

@@ -79,10 +79,14 @@ void main() {
     return null;
   }
 
-  /// Lets the record's write settle.
+  /// Waits for the sitting's record to be written.
+  ///
+  /// The write is real, asynchronous work, so it is polled for rather than
+  /// waited out with a fixed sleep. The bound keeps a missing record a
+  /// failure instead of a hang.
   Future<void> settle() async {
     await container.read(syncedPreferencesProvider.future);
-    for (var attempt = 0; attempt < 20; attempt++) {
+    for (var attempt = 0; attempt < 100 && recordedPace() == null; attempt++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   }
@@ -196,5 +200,31 @@ void main() {
     await settle();
 
     expect(recordedPace()!.captureCount, 2);
+  });
+
+  test('Captures walked before going Back and skipping are still handled',
+      () async {
+    for (var index = 0; index < 5; index++) {
+      await insertCapture('c$index');
+    }
+    final notifier = container.read(periodicReviewProvider.notifier);
+    notifier.onReviewScreenMounted();
+    await notifier.loadAllSnapshots();
+    await notifier.startSession();
+
+    for (var index = 0; index < 5; index++) {
+      now = now.add(const Duration(minutes: 1));
+      notifier.advanceInbox();
+    }
+
+    // The user goes Back from the end of the walk and then skips the rest.
+    // The five Captures they walked were handled, whatever the cursor says
+    // afterwards.
+    notifier.previousInbox();
+    notifier.skipInbox();
+    await reachSummary(notifier);
+    await settle();
+
+    expect(recordedPace()!.captureCount, 5);
   });
 }

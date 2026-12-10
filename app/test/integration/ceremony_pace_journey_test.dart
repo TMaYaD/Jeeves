@@ -41,7 +41,9 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     storeDirectory = await Directory.systemTemp.createTemp('ceremony-pace-');
+    addTearDown(() => storeDirectory.delete(recursive: true));
     db = GtdDatabase(NativeDatabase(File('${storeDirectory.path}/review.sqlite')));
+    addTearDown(db.close);
     now = DateTime.utc(2026, 1, 1, 9);
     container = ProviderContainer(
       overrides: [
@@ -51,6 +53,7 @@ void main() {
         clockProvider.overrideWithValue(() => now),
       ],
     );
+    addTearDown(container.dispose);
     await container.read(syncedPreferencesProvider.future);
     final base = DateTime.utc(2026, 1, 1);
 
@@ -91,13 +94,7 @@ void main() {
       GoRoute(path: '/review', builder: (_, _) => const PeriodicReviewScreen()),
       GoRoute(path: '/inbox', builder: (_, _) => const Scaffold(body: Text('Home'))),
     ]);
-  });
-
-  tearDown(() async {
-    router.dispose();
-    container.dispose();
-    await db.close();
-    await storeDirectory.delete(recursive: true);
+    addTearDown(router.dispose);
   });
 
   Future<void> mount(WidgetTester tester) async {

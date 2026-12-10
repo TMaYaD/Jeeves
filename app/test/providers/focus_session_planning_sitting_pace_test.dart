@@ -79,10 +79,14 @@ void main() {
     return null;
   }
 
-  /// Lets the record's write settle.
+  /// Waits for the sitting's record to be written.
+  ///
+  /// The write is real, asynchronous work, so it is polled for rather than
+  /// waited out with a fixed sleep. The bound keeps a missing record a
+  /// failure instead of a hang.
   Future<void> settle() async {
     await container.read(syncedPreferencesProvider.future);
-    for (var attempt = 0; attempt < 20; attempt++) {
+    for (var attempt = 0; attempt < 100 && recordedPace() == null; attempt++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   }
