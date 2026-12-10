@@ -23,10 +23,15 @@ import 'package:jeeves/database/daos/habit_dao.dart' show HabitCommitmentDraft;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart'
     show HabitRepeatKind, habitDayKey;
+import 'package:jeeves/models/habit_days.dart' show parseHabitDay;
+import 'package:jeeves/models/habit_progress.dart' show HabitHistory;
+import 'package:jeeves/models/habit_for_day.dart' show isHabitForDay;
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/arrival_notification_settings.dart';
 import 'package:jeeves/providers/arrival_snapshot_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/habit_progress_provider.dart'
+    show habitHistoriesProvider;
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/screens/place_page/place_page_screen.dart';
 import 'package:jeeves/services/arrival_notifications.dart';
@@ -150,6 +155,21 @@ void main() {
     await seedCurrentAction(db, outcomeId: id, text: 'do $title', userId: _userId);
     final actionId = (await db.actionDao.getCurrentAction(id))!.id;
     await db.actionDao.setNamedPlace(actionId, placeId);
+  }
+
+  /// Waits until the Habit histories hold what [done] looks for.
+  Future<void> waitUntilHistoriesShow(
+    bool Function(List<HabitHistory> histories) done,
+    String what,
+  ) async {
+    for (var i = 0; i < 800; i++) {
+      final histories =
+          container.read(habitHistoriesProvider).asData?.value ??
+              const <HabitHistory>[];
+      if (done(histories)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    fail('the Habit histories never held $what');
   }
 
   Future<void> waitForSnapshot(bool Function(ArrivalSnapshot) done) async {
@@ -298,6 +318,8 @@ void main() {
 
   group('Habits due at the Place', () {
     final todayKey = habitDayKey(start.toLocal());
+    // The day the arrival comes on, as the background code reads it.
+    final today = parseHabitDay(todayKey)!;
 
     Future<String> createHabitAt(
       String title,
@@ -378,7 +400,7 @@ void main() {
       final habitId = await createHabitAt('Workout', gymId);
       await container.read(arrivalPlaceIdsProvider.notifier).turnOn(gymId);
       await waitForSnapshot((s) => s.places.any(
-          (p) => p.dueHabits.any((h) => h.forDayKeys.contains(todayKey))));
+          (p) => p.dueHabits.any((h) => isHabitForDay(h.rule, day: today))));
 
       await db.habitDao.addCheckIn(
         habitId: habitId,
@@ -387,10 +409,141 @@ void main() {
         now: start,
       );
       await waitForSnapshot((s) => s.places.any(
-          (p) => p.dueHabits.every((h) => !h.forDayKeys.contains(todayKey))));
+          (p) => p.dueHabits.every((h) => !isHabitForDay(h.rule, day: today))));
 
       await event(gymId, enter: true, atMinute: 0);
       expect(sink.shown, isEmpty);
+    });
+
+    test('an arrival days later names the Habit with the Outcomes due',
+        () async {
+      final storeId = await createPlace('Hardware store', 52.3702);
+      await createOutcomeAt('o-screws', 'Buy screws', storeId);
+      await createHabitAt('Workout', storeId);
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(storeId);
+      await waitForSnapshot((s) =>
+          s.places.any((p) => p.dueCount == 1 && p.dueHabits.isNotEmpty));
+
+      // Eight days after the snapshot was written.
+      await event(storeId, enter: true, atMinute: 8 * 24 * 60);
+
+      expect(sink.shown, hasLength(1));
+      expect(sink.shown.single.body, contains('One Habit and one Outcome await'));
+      expect(sink.shown.single.body, contains('Workout, Buy screws'));
+    });
+
+    test('a Habit per week is counted days later', () async {
+      final gymId = await switchedOnGym();
+      await createHabitAt(
+        'Workout',
+        gymId,
+        commitment: const HabitCommitmentDraft(
+          repeatKind: HabitRepeatKind.timesPerWeek,
+          timesPerPeriod: 3,
+        ),
+      );
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(gymId);
+      await waitForSnapshot((s) => s.places.any((p) => p.dueHabits.isNotEmpty));
+
+      // Ten days after the snapshot was written.
+      await event(gymId, enter: true, atMinute: 10 * 24 * 60);
+
+      expect(sink.shown, hasLength(1));
+      expect(sink.shown.single.body, contains('One Habit awaits'));
+    });
+
+    test('a Habit per month is counted while its period is open', () async {
+      final gymId = await switchedOnGym();
+      final habitId = await createHabitAt(
+        'Workout',
+        gymId,
+        commitment: const HabitCommitmentDraft(
+          repeatKind: HabitRepeatKind.timesPerMonth,
+          timesPerPeriod: 2,
+        ),
+      );
+      // Done twice this month, so the month is met.
+      await db.habitDao.addCheckIn(
+        habitId: habitId,
+        userId: _userId,
+        countsForDay: todayKey,
+        now: start,
+      );
+      await db.habitDao.addCheckIn(
+        habitId: habitId,
+        userId: _userId,
+        countsForDay: todayKey,
+        now: start,
+      );
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(gymId);
+      await waitForSnapshot((s) => s.places.any((p) => p.dueHabits.isNotEmpty));
+
+      // Two days later: still the same month, and the month is met.
+      await event(gymId, enter: true, atMinute: 2 * 24 * 60);
+      expect(sink.shown, isEmpty);
+
+      // Out, and back in the next month: the month is open again.
+      await event(gymId, enter: false, atMinute: 3 * 24 * 60);
+      await event(gymId, enter: true, atMinute: 8 * 24 * 60);
+      expect(sink.shown, hasLength(1));
+      expect(sink.shown.single.body, contains('One Habit awaits'));
+    });
+
+    test('a Habit archived says nothing days later', () async {
+      final gymId = await switchedOnGym();
+      final habitId = await createHabitAt('Workout', gymId);
+      await db.habitDao.archive(
+        habitId: habitId,
+        userId: _userId,
+        today: todayKey,
+        now: start,
+      );
+      await waitUntilHistoriesShow(
+        (histories) => histories.any((history) =>
+            history.habit.id == habitId &&
+            history.inactivePeriods.any((period) => period.kind == 'archived')),
+        'the archive in the Habit histories',
+      );
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(gymId);
+      await waitForSnapshot((s) => s.places.any((p) => p.id == gymId));
+
+      await event(gymId, enter: true, atMinute: 9 * 24 * 60);
+      expect(sink.shown, isEmpty);
+    });
+
+    test('a Habit paused until a later day says nothing while it is paused',
+        () async {
+      final gymId = await switchedOnGym();
+      final habitId = await createHabitAt('Workout', gymId);
+      final resumesOn = habitDayKey(
+        DateTime.utc(today.year, today.month, today.day + 3),
+      );
+      await db.habitDao.pause(
+        habitId: habitId,
+        userId: _userId,
+        today: todayKey,
+        now: start,
+        resumesOn: resumesOn,
+      );
+      await waitUntilHistoriesShow(
+        (histories) => histories.any((history) =>
+            history.habit.id == habitId &&
+            history.inactivePeriods.any((period) =>
+                period.startsOn == todayKey && period.endsBefore == resumesOn)),
+        'the pause in the Habit histories',
+      );
+      await container.read(arrivalPlaceIdsProvider.notifier).turnOn(gymId);
+      await waitForSnapshot((s) => s.places.any((p) => p.dueHabits.isNotEmpty));
+
+      // The day after: the Habit is paused.
+      await event(gymId, enter: true, atMinute: 24 * 60);
+      expect(sink.shown, isEmpty);
+
+      // Nine days later: the Habit is active again.
+      await event(gymId, enter: false, atMinute: 2 * 24 * 60);
+      await event(gymId, enter: true, atMinute: 9 * 24 * 60);
+      expect(sink.shown, hasLength(1));
+      expect(sink.shown.single.body, contains('One Habit awaits'));
     });
   });
 

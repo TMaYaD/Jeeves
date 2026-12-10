@@ -17,7 +17,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../models/action_place_and_time_window.dart';
-import '../models/habit_commitment.dart';
 import '../models/habit_days.dart';
 import '../models/habit_for_day.dart';
 import '../models/habit_for_day_facts.dart';
@@ -175,18 +174,7 @@ ArrivalSnapshot buildArrivalSnapshot({
       if (_inactiveFromTodayWithNoEnd(facts.inactiveSpans, facts.todayKey)) {
         continue;
       }
-      final forDayKeys = <String>[];
-      for (var offset = 0; offset < arrivalHabitHorizonDays; offset++) {
-        final day = DateTime.utc(today.year, today.month, today.day + offset);
-        if (isHabitForDay(facts, day: day)) {
-          forDayKeys.add(habitDayKey(day));
-        }
-      }
-      habits.add((
-        title: history.habit.title,
-        forDayKeys: forDayKeys,
-        rule: facts,
-      ));
+      habits.add((title: history.habit.title, rule: facts));
     }
 
     places.add((

@@ -127,7 +127,6 @@ void main() {
           dueHabits: [
             (
               title: 'Workout',
-              forDayKeys: ['2026-11-28', '2026-11-30'],
               rule: _facts(),
             ),
           ],
@@ -169,15 +168,14 @@ void main() {
     test('skips a Habit without a title and a day that is not a string', () {
       final decoded = decodeArrivalSnapshot(
         '{"places": [{"id": "place-1", "dueHabits": ['
-        '{"forDayKeys": ["2026-11-28"]}, '
-        '{"title": "Workout", "forDayKeys": ["2026-11-28", 7], "rule": ${_ruleJson()}}'
+        '{"title": "No rule"}, '
+        '{"title": "Workout", "rule": ${_ruleJson()}}'
         ']}]}',
       );
 
       final habits = decoded.places.single.dueHabits;
       expect(habits, hasLength(1));
       expect(habits.single.title, 'Workout');
-      expect(habits.single.forDayKeys, ['2026-11-28']);
     });
 
     test('skips a Habit whose rule cannot be read, and keeps its sibling', () {
@@ -197,6 +195,17 @@ void main() {
       final place = decoded.places.single;
       expect(place.dueHabits.map((habit) => habit.title), ['Workout']);
       expect(place.dueTitles, ['Screws']);
+    });
+
+    test('reads a snapshot written before the Habit carried its rule as '
+        'having no Habits', () {
+      final decoded = decodeArrivalSnapshot(
+        '{"version": 1, "places": [{"id": "place-1", "name": "Gym", '
+        '"dueCount": 0, "dueTitles": [], '
+        '"dueHabits": [{"title": "Workout", "forDayKeys": ["2026-11-28"]}]}]}',
+      );
+
+      expect(decoded.places.single.dueHabits, isEmpty);
     });
 
     test('skips a Place that cannot be read, and keeps the rest', () {

@@ -11,6 +11,10 @@
 /// until Jeeves next runs here. The store is the truth; this is the copy of it
 /// that travels to the background.
 ///
+/// A Habit travels as the facts the "is this Habit for this day" rule needs,
+/// so the background code judges the day the arrival comes on — however many
+/// days after the snapshot was written that is.
+///
 /// Two files, both in the app's private support directory, both never synced:
 ///
 /// - `arrival_snapshot.json` — the Places and what is due at each.
@@ -49,7 +53,7 @@ const int arrivalSnapshotFormatVersion = 2;
 /// A day key is a local calendar day, `YYYY-MM-DD`. The arrival can come days
 /// after Jeeves was last open, so the Habit carries the rule's inputs rather
 /// than a list of days: the background code judges the arrival day itself.
-typedef ArrivalHabit = ({String title, List<String> forDayKeys, HabitForDayFacts rule});
+typedef ArrivalHabit = ({String title, HabitForDayFacts rule});
 
 /// One Place the user asked to hear about, and what is due there.
 ///
@@ -74,13 +78,9 @@ const ArrivalSnapshot emptyArrivalSnapshot = (places: <ArrivalPlace>[]);
 /// How many titles the snapshot carries for one Place.
 const int arrivalDueTitlesLimit = 3;
 
-/// How many days ahead, today included, the snapshot says which Habits are for.
-const int arrivalHabitHorizonDays = 7;
-
 /// The encoded form of one Habit entry, as it stands in the snapshot file.
 Map<String, Object?> encodeArrivalHabit(ArrivalHabit habit) => {
       'title': habit.title,
-      'forDayKeys': habit.forDayKeys,
       'rule': _encodeHabitRule(habit.rule),
     };
 
@@ -440,7 +440,6 @@ List<ArrivalHabit> _readHabits(Object? value) {
     if (rule == null) continue;
     habits.add((
       title: title,
-      forDayKeys: _readStringList(entry['forDayKeys']),
       rule: rule,
     ));
   }
