@@ -132,22 +132,36 @@ void main() {
     final notifier = container.read(periodicReviewProvider.notifier);
     await tester.runAsync(() => notifier.startSession());
 
-    // The app goes away while the sitting is under way: that time is not
+    // Walk to the Outcomes.
+    await tester.runAsync(() async {
+      await notifier.advanceStep();
+      await notifier.advanceStep();
+    });
+
+    // The first half of the Outcomes, five seconds each.
+    await tester.runAsync(() async {
+      for (var index = 0; index < _outcomeCount ~/ 2; index++) {
+        now = now.add(const Duration(seconds: 5));
+        notifier.advanceNext();
+      }
+    });
+
+    // The app goes away in the middle of the Outcomes: that time is not
     // the user's pace.
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     await tester.pump();
-    now = now.add(const Duration(minutes: 10));
+    await tester.runAsync(() async {
+      now = now.add(const Duration(minutes: 10));
+    });
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     await settleWithRealAsync(tester);
 
-    // Walk the Outcomes, five seconds each.
+    // The rest of the Outcomes, and on to the summary.
     await tester.runAsync(() async {
-      await notifier.advanceStep();
-      await notifier.advanceStep();
-      for (var index = 0; index < _outcomeCount; index++) {
+      for (var index = 0; index < _outcomeCount ~/ 2; index++) {
         now = now.add(const Duration(seconds: 5));
         notifier.advanceNext();
       }
@@ -159,7 +173,11 @@ void main() {
     final pace = recordedPace();
     expect(pace, isNotNull);
     expect(pace!.outcomeCount, _outcomeCount);
+    // Only the on-screen time counts: the ten minutes with the app hidden
+    // are not in the record, and the Captures bucket stays empty.
     expect(pace.outcomeForegroundMs, _outcomeCount * 5000);
+    expect(pace.captureForegroundMs, 0);
+    expect(pace.captureCount, 0);
 
     // The next sitting's intro estimates at the learned pace: 20 Outcomes
     // at five seconds make two minutes, which reads "about 5m".

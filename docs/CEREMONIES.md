@@ -41,7 +41,8 @@ least 5 items of that kind: the median of their on-screen time per item. Until
 there are 5 such sittings the defaults hold, 2 minutes per Capture and 30
 seconds per Outcome, and both intros agree on them. Only time the ceremony was
 on screen counts, abandoned sittings are ignored, and each sitting is recorded
-once, under its own synced preference (see SYNC.md). A budget is filled from one pool
+once, under its own synced preference (see SYNC.md). A sitting counts the items
+it walked, so an item walked again counts again. A budget is filled from one pool
 across all steps, in rank order, and stops at the first item that does not
 fit: 30 minutes holds 10 Captures and 20 Outcomes. Selection preserves the
 existing order within each step. The ranker is replaceable through

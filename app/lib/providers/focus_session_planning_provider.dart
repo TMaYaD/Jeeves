@@ -815,6 +815,17 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// recorded twice writes the same key.
   String? _sittingId;
 
+  /// How many Captures and how many Outcomes this performance has walked.
+  ///
+  /// Counted as the cursor advances, not read from a snapshot's cursor: the
+  /// review snapshot is loaded again on every entry to the review step, so
+  /// its cursor starts over while the walk the user made cannot be
+  /// un-made. Counting the walks keeps the recorded count and the recorded
+  /// time describing the same effort, so the cost per item is the user's
+  /// own pace and not a number inflated by a detour.
+  int _capturesWalked = 0;
+  int _outcomesWalked = 0;
+
   /// Whether the planning screen is on screen, and whether the app is in the
   /// foreground.
   ///
@@ -1002,6 +1013,8 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// Called by the Next button while the review step still has pending items.
   void skipReviewItem() {
     if (!state.reviewNav.isComplete) {
+      // An Outcome the cursor leaves behind was walked: the walk counts it.
+      _outcomesWalked++;
       state = state.copyWith(reviewNav: state.reviewNav.next());
     }
   }
@@ -1122,8 +1135,11 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
 
   /// Advances the inbox cursor by one (no bounds check — callers must not call
   /// when already past the end).
-  void nextInboxItem() =>
-      state = state.copyWith(inboxNav: state.inboxNav.next());
+  void nextInboxItem() {
+    // A Capture the cursor leaves behind was handled: the walk counts it.
+    if (state.inboxNav.index < state.inboxNav.length) _capturesWalked++;
+    state = state.copyWith(inboxNav: state.inboxNav.next());
+  }
 
   /// Pure navigation: decrements the inbox cursor (clamped to 0). The DB is
   /// not touched on Back — any prior routing remains applied so the
@@ -1443,6 +1459,8 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
 
   void _recordAndAdvance(ReviewActionRecord record) {
     final index = state.reviewNav.index;
+    // An Outcome the cursor leaves behind was walked: the walk counts it.
+    if (index < state.reviewNav.length) _outcomesWalked++;
     state = state.copyWith(
       reviewNav: state.reviewNav.next(),
       reviewActions: {...state.reviewActions, index: record},
@@ -1491,6 +1509,8 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     );
     _sittingClock.reset();
     _sittingId = null;
+    _capturesWalked = 0;
+    _outcomesWalked = 0;
     // Retained clarify drafts belong to the performance that produced them,
     // the same as the inbox snapshot and its cursor above.
     ref.read(clarifyRetentionProvider).clearAll();
@@ -1538,17 +1558,11 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
 
   /// How many Captures this performance handled: the ones the inbox walk
   /// reached. Captures the Skip set aside were not handled.
-  int get _capturesHandled {
-    final nav = state.inboxNav;
-    final skippedFrom = nav.skippedFromIndex;
-    if (skippedFrom != null) return skippedFrom;
-    return nav.index.clamp(0, nav.length);
-  }
+  int get _capturesHandled => _capturesWalked;
 
   /// How many Outcomes this performance handled: the ones the review walk
   /// reached.
-  int get _outcomesHandled =>
-      state.reviewNav.index.clamp(0, state.reviewNav.length);
+  int get _outcomesHandled => _outcomesWalked;
 
   Future<void> _preferenceWrite = Future<void>.value();
 
@@ -1601,6 +1615,8 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     // A fresh performance starts its own clock and its own record.
     _sittingClock.reset();
     _sittingId = null;
+    _capturesWalked = 0;
+    _outcomesWalked = 0;
     state = FocusSessionPlanningState(
       currentStep: 0,
       availableMinutes: preservedMinutes,

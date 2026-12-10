@@ -141,12 +141,27 @@ void main() {
     await notifier.loadAllSnapshots();
     await notifier.startSession();
 
-    now = now.add(const Duration(minutes: 1));
+    // Walk to the step that shows Outcomes, so the hidden time would land
+    // in the Outcome bucket if it were counted at all.
+    while (container.read(periodicReviewProvider).currentStep <
+        PeriodicReviewNotifier.kStepNext) {
+      await notifier.advanceStep();
+    }
+
+    now = now.add(const Duration(seconds: 30));
+    notifier.onAppHidden();
+    now = now.add(const Duration(minutes: 10));
+    notifier.onAppShown();
+    now = now.add(const Duration(seconds: 30));
+
     await reachSummary(notifier);
     await settle();
 
     final pace = recordedPace();
-    expect(pace!.outcomeForegroundMs, 0);
+    // Only the two half-minute stretches on screen count; the ten minutes
+    // with the app hidden do not.
+    expect(pace!.outcomeForegroundMs, 60 * 1000);
+    expect(pace.outcomeCount, 1);
   });
 
   test('a sitting abandoned before the summary records nothing', () async {

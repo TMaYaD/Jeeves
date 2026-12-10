@@ -144,6 +144,42 @@ void main() {
     expect(pace!.captureForegroundMs, 30 * 1000);
   });
 
+  test('walking the Outcomes again after going back records one walk',
+      () async {
+    for (var index = 0; index < 5; index++) {
+      await insertOutcome('o$index');
+    }
+    final notifier = container.read(focusSessionPlanningProvider.notifier);
+    notifier.onPlanningScreenMounted();
+    await notifier.loadInboxSnapshot();
+
+    notifier.goToStep(1);
+    await notifier.advanceStep();
+    for (var index = 0; index < 5; index++) {
+      now = now.add(const Duration(seconds: 10));
+      notifier.skipReviewItem();
+    }
+
+    // Back to the inbox and forward again: the review snapshot is loaded
+    // again, so the walk of the Outcomes starts over.
+    notifier.goToStep(1);
+    await notifier.advanceStep();
+    for (var index = 0; index < 5; index++) {
+      now = now.add(const Duration(seconds: 10));
+      notifier.skipReviewItem();
+    }
+
+    await notifier.startDay();
+    await settle();
+
+    // The record counts every Outcome the user walked and the time they
+    // spent on them, so the cost per Outcome is the user's own pace: ten
+    // seconds each, not twenty.
+    final pace = recordedPace();
+    expect(pace!.outcomeCount, 10);
+    expect(pace.outcomeForegroundMs, 100 * 1000);
+  });
+
   test('a performance abandoned before Start Day records nothing', () async {
     await insertCapture('c0');
     final notifier = container.read(focusSessionPlanningProvider.notifier);
