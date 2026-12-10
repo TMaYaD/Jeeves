@@ -36,6 +36,13 @@ import 'package:jeeves/sync/sync_database.dart';
 /// state's Tag entities look like.
 const int _tagPoolSize = 100;
 
+/// The marker a row carries while it has not been re-projected yet.
+///
+/// The re-projection writes merge state's values over the read model's, so a
+/// row that still carries this marker is one the walk has not reached. It is
+/// what makes the walk's progress visible from outside the writer's queue.
+const String driftedRowMarker = 'drifted from merge state';
+
 /// How many TimeLogs each Outcome carries.
 const int _timeLogsPerOutcome = 3;
 
@@ -219,10 +226,46 @@ Directory copyStore(Directory source, String name) {
 Future<void> leaveDomainStoreOneVersionBehind(Directory directory) =>
     _leaveOneVersionBehind(p.join(directory.path, domainStoreFileName));
 
+/// Make every row of the read model differ from merge state, so the upgrade
+/// re-projection's progress is visible from outside: a row still carrying
+/// [driftedRowMarker] is one the walk has not reached yet.
+///
+/// Without this the re-projection writes back the values the rows already
+/// hold, and nothing outside the writer's queue can tell how far the walk has
+/// got.
+Future<void> driftReadModelRows(Directory directory) async {
+  final raw = SqliteDatabase(path: p.join(directory.path, domainStoreFileName));
+  await raw.initialize();
+  try {
+    await raw.execute('UPDATE todos SET notes = ?', [driftedRowMarker]);
+    await raw.execute('UPDATE actions SET text = ?', [driftedRowMarker]);
+  } finally {
+    await raw.close();
+  }
+}
+
 /// Leave the op log's file one schema version behind the build about to
 /// launch.
-Future<void> leaveSyncStoreOneVersionBehind(Directory directory) =>
-    _leaveOneVersionBehind(p.join(directory.path, 'jeeves_sync.sqlite'));
+///
+/// **The op log's schema at v21 is put back, not just its version number.**
+/// The step from v21 to v22 adds one column, so a file that still has the
+/// column and claims to be v21 fails to migrate: the column is added twice.
+/// Dropping it first leaves a file in the shape v21 had, and the migration
+/// then does to it what it does to a real v21 store.
+Future<void> leaveSyncStoreOneVersionBehind(Directory directory) async {
+  final path = p.join(directory.path, 'jeeves_sync.sqlite');
+  final raw = SqliteDatabase(path: path);
+  await raw.initialize();
+  try {
+    await raw.execute(
+      'ALTER TABLE pending_key_adoptions DROP COLUMN device_member_id',
+    );
+    final version = (await raw.get('PRAGMA user_version')).values.first! as int;
+    await raw.execute('PRAGMA user_version = ${version - 1}');
+  } finally {
+    await raw.close();
+  }
+}
 
 Future<void> _leaveOneVersionBehind(String path) async {
   final raw = SqliteDatabase(path: path);
