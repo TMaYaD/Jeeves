@@ -16,6 +16,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
+import 'package:jeeves/screens/common/tag_cloud.dart';
 import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/screens/tag_management/tag_management_screen.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
@@ -85,12 +86,22 @@ void main() {
     ));
     await db.tagDao.assignTag('o1', 'alice', 'local');
     await db.tagDao.assignTag('o2', 'alice', 'local');
+    // A Label, so the drawer's label cloud has something to show: the drawer
+    // lists Labels, never People.
+    await db.tagDao.upsertTag(TagsCompanion(
+      id: const Value('home'),
+      name: const Value('Home'),
+      type: const Value('context'),
+      userId: const Value('local'),
+    ));
+    await db.tagDao.assignTag('o1', 'home', 'local');
   });
   tearDown(() => db.close());
 
   testWidgets(
       'Settings → People: removing Alice ends the open wait and keeps her '
       'record', (tester) async {
+    final drawerKey = GlobalKey<ScaffoldState>();
     final router = GoRouter(
       initialLocation: '/settings',
       routes: [
@@ -102,6 +113,14 @@ void main() {
           path: '/task/:id',
           builder: (_, state) =>
               TaskDetailScreen(todoId: state.pathParameters['id']!),
+        ),
+        GoRoute(
+          path: '/drawer',
+          builder: (_, _) => Scaffold(
+            key: drawerKey,
+            drawer: const Drawer(child: TagCloud()),
+            body: const SizedBox.shrink(),
+          ),
         ),
         for (final kind in TagManagementKind.values)
           GoRoute(
@@ -160,6 +179,22 @@ void main() {
               .getSingle());
       expect(row.name, 'Alice');
       expect(row.removedAt, isNotNull);
+
+      // The done Outcome still names her on its own screen.
+      router.go('/task/o2');
+      await _settle(tester);
+      expect(find.text('Alice'), findsWidgets,
+          reason: 'the done Outcome still names her');
+
+      // The drawer lists Labels, never People.
+      router.go('/drawer');
+      await _settle(tester);
+      drawerKey.currentState!.openDrawer();
+      await _settle(tester);
+      expect(find.text('Home'), findsOneWidget,
+          reason: 'the drawer shows the Labels');
+      expect(find.text('Alice'), findsNothing,
+          reason: 'the drawer shows no People');
 
       // Waiting For has no Alice group and no Outcome waiting on her.
       router.go('/waiting-for');
