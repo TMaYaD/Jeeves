@@ -42,11 +42,11 @@ class _PickerCopy {
 /// falls back to its own name, capitalised.
 const _kPickerCopyByType = <String, _PickerCopy>{
   'project': _PickerCopy(
-    emptyLabel: 'No project',
-    selectTitle: 'Select project',
-    removeLabel: 'Remove project',
-    newLabel: 'New project',
-    nameHint: 'Project name',
+    emptyLabel: 'No folder',
+    selectTitle: 'Select folder',
+    removeLabel: 'Remove folder',
+    newLabel: 'New folder',
+    nameHint: 'Folder name',
     icon: Icons.folder_outlined,
     rowIcon: Icons.folder,
   ),

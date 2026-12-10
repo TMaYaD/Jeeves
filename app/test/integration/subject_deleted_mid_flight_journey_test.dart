@@ -300,10 +300,10 @@ void main() {
           await db.tagDao.findOrCreateTag('Roof', 'project', _userId);
         },
         open: (tester) async {
-          await tester.tap(find.text('ADD PROJECT'));
+          await tester.tap(find.text('ADD FOLDER'));
           await tester.pumpAndSettle();
         },
-        sheetMarker: find.text('Select project'),
+        sheetMarker: find.text('Select folder'),
         confirm: (tester) async =>
             tester.tap(find.widgetWithText(ListTile, 'Roof')),
       ),
@@ -318,9 +318,9 @@ void main() {
           await tester.tap(find.text('ROOF'));
           await tester.pumpAndSettle();
         },
-        sheetMarker: find.text('Select project'),
+        sheetMarker: find.text('Select folder'),
         confirm: (tester) async =>
-            tester.tap(find.widgetWithText(ListTile, 'Remove project')),
+            tester.tap(find.widgetWithText(ListTile, 'Remove folder')),
       ),
       _DeletedMidFlightScenario(
         name: 'action sheet → add planned',

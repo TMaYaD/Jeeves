@@ -1301,17 +1301,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('PROJECT'), findsOneWidget);
+      expect(find.text('FOLDER'), findsOneWidget);
       expect(find.text('LABELS'), findsOneWidget);
       // Project picker's optional-state affordance.
-      expect(find.text('No project'), findsOneWidget);
+      expect(find.text('No folder'), findsOneWidget);
       // Context picker's "add a tag" placeholder chip.
       expect(find.byKey(const Key('context_tag_picker_add')), findsOneWidget);
 
       // The order is the point: the Project picker sits under PROJECT and the
       // Label picker under LABELS. Without it, a single heading over both
       // pickers would still pass the two assertions above.
-      final projectHeadingY = tester.getTopLeft(find.text('PROJECT')).dy;
+      final projectHeadingY = tester.getTopLeft(find.text('FOLDER')).dy;
       final projectPickerY =
           tester.getTopLeft(find.byType(ProjectPickerWidget)).dy;
       final labelsHeadingY = tester.getTopLeft(find.text('LABELS')).dy;
@@ -1320,6 +1320,10 @@ void main() {
       expect(projectHeadingY, lessThan(projectPickerY));
       expect(projectPickerY, lessThan(labelsHeadingY));
       expect(labelsHeadingY, lessThan(labelPickerY));
+
+      // No visible copy of the old word is left on the card.
+      expect(find.textContaining(RegExp('project', caseSensitive: false)),
+          findsNothing);
     });
 
     testWidgets('assigning a context tag persists via DAO and renders selected',
@@ -1385,7 +1389,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Open the project picker dialog and select the project.
-      await tester.tap(find.text('No project'));
+      await tester.tap(find.text('No folder'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Website').last);
       await tester.pumpAndSettle();
@@ -1495,9 +1499,9 @@ void main() {
       await expectInvariants();
 
       // Assign project (scroll back up past the open tag cloud).
-      await tester.scrollUntilVisible(find.text('No project'), -200,
+      await tester.scrollUntilVisible(find.text('No folder'), -200,
           scrollable: find.byType(Scrollable).first);
-      await tester.tap(find.text('No project'));
+      await tester.tap(find.text('No folder'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Website').last);
       await tester.pumpAndSettle();
@@ -1507,7 +1511,7 @@ void main() {
       // Clear project.
       await tester.tap(find.text('Website'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove project'));
+      await tester.tap(find.text('Remove folder'));
       await tester.pumpAndSettle();
       await refreshTags(tester, 'orth-$intent');
       await expectInvariants();
@@ -1649,7 +1653,7 @@ void main() {
         await tester.tap(find.text('Beta').last);
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
         final joined = await _joinedTagIds(db, 't-proj-switch-fails');
         expect(joined, contains('p1'),
@@ -1684,10 +1688,10 @@ void main() {
         await failWritesTo(db, 'todo_tags', 'DELETE');
         await tester.tap(find.text('Alpha'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Remove project'));
+        await tester.tap(find.text('Remove folder'));
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
         expect(await _joinedTagIds(db, 't-proj-remove-fails'), contains('p1'));
         expect(
@@ -1711,17 +1715,17 @@ void main() {
         await tester.pumpAndSettle();
 
         await failWritesTo(db, 'tags', 'INSERT');
-        await tester.tap(find.text('No project'));
+        await tester.tap(find.text('No folder'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('New project'));
+        await tester.tap(find.text('New folder'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField).last, 'Gamma');
         await tester.tap(find.text('Create'));
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
-        expect(find.text('No project'), findsOneWidget);
+        expect(find.text('No folder'), findsOneWidget);
         expect(await _joinedTagIds(db, 't-proj-create-fails'), isEmpty);
       });
 
@@ -1739,7 +1743,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.runAsync(() => db.todoDao.deleteOutcome('t-proj-deleted'));
-        await tester.tap(find.text('No project'));
+        await tester.tap(find.text('No folder'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Alpha').last);
         await settleSave(tester);
@@ -2922,10 +2926,10 @@ void main() {
           _captureHarness(db, capture: captured, projectTags: [project]));
       await _pumpFrames(tester, frames: 5);
 
-      await tester.ensureVisible(find.text('No project'));
-      await tester.tap(find.text('No project'));
+      await tester.ensureVisible(find.text('No folder'));
+      await tester.tap(find.text('No folder'));
       await _pumpFrames(tester, frames: 10);
-      expect(find.text('Select project'), findsOneWidget);
+      expect(find.text('Select folder'), findsOneWidget);
 
       await tester.runAsync(
           () => (db.delete(db.captures)..where((c) => c.id.equals('x'))).go());

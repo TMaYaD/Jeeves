@@ -44,7 +44,7 @@ void main() {
 
     // The empty state reads as an Area, not as a project.
     expect(find.text('No Area'), findsOneWidget);
-    expect(find.text('No project'), findsNothing);
+    expect(find.text('No folder'), findsNothing);
 
     await tester.tap(find.text('No Area'));
     await tester.pumpAndSettle();

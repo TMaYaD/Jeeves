@@ -125,7 +125,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
                         .setProjectForOutcomes(selectedIds, tag.id, userId)
                         .ignore(),
                     customChild: const _BarButton(
-                        icon: Icons.folder_outlined, label: 'Project'),
+                        icon: Icons.folder_outlined, label: 'Folder'),
                   ),
                   InkWell(
                     borderRadius: BorderRadius.circular(8),
