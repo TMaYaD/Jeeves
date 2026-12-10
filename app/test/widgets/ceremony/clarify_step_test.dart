@@ -376,7 +376,7 @@ void main() {
             personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
             contextTagsProvider
                 .overrideWith((_) => Stream.value(const <Tag>[])),
-            projectTagsProvider
+            folderTagsProvider
                 .overrideWith((_) => Stream.value(const <Tag>[])),
           ],
           child: MaterialApp(

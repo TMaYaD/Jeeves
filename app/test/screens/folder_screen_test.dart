@@ -7,7 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/screens/project/project_screen.dart';
+import 'package:jeeves/screens/folder/folder_screen.dart';
 import '../helpers/record_surface_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -31,7 +31,7 @@ Future<void> _tag(GtdDatabase db, String todoId, String tagId,
 void main() {
   setUpAll(configureSqliteForTests);
 
-  group('ProjectScreen', () {
+  group('FolderScreen', () {
     late GtdDatabase db;
 
     setUp(() => db = openInMemoryDb());
@@ -39,7 +39,7 @@ void main() {
 
     Widget buildScreen() => buildRecordSurfaceApp(db,
         path: '/projects/proj',
-        screen: const ProjectScreen(projectTagId: 'proj'));
+        screen: const FolderScreen(folderTagId: 'proj'));
 
     testWidgets(
         'lists every active Outcome in the project — Next, Maybe and '
@@ -103,7 +103,7 @@ void main() {
         routes: [
           GoRoute(
             path: '/projects/proj',
-            builder: (_, _) => const ProjectScreen(projectTagId: 'proj'),
+            builder: (_, _) => const FolderScreen(folderTagId: 'proj'),
           ),
           GoRoute(
             path: '/next-actions',

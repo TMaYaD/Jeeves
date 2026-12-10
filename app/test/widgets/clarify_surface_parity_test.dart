@@ -34,7 +34,7 @@ import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/context_tag_picker.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 
 import '../test_helpers.dart';
 
@@ -199,7 +199,7 @@ Widget _card(
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
         for (final t in contextTags) TagWithCount(tag: t, count: 0),
       ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+      folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     ],
     child: MaterialApp(
       // A host Scaffold, so the "renders no chrome" assertions below are about
@@ -235,7 +235,7 @@ void main() {
 
       expect(find.text('PROJECT'), findsNothing);
       expect(find.text('LABELS'), findsNothing);
-      expect(find.byType(ProjectPickerWidget), findsNothing);
+      expect(find.byType(FolderPickerWidget), findsNothing);
       expect(find.byType(ContextTagPickerWidget), findsNothing);
       // The rest of the card is untouched — this is a tag option, not a
       // different surface.
@@ -301,7 +301,7 @@ void main() {
 
       expect(find.text('PROJECT'), findsOneWidget);
       expect(find.text('LABELS'), findsOneWidget);
-      expect(find.byType(ProjectPickerWidget), findsOneWidget);
+      expect(find.byType(FolderPickerWidget), findsOneWidget);
       expect(find.byType(ContextTagPickerWidget), findsOneWidget);
     });
 

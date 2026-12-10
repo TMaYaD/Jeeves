@@ -182,7 +182,7 @@ void main() {
           .overrideWith((_) => Stream.value(const <CarvedOutcome>[])),
       personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
-      projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+      folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     ]);
     router = GoRouter(
       initialLocation: '/origin',
@@ -492,7 +492,7 @@ void main() {
         ),
         personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
         contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
-        projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+        folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
         clarificationServiceProvider.overrideWithValue(service),
       ]);
 
@@ -611,7 +611,7 @@ void main() {
         ),
         personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
         contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
-        projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+        folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
         inboxSnapshotLoaderProvider.overrideWithValue(() {
           reads++;
           if (reads == 1) return Future.error(StateError('first read fails'));

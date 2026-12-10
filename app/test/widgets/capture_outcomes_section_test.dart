@@ -1208,7 +1208,7 @@ void main() {
                 .overrideWith((_) => carved.stream),
             personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
             contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
-            projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+            folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
           ],
           child: MaterialApp(
             home: Scaffold(

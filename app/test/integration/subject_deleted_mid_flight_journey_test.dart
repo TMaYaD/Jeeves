@@ -128,7 +128,7 @@ void main() {
               .overrideWith((_) => Stream.value(seeded.planned)),
           terminatedActionsProvider('o1')
               .overrideWith((_) => Stream.value(const [])),
-          projectTagsProvider.overrideWith((_) => Stream.value(seeded.projects)),
+          folderTagsProvider.overrideWith((_) => Stream.value(seeded.projects)),
           contextTagsProvider.overrideWith((_) => Stream.value(seeded.contexts)),
           contextTagsWithCountProvider.overrideWith((_) => Stream.value([
                 for (final t in seeded.contexts)

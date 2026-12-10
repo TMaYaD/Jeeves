@@ -82,10 +82,10 @@ _PickerCopy _copyFor(String tagType) {
 
 /// Displays the tag of one [tagType] and opens a dialog to change it.
 ///
-/// It is the Outcome Project row today; the tag type decides which tags it
+/// It is the Outcome Folder row today; the tag type decides which tags it
 /// offers and how it reads, so a habit's Area reuses it unchanged.
-class ProjectPickerWidget extends ConsumerWidget {
-  const ProjectPickerWidget({
+class FolderPickerWidget extends ConsumerWidget {
+  const FolderPickerWidget({
     super.key,
     required this.currentTag,
     required this.onAssign,
@@ -107,7 +107,7 @@ class ProjectPickerWidget extends ConsumerWidget {
   /// Optional custom child widget to display instead of the default styled container.
   final Widget? customChild;
 
-  /// The tag type this picker chooses among (`project`, `area`, …).
+  /// The tag type this picker chooses among (`folder`, `area`, …).
   final String tagType;
 
   /// Called when creating a new tag throws, instead of the throw reaching the
@@ -117,10 +117,10 @@ class ProjectPickerWidget extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final copy = _copyFor(tagType);
-    // The project rows keep their own provider, so every Outcome surface
+    // The Folder rows keep their own provider, so every Outcome surface
     // reads exactly the tags it read before the picker grew a tag type.
     final tagsAsync = tagType == folderTagType
-        ? ref.watch(projectTagsProvider)
+        ? ref.watch(folderTagsProvider)
         : ref.watch(tagsByTypeProvider(tagType));
 
     return InkWell(
@@ -162,9 +162,9 @@ class ProjectPickerWidget extends ConsumerWidget {
     // Read before the dialog await: the picker (e.g. in a bulk-selection bar)
     // can be disposed while the dialog is open, which invalidates `ref`.
     final tagNotifier = ref.read(tagNotifierProvider);
-    final result = await showDialog<_ProjectPickerResult>(
+    final result = await showDialog<_FolderPickerResult>(
       context: context,
-      builder: (ctx) => _ProjectPickerDialog(
+      builder: (ctx) => _FolderPickerDialog(
         tags: tags,
         currentId: currentTag?.id,
         copy: _copyFor(tagType),
@@ -186,7 +186,7 @@ class ProjectPickerWidget extends ConsumerWidget {
         // Logged here rather than by the host, so the failure leaves a trace
         // even when the host has already gone (its report is then silent).
         debugPrint(
-          'ProjectPickerWidget: creating a tag failed: $error\n$stackTrace',
+          'FolderPickerWidget: creating a tag failed: $error\n$stackTrace',
         );
         onCreateFailed!();
         return;
@@ -196,14 +196,14 @@ class ProjectPickerWidget extends ConsumerWidget {
   }
 }
 
-class _ProjectPickerResult {
-  const _ProjectPickerResult.select(this.tag)
+class _FolderPickerResult {
+  const _FolderPickerResult.select(this.tag)
       : clear = false,
         newName = null;
-  const _ProjectPickerResult.create(this.newName)
+  const _FolderPickerResult.create(this.newName)
       : tag = null,
         clear = false;
-  const _ProjectPickerResult.none()
+  const _FolderPickerResult.none()
       : tag = null,
         newName = null,
         clear = true;
@@ -213,8 +213,8 @@ class _ProjectPickerResult {
   final bool clear;
 }
 
-class _ProjectPickerDialog extends StatefulWidget {
-  const _ProjectPickerDialog({
+class _FolderPickerDialog extends StatefulWidget {
+  const _FolderPickerDialog({
     required this.tags,
     required this.copy,
     this.currentId,
@@ -225,10 +225,10 @@ class _ProjectPickerDialog extends StatefulWidget {
   final String? currentId;
 
   @override
-  State<_ProjectPickerDialog> createState() => _ProjectPickerDialogState();
+  State<_FolderPickerDialog> createState() => _FolderPickerDialogState();
 }
 
-class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
+class _FolderPickerDialogState extends State<_FolderPickerDialog> {
   final _newTagController = TextEditingController();
   bool _creatingNew = false;
 
@@ -262,7 +262,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                         leading: const Icon(Icons.clear),
                         title: Text(widget.copy.removeLabel),
                         onTap: () => Navigator.of(context)
-                            .pop(const _ProjectPickerResult.none()),
+                            .pop(const _FolderPickerResult.none()),
                       ),
                     for (final tag in widget.tags)
                       ListTile(
@@ -274,7 +274,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                         ),
                         title: Text(tag.name),
                         onTap: () => Navigator.of(context)
-                            .pop(_ProjectPickerResult.select(tag)),
+                            .pop(_FolderPickerResult.select(tag)),
                       ),
                   ],
                 ),
@@ -296,7 +296,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                     final name = value.trim();
                     if (name.isNotEmpty) {
                       Navigator.of(context)
-                          .pop(_ProjectPickerResult.create(name));
+                          .pop(_FolderPickerResult.create(name));
                     }
                   },
                 ),
@@ -321,7 +321,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
               final name = _newTagController.text.trim();
               if (name.isNotEmpty) {
                 Navigator.of(context)
-                    .pop(_ProjectPickerResult.create(name));
+                    .pop(_FolderPickerResult.create(name));
               }
             },
             child: const Text('Create'),

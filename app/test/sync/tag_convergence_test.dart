@@ -677,7 +677,7 @@ void main() {
       await settle([a, b]);
     });
 
-    Future<void> assignProject(SimDevice device, String projectId) =>
+    Future<void> assignFolder(SimDevice device, String projectId) =>
         device.domain.tagDao.enforceSingleFolder(outcome, _userId, projectId);
 
     Future<void> expectOneProject(
@@ -702,9 +702,9 @@ void main() {
 
     test('the later of two offline assignments stands', () async {
       b.goOffline();
-      await assignProject(a, projectOne);
+      await assignFolder(a, projectOne);
       workspace.clock.advance(60000);
-      await assignProject(b, projectTwo);
+      await assignFolder(b, projectTwo);
 
       b.goOnline();
       await settle([a, b]);
@@ -715,9 +715,9 @@ void main() {
     test('arrival order is not the rule: the first to sync can hold the later '
         'assignment', () async {
       b.goOffline();
-      await assignProject(b, projectTwo);
+      await assignFolder(b, projectTwo);
       workspace.clock.advance(60000);
-      await assignProject(a, projectOne);
+      await assignFolder(a, projectOne);
 
       b.goOnline();
       await settle([b, a]);
@@ -727,9 +727,9 @@ void main() {
 
     test('a further sync authors nothing', () async {
       b.goOffline();
-      await assignProject(a, projectOne);
+      await assignFolder(a, projectOne);
       workspace.clock.advance(60000);
-      await assignProject(b, projectTwo);
+      await assignFolder(b, projectTwo);
       b.goOnline();
       await settle([a, b]);
 
@@ -883,7 +883,7 @@ void main() {
     });
 
     test('a cleared Project is gone on the other device', () async {
-      await notifierOn(a).clearProject();
+      await notifierOn(a).clearFolder();
       await settle([a, b]);
 
       await expectLinkGone([a, b], projectTag,

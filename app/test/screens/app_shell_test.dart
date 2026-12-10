@@ -61,7 +61,7 @@ Widget _buildShellOnly({
   Stream<List<Capture>>? inboxStream,
   VoidCallback? onLogout,
   String initialLocation = '/inbox',
-  List<Tag> projectTags = const [],
+  List<Tag> folderTags = const [],
   FocusSession? activeSession,
   List<Todo> sessionTasks = const [],
   FocusSessionPlanningSettings planningSettings =
@@ -77,7 +77,7 @@ Widget _buildShellOnly({
       nextProvider.overrideWith((_) => Stream.value([])),
       waitingForProvider.overrideWith((_) => Stream.value([])),
       somedayMaybeProvider.overrideWith((_) => Stream.value([])),
-      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+      folderTagsProvider.overrideWith((_) => Stream.value(folderTags)),
       contextTagsProvider.overrideWith((_) => Stream.value([])),
       // The filter sidebar mounts on every filtered route, and it reads the
       // tags-with-count stream — stub it so the shell test never opens a
@@ -249,7 +249,7 @@ void main() {
       'titles the bar with its name and marks the tile selected',
       (tester) async {
     final project = Tag(id: 'p1', name: 'Garden', type: 'folder', userId: 'u');
-    await tester.pumpWidget(_buildShellOnly(projectTags: [project]));
+    await tester.pumpWidget(_buildShellOnly(folderTags: [project]));
     await tester.pump();
     await tester.tap(find.byKey(appTitleBarLeadingKey));
     await tester.pumpAndSettle();

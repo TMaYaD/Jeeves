@@ -440,7 +440,7 @@ class TaskDetailNotifier {
         clearDueDate: true,
       ));
 
-  Future<bool> assignProject(String tagId) =>
+  Future<bool> assignFolder(String tagId) =>
       _ifOutcomePresent(
           () => _db.tagDao.enforceSingleFolder(_todoId, _userId, tagId));
 
@@ -449,7 +449,7 @@ class TaskDetailNotifier {
   /// The link and the tombstone a peer needs to drop it too are written in one
   /// transaction, so the removal reaches the sync host instead of living on
   /// this device until the next pull restores the Project.
-  Future<bool> clearProject() =>
+  Future<bool> clearFolder() =>
       _ifOutcomePresent(() => _db.tagDao.removeFolderFromTodo(_todoId));
 
   Future<bool> assignContextTag(String tagId) =>

@@ -129,7 +129,7 @@ void main() {
           nextProvider.overrideWith((_) => Stream.value([])),
           waitingForProvider.overrideWith((_) => Stream.value([])),
           somedayMaybeProvider.overrideWith((_) => Stream.value([])),
-          projectTagsProvider.overrideWith((_) => Stream.value([])),
+          folderTagsProvider.overrideWith((_) => Stream.value([])),
           contextTagsProvider.overrideWith((_) => Stream.value([ctxTag])),
           contextTagsWithCountProvider.overrideWith(
               (_) => Stream.value([TagWithCount(tag: ctxTag, count: 1)])),

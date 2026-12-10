@@ -72,7 +72,7 @@ Widget _buildShell({
       nextProvider.overrideWith((_) => Stream.value([])),
       waitingForProvider.overrideWith((_) => Stream.value([])),
       somedayMaybeProvider.overrideWith((_) => Stream.value([])),
-      projectTagsProvider.overrideWith((_) => Stream.value([])),
+      folderTagsProvider.overrideWith((_) => Stream.value([])),
       contextTagsProvider
           .overrideWith((_) => Stream.value(contextTags)),
       contextTagsWithCountProvider
@@ -463,7 +463,7 @@ void main() {
           nextProvider.overrideWith((_) => Stream.value([])),
           waitingForProvider.overrideWith((_) => Stream.value([])),
               somedayMaybeProvider.overrideWith((_) => Stream.value([])),
-          projectTagsProvider.overrideWith((_) => Stream.value([])),
+          folderTagsProvider.overrideWith((_) => Stream.value([])),
           contextTagsProvider.overrideWith((_) => Stream.value([tag])),
           contextTagsWithCountProvider
               .overrideWith((_) => Stream.value([_twc(tag, 2)])),

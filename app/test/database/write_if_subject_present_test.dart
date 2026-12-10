@@ -81,7 +81,7 @@ void main() {
       // Real tag rows, so the assign calls would land if the guard were missing.
       final contextTagId =
           await db.tagDao.findOrCreateTag('work', 'context', _userId);
-      final projectTagId =
+      final folderTagId =
           await db.tagDao.findOrCreateTag('Move', 'folder', _userId);
       await db.todoDao.deleteOutcome('o1');
       capture.clear();
@@ -91,7 +91,7 @@ void main() {
       expect(await notifier.updateTitle('x'), isFalse);
       expect(await notifier.updateNotes('x'), isFalse);
       expect(await notifier.setTimeEstimate(15), isFalse);
-      expect(await notifier.clearProject(), isFalse);
+      expect(await notifier.clearFolder(), isFalse);
       expect(await notifier.addPlannedAction(const ActionDraft(text: 'Call')), isFalse);
 
       // The remaining writes behind the task detail sheets and dialogs (#781).
@@ -106,7 +106,7 @@ void main() {
       expect(await notifier.clearTimeEstimate(), isFalse);
       expect(await notifier.setDueDate(DateTime(2030, 1, 1)), isFalse);
       expect(await notifier.clearDueDate(), isFalse);
-      expect(await notifier.assignProject(projectTagId), isFalse);
+      expect(await notifier.assignFolder(folderTagId), isFalse);
       expect(
           await notifier.editAction('a1', const ActionDraft(text: 'Call')),
           isFalse);

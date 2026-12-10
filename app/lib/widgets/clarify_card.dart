@@ -67,7 +67,7 @@ import 'context_tag_picker.dart';
 import 'outcome_picker_sheet.dart';
 import 'place_picker_sheet.dart';
 import 'process_to_handlers.dart';
-import 'project_picker.dart';
+import 'folder_picker.dart';
 import 'time_context_sheet.dart';
 
 /// Shown when the pre-verdict save of an Outcome's own text fails. The verdict
@@ -726,7 +726,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     if (!_isCapture) {
       await _reportIfSaveFails(
         folderTagType,
-        () => _tagNotifier.assignProject(tagId),
+        () => _tagNotifier.assignFolder(tagId),
       );
       return;
     }
@@ -740,7 +740,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<void> _saveClearProject() async {
     if (!_isCapture) {
-      await _reportIfSaveFails(folderTagType, () => _tagNotifier.clearProject());
+      await _reportIfSaveFails(folderTagType, () => _tagNotifier.clearFolder());
       return;
     }
     final db = ref.read(databaseProvider);
@@ -946,8 +946,8 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     // intentionally excluded here — they are edited via the Waiting For
     // routing button (which opens PersonTagPickerSheet), never on this card.
     final allTags = tags;
-    final projectTags = allTags.where((t) => t.type == folderTagType).toList();
-    final projectTag = projectTags.isEmpty ? null : projectTags.first;
+    final folderTags = allTags.where((t) => t.type == folderTagType).toList();
+    final projectTag = folderTags.isEmpty ? null : folderTags.first;
     final contextTags = allTags.where((t) => t.type == 'context').toList();
 
     // Title is required to route to anything except Trash. Disable the
@@ -1040,10 +1040,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         if (widget.tagSection == ClarifyTagSection.editablePickers) ...[
           const ClarifyFieldLabel('PROJECT'),
           const SizedBox(height: 8),
-          // Project row — single-select; reuse ProjectPickerWidget so styling
+          // Project row — single-select; reuse FolderPickerWidget so styling
           // matches task_detail_screen.dart. Its "No project" state doubles as
           // the optional-tag hint.
-          ProjectPickerWidget(
+          FolderPickerWidget(
             currentTag: projectTag,
             // Creating a Project is a change to the Outcome's project, so a
             // creation that fails is reported here as one. A Capture's tags
@@ -1052,11 +1052,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
                 ? null
                 : () => _report(_failedSaveMessage(folderTagType)),
             onAssign: (t) {
-              _draftReplaceOfType(t, projectTags);
+              _draftReplaceOfType(t, folderTags);
               unawaited(_saveAssignProject(t.id));
             },
             onClear: () {
-              _draftRemoveAll(projectTags);
+              _draftRemoveAll(folderTags);
               unawaited(_saveClearProject());
             },
           ),

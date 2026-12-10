@@ -67,7 +67,7 @@ ProviderContainer _container(
       ],
       if (reclarifyIds.isNotEmpty) ...[
         contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
-        projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+        folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       ],
     ],
   );

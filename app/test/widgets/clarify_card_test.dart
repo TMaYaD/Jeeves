@@ -37,7 +37,7 @@ import 'package:jeeves/widgets/meta_chip.dart' show formatDueDateLabel;
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/tag_text.dart';
 
@@ -321,7 +321,7 @@ Widget _harness(
   required Todo todo,
   Future<void> Function(ProcessAction)? onAfterRoute,
   List<Tag> contextTags = const <Tag>[],
-  List<Tag> projectTags = const <Tag>[],
+  List<Tag> folderTags = const <Tag>[],
   // Stream feeding `taskTagsProvider`. Tag-editing tests pass a StreamController
   // they own (and close in tearDown) so the card re-renders on demand without a
   // real drift `watch()` leaving a pending timer behind on dispose.
@@ -345,7 +345,7 @@ Widget _harness(
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
         for (final t in contextTags) TagWithCount(tag: t, count: 0),
       ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+      folderTagsProvider.overrideWith((_) => Stream.value(folderTags)),
       taskTagsProvider(todo.id).overrideWith(
         (_) => taskTagsStream ?? Stream.value(const <Tag>[]),
       ),
@@ -368,7 +368,7 @@ Widget _captureHarness(
   required Capture capture,
   Future<void> Function(ProcessAction)? onAfterRoute,
   List<Tag> contextTags = const <Tag>[],
-  List<Tag> projectTags = const <Tag>[],
+  List<Tag> folderTags = const <Tag>[],
   Stream<List<Tag>>? tagHintsStream,
   // Stream feeding `captureProvider` — the card's live subject binding. Tests
   // that change (or delete) the row underneath an open card own a controller
@@ -416,7 +416,7 @@ Widget _captureHarness(
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
         for (final t in contextTags) TagWithCount(tag: t, count: 0),
       ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+      folderTagsProvider.overrideWith((_) => Stream.value(folderTags)),
     ],
     child: MaterialApp(
       home: Scaffold(
@@ -1313,7 +1313,7 @@ void main() {
       // pickers would still pass the two assertions above.
       final projectHeadingY = tester.getTopLeft(find.text('PROJECT')).dy;
       final projectPickerY =
-          tester.getTopLeft(find.byType(ProjectPickerWidget)).dy;
+          tester.getTopLeft(find.byType(FolderPickerWidget)).dy;
       final labelsHeadingY = tester.getTopLeft(find.text('LABELS')).dy;
       final labelPickerY =
           tester.getTopLeft(find.byType(ContextTagPickerWidget)).dy;
@@ -1379,7 +1379,7 @@ void main() {
       await tester.pumpWidget(_harness(
         db,
         todo: todo,
-        projectTags: [proj],
+        folderTags: [proj],
         taskTagsStream: tagsCtrl.stream,
       ));
       await tester.pumpAndSettle();
@@ -1405,7 +1405,7 @@ void main() {
       await tester.pumpWidget(_harness(
         db,
         todo: todo,
-        projectTags: [p1, p2],
+        folderTags: [p1, p2],
         taskTagsStream: tagsCtrl.stream,
       ));
       await tester.pumpAndSettle();
@@ -1463,7 +1463,7 @@ void main() {
         db,
         todo: todo,
         contextTags: [ctx],
-        projectTags: [proj],
+        folderTags: [proj],
         taskTagsStream: tagsCtrl.stream,
       ));
       await tester.pumpAndSettle();
@@ -1636,7 +1636,7 @@ void main() {
         await tester.pumpWidget(_harness(
           db,
           todo: todo,
-          projectTags: [p1, p2],
+          folderTags: [p1, p2],
           taskTagsStream: tagsCtrl.stream,
         ));
         await tester.pumpAndSettle();
@@ -1659,7 +1659,7 @@ void main() {
         // closed lists the same project names.
         expect(
           tester
-              .widget<ProjectPickerWidget>(find.byType(ProjectPickerWidget))
+              .widget<FolderPickerWidget>(find.byType(FolderPickerWidget))
               .currentTag
               ?.name,
           'Alpha',
@@ -1676,7 +1676,7 @@ void main() {
         await tester.pumpWidget(_harness(
           db,
           todo: todo,
-          projectTags: [p1],
+          folderTags: [p1],
           taskTagsStream: tagsCtrl.stream,
         ));
         await tester.pumpAndSettle();
@@ -1692,7 +1692,7 @@ void main() {
         expect(await _joinedTagIds(db, 't-proj-remove-fails'), contains('p1'));
         expect(
           tester
-              .widget<ProjectPickerWidget>(find.byType(ProjectPickerWidget))
+              .widget<FolderPickerWidget>(find.byType(FolderPickerWidget))
               .currentTag
               ?.name,
           'Alpha',
@@ -1733,7 +1733,7 @@ void main() {
         await tester.pumpWidget(_harness(
           db,
           todo: todo,
-          projectTags: [p1],
+          folderTags: [p1],
           taskTagsStream: tagsCtrl.stream,
         ));
         await tester.pumpAndSettle();
@@ -2919,7 +2919,7 @@ void main() {
       final captured = (await tester
           .runAsync(() => _insertCapture(db, id: 'x', title: 'Buy milk')))!;
       await tester.pumpWidget(
-          _captureHarness(db, capture: captured, projectTags: [project]));
+          _captureHarness(db, capture: captured, folderTags: [project]));
       await _pumpFrames(tester, frames: 5);
 
       await tester.ensureVisible(find.text('No project'));

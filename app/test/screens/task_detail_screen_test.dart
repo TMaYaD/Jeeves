@@ -175,7 +175,7 @@ Future<void> _seedOpenStint(
           .overrideWith((_) => plannedActionsStream ?? Stream.value([])),
       terminatedActionsProvider(todoId).overrideWith(
           (_) => terminatedActionsStream ?? Stream.value(terminatedActions)),
-      projectTagsProvider.overrideWith((_) => Stream.value([])),
+      folderTagsProvider.overrideWith((_) => Stream.value([])),
       contextTagsProvider.overrideWith((_) => Stream.value([])),
     ],
     child: MaterialApp.router(routerConfig: router),

@@ -84,7 +84,7 @@ class AppShell extends ConsumerWidget {
     final projectName = projectId == null
         ? null
         : ref
-            .watch(projectTagsProvider)
+            .watch(folderTagsProvider)
             .asData
             ?.value
             .where((t) => t.id == projectId)
@@ -246,7 +246,7 @@ class CustomDrawer extends ConsumerWidget {
         ? (status: SyncStatus.error, hasSomethingToReport: false)
         : syncAsync.asData?.value;
 
-    final projectTags = ref.watch(projectTagsProvider).asData?.value ?? [];
+    final folderTags = ref.watch(folderTagsProvider).asData?.value ?? [];
 
     return Drawer(
       backgroundColor: Colors.white,
@@ -351,7 +351,7 @@ class CustomDrawer extends ConsumerWidget {
                   const Divider(height: 1, color: Color(0xFFF3F4F6)),
                   const SizedBox(height: 16),
                   _buildSectionHeader('PROJECTS'),
-                  ...projectTags.map((t) => ListTile(
+                  ...folderTags.map((t) => ListTile(
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 24),
                         leading: const Icon(Icons.folder_outlined,

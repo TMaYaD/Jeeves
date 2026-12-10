@@ -28,7 +28,7 @@ import '../../providers/places_provider.dart';
 import '../../widgets/outcome_attribute_editors.dart';
 import '../../widgets/place_picker_sheet.dart';
 import '../../widgets/place_pin_sheet.dart' show PinChoice;
-import '../../widgets/project_picker.dart';
+import '../../widgets/folder_picker.dart';
 import 'habit_anchor_candidates.dart';
 import 'habit_copy.dart';
 import 'habit_flash_banner.dart';
@@ -537,7 +537,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
           ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: ProjectPickerWidget(
+          child: FolderPickerWidget(
             key: const Key('habit_area_picker'),
             tagType: 'area',
             currentTag: area,

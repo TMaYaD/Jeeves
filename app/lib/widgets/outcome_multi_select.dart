@@ -10,7 +10,7 @@ import '../providers/task_detail_provider.dart';
 import 'context_tag_picker.dart';
 import 'outcome_row.dart';
 import 'person_tag_picker.dart';
-import 'project_picker.dart';
+import 'folder_picker.dart';
 
 /// An [OutcomeRow] that follows the list multi-select convention: out of
 /// selection mode a tap opens the Outcome and a long-press enters the mode with
@@ -118,7 +118,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
               Wrap(
                 alignment: WrapAlignment.spaceEvenly,
                 children: [
-                  ProjectPickerWidget(
+                  FolderPickerWidget(
                     currentTag: null,
                     onClear: () {},
                     onAssign: (tag) => database.tagDao

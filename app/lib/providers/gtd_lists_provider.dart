@@ -140,16 +140,16 @@ final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
       .map((all) => narrow(all));
 });
 
-/// Stream of every active Outcome tagged with the Project [projectTagId],
+/// Stream of every active Outcome tagged with the Project [folderTagId],
 /// whether it is on the Next List, Waiting For or Maybe.
 ///
 /// Deliberately ignores [tagFilterProvider] and the sidebar's energy and
 /// time-estimate filters: the Project page is a place of its own, not a
 /// filtered view of Next.
-final projectOutcomesProvider =
-    StreamProvider.family<List<Todo>, String>((ref, projectTagId) {
+final folderOutcomesProvider =
+    StreamProvider.family<List<Todo>, String>((ref, folderTagId) {
   final db = ref.watch(databaseProvider);
-  return db.todoDao.watchByFolder(projectTagId);
+  return db.todoDao.watchByFolder(folderTagId);
 });
 
 /// Stream of completed todos ordered by done_at descending.

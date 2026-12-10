@@ -64,7 +64,7 @@ class ImportNotifier extends Notifier<ImportState> {
 
       // Invalidate list providers so UI reflects imported data
       ref.invalidate(inboxItemsProvider);
-      ref.invalidate(projectTagsProvider);
+      ref.invalidate(folderTagsProvider);
       ref.invalidate(contextTagsProvider);
     } catch (e) {
       state = ImportState(error: e.toString());

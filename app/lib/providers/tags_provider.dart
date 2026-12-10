@@ -10,7 +10,7 @@ import 'database_provider.dart';
 export '../database/daos/tag_dao.dart' show TagWithCount;
 
 /// Stream of all project tags.
-final projectTagsProvider = StreamProvider<List<Tag>>((ref) {
+final folderTagsProvider = StreamProvider<List<Tag>>((ref) {
   final db = ref.watch(databaseProvider);
   return db.tagDao.watchByType(folderTagType);
 });

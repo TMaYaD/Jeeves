@@ -174,7 +174,7 @@ Widget _captureCard(
       contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsWithCountProvider
           .overrideWith((_) => Stream.value(const <TagWithCount>[])),
-      projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+      folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       if (clarificationService != null)
         clarificationServiceProvider.overrideWithValue(clarificationService),
     ],
@@ -204,7 +204,7 @@ Widget _outcomeCard(
       contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsWithCountProvider
           .overrideWith((_) => Stream.value(const <TagWithCount>[])),
-      projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+      folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     ],
     child: MaterialApp(
       home: Scaffold(

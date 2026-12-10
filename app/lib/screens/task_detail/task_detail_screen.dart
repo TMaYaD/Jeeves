@@ -26,7 +26,7 @@ import '../../widgets/outcome_attribute_strip.dart';
 import '../../widgets/place_chip.dart';
 import '../../widgets/outcome_plan_section.dart';
 import '../../widgets/person_tag_picker.dart';
-import '../../widgets/project_picker.dart';
+import '../../widgets/folder_picker.dart';
 import '../../widgets/dotted_add_button.dart';
 import '../../widgets/tag_list.dart';
 import '../../widgets/time_context_sheet.dart';
@@ -267,10 +267,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Project Picker Custom UI
-                      ProjectPickerWidget(
+                      FolderPickerWidget(
                         currentTag: projectTag,
-                        onAssign: (tag) => _notifier.assignProject(tag.id).ignore(),
-                        onClear: () => _notifier.clearProject().ignore(),
+                        onAssign: (tag) => _notifier.assignFolder(tag.id).ignore(),
+                        onClear: () => _notifier.clearFolder().ignore(),
                         customChild: Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Row(

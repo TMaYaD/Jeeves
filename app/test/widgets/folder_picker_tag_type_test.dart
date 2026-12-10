@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/tags_provider.dart';
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 
 final _areaTag = Tag(id: 'area-1', name: 'Health', type: 'area', userId: 'local');
 final _projectTag =
@@ -31,7 +31,7 @@ void main() {
       ],
       child: MaterialApp(
         home: Scaffold(
-          body: ProjectPickerWidget(
+          body: FolderPickerWidget(
             tagType: 'area',
             currentTag: null,
             onAssign: (tag) => assigned = tag,
@@ -72,7 +72,7 @@ void main() {
       ],
       child: MaterialApp(
         home: Scaffold(
-          body: ProjectPickerWidget(
+          body: FolderPickerWidget(
             tagType: 'area',
             currentTag: _areaTag,
             onAssign: (_) {},
