@@ -19,6 +19,7 @@ import '../database/gtd_database.dart' show Habit;
 import '../models/habit_commitment.dart';
 import '../models/habit_days.dart';
 import '../models/habit_for_day.dart';
+import '../models/habit_for_day_facts.dart';
 import '../models/habit_progress.dart';
 import '../models/habit_stack.dart';
 import '../models/vacation.dart' show VacationSilence, silenceCovering;
@@ -311,6 +312,16 @@ HabitNotificationPlan planHabitNotifications({
     for (final history in histories)
       history.habit.id: computeHabitProgress(history, today),
   };
+  // The facts the "is this Habit for this day" rule needs. They are the same
+  // for every day of the horizon, so they are taken once per Habit.
+  final factsById = <String, HabitForDayFacts>{
+    for (final history in histories)
+      history.habit.id: habitForDayFactsOf(
+        history,
+        todayProgress[history.habit.id]!,
+        today,
+      ),
+  };
 
   final upcoming = <PlannedHabitNotification>[];
   final passedToday = <PlannedHabitNotification>[];
@@ -335,17 +346,18 @@ HabitNotificationPlan planHabitNotifications({
     // ahead, with no app open on the day.
     final active = <Habit>[
       for (final history in histories)
-        if (!isHabitInactiveOn(history.inactivePeriods, dayKey)) history.habit,
+        if (!isHabitInactiveOn(
+            factsById[history.habit.id]!.inactiveSpans, dayKey))
+          history.habit,
     ];
 
     for (final chain in habitStackChains(active)) {
       final planned = _planChain(
         chain: chain,
         historyById: historyById,
-        todayProgress: todayProgress,
+        factsById: factsById,
         day: day,
         dayKey: dayKey,
-        today: today,
         location: location,
         silences: silences,
       );
@@ -371,10 +383,9 @@ HabitNotificationPlan planHabitNotifications({
 PlannedHabitNotification? _planChain({
   required List<Habit> chain,
   required Map<String, HabitHistory> historyById,
-  required Map<String, HabitProgress> todayProgress,
+  required Map<String, HabitForDayFacts> factsById,
   required DateTime day,
   required String dayKey,
-  required DateTime today,
   required tz.Location location,
   required List<VacationSilence> silences,
 }) {
@@ -395,12 +406,7 @@ PlannedHabitNotification? _planChain({
 
   final named = <Habit>[
     for (final habit in chain)
-      if (isHabitForDay(
-        historyById[habit.id]!,
-        todayProgress[habit.id]!,
-        day: day,
-        today: today,
-      ))
+      if (isHabitForDay(factsById[habit.id]!, day: day))
         habit,
   ];
   if (named.isEmpty) return null;

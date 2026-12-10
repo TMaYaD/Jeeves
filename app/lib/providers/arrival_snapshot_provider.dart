@@ -18,6 +18,7 @@ import '../models/action_place_and_time_window.dart';
 import '../models/habit_commitment.dart';
 import '../models/habit_days.dart';
 import '../models/habit_for_day.dart';
+import '../models/habit_for_day_facts.dart';
 import '../models/habit_progress.dart';
 import '../services/arrival_snapshot.dart';
 import '../services/arrival_visit_rule.dart';
@@ -161,10 +162,11 @@ ArrivalSnapshot buildArrivalSnapshot({
     for (final history in habitHistories) {
       if (history.habit.placeId != place.id) continue;
       final todayProgress = computeHabitProgress(history, today);
+      final facts = habitForDayFactsOf(history, todayProgress, today);
       final forDayKeys = <String>[];
       for (var offset = 0; offset < arrivalHabitHorizonDays; offset++) {
         final day = DateTime.utc(today.year, today.month, today.day + offset);
-        if (isHabitForDay(history, todayProgress, day: day, today: today)) {
+        if (isHabitForDay(facts, day: day)) {
           forDayKeys.add(habitDayKey(day));
         }
       }
