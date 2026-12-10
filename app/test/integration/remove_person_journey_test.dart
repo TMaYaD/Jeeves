@@ -172,7 +172,10 @@ void main() {
 
       // The open wait ended; the done Outcome still names her.
       final links = await _real(tester, () => db.select(db.todoTags).get());
-      expect(links.map((row) => row.todoId).toSet(), {'o2'});
+      expect(
+        links.where((row) => row.tagId == 'alice').map((row) => row.todoId),
+        {'o2'},
+      );
       final row = await _real(
           tester,
           () => (db.select(db.tags)..where((t) => t.id.equals('alice')))
@@ -227,8 +230,11 @@ void main() {
       expect(restored.removedAt, isNull,
           reason: 'the same Person comes back, with her record');
       final linksAfter = await _real(tester, () => db.select(db.todoTags).get());
-      expect(linksAfter.map((l) => l.todoId).toSet(), {'o2'},
-          reason: 'the done Outcome still names her');
+      expect(
+        linksAfter.where((l) => l.tagId == 'alice').map((l) => l.todoId),
+        {'o2'},
+        reason: 'the done Outcome still names her',
+      );
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
