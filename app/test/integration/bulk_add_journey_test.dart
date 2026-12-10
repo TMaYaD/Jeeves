@@ -166,6 +166,13 @@ void main() {
     await _settle(tester);
   }
 
+  /// Closes the filter sidebar, which stays open over the list after a
+  /// filter is chosen.
+  Future<void> closeSidebar(WidgetTester tester) async {
+    await tester.tapAt(const Offset(20, 300));
+    await _settle(tester);
+  }
+
   Future<Set<String>> tagIdsOf(String todoId) async {
     final rows = await (db.select(db.todoTags)
           ..where((tt) => tt.todoId.equals(todoId)))
@@ -289,6 +296,21 @@ void main() {
     await _settle(tester);
     expect(find.text('2 selected'), findsOneWidget);
 
+    // The search term and the filter hide one of the ticked Outcomes, and
+    // the selection survives both.
+    await tester.enterText(find.byKey(const Key('bulk_add_search')), 'fence');
+    await _settle(tester);
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('Order the seeds'), findsNothing);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('energy_filter_low')));
+    await _settle(tester);
+    expect(container.read(energyFilterProvider), contains('low'));
+    await closeSidebar(tester);
+
     await tester.tap(find.byKey(const Key('bulk_add_confirm')));
     await _settle(tester);
 
@@ -349,6 +371,21 @@ void main() {
     await _settle(tester);
     expect(find.text('2 selected'), findsOneWidget);
 
+    // The search term and the filter hide one of the ticked Outcomes, and
+    // the selection survives both.
+    await tester.enterText(find.byKey(const Key('bulk_add_search')), 'fence');
+    await _settle(tester);
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('Order the seeds'), findsNothing);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('energy_filter_low')));
+    await _settle(tester);
+    expect(container.read(energyFilterProvider), contains('low'));
+    await closeSidebar(tester);
+
     final before = await row('o1');
     capture.clear();
     await tester.tap(find.byKey(const Key('bulk_add_confirm')));
@@ -376,6 +413,38 @@ void main() {
     expect(todoTagOps.where((op) => !op.tombstone).map((op) => op.entityId),
         {todoTagIdFor('o1', 'home'), todoTagIdFor('o2', 'home')});
     expect(todoTagOps.where((op) => op.tombstone), isEmpty);
+  });
+
+  testWidgets('a search that matches nothing says so', (tester) async {
+    await openPage(tester);
+    await tester.enterText(
+        find.byKey(const Key('bulk_add_search')), 'nothing matches this');
+    await _settle(tester);
+    expect(find.text('No Outcomes match the search and filters'), findsOneWidget);
+    expect(find.text('No open Outcomes'), findsNothing);
+  });
+
+  testWidgets('a ticked Outcome that stops being open is not written',
+      (tester) async {
+    await openPage(tester);
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+
+    // A sync completes the Outcome while the page is open.
+    await tester.runAsync(
+        () => (db.update(db.todos)..where((t) => t.id.equals('o1'))).write(
+              TodosCompanion(
+                doneAt: const Value('2026-07-28T10:00:00.000Z'),
+              ),
+            ));
+    await _settle(tester);
+
+    await tester.tap(find.byKey(const Key('bulk_add_confirm')));
+    await _settle(tester);
+
+    expect(await tagIdsOf('o1'), isEmpty);
+    expect(capture.forCollection(todoTagsCollection), isEmpty);
   });
 
   testWidgets('the Projects and People sheets offer no Bulk add',

@@ -140,6 +140,17 @@ void main() {
     expect(candidates.map((c) => c.outcome.id).toSet(), {'o1', 'o2'});
   });
 
+  test('the open ids drop an Outcome that is done or trashed', () async {
+    await _insertOutcome(db, 'o1');
+    await _insertOutcome(db, 'o2', intent: 'maybe');
+    await _insertOutcome(db, 'o3', intent: 'trash');
+    await _insertOutcome(db, 'o4', done: true);
+
+    final open = await db.todoDao.openOutcomeIds({'o1', 'o2', 'o3', 'o4'});
+
+    expect(open, {'o1', 'o2'});
+  });
+
   test('the stream re-emits after an Outcome joins the target', () async {
     await _insertOutcome(db, 'o1');
 

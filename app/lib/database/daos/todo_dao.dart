@@ -444,6 +444,24 @@ EXISTS (
         .toList());
   }
 
+  /// The ids in [ids] that are still open Outcomes: not done, not trashed,
+  /// and still Next or Someday/Maybe.
+  ///
+  /// Used to drop a ticked Outcome that a sync completed or trashed while
+  /// the page was open. An Outcome that is merely hidden by a search term or
+  /// a filter stays open, and stays ticked.
+  Future<Set<String>> openOutcomeIds(Set<String> ids) async {
+    if (ids.isEmpty) return <String>{};
+    final rows = await (select(todos)
+          ..where((t) =>
+              t.id.isIn(ids) &
+              t.doneAt.isNull() &
+              t.intent.isIn(['next', 'maybe'])))
+        .map((t) => t.id)
+        .get();
+    return rows.toSet();
+  }
+
   /// Stream of "Waiting For" todos.
   ///
   /// Returns non-done, intent='next' todos that have at least one

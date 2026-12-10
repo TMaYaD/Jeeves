@@ -40,10 +40,40 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   /// Set once the page has asked to leave, so a rebuild cannot ask twice.
   bool _leaving = false;
 
+  /// Set while a write is in flight, so a second tap cannot start a second
+  /// write (and a second pop).
+  bool _confirming = false;
+
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// The line shown when the list shows nothing.
+  ///
+  /// The three cases are different: the list is still loading, the list is
+  /// empty because there are no open Outcomes, or the search term and the
+  /// filters hide every Outcome.
+  String _emptyMessage(
+      AsyncValue<List<BulkAddCandidate>> candidatesAsync,
+      List<BulkAddCandidate> candidates,
+      String term) {
+    if (candidatesAsync.isLoading && candidates.isEmpty) {
+      return 'Loading Outcomes…';
+    }
+    if (candidatesAsync.hasError && candidates.isEmpty) {
+      return 'Could not load the Outcomes';
+    }
+    if (candidates.isEmpty) {
+      // The sidebar filters narrow the query, so an empty list with a filter
+      // set means the filters hide every Outcome, not that there are none.
+      if (term.isNotEmpty || ref.read(outcomeFilterActiveProvider)) {
+        return 'No Outcomes match the search and filters';
+      }
+      return 'No open Outcomes';
+    }
+    return 'No Outcomes match the search and filters';
   }
 
   void _toggle(String id) {
@@ -63,21 +93,26 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   /// The DAO and the user id are read before the await: the page can be
   /// disposed while the write is in flight, which invalidates `ref`.
   Future<void> _confirm() async {
-    if (_selectedIds.isEmpty) return;
+    if (_selectedIds.isEmpty || _confirming) return;
+    setState(() => _confirming = true);
     final db = ref.read(databaseProvider);
     final userId = ref.read(currentUserIdProvider);
     final target = ref.read(bulkAddTargetProvider(widget.targetTagId)).value;
     if (target == null) {
-      if (mounted) context.pop();
+      if (mounted) _leave();
       return;
     }
-    final selected = {..._selectedIds};
     try {
+      // A ticked Outcome that a sync completed or trashed while the page was
+      // open is no longer open, so it is not written. One hidden by the
+      // search term or a filter stays ticked: it is still open.
+      final open = await db.todoDao.openOutcomeIds(_selectedIds);
+      final selected = _selectedIds.intersection(open);
       // An Outcome already in the target is not written again.
       final already = await db.tagDao.outcomeIdsCarryingTag(selected, target.id);
       final toWrite = selected.difference(already);
       if (toWrite.isEmpty) {
-        if (mounted) context.pop();
+        if (mounted) _leave();
         return;
       }
       if (target.type == 'project') {
@@ -91,13 +126,24 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
       // The page and the selection stay: nothing is lost, and the user can
       // try again.
       if (!mounted) return;
+      setState(() => _confirming = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not add the Outcomes')),
       );
       return;
     }
     if (!mounted) return;
-    context.pop();
+    _leave();
+  }
+
+  /// Leaves the page: pops it, or goes to the Inbox when there is nothing to
+  /// pop (the page was opened directly, not pushed).
+  void _leave() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/');
+    }
   }
 
   /// The line under a row's title: where the Outcome is now, and what a
@@ -133,13 +179,13 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
         !_leaving) {
       _leaving = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) context.pop();
+        if (mounted) _leave();
       });
     }
 
-    final candidates =
-        ref.watch(bulkAddCandidatesProvider(widget.targetTagId)).value ??
-            const <BulkAddCandidate>[];
+    final candidatesAsync =
+        ref.watch(bulkAddCandidatesProvider(widget.targetTagId));
+    final candidates = candidatesAsync.value ?? const <BulkAddCandidate>[];
     final term = _searchController.text;
     final visible = candidates
         .where((c) => bulkAddMatches(c.outcome, term))
@@ -192,14 +238,14 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
               onSelectAll: () => setState(() {
                 _selectedIds = {..._selectedIds, ...selectableIds};
               }),
-              onConfirm: _selectedIds.isEmpty ? null : _confirm,
+              onConfirm: (_selectedIds.isEmpty || _confirming) ? null : _confirm,
             ),
             Expanded(
               child: visible.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
-                        'No open Outcomes',
-                        style: TextStyle(color: Color(0xFF9CA3AF)),
+                        _emptyMessage(candidatesAsync, candidates, term),
+                        style: const TextStyle(color: Color(0xFF9CA3AF)),
                       ),
                     )
                   : ListView.builder(
