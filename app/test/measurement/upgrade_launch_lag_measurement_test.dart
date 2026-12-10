@@ -50,9 +50,11 @@ import '../test_helpers.dart';
 
 import 'store_profile.dart';
 
-/// The store sizes the finding reports. A year of steady use is about 2 000
-/// Outcomes; 8 000 is the heavy tail.
-const List<int> _defaultSizes = [500, 2000, 8000];
+/// The store sizes the finding reports by default. A year of steady use is
+/// about 2 000 Outcomes; 8 000 is the heavy tail, and seeding one takes the
+/// builder well past an hour, so it is opt-in through
+/// `JEEVES_MEASUREMENT_SIZES`.
+const List<int> _defaultSizes = [500, 2000];
 
 /// How many runs each scenario is measured over. The median is reported, so
 /// one slow run does not decide the finding.
@@ -66,8 +68,11 @@ const Duration _probeInterval = Duration(milliseconds: 100);
 const Duration _tailAfterWork = Duration(seconds: 1);
 
 /// The sizes to measure, overridable so a quick run can use one size.
+///
+/// `JEEVES_MEASUREMENT_SIZES=8000` measures the heavy tail; the default is
+/// the two sizes that fit the tag's timeout.
 List<int> _sizes() {
-  final override = Platform.environment['JEeves_MEASUREMENT_SIZES'];
+  final override = Platform.environment['JEEVES_MEASUREMENT_SIZES'];
   if (override == null || override.isEmpty) return _defaultSizes;
   return override
       .split(',')
@@ -78,8 +83,10 @@ List<int> _sizes() {
 
 /// How many runs each scenario is measured over, overridable so the heavy-tail
 /// size can be measured once when three runs would not fit the budget.
+///
+/// `JEEVES_MEASUREMENT_RUNS=1` measures one run instead of three.
 int _runsPerScenario() {
-  final override = Platform.environment['JEeves_MEASUREMENT_RUNS'];
+  final override = Platform.environment['JEEVES_MEASUREMENT_RUNS'];
   final parsed = int.tryParse(override ?? '');
   if (parsed == null || parsed < 1) return _defaultRunsPerScenario;
   return parsed;
@@ -407,6 +414,21 @@ void main() {
           ));
         }
 
+        // The upgrade launch with the op log one version behind as well, so
+        // its migration is timed too: the read model's migration and the op
+        // log's are two different pieces of work, and only the first is
+        // covered by the scenario above.
+        final upgradeWithOpLogBehindRuns = <LaunchMetrics>[];
+        for (var run = 0; run < _runsPerScenario(); run++) {
+          final dir = copyStore(root, 'upgrade_oplog_$run');
+          await leaveDomainStoreOneVersionBehind(dir);
+          await leaveSyncStoreOneVersionBehind(dir);
+          upgradeWithOpLogBehindRuns.add(await measureLaunch(
+            directory: dir,
+            probeOutcomeIds: probeIds,
+          ));
+        }
+
         // The ordinary launch: the same store, already at this build's
         // versions.
         final ordinaryRuns = <LaunchMetrics>[];
@@ -449,6 +471,10 @@ void main() {
             '${median(upgradeRuns.map((r) => r.maxWriteWaitMs).toList())} |');
         report.writeln('| upgrade | p95 write wait | '
             '${median(upgradeRuns.map((r) => r.writeWaitAt(0.95)).toList())} |');
+        report.writeln('| upgrade, op log behind | sync host open | '
+            '${median(upgradeWithOpLogBehindRuns.map((r) => r.syncOpenMs).toList())} |');
+        report.writeln('| upgrade, op log behind | all the work | '
+            '${median(upgradeWithOpLogBehindRuns.map((r) => r.upgradeWorkMs).toList())} |');
         report.writeln('| ordinary | domain migration | '
             '${median(ordinaryRuns.map((r) => r.domainMigrationMs).toList())} |');
         report.writeln('| ordinary | sync host open | '
