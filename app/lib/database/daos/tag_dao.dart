@@ -275,6 +275,9 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
             'color': created.color,
             'type': created.type,
             'user_id': created.userId,
+            // A new Tag is never removed; the column is asserted so the
+            // creation op carries exactly the codec's columns (#1184).
+            'removed_at': encodeInstant(created.removedAt),
           });
         }
       }
