@@ -237,6 +237,32 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
 
+    test('removing a Person who shows again ends the wait again', () async {
+      await person('alice', 'Alice');
+      await db.tagDao.removePerson('alice', now: _now);
+
+      // The wait comes back — a peer assigned the Person offline, or a done
+      // Outcome was reopened — so the Person shows again.
+      await outcome('open');
+      await link('open', 'alice');
+      await captureRow('fresh');
+      await hint('fresh', 'alice');
+      expect((await db.tagDao.watchTagsWithActiveCount('person').first)
+          .map((e) => e.tag.id), contains('alice'));
+
+      await db.tagDao.removePerson('alice', now: _now);
+
+      expect(await todoTagsOf('open'), isEmpty,
+          reason: 'the open wait ends again');
+      expect(await captureTagsOf('fresh'), isEmpty,
+          reason: 'the hint on an unclarified Capture goes again');
+      expect((await db.tagDao.watchTagsWithActiveCount('person').first)
+          .map((e) => e.tag.id), isNot(contains('alice')),
+          reason: 'the Person is hidden again');
+      expect((await tagRow('alice')).removedAt, _now,
+          reason: 'the removal instant stays the first one');
+    });
+
     test('an unknown Person writes nothing', () async {
       capture.clear();
       await db.tagDao.removePerson('nobody');

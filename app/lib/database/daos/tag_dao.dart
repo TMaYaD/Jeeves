@@ -538,7 +538,13 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// list is not thinking about each Outcome.
   ///
   /// Throws [ArgumentError] when [tagId] is not a `person`-typed Tag. Returns
-  /// without writing when the row is gone or already removed.
+  /// without writing when the row is gone.
+  ///
+  /// Removing a Person who is already removed still ends the open waits on
+  /// them and drops their hints on unclarified Captures: a Person who shows
+  /// again — because an Outcome was reopened, or a peer assigned them
+  /// offline — can be removed again. Only the removal flag itself is written
+  /// once.
   Future<void> removePerson(String tagId, {DateTime? now}) {
     return attachedDatabase.capturing(() async {
       final existing = await (select(tags)..where((t) => t.id.equals(tagId)))
@@ -547,12 +553,13 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       if (existing.type != 'person') {
         throw ArgumentError.value(tagId, 'tagId', 'is not a person tag');
       }
-      if (existing.removedAt != null) return;
 
-      await upsertTag(TagsCompanion(
-        id: Value(tagId),
-        removedAt: Value(now ?? DateTime.now().toUtc()),
-      ));
+      if (existing.removedAt == null) {
+        await upsertTag(TagsCompanion(
+          id: Value(tagId),
+          removedAt: Value(now ?? DateTime.now().toUtc()),
+        ));
+      }
 
       // The open waits end. The links on done and trashed Outcomes stay, so
       // those Outcomes keep naming them.
@@ -625,6 +632,15 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       );
       _captureTodoTag(todoId, tagId, userId);
     });
+  }
+
+  /// The Tag rows for [ids], in no particular order.
+  ///
+  /// Used to name the People already on an Outcome, so a removed Person
+  /// stays listed and ticked in the picker (#1184).
+  Future<List<Tag>> getTagsByIds(Set<String> ids) async {
+    if (ids.isEmpty) return const [];
+    return (select(tags)..where((t) => t.id.isIn(ids))).get();
   }
 
   /// Returns the set of person-typed tag IDs currently assigned to [todoId].
