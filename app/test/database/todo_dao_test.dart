@@ -1102,7 +1102,7 @@ void main() {
       await db.tagDao.upsertTag(const TagsCompanion(
         id: Value('proj-tag'),
         name: Value('Garage'),
-        type: Value('project'),
+        type: Value('folder'),
         userId: Value(_userId),
       ));
       await db.tagDao.upsertTag(const TagsCompanion(
@@ -1125,7 +1125,7 @@ void main() {
       await db.tagDao.upsertTag(const TagsCompanion(
         id: Value('proj-tag-mix'),
         name: Value('Garage'),
-        type: Value('project'),
+        type: Value('folder'),
         userId: Value(_userId),
       ));
       await _insertPersonTag(db, id: 'pa-mix', name: 'Alice');

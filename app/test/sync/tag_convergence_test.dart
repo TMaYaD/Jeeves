@@ -505,8 +505,8 @@ void main() {
       final survivor = _id('manage-survivor');
       final deleted = _id('manage-deleted');
       await tagWithId(a, renamed, name: 'Alise');
-      await tagWithId(a, mergedAway, name: 'Garden', type: 'project');
-      await tagWithId(a, survivor, name: 'Yard', type: 'project');
+      await tagWithId(a, mergedAway, name: 'Garden', type: 'folder');
+      await tagWithId(a, survivor, name: 'Yard', type: 'folder');
       await tagWithId(a, deleted, name: 'errand', type: 'context');
       final outcomeOne = await outcomeOn(a, 'manage-one');
       final outcomeTwo = await outcomeOn(a, 'manage-two');
@@ -671,8 +671,8 @@ void main() {
       outcome = await outcomeOn(a, 'proj-outcome');
       projectOne = _id('project-one');
       projectTwo = _id('project-two');
-      await tagWithId(a, projectOne, name: 'Project One', type: 'project');
-      await tagWithId(a, projectTwo, name: 'Project Two', type: 'project');
+      await tagWithId(a, projectOne, name: 'Project One', type: 'folder');
+      await tagWithId(a, projectTwo, name: 'Project Two', type: 'folder');
       await workspace.syncAll();
       await settle([a, b]);
     });
@@ -749,8 +749,8 @@ void main() {
       addTearDown(threeWay.close);
       final [x, y, z] = threeWay.devices;
       final threeOutcome = await outcomeOn(x, 'proj-outcome-3');
-      await tagWithId(x, projectOne, name: 'Project One', type: 'project');
-      await tagWithId(x, projectTwo, name: 'Project Two', type: 'project');
+      await tagWithId(x, projectOne, name: 'Project One', type: 'folder');
+      await tagWithId(x, projectTwo, name: 'Project Two', type: 'folder');
       await threeWay.syncAll();
       await settle([x, y, z]);
 
@@ -808,7 +808,7 @@ void main() {
       projectTag = _id('removal-project');
       await tagWithId(a, contextTag, name: 'Home', type: 'context');
       await tagWithId(a, personTag, name: 'Alice', type: 'person');
-      await tagWithId(a, projectTag, name: 'Move house', type: 'project');
+      await tagWithId(a, projectTag, name: 'Move house', type: 'folder');
       for (final id in [outcome, otherOutcome]) {
         await a.domain.tagDao.assignTag(id, contextTag, _userId);
         await a.domain.tagDao.assignTag(id, personTag, _userId);

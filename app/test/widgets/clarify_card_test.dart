@@ -1374,7 +1374,7 @@ void main() {
     testWidgets('assigning a project tag persists via DAO', (tester) async {
       final todo = await _insertInboxTodo(db, id: 't-proj-assign');
       final proj =
-          await _insertTag(db, id: 'p1', name: 'Website', type: 'project');
+          await _insertTag(db, id: 'p1', name: 'Website', type: 'folder');
 
       await tester.pumpWidget(_harness(
         db,
@@ -1397,8 +1397,8 @@ void main() {
     testWidgets('switching projects respects the single-project rule',
         (tester) async {
       final todo = await _insertInboxTodo(db, id: 't-proj-switch');
-      final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'project');
-      final p2 = await _insertTag(db, id: 'p2', name: 'Beta', type: 'project');
+      final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'folder');
+      final p2 = await _insertTag(db, id: 'p2', name: 'Beta', type: 'folder');
       await _assignTag(db, todoId: 't-proj-switch', tagId: 'p1');
       tagsCtrl.add([p1]);
 
@@ -1452,7 +1452,7 @@ void main() {
       final ctx =
           await _insertTag(db, id: 'c1', name: 'home', type: 'context');
       final proj =
-          await _insertTag(db, id: 'p1', name: 'Website', type: 'project');
+          await _insertTag(db, id: 'p1', name: 'Website', type: 'folder');
       // A pre-existing person tag on the row: it must survive every edit.
       final person =
           await _insertTag(db, id: 'per1', name: 'Alice', type: 'person');
@@ -1626,10 +1626,10 @@ void main() {
       });
 
       testWidgets('switching project that fails says so and keeps the old '
-          'project', (tester) async {
+          'folder', (tester) async {
         final todo = await _insertInboxTodo(db, id: 't-proj-switch-fails');
-        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'project');
-        final p2 = await _insertTag(db, id: 'p2', name: 'Beta', type: 'project');
+        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'folder');
+        final p2 = await _insertTag(db, id: 'p2', name: 'Beta', type: 'folder');
         await _assignTag(db, todoId: 't-proj-switch-fails', tagId: 'p1');
         tagsCtrl.add([p1]);
 
@@ -1649,7 +1649,7 @@ void main() {
         await tester.tap(find.text('Beta').last);
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
         final joined = await _joinedTagIds(db, 't-proj-switch-fails');
         expect(joined, contains('p1'),
@@ -1669,7 +1669,7 @@ void main() {
       testWidgets('removing the project that fails says so and keeps it',
           (tester) async {
         final todo = await _insertInboxTodo(db, id: 't-proj-remove-fails');
-        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'project');
+        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'folder');
         await _assignTag(db, todoId: 't-proj-remove-fails', tagId: 'p1');
         tagsCtrl.add([p1]);
 
@@ -1687,7 +1687,7 @@ void main() {
         await tester.tap(find.text('Remove project'));
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
         expect(await _joinedTagIds(db, 't-proj-remove-fails'), contains('p1'));
         expect(
@@ -1700,7 +1700,7 @@ void main() {
       });
 
       testWidgets('creating a project that fails says so and leaves no '
-          'project', (tester) async {
+          'folder', (tester) async {
         final todo = await _insertInboxTodo(db, id: 't-proj-create-fails');
 
         await tester.pumpWidget(_harness(
@@ -1719,7 +1719,7 @@ void main() {
         await tester.tap(find.text('Create'));
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
         expect(find.text('No project'), findsOneWidget);
         expect(await _joinedTagIds(db, 't-proj-create-fails'), isEmpty);
@@ -1728,7 +1728,7 @@ void main() {
       testWidgets('a project picked after the Outcome is deleted is not '
           'reported as a failed save', (tester) async {
         final todo = await _insertInboxTodo(db, id: 't-proj-deleted');
-        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'project');
+        final p1 = await _insertTag(db, id: 'p1', name: 'Alpha', type: 'folder');
 
         await tester.pumpWidget(_harness(
           db,
@@ -2915,7 +2915,7 @@ void main() {
     testWidgets('a project picked after the Capture is deleted leaves no hint',
         (tester) async {
       final project = (await tester.runAsync(
-          () => _insertTag(db, id: 'p1', name: 'Home', type: 'project')))!;
+          () => _insertTag(db, id: 'p1', name: 'Home', type: 'folder')))!;
       final captured = (await tester
           .runAsync(() => _insertCapture(db, id: 'x', title: 'Buy milk')))!;
       await tester.pumpWidget(

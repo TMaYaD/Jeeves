@@ -248,7 +248,7 @@ void main() {
   testWidgets('tapping a Projects tile opens that project, closes the drawer, '
       'titles the bar with its name and marks the tile selected',
       (tester) async {
-    final project = Tag(id: 'p1', name: 'Garden', type: 'project', userId: 'u');
+    final project = Tag(id: 'p1', name: 'Garden', type: 'folder', userId: 'u');
     await tester.pumpWidget(_buildShellOnly(projectTags: [project]));
     await tester.pump();
     await tester.tap(find.byKey(appTitleBarLeadingKey));

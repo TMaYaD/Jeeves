@@ -828,8 +828,10 @@ EncodedLegacyRow encodeLegacyRow({
     fields['type'] = labelTagType;
   }
 
+  // A Folder is stored as `folder` and travels as the wire spelling every
+  // released build reads.
   return EncodedLegacyRow(
-    fields: fields,
+    fields: wireFieldsFromLocal(collection, fields),
     anomalies: anomalies,
     unprojectable: unprojectable,
   );

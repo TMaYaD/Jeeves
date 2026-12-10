@@ -151,7 +151,7 @@ void main() {
     // The domain facts the import was supposed to produce, on every device.
     for (final device in [a, b, c]) {
       final store = device.domain;
-      final projectTags = await store.tagDao.watchByType('project').first;
+      final projectTags = await store.tagDao.watchByType('folder').first;
       expect(projectTags.map((t) => t.name), ['Quarterly plan'],
           reason: 'project tag missing on ${device.label}');
       final personTags = await store.tagDao.watchPersonTags().first;

@@ -214,7 +214,7 @@ void main() {
       await db.tagDao.upsertTag(const TagsCompanion(
         id: Value('garage'),
         name: Value('Garage'),
-        type: Value('project'),
+        type: Value('folder'),
         userId: Value('local'),
       ));
       await db.tagDao.assignTag('na2', 'garage', 'local');

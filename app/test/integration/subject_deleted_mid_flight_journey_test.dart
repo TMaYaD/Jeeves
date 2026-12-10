@@ -97,7 +97,7 @@ void main() {
         return (
           todo: (await db.todoDao.getTodo('o1'))!,
           assigned: assigned,
-          projects: allTags.where((t) => t.type == 'project').toList(),
+          projects: allTags.where((t) => t.type == 'folder').toList(),
           contexts: allTags.where((t) => t.type == 'context').toList(),
           current: await db.actionDao.getCurrentAction('o1'),
           planned: await db.actionDao.getPlannedActions('o1'),
@@ -297,7 +297,7 @@ void main() {
       _DeletedMidFlightScenario(
         name: 'project picker → assign',
         seed: () async {
-          await db.tagDao.findOrCreateTag('Roof', 'project', _userId);
+          await db.tagDao.findOrCreateTag('Roof', 'folder', _userId);
         },
         open: (tester) async {
           await tester.tap(find.text('ADD PROJECT'));
@@ -311,7 +311,7 @@ void main() {
         name: 'project picker → remove',
         seed: () async {
           final tagId =
-              await db.tagDao.findOrCreateTag('Roof', 'project', _userId);
+              await db.tagDao.findOrCreateTag('Roof', 'folder', _userId);
           await db.tagDao.assignTag('o1', tagId, _userId);
         },
         open: (tester) async {

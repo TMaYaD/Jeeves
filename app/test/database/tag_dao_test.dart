@@ -55,7 +55,7 @@ void main() {
       for (final (id, type) in [
         ('phone', 'context'),
         ('computer', 'context'),
-        ('home', 'project'),
+        ('home', 'folder'),
       ]) {
         await db.tagDao.upsertTag(TagsCompanion(
           id: Value(id),
@@ -285,13 +285,13 @@ void main() {
       await db.tagDao.upsertTag(TagsCompanion(
         id: const Value('p1'),
         name: const Value('Project Alpha'),
-        type: const Value('project'),
+        type: const Value('folder'),
         userId: const Value(_userId),
       ));
       await db.tagDao.upsertTag(TagsCompanion(
         id: const Value('p2'),
         name: const Value('Project Beta'),
-        type: const Value('project'),
+        type: const Value('folder'),
         userId: const Value(_userId),
       ));
 
@@ -337,9 +337,9 @@ void main() {
       final ctxId1 = await db.tagDao.findOrCreateTag('foo', 'context', _userId);
       final ctxId2 = await db.tagDao.findOrCreateTag('foo', 'context', _userId);
       final projId1 =
-          await db.tagDao.findOrCreateTag('bar', 'project', _userId);
+          await db.tagDao.findOrCreateTag('bar', 'folder', _userId);
       final projId2 =
-          await db.tagDao.findOrCreateTag('bar', 'project', _userId);
+          await db.tagDao.findOrCreateTag('bar', 'folder', _userId);
       final personId1 =
           await db.tagDao.findOrCreateTag('baz', 'person', _userId);
       final personId2 =
@@ -350,7 +350,7 @@ void main() {
       expect(personId1, personId2);
 
       expect((await db.tagDao.watchByType('context').first), hasLength(1));
-      expect((await db.tagDao.watchByType('project').first), hasLength(1));
+      expect((await db.tagDao.watchByType('folder').first), hasLength(1));
       expect((await db.tagDao.watchByType('person').first), hasLength(1));
     });
 
@@ -358,7 +358,7 @@ void main() {
         () async {
       final ctxId = await db.tagDao.findOrCreateTag('foo', 'context', _userId);
       final projId =
-          await db.tagDao.findOrCreateTag('foo', 'project', _userId);
+          await db.tagDao.findOrCreateTag('foo', 'folder', _userId);
 
       expect(ctxId, isNot(projId));
     });

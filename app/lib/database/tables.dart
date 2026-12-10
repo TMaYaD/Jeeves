@@ -376,9 +376,10 @@ const Set<String> labelTagTypes = {labelTagType, retiredLabelTagType};
 /// The `tags.type` value that backs a Folder: a named group of Outcomes.
 ///
 /// One place names the value, so every reader and writer of a Folder row
-/// agrees on it. The value itself is the legacy spelling; the rename to
-/// `'folder'` lands with the stored-value change.
-const String folderTagType = 'project';
+/// agrees on it. The stored value is `'folder'`; the wire keeps the old
+/// spelling, which every released build reads (see `folderTagWireType` in
+/// `sync/collection_codecs.dart`).
+const String folderTagType = 'folder';
 
 class Tags extends Table {
   TextColumn get id => text().clientDefault(() => uuid.v4())();

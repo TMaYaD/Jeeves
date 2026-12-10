@@ -27,8 +27,8 @@ void main() {
     const outcome = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
     const user = 'review-user';
     await device.domain.todoDao.insertOutcome(id: outcome, title: 'Outcome', userId: user);
-    final a = await device.domain.tagDao.findOrCreateTag('Project A', 'project', user);
-    final b = await device.domain.tagDao.findOrCreateTag('Project B', 'project', user);
+    final a = await device.domain.tagDao.findOrCreateTag('Project A', 'folder', user);
+    final b = await device.domain.tagDao.findOrCreateTag('Project B', 'folder', user);
     await device.domain.tagDao.enforceSingleProject(outcome, user, b);
     device.wall.advance();
     await device.domain.tagDao.enforceSingleProject(outcome, user, a);

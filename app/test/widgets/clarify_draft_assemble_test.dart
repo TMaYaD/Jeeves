@@ -180,7 +180,7 @@ void main() {
       // Both kinds present, or "excluded" is unfalsifiable.
       final draft = _assemble(hintTags: [
         _tag('c1', 'context'),
-        _tag('p1', 'project'),
+        _tag('p1', 'folder'),
         _tag('per1', 'person'),
       ]);
 

@@ -82,7 +82,7 @@ void main() {
       final contextTagId =
           await db.tagDao.findOrCreateTag('work', 'context', _userId);
       final projectTagId =
-          await db.tagDao.findOrCreateTag('Move', 'project', _userId);
+          await db.tagDao.findOrCreateTag('Move', 'folder', _userId);
       await db.todoDao.deleteOutcome('o1');
       capture.clear();
       final notifier =

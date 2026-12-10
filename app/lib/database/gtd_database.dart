@@ -38,6 +38,7 @@ import 'daos/time_window_dao.dart';
 import 'daos/todo_dao.dart';
 import 'daos/user_preferences_dao.dart';
 import '../sync/domain_op_capture.dart';
+import '../sync/collection_codecs.dart' show folderTagWireType;
 import 'store_refusal_error.dart';
 import 'tables.dart';
 
@@ -212,7 +213,7 @@ class GtdDatabase extends _$GtdDatabase {
   /// build refuses it: opening it would relabel the file with a version it
   /// does not understand, and the newer build would then find a store it
   /// believes is old.
-  static const int supportedSchemaVersion = 21;
+  static const int supportedSchemaVersion = 22;
 
   /// Completes with the [OpeningDetails] of this store's one open.
   ///
@@ -636,6 +637,17 @@ class GtdDatabase extends _$GtdDatabase {
             if (!has('source_package_label')) {
               await m.addColumn(captures, captures.sourcePackageLabel);
             }
+          }
+          // v22 (issue #1189): a Folder is stored as `folder`. Only the type
+          // changes: the ids, the names and every link to a Folder stay where
+          // they are, so no Outcome loses its Folder. The wire keeps the old
+          // spelling, so this migration authors no op and a device that never
+          // enrols keeps its Folders.
+          if (from < 22) {
+            await customStatement(
+              "UPDATE tags SET type = '$folderTagType' "
+              "WHERE type = '$folderTagWireType'",
+            );
           }
         }),
       );

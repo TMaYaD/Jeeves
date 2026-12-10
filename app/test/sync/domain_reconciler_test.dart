@@ -588,8 +588,8 @@ void main() {
             .toSet();
 
     test('keeps the greater clock whichever tag id is smaller', () async {
-      await projectTagRow(_small, name: 'P1', type: 'project');
-      await projectTagRow(_large, name: 'P2', type: 'project');
+      await projectTagRow(_small, name: 'P1', type: 'folder');
+      await projectTagRow(_large, name: 'P2', type: 'folder');
       await seedOutcome('o1');
       await link('o1', _small, wallMs: 2000);
       await link('o1', _large, wallMs: 1000);
@@ -607,8 +607,8 @@ void main() {
     });
 
     test('an exact clock tie goes to the smaller tag id', () async {
-      await projectTagRow(_small, name: 'P1', type: 'project');
-      await projectTagRow(_large, name: 'P2', type: 'project');
+      await projectTagRow(_small, name: 'P1', type: 'folder');
+      await projectTagRow(_large, name: 'P2', type: 'folder');
       await seedOutcome('o1');
       await link('o1', _small, wallMs: 1000);
       await link('o1', _large, wallMs: 1000);
@@ -619,8 +619,8 @@ void main() {
     });
 
     test('leaves an Outcome with a clock-less link alone', () async {
-      await projectTagRow(_small, name: 'P1', type: 'project');
-      await projectTagRow(_large, name: 'P2', type: 'project');
+      await projectTagRow(_small, name: 'P1', type: 'folder');
+      await projectTagRow(_large, name: 'P2', type: 'folder');
       await seedOutcome('o1');
       await link('o1', _small, wallMs: 1000);
       await link('o1', _large);
@@ -633,7 +633,7 @@ void main() {
     });
 
     test('two context Tags and a Project are not a violation', () async {
-      await projectTagRow(_small, name: 'P1', type: 'project');
+      await projectTagRow(_small, name: 'P1', type: 'folder');
       await projectTagRow(_large, name: '@home', type: 'context');
       await projectTagRow(_third, name: '@work', type: 'context');
       await seedOutcome('o1');
@@ -649,7 +649,7 @@ void main() {
     });
 
     test('a link to an absent Tag is not counted', () async {
-      await projectTagRow(_small, name: 'P1', type: 'project');
+      await projectTagRow(_small, name: 'P1', type: 'folder');
       await seedOutcome('o1');
       await link('o1', _small, wallMs: 1000);
       await link('o1', _large, wallMs: 2000);
@@ -662,8 +662,8 @@ void main() {
     });
 
     test('a second run authors nothing', () async {
-      await projectTagRow(_small, name: 'P1', type: 'project');
-      await projectTagRow(_large, name: 'P2', type: 'project');
+      await projectTagRow(_small, name: 'P1', type: 'folder');
+      await projectTagRow(_large, name: 'P2', type: 'folder');
       await seedOutcome('o1');
       await link('o1', _small, wallMs: 1000);
       await link('o1', _large, wallMs: 2000);

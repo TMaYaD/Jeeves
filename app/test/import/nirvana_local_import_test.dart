@@ -78,7 +78,7 @@ void main() {
       );
 
       final projectTags =
-          await db.tagDao.watchByType('project').first;
+          await db.tagDao.watchByType('folder').first;
       expect(projectTags.length, 1);
       expect(projectTags.first.name, 'Brush up on GTD®');
 
@@ -423,7 +423,7 @@ void main() {
       );
 
       final projectTags =
-          await db.tagDao.watchByType('project').first;
+          await db.tagDao.watchByType('folder').first;
       expect(projectTags.length, 1);
 
       final tagId = projectTags.first.id;
@@ -454,7 +454,7 @@ void main() {
       expect(first.projectTagsCreated, 1);
       expect(second.projectTagsCreated, 0);
 
-      final tags = await db.tagDao.watchByType('project').first;
+      final tags = await db.tagDao.watchByType('folder').first;
       expect(tags.length, 1);
     });
 

@@ -50,7 +50,7 @@ Future<void> _seed(GtdDatabase db, {String userId = _userId}) async {
   await db.into(db.tags).insert(TagsCompanion(
       id: const Value('tag-project'),
       name: const Value('Quarterly plan'),
-      type: const Value('project'),
+      type: const Value('folder'),
       userId: Value(userId)));
   await db.into(db.tags).insert(TagsCompanion(
       id: const Value('tag-person'),
@@ -272,6 +272,18 @@ void main() {
       expect(todoDone['notes'], isNull);
     });
 
+    test('a Folder travels as the wire spelling every build reads', () async {
+      final db = _openInMemory();
+      addTearDown(db.close);
+      await _seed(db);
+
+      final doc = await buildJeevesExport(db: db, userId: _userId);
+      final tags = (doc[jeevesExportCollectionsKey] as Map)['tags'] as List;
+      final folder =
+          tags.cast<Map>().firstWhere((t) => t['id'] == 'tag-project');
+      expect(folder['type'], 'project');
+    });
+
     test('only the requested user\'s rows travel', () async {
       final db = _openInMemory();
       addTearDown(db.close);
@@ -307,6 +319,36 @@ void main() {
       // Deep equality over the whole document proves every field of every
       // collection round-tripped without loss or reinterpretation.
       expect(json1, encodeJeevesExportJson(doc2));
+    });
+
+    test('an export written before the change imports with its Folders '
+        'intact', () async {
+      final source = _openInMemory();
+      addTearDown(source.close);
+      await _seed(source);
+      final doc = await buildJeevesExport(db: source, userId: _userId);
+      // A file written by a build that stored the Folder under the old
+      // spelling.
+      final tags = (doc[jeevesExportCollectionsKey] as Map)['tags'] as List;
+      for (final row in tags.cast<Map>()) {
+        if (row['type'] == 'folder') row['type'] = 'project';
+      }
+      final json = encodeJeevesExportJson(doc);
+
+      final restored = _openInMemory();
+      addTearDown(restored.close);
+      await importJeevesExport(content: json, userId: _userId, db: restored);
+
+      // The Folder is stored under the new spelling, and it is still the
+      // Outcome's Folder.
+      final restoredTags = await restored.select(restored.tags).get();
+      final folder =
+          restoredTags.firstWhere((t) => t.id == 'tag-project');
+      expect(folder.type, 'folder');
+      expect(folder.name, 'Quarterly plan');
+      final links = await restored.select(restored.todoTags).get();
+      expect(links, hasLength(1));
+      expect(links.single.tagId, 'tag-project');
     });
 
     test('restores actual rows into an empty store', () async {

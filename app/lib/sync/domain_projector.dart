@@ -256,10 +256,13 @@ class DomainProjector {
       // later pass once its remaining fields arrive.
       if (!live.containsKey(required)) return false;
     }
+    // A Folder arrives under the wire spelling and is stored as the stored
+    // one.
+    final stored = localFieldsFromWire(codec.collection, live);
     final values = <String, Variable<Object>>{'id': Variable<String>(entityId)};
     for (final entry in codec.columns.entries) {
-      if (!live.containsKey(entry.key)) continue;
-      values[entry.key] = _bind(entry.value, live[entry.key]);
+      if (!stored.containsKey(entry.key)) continue;
+      values[entry.key] = _bind(entry.value, stored[entry.key]);
     }
     final identity = _identity(codec, entityId, live);
     if (identity == null) return false;

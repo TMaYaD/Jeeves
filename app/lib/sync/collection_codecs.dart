@@ -45,6 +45,8 @@
 /// reading a value this accepts has to accept it too.
 library;
 
+import '../database/tables.dart' show folderTagType;
+
 /// The twelve collections this slice carries, named after their tables.
 const String todosCollection = 'todos';
 const String actionsCollection = 'actions';
@@ -65,6 +67,43 @@ const String outcomeBypassDecisionsCollection = 'outcome_bypass_decisions';
 const String userPreferencesCollection = 'user_preferences';
 const String placesCollection = 'places';
 const String timeWindowsCollection = 'time_windows';
+
+// --- the Folder tag type on the wire ---------------------------------------
+
+/// The wire spelling of the Folder tag type.
+///
+/// The app stores a Folder as `folder`. Every released build stores and reads
+/// `project`, and a released build that never updates must keep reading the
+/// Folders it already has (ADR-0039: skew is permanent), so the wire keeps the
+/// old spelling and the two ends of the translation do the work.
+const String folderTagWireType = 'project';
+
+/// The fields of a local row as they travel on the wire.
+///
+/// Only a Folder's `tags.type` changes: the stored value becomes the wire
+/// spelling. Every other field, and every other collection, passes through.
+Map<String, Object?> wireFieldsFromLocal(
+  String collection,
+  Map<String, Object?> fields,
+) {
+  if (collection != tagsCollection) return fields;
+  if (fields['type'] != folderTagType) return fields;
+  return {...fields, 'type': folderTagWireType};
+}
+
+/// The fields that arrived on the wire as they are stored locally.
+///
+/// A Folder's `tags.type` becomes the stored value, whichever spelling it
+/// arrived with. Every other field, and every other collection, passes through.
+Map<String, Object?> localFieldsFromWire(
+  String collection,
+  Map<String, Object?> fields,
+) {
+  if (collection != tagsCollection) return fields;
+  final type = fields['type'];
+  if (type != folderTagWireType && type != folderTagType) return fields;
+  return {...fields, 'type': folderTagType};
+}
 
 /// How a column's SQL value maps to and from its JSON field value.
 enum FieldKind {

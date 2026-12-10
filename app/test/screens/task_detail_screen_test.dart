@@ -399,7 +399,7 @@ void main() {
           Tag(
             id: 'tag1',
             name: 'Kitchen remodel',
-            type: 'project',
+            type: 'folder',
             userId: _userId,
           ),
         ],

@@ -177,12 +177,12 @@ void main() {
 
     test('rename into a same-name different-type does not merge', () async {
       await _insertTag(db, id: 'ctx-shared', name: 'work', type: 'context');
-      await _insertTag(db, id: 'proj-shared', name: 'office', type: 'project');
+      await _insertTag(db, id: 'proj-shared', name: 'office', type: 'folder');
 
       await db.tagDao.rename('ctx-shared', 'office');
 
       final ctx = await db.tagDao.watchByType('context').first;
-      final proj = await db.tagDao.watchByType('project').first;
+      final proj = await db.tagDao.watchByType('folder').first;
       expect(ctx, hasLength(1));
       expect(ctx.first.id, 'ctx-shared');
       expect(ctx.first.name, 'office');
@@ -311,7 +311,7 @@ void main() {
           updatedAt: Value(DateTime.now()),
         ));
 
-    for (final kind in ['context', 'project', 'person']) {
+    for (final kind in ['context', 'folder', 'person']) {
       test('$kind: moves Outcome links and Capture hints, leaving none on the source',
           () async {
         await _insertTag(db, id: 'src', name: 'old', type: kind);
@@ -377,7 +377,7 @@ void main() {
     setUp(() => db = _openInMemory());
     tearDown(() => db.close());
 
-    for (final kind in ['context', 'project', 'person']) {
+    for (final kind in ['context', 'folder', 'person']) {
       test('$kind: removes the entry from every Outcome and Capture, keeping both',
           () async {
         await _insertTag(db, id: 'gone', name: 'x', type: kind);

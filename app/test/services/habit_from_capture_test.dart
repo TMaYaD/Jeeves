@@ -101,7 +101,7 @@ void main() {
       final label = await db.tagDao.findOrCreateTag('daily', 'label', _userId);
       final project = await db.tagDao.findOrCreateTag(
         'Fit',
-        'project',
+        'folder',
         _userId,
       );
       final person = await db.tagDao.findOrCreateTag('Bob', 'person', _userId);

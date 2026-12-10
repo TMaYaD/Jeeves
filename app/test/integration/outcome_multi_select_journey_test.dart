@@ -64,7 +64,7 @@ void main() {
     await db.tagDao.upsertTag(const TagsCompanion(
         id: Value('proj'),
         name: Value('Garden'),
-        type: Value('project'),
+        type: Value('folder'),
         userId: Value('local')));
     await db.tagDao.upsertTag(const TagsCompanion(
         id: Value('sam'),

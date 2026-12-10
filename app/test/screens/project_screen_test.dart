@@ -13,7 +13,7 @@ import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 Future<void> _tag(GtdDatabase db, String todoId, String tagId,
-    {String type = 'project'}) async {
+    {String type = 'folder'}) async {
   await db.into(db.tags).insertOnConflictUpdate(TagsCompanion(
         id: Value(tagId),
         name: Value(tagId),
@@ -82,7 +82,7 @@ void main() {
       await db.tagDao.upsertTag(const TagsCompanion(
           id: Value('proj'),
           name: Value('proj'),
-          type: Value('project'),
+          type: Value('folder'),
           userId: Value('local')));
       await tester.pumpWidget(buildScreen());
       await tester.pump();
@@ -134,7 +134,7 @@ void main() {
       await db.tagDao.upsertTag(const TagsCompanion(
           id: Value('proj'),
           name: Value('proj'),
-          type: Value('project'),
+          type: Value('folder'),
           userId: Value('local')));
       await tester.pumpWidget(buildScreenWithNextActions());
       await settleWithRealAsync(tester, rounds: 2);

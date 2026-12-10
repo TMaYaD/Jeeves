@@ -1761,7 +1761,7 @@ void main() {
 
       test('a refused Project tag', () async {
         final habitId = await createHabit();
-        await createTag('proj-one', 'Book', 'project');
+        await createTag('proj-one', 'Book', 'folder');
 
         await expectLater(
           db.habitDao.assignLabel(

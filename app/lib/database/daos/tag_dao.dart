@@ -239,7 +239,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     attachedDatabase.opCapture.write(
       collection: tagsCollection,
       entityId: tagId,
-      fields: fields,
+      fields: wireFieldsFromLocal(tagsCollection, fields),
     );
   }
 

@@ -15,7 +15,7 @@ import 'package:jeeves/widgets/project_picker.dart';
 
 final _areaTag = Tag(id: 'area-1', name: 'Health', type: 'area', userId: 'local');
 final _projectTag =
-    Tag(id: 'proj-1', name: 'Garage', type: 'project', userId: 'local');
+    Tag(id: 'proj-1', name: 'Garage', type: 'folder', userId: 'local');
 
 void main() {
   testWidgets('a picker set to area lists only area rows and assigns one',

@@ -82,16 +82,17 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   group('schema version', () {
-    test('is 21 — twenty onUpgrade steps behind the fresh baseline', () async {
+    test('is 22 — twenty-one onUpgrade steps behind the fresh baseline',
+        () async {
       final db = _openInMemory();
       addTearDown(db.close);
-      expect(db.schemaVersion, 21);
+      expect(db.schemaVersion, 22);
       // A fresh file runs onCreate at the current version, not the ladder.
       expect(
         await db.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
     });
   });
@@ -302,7 +303,7 @@ void main() {
       await seed.customStatement('PRAGMA user_version = 1');
       await seed.close();
 
-      // Open 2: Drift sees user_version=1 and schemaVersion=21, so it runs the
+      // Open 2: Drift sees user_version=1 and schemaVersion=22, so it runs the
       // whole ladder — the v2 drop asserted here, and the v3 `tags` recreate the
       // group below owns.
       final upgraded = GtdDatabase(
@@ -314,7 +315,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _columnNames(upgraded, 'todos'),
           isNot(contains('time_spent_minutes')),
@@ -441,7 +442,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _uniqueConstraintIndexes(upgraded, 'tags'), isEmpty,
           reason: 'v3 drops UNIQUE (name, type)');
@@ -501,7 +502,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _objects(upgraded, 'table'), contains('capture_attachments'));
       expect(await _rows(upgraded, 'captures'), hasLength(1));
@@ -606,7 +607,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _columnNames(upgraded, 'todos'), isNot(contains('clarified')),
           reason: 'v5 drops the dead flag');
@@ -707,7 +708,7 @@ void main() {
           await upgraded.customSelect('PRAGMA user_version').getSingle().then(
                 (r) => r.read<int>('user_version'),
               ),
-          21,
+          22,
         );
         expect(await _rows(upgraded, 'todos'), todosBefore);
         expect(await _rows(upgraded, 'captures'), capturesBefore);
@@ -1278,7 +1279,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       for (final entry in habitTables.entries) {
@@ -1508,7 +1509,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       for (final entry in placeTables.entries) {
@@ -1604,7 +1605,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _columnNames(upgraded, 'habit_time_logs'),
           {'id', 'user_id', 'habit_id', 'started_at', 'ended_at'});
@@ -1685,7 +1686,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'habits'),
@@ -1777,7 +1778,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'places'),
@@ -1876,7 +1877,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'actions'),
@@ -1974,7 +1975,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'captures'),
@@ -2073,7 +2074,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'captures'),
@@ -2110,6 +2111,76 @@ void main() {
 
       expect(await _columnNames(upgraded, 'captures'),
           containsAll(['source_package', 'source_package_label']));
+    });
+  });
+
+  group('v22 onUpgrade stores a Folder as folder', () {
+    test('every Folder and every link to it survives the upgrade', () async {
+      final raw = sqlite3.openInMemory();
+      addTearDown(raw.close);
+
+      final seed = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      addTearDown(seed.close);
+
+      // A v21 store: a Folder stored under the old spelling, linked from an
+      // Outcome, a Capture and a Habit. The links are what must survive.
+      await seed.customStatement('PRAGMA foreign_keys = OFF');
+      await seed.customStatement(
+        "INSERT INTO tags (id, name, color, type, user_id) "
+        "VALUES ('t1', 'Home', NULL, 'project', 'u1')",
+      );
+      await seed.customStatement(
+        "INSERT INTO todo_tags (id, todo_id, tag_id, user_id) "
+        "VALUES ('tt1', 'o1', 't1', 'u1')",
+      );
+      await seed.customStatement(
+        "INSERT INTO capture_tags (id, capture_id, tag_id, user_id) "
+        "VALUES ('ct1', 'c1', 't1', 'u1')",
+      );
+      await seed.customStatement(
+        "INSERT INTO habit_tags (id, habit_id, tag_id, user_id) "
+        "VALUES ('ht1', 'h1', 't1', 'u1')",
+      );
+      await seed.customStatement('PRAGMA user_version = 21');
+      await seed.close();
+
+      final upgraded = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      addTearDown(upgraded.close);
+
+      expect(
+        await upgraded.customSelect('PRAGMA user_version').getSingle().then(
+              (r) => r.read<int>('user_version'),
+            ),
+        22,
+      );
+
+      // The Folder is still there, under the new spelling.
+      final tags = await upgraded.select(upgraded.tags).get();
+      expect(tags, hasLength(1));
+      expect(tags.single.id, 't1');
+      expect(tags.single.name, 'Home');
+      expect(tags.single.type, 'folder');
+
+      // No row carries the old spelling any more.
+      final left = await upgraded
+          .customSelect("SELECT COUNT(*) AS c FROM tags WHERE type = 'project'")
+          .getSingle();
+      expect(left.read<int>('c'), 0);
+
+      // Every link to the Folder is still there.
+      final todoLinks = await upgraded.select(upgraded.todoTags).get();
+      expect(todoLinks, hasLength(1));
+      expect(todoLinks.single.tagId, 't1');
+      final captureLinks = await upgraded.select(upgraded.captureTags).get();
+      expect(captureLinks, hasLength(1));
+      expect(captureLinks.single.tagId, 't1');
+      final habitLinks = await upgraded.select(upgraded.habitTags).get();
+      expect(habitLinks, hasLength(1));
+      expect(habitLinks.single.tagId, 't1');
     });
   });
 }

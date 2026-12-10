@@ -138,7 +138,7 @@ void main() {
 
     test('project tag match', () async {
       await _insertTodo(db, id: 'a', title: 'Write spec');
-      final tagId = await _insertTag(db, name: 'WebProject', type: 'project');
+      final tagId = await _insertTag(db, name: 'WebProject', type: 'folder');
       await db.tagDao.assignTag('a', tagId, _user);
 
       final results = await db.searchDao
@@ -186,7 +186,7 @@ void main() {
     test('all tags for matched todo are returned, not just matching tag', () async {
       await _insertTodo(db, id: 'a', title: 'Multi-tag task');
       final ctx = await _insertTag(db, name: 'phone', type: 'context');
-      final proj = await _insertTag(db, name: 'MyProject', type: 'project');
+      final proj = await _insertTag(db, name: 'MyProject', type: 'folder');
       await db.tagDao.assignTag('a', ctx, _user);
       await db.tagDao.assignTag('a', proj, _user);
 

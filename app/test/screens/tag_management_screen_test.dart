@@ -57,7 +57,7 @@ void main() {
 
   testWidgets('lists only entries of its own kind, with active counts',
       (tester) async {
-    await _tag(db, 'p1', 'Garden', 'project');
+    await _tag(db, 'p1', 'Garden', 'folder');
     await _tag(db, 'w1', 'work', 'context');
     await _tag(db, 'a1', 'Alice', 'person');
     await pump(tester, TagManagementKind.projects);
@@ -68,7 +68,7 @@ void main() {
   });
 
   testWidgets('Recolour is offered for tags only', (tester) async {
-    await _tag(db, 'p1', 'Garden', 'project');
+    await _tag(db, 'p1', 'Garden', 'folder');
     await _tag(db, 'w1', 'work', 'context');
 
     await pump(tester, TagManagementKind.projects);
@@ -88,7 +88,7 @@ void main() {
   testWidgets('merge targets are limited to the same kind', (tester) async {
     await _tag(db, 'a1', 'Alice', 'person');
     await _tag(db, 'w1', 'work', 'context');
-    await _tag(db, 'p1', 'Garden', 'project');
+    await _tag(db, 'p1', 'Garden', 'folder');
 
     await pump(tester, TagManagementKind.people);
     await tester.tap(find.byKey(const Key('tag_management_row_a1')));

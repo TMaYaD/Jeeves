@@ -962,8 +962,8 @@ void main() {
 
     test('enforceSingleProject tombstones the displaced project link', () async {
       final outcome = await seedOutcome();
-      final first = await db.tagDao.findOrCreateTag('p1', 'project', _userId);
-      final second = await db.tagDao.findOrCreateTag('p2', 'project', _userId);
+      final first = await db.tagDao.findOrCreateTag('p1', 'folder', _userId);
+      final second = await db.tagDao.findOrCreateTag('p2', 'folder', _userId);
       await db.tagDao.enforceSingleProject(outcome, _userId, first);
       capture.clear();
       await db.tagDao.enforceSingleProject(outcome, _userId, second);
@@ -979,7 +979,7 @@ void main() {
       final a = await seedOutcome(id: 'a');
       final b = await seedOutcome(id: 'b');
       final tag = await db.tagDao.findOrCreateTag('home', 'context', _userId);
-      final project = await db.tagDao.findOrCreateTag('P', 'project', _userId);
+      final project = await db.tagDao.findOrCreateTag('P', 'folder', _userId);
       capture.clear();
 
       await db.tagDao.assignTagToOutcomes({a, b}, tag, _userId);
@@ -1054,7 +1054,7 @@ void main() {
     test('clearing the Project tombstones the link', () async {
       final id = await seedOutcome();
       final project =
-          await db.tagDao.findOrCreateTag('Move house', 'project', _userId);
+          await db.tagDao.findOrCreateTag('Move house', 'folder', _userId);
       final notifier = notifierFor(id);
       await notifier.assignProject(project);
       capture.clear();

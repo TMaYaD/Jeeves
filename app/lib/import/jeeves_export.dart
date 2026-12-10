@@ -192,7 +192,9 @@ Map<String, Object?> _encodeRow(CollectionCodec codec, QueryRow row) {
       FieldKind.instant => encodeInstant(row.readNullable<DateTime>(column)),
     };
   });
-  return out;
+  // A Folder is stored as `folder` and travels as the wire spelling every
+  // released build reads.
+  return wireFieldsFromLocal(codec.collection, out);
 }
 
 // ---------------------------------------------------------------------------
@@ -535,7 +537,12 @@ Future<_RecordOutcome> _takeRecord(
     // [_writeRow] cannot locate the row (an unresolvable junction key),
     // it skips both the write and the count, so the op log never asserts a
     // row this device did not keep and importedCount never overstates.
-    if (!await _writeRow(db, row.codec, row.id, fields)) {
+    if (!await _writeRow(
+      db,
+      row.codec,
+      row.id,
+      localFieldsFromWire(row.codec.collection, fields),
+    )) {
       return _RecordOutcome.skipped;
     }
   } catch (error) {

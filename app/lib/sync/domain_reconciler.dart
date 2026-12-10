@@ -200,7 +200,11 @@ class DomainReconciler {
       if (name is! String || type is! String) continue;
       // A folded duplicate keeps the type it had when it was tombstoned, which
       // may be the retired one; its live survivor holds the Label value.
-      final survivorType = type == retiredLabelTagType ? labelTagType : type;
+      // The type on record is the wire spelling; the row it is matched
+      // against is stored.
+      final survivorType = type == retiredLabelTagType
+          ? labelTagType
+          : localFieldsFromWire(tagsCollection, {'type': type})['type'] as String;
 
       final live = await domain.customSelect(
         'SELECT id FROM tags WHERE name = ? AND type = ? ORDER BY id LIMIT 1',

@@ -75,7 +75,7 @@ void main() {
       await seed(['a', 'b']);
       final before = await row('a');
       final tag = await db.tagDao.findOrCreateTag('home', 'context', _userId);
-      final project = await db.tagDao.findOrCreateTag('P', 'project', _userId);
+      final project = await db.tagDao.findOrCreateTag('P', 'folder', _userId);
 
       await db.tagDao.assignTagToOutcomes({'a', 'b'}, tag, _userId);
       await db.tagDao.setProjectForOutcomes({'a', 'b'}, project, _userId);
@@ -89,8 +89,8 @@ void main() {
     test('setProjectForOutcomes replaces the old Project with a tombstone',
         () async {
       await seed(['a', 'b']);
-      final first = await db.tagDao.findOrCreateTag('P1', 'project', _userId);
-      final second = await db.tagDao.findOrCreateTag('P2', 'project', _userId);
+      final first = await db.tagDao.findOrCreateTag('P1', 'folder', _userId);
+      final second = await db.tagDao.findOrCreateTag('P2', 'folder', _userId);
       await db.tagDao.enforceSingleProject('a', _userId, first);
       capture.clear();
 
@@ -160,7 +160,7 @@ void main() {
     test('person and project tags are refused by the Tag batches', () async {
       await seed(['a']);
       final person = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
-      final project = await db.tagDao.findOrCreateTag('P', 'project', _userId);
+      final project = await db.tagDao.findOrCreateTag('P', 'folder', _userId);
       for (final id in [person, project]) {
         expect(() => db.tagDao.assignTagToOutcomes({'a'}, id, _userId),
             throwsArgumentError);
