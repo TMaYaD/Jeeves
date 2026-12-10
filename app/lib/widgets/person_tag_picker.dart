@@ -300,7 +300,7 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
       byId[tag.id] = tag;
     }
     final merged = byId.values.toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      ..sort((a, b) => a.name.compareTo(b.name));
     return merged;
   }
 

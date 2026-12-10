@@ -27,6 +27,7 @@ import '../models/time_choice.dart';
 import '../models/routing_kind.dart';
 import '../models/time_context.dart';
 import '../providers/auth_provider.dart';
+import '../providers/database_provider.dart';
 import '../services/clarification_service.dart';
 import 'app_title_bar/app_title_bar.dart';
 import 'capture/capture_action.dart';
@@ -1291,6 +1292,12 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     };
     if (!mounted) return;
 
+    // The People already on this Outcome stay listed in the picker, even when
+    // they were removed: the record says the Outcome waits on them (#1184).
+    final assignedTags =
+        await ref.read(databaseProvider).tagDao.getTagsByIds(assigned);
+    if (!mounted) return;
+
     // Selection-only on both branches: `_commit`'s routing write replaces the
     // person-tag set atomically (clarifyToOutcome) or attaches it to the
     // Outcome it mints (clarifyCaptureToOutcome), so the picker has nothing
@@ -1314,6 +1321,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     final picked = await showPersonPicker(
       context,
       assignedPersonTagIds: assigned,
+      assignedPersonTags: assignedTags,
       requireSelection: true,
       offerFollowUp: true,
       initialFollowUpDate: existingFollowUp,

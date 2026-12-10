@@ -215,7 +215,6 @@ class TagManagementSheet extends ConsumerWidget {
     final noun = tagKindNoun(tag.type);
     final consequence = switch (tag.type) {
       'project' => 'Its outcomes stay, without a project.',
-      'person' => 'Outcomes waiting on them stop waiting; the outcomes stay.',
       _ => 'It is removed from every item that carries it; the items stay.',
     };
     showDialog<void>(
