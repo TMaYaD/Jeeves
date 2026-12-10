@@ -26,6 +26,7 @@ import 'clarify_retention_provider.dart';
 import 'clarify_tally_stream.dart';
 import 'coming_week_time_provider.dart';
 import 'database_provider.dart';
+import 'ceremony_item_costs_provider.dart';
 import 'clock_provider.dart';
 import 'periodic_review_ranker.dart';
 import 'synced_preferences_provider.dart';
@@ -114,10 +115,10 @@ class PeriodicReviewState {
       nextNav.length +
       somedayNav.length;
 
-  /// What those items ask of the user: a Capture costs more than an Outcome
-  /// to review.
-  Duration get itemsCost => ceremonyItemsCost(
-        costs: CeremonyItemCosts.defaults,
+  /// What those items ask of the user at [costs]: a Capture costs more than
+  /// an Outcome to review.
+  Duration itemsCostAt(CeremonyItemCosts costs) => ceremonyItemsCost(
+        costs: costs,
         captureCount: inboxNav.length,
         outcomeCount: bypassedNav.length +
             waitingForNav.length +
@@ -559,8 +560,9 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
           Duration(minutes: budgetMinutes) < kCaptureClarifyCost) {
         throw ArgumentError.value(budgetMinutes, 'budgetMinutes');
       }
+      final costs = ref.read(ceremonyItemCostsProvider);
       final isPartial = budgetMinutes != null &&
-          Duration(minutes: budgetMinutes) < state.itemsCost;
+          Duration(minutes: budgetMinutes) < state.itemsCostAt(costs);
       if (isPartial) {
         final candidates = _candidates();
         final ranked = await ref.read(periodicReviewRankerProvider)
@@ -582,7 +584,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
         // The session is filled from the top of that order, by what each item
         // asks, and stops at the first item that does not fit.
         final filled = fillWeeklyReviewBudget(
-            ordered, Duration(minutes: budgetMinutes));
+            ordered, Duration(minutes: budgetMinutes), costs);
         final selected = {
           for (final candidate in filled) (candidate.step, candidate.id),
         };

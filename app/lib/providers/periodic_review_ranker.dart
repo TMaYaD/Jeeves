@@ -18,12 +18,15 @@ class PeriodicReviewCandidate {
   final DateTime createdAt;
 }
 
-/// What reviewing one candidate asks of the user: a Capture costs a
+/// What reviewing one candidate asks of the user at [costs]: a Capture costs a
 /// clarification, an Outcome a quick look.
-Duration periodicReviewCandidateCost(PeriodicReviewCandidate candidate) =>
+Duration periodicReviewCandidateCost(
+  PeriodicReviewCandidate candidate,
+  CeremonyItemCosts costs,
+) =>
     candidate.step == PeriodicReviewStepKind.inbox
-        ? kCaptureClarifyCost
-        : kOutcomeReviewCost;
+        ? costs.captureCost
+        : costs.outcomeCost;
 
 /// The session lengths worth offering when the whole review would take
 /// [totalCost]: each one shorter than the whole.
@@ -40,11 +43,12 @@ List<int> weeklyReviewBudgetOptions(Duration totalCost) => [
 List<PeriodicReviewCandidate> fillWeeklyReviewBudget(
   Iterable<PeriodicReviewCandidate> ranked,
   Duration budget,
+  CeremonyItemCosts costs,
 ) {
   final selected = <PeriodicReviewCandidate>[];
   var spent = Duration.zero;
   for (final candidate in ranked) {
-    final cost = periodicReviewCandidateCost(candidate);
+    final cost = periodicReviewCandidateCost(candidate, costs);
     if (spent + cost > budget) break;
     selected.add(candidate);
     spent += cost;

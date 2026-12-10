@@ -14,9 +14,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/ceremony_sitting_pace.dart';
 import 'package:jeeves/models/clarify_tally.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
+import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 
 import '../../helpers/settle.dart';
@@ -44,6 +46,28 @@ Future<void> _insertNeedsReview(GtdDatabase db, String id) async {
         userId: const Value('local'),
         createdAt: Value(now),
       ));
+}
+
+/// Seeds [count] sittings that each handled 5 Outcomes in 5 seconds.
+Future<void> _seedFastOutcomeSittings(WidgetTester tester, int count) async {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(FocusSessionPlanningScreen)),
+  );
+  final prefs = container.read(syncedPreferencesProvider.notifier);
+  for (var index = 0; index < count; index++) {
+    await prefs.set(
+      ceremonySittingPaceKey('sitting-$index'),
+      {
+        'ceremony': 'daily_planning',
+        'completed_at':
+            DateTime.utc(2026, 1, 1 + index).toIso8601String(),
+        'capture_count': 0,
+        'capture_foreground_ms': 0,
+        'outcome_count': 5,
+        'outcome_foreground_ms': 5 * 5000,
+      },
+    );
+  }
 }
 
 Widget _screen(GtdDatabase db) => ProviderScope(
@@ -112,6 +136,28 @@ void main() {
       await _settle(tester);
 
       expect(find.textContaining('about 25m'), findsOneWidget);
+
+      await _dispose(tester);
+    });
+
+    testWidgets('the estimate uses the learned cost per Outcome',
+        (tester) async {
+      // 20 Outcomes at the default 30 seconds make 10 minutes, plus the flat
+      // 5; at the learned 5 seconds they make 100 seconds, so 5 + 2 = 7 →
+      // 10 minutes.
+      for (var i = 1; i <= 20; i++) {
+        await _insertNeedsReview(db, 'r$i');
+      }
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+
+      expect(find.textContaining('about 15m'), findsOneWidget);
+
+      await _seedFastOutcomeSittings(tester, 5);
+      await _settle(tester);
+
+      expect(find.textContaining('about 10m'), findsOneWidget);
 
       await _dispose(tester);
     });

@@ -21,6 +21,7 @@ import '../../models/ceremony_item_cost.dart';
 import '../../models/clarify_tally.dart';
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
+import '../../providers/ceremony_item_costs_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
 import '../../widgets/ceremony/intro_step.dart';
@@ -177,9 +178,10 @@ class _FocusSessionPlanningScreenState
   // ---------------------------------------------------------------------------
 
   /// The duration-estimate intro (#486): a real first step excluded from the
-  /// progress count. The estimate is `2 min × inbox Captures + 30 s × review
-  /// Outcomes + 5 min` (the flat covers the Energy/Time checks and task
-  /// selection), sourced from [focusSessionPlanningIntroCountsProvider] —
+  /// progress count. The estimate is the learned cost per item kind applied to
+  /// the inbox Captures and the review Outcomes, plus 5 minutes flat (the flat
+  /// covers the Energy/Time checks and task selection), sourced from
+  /// [focusSessionPlanningIntroCountsProvider] —
   /// count-only reads that leave the inbox/review snapshot lifecycles
   /// untouched. Loading until the counts resolve; the CTA proceeds regardless.
   WizardStep _buildIntroStep(
@@ -187,12 +189,13 @@ class _FocusSessionPlanningScreenState
     FocusSessionPlanningNotifier notifier,
   ) {
     final counts = ref.watch(focusSessionPlanningIntroCountsProvider);
+    final costs = ref.watch(ceremonyItemCostsProvider);
     final estimate = counts.when(
       data: (c) {
         final itemCount = c.inboxCount + c.reviewCount;
         return IntroEstimateReady(
           rawMinutes: ceremonyCostMinutesRoundedUp(ceremonyItemsCost(
-                costs: CeremonyItemCosts.defaults,
+                costs: costs,
                 captureCount: c.inboxCount,
                 outcomeCount: c.reviewCount,
               )) +

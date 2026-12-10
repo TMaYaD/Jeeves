@@ -14,14 +14,51 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/ceremony_sitting_pace.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
+import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/screens/periodic_review/periodic_review_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../../helpers/periodic_review_test_helpers.dart';
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+
+/// Seeds [count] sittings that each handled 5 Outcomes in 5 seconds, as a
+/// device that has already learned the user's pace would have.
+Future<void> _seedFastOutcomeSittings(WidgetTester tester, int count) async {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(PeriodicReviewScreen)),
+  );
+  final prefs = container.read(syncedPreferencesProvider.notifier);
+  for (var index = 0; index < count; index++) {
+    await prefs.set(
+      ceremonySittingPaceKey('sitting-$index'),
+      {
+        'ceremony': 'weekly_review',
+        'completed_at':
+            DateTime.utc(2026, 1, 1 + index).toIso8601String(),
+        'capture_count': 0,
+        'capture_foreground_ms': 0,
+        'outcome_count': 5,
+        'outcome_foreground_ms': 5 * 5000,
+      },
+    );
+  }
+}
+
+Future<void> _insertOutcome(GtdDatabase db, String id, String intent) async {
+  final now = DateTime.now();
+  await db.into(db.todos).insert(TodosCompanion(
+        id: Value(id),
+        title: Value('Outcome $id'),
+        userId: const Value('local'),
+        intent: Value(intent),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+}
 
 Future<void> _insertInbox(GtdDatabase db, String id) async {
   final now = DateTime.now();
@@ -93,6 +130,32 @@ void main() {
       await _settle(tester);
 
       expect(find.textContaining('about 10m'), findsOneWidget);
+
+      await _dispose(tester);
+    });
+
+    testWidgets('the estimate uses the learned cost per Outcome',
+        (tester) async {
+      // 120 Outcomes at the default 30 seconds make an hour; at the learned
+      // 5 seconds they make 10 minutes.
+      for (var index = 0; index < 60; index++) {
+        await _insertOutcome(db, 'n$index', 'next');
+        await _insertOutcome(db, 'm$index', 'maybe');
+      }
+
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+
+      expect(find.textContaining('about 1h'), findsOneWidget);
+      expect(find.text('15 min'), findsOneWidget);
+
+      await _seedFastOutcomeSittings(tester, 5);
+      await _settle(tester);
+
+      expect(find.textContaining('about 10m'), findsOneWidget);
+      // The whole review now takes 10 minutes, so no session length is worth
+      // offering: the offers follow the learned total.
+      expect(find.text('15 min'), findsNothing);
 
       await _dispose(tester);
     });
