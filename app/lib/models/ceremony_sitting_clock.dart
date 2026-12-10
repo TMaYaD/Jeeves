@@ -57,7 +57,7 @@ class CeremonySittingClock {
     final startedAt = _startedAt;
     if (startedAt == null) return;
     final elapsed = now.difference(startedAt);
-    _bank(startedAt, elapsed);
+    _bank(elapsed);
     _startedAt = null;
     _kind = null;
   }
@@ -81,7 +81,7 @@ class CeremonySittingClock {
     _kind = null;
   }
 
-  void _bank(DateTime startedAt, Duration elapsed) {
+  void _bank(Duration elapsed) {
     if (elapsed.isNegative) return;
     final kind = _kind;
     if (kind == null) {
