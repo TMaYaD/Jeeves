@@ -82,16 +82,17 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   group('schema version', () {
-    test('is 21 — twenty onUpgrade steps behind the fresh baseline', () async {
+    test('is 22 — twenty-one onUpgrade steps behind the fresh baseline',
+        () async {
       final db = _openInMemory();
       addTearDown(db.close);
-      expect(db.schemaVersion, 21);
+      expect(db.schemaVersion, 22);
       // A fresh file runs onCreate at the current version, not the ladder.
       expect(
         await db.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
     });
   });
@@ -302,7 +303,7 @@ void main() {
       await seed.customStatement('PRAGMA user_version = 1');
       await seed.close();
 
-      // Open 2: Drift sees user_version=1 and schemaVersion=21, so it runs the
+      // Open 2: Drift sees user_version=1 and schemaVersion=22, so it runs the
       // whole ladder — the v2 drop asserted here, and the v3 `tags` recreate the
       // group below owns.
       final upgraded = GtdDatabase(
@@ -314,7 +315,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _columnNames(upgraded, 'todos'),
           isNot(contains('time_spent_minutes')),
@@ -441,7 +442,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _uniqueConstraintIndexes(upgraded, 'tags'), isEmpty,
           reason: 'v3 drops UNIQUE (name, type)');
@@ -501,7 +502,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _objects(upgraded, 'table'), contains('capture_attachments'));
       expect(await _rows(upgraded, 'captures'), hasLength(1));
@@ -606,7 +607,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _columnNames(upgraded, 'todos'), isNot(contains('clarified')),
           reason: 'v5 drops the dead flag');
@@ -707,7 +708,7 @@ void main() {
           await upgraded.customSelect('PRAGMA user_version').getSingle().then(
                 (r) => r.read<int>('user_version'),
               ),
-          21,
+          22,
         );
         expect(await _rows(upgraded, 'todos'), todosBefore);
         expect(await _rows(upgraded, 'captures'), capturesBefore);
@@ -1278,7 +1279,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       for (final entry in habitTables.entries) {
@@ -1508,7 +1509,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       for (final entry in placeTables.entries) {
@@ -1604,7 +1605,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
       expect(await _columnNames(upgraded, 'habit_time_logs'),
           {'id', 'user_id', 'habit_id', 'started_at', 'ended_at'});
@@ -1685,7 +1686,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'habits'),
@@ -1777,7 +1778,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'places'),
@@ -1876,7 +1877,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'actions'),
@@ -1974,7 +1975,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'captures'),
@@ -2073,7 +2074,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        21,
+        22,
       );
 
       expect(await _columnNames(upgraded, 'captures'),
@@ -2112,4 +2113,114 @@ void main() {
           containsAll(['source_package', 'source_package_label']));
     });
   });
+
+  group('v22 onUpgrade adds tags.removed_at', () {
+    test('adds one nullable column and keeps every Person, Outcome and link',
+        () async {
+      final raw = sqlite3.openInMemory();
+      addTearDown(raw.close);
+
+      final seed = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      var seedClosed = false;
+      Future<void> closeSeed() async {
+        if (seedClosed) return;
+        seedClosed = true;
+        await seed.close();
+      }
+
+      addTearDown(closeSeed);
+
+      // A v21 `tags` table: the current declaration with the v22 column cut
+      // out of the CREATE statement Drift itself emitted.
+      final createSql = (await seed
+              .customSelect("SELECT sql FROM sqlite_master "
+                  "WHERE type = 'table' AND name = 'tags'")
+              .getSingle())
+          .read<String>('sql');
+      final v21Sql = createSql.replaceFirst(
+        RegExp(r',\s*"?removed_at"?\s+\w+\s+NULL', caseSensitive: false),
+        '',
+      );
+      expect(v21Sql, isNot(contains('removed_at')),
+          reason: 'the fixture is only a v21 store without the column');
+      await seed.customStatement('DROP TABLE tags');
+      await seed.customStatement(v21Sql);
+
+      await seed.customStatement(
+        'INSERT INTO tags (id, name, type, user_id) '
+        "VALUES ('t-alice', 'Alice', 'person', 'u1')",
+      );
+      await seed.customStatement(
+        'INSERT INTO todos (id, title, user_id, created_at) '
+        "VALUES ('o1', 'Call Alice', 'u1', '2026-11-26T09:00:00.000Z')",
+      );
+      await seed.customStatement(
+        'INSERT INTO todo_tags (id, todo_id, tag_id, user_id) '
+        "VALUES ('tt1', 'o1', 't-alice', 'u1')",
+      );
+      await seed.customStatement(
+        'INSERT INTO captures (id, title, capture_source, user_id, created_at) '
+        "VALUES ('c1', 'ring Alice', 'manual', 'u1', '2026-11-26T09:00:00.000Z')",
+      );
+      await seed.customStatement(
+        'INSERT INTO capture_tags (id, capture_id, tag_id, user_id) '
+        "VALUES ('ct1', 'c1', 't-alice', 'u1')",
+      );
+      await seed.customStatement('PRAGMA user_version = 21');
+      await closeSeed();
+
+      final upgraded = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      addTearDown(upgraded.close);
+      final fresh = GtdDatabase(NativeDatabase.memory());
+      addTearDown(fresh.close);
+
+      expect(
+        await upgraded.customSelect('PRAGMA user_version').getSingle().then(
+              (r) => r.read<int>('user_version'),
+            ),
+        22,
+      );
+
+      expect(await _columnNames(upgraded, 'tags'),
+          await _columnNames(fresh, 'tags'),
+          reason: 'the upgraded store matches a fresh one');
+
+      // Every row and every link survives, and nobody is removed: the column
+      // says when a Person was removed, and no Person was.
+      final tags = await upgraded.select(upgraded.tags).get();
+      expect(tags, hasLength(1));
+      expect(tags.single.id, 't-alice');
+      expect(tags.single.name, 'Alice');
+      expect(tags.single.removedAt, isNull);
+      expect(await upgraded.select(upgraded.todos).get(), hasLength(1));
+      expect(await upgraded.select(upgraded.todoTags).get(), hasLength(1));
+      expect(await upgraded.select(upgraded.captures).get(), hasLength(1));
+      expect(await upgraded.select(upgraded.captureTags).get(), hasLength(1));
+    });
+
+    test('a store that already carries the column upgrades without failing',
+        () async {
+      final raw = sqlite3.openInMemory();
+      addTearDown(raw.close);
+
+      final seed = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      await seed.customStatement('SELECT 1');
+      await seed.customStatement('PRAGMA user_version = 21');
+      await seed.close();
+
+      final upgraded = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      addTearDown(upgraded.close);
+
+      expect(await _columnNames(upgraded, 'tags'), contains('removed_at'));
+    });
+  });
+
 }

@@ -200,6 +200,11 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
               color: tag.color.present ? tag.color : Value(existing.color),
               type: tag.type.present ? tag.type : Value(existing.type),
               userId: tag.userId.present ? tag.userId : Value(existing.userId),
+              // Carried through a partial update: a rename or a recolour must
+              // not silently bring a removed Person back (#1184).
+              removedAt: tag.removedAt.present
+                  ? tag.removedAt
+                  : Value(existing.removedAt),
             ),
             mode: InsertMode.insertOrReplace,
           );
@@ -211,6 +216,8 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
             if (tag.color.present) 'color': tag.color.value,
             if (tag.type.present) 'type': tag.type.value,
             if (tag.userId.present) 'user_id': tag.userId.value,
+            if (tag.removedAt.present)
+              'removed_at': encodeInstant(tag.removedAt.value),
           });
           return;
         }
