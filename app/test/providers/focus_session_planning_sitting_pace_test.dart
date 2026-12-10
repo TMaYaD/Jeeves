@@ -144,7 +144,7 @@ void main() {
     expect(pace!.captureForegroundMs, 30 * 1000);
   });
 
-  test('walking the Outcomes again after going back records one walk',
+  test('walking the Outcomes again after going back counts both walks',
       () async {
     for (var index = 0; index < 5; index++) {
       await insertOutcome('o$index');
