@@ -30,3 +30,14 @@
 # outside one of them waits for a flush that never comes, and the whole
 # `flutter test` step hangs until the CI job is cancelled.
 timeout: 60s
+
+# The startup measurement (GitHub #1069). It runs on purpose, on the builder,
+# because it times a launch over a store of a thousand Outcomes and takes
+# longer than the suite's budget allows. It is never part of CI.
+#
+#   flutter test --tags measurement --run-skipped test/measurement/
+#
+tags:
+  measurement:
+    skip: "run on purpose: flutter test --tags measurement --run-skipped test/measurement/"
+    timeout: 15m
