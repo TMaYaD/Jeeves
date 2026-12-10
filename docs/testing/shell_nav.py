@@ -15,7 +15,9 @@ row. Two consequences matter to the scripts:
   position.
 
 Flutter renders a label into the node's content description, so `description=`
-is the selector that matches a Flutter label; `text=` never does.
+is the selector that matches a Flutter label; `text=` never does. A text field
+is the exception: its value is not a label but the field's text, so Android
+shows it as `text=` (the clarify card's title, for one).
 """
 
 import time

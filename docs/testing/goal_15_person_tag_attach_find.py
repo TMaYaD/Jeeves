@@ -102,7 +102,13 @@ def main():
     first = True
     while d(description="Clarify Inbox").exists:
         # Find which title is showing — only ours go to alice.
-        ours = any(d(descriptionContains=t).exists for t in TITLES)
+        #
+        # The clarify card's title is an editable field (the `clarify_title`
+        # TextField in app/lib/widgets/clarify_card.dart), so Android shows
+        # the title as the field's *text*, not as a content description. A
+        # Flutter label would be a content description; a field's value is
+        # not a label.
+        ours = any(d(textContains=t).exists for t in TITLES)
         if ours:
             clarify_to_waiting(d, PERSON, create_person=first)
             first = False
