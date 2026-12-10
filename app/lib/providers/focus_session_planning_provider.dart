@@ -25,14 +25,19 @@ import '../database/daos/focus_session_dao.dart' show SessionSettlement;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
 import '../models/action_place_and_time_window.dart';
+import '../models/ceremony_item_cost.dart';
+import '../models/ceremony_sitting_clock.dart';
+import '../models/ceremony_sitting_pace.dart';
 import '../models/clarify_tally.dart';
 import '../models/planned_day.dart';
 import '../models/routing_kind.dart';
 import '../models/time_context.dart';
 import '../services/clarification_service.dart';
 import '../utils/snapshot_nav.dart';
+import '../utils/uuid.dart';
 import 'auth_provider.dart';
 import 'clarify_retention_provider.dart';
+import 'ceremony_item_costs_provider.dart';
 import 'clarify_tally_stream.dart';
 import 'clock_provider.dart';
 import 'database_provider.dart';
@@ -797,6 +802,29 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// the branch awaits a snapshot load or is otherwise synchronous.
   bool _advancing = false;
 
+  /// The sitting clock: how long the planning screen was on screen, banked
+  /// by the kind of item the step was showing.
+  ///
+  /// Not part of the state: the bank is working memory, and it reaches the
+  /// user once, as the recorded pace of a completed performance.
+  final CeremonySittingClock _sittingClock = CeremonySittingClock();
+
+  /// This performance's own id, minted when it first leaves the intro.
+  ///
+  /// The recorded pace is stored under it, so a performance that is
+  /// recorded twice writes the same key.
+  String? _sittingId;
+
+  /// Whether the planning screen is on screen, and whether the app is in the
+  /// foreground.
+  ///
+  /// The performance is on screen when both hold. Leaving its screen is
+  /// leaving the performance, and so is the app going to the background.
+  bool _screenMounted = false;
+  bool _appInForeground = true;
+
+  bool get _planningOnScreen => _screenMounted && _appInForeground;
+
   /// Bumped whenever a performance ends and the draft is reset. A
   /// [ensureAvailableTimePreload] that began before the reset must not apply
   /// its (possibly stale) read to the next draft (#825).
@@ -953,7 +981,7 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
       }
       if (!ref.mounted) return;
       if (needsLatch && !sessionOpenNow) _started.latch();
-      state = state.copyWith(currentStep: next.clamp(0, _maxStepIndex));
+      _applyStep(next.clamp(0, _maxStepIndex));
       // Hold the guard through the rest of the current event-loop turn so a
       // second call from the same tap burst is dropped even on the branch
       // with no snapshot load to await.
@@ -980,7 +1008,76 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
 
   void goToStep(int step) {
     if (step > 0) _started.latch();
-    state = state.copyWith(currentStep: step.clamp(0, _maxStepIndex));
+    _applyStep(step.clamp(0, _maxStepIndex));
+  }
+
+  /// Moves the performance to [step] and keeps the sitting clock in step
+  /// with it.
+  ///
+  /// Every step change goes through here, so the clock always counts the
+  /// kind of item the step shows.
+  void _applyStep(int step) {
+    state = state.copyWith(currentStep: step);
+    if (step >= 1) _sittingId ??= uuid.v4();
+    _syncSittingClock();
+  }
+
+  /// What kind of item the step shows, and so what the clock counts.
+  ///
+  /// The inbox step shows Captures; the review step shows Outcomes; the
+  /// intro and the Energy, Time and Plan steps show neither.
+  static CeremonyItemKind? _kindForStep(int step) {
+    switch (step) {
+      case 1:
+        return CeremonyItemKind.capture;
+      case 2:
+        return CeremonyItemKind.outcome;
+      default:
+        return null;
+    }
+  }
+
+  /// Starts, stops or re-aims the sitting clock to match the current step
+  /// and whether the performance is on screen.
+  void _syncSittingClock() {
+    if (!ref.mounted) return;
+    final kind = _kindForStep(state.currentStep);
+    final shouldRun = _planningOnScreen &&
+        state.currentStep >= 1 &&
+        state.currentStep <= _maxStepIndex - 1;
+    if (!shouldRun) {
+      _sittingClock.stop(ref.read(clockProvider)());
+      return;
+    }
+    if (_sittingClock.isRunning) {
+      _sittingClock.switchKind(ref.read(clockProvider)(), kind);
+    } else {
+      _sittingClock.start(ref.read(clockProvider)(), kind);
+    }
+  }
+
+  /// The planning screen is on screen. The sitting clock may run.
+  void onPlanningScreenMounted() {
+    _screenMounted = true;
+    _syncSittingClock();
+  }
+
+  /// The planning screen has gone. The sitting clock stops.
+  void onPlanningScreenUnmounted() {
+    _screenMounted = false;
+    _syncSittingClock();
+  }
+
+  /// The app went to the background: the performance left the screen.
+  void onAppHidden() {
+    _appInForeground = false;
+    _syncSittingClock();
+  }
+
+  /// The app came back to the foreground.
+  void onAppShown() {
+    _appInForeground = true;
+    _syncSittingClock();
   }
 
   /// Records that the user is editing the available time without changing the
@@ -1380,6 +1477,11 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
           .toSet(),
     );
     final plannedMinutes = state.availableMinutes;
+    // The performance is over: record what it cost the user before the
+    // draft is reset. A failed write never stops the day from starting.
+    _sittingClock.stop(ref.read(clockProvider)());
+    final pace = _buildSittingPace();
+    unawaited(_recordSittingPace(pace));
     _planningGeneration++;
     _started.clear();
     state = FocusSessionPlanningState(
@@ -1387,6 +1489,8 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
       availableMinutes: state.availableMinutes,
       startedSessionId: startedSessionId,
     );
+    _sittingClock.reset();
+    _sittingId = null;
     // Retained clarify drafts belong to the performance that produced them,
     // the same as the inbox snapshot and its cursor above.
     ref.read(clarifyRetentionProvider).clearAll();
@@ -1397,6 +1501,54 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     // so an ordinary day authors no redundant sync op.
     _preferenceWrite = _rememberPlannedMinutes(plannedMinutes);
   }
+
+  /// Records what this performance cost the user: how long it spent on
+  /// Captures and on Outcomes, and how many of each it handled.
+  ///
+  /// Only a performance that reached Start Day is recorded — one abandoned
+  /// on the way records nothing. The record is stored under this
+  /// performance's own id, so writing it twice writes the same key.
+  ///
+  /// A failed write never stops the day from starting: the record is worth
+  /// less than the user's day.
+  CeremonySittingPace? _buildSittingPace() {
+    final id = _sittingId;
+    if (id == null) return null;
+    return CeremonySittingPace(
+      id: id,
+      ceremony: CeremonyKind.dailyPlanning,
+      completedAt: ref.read(clockProvider)().toUtc(),
+      captureCount: _capturesHandled,
+      captureForegroundMs:
+          _sittingClock.foregroundFor(CeremonyItemKind.capture).inMilliseconds,
+      outcomeCount: _outcomesHandled,
+      outcomeForegroundMs:
+          _sittingClock.foregroundFor(CeremonyItemKind.outcome).inMilliseconds,
+    );
+  }
+
+  Future<void> _recordSittingPace(CeremonySittingPace? pace) async {
+    if (pace == null) return;
+    try {
+      await recordCeremonySitting(ref, pace);
+    } catch (e) {
+      debugPrint('Could not record the performance\'s pace: $e');
+    }
+  }
+
+  /// How many Captures this performance handled: the ones the inbox walk
+  /// reached. Captures the Skip set aside were not handled.
+  int get _capturesHandled {
+    final nav = state.inboxNav;
+    final skippedFrom = nav.skippedFromIndex;
+    if (skippedFrom != null) return skippedFrom;
+    return nav.index.clamp(0, nav.length);
+  }
+
+  /// How many Outcomes this performance handled: the ones the review walk
+  /// reached.
+  int get _outcomesHandled =>
+      state.reviewNav.index.clamp(0, state.reviewNav.length);
 
   Future<void> _preferenceWrite = Future<void>.value();
 
@@ -1446,6 +1598,9 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     final preservedMinutes = state.availableMinutes;
     _planningGeneration++;
     _started.clear();
+    // A fresh performance starts its own clock and its own record.
+    _sittingClock.reset();
+    _sittingId = null;
     state = FocusSessionPlanningState(
       currentStep: 0,
       availableMinutes: preservedMinutes,

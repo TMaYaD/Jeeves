@@ -45,6 +45,7 @@ class _FocusSessionPlanningScreenState
     extends ConsumerState<FocusSessionPlanningScreen> {
   late final CeremonyInProgressNotifier _ceremonyNotifier;
   late final FocusSessionPlanningNotifier _planningNotifier;
+  late final AppLifecycleListener _lifecycleListener;
 
   static const _ceremonyId = 'planning';
 
@@ -79,6 +80,16 @@ class _FocusSessionPlanningScreenState
     // forbids ref access in dispose).
     _ceremonyNotifier = ref.read(ceremonyInProgressProvider.notifier);
     _planningNotifier = ref.read(focusSessionPlanningProvider.notifier);
+    // The sitting clock runs only while the performance is on screen. The
+    // app going to the background is leaving it; a system dialog over the
+    // app is not, so `onInactive` is left alone.
+    _lifecycleListener = AppLifecycleListener(
+      onHide: _planningNotifier.onAppHidden,
+      onShow: _planningNotifier.onAppShown,
+    );
+    // A performance's state outlives the screen: coming back to one
+    // restarts the clock.
+    _planningNotifier.onPlanningScreenMounted();
     // hold the Nudge while this Ceremony performance is in progress.
     // Defer `enter()` to the post-frame callback — Riverpod 3.x forbids
     // notifier mutation during the build phase, which initState is part of.
@@ -105,6 +116,7 @@ class _FocusSessionPlanningScreenState
     // the container being torn down before the microtask fires.
     final notifier = _ceremonyNotifier;
     final planning = _planningNotifier;
+    planning.onPlanningScreenUnmounted();
     Future.microtask(() {
       notifier.exit(RitualId.dailyPlanning);
       planning.clearStartedSession();
