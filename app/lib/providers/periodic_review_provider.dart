@@ -117,6 +117,7 @@ class PeriodicReviewState {
   /// What those items ask of the user: a Capture costs more than an Outcome
   /// to review.
   Duration get itemsCost => ceremonyItemsCost(
+        costs: CeremonyItemCosts.defaults,
         captureCount: inboxNav.length,
         outcomeCount: bypassedNav.length +
             waitingForNav.length +

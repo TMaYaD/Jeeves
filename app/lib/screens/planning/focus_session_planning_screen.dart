@@ -192,6 +192,7 @@ class _FocusSessionPlanningScreenState
         final itemCount = c.inboxCount + c.reviewCount;
         return IntroEstimateReady(
           rawMinutes: ceremonyCostMinutesRoundedUp(ceremonyItemsCost(
+                costs: CeremonyItemCosts.defaults,
                 captureCount: c.inboxCount,
                 outcomeCount: c.reviewCount,
               )) +
