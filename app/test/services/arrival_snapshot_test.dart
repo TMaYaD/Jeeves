@@ -5,12 +5,67 @@
 /// cannot be read must never be the reason the app falls over.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/models/habit_commitment.dart';
+import 'package:jeeves/models/habit_for_day.dart';
 import 'package:jeeves/services/arrival_snapshot.dart';
 import 'package:jeeves/services/arrival_visit_rule.dart';
+
+/// The JSON of a readable rule, with the parts a test wants to break.
+String _ruleJson({
+  String todayKey = '2026-11-28',
+  List<Map<String, Object?>>? commitments,
+}) =>
+    jsonEncode({
+      'todayKey': todayKey,
+      'openToday': true,
+      'periodCountToday': null,
+      'commitments': commitments ?? [
+        {
+          'id': 'c-1',
+          'habitId': 'h-1',
+          'chosenOn': '2026-11-02',
+          'createdAtUtc': '2026-11-02T09:00:00.000Z',
+          'repeatKind': 'every_day',
+        },
+      ],
+      'inactiveSpans': <Object>[],
+      'checkInDayKeys': <Object>[],
+      'vacationDayKeys': <Object>[],
+    });
+
+/// A Habit with the facts the rule needs, for the tests below.
+HabitForDayFacts _facts({
+  String todayKey = '2026-11-28',
+  bool openToday = true,
+  HabitRepeatKind repeatKind = HabitRepeatKind.everyDay,
+  int? timesPerPeriod,
+  List<int>? chosenWeekdays,
+  String id = 'c-1',
+}) =>
+    HabitForDayFacts(
+      todayKey: todayKey,
+      openToday: openToday,
+      periodCountToday: null,
+      commitments: [
+        HabitCommitment(
+          id: id,
+          habitId: 'h-1',
+          chosenOn: '2026-11-02',
+          createdAt: DateTime.utc(2026, 11, 2, 9),
+          repeatKind: repeatKind,
+          chosenWeekdays: chosenWeekdays,
+          timesPerPeriod: timesPerPeriod,
+        ),
+      ],
+      inactiveSpans: const [],
+      checkInDayKeys: const {},
+      vacationDayKeys: const {},
+    );
 
 /// Whether two snapshots say the same thing.
 ///
@@ -35,8 +90,10 @@ bool sameSnapshot(ArrivalSnapshot a, ArrivalSnapshot b) {
     for (var habit = 0; habit < first.dueHabits.length; habit++) {
       final a = first.dueHabits[habit];
       final b = second.dueHabits[habit];
-      if (a.title != b.title) return false;
-      if (a.forDayKeys.join(',') != b.forDayKeys.join(',')) return false;
+      if (jsonEncode(encodeArrivalHabit(a)) !=
+          jsonEncode(encodeArrivalHabit(b))) {
+        return false;
+      }
     }
   }
   return true;
@@ -57,7 +114,7 @@ bool sameVisits(Map<String, PlaceVisit> a, Map<String, PlaceVisit> b) {
 
 void main() {
   group('the snapshot', () {
-    const ArrivalSnapshot snapshot = (
+    final ArrivalSnapshot snapshot = (
       places: [
         (
           id: 'place-1',
@@ -68,7 +125,11 @@ void main() {
           dueCount: 2,
           dueTitles: ['Buy screws', 'Return the drill'],
           dueHabits: [
-            (title: 'Workout', forDayKeys: ['2026-11-28', '2026-11-30']),
+            (
+              title: 'Workout',
+              forDayKeys: ['2026-11-28', '2026-11-30'],
+              rule: _facts(),
+            ),
           ],
         ),
         (
@@ -109,13 +170,33 @@ void main() {
       final decoded = decodeArrivalSnapshot(
         '{"places": [{"id": "place-1", "dueHabits": ['
         '{"forDayKeys": ["2026-11-28"]}, '
-        '{"title": "Workout", "forDayKeys": ["2026-11-28", 7]}]}]}',
+        '{"title": "Workout", "forDayKeys": ["2026-11-28", 7], "rule": ${_ruleJson()}}'
+        ']}]}',
       );
 
       final habits = decoded.places.single.dueHabits;
       expect(habits, hasLength(1));
       expect(habits.single.title, 'Workout');
       expect(habits.single.forDayKeys, ['2026-11-28']);
+    });
+
+    test('skips a Habit whose rule cannot be read, and keeps its sibling', () {
+      final decoded = decodeArrivalSnapshot(
+        '{"places": [{"id": "place-1", "dueCount": 1, "dueTitles": ["Screws"], '
+        '"dueHabits": ['
+        '{"title": "No rule"}, '
+        '{"title": "Bad kind", "rule": ${_ruleJson(commitments: [
+          {'id': 'c-1', 'habitId': 'h-1', 'chosenOn': '2026-11-02',
+           'createdAtUtc': '2026-11-02T09:00:00.000Z', 'repeatKind': 'every_other_day'},
+        ])}}, '
+        '{"title": "Bad day", "rule": ${_ruleJson(todayKey: 'the 28th')}}, '
+        '{"title": "Workout", "rule": ${_ruleJson()}}'
+        ']}]}',
+      );
+
+      final place = decoded.places.single;
+      expect(place.dueHabits.map((habit) => habit.title), ['Workout']);
+      expect(place.dueTitles, ['Screws']);
     });
 
     test('skips a Place that cannot be read, and keeps the rest', () {

@@ -609,6 +609,51 @@ void main() {
         '2026-12-04',
       ]);
     });
+
+    test('the snapshot carries the rule the background code judges the day '
+        'with', () async {
+      final gymId = await createPlace('Gym', _storeLatitude, _storeLongitude);
+      final habitId = await createHabit('Workout');
+      await db.habitDao.setNamedPlace(habitId, gymId, now: _clockNow);
+      await switchOn(gymId);
+
+      final snapshot = await waitForSnapshot(
+        (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).isNotEmpty,
+      );
+
+      final rule = placeIn(snapshot, gymId)!.dueHabits.single.rule;
+      expect(rule.todayKey, '2026-11-28');
+      expect(rule.openToday, isTrue);
+      expect(rule.commitments, hasLength(1));
+      expect(rule.commitments.single.repeatKind, HabitRepeatKind.everyDay);
+    });
+
+    test('an archived Habit is not in the snapshot', () async {
+      final gymId = await createPlace('Gym', _storeLatitude, _storeLongitude);
+      final habitId = await createHabit('Workout');
+      await db.habitDao.setNamedPlace(habitId, gymId, now: _clockNow);
+      await db.habitDao.archive(
+        habitId: habitId,
+        userId: _userId,
+        today: '2026-11-28',
+        now: _clockNow,
+      );
+
+      await waitUntilHistoriesShow(
+        (histories) => histories.any((history) =>
+            history.habit.id == habitId &&
+            history.inactivePeriods.any((period) => period.kind == 'archived')),
+        'the archive in the Habit histories',
+      );
+      await switchOn(gymId);
+
+      final snapshot = await waitForSnapshot(
+        (snapshot) => placeIn(snapshot, gymId) != null,
+      );
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+
+      expect(placeIn(snapshot, gymId)!.dueHabits, isEmpty);
+    });
   });
 
   /// Collects everything the app prints from here on, until the test ends.
