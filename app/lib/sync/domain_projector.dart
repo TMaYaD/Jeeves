@@ -60,8 +60,8 @@ import 'host/merge_state.dart';
 /// **Ten, measured.** Over a store of 2 000 Outcomes (15 100 entities in merge
 /// state) the upgrade re-projection takes 18.5 s with a chunk of fifty, and a
 /// write made during it waits 210 ms at the 95th percentile and 396 ms at
-/// worst. With a chunk of ten the same walk takes 20.7 s and those waits fall
-/// to 72 ms and 238 ms; with a chunk of five, 59 ms and 283 ms over 25.4 s.
+/// worst. With a chunk of ten the same walk takes 21.8 s and those waits fall
+/// to 74 ms and 237 ms; with a chunk of five, 59 ms and 283 ms over 25.4 s.
 /// The chunk is the unit a write waits for, so it is the unit to make small:
 /// the walk gets longer, and the user's edit does not (GitHub #1069).
 ///

@@ -127,12 +127,23 @@ void main() {
 
   late Directory directory;
 
+  /// The stores the launches opened, and the closes that shut them.
+  ///
+  /// A close is real I/O, so it happens in the tear-down rather than in the
+  /// test body: inside the test's fake-async zone it would wait for a
+  /// microtask flush that never comes.
+  final closers = <Future<void> Function()>[];
+
   setUp(() {
     // One store per launch, opened and closed over and over: drift's warning
     // about it is noise here.
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     directory = Directory.systemTemp.createTempSync('jeeves_upgrade_launch_');
     addTearDown(() async {
+      for (final close in closers.reversed) {
+        await close();
+      }
+      closers.clear();
       try {
         directory.deleteSync(recursive: true);
       } on FileSystemException {
@@ -142,15 +153,26 @@ void main() {
   });
 
   /// The app itself, over the files in [directory].
-  Future<void> pumpApp(WidgetTester tester, LocalStoreVersions versions) async {
+  ///
+  /// **The stores the overrides open are closed when the test is over.**
+  /// Disposing the providers closes the drift wrapper over a store, but not
+  /// the connection under it, so the connections are closed here as well.
+  Future<void> pumpApp(
+    WidgetTester tester,
+    LocalStoreVersions versions,
+  ) async {
+    SqliteDatabase? domainFile;
+    SyncDatabase? sync;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           domainStoreProvider.overrideWith((ref) async {
-            return openDomainStoreIn(directory.path);
+            final opening = await openDomainStoreIn(directory.path);
+            domainFile = opening.database;
+            return opening;
           }),
           syncDatabaseProvider.overrideWith((ref) async {
-            return SyncDatabase(
+            return sync = SyncDatabase(
               NativeDatabase(
                   File(p.join(directory.path, 'jeeves_sync.sqlite'))),
             );
@@ -159,6 +181,10 @@ void main() {
         child: JeevesApp(storeVersions: versions),
       ),
     );
+    closers.add(() async {
+      await sync?.close();
+      await domainFile?.close();
+    });
   }
 
   test('an upgrade launch re-projects the store behind the app, and an edit '

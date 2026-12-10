@@ -52,7 +52,7 @@ import 'store_profile.dart';
 
 /// The store sizes the finding reports by default. A year of steady use is
 /// about 2 000 Outcomes; 8 000 is the heavy tail, and seeding one takes the
-/// builder well past an hour, so it is opt-in through
+/// builder over 40 minutes, so it is opt-in through
 /// `JEEVES_MEASUREMENT_SIZES`.
 const List<int> _defaultSizes = [500, 2000];
 
@@ -211,6 +211,13 @@ Future<LaunchMetrics> measureLaunch({
       container.read(timeContextTagConversionProvider.future);
   final foldFuture = container.read(labelTagTypeFoldProvider.future);
 
+  // The moment each piece of work finished, taken from its own future.
+  final hostDone = _settledAt(hostFuture);
+  final rebuildDone = _settledAt(rebuildFuture);
+  final conversionsDone = _settledAt(
+    Future.wait([conversionFuture, foldFuture]),
+  );
+
   // The domain store's own open, which carries the migration. The migration
   // runs on the first query, so the first query's own time is the migration's
   // time.
@@ -247,17 +254,20 @@ Future<LaunchMetrics> measureLaunch({
   await firstQuery;
   final domainMigrationMs = DateTime.now().difference(t0).inMilliseconds;
 
-  await hostFuture;
-  final syncOpenMs = DateTime.now().difference(t0).inMilliseconds;
+  // **Each step's completion is stamped when its own future settles.** The
+  // steps do not finish in the order they are awaited in, so a step that
+  // settled early would otherwise be timed as if it had finished when the
+  // observer got round to it.
+  final hostDoneAt = await hostDone;
+  final syncOpenMs = hostDoneAt.difference(t0).inMilliseconds;
   final projected = await rebuildFuture;
-  final reprojectionMs = DateTime.now().difference(t0).inMilliseconds;
+  final rebuildDoneAt = await rebuildDone;
+  final reprojectionMs = rebuildDoneAt.difference(t0).inMilliseconds;
   // The conversions run after the re-projection, so their own time is what
   // they add to it.
-  final conversionsStart = DateTime.now();
-  await conversionFuture;
-  await foldFuture;
-  final conversionsMs = DateTime.now().difference(conversionsStart).inMilliseconds;
-  final upgradeWorkMs = DateTime.now().difference(t0).inMilliseconds;
+  final conversionsDoneAt = await conversionsDone;
+  final conversionsMs = conversionsDoneAt.difference(rebuildDoneAt).inMilliseconds;
+  final upgradeWorkMs = conversionsDoneAt.difference(t0).inMilliseconds;
 
   // The waits after the work is over.
   await Future.delayed(_tailAfterWork);
@@ -318,6 +328,10 @@ Future<LaunchMetrics> measureLaunch({
     timeContextConversionMs: timeContextConversionMs,
   );
 }
+
+/// The moment [future] settled.
+Future<DateTime> _settledAt<T>(Future<T> future) =>
+    future.then((_) => DateTime.now());
 
 /// Time [count] writes on an idle store, one after another.
 Future<List<int>> _timeIdleWrites(

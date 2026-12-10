@@ -44,7 +44,7 @@ timeout: 60s
 #
 # The defaults are the two sizes that fit the timeout below. The heavy tail
 # (8 000 Outcomes) is opt-in: seeding one store of that size takes the
-# builder well past an hour.
+# builder over 40 minutes.
 tags:
   measurement:
     skip: "run on purpose: flutter test --tags measurement --run-skipped test/measurement/"

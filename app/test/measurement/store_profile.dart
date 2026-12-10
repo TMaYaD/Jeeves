@@ -184,9 +184,12 @@ Future<StoreProfile> seedStoreProfile(
 /// that the launch the measurement times finds merge state already filled.
 Future<void> _seedMergeState(Directory directory) async {
   SyncDatabase? sync;
+  SqliteDatabase? domainFile;
   final container = ProviderContainer(overrides: [
     domainStoreProvider.overrideWith((ref) async {
-      return openDomainStoreIn(directory.path);
+      final opening = await openDomainStoreIn(directory.path);
+      domainFile = opening.database;
+      return opening;
     }),
     syncDatabaseProvider.overrideWith((ref) async {
       return sync = SyncDatabase(
@@ -201,13 +204,24 @@ Future<void> _seedMergeState(Directory directory) async {
     container.read(hostedDomainOpCaptureProvider).detach();
     container.dispose();
     await sync?.close();
+    // The read model's own file, opened by the override above. Disposing the
+    // container closes the drift wrapper over it, but not the connection
+    // under it, so it is closed here.
+    await domainFile?.close();
   }
 }
 
 /// Copy a seeded store into a fresh directory, so every measured launch starts
 /// from the same bytes.
+///
+/// **The copy lives under the source, not beside it.** The source is a
+/// directory of its own, unique to one measurement run; a sibling of it would
+/// be a name another run uses as well, and one run's cleanup would delete
+/// another's store while it is still in use.
 Directory copyStore(Directory source, String name) {
-  final target = Directory(p.join(source.parent.path, name));
+  final copies = Directory(p.join(source.path, 'copies'));
+  if (!copies.existsSync()) copies.createSync(recursive: true);
+  final target = Directory(p.join(copies.path, name));
   if (target.existsSync()) target.deleteSync(recursive: true);
   target.createSync(recursive: true);
   for (final entity in source.listSync()) {
@@ -223,8 +237,26 @@ Directory copyStore(Directory source, String name) {
 ///
 /// The upgrade is what makes the launch do work: the store's migration runs,
 /// and the re-projection that follows it walks the whole store.
-Future<void> leaveDomainStoreOneVersionBehind(Directory directory) =>
-    _leaveOneVersionBehind(p.join(directory.path, domainStoreFileName));
+///
+/// **The columns v21 added are put back, not just its version number.** The
+/// step from v20 to v21 adds two columns to `captures`, and it adds them only
+/// when they are absent. A file that still has them and claims to be v20
+/// therefore migrates without doing that work, and the migration the
+/// measurement times is not the one a real v20 store gets. Dropping them
+/// first leaves a file in the shape v20 had.
+Future<void> leaveDomainStoreOneVersionBehind(Directory directory) async {
+  final path = p.join(directory.path, domainStoreFileName);
+  final raw = SqliteDatabase(path: path);
+  await raw.initialize();
+  try {
+    await raw.execute('ALTER TABLE captures DROP COLUMN source_package');
+    await raw.execute('ALTER TABLE captures DROP COLUMN source_package_label');
+    final version = (await raw.get('PRAGMA user_version')).values.first! as int;
+    await raw.execute('PRAGMA user_version = ${version - 1}');
+  } finally {
+    await raw.close();
+  }
+}
 
 /// Make every row of the read model differ from merge state, so the upgrade
 /// re-projection's progress is visible from outside: a row still carrying
@@ -260,17 +292,6 @@ Future<void> leaveSyncStoreOneVersionBehind(Directory directory) async {
     await raw.execute(
       'ALTER TABLE pending_key_adoptions DROP COLUMN device_member_id',
     );
-    final version = (await raw.get('PRAGMA user_version')).values.first! as int;
-    await raw.execute('PRAGMA user_version = ${version - 1}');
-  } finally {
-    await raw.close();
-  }
-}
-
-Future<void> _leaveOneVersionBehind(String path) async {
-  final raw = SqliteDatabase(path: path);
-  await raw.initialize();
-  try {
     final version = (await raw.get('PRAGMA user_version')).values.first! as int;
     await raw.execute('PRAGMA user_version = ${version - 1}');
   } finally {
