@@ -12,15 +12,21 @@
 /// over [SyncedPreferencesNotifier].
 library;
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/focus_session_dao.dart' show BypassedOutcome;
 import '../database/gtd_database.dart';
 import '../models/ceremony_item_cost.dart';
+import '../models/ceremony_sitting_clock.dart';
+import '../models/ceremony_sitting_pace.dart';
 import '../models/clarify_tally.dart';
 import '../models/review_step_tally.dart';
 import '../models/routing_kind.dart';
 import '../utils/snapshot_nav.dart';
+import '../utils/uuid.dart';
 import 'bypassed_outcomes_provider.dart';
 import 'clarify_retention_provider.dart';
 import 'clarify_tally_stream.dart';
@@ -343,14 +349,20 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   bool _loadingNextSnapshot = false;
   bool _loadingSomedaySnapshot = false;
 
-  /// The time banked so far by the sitting clock, and the instant the clock
-  /// last started (null while it is paused).
+  /// The sitting clock: how long the review was on screen, banked by the
+  /// kind of item the step was showing.
   ///
   /// Not part of [state]: the bank is working memory, and the clock only
   /// reaches the user once, as [PeriodicReviewState.sittingDuration], when
-  /// the sitting reaches the summary.
-  Duration _bankedSittingDuration = Duration.zero;
-  DateTime? _sittingClockStartedAt;
+  /// the sitting reaches the summary — and once more, as the sitting's
+  /// recorded pace, when the same happens.
+  final CeremonySittingClock _sittingClock = CeremonySittingClock();
+
+  /// This sitting's own id, minted when the session starts.
+  ///
+  /// The recorded pace is stored under it, so a sitting that is recorded
+  /// twice writes the same key.
+  String? _sittingId;
 
   @override
   PeriodicReviewState build() => const PeriodicReviewState();
@@ -616,6 +628,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
       }
       // The clock starts with the sitting, not with the screen: a session
       // begun from the intro is on screen from here on.
+      _sittingId ??= uuid.v4();
       _resumeSittingClock();
       await advanceStep();
     } finally {
@@ -830,8 +843,26 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     if (!_reviewOnScreen) return;
     if (!state.sessionStarted) return;
     if (state.currentStep >= kStepSummary) return;
-    if (_sittingClockStartedAt != null) return;
-    _sittingClockStartedAt = ref.read(clockProvider)();
+    if (_sittingClock.isRunning) return;
+    _sittingClock.start(ref.read(clockProvider)(), _kindForStep(state.currentStep));
+  }
+
+  /// What kind of item the step shows, and so what the clock counts.
+  ///
+  /// The inbox step shows Captures; the Outcome steps show Outcomes; the
+  /// intro and the summary show neither.
+  static CeremonyItemKind? _kindForStep(int step) {
+    switch (step) {
+      case kStepInbox:
+        return CeremonyItemKind.capture;
+      case kStepBypassed:
+      case kStepWaitingFor:
+      case kStepNext:
+      case kStepSomeMaybe:
+        return CeremonyItemKind.outcome;
+      default:
+        return null;
+    }
   }
 
   /// Stops the sitting clock, banking the time since it last started.
@@ -841,12 +872,55 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// mid-sitting banks no time at all.
   void _pauseSittingClock() {
     if (!ref.mounted) return;
-    final startedAt = _sittingClockStartedAt;
-    if (startedAt == null) return;
-    final elapsed = ref.read(clockProvider)().difference(startedAt);
-    _bankedSittingDuration += elapsed.isNegative ? Duration.zero : elapsed;
-    _sittingClockStartedAt = null;
+    _sittingClock.stop(ref.read(clockProvider)());
   }
+
+  /// Records what this sitting cost the user: how long it spent on Captures
+  /// and on Outcomes, and how many of each it handled.
+  ///
+  /// Only a sitting that reached the summary is recorded — an abandoned one
+  /// leaves the costs unchanged. The record is stored under this sitting's
+  /// own id, so writing it twice writes the same key.
+  ///
+  /// A failed write never stops the summary: the sitting's own record is
+  /// worth less than the user's view of it.
+  Future<void> _recordSittingPace() async {
+    final id = _sittingId;
+    if (id == null) return;
+    final pace = CeremonySittingPace(
+      id: id,
+      ceremony: CeremonyKind.weeklyReview,
+      completedAt: ref.read(clockProvider)().toUtc(),
+      captureCount: _capturesHandled,
+      captureForegroundMs:
+          _sittingClock.foregroundFor(CeremonyItemKind.capture).inMilliseconds,
+      outcomeCount: _outcomesHandled,
+      outcomeForegroundMs:
+          _sittingClock.foregroundFor(CeremonyItemKind.outcome).inMilliseconds,
+    );
+    try {
+      await recordCeremonySitting(ref, pace);
+    } catch (e) {
+      debugPrint('Could not record the sitting\'s pace: $e');
+    }
+  }
+
+  /// How many Captures this sitting handled: the ones the inbox walk
+  /// reached. Captures the Skip set aside were not handled.
+  int get _capturesHandled {
+    final nav = state.inboxNav;
+    final skippedFrom = nav.skippedFromIndex;
+    if (skippedFrom != null) return skippedFrom;
+    return nav.index.clamp(0, nav.length);
+  }
+
+  /// How many Outcomes this sitting handled: the Bypassed ones it decided,
+  /// plus every Outcome in the steps it walked.
+  int get _outcomesHandled =>
+      state.bypassedDecidedIds.length +
+      state.waitingForNav.length +
+      state.nextNav.length +
+      state.somedayNav.length;
 
   // ---------------------------------------------------------------------------
   // Step navigation
@@ -888,9 +962,16 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
         _pauseSittingClock();
         state = state.copyWith(
           currentStep: step,
-          sittingDuration: _bankedSittingDuration,
+          sittingDuration: _sittingClock.total,
         );
+        unawaited(_recordSittingPace());
       } else {
+        // The step changes what the clock counts: the time this step takes
+        // belongs to the kind of item it shows.
+        _sittingClock.switchKind(
+          ref.read(clockProvider)(),
+          _kindForStep(step),
+        );
         state = state.copyWith(currentStep: step);
       }
       await _onStepEnter(step);
@@ -942,8 +1023,8 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// Ends only this sitting; the durable review remains open.
   Future<void> finishSession() async {
     _captureCreatedAtCache.clear();
-    _bankedSittingDuration = Duration.zero;
-    _sittingClockStartedAt = null;
+    _sittingClock.reset();
+    _sittingId = null;
     _loadingInboxSnapshot = false;
     _loadingBypassedSnapshot = false;
     _loadingWaitingForSnapshot = false;
