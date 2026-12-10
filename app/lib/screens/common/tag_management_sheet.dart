@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../database/gtd_database.dart' show Tag;
 import '../../providers/tags_provider.dart';
@@ -72,6 +73,19 @@ class TagManagementSheet extends ConsumerWidget {
                   final container = ProviderScope.containerOf(context);
                   Navigator.pop(context);
                   _showRecolourDialog(context, container);
+                },
+              ),
+            if (tag.type == 'context')
+              _ActionTile(
+                key: const Key('tag_bulk_add'),
+                icon: Icons.playlist_add,
+                label: 'Bulk add Outcomes',
+                onTap: () {
+                  // The router is read before the sheet is popped: the sheet's
+                  // own context is gone once it closes.
+                  final router = GoRouter.of(context);
+                  Navigator.pop(context);
+                  router.push('/bulk-add/${tag.id}');
                 },
               ),
             _ActionTile(
@@ -358,7 +372,7 @@ class TagManagementSheet extends ConsumerWidget {
 
 class _ActionTile extends StatelessWidget {
   const _ActionTile(
-      {required this.icon, required this.label, required this.onTap});
+      {super.key, required this.icon, required this.label, required this.onTap});
 
   final IconData icon;
   final String label;

@@ -22,6 +22,7 @@ import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/bulk_add/bulk_add_screen.dart';
 import 'package:jeeves/screens/project/project_screen.dart';
+import 'package:jeeves/screens/tag_management/tag_management_screen.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
@@ -64,6 +65,7 @@ void main() {
       ('proj', 'Garden', 'project'),
       ('other', 'Kitchen', 'project'),
       ('home', 'Home', 'context'),
+      ('sam', 'Sam', 'person'),
     ]) {
       await db.tagDao.upsertTag(TagsCompanion(
         id: Value(id),
@@ -100,6 +102,9 @@ void main() {
     // o2 sits in another Project; o3 already sits in the target.
     await db.tagDao.assignTag('o2', 'other', _userId);
     await db.tagDao.assignTag('o3', 'proj', _userId);
+    // o3 carries the Label too, so the Label page has one Outcome that is
+    // already in its target.
+    await db.tagDao.assignTag('o3', 'home', _userId);
 
     container = ProviderContainer(
       overrides: [
@@ -130,6 +135,12 @@ void main() {
             targetTagId: state.pathParameters['tagId']!,
           ),
         ),
+        // The management lists, outside the shell as in router.dart.
+        for (final kind in TagManagementKind.values)
+          GoRoute(
+            path: kind.routePath,
+            builder: (_, _) => TagManagementScreen(kind: kind),
+          ),
       ],
     );
     addTearDown(router.dispose);
@@ -304,5 +315,88 @@ void main() {
         {todoTagIdFor('o1', 'proj'), todoTagIdFor('o2', 'proj')});
     expect(todoTagOps.where((op) => op.tombstone).map((op) => op.entityId),
         {todoTagIdFor('o2', 'other')});
+  });
+
+  testWidgets("a Label's sheet offers Bulk add, and it fills the Label",
+      (tester) async {
+    await openApp(tester);
+    router.go('/manage/tags');
+    await _untilFound(tester, find.byKey(const Key('tag_management_row_home')));
+    await _settle(tester);
+    // One Outcome carries the Label already.
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('tag_management_row_home')),
+            matching: find.text('1')),
+        findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tag_management_row_home')));
+    await _settle(tester);
+    expect(find.byKey(const Key('tag_bulk_add')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tag_bulk_add')));
+    await _untilFound(tester, find.byKey(const Key('bulk_add_search')));
+    await _settle(tester);
+
+    // The Outcome that already carries the Label is marked, and a Label
+    // never moves an Outcome.
+    expect(find.text('Already in Home'), findsOneWidget);
+    expect(find.text('In Kitchen'), findsOneWidget);
+
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    await tester.tap(find.text('Order the seeds'));
+    await _settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    final before = await row('o1');
+    capture.clear();
+    await tester.tap(find.byKey(const Key('bulk_add_confirm')));
+    await _settle(tester);
+
+    // The page is gone, and the Label's count rose by two.
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('tag_management_row_home')),
+            matching: find.text('3')),
+        findsOneWidget);
+
+    expect(await tagIdsOf('o1'), {'home'});
+    expect(await tagIdsOf('o2'), {'other', 'home'});
+    // The Outcome already in the Label was not written again.
+    expect(await tagIdsOf('o3'), {'proj', 'home'});
+    // Neither Outcome's Project changed.
+    expect(await tagIdsOf('o2'), contains('other'));
+    expect((await row('o1')).lastClarifiedAt, before.lastClarifiedAt);
+    expect(capture.forCollection(todosCollection), isEmpty);
+
+    // One write per added Outcome, and no tombstone: a Label joins.
+    final todoTagOps = capture.forCollection(todoTagsCollection);
+    expect(todoTagOps.where((op) => !op.tombstone).map((op) => op.entityId),
+        {todoTagIdFor('o1', 'home'), todoTagIdFor('o2', 'home')});
+    expect(todoTagOps.where((op) => op.tombstone), isEmpty);
+  });
+
+  testWidgets('the Projects and People sheets offer no Bulk add',
+      (tester) async {
+    await openApp(tester);
+    router.go('/manage/projects');
+    await _untilFound(tester, find.byKey(const Key('tag_management_row_proj')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('tag_management_row_proj')));
+    await _settle(tester);
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.byKey(const Key('tag_bulk_add')), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await _settle(tester);
+
+    router.go('/manage/people');
+    await _untilFound(tester, find.byKey(const Key('tag_management_row_sam')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('tag_management_row_sam')));
+    await _settle(tester);
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.byKey(const Key('tag_bulk_add')), findsNothing);
   });
 }
