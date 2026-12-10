@@ -53,6 +53,11 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   /// leaves, because a pop with the sidebar open closes the sidebar only.
   bool _leavingAfterSidebarCloses = false;
 
+  /// How many times the page has tried to leave again after a pop was
+  /// swallowed by the filter sidebar. A few tries are enough; after that the
+  /// page stays and the user can leave with Back.
+  int _leaveRetries = 0;
+
   /// Set once the target has been found to be unusable, so the rebuild that
   /// follows does not ask to leave again.
   bool _invalidTargetHandled = false;
@@ -158,14 +163,37 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   ///
   /// The filter sidebar stands between the page and the pop: while it is
   /// open, the route holds a local history entry for it, and a pop removes
-  /// that entry and closes the sidebar instead of the page. So the sidebar is
-  /// closed first, and the page leaves once it is.
+  /// that entry and closes the sidebar instead of the page. So the entry is
+  /// gone before the page leaves.
+  ///
+  /// The entry exists while the sidebar is open and while it is being dragged
+  /// open, which the route reports as [ModalRoute.willHandlePopInternally].
+  /// The sidebar itself only reports that it is open when it is fully open, so
+  /// the entry, not the sidebar, decides where a pop goes.
   void _leave() {
     if (_left) return;
-    final scaffold = _scaffoldKey.currentState;
-    if (scaffold != null && scaffold.isEndDrawerOpen) {
-      _leavingAfterSidebarCloses = true;
-      scaffold.closeEndDrawer();
+    final route = ModalRoute.of(context);
+    if (route != null && route.willHandlePopInternally) {
+      final scaffold = _scaffoldKey.currentState;
+      if (scaffold != null && scaffold.isEndDrawerOpen) {
+        // The sidebar is open. Closing it reports when it is closed, and the
+        // page leaves then.
+        _leavingAfterSidebarCloses = true;
+        scaffold.closeEndDrawer();
+        return;
+      }
+      // The sidebar is not open — it is being dragged open — so closing it
+      // reports nothing. The pop removes the local history entry, which
+      // closes the sidebar, and the page leaves on the next frame.
+      if (!context.canPop()) {
+        // Nothing to pop: the page was opened directly, so it goes to the
+        // Inbox and the sidebar goes with it.
+        _left = true;
+        context.go('/inbox');
+        return;
+      }
+      context.pop();
+      _scheduleLeaveRetry();
       return;
     }
     if (context.canPop()) {
@@ -174,6 +202,20 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
       _left = true;
       context.go('/inbox');
     }
+  }
+
+  /// Leaves again on the next frame.
+  ///
+  /// A pop can be swallowed by the filter sidebar's local history entry: the
+  /// sidebar closes and the page stays. The page then leaves on the next
+  /// attempt, with the `_left` latch still in place.
+  void _scheduleLeaveRetry() {
+    if (_leaveRetries >= 3) return;
+    _leaveRetries++;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _left) return;
+      _leave();
+    });
   }
 
   /// The line under a row's title: where the Outcome is now, and what a

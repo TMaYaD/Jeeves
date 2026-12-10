@@ -337,6 +337,36 @@ void main() {
     expect(find.byKey(const Key('bulk_add_search')), findsNothing);
   });
 
+  testWidgets('a target deleted while the sidebar is half open still leaves '
+      'the page', (tester) async {
+    await openPage(tester);
+
+    // The sidebar is dragged open but not all the way, so it does not report
+    // itself as open. The route still holds a local history entry for it,
+    // and a pop removes that entry instead of the page.
+    final size = tester.getSize(find.byType(BulkAddScreen));
+    final gesture = await tester.startGesture(
+      Offset(size.width - 2, size.height / 2),
+    );
+    // The drag reports its pending movement on the move after it accepts the
+    // gesture, so the sidebar needs a third move to open at all.
+    await gesture.moveBy(const Offset(-10, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(-1, 0));
+    await tester.pump();
+
+    // The target is gone while the sidebar is half open. The page must
+    // leave: a pop with the sidebar's history entry removes that entry and
+    // closes the sidebar only, and the page would be left standing.
+    await tester.runAsync(() => db.tagDao.deleteTag('proj'));
+    await _settle(tester);
+    await gesture.up();
+
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+  });
+
   testWidgets('the Back still works after a Back only closed the sidebar',
       (tester) async {
     await openPage(tester);
@@ -408,9 +438,23 @@ void main() {
 
     // The user backs out while the write is in flight.
     await tester.binding.handlePopRoute();
-    await _settle(tester);
+    // The route has been popped, but the frame that removes it has not run
+    // yet, so the page is still mounted. The write has to finish before that
+    // frame: then the page is still there when it asks to leave, and its
+    // "I have left" latch is what stops the second pop.
+    final pageStillMounted = find
+        .byType(BulkAddScreen, skipOffstage: false)
+        .evaluate()
+        .isNotEmpty;
 
     gate.complete();
+    // The write finishes before any frame runs, so the page is still
+    // mounted when it comes back.
+    await tester.runAsync(() => pumpEventQueue(times: 50));
+    expect(pageStillMounted, isTrue);
+    expect(capture.forCollection(todoTagsCollection), isNotEmpty);
+
+    await tester.pump();
     await _settle(tester);
 
     // The page left once. The caller's page is still there: a second pop
