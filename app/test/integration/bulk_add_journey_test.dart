@@ -270,6 +270,40 @@ void main() {
     expect(capture.forCollection(todosCollection), isEmpty);
   });
 
+  testWidgets('a page opened directly goes to the Inbox when Back is tapped',
+      (tester) async {
+    // The page is the first route, so there is nothing to pop.
+    final directRouter = GoRouter(
+      initialLocation: '/bulk-add/proj',
+      routes: [
+        GoRoute(
+          path: '/bulk-add/:tagId',
+          builder: (_, state) =>
+              BulkAddScreen(targetTagId: state.pathParameters['tagId']!),
+        ),
+        GoRoute(
+          path: '/inbox',
+          builder: (_, _) => const Scaffold(body: Text('The Inbox')),
+        ),
+      ],
+    );
+    addTearDown(directRouter.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: directRouter),
+      ),
+    );
+    await _untilFound(tester, find.byKey(const Key('bulk_add_search')));
+    await _settle(tester);
+
+    await tester.tap(find.byKey(appTitleBarLeadingKey));
+    await _settle(tester);
+
+    expect(find.text('The Inbox'), findsOneWidget);
+  });
+
   testWidgets('a deleted target pops the page', (tester) async {
     await openPage(tester);
     expect(find.byKey(const Key('bulk_add_search')), findsOneWidget);

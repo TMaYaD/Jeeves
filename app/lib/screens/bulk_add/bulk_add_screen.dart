@@ -4,12 +4,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../database/daos/todo_dao.dart' show BulkAddCandidate;
 import '../../providers/bulk_add_provider.dart';
-import '../../providers/database_provider.dart';
 import '../../providers/outcome_filter_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/bulk_add_service.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/outcome_multi_select.dart';
 import '../common/filter_sidebar.dart';
+import '../common/tag_cloud.dart';
 
 /// The bulk add page: every open Outcome in one searchable, filterable list,
 /// ticked and added to a Project or a Label in one action.
@@ -39,6 +40,15 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
 
   /// Set once the page has asked to leave, so a rebuild cannot ask twice.
   bool _leaving = false;
+
+  /// Set once the target has been found to be unusable, so the rebuild that
+  /// follows does not ask to leave again.
+  bool _invalidTargetHandled = false;
+
+  /// Set when the platform popped the route (the Back gesture or the system
+  /// Back). A write that is still in flight then finishes without popping a
+  /// second time, which would close the caller's page.
+  bool _poppedByPlatform = false;
 
   /// Set while a write is in flight, so a second tap cannot start a second
   /// write (and a second pop).
@@ -95,7 +105,6 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   Future<void> _confirm() async {
     if (_selectedIds.isEmpty || _confirming) return;
     setState(() => _confirming = true);
-    final db = ref.read(databaseProvider);
     final userId = ref.read(currentUserIdProvider);
     final target = ref.read(bulkAddTargetProvider(widget.targetTagId)).value;
     if (target == null) {
@@ -103,24 +112,20 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
       return;
     }
     try {
-      // A ticked Outcome that a sync completed or trashed while the page was
-      // open is no longer open, so it is not written. One hidden by the
-      // search term or a filter stays ticked: it is still open.
-      final open = await db.todoDao.openOutcomeIds(_selectedIds);
-      final selected = _selectedIds.intersection(open);
-      // An Outcome already in the target is not written again.
-      final already = await db.tagDao.outcomeIdsCarryingTag(selected, target.id);
-      final toWrite = selected.difference(already);
-      if (toWrite.isEmpty) {
+      // The service decides which Outcomes are still eligible and which are
+      // written: a ticked Outcome that a sync completed or trashed while the
+      // page was open is not written, and an Outcome already in the target is
+      // not written again. One hidden by the search term or a filter stays
+      // ticked: it is still open.
+      final written = await ref.read(bulkAddServiceProvider).addOutcomes(
+            selectedIds: _selectedIds,
+            targetTagId: target.id,
+            targetType: target.type,
+            userId: userId,
+          );
+      if (written.isEmpty) {
         if (mounted) _leave();
         return;
-      }
-      if (target.type == 'project') {
-        // The single-Project rule: an Outcome that sat in another Project
-        // moves, and its old link is tombstoned.
-        await db.tagDao.setProjectForOutcomes(toWrite, target.id, userId);
-      } else {
-        await db.tagDao.assignTagToOutcomes(toWrite, target.id, userId);
       }
     } catch (_) {
       // The page and the selection stay: nothing is lost, and the user can
@@ -138,11 +143,19 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
 
   /// Leaves the page: pops it, or goes to the Inbox when there is nothing to
   /// pop (the page was opened directly, not pushed).
+  ///
+  /// The exit happens once: a second call does nothing. That matters when the
+  /// platform pops the route while a write is still in flight — the write
+  /// finishes and asks to leave, and the second pop would close the caller's
+  /// page.
   void _leave() {
+    if (_leaving) return;
+    _leaving = true;
+    if (_poppedByPlatform) return;
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go('/');
+      context.go('/inbox');
     }
   }
 
@@ -176,8 +189,8 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
     // visit: there is nothing to add to.
     if (targetAsync.hasValue &&
         (target == null || (!targetIsProject && target.type != 'context')) &&
-        !_leaving) {
-      _leaving = true;
+        !_invalidTargetHandled) {
+      _invalidTargetHandled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _leave();
       });
@@ -195,82 +208,98 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
         if (!c.inTarget) c.outcome.id
     };
 
-    return Scaffold(
-      // The sidebar filters narrow the list, so the sidebar belongs here.
-      endDrawer: const FilterSidebar(),
-      appBar: AppTitleBar(
-        title: 'Add to $targetName',
-        filter: AppTitleBarFilter(
-          active: ref.watch(outcomeFilterActiveProvider),
+    return PopScope(
+      // The platform Back pops the route without asking the page, so the
+      // page learns about it here: a write that is still in flight then
+      // finishes without popping a second time.
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _poppedByPlatform = true;
+      },
+      child: Scaffold(
+        // The sidebar filters narrow the list, so the sidebar belongs here.
+        endDrawer: const FilterSidebar(),
+        onEndDrawerChanged: (isOpen) {
+          if (!isOpen) {
+            ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
+          }
+        },
+        appBar: AppTitleBar(
+          title: 'Add to $targetName',
+          // Back leaves through the same exit as a confirm, so a page opened
+          // directly (with nothing to pop) goes to the Inbox.
+          onLeadingPressed: _leave,
+          filter: AppTitleBarFilter(
+            active: ref.watch(outcomeFilterActiveProvider),
+          ),
         ),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: TextField(
-                key: const Key('bulk_add_search'),
-                controller: _searchController,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: 'Search Outcomes',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: term.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.clear),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() {});
-                          },
-                        ),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: TextField(
+                  key: const Key('bulk_add_search'),
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Search Outcomes',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: term.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {});
+                            },
+                          ),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
                 ),
               ),
-            ),
-            _BulkAddBar(
-              count: _selectedIds.length,
-              allSelected: selectableIds.isNotEmpty &&
-                  _selectedIds.containsAll(selectableIds),
-              onClear: _clear,
-              onSelectAll: () => setState(() {
-                _selectedIds = {..._selectedIds, ...selectableIds};
-              }),
-              onConfirm: (_selectedIds.isEmpty || _confirming) ? null : _confirm,
-            ),
-            Expanded(
-              child: visible.isEmpty
-                  ? Center(
-                      child: Text(
-                        _emptyMessage(candidatesAsync, candidates, term),
-                        style: const TextStyle(color: Color(0xFF9CA3AF)),
+              _BulkAddBar(
+                count: _selectedIds.length,
+                allSelected: selectableIds.isNotEmpty &&
+                    _selectedIds.containsAll(selectableIds),
+                onClear: _clear,
+                onSelectAll: () => setState(() {
+                  _selectedIds = {..._selectedIds, ...selectableIds};
+                }),
+                onConfirm: (_selectedIds.isEmpty || _confirming) ? null : _confirm,
+              ),
+              Expanded(
+                child: visible.isEmpty
+                    ? Center(
+                        child: Text(
+                          _emptyMessage(candidatesAsync, candidates, term),
+                          style: const TextStyle(color: Color(0xFF9CA3AF)),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.only(top: 8, bottom: 24),
+                        itemCount: visible.length,
+                        itemBuilder: (_, i) {
+                          final candidate = visible[i];
+                          final outcome = candidate.outcome;
+                          return selectableOutcomeRow(
+                            key: Key('bulk_add_row_${outcome.id}'),
+                            todo: outcome,
+                            selectionActive: true,
+                            selected: candidate.inTarget ||
+                                _selectedIds.contains(outcome.id),
+                            enabled: !candidate.inTarget,
+                            secondary: _secondaryLine(candidate, targetName,
+                                targetIsProject: targetIsProject),
+                            onOpen: () {},
+                            onToggle: () => _toggle(outcome.id),
+                            onEnterSelection: null,
+                          );
+                        },
                       ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.only(top: 8, bottom: 24),
-                      itemCount: visible.length,
-                      itemBuilder: (_, i) {
-                        final candidate = visible[i];
-                        final outcome = candidate.outcome;
-                        return selectableOutcomeRow(
-                          key: Key('bulk_add_row_${outcome.id}'),
-                          todo: outcome,
-                          selectionActive: true,
-                          selected: candidate.inTarget ||
-                              _selectedIds.contains(outcome.id),
-                          enabled: !candidate.inTarget,
-                          secondary: _secondaryLine(candidate, targetName,
-                              targetIsProject: targetIsProject),
-                          onOpen: () {},
-                          onToggle: () => _toggle(outcome.id),
-                          onEnterSelection: null,
-                        );
-                      },
-                    ),
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
