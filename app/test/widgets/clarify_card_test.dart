@@ -620,9 +620,14 @@ void main() {
     /// has settled.
     ///
     /// [settle] ends the parked Habit save: a failure, or a success.
+    ///
+    /// [habitSaved] says what the parked save reports once it settles: a real
+    /// Habit id (the success path), or `null` (the user backed out). A failure
+    /// settles with an error, so the save reports nothing at all.
     Future<void> heldReleaseWritesNothing(
       WidgetTester tester, {
       required String label,
+      required bool habitSaved,
       required void Function(Completer<void> gate) settle,
     }) async {
       // The destination and the Habit button must both be on screen for the
@@ -633,16 +638,19 @@ void main() {
 
       final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
       final gate = Completer<void>();
+      String? madeHabitId;
       await tester.pumpWidget(_captureHarness(
         db,
         capture: capture,
-        // A block body ending in `return null;` compiles against both the
-        // `Future<void>` and the `Future<String?>` shape of this callback.
+        // The parked save settles only when [gate] completes. It reports a
+        // real Habit id when the save succeeds, and `null` when the user
+        // backs out — the two are different paths, and the host is told which
+        // one happened.
         onMakeHabit: ({required title, notes}) async {
           await gate.future;
-          // ignore: avoid_returning_null_for_void
-          return null;
+          return habitSaved ? 'h1' : null;
         },
+        onHabitMade: (habitId) async => madeHabitId = habitId,
       ));
       await _pumpFrames(tester, frames: 5);
 
@@ -670,6 +678,10 @@ void main() {
       settle(gate);
       await _pumpFrames(tester, frames: 10);
 
+      // The host is told the Habit id on a real success, and nothing on a
+      // back-out or a failure.
+      expect(madeHabitId, habitSaved ? 'h1' : null);
+
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester, frames: 10);
       expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNotNull);
@@ -684,6 +696,7 @@ void main() {
       await heldReleaseWritesNothing(
         tester,
         label: 'Someday',
+        habitSaved: false,
         settle: (gate) => gate.completeError(StateError('habit write failed')),
       );
     });
@@ -694,6 +707,7 @@ void main() {
       await heldReleaseWritesNothing(
         tester,
         label: 'Discard Capture',
+        habitSaved: false,
         settle: (gate) => gate.completeError(StateError('habit write failed')),
       );
     });
@@ -705,6 +719,7 @@ void main() {
       await heldReleaseWritesNothing(
         tester,
         label: 'Someday',
+        habitSaved: true,
         settle: (gate) => gate.complete(),
       );
     });
@@ -716,6 +731,21 @@ void main() {
       await heldReleaseWritesNothing(
         tester,
         label: 'Discard Capture',
+        habitSaved: true,
+        settle: (gate) => gate.complete(),
+      );
+    });
+
+    // The user backs out of the Habit save: the host reports no Habit id, so
+    // the card keeps its draft and stays usable.
+    testWidgets(
+        'a tap already under the finger on a destination does not start while '
+        'a Habit is being saved, and the destination works again when the user '
+        'backs out of the save', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Someday',
+        habitSaved: false,
         settle: (gate) => gate.complete(),
       );
     });
