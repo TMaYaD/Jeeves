@@ -56,7 +56,18 @@ import 'host/merge_state.dart';
 
 /// How many entities one domain-store transaction projects, so a domain write
 /// waits for at most one chunk.
-const int projectionChunkEntityCount = 50;
+///
+/// **Ten, measured.** Over a store of 2 000 Outcomes (15 100 entities in merge
+/// state) the upgrade re-projection takes 18.5 s with a chunk of fifty, and a
+/// write made during it waits 210 ms at the 95th percentile and 396 ms at
+/// worst. With a chunk of ten the same walk takes 21.7 s and those waits fall
+/// to 77 ms and 248 ms; with a chunk of five, 59 ms and 283 ms over 25.4 s.
+/// The chunk is the unit a write waits for, so it is the unit to make small:
+/// the walk gets longer, and the user's edit does not (GitHub #1069).
+///
+/// The first write of any launch still waits about 200 ms, and that is the
+/// host's first drain rather than the walk.
+const int projectionChunkEntityCount = 10;
 
 class DomainProjector {
   DomainProjector({
