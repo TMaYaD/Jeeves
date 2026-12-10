@@ -193,12 +193,13 @@ void main() {
         router.go(TagManagementKind.people.routePath);
         await _settle(tester);
 
-        // Delete it: the Outcomes and the Capture stay, the entry goes.
+        // Remove it: the Outcomes and the Capture stay, the entry goes, and
+        // the Person's row stays — she is only hidden.
         await tester.tap(find.byKey(const Key('tag_management_row_alice')));
         await _settle(tester);
-        await tester.tap(find.widgetWithText(ListTile, 'Delete'));
+        await tester.tap(find.widgetWithText(ListTile, 'Remove'));
         await _settle(tester);
-        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
         await _settle(tester);
 
         expect(find.byKey(const Key('tag_management_empty')), findsOneWidget);

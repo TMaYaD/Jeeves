@@ -213,21 +213,38 @@ void main() {
     await dispose(tester);
   });
 
-  testWidgets('confirmed delete removes the entry after the sheet has closed',
-      (tester) async {
+  testWidgets('a Person is removed, not deleted: the row stays, the entry '
+      'goes', (tester) async {
     await _tag(db, 'a1', 'Alice', 'person');
 
     await pump(tester, TagManagementKind.people);
     await tester.tap(find.byKey(const Key('tag_management_row_a1')));
     await _settle(tester);
-    await tester.tap(find.widgetWithText(ListTile, 'Delete'));
+    // A Person is removed, never deleted (#1184).
+    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Delete'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, 'Remove'));
     await _settle(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
     await _settle(tester);
 
     final rows = await tester.runAsync(() => db.select(db.tags).get());
-    expect(rows, isEmpty);
-    expect(find.text('Could not delete person'), findsNothing);
+    expect(rows, isNotEmpty, reason: 'the Person keeps her record');
+    expect(rows!.single.removedAt, isNotNull);
+    expect(find.text('Alice'), findsNothing);
+    expect(find.byKey(const Key('tag_management_empty')), findsOneWidget);
+    expect(find.text('Could not remove person'), findsNothing);
+    await dispose(tester);
+  });
+
+  testWidgets('a Label is still deleted', (tester) async {
+    await _tag(db, 'w1', 'work', 'context');
+
+    await pump(tester, TagManagementKind.tags);
+    await tester.tap(find.byKey(const Key('tag_management_row_w1')));
+    await _settle(tester);
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Remove'), findsNothing);
     await dispose(tester);
   });
 }
