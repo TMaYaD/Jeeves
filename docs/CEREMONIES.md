@@ -35,8 +35,13 @@ The current Ceremonies are `focus_session_planning`, `focus_session_review`,
 ## Weekly Review sessions
 
 The intro offers Everything by default, plus 15, 30 and 60-minute budgets when
-strictly shorter than the full estimate. A Capture costs two minutes and an
-Outcome 30 seconds, as in Daily Planning. A budget is filled from one pool
+strictly shorter than the full estimate. What an item costs is learned per kind
+from the user's own last 5 completed sittings of either ceremony that handled at
+least 5 items of that kind: the median of their on-screen time per item. Until
+there are 5 such sittings the defaults hold, 2 minutes per Capture and 30
+seconds per Outcome, and both intros agree on them. Only time the ceremony was
+on screen counts, abandoned sittings are ignored, and each sitting is recorded
+once, under its own synced preference (see SYNC.md). A budget is filled from one pool
 across all steps, in rank order, and stops at the first item that does not
 fit: 30 minutes holds 10 Captures and 20 Outcomes. Selection preserves the
 existing order within each step. The ranker is replaceable through

@@ -110,6 +110,8 @@ class _FocusSessionPlanningScreenState
 
   @override
   void dispose() {
+    // Leaving the screen leaves the performance: the clock stops here.
+    _lifecycleListener.dispose();
     // Defer `exit()` to a microtask — unmount runs while the widget tree is
     // locked, and Riverpod forbids notifier mutation during that phase (the
     // mirror of the deferred `enter()` above). The notifier guards against
