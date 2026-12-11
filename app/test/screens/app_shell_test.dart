@@ -242,10 +242,10 @@ void main() {
     // Scroll the drawer to reveal sections further down.
     await tester.drag(find.byType(Drawer), const Offset(0, -300));
     await tester.pumpAndSettle();
-    expect(find.text('PROJECTS'), findsOneWidget);
+    expect(find.text('FOLDERS'), findsOneWidget);
   });
 
-  testWidgets('tapping a Projects tile opens that project, closes the drawer, '
+  testWidgets('tapping a Folders tile opens that folder, closes the drawer, '
       'titles the bar with its name and marks the tile selected',
       (tester) async {
     final project = Tag(id: 'p1', name: 'Garden', type: 'project', userId: 'u');

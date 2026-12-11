@@ -350,7 +350,7 @@ class CustomDrawer extends ConsumerWidget {
                   const SizedBox(height: 8),
                   const Divider(height: 1, color: Color(0xFFF3F4F6)),
                   const SizedBox(height: 16),
-                  _buildSectionHeader('PROJECTS'),
+                  _buildSectionHeader('FOLDERS'),
                   ...projectTags.map((t) => ListTile(
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 24),

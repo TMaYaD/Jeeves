@@ -5,15 +5,15 @@ import '../../database/gtd_database.dart' show Tag;
 import '../../providers/tags_provider.dart';
 
 /// The user-facing noun for a tag row of [type]: `context` rows are "labels",
-/// `project` rows "projects" and `person` rows "people" (singular "person").
+/// `project` rows "folders" and `person` rows "people" (singular "person").
 String tagKindNoun(String type) => switch (type) {
-      'project' => 'project',
+      'project' => 'folder',
       'person' => 'person',
       _ => 'label',
     };
 
 /// A bottom sheet with rename, recolour (labels only), merge and delete
-/// actions for a [tag] — which may be a label, a project or a person.
+/// actions for a [tag] — which may be a label, a folder or a person.
 class TagManagementSheet extends ConsumerWidget {
   const TagManagementSheet({super.key, required this.tag});
 
@@ -169,7 +169,7 @@ class TagManagementSheet extends ConsumerWidget {
   void _showDeleteDialog(BuildContext context, ProviderContainer container) {
     final noun = tagKindNoun(tag.type);
     final consequence = switch (tag.type) {
-      'project' => 'Its outcomes stay, without a project.',
+      'project' => 'Its outcomes stay, without a folder.',
       'person' => 'Outcomes waiting on them stop waiting; the outcomes stay.',
       _ => 'It is removed from every item that carries it; the items stay.',
     };

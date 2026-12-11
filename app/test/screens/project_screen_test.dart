@@ -88,8 +88,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('No Outcomes in this project'), findsOneWidget);
-      expect(find.text('Assign an Outcome to this project to see it here.'),
+      expect(find.text('No Outcomes in this folder'), findsOneWidget);
+      expect(find.text('Assign an Outcome to this folder to see it here.'),
           findsOneWidget);
 
       await disposeScreen(tester);
@@ -124,7 +124,7 @@ void main() {
       await settleWithRealAsync(tester, rounds: 2);
 
       expect(find.text('Next Actions page'), findsOneWidget);
-      expect(find.text('No Outcomes in this project'), findsNothing);
+      expect(find.text('No Outcomes in this folder'), findsNothing);
 
       await disposeScreen(tester);
     });
@@ -138,7 +138,7 @@ void main() {
           userId: Value('local')));
       await tester.pumpWidget(buildScreenWithNextActions());
       await settleWithRealAsync(tester, rounds: 2);
-      expect(find.text('No Outcomes in this project'), findsOneWidget);
+      expect(find.text('No Outcomes in this folder'), findsOneWidget);
       expect(find.text('Next Actions page'), findsNothing);
 
       await tester.runAsync(() => db.tagDao.deleteTag('proj'));
