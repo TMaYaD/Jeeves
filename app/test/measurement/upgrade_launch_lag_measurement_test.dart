@@ -120,10 +120,11 @@ class LaunchMetrics {
   /// Until the upgrade re-projection finished.
   final int reprojectionMs;
 
-  /// Until the two conversions finished.
+  /// How long the two conversions took, from the end of the re-projection.
   final int conversionsMs;
 
-  /// Until every piece of the launch's work was done.
+  /// Until every piece of the launch's work was done: the later of the sync
+  /// host and the conversions.
   final int upgradeWorkMs;
 
   /// Until the first probe write was in the store.
@@ -267,7 +268,16 @@ Future<LaunchMetrics> measureLaunch({
   // they add to it.
   final conversionsDoneAt = await conversionsDone;
   final conversionsMs = conversionsDoneAt.difference(rebuildDoneAt).inMilliseconds;
-  final upgradeWorkMs = conversionsDoneAt.difference(t0).inMilliseconds;
+  // **All the work is the last step to finish.** The sync host settles on its
+  // own — it awaits the op log's store and `host.start()` — and the
+  // re-projection returns early on a launch with no upgrade, so the host can
+  // be the last thing to settle. "All the work" is therefore the later of the
+  // host and the conversions, so the figure never sits below the host's own
+  // open.
+  final workDoneAt = hostDoneAt.isAfter(conversionsDoneAt)
+      ? hostDoneAt
+      : conversionsDoneAt;
+  final upgradeWorkMs = workDoneAt.difference(t0).inMilliseconds;
 
   // The waits after the work is over.
   await Future.delayed(_tailAfterWork);
