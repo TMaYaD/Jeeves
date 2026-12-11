@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -122,8 +123,71 @@ String _clipTitle(String title) => title.length <= captureTitleMaxLength
 /// Directory, under the app files directory, the native side queues shares in.
 const String shareInboxDirectoryName = 'share_inbox';
 
-/// Databases a drain is currently running against.
-final Expando<bool> _draining = Expando<bool>('share inbox drain');
+/// Databases with a drain queue of their own.
+final Expando<_ShareInboxDrainQueue> _drainQueues =
+    Expando<_ShareInboxDrainQueue>('share inbox drain queue');
+
+/// The drains asked for against one database, one after the other.
+///
+/// A drain asked for while a pass is running is never dropped: it waits for a
+/// pass that starts after the call, and calls that arrive together share that
+/// one pass. So a burst of arrivals costs two passes, not one per arrival.
+class _ShareInboxDrainQueue {
+  _ShareInboxDrainQueue(this.db);
+
+  final GtdDatabase db;
+
+  /// The pass that is running now, if any.
+  Future<int>? _running;
+
+  /// The pass that will run next, shared by every caller that asked for a
+  /// drain while a pass was running.
+  Future<int>? _waiting;
+
+  /// Asks for a drain. Returns the future of the pass this call gets.
+  Future<int> request(Future<int> Function() pass) {
+    final waiting = _waiting;
+    if (waiting != null) return waiting;
+    if (_running == null) return _start(pass);
+
+    final completer = Completer<int>();
+    _waiting = completer.future;
+    _running!.then(
+      (_) => _startWaiting(completer, pass),
+      onError: (Object _) => _startWaiting(completer, pass),
+    );
+    return completer.future;
+  }
+
+  /// Runs a pass now and remembers it as the running one.
+  Future<int> _start(Future<int> Function() pass) {
+    final run = pass();
+    _running = run;
+    run.then(
+      (_) => _clear(run),
+      onError: (Object _) => _clear(run),
+    );
+    return run;
+  }
+
+  /// Runs the pass the waiting callers share.
+  void _startWaiting(Completer<int> completer, Future<int> Function() pass) {
+    _waiting = null;
+    final run = _start(pass);
+    run.then(
+      (value) {
+        if (!completer.isCompleted) completer.complete(value);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!completer.isCompleted) completer.completeError(error, stackTrace);
+      },
+    );
+  }
+
+  void _clear(Future<int> run) {
+    if (identical(_running, run)) _running = null;
+  }
+}
 
 /// One queued file, already parsed. A version-1 share and a version-2 push
 /// are different formats that happen to share a folder and a drain.
@@ -149,7 +213,8 @@ class _QueuedFile {
 /// Idempotent: a share whose Capture already exists (id = `shareId`) only has
 /// its file deleted. A file that does not parse, or whose share carries nothing
 /// to capture, is logged and left in place. Returns the number of Captures
-/// created. A second call against the same database while one is running returns 0.
+/// created. A call made while a drain is running waits for a pass that starts
+/// after it; calls that arrive together share that one pass.
 ///
 /// Pushes (version 2) ride the same queue: the parser is picked by the file's
 /// `version`, and a file of a version this build does not know is left in
@@ -158,90 +223,101 @@ Future<int> drainShareInbox({
   required GtdDatabase db,
   required Directory filesDirectory,
   required String userId,
+}) {
+  final queue = _drainQueues[db] ??= _ShareInboxDrainQueue(db);
+  return queue.request(
+    () => _drainOnce(
+      db: db,
+      filesDirectory: filesDirectory,
+      userId: userId,
+    ),
+  );
+}
+
+/// One pass over the queue: turns every queued file into a Capture and
+/// deletes the file once the database commit has happened.
+Future<int> _drainOnce({
+  required GtdDatabase db,
+  required Directory filesDirectory,
+  required String userId,
 }) async {
-  if (_draining[db] == true) return 0;
-  _draining[db] = true;
-  try {
-    final inbox = Directory(p.join(filesDirectory.path, shareInboxDirectoryName));
-    if (!await inbox.exists()) return 0;
+  final inbox = Directory(p.join(filesDirectory.path, shareInboxDirectoryName));
+  if (!await inbox.exists()) return 0;
 
-    final queued = <_QueuedFile>[];
-    await for (final entity in inbox.list()) {
-      if (entity is! File || !entity.path.endsWith('.json')) continue;
-      try {
-        final json = jsonDecode(await entity.readAsString());
-        queued.add(json is Map<String, Object?> && json['version'] == 2
-            ? _QueuedFile.push(entity, PushedCapture.fromJson(json))
-            : _QueuedFile.share(entity, PendingShare.fromJson(json)));
-      } on Object catch (error) {
-        debugPrint('share inbox: leaving unreadable ${entity.path}: $error');
-      }
+  final queued = <_QueuedFile>[];
+  await for (final entity in inbox.list()) {
+    if (entity is! File || !entity.path.endsWith('.json')) continue;
+    try {
+      final json = jsonDecode(await entity.readAsString());
+      queued.add(json is Map<String, Object?> && json['version'] == 2
+          ? _QueuedFile.push(entity, PushedCapture.fromJson(json))
+          : _QueuedFile.share(entity, PendingShare.fromJson(json)));
+    } on Object catch (error) {
+      debugPrint('share inbox: leaving unreadable ${entity.path}: $error');
     }
-    queued.sort((a, b) => a.receivedAtUtc.compareTo(b.receivedAtUtc));
-
-    var created = 0;
-    for (final queuedFile in queued) {
-      final file = queuedFile.file;
-      try {
-        final existing = await (db.select(db.captures)
-              ..where((c) => c.id.equals(queuedFile.captureId)))
-            .getSingleOrNull();
-        if (existing == null) {
-          final share = queuedFile.share;
-          final push = queuedFile.push;
-          if (share != null) {
-            final fields = captureFieldsForShare(share);
-            if (fields == null) {
-              debugPrint('share inbox: leaving empty share ${file.path}');
-              continue;
-            }
-            await db.captureDao.insertSharedCapture(
-              CapturesCompanion(
-                id: Value(share.shareId),
-                title: Value(fields.title),
-                notes: Value(fields.notes),
-                captureSource: const Value('share_sheet'),
-                userId: Value(userId),
-                createdAt: Value(share.receivedAtUtc),
-                updatedAt: Value(share.receivedAtUtc),
-              ),
-              attachment: share.hasAttachment
-                  ? CaptureAttachmentsCompanion(
-                      captureId: Value(share.shareId),
-                      relativePath: Value(share.attachmentRelativePath!),
-                      mimeType: Value(share.attachmentMimeType!),
-                      createdAt: Value(share.receivedAtUtc),
-                      userId: Value(userId),
-                    )
-                  : null,
-            );
-          } else {
-            final fields = captureFieldsForPush(push!);
-            await db.captureDao.insertPushedCapture(
-              CapturesCompanion(
-                id: Value(push.captureId),
-                title: Value(fields.title),
-                notes: Value(fields.notes),
-                captureSource: const Value('app_push'),
-                sourceAppName: Value(push.appName),
-                sourceLink: Value(push.link),
-                sourcePackage: Value(push.senderPackage),
-                sourcePackageLabel: Value(push.senderLabel),
-                userId: Value(userId),
-                createdAt: Value(push.receivedAtUtc),
-                updatedAt: Value(push.receivedAtUtc),
-              ),
-            );
-          }
-          created++;
-        }
-        await file.delete();
-      } on Object catch (error) {
-        debugPrint('share inbox: failed to drain ${file.path}: $error');
-      }
-    }
-    return created;
-  } finally {
-    _draining[db] = false;
   }
+  queued.sort((a, b) => a.receivedAtUtc.compareTo(b.receivedAtUtc));
+
+  var created = 0;
+  for (final queuedFile in queued) {
+    final file = queuedFile.file;
+    try {
+      final existing = await (db.select(db.captures)
+            ..where((c) => c.id.equals(queuedFile.captureId)))
+          .getSingleOrNull();
+      if (existing == null) {
+        final share = queuedFile.share;
+        final push = queuedFile.push;
+        if (share != null) {
+          final fields = captureFieldsForShare(share);
+          if (fields == null) {
+            debugPrint('share inbox: leaving empty share ${file.path}');
+            continue;
+          }
+          await db.captureDao.insertSharedCapture(
+            CapturesCompanion(
+              id: Value(share.shareId),
+              title: Value(fields.title),
+              notes: Value(fields.notes),
+              captureSource: const Value('share_sheet'),
+              userId: Value(userId),
+              createdAt: Value(share.receivedAtUtc),
+              updatedAt: Value(share.receivedAtUtc),
+            ),
+            attachment: share.hasAttachment
+                ? CaptureAttachmentsCompanion(
+                    captureId: Value(share.shareId),
+                    relativePath: Value(share.attachmentRelativePath!),
+                    mimeType: Value(share.attachmentMimeType!),
+                    createdAt: Value(share.receivedAtUtc),
+                    userId: Value(userId),
+                  )
+                : null,
+          );
+        } else {
+          final fields = captureFieldsForPush(push!);
+          await db.captureDao.insertPushedCapture(
+            CapturesCompanion(
+              id: Value(push.captureId),
+              title: Value(fields.title),
+              notes: Value(fields.notes),
+              captureSource: const Value('app_push'),
+              sourceAppName: Value(push.appName),
+              sourceLink: Value(push.link),
+              sourcePackage: Value(push.senderPackage),
+              sourcePackageLabel: Value(push.senderLabel),
+              userId: Value(userId),
+              createdAt: Value(push.receivedAtUtc),
+              updatedAt: Value(push.receivedAtUtc),
+            ),
+          );
+        }
+        created++;
+      }
+      await file.delete();
+    } on Object catch (error) {
+      debugPrint('share inbox: failed to drain ${file.path}: $error');
+    }
+  }
+  return created;
 }

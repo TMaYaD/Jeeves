@@ -369,5 +369,39 @@ void main() {
       expect(captures.map((c) => c.captureSource).toSet(),
           {'share_sheet', 'app_push'});
     });
+
+    test('a drain asked for while one runs stores what arrived after the '
+        'first one began', () async {
+      _queue(filesDirectory, 'push-a.json',
+          File('$_fixtures/pushed_full.json').readAsStringSync());
+
+      // The first drain is running when the second push lands.
+      final first = drain();
+      _queue(filesDirectory, 'push-b.json',
+          File('$_fixtures/pushed_text_only.json').readAsStringSync());
+
+      await drain();
+
+      expect(await db.select(db.captures).get(), hasLength(2));
+      await first;
+    });
+
+    test('drains asked for together share one follow-up pass', () async {
+      _queue(filesDirectory, 'push-a.json',
+          File('$_fixtures/pushed_full.json').readAsStringSync());
+      _queue(filesDirectory, 'push-b.json',
+          File('$_fixtures/pushed_text_only.json').readAsStringSync());
+
+      final first = drain();
+      final second = drain();
+      final third = drain();
+
+      expect(identical(second, third), isTrue,
+          reason: 'calls that arrive together share one pass');
+
+      await Future.wait([first, second, third]);
+
+      expect(await db.select(db.captures).get(), hasLength(2));
+    });
   });
 }
