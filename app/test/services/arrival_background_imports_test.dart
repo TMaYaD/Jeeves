@@ -118,6 +118,24 @@ void main() {
     );
   });
 
+  test('a comment and a raw string inside an interpolation do not hide the '
+      'directives', () {
+    expect(
+      _directiveUris("@Foo('\${a /* ' */ b}')\n"
+          "import 'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+    expect(
+      _directiveUris("@Foo('\${r'raw\\'}')\n"
+          "import 'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+  });
+
   test('an escaped quote before the directives does not hide them', () {
     expect(
       _directiveUris("@Foo('it\\'s')\nimport 'package:drift/drift.dart';"),
@@ -368,11 +386,24 @@ int _skipBlockComment(String source, int index) {
 /// The index after the interpolation that starts at [index].
 ///
 /// An interpolation may hold a string of its own, so the braces are counted
-/// and the quotes inside are read as strings.
+/// and the quotes inside are read as strings. A comment inside the
+/// interpolation is skipped, so a brace in a comment does not count; a raw
+/// string inside it is read as a raw string, so a backslash in it stands for
+/// itself.
 int _skipInterpolation(String source, int index) {
   var depth = 1;
   while (index < source.length && depth > 0) {
     final char = source[index];
+    if (char == '/' && source.startsWith('//', index)) {
+      while (index < source.length && source[index] != '\n') {
+        index++;
+      }
+      continue;
+    }
+    if (char == '/' && source.startsWith('/*', index)) {
+      index = _skipBlockComment(source, index);
+      continue;
+    }
     if (char == '{') {
       depth++;
       index++;
@@ -381,6 +412,12 @@ int _skipInterpolation(String source, int index) {
     if (char == '}') {
       depth--;
       index++;
+      continue;
+    }
+    if ((char == 'r' || char == 'R') &&
+        index + 1 < source.length &&
+        (source[index + 1] == '"' || source[index + 1] == "'")) {
+      index = _readString(source, index + 1, raw: true).end;
       continue;
     }
     if (char == '"' || char == "'") {
