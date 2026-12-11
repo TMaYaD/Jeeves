@@ -196,9 +196,9 @@ representable and folded, not prevented
 **One stored value for Label.** Label is `type='context'`; the reconciler
 retypes any `'label'` Tag to it before folding.
 
-**One Project per Outcome.** Each Outcome–Project link is its own entity, so two
-Devices assigning different Projects while apart leave two live links that
-last-write-wins never compares. The one-Project pass keeps the link with
+**One Folder per Outcome.** Each Outcome–Folder link is its own entity, so two
+Devices assigning different Folders while apart leave two live links that
+last-write-wins never compares. The one-Folder pass keeps the link with
 the greatest clock (ties: smaller tag id) and unassigns the rest by tombstone;
 the winner is not re-asserted, so a later assignment elsewhere still beats it.
 
