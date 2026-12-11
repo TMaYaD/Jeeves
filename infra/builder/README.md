@@ -75,6 +75,16 @@ warm (a cold APK build is many times slower than a warm one), runs the command
 in `~/jeeves/app` through a login shell, and stops the build if the caller's
 SSH session ends, so an abandoned build cannot hold the machine.
 
+`jeeves-build --no-sync -- '<command>'` skips the sync and runs the command
+against whatever tree is in `~/jeeves/` now, which is the tree of the last
+caller that synced. On a machine others share, that can be another caller's
+branch, so a green run may not have tested the code you sent. Send your tree
+with every call — the `git archive … | ssh <builder> "jeeves-build -- '…'"`
+form above — even when nothing changed. That stays warm: the sync compares
+file contents, so unchanged files keep their mtimes, and `.git`, `build/`,
+`.dart_tool/` and `.gradle/` are never deleted; the only cost is sending the
+tar stream. Use `--no-sync` only when you know nobody else uses the machine.
+
 Exit codes: the command's own; `64` usage; `65` not a Jeeves tree; `75` lock
 wait timed out (nothing ran — retry). `ssh` itself exits `255` when the
 machine is unreachable. `jeeves-build --help` has the details.
