@@ -75,6 +75,19 @@ void main() {
   Directory queue() =>
       Directory(p.join(filesDirectory.path, shareInboxDirectoryName));
 
+  /// Queues a fixture the way the native side does: write the `.tmp` file,
+  /// then rename it onto the queue.
+  Future<void> publish(
+      WidgetTester tester, String fixture, String fileName) async {
+    final inbox = queue();
+    final tmp = File(p.join(inbox.path, '$fileName.tmp'));
+    await tester.runAsync(() async {
+      await tmp.writeAsString(
+          File('$_fixtures/$fixture.json').readAsStringSync());
+      await tmp.rename(p.join(inbox.path, fileName));
+    });
+  }
+
   Future<void> openInbox(WidgetTester tester) async {
     // Built inside runAsync so the host's initial drain does its real file I/O
     // in the real zone rather than the fake-async test zone.
@@ -206,6 +219,38 @@ void main() {
     expect(capture.sourceAppName, isNull);
     expect(capture.sourceLink, isNull);
     expect(capture.notes, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a push that arrives while the Inbox is open shows at once',
+      (tester) async {
+    await openInbox(tester);
+
+    await publish(tester, 'pushed_full', 'push-com.example.mailwatcher-a.json');
+    await _settle(tester);
+
+    expect(find.text('Reply to Priya about the lease'), findsOneWidget);
+    expect(await db.select(db.captures).get(), hasLength(1));
+    expect(queue().listSync(), isEmpty);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('two pushes sent back to back while the Inbox is open both show',
+      (tester) async {
+    await openInbox(tester);
+
+    await publish(tester, 'pushed_full', 'push-com.example.mailwatcher-a.json');
+    await publish(tester, 'pushed_text_only', 'push-com.example.chat-b.json');
+    await _settle(tester);
+
+    expect(find.text('Reply to Priya about the lease'), findsOneWidget);
+    expect(find.text('Buy milk'), findsOneWidget);
+    expect(await db.select(db.captures).get(), hasLength(2));
+    expect(queue().listSync(), isEmpty);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
