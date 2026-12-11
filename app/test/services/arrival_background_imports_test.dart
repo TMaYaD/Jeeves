@@ -70,6 +70,38 @@ void main() {
     );
   });
 
+  test('a semicolon in a comment does not end the directive', () {
+    expect(
+      _directiveUris("import /* 'why'; */ 'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+    expect(
+      _directiveUris("import 'a.dart' // the stub; see below\n"
+          "    if (dart.library.io) 'package:drift/drift.dart';"),
+      [
+        ['a.dart', 'package:drift/drift.dart']
+      ],
+    );
+  });
+
+  test('every directive of a source is read, wherever it stands', () {
+    expect(
+      _directiveUris("/* x */ import 'a.dart'; import \"b.dart\";"),
+      [
+        ['a.dart'],
+        ['b.dart']
+      ],
+    );
+    expect(
+      _directiveUris("import'c.dart';"),
+      [
+        ['c.dart']
+      ],
+    );
+  });
+
   test('the arrival path judges a Habit by the shared rule', () {
     final lib = _libDirectory();
     final reached = _reachableFiles(lib);
@@ -123,46 +155,43 @@ List<_Reached> _reachableFiles(Directory lib) {
 
 /// The URIs each import or export directive of [source] names, in the order
 /// the directives stand.
+///
+/// The source is read whole: its comments are taken out first, and what is
+/// left is split into statements at the `;` that ends a directive. A comment
+/// can therefore never end a directive, and a directive is found wherever it
+/// stands — after a comment, without a space after the keyword, or next to
+/// another directive.
 List<List<String>> _directiveUris(String source) {
   final directives = <List<String>>[];
-  final lines = source.split('\n');
-  for (var index = 0; index < lines.length; index++) {
-    final trimmed = lines[index].trimLeft();
-    final head = trimmed.split(' ').first.split('\t').first;
-    if (head != 'import' && head != 'export') continue;
-    // A conditional directive runs over more than one line, so read on until
-    // the directive ends.
-    var text = trimmed;
-    var last = index;
-    while (!text.contains(';') && last + 1 < lines.length) {
-      last++;
-      text = '$text\n${lines[last]}';
-    }
-    final end = text.indexOf(';');
-    if (end >= 0) text = text.substring(0, end);
+  for (final statement in _statementsWithoutComments(source)) {
+    final trimmed = statement.trimLeft();
+    final head = RegExp(r'^(import|export)(?![A-Za-z0-9_])')
+        .firstMatch(trimmed)
+        ?.group(0);
+    if (head == null) continue;
     final uris = _quoted
-        .allMatches(_withoutComments(text))
+        .allMatches(trimmed)
         .where((match) => match.group(0)!.length >= 2)
         .map((match) => match.group(0)!.substring(1, match.group(0)!.length - 1))
         .toList();
     if (uris.isNotEmpty) directives.add(uris);
-    index = last;
   }
   return directives;
 }
 
-/// The directive text with its comments taken out, so a quoted word in a
-/// comment is not read as a URI.
+/// The statements of [source], with its comments taken out.
 ///
-/// A directive may carry a comment (`import /* 'why' */ 'dart:math';`). The
-/// guard reads every quoted string of the directive as a URI, so a comment
-/// would name a file that does not exist. The strings that are real URIs stay.
-String _withoutComments(String text) {
+/// A comment may hold anything, including the `;` that ends a directive
+/// (`import /* 'why'; */ 'dart:math';`), so the comments go before the
+/// statements are cut apart. A quoted string is left alone: it is a URI or
+/// something else, never a comment.
+List<String> _statementsWithoutComments(String source) {
+  final statements = <String>[];
   final out = StringBuffer();
   var index = 0;
   var quote = '';
-  while (index < text.length) {
-    final char = text[index];
+  while (index < source.length) {
+    final char = source[index];
     if (quote.isNotEmpty) {
       out.write(char);
       if (char == quote) quote = '';
@@ -175,22 +204,30 @@ String _withoutComments(String text) {
       index++;
       continue;
     }
-    if (char == '/' && index + 1 < text.length && text[index + 1] == '/') {
-      while (index < text.length && text[index] != '\n') {
+    if (char == '/' && index + 1 < source.length && source[index + 1] == '/') {
+      while (index < source.length && source[index] != '\n') {
         index++;
       }
       continue;
     }
-    if (char == '/' && index + 1 < text.length && text[index + 1] == '*') {
-      final end = text.indexOf('*/', index + 2);
-      index = end < 0 ? text.length : end + 2;
+    if (char == '/' && index + 1 < source.length && source[index + 1] == '*') {
+      final end = source.indexOf('*/', index + 2);
+      index = end < 0 ? source.length : end + 2;
       out.write(' ');
+      continue;
+    }
+    if (char == ';') {
+      statements.add(out.toString());
+      out.clear();
+      index++;
       continue;
     }
     out.write(char);
     index++;
   }
-  return out.toString();
+  final rest = out.toString();
+  if (rest.trim().isNotEmpty) statements.add(rest);
+  return statements;
 }
 
 /// The app's `lib` directory, found from the working directory.
