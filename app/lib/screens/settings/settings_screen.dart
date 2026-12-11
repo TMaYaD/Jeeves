@@ -264,7 +264,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   fontWeight: FontWeight.w500, color: Color(0xFF374151)),
             ),
             subtitle: const Text(
-              'Import tasks and projects from a Nirvana export.',
+              'Import tasks and folders from a Nirvana export.',
               style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
             ),
             onTap: () => context.push('/import'),
