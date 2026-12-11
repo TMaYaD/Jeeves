@@ -54,6 +54,22 @@ void main() {
         reason: 'the arrival path reaches drift');
   });
 
+  test('a quoted word in a comment is not a dependency URI', () {
+    expect(
+      _directiveUris("import /* 'explanation' */ 'dart:math';"),
+      [
+        ['dart:math']
+      ],
+    );
+    expect(
+      _directiveUris("// import 'lib/database/gtd_database.dart';\n"
+          "import 'dart:math';"),
+      [
+        ['dart:math']
+      ],
+    );
+  });
+
   test('the arrival path judges a Habit by the shared rule', () {
     final lib = _libDirectory();
     final reached = _reachableFiles(lib);
@@ -125,7 +141,7 @@ List<List<String>> _directiveUris(String source) {
     final end = text.indexOf(';');
     if (end >= 0) text = text.substring(0, end);
     final uris = _quoted
-        .allMatches(text)
+        .allMatches(_withoutComments(text))
         .where((match) => match.group(0)!.length >= 2)
         .map((match) => match.group(0)!.substring(1, match.group(0)!.length - 1))
         .toList();
@@ -133,6 +149,48 @@ List<List<String>> _directiveUris(String source) {
     index = last;
   }
   return directives;
+}
+
+/// The directive text with its comments taken out, so a quoted word in a
+/// comment is not read as a URI.
+///
+/// A directive may carry a comment (`import /* 'why' */ 'dart:math';`). The
+/// guard reads every quoted string of the directive as a URI, so a comment
+/// would name a file that does not exist. The strings that are real URIs stay.
+String _withoutComments(String text) {
+  final out = StringBuffer();
+  var index = 0;
+  var quote = '';
+  while (index < text.length) {
+    final char = text[index];
+    if (quote.isNotEmpty) {
+      out.write(char);
+      if (char == quote) quote = '';
+      index++;
+      continue;
+    }
+    if (char == '"' || char == "'") {
+      quote = char;
+      out.write(char);
+      index++;
+      continue;
+    }
+    if (char == '/' && index + 1 < text.length && text[index + 1] == '/') {
+      while (index < text.length && text[index] != '\n') {
+        index++;
+      }
+      continue;
+    }
+    if (char == '/' && index + 1 < text.length && text[index + 1] == '*') {
+      final end = text.indexOf('*/', index + 2);
+      index = end < 0 ? text.length : end + 2;
+      out.write(' ');
+      continue;
+    }
+    out.write(char);
+    index++;
+  }
+  return out.toString();
 }
 
 /// The app's `lib` directory, found from the working directory.
