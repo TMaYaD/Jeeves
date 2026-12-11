@@ -134,6 +134,20 @@ void main() {
         ['package:drift/drift.dart']
       ],
     );
+    expect(
+      _directiveUris("@Deprecated('\${ /* } ' */ \"x\" }')\n"
+          "import 'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+    expect(
+      _directiveUris("@Deprecated('\${r'\\'}')\n"
+          "import 'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
   });
 
   test('an escaped quote before the directives does not hide them', () {
