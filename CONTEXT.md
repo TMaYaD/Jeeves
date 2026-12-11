@@ -44,11 +44,11 @@ _Avoid_: Todo, Task, Goal
 
 **Project**:
 An Outcome needing more than one Action: GTD's project. Derived, never surfaced (ADR-0003, ADR-0052).
-_Avoid_: "project" for a named group of Outcomes (a Folder)
+_Avoid_: "project" for a named group of Outcomes (Folder)
 
 **Folder**:
 A name the user gives a group of Outcomes. An Outcome is in at most one Folder, independent of its **Area**. A Folder is a name only, not an Outcome, not nested (ADR-0052).
-_Avoid_: Project (an Outcome that needs several Actions), Initiative, Umbrella
+_Avoid_: Project (an Outcome that needs several Actions)
 
 **Action**:
 A physical, visible activity that moves an Outcome forward. A first-class entity with its own identity and lifecycle, distinct from the Outcome it belongs to. An Action carries one of four roles at any time:
@@ -84,7 +84,7 @@ A person the user knows, interacts with, or depends on. Identified by a user-cho
 _Avoid_: Contact, User (User is reserved for an authenticating identity — see Implementation tier), Collaborator
 
 **Area** *(of Focus)*:
-A domain of recurring responsibility — Allen's GTD horizon-2 concept. Examples: "Health", "Finance", "Family". A permanent or long-lived categorisation, and **exclusive**: an Outcome belongs to at most one Area, which is what makes an Area-by-Area pass non-overlapping — the Areas plus the Area-less remainder cover everything exactly once. Cross-cutting grouping is **Label**'s job; where you physically are is a **Place**'s. Allen specifies no Area↔Folder membership, so the cardinality is a Jeeves choice (ADR-0025).
+A domain of recurring responsibility — Allen's GTD horizon-2 concept. Examples: "Health", "Finance", "Family". A permanent or long-lived categorisation, and **exclusive**: an Outcome belongs to at most one Area, which is what makes an Area-by-Area pass non-overlapping — the Areas plus the Area-less remainder cover everything exactly once. Cross-cutting grouping is **Label**'s job; where you physically are is a **Place**'s. Allen specifies no project↔area membership at all, so the cardinality is a Jeeves choice, not GTD canon (ADR-0025).
 _Avoid_: Category, Topic, Project (an Outcome, not a domain)
 
 **Label**:
@@ -207,7 +207,7 @@ _Avoid_: health score, score, System Health
 - The proposal's four long-term states collapse two independent axes into one enum; the code's `intent` column and `done_at` keep them apart.
 - A trivially-actionable Capture ("call John") could in principle skip Outcome creation and land directly as an Action. The model says no — every Capture clarifies through an Outcome.
 - **Folder and Area exclusivity are not enforced in storage.** Both are typed Tags linked through `todo_tags`, which carries no `type`, so "at most one" is not a unique index. Folder's rule is held by the writers and the reconciler; Area's by the cutover.
-- **Folder is still `project` in code and storage.** A Folder is a Tag with `type='project'`; its route and code names say project, and in code `project` means Folder, never the derived Project.
+- **Folder is still `project` in code and storage.** A Folder is a Tag with `type='project'`; its route and code names say project. In code `project` means Folder, not derived Project.
 
 ### Engagement
 
