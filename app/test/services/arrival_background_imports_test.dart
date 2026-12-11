@@ -20,9 +20,6 @@ import 'package:path/path.dart' as p;
 /// The file the background engine starts at.
 const String _entryPoint = 'lib/services/arrival_background_entry_point.dart';
 
-/// A quoted string inside an import or export directive.
-final RegExp _quoted = RegExp("\"[^\"]*\"|'[^']*'");
-
 /// One file the arrival path reaches, and the URIs its directives name.
 class _Reached {
   _Reached(this.file, this.uris);
@@ -102,6 +99,46 @@ void main() {
     );
   });
 
+  test('a nested block comment does not hide the import', () {
+    expect(
+      _directiveUris("import /* outer /* inner */ ; */ "
+          "'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+  });
+
+  test('adjacent string literals are one URI', () {
+    expect(
+      _directiveUris("import 'package:dr' 'ift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+  });
+
+  test('an escaped quote before the directives does not hide them', () {
+    expect(
+      _directiveUris("@Foo('it\\'s')\nimport 'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+    expect(
+      _directiveUris("@Foo(r'raw')\nimport 'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+    expect(
+      _directiveUris("@Foo('''triple''')\nimport 'package:drift/drift.dart';"),
+      [
+        ['package:drift/drift.dart']
+      ],
+    );
+  });
+
   test('the arrival path judges a Habit by the shared rule', () {
     final lib = _libDirectory();
     final reached = _reachableFiles(lib);
@@ -156,78 +193,223 @@ List<_Reached> _reachableFiles(Directory lib) {
 /// The URIs each import or export directive of [source] names, in the order
 /// the directives stand.
 ///
-/// The source is read whole: its comments are taken out first, and what is
-/// left is split into statements at the `;` that ends a directive. A comment
-/// can therefore never end a directive, and a directive is found wherever it
-/// stands — after a comment, without a space after the keyword, or next to
-/// another directive.
+/// The source is read as a sequence of tokens, so the reader knows the Dart
+/// forms: comments (nested block comments included), string literals with
+/// escapes, raw strings and triple-quoted strings. A comment can therefore
+/// never hide a URI, and a string can never hide the directives that follow
+/// it. Two string literals that stand next to each other are one URI, as in
+/// Dart, so `import 'package:dr' 'ift/drift.dart';` names
+/// `package:drift/drift.dart`.
 List<List<String>> _directiveUris(String source) {
+  final tokens = _tokenize(source);
   final directives = <List<String>>[];
-  for (final statement in _statementsWithoutComments(source)) {
-    final trimmed = statement.trimLeft();
-    final head = RegExp(r'^(import|export)(?![A-Za-z0-9_])')
-        .firstMatch(trimmed)
-        ?.group(0);
-    if (head == null) continue;
-    final uris = _quoted
-        .allMatches(trimmed)
-        .where((match) => match.group(0)!.length >= 2)
-        .map((match) => match.group(0)!.substring(1, match.group(0)!.length - 1))
-        .toList();
+  for (var index = 0; index < tokens.length; index++) {
+    final token = tokens[index];
+    if (token.kind != _wordKind) continue;
+    if (token.text != 'import' && token.text != 'export') continue;
+    final uris = <String>[];
+    var pending = '';
+    for (var next = index + 1; next < tokens.length; next++) {
+      final part = tokens[next];
+      if (part.kind == _punctKind && part.text == ';') break;
+      if (part.kind != _stringKind) {
+        // A conditional import puts `if (...)` between its URIs, so two URIs
+        // are one URI only when no other token stands between them.
+        if (pending.isNotEmpty) {
+          uris.add(pending);
+          pending = '';
+        }
+        continue;
+      }
+      pending += part.text;
+    }
+    if (pending.isNotEmpty) uris.add(pending);
     if (uris.isNotEmpty) directives.add(uris);
   }
   return directives;
 }
 
-/// The statements of [source], with its comments taken out.
+/// A word, a string literal or a piece of punctuation.
+const String _wordKind = 'word';
+const String _stringKind = 'string';
+const String _punctKind = 'punct';
+
+/// A token of a Dart source file.
+class _Token {
+  _Token(this.kind, this.text);
+
+  /// What the token is: a word, a string literal or punctuation.
+  final String kind;
+
+  /// The word, the text of the string literal without its quotes, or the
+  /// punctuation.
+  final String text;
+}
+
+/// The tokens of [source], with its comments left out.
 ///
-/// A comment may hold anything, including the `;` that ends a directive
-/// (`import /* 'why'; */ 'dart:math';`), so the comments go before the
-/// statements are cut apart. A quoted string is left alone: it is a URI or
-/// something else, never a comment.
-List<String> _statementsWithoutComments(String source) {
-  final statements = <String>[];
-  final out = StringBuffer();
+/// The reader knows the Dart forms that a plain text scan gets wrong: a block
+/// comment may hold another block comment, a string may hold an escaped
+/// quote, a raw string (`r'...'`) has no escapes, a triple-quoted string runs
+/// over lines, and a string may hold an interpolation with a string of its
+/// own inside it.
+List<_Token> _tokenize(String source) {
+  final tokens = <_Token>[];
   var index = 0;
-  var quote = '';
   while (index < source.length) {
     final char = source[index];
-    if (quote.isNotEmpty) {
-      out.write(char);
-      if (char == quote) quote = '';
+    if (_isWhitespace(char)) {
       index++;
       continue;
     }
-    if (char == '"' || char == "'") {
-      quote = char;
-      out.write(char);
-      index++;
-      continue;
-    }
-    if (char == '/' && index + 1 < source.length && source[index + 1] == '/') {
+    if (char == '/' && source.startsWith('//', index)) {
       while (index < source.length && source[index] != '\n') {
         index++;
       }
       continue;
     }
-    if (char == '/' && index + 1 < source.length && source[index + 1] == '*') {
-      final end = source.indexOf('*/', index + 2);
-      index = end < 0 ? source.length : end + 2;
-      out.write(' ');
+    if (char == '/' && source.startsWith('/*', index)) {
+      index = _skipBlockComment(source, index);
       continue;
     }
-    if (char == ';') {
-      statements.add(out.toString());
-      out.clear();
+    if (char == '"' || char == "'") {
+      final literal = _readString(source, index, raw: false);
+      tokens.add(_Token(_stringKind, literal.text));
+      index = literal.end;
+      continue;
+    }
+    if (_isWordStart(char)) {
+      final start = index;
+      while (index < source.length && _isWordPart(source[index])) {
+        index++;
+      }
+      final word = source.substring(start, index);
+      if ((word == 'r' || word == 'R') &&
+          index < source.length &&
+          (source[index] == '"' || source[index] == "'")) {
+        final literal = _readString(source, index, raw: true);
+        tokens.add(_Token(_stringKind, literal.text));
+        index = literal.end;
+        continue;
+      }
+      tokens.add(_Token(_wordKind, word));
+      continue;
+    }
+    tokens.add(_Token(_punctKind, char));
+    index++;
+  }
+  return tokens;
+}
+
+/// The index after the block comment that starts at [index].
+///
+/// A block comment may hold another block comment, so the comment ends at the
+/// `*/` that closes the outermost one.
+int _skipBlockComment(String source, int index) {
+  var depth = 1;
+  index += 2;
+  while (index < source.length && depth > 0) {
+    if (source.startsWith('/*', index)) {
+      depth++;
+      index += 2;
+      continue;
+    }
+    if (source.startsWith('*/', index)) {
+      depth--;
+      index += 2;
+      continue;
+    }
+    index++;
+  }
+  return index;
+}
+
+/// A string literal of [source] that starts at [index], and where it ends.
+///
+/// A raw string has no escapes: a backslash stands for itself. Any other
+/// string ends at the first quote that is not escaped, and a triple-quoted
+/// string ends at its closing three quotes.
+({String text, int end}) _readString(String source, int index,
+    {required bool raw}) {
+  final quote = source[index];
+  final triple = source.startsWith(quote * 3, index);
+  final contentStart = index + (triple ? 3 : 1);
+  var end = contentStart;
+  while (end < source.length) {
+    if (!raw && source[end] == r'\' && end + 1 < source.length) {
+      end += 2;
+      continue;
+    }
+    if (!raw && source[end] == r'$' && end + 1 < source.length) {
+      if (source[end + 1] == '{') {
+        end = _skipInterpolation(source, end + 2);
+        continue;
+      }
+      if (_isWordStart(source[end + 1])) {
+        end++;
+        while (end < source.length && _isWordPart(source[end])) {
+          end++;
+        }
+        continue;
+      }
+    }
+    if (triple) {
+      if (source.startsWith(quote * 3, end)) {
+        return (text: source.substring(contentStart, end), end: end + 3);
+      }
+    } else if (source[end] == quote) {
+      return (text: source.substring(contentStart, end), end: end + 1);
+    }
+    end++;
+  }
+  return (text: source.substring(contentStart, end), end: end);
+}
+
+/// The index after the interpolation that starts at [index].
+///
+/// An interpolation may hold a string of its own, so the braces are counted
+/// and the quotes inside are read as strings.
+int _skipInterpolation(String source, int index) {
+  var depth = 1;
+  while (index < source.length && depth > 0) {
+    final char = source[index];
+    if (char == '{') {
+      depth++;
       index++;
       continue;
     }
-    out.write(char);
+    if (char == '}') {
+      depth--;
+      index++;
+      continue;
+    }
+    if (char == '"' || char == "'") {
+      index = _readString(source, index, raw: false).end;
+      continue;
+    }
     index++;
   }
-  final rest = out.toString();
-  if (rest.trim().isNotEmpty) statements.add(rest);
-  return statements;
+  return index;
+}
+
+/// Whether [char] is whitespace.
+bool _isWhitespace(String char) =>
+    char == ' ' || char == '\t' || char == '\n' || char == '\r';
+
+/// Whether [char] starts a word.
+bool _isWordStart(String char) =>
+    char == '_' || char == r'$' || _isLetterOrDigit(char);
+
+/// Whether [char] may stand inside a word.
+bool _isWordPart(String char) =>
+    _isWordStart(char) || char == '.';
+
+/// Whether [char] is a letter or a digit.
+bool _isLetterOrDigit(String char) {
+  final code = char.codeUnitAt(0);
+  return (code >= 0x30 && code <= 0x39) ||
+      (code >= 0x41 && code <= 0x5a) ||
+      (code >= 0x61 && code <= 0x7a);
 }
 
 /// The app's `lib` directory, found from the working directory.
