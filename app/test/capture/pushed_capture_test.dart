@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/capture/pushed_capture.dart';
@@ -67,6 +69,48 @@ String _pushJson({
       'appName': appName,
       'senderLabel': senderLabel,
     });
+
+/// A database interceptor that holds back the first read or write until the
+/// test lets it go.
+///
+/// A drain lists the queue folder before it touches the database, so a call
+/// that is held here is a call that happens after the listing. That lets a
+/// test catch a drain between its listing and its work, and publish a file
+/// that the running pass cannot see.
+class _GatedQueries extends drift.QueryInterceptor {
+  /// Completes when a call is held back.
+  final Completer<void> blocked = Completer<void>();
+
+  /// Completes when the held call may go.
+  final Completer<void> release = Completer<void>();
+
+  bool _held = false;
+
+  Future<T> _gated<T>(Future<T> Function() call) async {
+    if (!_held) {
+      _held = true;
+      if (!blocked.isCompleted) blocked.complete();
+      await release.future;
+    }
+    return call();
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) =>
+      _gated(() => executor.runSelect(statement, args));
+
+  @override
+  Future<int> runInsert(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) =>
+      _gated(() => executor.runInsert(statement, args));
+}
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -368,6 +412,54 @@ void main() {
       final captures = await db.select(db.captures).get();
       expect(captures.map((c) => c.captureSource).toSet(),
           {'share_sheet', 'app_push'});
+    });
+
+    test('a drain asked for while one runs stores what arrived after the '
+        'first one began', () async {
+      await db.close();
+      final gate = _GatedQueries();
+      db = GtdDatabase(NativeDatabase.memory().interceptWith(gate));
+
+      _queue(filesDirectory, 'push-a.json',
+          File('$_fixtures/pushed_full.json').readAsStringSync());
+
+      final first = drain();
+
+      // The first pass has listed the queue and is now held at the database.
+      await gate.blocked.future;
+
+      // The second push lands after that listing, so the running pass cannot
+      // see it and the follow-up pass has to.
+      _queue(filesDirectory, 'push-b.json',
+          File('$_fixtures/pushed_text_only.json').readAsStringSync());
+
+      final second = drain();
+
+      gate.release.complete();
+
+      expect(await first, 1, reason: 'the running pass stores only push-a');
+      expect(await second, 1, reason: 'the follow-up pass stores push-b');
+      expect(identical(first, second), isFalse,
+          reason: 'the follow-up pass is a pass of its own');
+      expect(await db.select(db.captures).get(), hasLength(2));
+    });
+
+    test('drains asked for together share one follow-up pass', () async {
+      _queue(filesDirectory, 'push-a.json',
+          File('$_fixtures/pushed_full.json').readAsStringSync());
+      _queue(filesDirectory, 'push-b.json',
+          File('$_fixtures/pushed_text_only.json').readAsStringSync());
+
+      final first = drain();
+      final second = drain();
+      final third = drain();
+
+      expect(identical(second, third), isTrue,
+          reason: 'calls that arrive together share one pass');
+
+      await Future.wait([first, second, third]);
+
+      expect(await db.select(db.captures).get(), hasLength(2));
     });
   });
 }
