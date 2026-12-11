@@ -83,5 +83,41 @@ void main() {
       expect(ceremonyCostMinutesRoundedUp(const Duration(minutes: 1)), 1);
       expect(ceremonyCostMinutesRoundedUp(const Duration(seconds: 90)), 2);
     });
+
+    test('keeps the sub-second part when rounding up', () {
+      // A learned cost carries milliseconds, so a total can sit just over a
+      // minute boundary. Rounding that down would read as a minute less than
+      // the sitting takes.
+      expect(
+        ceremonyCostMinutesRoundedUp(const Duration(milliseconds: 300500)),
+        6,
+      );
+      expect(
+        ceremonyCostMinutesRoundedUp(const Duration(milliseconds: 599999)),
+        10,
+      );
+      expect(
+        ceremonyCostMinutesRoundedUp(const Duration(milliseconds: 600000)),
+        10,
+      );
+      expect(
+        ceremonyCostMinutesRoundedUp(const Duration(milliseconds: 600001)),
+        11,
+      );
+    });
+
+    test('a learned cost just over a minute boundary rounds up', () {
+      final total = ceremonyItemsCost(
+        captureCount: 5,
+        outcomeCount: 0,
+        costs: const CeremonyItemCosts(
+          captureCost: Duration(milliseconds: 60100),
+          outcomeCost: Duration(milliseconds: 5000),
+        ),
+      );
+
+      expect(total, const Duration(milliseconds: 300500));
+      expect(ceremonyCostMinutesRoundedUp(total), 6);
+    });
   });
 }

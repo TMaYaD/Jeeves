@@ -84,6 +84,14 @@ Duration ceremonyItemsCost({
 }) =>
     costs.captureCost * captureCount + costs.outcomeCost * outcomeCount;
 
+/// A minute in microseconds: the unit the rounding works in, so a cost with
+/// a sub-second part is not rounded down to the minute.
+const int _microsPerMinute = 60 * 1000 * 1000;
+
 /// The cost as whole minutes, rounded up — for an estimate that reads in
 /// minutes. Zero stays zero.
-int ceremonyCostMinutesRoundedUp(Duration cost) => (cost.inSeconds / 60).ceil();
+///
+/// The rounding keeps the sub-second part: a learned cost carries
+/// milliseconds, so 5 minutes and half a second reads as 6 minutes.
+int ceremonyCostMinutesRoundedUp(Duration cost) =>
+    (cost.inMicroseconds / _microsPerMinute).ceil();
