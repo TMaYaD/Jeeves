@@ -76,8 +76,8 @@ How much an Outcome matters to the user: High, Medium or Low, or none (the defau
 _Avoid_: Importance, Urgency, Rank
 
 **Person**:
-A person the user knows, interacts with, or depends on. Identified by a user-chosen name. A first-class concept independent of any particular Blocker or Outcome — the same Person can be referenced from many Outcomes' PersonBlockers, and from Action text ("call Trixy") regardless of blocking state.
-_Avoid_: Contact, User (User is reserved for an authenticating identity — see Implementation tier), Collaborator
+A person the user knows or depends on, named by the user. First-class, independent of any Blocker or Outcome: one Person can be referenced from many Outcomes' PersonBlockers and Action text. A Person is **removed**, never deleted — removal ends their open waits and hides them from the pickers and lists, except a picker's assigned People and a waiting Outcome; their record stays (REQUIREMENTS).
+_Avoid_: Contact, User (an authenticating identity), Collaborator
 
 **Area** *(of Focus)*:
 A domain of recurring responsibility — Allen's GTD horizon-2 concept. Examples: "Health", "Finance", "Family". A permanent or long-lived categorisation, and **exclusive**: an Outcome belongs to at most one Area, which is what makes an Area-by-Area pass non-overlapping — the Areas plus the Area-less remainder cover everything exactly once. Cross-cutting grouping is **Label**'s job; where you physically are is a **Place**'s. Allen specifies no project↔area membership at all, so the cardinality is a Jeeves choice, not GTD canon (ADR-0025).
@@ -88,11 +88,11 @@ A user-defined, free-form grouping, and the system's only cross-cutting one: an 
 _Avoid_: Context tag (older copy and code still say it; new surfaces say Label), Tag (the storage shape, not the concept), Bucket, Area (the exclusive home; Label is the cross-cutting one)
 
 **Blocker**:
-Outside-the-user world-state relevant to an Outcome that is unresolved. Attaches to the Outcome (it describes the outcome's situation), and *coexists* with the Outcome's current Action — a Blocker does not preclude a current Action, and the current Action may be the very thing that resolves the Blocker.
+Outside-the-user world-state relevant to an Outcome that is unresolved. Attaches to the Outcome (it describes the outcome's situation), and *coexists* with its current Action — a Blocker does not preclude a current Action, and the current Action may be the very thing that resolves it.
 _Avoid_: Block, Dependency, Constraint (Constraint is reserved for action-level predicates — see Context)
 
 **PersonBlocker**:
-A Blocker whose unresolved world-state is "this Person has not yet acted." References a specific **Person**; existence of the reference is the wait, removal is its resolution. The user-visible list grouping Outcomes-by-Person is called **Waiting For**.
+A Blocker whose unresolved world-state is "this Person has not yet acted." References a specific **Person**; existence of the reference is the wait, removal is its resolution. Outcomes grouped by Person form **Waiting For**.
 _Avoid_: WaitingFor (as an entity name), Wait, PendingPerson
 
 **Context** *(time as TimeContext or a time window; place as a Place)*:
@@ -151,7 +151,7 @@ The user engages with the row's *current Action* — but the List contains Outco
 _Avoid_: Next Actions (the list is of Outcomes, not Actions — though "Next Action" remains the user-facing label for the role of the row's current Action), Todo, Ready
 
 **Waiting For**:
-The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person. An Outcome blocked on multiple Persons appears under each Person it is blocked on. **Overlaps with Next when the Outcome has a current Action**: it appears on Next (the Action is doable) *and* under Waiting For (the dependency is real), by design — it surfaces "I can do this *while* waiting" without losing either fact. An actionless PersonBlocked Outcome appears here only, excluded from Next by the rule above.
+The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person. An Outcome blocked on multiple Persons appears under each Person it is blocked on. **Overlaps with Next when the Outcome has a current Action**: it appears on Next (the Action is doable) *and* under Waiting For (the dependency is real), by design — it surfaces "I can do this *while* waiting" without losing either fact. An actionless PersonBlocked Outcome appears here only, excluded from Next.
 _Avoid_: Waiting, Blocked, Pending
 
 **Someday/Maybe**:
@@ -191,7 +191,7 @@ _Avoid_: health score, score, System Health
 - **Promotion from `planned` to `current` is an explicit clarifying act, never automatic.** When the current Action terminates, the Outcome enters the "no current Action" state until the user re-clarifies and either promotes a planned Action, edits one, or creates a new one.
 - **The plan carries no explicit dependencies.** Ordering among planned Actions is the user's intuition about sequence, not a DAG. The user revises ordering during clarification.
 - **TimeLog** records are attributed to an Action (not an Outcome) — you log time against the specific *action being performed*. An Outcome's total time invested is summed from the TimeLogs of its current and past Actions.
-- **Clarification stamps `last_clarified_at` per micro-act.** The principle: a write stamps iff it constitutes thinking-about-the-Outcome. Stamping writes include Outcome creation; title/notes/Intent/Priority/due-date edits; any Action mutation (create, edit, supersede, promote, demote, reorder, remove); Blocker add/remove (including PersonBlocker, however stored); explicit "still relevant" confirmation; Outcome completion or trashing. Non-stamping writes include merging or deleting a Person from the management list (a bulk edit, not thinking about each Outcome), current Action completion (engagement signal, not clarification), TimeLog writes, and Project / Area / Label changes (organising).
+- **Clarification stamps `last_clarified_at` per micro-act.** The principle: a write stamps iff it constitutes thinking-about-the-Outcome. Stamping writes include Outcome creation; title/notes/Intent/Priority/due-date edits; any Action mutation (create, edit, supersede, promote, demote, reorder, remove); Blocker add/remove (including PersonBlocker, however stored); explicit "still relevant" confirmation; Outcome completion or trashing. Non-stamping writes include merging or removing a Person from the management list (a bulk edit, not thinking about each Outcome), current Action completion (engagement signal, not clarification), TimeLog writes, and Project / Area / Label changes (organising).
 - **The three Freshness predicates compose freely.** An Outcome may be {Stale + has-current-Action}, {Actionless but with planned Actions}, {Planless and Stale}, etc. Different review surfaces emphasise different combinations — Daily Planning's re-clarify queue surfaces *Stale ∨ Actionless* (the Actionless arm at most once per review interval after the Outcome was last clarified). The predicates are the contract; the surfaces are downstream.
 - **GTD List membership is defined by filter, not by an "ownership" column** — the Lists are implicit projections, so an Outcome's membership in each is decided independently by that List's predicate. Most pairs are disjoint by construction: `Intent` (`next` / `maybe` / `trash`) partitions Next, Someday/Maybe and Trash; `Completion` separates Done from the active set; Inbox is over Captures, so it overlaps no Outcome-bearing list. The one deliberate overlap is **Next ∩ Waiting For**, conditional on having a current Action (see **Next** and **Waiting For**). The Weekly Review wizard's Next-step snapshot applies a stricter per-step person-tag exclusion, to keep its wizard steps disjoint.
 

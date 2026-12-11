@@ -292,6 +292,7 @@ const Map<String, CollectionCodec> collectionCodecs = {
       'color': FieldKind.text,
       'type': FieldKind.text,
       'user_id': FieldKind.text,
+      'removed_at': FieldKind.instant,
     },
     requiredColumns: {'name', 'type', 'user_id'},
     identityColumns: ['id'],

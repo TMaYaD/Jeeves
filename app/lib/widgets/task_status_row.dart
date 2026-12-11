@@ -172,6 +172,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                   todoId: todo.id,
                   assignedPersonTagIds:
                       personTags.map((t) => t.id).toSet(),
+                  assignedPersonTags: personTags,
                 );
               },
             ),

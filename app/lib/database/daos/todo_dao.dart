@@ -1093,6 +1093,12 @@ AND (
   /// [targetPersonTagIds]: removes person tags currently assigned but not in
   /// the target set, and adds tags in the target set that are not currently
   /// assigned. Non-person tag associations on the todo are left untouched.
+  ///
+  /// A Person who was removed comes back when a link to them is *made*: the
+  /// user picking them for this Outcome says they are wanted again, the same
+  /// as naming them (#1184). A link that was already there and is merely kept
+  /// leaves them removed — a wait that came back on its own (a reopened
+  /// Outcome, a peer that assigned them offline) is not the user picking them.
   Future<void> setPersonTagsForTodo(
     String todoId,
     Set<String> targetPersonTagIds,
@@ -1147,6 +1153,11 @@ AND (
           entityId: todoTagIdFor(todoId, tagId),
           fields: {'todo_id': todoId, 'tag_id': tagId, 'user_id': userId},
         );
+        // A link the user just made is a decision that this Person is wanted
+        // again: a removed Person comes back with their record, the way
+        // naming them does (#1184). Only a new link restores them — a link
+        // that was already there and is merely kept leaves them removed.
+        await attachedDatabase.tagDao.restoreRemovedPerson(tagId);
       }
     });
   }

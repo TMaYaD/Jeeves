@@ -32,17 +32,41 @@ class TagWithCount {
   final int count;
 }
 
-@DriftAccessor(tables: [Tags, TodoTags, Todos, CaptureTags, HabitTags])
+@DriftAccessor(tables: [Tags, TodoTags, Todos, CaptureTags, Captures, HabitTags])
 class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   TagDao(super.db);
 
   /// Stream of all tags of [type], ordered by name.
+  ///
+  /// A removed Person is not listed: they are hidden while they are removed
+  /// and no open Outcome waits on them (#1184). A wait that comes back — a
+  /// done Outcome reopened, or a peer that assigned the Person offline — puts
+  /// them back in the list, because the open wait is the truth about whether
+  /// they are still wanted.
   Stream<List<Tag>> watchByType(String type) {
-    return (select(tags)
-          ..where((t) => t.type.equals(type))
-          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
-        .watch();
+    return customSelect(
+      'SELECT tags.* FROM tags WHERE tags.type = ? AND ('
+      'tags.removed_at IS NULL OR EXISTS ('
+      'SELECT 1 FROM todo_tags tt JOIN todos t ON t.id = tt.todo_id '
+      "WHERE tt.tag_id = tags.id AND t.done_at IS NULL AND t.intent != 'trash'"
+      ')) ORDER BY tags.name',
+      variables: [Variable(type)],
+      readsFrom: {tags, todoTags, todos},
+    ).watch().map((rows) => rows.map(_tagFromRow).toList());
   }
+
+  /// A [Tag] row as a raw query row carries.
+  ///
+  /// The removal instant is read from the raw SQLite value: Drift stores a
+  /// `dateTime` as a unix timestamp, and a raw row is not converted for us.
+  static Tag _tagFromRow(QueryRow row) => Tag(
+        id: row.read<String>('id'),
+        name: row.read<String>('name'),
+        color: row.readNullable<String>('color'),
+        type: row.read<String>('type'),
+        userId: row.read<String>('user_id'),
+        removedAt: row.readNullable<DateTime>('removed_at'),
+      );
 
   /// Stream of all person-typed tags, ordered by name.
   Stream<List<Tag>> watchPersonTags() => watchByType('person');
@@ -74,7 +98,17 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
             ..orderBy([(t) => OrderingTerm.asc(t.id)])
             ..limit(1))
           .getSingleOrNull();
-      if (existing != null) return existing.id;
+      if (existing != null) {
+        // A removed Person comes back when the same name is typed or picked
+        // again — with their record, not as a new Person (#1184).
+        if (existing.removedAt != null) {
+          await upsertTag(TagsCompanion(
+            id: Value(existing.id),
+            removedAt: const Value(null),
+          ));
+        }
+        return existing.id;
+      }
       final id = uuid.v4();
       final colorHex = tagColorToHex(tagColorForName(trimmed));
       await upsertTag(TagsCompanion(
@@ -146,11 +180,16 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   Stream<List<TagWithCount>> watchTagsWithActiveCount(String type) {
     return customSelect(
       'SELECT tags.id, tags.name, tags.color, tags.type, tags.user_id, '
+      'tags.removed_at, '
       'COUNT(t.id) AS active_count '
       'FROM tags '
       'LEFT JOIN todo_tags tt ON tt.tag_id = tags.id '
       'LEFT JOIN todos t ON t.id = tt.todo_id AND t.done_at IS NULL '
-      'WHERE tags.type = ? '
+      'WHERE tags.type = ? AND ('
+      'tags.removed_at IS NULL OR EXISTS ('
+      'SELECT 1 FROM todo_tags tt2 JOIN todos t2 ON t2.id = tt2.todo_id '
+      "WHERE tt2.tag_id = tags.id AND t2.done_at IS NULL AND t2.intent != 'trash'"
+      ')) '
       'GROUP BY tags.id '
       'ORDER BY tags.name',
       variables: [
@@ -167,6 +206,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
                     color: row.readNullable<String>('color'),
                     type: row.read<String>('type'),
                     userId: row.read<String>('user_id'),
+                    removedAt: row.readNullable<DateTime>('removed_at'),
                   ),
                   count: row.read<int>('active_count'),
                 ),
@@ -200,6 +240,11 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
               color: tag.color.present ? tag.color : Value(existing.color),
               type: tag.type.present ? tag.type : Value(existing.type),
               userId: tag.userId.present ? tag.userId : Value(existing.userId),
+              // Carried through a partial update: a rename or a recolour must
+              // not silently bring a removed Person back (#1184).
+              removedAt: tag.removedAt.present
+                  ? tag.removedAt
+                  : Value(existing.removedAt),
             ),
             mode: InsertMode.insertOrReplace,
           );
@@ -211,6 +256,8 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
             if (tag.color.present) 'color': tag.color.value,
             if (tag.type.present) 'type': tag.type.value,
             if (tag.userId.present) 'user_id': tag.userId.value,
+            if (tag.removedAt.present)
+              'removed_at': encodeInstant(tag.removedAt.value),
           });
           return;
         }
@@ -228,6 +275,9 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
             'color': created.color,
             'type': created.type,
             'user_id': created.userId,
+            // A new Tag is never removed; the column is asserted so the
+            // creation op carries exactly the codec's columns (#1184).
+            'removed_at': encodeInstant(created.removedAt),
           });
         }
       }
@@ -418,6 +468,14 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         );
       }
       await _repointTagReferences(from: sourceTagId, to: targetTagId);
+      // Merging onto a removed Person brings them back: a merge is the user
+      // saying "these are the same Person" (#1184). The user's explicit
+      // confirmation restores the target whatever the source's own state is —
+      // renaming a removed Person onto a removed one is still a decision that
+      // this Person is wanted.
+      if (target.removedAt != null) {
+        await _restorePerson(targetTagId);
+      }
       await (delete(tags)..where((t) => t.id.equals(sourceTagId))).go();
       attachedDatabase.opCapture
           .tombstone(collection: tagsCollection, entityId: sourceTagId);
@@ -467,6 +525,114 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     });
   }
 
+  /// Remove the Person [tagId]: hide them from the lists that offer them and
+  /// end the open waits on them, while keeping their record (#1184).
+  ///
+  /// **The row stays**, with its colour and every link on a done or trashed
+  /// Outcome, so those Outcomes still name them. Only the open waits
+  /// (`done_at IS NULL AND intent != 'trash'`) end, and their links are
+  /// tombstoned so a peer drops them too.
+  ///
+  /// A hint on a Capture that is not clarified yet goes too: clarify would
+  /// otherwise make the removed Person wait again. Hints on clarified Captures
+  /// stay. `habit_tags` rows stay.
+  ///
+  /// Does not stamp `last_clarified_at`: removing a Person from a management
+  /// list is not thinking about each Outcome.
+  ///
+  /// Throws [ArgumentError] when [tagId] is not a `person`-typed Tag. Returns
+  /// without writing when the row is gone.
+  ///
+  /// Removing a Person who is already removed still ends the open waits on
+  /// them and drops their hints on unclarified Captures: a Person who shows
+  /// again — because an Outcome was reopened, or a peer assigned them
+  /// offline — can be removed again. Only the removal flag itself is written
+  /// once.
+  Future<void> removePerson(String tagId, {DateTime? now}) {
+    return attachedDatabase.capturing(() async {
+      final existing = await (select(tags)..where((t) => t.id.equals(tagId)))
+          .getSingleOrNull();
+      if (existing == null) return;
+      if (existing.type != 'person') {
+        throw ArgumentError.value(tagId, 'tagId', 'is not a person tag');
+      }
+
+      if (existing.removedAt == null) {
+        await upsertTag(TagsCompanion(
+          id: Value(tagId),
+          removedAt: Value(now ?? DateTime.now().toUtc()),
+        ));
+      }
+
+      // The open waits end. The links on done and trashed Outcomes stay, so
+      // those Outcomes keep naming them.
+      final openLinks = await customSelect(
+        'SELECT tt.todo_id AS todo_id FROM todo_tags tt '
+        'JOIN todos t ON t.id = tt.todo_id '
+        'WHERE tt.tag_id = ? AND t.done_at IS NULL AND t.intent != ?',
+        variables: [Variable(tagId), Variable('trash')],
+        readsFrom: {todoTags, todos},
+      ).get();
+      for (final row in openLinks) {
+        await unassignTag(row.read<String>('todo_id'), tagId);
+      }
+
+      // The hints on Captures that are not clarified yet go: a hint is a
+      // proposed wait, and clarify would make the removed Person wait again.
+      final hints = await customSelect(
+        'SELECT ct.capture_id AS capture_id FROM capture_tags ct '
+        'JOIN captures c ON c.id = ct.capture_id '
+        'WHERE ct.tag_id = ? AND c.clarified_at IS NULL',
+        variables: [Variable(tagId)],
+        readsFrom: {captureTags, captures},
+      ).get();
+      for (final row in hints) {
+        final captureId = row.read<String>('capture_id');
+        final removed = await (delete(captureTags)
+              ..where((ct) =>
+                  ct.captureId.equals(captureId) & ct.tagId.equals(tagId)))
+            .go();
+        if (removed > 0) _tombstoneCaptureTag(captureId, tagId);
+      }
+
+      attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
+      attachedDatabase.notifyCapturesViewWrite();
+      attachedDatabase.notifyTagsViewWrite();
+    });
+  }
+
+  /// Bring a removed Person back: clear the removal flag on [tagId].
+  ///
+  /// Picking a removed Person for an Outcome says they are wanted again, so
+  /// they come back with their record — the same Person, the way naming them
+  /// does (#1184). The write goes through [upsertTag], so it travels to a peer
+  /// as an op.
+  ///
+  /// Returns whether it restored anything. A Person who is live and a row that
+  /// is gone are left alone; a Tag that is not a Person throws
+  /// [ArgumentError].
+  Future<bool> restoreRemovedPerson(String tagId) async {
+    final existing = await (select(tags)..where((t) => t.id.equals(tagId)))
+        .getSingleOrNull();
+    if (existing == null) return false;
+    if (existing.type != 'person') {
+      throw ArgumentError.value(tagId, 'tagId', 'is not a person tag');
+    }
+    if (existing.removedAt == null) return false;
+    await _restorePerson(tagId);
+    return true;
+  }
+
+  /// Clear the removal flag on [tagId] — a Person who is live again.
+  ///
+  /// The write goes through [upsertTag], so it travels to a peer as an op.
+  Future<void> _restorePerson(String tagId) async {
+    await upsertTag(TagsCompanion(
+      id: Value(tagId),
+      removedAt: const Value(null),
+    ));
+  }
+
   /// Associate a tag with a todo (idempotent).
   ///
   /// [userId] is denormalized onto the junction row so it carries its owner
@@ -491,6 +657,15 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       );
       _captureTodoTag(todoId, tagId, userId);
     });
+  }
+
+  /// The Tag rows for [ids], in no particular order.
+  ///
+  /// Used to name the People already on an Outcome, so a removed Person
+  /// stays listed and ticked in the picker (#1184).
+  Future<List<Tag>> getTagsByIds(Set<String> ids) async {
+    if (ids.isEmpty) return const [];
+    return (select(tags)..where((t) => t.id.isIn(ids))).get();
   }
 
   /// Returns the set of person-typed tag IDs currently assigned to [todoId].
@@ -590,6 +765,17 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
                   (userId == null ? const Constant(true) : t.userId.equals(userId)) &
                   t.id.equals(keepId).not()))
             .get();
+
+        // A fold of a removed and a live "Alice" must not leave the survivor
+        // removed: two devices' fork must not come out hidden because the
+        // removed copy had the lower id (#1184).
+        final survivor = await (select(tags)..where((t) => t.id.equals(keepId)))
+            .getSingleOrNull();
+        if (survivor != null &&
+            survivor.removedAt != null &&
+            losers.any((loser) => loser.removedAt == null)) {
+          await _restorePerson(keepId);
+        }
 
         for (final loser in losers) {
           await _repointTagReferences(from: loser.id, to: keepId);

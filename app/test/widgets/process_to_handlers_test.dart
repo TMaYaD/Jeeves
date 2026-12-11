@@ -1706,6 +1706,7 @@ void main() {
       await _insertPersonTag(db, id: 'alice', name: 'Alice');
       await _insertPersonTag(db, id: 'bob', name: 'Bob');
       final capture = await _insertCapture(db, id: 'ph1');
+      await db.captureDao.assignTagHint(capture.id, 'alice', _userId);
       await tester.pumpWidget(harness(capture, {'alice'}));
 
       await tester.tap(find.text('Waiting For'));
@@ -1745,6 +1746,30 @@ void main() {
                   find.widgetWithText(CheckboxListTile, 'Alice'))
               .value,
           isFalse);
+    });
+
+    testWidgets('a Person whose hint was dropped is not preselected',
+        (tester) async {
+      // Removing Alice drops her hint on this unclarified Capture, so the
+      // picker must not offer her again, even though the draft still names
+      // her (#1184).
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await _insertPersonTag(db, id: 'bob', name: 'Bob');
+      final capture = await _insertCapture(db, id: 'ph3');
+      await db.captureDao.assignTagHint(capture.id, 'alice', _userId);
+      await db.tagDao.removePerson('alice');
+      await tester.pumpWidget(harness(capture, {'alice'}));
+
+      await tester.tap(find.text('Waiting For'));
+      await tester.pumpAndSettle();
+
+      expect(
+          tester
+              .widget<CheckboxListTile>(
+                  find.widgetWithText(CheckboxListTile, 'Alice'))
+              .value,
+          isFalse,
+          reason: 'the removal dropped the hint');
     });
   });
 

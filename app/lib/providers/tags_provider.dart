@@ -127,6 +127,21 @@ class TagNotifier {
     }
   }
 
+  /// Remove the Person [tagId].
+  ///
+  /// The Person stops being offered in the pickers and in Settings → Manage,
+  /// and the open waits on them end. Their record stays: the done and trashed
+  /// Outcomes that waited on them still name them, and adding the same name
+  /// again brings them back (#1184).
+  Future<void> remove(String tagId) async {
+    final db = _ref.read(databaseProvider);
+    await db.tagDao.removePerson(tagId);
+    // The Person is no longer offered, so it leaves the active tag filter too.
+    if (_ref.read(tagFilterProvider).contains(tagId)) {
+      _ref.read(tagFilterProvider.notifier).toggle(tagId);
+    }
+  }
+
   /// Delete [tagId] from every Outcome and Capture that carried it; the
   /// Outcomes and Captures stay. Drops it from the active tag filter.
   Future<void> delete(String tagId) async {
