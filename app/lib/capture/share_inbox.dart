@@ -133,10 +133,6 @@ final Expando<_ShareInboxDrainQueue> _drainQueues =
 /// pass that starts after the call, and calls that arrive together share that
 /// one pass. So a burst of arrivals costs two passes, not one per arrival.
 class _ShareInboxDrainQueue {
-  _ShareInboxDrainQueue(this.db);
-
-  final GtdDatabase db;
-
   /// The pass that is running now, if any.
   Future<int>? _running;
 
@@ -145,6 +141,9 @@ class _ShareInboxDrainQueue {
   Future<int>? _waiting;
 
   /// Asks for a drain. Returns the future of the pass this call gets.
+  ///
+  /// A caller that joins a waiting pass gets that pass's arguments (the
+  /// first waiter's `filesDirectory` and `userId`), not its own.
   Future<int> request(Future<int> Function() pass) {
     final waiting = _waiting;
     if (waiting != null) return waiting;
@@ -224,7 +223,7 @@ Future<int> drainShareInbox({
   required Directory filesDirectory,
   required String userId,
 }) {
-  final queue = _drainQueues[db] ??= _ShareInboxDrainQueue(db);
+  final queue = _drainQueues[db] ??= _ShareInboxDrainQueue();
   return queue.request(
     () => _drainOnce(
       db: db,

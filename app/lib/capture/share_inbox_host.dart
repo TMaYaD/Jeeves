@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
 import 'share_inbox.dart';
+import 'share_inbox_queue_watch.dart';
 
 /// Drains the share-sheet queue into the Inbox when the app starts, every
 /// time it returns to the foreground (a share made while Jeeves sat in the
@@ -36,19 +37,23 @@ class _ShareInboxHostState extends ConsumerState<ShareInboxHost> {
 
   /// Watches the queue folder, so a Capture pushed while Jeeves is open
   /// shows without waiting for the next `resumed`.
-  StreamSubscription<FileSystemEvent>? _queueWatch;
+  ///
+  /// The watch exists from the start, so disposing the host always has one
+  /// to cancel, even if the folder is still being looked at.
+  late final ShareInboxQueueWatch _queueWatch;
 
   @override
   void initState() {
     super.initState();
     _lifecycleListener = AppLifecycleListener(onResume: _drain);
+    _queueWatch = ShareInboxQueueWatch(onQueuedFile: (_) => _drain());
     _start();
   }
 
   @override
   void dispose() {
     _lifecycleListener.dispose();
-    _queueWatch?.cancel();
+    _queueWatch.dispose();
     super.dispose();
   }
 
@@ -60,36 +65,13 @@ class _ShareInboxHostState extends ConsumerState<ShareInboxHost> {
     try {
       final filesDirectory = await widget.filesDirectoryLoader();
       if (!mounted) return;
-      await _watchQueue(filesDirectory);
+      await _queueWatch.start(
+        Directory(p.join(filesDirectory.path, shareInboxDirectoryName)),
+      );
     } on Object catch (error) {
       debugPrint('share inbox: could not watch the queue: $error');
     }
     await _drain();
-  }
-
-  Future<void> _watchQueue(Directory filesDirectory) async {
-    if (!FileSystemEntity.isWatchSupported) {
-      debugPrint('share inbox: this platform cannot watch the queue folder');
-      return;
-    }
-    final inbox =
-        Directory(p.join(filesDirectory.path, shareInboxDirectoryName));
-    if (!await inbox.exists()) await inbox.create(recursive: true);
-    _queueWatch = inbox
-        .watch(events: FileSystemEvent.create | FileSystemEvent.move)
-        .listen(_onQueueEvent, onError: (Object error) {
-      debugPrint('share inbox: queue watch failed: $error');
-    });
-  }
-
-  /// A file landed in the queue. Only the queued Capture itself counts: the
-  /// `.tmp` file the native side writes first, and the files the drain
-  /// deletes, are not queued Captures.
-  void _onQueueEvent(FileSystemEvent event) {
-    final path =
-        event is FileSystemMoveEvent ? event.destination : event.path;
-    if (path == null || !path.endsWith('.json')) return;
-    _drain();
   }
 
   Future<void> _drain() async {
