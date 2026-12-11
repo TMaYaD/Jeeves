@@ -615,6 +615,141 @@ void main() {
       expect(find.textContaining('Saved, but finishing up failed.'),
           findsOneWidget);
     });
+    /// Runs the two-finger gesture on [label] and checks that the release
+    /// writes nothing, and that the controls work again once the Habit save
+    /// has settled.
+    ///
+    /// [settle] ends the parked Habit save: a failure, or a success.
+    ///
+    /// [habitSaved] says what the parked save reports once it settles: a real
+    /// Habit id (the success path), or `null` (the user backed out). A failure
+    /// settles with an error, so the save reports nothing at all.
+    Future<void> heldReleaseWritesNothing(
+      WidgetTester tester, {
+      required String label,
+      required bool habitSaved,
+      required void Function(Completer<void> gate) settle,
+    }) async {
+      // The destination and the Habit button must both be on screen for the
+      // two fingers to land on them.
+      tester.view.physicalSize = const Size(1200, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      final gate = Completer<void>();
+      String? madeHabitId;
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        // The parked save settles only when [gate] completes. It reports a
+        // real Habit id when the save succeeds, and `null` when the user
+        // backs out — the two are different paths, and the host is told which
+        // one happened.
+        onMakeHabit: ({required title, notes}) async {
+          await gate.future;
+          return habitSaved ? 'h1' : null;
+        },
+        onHabitMade: (habitId) async => madeHabitId = habitId,
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      expect(find.text(label), findsOneWidget);
+      expect(find.text('Make it a Habit'), findsOneWidget);
+
+      // One finger rests on the control, the other starts the Habit save.
+      final held =
+          await tester.startGesture(tester.getCenter(find.text(label)));
+      await _pumpFrames(tester, frames: 3);
+      await tester.tap(find.text('Make it a Habit'));
+      await _pumpFrames(tester, frames: 5);
+
+      // The first finger lifts inside the save window: its release still
+      // reaches the control it landed on.
+      await held.up();
+      await _pumpFrames(tester, frames: 5);
+
+      expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull,
+          reason: 'no verdict may start beside the Habit save');
+      expect(await db.captureDao.outcomeIdsForCapture('x'), isEmpty,
+          reason: 'no destination may start beside the Habit save');
+
+      // Held, not disabled: once the save has settled the controls work again.
+      settle(gate);
+      await _pumpFrames(tester, frames: 10);
+
+      // The host is told the Habit id on a real success, and nothing on a
+      // back-out or a failure.
+      expect(madeHabitId, habitSaved ? 'h1' : null);
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester, frames: 10);
+      expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNotNull);
+    }
+
+    // Blocking the pointer only stops *new* hit tests: a tap whose finger went
+    // down before the Habit save started still delivers its release to the
+    // button it landed on. So the lock has to be read when the action runs.
+    testWidgets(
+        'a tap already under the finger on a destination does not start while '
+        'a Habit is being saved', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Someday',
+        habitSaved: false,
+        settle: (gate) => gate.completeError(StateError('habit write failed')),
+      );
+    });
+
+    testWidgets(
+        'a tap already under the finger on the closing verdict does not start '
+        'while a Habit is being saved', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Discard Capture',
+        habitSaved: false,
+        settle: (gate) => gate.completeError(StateError('habit write failed')),
+      );
+    });
+
+    testWidgets(
+        'a tap already under the finger on a destination does not start while '
+        'a Habit is being saved, and the destination works again once the save '
+        'succeeds', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Someday',
+        habitSaved: true,
+        settle: (gate) => gate.complete(),
+      );
+    });
+
+    testWidgets(
+        'a tap already under the finger on the closing verdict does not start '
+        'while a Habit is being saved, and the destination works again once the '
+        'save succeeds', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Discard Capture',
+        habitSaved: true,
+        settle: (gate) => gate.complete(),
+      );
+    });
+
+    // The user backs out of the Habit save: the host reports no Habit id, so
+    // the card keeps its draft and stays usable.
+    testWidgets(
+        'a tap already under the finger on a destination does not start while '
+        'a Habit is being saved, and the destination works again when the user '
+        'backs out of the save', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Someday',
+        habitSaved: false,
+        settle: (gate) => gate.complete(),
+      );
+    });
+
   });
 
   group('ClarifyCard — Add to an existing Outcome (#1191)', () {
