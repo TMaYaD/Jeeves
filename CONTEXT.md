@@ -48,7 +48,7 @@ _Avoid_: "project" for a named group of Outcomes (Folder)
 
 **Folder**:
 A name the user gives a group of Outcomes. An Outcome is in at most one Folder, independent of its **Area**. A Folder is a name only, not an Outcome, not nested (ADR-0052).
-_Avoid_: Project (an Outcome that needs several Actions)
+_Avoid_: Initiative, Umbrella; Project (an Outcome that needs several Actions)
 
 **Action**:
 A physical, visible activity that moves an Outcome forward. A first-class entity with its own identity and lifecycle, distinct from the Outcome it belongs to. An Action carries one of four roles at any time:
@@ -84,7 +84,7 @@ A person the user knows, interacts with, or depends on. Identified by a user-cho
 _Avoid_: Contact, User (User is reserved for an authenticating identity — see Implementation tier), Collaborator
 
 **Area** *(of Focus)*:
-A domain of recurring responsibility — Allen's GTD horizon-2 concept. Examples: "Health", "Finance", "Family". A permanent or long-lived categorisation, and **exclusive**: an Outcome belongs to at most one Area, which is what makes an Area-by-Area pass non-overlapping — the Areas plus the Area-less remainder cover everything exactly once. Cross-cutting grouping is **Label**'s job; where you physically are is a **Place**'s. Allen specifies no project↔area membership at all, so the cardinality is a Jeeves choice, not GTD canon (ADR-0025).
+A domain of recurring responsibility — Allen's GTD horizon-2 concept. Examples: "Health", "Finance", "Family". A permanent or long-lived categorisation, and **exclusive**: an Outcome belongs to at most one Area, which is what makes an Area-by-Area pass non-overlapping — the Areas plus the Area-less remainder cover everything exactly once. Cross-cutting grouping is **Label**'s job; where you physically are is a **Place**'s. Allen specifies no project↔area membership, so the cardinality is a Jeeves choice, not GTD canon (ADR-0025).
 _Avoid_: Category, Topic, Project (an Outcome, not a domain)
 
 **Label**:
