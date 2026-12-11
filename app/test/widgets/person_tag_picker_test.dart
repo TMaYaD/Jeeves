@@ -746,6 +746,61 @@ void main() {
       await _tapDone(tester);
       expect(observed.result, {'alice'});
     });
+
+    testWidgets('picking a removed Person brings them back', (tester) async {
+      await _insertTodo(db, id: 't1');
+      await _insertTodo(db, id: 't2');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await db.tagDao.removePerson('alice');
+      // The wait comes back — a peer assigned the Person offline, or the
+      // Outcome was reopened — so the picker offers them again.
+      await db.tagDao.assignTag('t2', 'alice', _userId);
+      final observed = _Observed();
+
+      await tester.pumpWidget(_harness(
+        db,
+        observed: observed,
+        todoId: 't1',
+        personTags: [_personTag('alice', 'Alice')],
+      ));
+      await _openPicker(tester);
+      await tester.tap(find.text('Alice'));
+      await tester.pumpAndSettle();
+      await _tapDone(tester);
+
+      expect(observed.result, {'alice'});
+      final row = await tester.runAsync(
+          () => (db.select(db.tags)..where((t) => t.id.equals('alice'))).getSingle());
+      expect(row!.removedAt, isNull,
+          reason: 'picking them says they are wanted again');
+    });
+
+    testWidgets('an assignment that is merely kept leaves them removed',
+        (tester) async {
+      await _insertTodo(db, id: 't1');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await db.tagDao.removePerson('alice');
+      // The wait comes back and the picker opens with them ticked.
+      await db.tagDao.assignTag('t1', 'alice', _userId);
+      final observed = _Observed();
+
+      await tester.pumpWidget(_harness(
+        db,
+        observed: observed,
+        todoId: 't1',
+        assignedPersonTagIds: const {'alice'},
+        assignedPersonTags: [_personTag('alice', 'Alice')],
+        personTags: [_personTag('alice', 'Alice')],
+      ));
+      await _openPicker(tester);
+      await _tapDone(tester);
+
+      expect(observed.result, {'alice'});
+      final row = await tester.runAsync(
+          () => (db.select(db.tags)..where((t) => t.id.equals('alice'))).getSingle());
+      expect(row!.removedAt, isNotNull,
+          reason: 'keeping an assignment is not picking them again');
+    });
   });
 
 }

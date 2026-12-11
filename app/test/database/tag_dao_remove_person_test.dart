@@ -287,6 +287,52 @@ void main() {
   });
 
 
+  group('picking a removed Person', () {
+    test('a new link brings the Person back', () async {
+      await person('alice', 'Alice', color: '#ff8800');
+      await outcome('open');
+      await db.tagDao.removePerson('alice', now: _now);
+      expect((await tagRow('alice')).removedAt, isNotNull);
+      capture.clear();
+
+      await db.todoDao.setPersonTagsForTodo('open', {'alice'}, _userId);
+
+      final row = await tagRow('alice');
+      expect(row.removedAt, isNull,
+          reason: 'the user picked them, so they are wanted again');
+      expect(row.color, '#ff8800', reason: 'the same Person comes back');
+      expect(await todoTagsOf('open'), {'alice'});
+
+      // The restore travels to a peer as an op, like any other edit.
+      final tagOps = capture.forCollection(tagsCollection);
+      expect(tagOps, hasLength(1));
+      expect(tagOps.single.entityId, 'alice');
+      expect(tagOps.single.tombstone, isFalse);
+      expect(tagOps.single.fields['removed_at'], isNull);
+    });
+
+    test('a link that was already there leaves the Person removed', () async {
+      await person('alice', 'Alice');
+      await outcome('open');
+      await db.tagDao.removePerson('alice', now: _now);
+      // The wait comes back: a peer assigned the Person offline, or the
+      // Outcome was reopened. The picker lists them, ticked.
+      await link('open', 'alice');
+      expect((await tagRow('alice')).removedAt, isNotNull);
+      capture.clear();
+
+      // The user confirms the picker without touching the assignment.
+      await db.todoDao.setPersonTagsForTodo('open', {'alice'}, _userId);
+
+      expect((await tagRow('alice')).removedAt, isNotNull,
+          reason: 'keeping an assignment is not picking the Person again');
+      expect(await todoTagsOf('open'), {'alice'});
+      expect(capture.forCollection(tagsCollection), isEmpty,
+          reason: 'nothing about the Person changed, so nothing travels');
+    });
+  });
+
+
   group('merging and folding onto a removed Person', () {
     test('merging a live Person onto a removed one brings them back', () async {
       await person('alice', 'Alice');

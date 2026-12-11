@@ -45,6 +45,10 @@ class PersonPickerResult {
 /// search that matches nobody, and the "Add person" field — persist the new
 /// person tag as soon as it is added: creating a person is its own act, and the
 /// new tag stays in the catalogue even if the user then cancels the sheet.
+///
+/// A Person who was removed and is still on this Outcome stays listed and
+/// ticked. Ticking one who is not on this Outcome yet says they are wanted
+/// again and brings them back, the same as naming them does (#1184).
 class PersonTagPickerSheet extends ConsumerStatefulWidget {
   const PersonTagPickerSheet({
     super.key,

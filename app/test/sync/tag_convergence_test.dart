@@ -1017,6 +1017,32 @@ void main() {
       );
     });
 
+    test('picking a removed Person brings them back on the peer', () async {
+      final tagId =
+          await a.domain.tagDao.findOrCreateTag('Alice', 'person', _userId);
+      final openOutcome = await outcomeOn(a, 'open');
+      await a.domain.tagDao.assignTag(openOutcome, tagId, _userId);
+      await workspace.syncAll();
+
+      await a.domain.tagDao.removePerson(tagId);
+      await workspace.syncAll();
+      expect((await b.domain.tagDao.findPersonTagByName('Alice'))!.removedAt,
+          isNotNull,
+          reason: 'the removal travels to the peer');
+
+      // The user picks the removed Person for another Outcome: they come back,
+      // and the peer hears about it.
+      final other = await outcomeOn(a, 'other');
+      await a.domain.todoDao.setPersonTagsForTodo(other, {tagId}, _userId);
+      await workspace.syncAll();
+
+      final onB = await b.domain.tagDao.findPersonTagByName('Alice');
+      expect(onB, isNotNull);
+      expect(onB!.removedAt, isNull,
+          reason: 'the restore travels to the peer');
+      await expectConverged([a, b], 'tags');
+    });
+
     test('a fold of a removed and a live Alice leaves a live survivor', () async {
       final ids = _idsInMinOrder(['alice-removed', 'alice-live']);
       b.goOffline();

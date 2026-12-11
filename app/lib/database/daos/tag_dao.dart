@@ -601,6 +601,28 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     });
   }
 
+  /// Bring a removed Person back: clear the removal flag on [tagId].
+  ///
+  /// Picking a removed Person for an Outcome says they are wanted again, so
+  /// they come back with their record — the same Person, the way naming them
+  /// does (#1184). The write goes through [upsertTag], so it travels to a peer
+  /// as an op.
+  ///
+  /// Returns whether it restored anything. A Person who is live and a row that
+  /// is gone are left alone; a Tag that is not a Person throws
+  /// [ArgumentError].
+  Future<bool> restoreRemovedPerson(String tagId) async {
+    final existing = await (select(tags)..where((t) => t.id.equals(tagId)))
+        .getSingleOrNull();
+    if (existing == null) return false;
+    if (existing.type != 'person') {
+      throw ArgumentError.value(tagId, 'tagId', 'is not a person tag');
+    }
+    if (existing.removedAt == null) return false;
+    await _restorePerson(tagId);
+    return true;
+  }
+
   /// Clear the removal flag on [tagId] — a Person who is live again.
   ///
   /// The write goes through [upsertTag], so it travels to a peer as an op.
