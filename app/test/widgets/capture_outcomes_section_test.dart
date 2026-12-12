@@ -1927,6 +1927,81 @@ void main() {
       expect(busy.last, isFalse);
     });
 
+    // A link save that settles after the mode changed must not release a lock
+    // that the *new* section's save still holds: a synced preference can
+    // switch the card from n-m to 1-1 and back while a link is being written,
+    // and the section that started that write is gone by then.
+    testWidgets(
+        'a link save that settles after the mode switched does not reopen '
+        "the host's escapes", (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      // Two Outcomes this Capture already claims, so a retraction only
+      // detaches them and neither write touches the other.
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Plan the trip', userId: _userId);
+      await db.todoDao
+          .insertOutcome(id: 'o2', title: 'Book the flights', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+      await db.captureDao.linkOutcome('c1', 'o2', _userId);
+      final linked = await _readCarved(db, 'c1');
+
+      final service = _HeldWritesService(db);
+      final mode = _SwitchableClarifyMode(ClarifyMode.nToM);
+      final busy = <bool>[];
+
+      await pumpCard(
+        tester,
+        ClarifyMode.nToM,
+        capture,
+        linked: linked,
+        modeNotifier: mode,
+        service: service,
+        onProcessingChanged: busy.add,
+      );
+
+      // The first retraction parks on its gate.
+      final first = Completer<void>();
+      service.retractGate = first;
+      await tester.tap(find.byTooltip('Remove from this Capture').first);
+      await _pumpFrames(tester);
+      expect(busy.last, isTrue);
+
+      // The mode switches under the open card, as a synced preference does.
+      mode.switchTo(ClarifyMode.oneToOne);
+      await _pumpFrames(tester);
+      expect(find.byType(CaptureOutcomesSection), findsNothing);
+
+      mode.switchTo(ClarifyMode.nToM);
+      await _pumpFrames(tester);
+      // The list stream replays nothing, so the new section is handed the
+      // links again.
+      carved.add(linked);
+      await _pumpFrames(tester);
+      expect(find.byTooltip('Remove from this Capture'), findsNWidgets(2));
+
+      // The new section starts its own retraction, parked on its own gate.
+      final second = Completer<void>();
+      service.retractGate = second;
+      await tester.tap(find.byTooltip('Remove from this Capture').at(1));
+      await _pumpFrames(tester);
+      expect(busy.last, isTrue);
+
+      // The old save settles first. Its own lock goes; the new one must not.
+      first.complete();
+      await _pumpFrames(tester);
+      expect(await db.captureDao.outcomeIdsForCapture('c1'),
+          isNot(contains('o1')),
+          reason: 'the old save landed');
+      expect(busy.last, isTrue,
+          reason: "the new section's link save is still in flight");
+
+      second.complete();
+      await _pumpFrames(tester);
+      expect(busy.last, isFalse);
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
+          reason: 'both saves landed');
+    });
+
     testWidgets('oneToOne keeps PROCESS TO and grows no n-m section',
         (tester) async {
       final capture = await _insertCapture(db, 'c1');
