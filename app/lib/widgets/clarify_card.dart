@@ -272,9 +272,21 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// old save's `false` would clear the lock the replacement bar's save still
   /// holds, and the host would reopen Back mid-write.
   int _routingInFlight = 0;
-  bool _carveBusy = false;
+
+  /// How many link saves (a merge or a retraction) the n-m Outcome section has
+  /// in flight on this Capture.
+  ///
+  /// A count, not a flag, for the same reason as [_routingInFlight]: the
+  /// section that started a write can be replaced while it is still saving —
+  /// a synced preference can switch the open card between n-m and 1-1 — and
+  /// each section reports its own start and end. With a flag, the old save's
+  /// `false` would clear the lock the replacement section's save still holds,
+  /// and the host would reopen Back mid-write.
+  int _linkSavesInFlight = 0;
 
   bool get _routingBusy => _routingInFlight > 0;
+
+  bool get _carveBusy => _linkSavesInFlight > 0;
 
   bool get _anyCaptureWriteBusy =>
       _makingHabit || _addingToExisting || _routingBusy || _carveBusy;
@@ -290,7 +302,9 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   }
 
   void _onCarveBusy(bool busy) {
-    _carveBusy = busy;
+    _linkSavesInFlight = busy
+        ? _linkSavesInFlight + 1
+        : (_linkSavesInFlight > 0 ? _linkSavesInFlight - 1 : 0);
     if (mounted) setState(() {});
     _emitBusy();
   }
