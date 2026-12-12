@@ -22,6 +22,7 @@
 @Tags(['measurement'])
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -66,6 +67,10 @@ const Duration _probeInterval = Duration(milliseconds: 100);
 /// How long the probes keep going after the work is over, so the wait after
 /// the work is measured too.
 const Duration _tailAfterWork = Duration(seconds: 1);
+
+/// How long the clean-up waits for the probe loop to settle before it closes
+/// the stores under it.
+const Duration _probeSettleTimeout = Duration(seconds: 5);
 
 /// The sizes to measure, overridable so a quick run can use one size.
 ///
@@ -188,8 +193,17 @@ Future<LaunchMetrics> measureLaunch({
   required Directory directory,
   required List<String> probeOutcomeIds,
 }) async {
+  // **Every resource this measurement opens is released by the `finally`
+  // below, whether the measurement finished or failed.** The caller
+  // deletes the store files as soon as this returns, so a failure must
+  // not leave a store open behind it, and the probe loop must not still
+  // be writing into a store that is being closed under it.
   SqliteDatabase? domainFile;
   SyncDatabase? sync;
+  GtdDatabase? openedDomain;
+  Future<void>? probeFuture;
+  // The probe loop's stop flag, out here so the `finally` can stop it.
+  var probing = true;
   final container = ProviderContainer(overrides: [
     domainStoreProvider.overrideWith((ref) async {
       final opening = await openDomainStoreIn(directory.path);
@@ -203,145 +217,186 @@ Future<LaunchMetrics> measureLaunch({
     }),
   ]);
   final t0 = DateTime.now();
+  try {
+    // The app's own start-up order (`main.dart`). None of it is awaited: the
+    // first frame comes at once, and the work runs behind it.
+    final hostFuture = container.read(syncHostProvider.future);
+    final rebuildFuture = container.read(domainStoreRebuildProvider.future);
+    final conversionFuture =
+        container.read(timeContextTagConversionProvider.future);
+    final foldFuture = container.read(labelTagTypeFoldProvider.future);
 
-  // The app's own start-up order (`main.dart`). None of it is awaited: the
-  // first frame comes at once, and the work runs behind it.
-  final hostFuture = container.read(syncHostProvider.future);
-  final rebuildFuture = container.read(domainStoreRebuildProvider.future);
-  final conversionFuture =
-      container.read(timeContextTagConversionProvider.future);
-  final foldFuture = container.read(labelTagTypeFoldProvider.future);
+    // The moment each piece of work finished, taken from its own future.
+    final hostDone = _settledAt(hostFuture);
+    final rebuildDone = _settledAt(rebuildFuture);
+    final conversionsDone = _settledAt(
+      Future.wait([conversionFuture, foldFuture]),
+    );
+    // **The measurement's own background work.** Each of these is awaited
+    // below, so its failure is the measurement's own failure. The handler
+    // is there for the other case: a failure that arrives while the
+    // measurement is already failing, which must not arrive as an
+    // unhandled error and take the place of the failure that stopped it.
+    _handleFailure(hostDone);
+    _handleFailure(rebuildDone);
+    _handleFailure(conversionsDone);
 
-  // The moment each piece of work finished, taken from its own future.
-  final hostDone = _settledAt(hostFuture);
-  final rebuildDone = _settledAt(rebuildFuture);
-  final conversionsDone = _settledAt(
-    Future.wait([conversionFuture, foldFuture]),
-  );
+    // The domain store's own open, which carries the migration. The migration
+    // runs on the first query, so the first query's own time is the migration's
+    // time.
+    final domain = container.read(databaseProvider);
+    openedDomain = domain;
+    final firstQuery = domain.customSelect('SELECT 1').getSingle();
+    _handleFailure(firstQuery);
 
-  // The domain store's own open, which carries the migration. The migration
-  // runs on the first query, so the first query's own time is the migration's
-  // time.
-  final domain = container.read(databaseProvider);
-  final firstQuery = domain.customSelect('SELECT 1').getSingle();
-
-  // Probe writes, from the launch's first moment.
-  final waits = <int>[];
-  int? firstWriteReadyMs;
-  var probing = true;
-  var probe = 0;
-  Future<void> probeLoop() async {
-    while (probing) {
-      final outcomeId = probeOutcomeIds[probe % probeOutcomeIds.length];
-      final title = 'probe $probe';
-      probe++;
-      final calledAt = DateTime.now();
-      final landed = await container
-          .read(taskDetailNotifierProvider(outcomeId))
-          .updateTitle(title);
-      final wait = DateTime.now().difference(calledAt).inMilliseconds;
-      if (!landed) {
-        throw StateError('the probe write did not land on $outcomeId');
+    // Probe writes, from the launch's first moment.
+    final waits = <int>[];
+    int? firstWriteReadyMs;
+    var probe = 0;
+    Future<void> probeLoop() async {
+      while (probing) {
+        final outcomeId = probeOutcomeIds[probe % probeOutcomeIds.length];
+        final title = 'probe $probe';
+        probe++;
+        final calledAt = DateTime.now();
+        final landed = await container
+            .read(taskDetailNotifierProvider(outcomeId))
+            .updateTitle(title);
+        final wait = DateTime.now().difference(calledAt).inMilliseconds;
+        if (!landed) {
+          throw StateError('the probe write did not land on $outcomeId');
+        }
+        waits.add(wait);
+        firstWriteReadyMs ??=
+            DateTime.now().difference(t0).inMilliseconds;
+        await Future.delayed(_probeInterval);
       }
-      waits.add(wait);
-      firstWriteReadyMs ??=
-          DateTime.now().difference(t0).inMilliseconds;
-      await Future.delayed(_probeInterval);
     }
+
+    final probes = probeLoop();
+    // The probe loop's own failure must not become an unhandled async
+    // error while the rest of the measurement is still running: it is
+    // settled in the `finally` below, and the failure that matters is the
+    // one that stopped the measurement. The error handler on the copy is
+    // what marks the loop's failure as dealt with; the loop's own future
+    // still fails where the measurement awaits it.
+    probeFuture = probes.then<void>((_) {}, onError: (Object _) {});
+
+    await firstQuery;
+    final domainMigrationMs = DateTime.now().difference(t0).inMilliseconds;
+
+    // **Each step's completion is stamped when its own future settles.** The
+    // steps do not finish in the order they are awaited in, so a step that
+    // settled early would otherwise be timed as if it had finished when the
+    // observer got round to it.
+    final hostDoneAt = await hostDone;
+    final syncOpenMs = hostDoneAt.difference(t0).inMilliseconds;
+    final projected = await rebuildFuture;
+    final rebuildDoneAt = await rebuildDone;
+    final reprojectionMs = rebuildDoneAt.difference(t0).inMilliseconds;
+    // The conversions run after the re-projection, so their own time is what
+    // they add to it.
+    final conversionsDoneAt = await conversionsDone;
+    final conversionsMs = conversionsDoneAt.difference(rebuildDoneAt).inMilliseconds;
+    // **All the work is the last step to finish.** The sync host settles on its
+    // own — it awaits the op log's store and `host.start()` — and the
+    // re-projection returns early on a launch with no upgrade, so the host can
+    // be the last thing to settle. "All the work" is therefore the later of the
+    // host and the conversions, so the figure never sits below the host's own
+    // open.
+    final workDoneAt = hostDoneAt.isAfter(conversionsDoneAt)
+        ? hostDoneAt
+        : conversionsDoneAt;
+    final upgradeWorkMs = workDoneAt.difference(t0).inMilliseconds;
+
+    // The waits after the work is over.
+    await Future.delayed(_tailAfterWork);
+    probing = false;
+    await probes;
+
+    // **The write's own cost, on an idle store.** A write on this path waits for
+    // the host's drain (the change is merged into merge state, projected and
+    // reconciled before the write returns). Measured twice: once with the host
+    // attached, and once with the capture detached, so the drain's share of the
+    // wait is visible. What the launch's work adds on top of this is the queueing
+    // the probe waits above.
+    final idleWithDrain =
+        await _timeIdleWrites(container, probeOutcomeIds, count: 5);
+
+    // **What the two per-launch conversions cost on their own.** They run on
+    // every launch, and the launch waits for them, so their own cost is what
+    // separates "the conversions are slow" from "the conversions were waiting for
+    // the first write".
+    final db = container.read(databaseProvider);
+    final retypeStop = Stopwatch()..start();
+    await db.tagDao.retypeRetiredLabelTags();
+    final retypeMs = retypeStop.elapsedMilliseconds;
+    final foldStop = Stopwatch()..start();
+    await db.tagDao.foldDuplicateTags();
+    final foldMs = foldStop.elapsedMilliseconds;
+    final conversionStop = Stopwatch()..start();
+    await convertTimeNamedContextTags(db);
+    final timeContextConversionMs = conversionStop.elapsedMilliseconds;
+
+    container.read(hostedDomainOpCaptureProvider).detach();
+    final idleWithoutDrain =
+        await _timeIdleWrites(container, probeOutcomeIds, count: 5);
+
+    final entities = await reducedEntities(sync!);
+    final mergeStateEntities = entities.length;
+
+    return LaunchMetrics(
+      domainMigrationMs: domainMigrationMs,
+      syncOpenMs: syncOpenMs,
+      reprojectionMs: reprojectionMs,
+      conversionsMs: conversionsMs,
+      upgradeWorkMs: upgradeWorkMs,
+      firstWriteReadyMs: firstWriteReadyMs ?? upgradeWorkMs,
+      writeWaitsMs: waits,
+      mergeStateEntities: mergeStateEntities,
+      reprojectedEntityCount: projected,
+      idleWriteWithDrainMs: median(idleWithDrain),
+      idleWriteWithoutDrainMs: median(idleWithoutDrain),
+      retypeMs: retypeMs,
+      foldMs: foldMs,
+      timeContextConversionMs: timeContextConversionMs,
+    );
+  } finally {
+    // **The measurement's own clean-up, on failure as well as on
+    // success.** The caller deletes the store files as soon as this
+    // returns, so the probes have to be stopped and the stores closed
+    // even when the measurement threw.
+    probing = false;
+    final running = probeFuture;
+    if (running != null) {
+      // Settle the probe loop before the stores go away, so a probe
+      // cannot fail on a store that is closing under it. Its own
+      // failure is swallowed by the handler it was given, so it cannot
+      // replace the failure that is already on its way out.
+      //
+      // The wait is bounded: a probe write that never completes must not
+      // hold the clean-up — and the store close — for ever.
+      await running.timeout(_probeSettleTimeout, onTimeout: () {});
+    }
+    container.read(hostedDomainOpCaptureProvider).detach();
+    await openedDomain?.close();
+    await sync?.close();
+    await domainFile?.close();
+    container.dispose();
   }
-
-  final probes = probeLoop();
-
-  await firstQuery;
-  final domainMigrationMs = DateTime.now().difference(t0).inMilliseconds;
-
-  // **Each step's completion is stamped when its own future settles.** The
-  // steps do not finish in the order they are awaited in, so a step that
-  // settled early would otherwise be timed as if it had finished when the
-  // observer got round to it.
-  final hostDoneAt = await hostDone;
-  final syncOpenMs = hostDoneAt.difference(t0).inMilliseconds;
-  final projected = await rebuildFuture;
-  final rebuildDoneAt = await rebuildDone;
-  final reprojectionMs = rebuildDoneAt.difference(t0).inMilliseconds;
-  // The conversions run after the re-projection, so their own time is what
-  // they add to it.
-  final conversionsDoneAt = await conversionsDone;
-  final conversionsMs = conversionsDoneAt.difference(rebuildDoneAt).inMilliseconds;
-  // **All the work is the last step to finish.** The sync host settles on its
-  // own — it awaits the op log's store and `host.start()` — and the
-  // re-projection returns early on a launch with no upgrade, so the host can
-  // be the last thing to settle. "All the work" is therefore the later of the
-  // host and the conversions, so the figure never sits below the host's own
-  // open.
-  final workDoneAt = hostDoneAt.isAfter(conversionsDoneAt)
-      ? hostDoneAt
-      : conversionsDoneAt;
-  final upgradeWorkMs = workDoneAt.difference(t0).inMilliseconds;
-
-  // The waits after the work is over.
-  await Future.delayed(_tailAfterWork);
-  probing = false;
-  await probes;
-
-  // **The write's own cost, on an idle store.** A write on this path waits for
-  // the host's drain (the change is merged into merge state, projected and
-  // reconciled before the write returns). Measured twice: once with the host
-  // attached, and once with the capture detached, so the drain's share of the
-  // wait is visible. What the launch's work adds on top of this is the queueing
-  // the probe waits above.
-  final idleWithDrain =
-      await _timeIdleWrites(container, probeOutcomeIds, count: 5);
-
-  // **What the two per-launch conversions cost on their own.** They run on
-  // every launch, and the launch waits for them, so their own cost is what
-  // separates "the conversions are slow" from "the conversions were waiting for
-  // the first write".
-  final db = container.read(databaseProvider);
-  final retypeStop = Stopwatch()..start();
-  await db.tagDao.retypeRetiredLabelTags();
-  final retypeMs = retypeStop.elapsedMilliseconds;
-  final foldStop = Stopwatch()..start();
-  await db.tagDao.foldDuplicateTags();
-  final foldMs = foldStop.elapsedMilliseconds;
-  final conversionStop = Stopwatch()..start();
-  await convertTimeNamedContextTags(db);
-  final timeContextConversionMs = conversionStop.elapsedMilliseconds;
-
-  container.read(hostedDomainOpCaptureProvider).detach();
-  final idleWithoutDrain =
-      await _timeIdleWrites(container, probeOutcomeIds, count: 5);
-
-  final entities = await reducedEntities(sync!);
-  final mergeStateEntities = entities.length;
-
-  container.read(hostedDomainOpCaptureProvider).detach();
-  await domain.close();
-  await sync!.close();
-  await domainFile?.close();
-  container.dispose();
-
-  return LaunchMetrics(
-    domainMigrationMs: domainMigrationMs,
-    syncOpenMs: syncOpenMs,
-    reprojectionMs: reprojectionMs,
-    conversionsMs: conversionsMs,
-    upgradeWorkMs: upgradeWorkMs,
-    firstWriteReadyMs: firstWriteReadyMs ?? upgradeWorkMs,
-    writeWaitsMs: waits,
-    mergeStateEntities: mergeStateEntities,
-    reprojectedEntityCount: projected,
-    idleWriteWithDrainMs: median(idleWithDrain),
-    idleWriteWithoutDrainMs: median(idleWithoutDrain),
-    retypeMs: retypeMs,
-    foldMs: foldMs,
-    timeContextConversionMs: timeContextConversionMs,
-  );
 }
 
 /// The moment [future] settled.
 Future<DateTime> _settledAt<T>(Future<T> future) =>
     future.then((_) => DateTime.now());
+
+/// Keeps [future]'s failure from arriving as an unhandled error, without
+/// changing what an awaiting caller sees: the failure is still there for
+/// the caller that awaits it, and for the caller that does not, it is
+/// swallowed rather than reported over the failure that matters.
+void _handleFailure(Future<dynamic> future) {
+  unawaited(future.then<void>((_) {}, onError: (Object _) {}));
+}
 
 /// Time [count] writes on an idle store, one after another.
 Future<List<int>> _timeIdleWrites(
