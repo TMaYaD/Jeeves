@@ -1491,7 +1491,12 @@ class _ActionButton extends StatelessWidget {
       label: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label),
+          // The label takes the width it needs and wraps onto a second line
+          // when it needs more than the button has. A plain `Text` here was
+          // laid out without a width limit, so a long label — "Done with this
+          // Capture" on a 320dp screen — ran past the button instead of
+          // wrapping (#1292).
+          Flexible(child: Text(label)),
           if (isPreviouslySelected) ...[
             const SizedBox(width: 8),
             Icon(Icons.check_circle, size: 16, color: iconColor),
