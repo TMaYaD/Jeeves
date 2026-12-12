@@ -389,6 +389,13 @@ class Tags extends Table {
 
   TextColumn get userId => text()();
 
+  /// Set when a Person is removed; null = live.
+  ///
+  /// A removed Person keeps its row, its colour and every link on done and
+  /// trashed Outcomes. The flag only hides it from the lists that offer it
+  /// (issue #1184).
+  DateTimeColumn get removedAt => dateTime().nullable()();
+
   /// The op-log identity. Client-random UUIDv4 by protocol policy
   /// (`sync/ids.dart`) — a Tag id is *not* derived from `(name, type)`.
   @override

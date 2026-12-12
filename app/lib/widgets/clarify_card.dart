@@ -272,9 +272,21 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// old save's `false` would clear the lock the replacement bar's save still
   /// holds, and the host would reopen Back mid-write.
   int _routingInFlight = 0;
-  bool _carveBusy = false;
+
+  /// How many link saves (a merge or a retraction) the n-m Outcome section has
+  /// in flight on this Capture.
+  ///
+  /// A count, not a flag, for the same reason as [_routingInFlight]: the
+  /// section that started a write can be replaced while it is still saving —
+  /// a synced preference can switch the open card between n-m and 1-1 — and
+  /// each section reports its own start and end. With a flag, the old save's
+  /// `false` would clear the lock the replacement section's save still holds,
+  /// and the host would reopen Back mid-write.
+  int _linkSavesInFlight = 0;
 
   bool get _routingBusy => _routingInFlight > 0;
+
+  bool get _carveBusy => _linkSavesInFlight > 0;
 
   bool get _anyCaptureWriteBusy =>
       _makingHabit || _addingToExisting || _routingBusy || _carveBusy;
@@ -290,7 +302,9 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   }
 
   void _onCarveBusy(bool busy) {
-    _carveBusy = busy;
+    _linkSavesInFlight = busy
+        ? _linkSavesInFlight + 1
+        : (_linkSavesInFlight > 0 ? _linkSavesInFlight - 1 : 0);
     if (mounted) setState(() {});
     _emitBusy();
   }
@@ -725,7 +739,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   Future<void> _saveAssignProject(String tagId) async {
     if (!_isCapture) {
       await _reportIfSaveFails(
-        'project',
+        'folder',
         () => _tagNotifier.assignProject(tagId),
       );
       return;
@@ -740,7 +754,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<void> _saveClearProject() async {
     if (!_isCapture) {
-      await _reportIfSaveFails('project', () => _tagNotifier.clearProject());
+      await _reportIfSaveFails('folder', () => _tagNotifier.clearProject());
       return;
     }
     final db = ref.read(databaseProvider);
@@ -1038,7 +1052,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         const SizedBox(height: 20),
 
         if (widget.tagSection == ClarifyTagSection.editablePickers) ...[
-          const ClarifyFieldLabel('PROJECT'),
+          const ClarifyFieldLabel('FOLDER'),
           const SizedBox(height: 8),
           // Project row — single-select; reuse ProjectPickerWidget so styling
           // matches task_detail_screen.dart. Its "No project" state doubles as
@@ -1050,7 +1064,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // are hints, and the picker's other hosts keep today's behaviour.
             onCreateFailed: _isCapture
                 ? null
-                : () => _report(_failedSaveMessage('project')),
+                : () => _report(_failedSaveMessage('folder')),
             onAssign: (t) {
               _draftReplaceOfType(t, projectTags);
               unawaited(_saveAssignProject(t.id));
@@ -1178,6 +1192,13 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
         const ClarifyFieldLabel('PROCESS TO'),
         const SizedBox(height: 12),
+        // A Habit ends the clarify, so nothing else on this Capture may start
+        // beside it: no destination, no verdict.
+        //
+        // `IgnorePointer` stops only *new* hit tests. A finger that went down
+        // on a destination before the save started still delivers its release
+        // to the button it landed on, so the live lock below is what makes
+        // that release a no-op.
         IgnorePointer(
           ignoring: _makingHabit,
           child: ProcessToHandlers(
@@ -1201,6 +1222,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             lastAction: widget.lastAction,
             onAfterRoute: _onAfterRoute,
             onProcessingChanged: _onRoutingBusy,
+            // The live lock is read when the action runs, not when the bar is
+            // built: a tap that began before the Habit save must find the lock
+            // held (#1267).
+            isHostLocked: () => _makingHabit,
             // The Outcome's title is edited in an unsaved controller, so the
             // dialog must read it live rather than from the (stale) subject row —
             // both for display and for the blank-save fallback mirror (§6). On a

@@ -10,6 +10,7 @@ import 'package:jeeves/database/gtd_database.dart'
     show Habit, HabitCheckIn, HabitInactivePeriod;
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/habit_for_day.dart';
+import 'package:jeeves/models/habit_for_day_facts.dart';
 import 'package:jeeves/models/habit_progress.dart';
 
 // Calendar used throughout: Monday 2026-11-02 starts a week; Friday
@@ -334,7 +335,10 @@ void main() {
       final progress = computeHabitProgress(h, day(3));
       expect(progress.todayState, HabitTodayState.notDue);
       expect(
-        isHabitForDay(h, progress, day: day(3), today: day(3)),
+        isHabitForDay(
+          habitForDayFactsOf(h, progress, day(3)),
+          day: day(3),
+        ),
         isFalse,
       );
     });

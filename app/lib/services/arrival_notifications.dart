@@ -15,6 +15,8 @@ import 'dart:math';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../models/habit_commitment.dart' show habitDayKey;
+import '../models/habit_days.dart' show parseHabitDay;
+import '../models/habit_for_day.dart';
 import 'arrival_snapshot.dart';
 import 'arrival_visit_rule.dart';
 import 'vacation_silence_cache.dart' show isSilencedByVacation;
@@ -198,9 +200,14 @@ Future<void> _handleArrivalEventNow({
   // The phone's own calendar day, the same as the Habit days the foreground
   // wrote. The `timezone` package is not initialised in this engine.
   final todayKey = habitDayKey(nowUtc.toLocal());
+  // The Habit is judged on the day the arrival comes on, by the same rule the
+  // Habit notification uses — not by a list of days the foreground worked out
+  // when it last ran.
+  final arrivalDay = parseHabitDay(todayKey);
   final habitTitlesToday = [
     for (final habit in place.dueHabits)
-      if (habit.forDayKeys.contains(todayKey)) habit.title,
+      if (arrivalDay != null && isHabitForDay(habit.rule, day: arrivalDay))
+        habit.title,
   ];
 
   final visits = await files.readVisits();

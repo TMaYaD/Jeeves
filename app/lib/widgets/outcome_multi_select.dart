@@ -19,6 +19,10 @@ import 'project_picker.dart';
 ///
 /// [secondary] is the line under the title, for a surface that has something
 /// to say about the row.
+///
+/// [enabled] is false for a row the user may not tick — an Outcome that is
+/// already in the target of a bulk add, say. The checkbox then shows as
+/// ticked and disabled, and the row does not toggle.
 Widget selectableOutcomeRow({
   Key? key,
   required Todo todo,
@@ -29,6 +33,7 @@ Widget selectableOutcomeRow({
   required VoidCallback? onEnterSelection,
   String? placeName,
   Widget? secondary,
+  bool enabled = true,
 }) {
   return OutcomeRow(
     key: key,
@@ -40,10 +45,10 @@ Widget selectableOutcomeRow({
     dueDate: todo.dueDate,
     placeName: placeName,
     leading: selectionActive
-        ? Checkbox(value: selected, onChanged: (_) => onToggle())
+        ? Checkbox(value: selected, onChanged: enabled ? (_) => onToggle() : null)
         : null,
     trailing: selectionActive ? const SizedBox.shrink() : null,
-    onTap: selectionActive ? onToggle : onOpen,
+    onTap: selectionActive ? (enabled ? onToggle : null) : onOpen,
     onLongPress: selectionActive ? null : onEnterSelection,
   );
 }
@@ -125,7 +130,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
                         .setProjectForOutcomes(selectedIds, tag.id, userId)
                         .ignore(),
                     customChild: const _BarButton(
-                        icon: Icons.folder_outlined, label: 'Project'),
+                        icon: Icons.folder_outlined, label: 'Folder'),
                   ),
                   InkWell(
                     borderRadius: BorderRadius.circular(8),

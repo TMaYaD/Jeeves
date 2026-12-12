@@ -43,8 +43,12 @@ A desired result the user is committed to achieving. The product of clarifying o
 _Avoid_: Todo, Task, Goal
 
 **Project**:
-A name the user gives to a group of Outcomes. An Outcome is assigned to at most one Project, independently of its **Area**. A Project is a name only — not an Outcome, and not a parent of Outcomes (ADR-0050). An Outcome that needs several Actions has no special name.
-_Avoid_: Folder, Initiative, Umbrella; "project" for a multi-Action Outcome
+An Outcome needing more than one Action: GTD's project. Derived, never surfaced (ADR-0003, ADR-0052).
+_Avoid_: "project" for a named group of Outcomes (Folder)
+
+**Folder**:
+A name the user gives a group of Outcomes. An Outcome is in at most one Folder, independent of its **Area**. A Folder is a name only, not an Outcome, not nested (ADR-0052).
+_Avoid_: Initiative, Umbrella; Project (a multi-Action Outcome)
 
 **Action**:
 A physical, visible activity that moves an Outcome forward. A first-class entity with its own identity and lifecycle, distinct from the Outcome it belongs to. An Action carries one of four roles at any time:
@@ -76,23 +80,23 @@ How much an Outcome matters to the user: High, Medium or Low, or none (the defau
 _Avoid_: Importance, Urgency, Rank
 
 **Person**:
-A person the user knows, interacts with, or depends on. Identified by a user-chosen name. A first-class concept independent of any particular Blocker or Outcome — the same Person can be referenced from many Outcomes' PersonBlockers, and from Action text ("call Trixy") regardless of blocking state.
-_Avoid_: Contact, User (User is reserved for an authenticating identity — see Implementation tier), Collaborator
+A person the user knows or depends on, named by the user. First-class, independent of any Blocker or Outcome: one Person can be referenced from many Outcomes' PersonBlockers and Action text. A Person is **removed**, never deleted — removal ends their open waits and hides them from the pickers and lists, except a picker's assigned People and a waiting Outcome; their record stays (REQUIREMENTS).
+_Avoid_: Contact, User (an authenticating identity), Collaborator
 
 **Area** *(of Focus)*:
-A domain of recurring responsibility — Allen's GTD horizon-2 concept. Examples: "Health", "Finance", "Family". A permanent or long-lived categorisation, and **exclusive**: an Outcome belongs to at most one Area, which is what makes an Area-by-Area pass non-overlapping — the Areas plus the Area-less remainder cover everything exactly once. Cross-cutting grouping is **Label**'s job; where you physically are is a **Place**'s. Allen specifies no project↔area membership at all, so the cardinality is a Jeeves choice, not GTD canon (ADR-0025).
-_Avoid_: Category, Topic, Folder, Project (a named group, not a responsibility domain)
+A domain of recurring responsibility — Allen's GTD horizon-2 concept. Examples: "Health", "Finance", "Family". A permanent or long-lived categorisation, and **exclusive**: an Outcome belongs to at most one Area, which is what makes an Area-by-Area pass non-overlapping — the Areas plus the Area-less remainder cover everything exactly once. Cross-cutting grouping is **Label**'s job; where you physically are is a **Place**'s. Allen specifies no project↔area membership, so the cardinality is a Jeeves choice, not GTD canon (ADR-0025).
+_Avoid_: Category, Topic, Project (an Outcome, not a domain)
 
 **Label**:
 A user-defined, free-form grouping, and the system's only cross-cutting one: an Outcome carries any number of Labels, and a Label may span Areas ("urgent-this-week" across Health and Finance). Jeeves-specific, not GTD canon. Where **Area** answers *where does this live*, Label answers *what else is this about* (ADR-0025). Stored as `Tag(type='context')`, the `@` rows; the value predates the name and stays so older Devices read every Label, and `'label'` is retyped on arrival ([SYNC.md](docs/SYNC.md)).
 _Avoid_: Context tag (older copy and code still say it; new surfaces say Label), Tag (the storage shape, not the concept), Bucket, Area (the exclusive home; Label is the cross-cutting one)
 
 **Blocker**:
-Outside-the-user world-state relevant to an Outcome that is unresolved. Attaches to the Outcome (it describes the outcome's situation), and *coexists* with the Outcome's current Action — a Blocker does not preclude a current Action, and the current Action may be the very thing that resolves the Blocker.
+Outside-the-user world-state relevant to an Outcome that is unresolved. Attaches to the Outcome (it describes the outcome's situation), and *coexists* with its current Action — a Blocker does not preclude a current Action, and the current Action may be the very thing that resolves it.
 _Avoid_: Block, Dependency, Constraint (Constraint is reserved for action-level predicates — see Context)
 
 **PersonBlocker**:
-A Blocker whose unresolved world-state is "this Person has not yet acted." References a specific **Person**; existence of the reference is the wait, removal is its resolution. The user-visible list grouping Outcomes-by-Person is called **Waiting For**.
+A Blocker whose unresolved world-state is "this Person has not yet acted." References a specific **Person**; existence of the reference is the wait, removal is its resolution. Outcomes grouped by Person form **Waiting For**.
 _Avoid_: WaitingFor (as an entity name), Wait, PendingPerson
 
 **Context** *(time as TimeContext or a time window; place as a Place)*:
@@ -116,7 +120,7 @@ The act of thinking about an Outcome (or a Capture in its first such act) and co
 _Avoid_: Review, Refresh, Process (Process is the GTD verb but overloaded with UI / queue / batch meanings)
 
 **Organising**:
-The act of placing an Outcome into the user's organisational structure — setting its **Project** or **Area**, adding or removing **Labels**, or any future purely-categorisation linkages. Changes *where* an Outcome belongs without changing *what* it is or what's happening to it. The third sibling alongside **Clarification** (thinking about the Outcome — stamps `last_clarified_at`) and **Engagement** (doing the current Action — produces TimeLogs); Organising neither stamps nor logs. Note: PersonBlocker add/remove looks like Organising at the storage level (it's a Tag link) but is conceptually Clarification, since PersonBlocker is a Blocker on the Outcome, not a categorisation.
+The act of placing an Outcome into the user's organisational structure — setting its **Folder** or **Area**, adding or removing **Labels**, or any future purely-categorisation linkages. Changes *where* an Outcome belongs without changing *what* it is or what's happening to it. The third sibling alongside **Clarification** (thinking about the Outcome — stamps `last_clarified_at`) and **Engagement** (doing the current Action — produces TimeLogs); Organising neither stamps nor logs. Note: PersonBlocker add/remove looks like Organising at the storage level (it's a Tag link) but is conceptually Clarification, since PersonBlocker is a Blocker on the Outcome, not a categorisation.
 _Avoid_: Categorising (narrower — covers only one mode of Organising), Filing, Tagging (Tag is the storage mechanism, not the act)
 
 **Stale** *(derived predicate)*:
@@ -151,7 +155,7 @@ The user engages with the row's *current Action* — but the List contains Outco
 _Avoid_: Next Actions (the list is of Outcomes, not Actions — though "Next Action" remains the user-facing label for the role of the row's current Action), Todo, Ready
 
 **Waiting For**:
-The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person. An Outcome blocked on multiple Persons appears under each Person it is blocked on. **Overlaps with Next when the Outcome has a current Action**: it appears on Next (the Action is doable) *and* under Waiting For (the dependency is real), by design — it surfaces "I can do this *while* waiting" without losing either fact. An actionless PersonBlocked Outcome appears here only, excluded from Next by the rule above.
+The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person. An Outcome blocked on multiple Persons appears under each Person it is blocked on. **Overlaps with Next when the Outcome has a current Action**: it appears on Next (the Action is doable) *and* under Waiting For (the dependency is real), by design — it surfaces "I can do this *while* waiting" without losing either fact. An actionless PersonBlocked Outcome appears here only, excluded from Next.
 _Avoid_: Waiting, Blocked, Pending
 
 **Someday/Maybe**:
@@ -184,14 +188,14 @@ _Avoid_: health score, score, System Health
 - An **Outcome** has at most one *current* **Action** at any time, may have any number of *planned* Actions (the user's externalised "what's next" thinking), and has 0..N *terminated* Actions (done or superseded) over its lifetime.
 - An **Outcome** may have any number of **Blockers** that *coexist* with its current **Action**. The classic case: a PersonBlocker "waiting on Trixy" lives on the Outcome while the current Action reads "follow up with Trixy." Acting on the current Action is what *might* resolve the Blocker; the two are not in opposition.
 - An **Action** belongs to exactly one **Outcome**. Captures reach Actions only indirectly, through the Outcomes they clarify to.
-- An **Outcome** belongs to at most one **Project** and at most one **Area** (each 1:N, independent of the other) and is labelled with zero or more **Labels** (M:N — Label is the cross-cutting annotation).
+- An **Outcome** belongs to at most one **Folder** and one **Area** (each 1:N, independent) and carries zero or more **Labels** (M:N — Label is the cross-cutting annotation).
 - A **PersonBlocker** references exactly one **Person**; one Outcome may have multiple PersonBlockers (waiting on multiple Persons), and one Person may be the subject of PersonBlockers on multiple Outcomes.
 - An **Action** has at most one **Place** (named or a one-time pin) and at most one time (a **Time window** or a **TimeContext**), owned by the Action, not the Outcome.
 - **Only the *current* Action is engageable.** Planned Actions cannot have TimeLogs, do not surface in **Next** / Focus Mode / Today's Plan. They are visible only in the context of their Outcome (where the Outcome's plan — an explicit List of planned Actions — is shown).
 - **Promotion from `planned` to `current` is an explicit clarifying act, never automatic.** When the current Action terminates, the Outcome enters the "no current Action" state until the user re-clarifies and either promotes a planned Action, edits one, or creates a new one.
 - **The plan carries no explicit dependencies.** Ordering among planned Actions is the user's intuition about sequence, not a DAG. The user revises ordering during clarification.
 - **TimeLog** records are attributed to an Action (not an Outcome) — you log time against the specific *action being performed*. An Outcome's total time invested is summed from the TimeLogs of its current and past Actions.
-- **Clarification stamps `last_clarified_at` per micro-act.** The principle: a write stamps iff it constitutes thinking-about-the-Outcome. Stamping writes include Outcome creation; title/notes/Intent/Priority/due-date edits; any Action mutation (create, edit, supersede, promote, demote, reorder, remove); Blocker add/remove (including PersonBlocker, however stored); explicit "still relevant" confirmation; Outcome completion or trashing. Non-stamping writes include merging or deleting a Person from the management list (a bulk edit, not thinking about each Outcome), current Action completion (engagement signal, not clarification), TimeLog writes, and Project / Area / Label changes (organising).
+- **Clarification stamps `last_clarified_at` per micro-act.** The principle: a write stamps iff it constitutes thinking-about-the-Outcome. Stamping writes include Outcome creation; title/notes/Intent/Priority/due-date edits; any Action mutation (create, edit, supersede, promote, demote, reorder, remove); Blocker add/remove (including PersonBlocker, however stored); explicit "still relevant" confirmation; Outcome completion or trashing. Non-stamping writes include merging or removing a Person from the management list (a bulk edit, not thinking about each Outcome), current Action completion (engagement signal, not clarification), TimeLog writes, and Folder / Area / Label changes (organising).
 - **The three Freshness predicates compose freely.** An Outcome may be {Stale + has-current-Action}, {Actionless but with planned Actions}, {Planless and Stale}, etc. Different review surfaces emphasise different combinations — Daily Planning's re-clarify queue surfaces *Stale ∨ Actionless* (the Actionless arm at most once per review interval after the Outcome was last clarified). The predicates are the contract; the surfaces are downstream.
 - **GTD List membership is defined by filter, not by an "ownership" column** — the Lists are implicit projections, so an Outcome's membership in each is decided independently by that List's predicate. Most pairs are disjoint by construction: `Intent` (`next` / `maybe` / `trash`) partitions Next, Someday/Maybe and Trash; `Completion` separates Done from the active set; Inbox is over Captures, so it overlaps no Outcome-bearing list. The one deliberate overlap is **Next ∩ Waiting For**, conditional on having a current Action (see **Next** and **Waiting For**). The Weekly Review wizard's Next-step snapshot applies a stricter per-step person-tag exclusion, to keep its wizard steps disjoint.
 
@@ -202,7 +206,8 @@ _Avoid_: health score, score, System Health
 - **The codebase says "Todo" and "Task" for what the model calls an Outcome.** The rename is unstarted, and `docs/proposals/blockers-and-contexts.md` still uses the old names throughout.
 - The proposal's four long-term states collapse two independent axes into one enum; the code's `intent` column and `done_at` keep them apart.
 - A trivially-actionable Capture ("call John") could in principle skip Outcome creation and land directly as an Action. The model says no — every Capture clarifies through an Outcome.
-- **Project and Area exclusivity are not enforced in storage.** Both are typed Tags linked through `todo_tags`, which carries no `type`, so "at most one" is not expressible as a unique index. Project's rule is held by the writers and the reconciler; Area's by the cutover.
+- **Folder and Area exclusivity are not enforced in storage.** Both are typed Tags linked through `todo_tags`, which carries no `type`, so "at most one" is not a unique index. Folder's rule is held by the writers and the reconciler; Area's by the cutover.
+- **Folder is still `project` in code and storage.** A Folder is a Tag with `type='project'`; its route and code names say project. In code `project` means Folder, not Project.
 
 ### Engagement
 
@@ -451,10 +456,10 @@ _Avoid_: Backup (it recovers keys, not data — data recovery is any surviving d
 What a Device records when the log it was served cannot be reconciled with the chains bound into it, or the keys it holds — a withheld op, a forked stream, a rollback of its own writes, a bad signature. **An accusation standing is not the User being told something is wrong**, and most standing accusations record the app working, not evidence that something of the User's is stuck or lost. **A refusal is never an error to the User** — the bytes were refused, which is the outcome the rule exists to produce. A key not yet arrived is a delivery gap that heals, never an accusation. Kinds, classes and resolution in [docs/SYNC.md](docs/SYNC.md).
 _Avoid_: Sync error (a transport failure of one attempt is not an accusation), Conflict (merge conflicts are resolved by the merge strategy and are not integrity events), Dead Letter (retired vocabulary, for an unrelated mechanism), Rejected op (a rejection is the server's answer to an append, not the receiver's record), Dismiss (silence is not an outcome; alarms are resolved by decisions)
 
-**Tag** *(backs the GTD Core concepts Person, Project, Area and Label)*:
-The shared storage row backing several conceptual entities, discriminated by a `Tag.type` field. Outcome ↔ Tag links are stored in a `TodoTags` join table; the join carries no role information of its own (its semantics depend entirely on the linked Tag's `type`). The user does not think in terms of Tags — they think in the domain entities Tag backs. Physical-world equivalent: a folder, sticky note, or label-maker — a categorisation mechanism, not a domain concept.
+**Tag** *(backs the GTD Core concepts Person, Folder, Area and Label)*:
+The shared storage row backing several conceptual entities, discriminated by a `Tag.type` field. Outcome ↔ Tag links are stored in a `TodoTags` join table, which carries no role information of its own. The user does not think in terms of Tags, but in the domain entities Tag backs. Physical-world equivalent: a sticky note or label-maker — a categorisation mechanism, not a domain concept.
 
-**A Tag has two identities, and only one of them is the primary key.** `id` is the op-log identity, client-random; `(name, type)` is the *user-facing* one — two rows with the same pair are one Person, one Project, one Area or one Label. Two Devices creating the same pair while apart mint two entities for one pair; they fold as the Devices converge. Fold mechanics in [docs/SYNC.md](docs/SYNC.md).
+**A Tag has two identities.** `id` is the op-log identity, client-random; `(name, type)` is the *user-facing* one — two rows with the same pair are one Person, one Folder, one Area or one Label. Two Devices creating the same pair while apart mint two entities for one pair; they fold as the Devices converge. Fold mechanics in [docs/SYNC.md](docs/SYNC.md).
 _Avoid_: (none — Tag is the canonical name for the storage)
 
 **Banner** *(an in-app surface for a Nudge)*:

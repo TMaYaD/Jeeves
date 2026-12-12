@@ -190,6 +190,13 @@ class _CaptureOutcomesSectionState
   /// of the user. A second tap must not open a second one.
   bool _addingToExisting = false;
 
+  /// True while a destination or the closing verdict is being saved.
+  ///
+  /// The bar's own writes reach the host through [onRoutingBusyChanged]; this
+  /// is the same window read from the other side, so the form and the list
+  /// can hold while it lasts.
+  bool _routing = false;
+
   /// Set when one of those writes fails, cleared when the next one starts.
   String? _error;
 
@@ -211,6 +218,22 @@ class _CaptureOutcomesSectionState
   /// [CaptureOutcomesSection.isHostLocked], read live at the moment an action
   /// runs.
   bool get _hostLocked => widget.isHostLocked?.call() ?? false;
+
+  /// True while a link to an Outcome is being added or removed.
+  ///
+  /// One tap must do one thing: while a link is written, no destination and no
+  /// verdict may start beside it. A destination would carve a second Outcome
+  /// out of the title being typed, and the Capture would gain two Outcomes
+  /// from one gesture.
+  bool get _linking => _busy || _addingToExisting;
+
+  /// True while the host holds its lock or a destination is being saved.
+  ///
+  /// The form and the list must not be edited while either holds: text typed
+  /// during a destination save would be lost when the carve collapses the
+  /// form, and a retraction beside a carve would detach an Outcome the carve
+  /// had just made.
+  bool get _formLocked => _hostLocked || _routing;
 
   @override
   void dispose() {
@@ -258,7 +281,7 @@ class _CaptureOutcomesSectionState
   /// nothing. The `_busy` reset stays in the `finally` so a throw cannot latch
   /// the surface shut.
   Future<void> _run(Future<void> Function() write) async {
-    if (_busy || _hostLocked) return;
+    if (_linking || _formLocked) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -284,8 +307,14 @@ class _CaptureOutcomesSectionState
   /// verdict does that — so a saved draft collapses the form and lets the
   /// Outcome join the list.
   Future<void> _addToExisting({String? outcomeId}) async {
-    if (_busy || _hostLocked || _addingToExisting) return;
-    _addingToExisting = true;
+    if (_linking || _formLocked) return;
+    setState(() => _addingToExisting = true);
+    // The host learns that a link is being written, so it can shut what must
+    // not overlap it — the Habit button in particular. The signal has to be
+    // truthful, so nothing else may report a link write while this one runs:
+    // [_run] refuses to start beside it, and this refuses to start beside a
+    // [_run].
+    widget.onBusyChanged?.call(true);
     try {
       var id = outcomeId;
       if (id == null) {
@@ -311,7 +340,20 @@ class _CaptureOutcomesSectionState
       _resetForm(open: false);
     } finally {
       _addingToExisting = false;
+      if (mounted) setState(() {});
+      // Reported even when this surface is gone: the host counts the signal.
+      widget.onBusyChanged?.call(false);
     }
+  }
+
+  /// The bar's in-flight state, read back into this surface so the form and
+  /// the list hold while a destination is saved.
+  void _onRoutingBusy(bool busy) {
+    _routing = busy;
+    if (mounted) setState(() {});
+    // The host counts these signals, so the forward must happen even when
+    // this surface has already gone.
+    widget.onRoutingBusyChanged?.call(busy);
   }
 
   /// Retracts this Capture's claim on [outcomeId] — deleting it when this
@@ -409,7 +451,7 @@ class _CaptureOutcomesSectionState
   /// the form: with the form collapsed there is nothing to add to.
   Widget _afterSomedaySlot() {
     final add = AddToExistingOutcomeButton(
-      enabled: !_busy,
+      enabled: !_linking && !_routing,
       onTap: () => unawaited(_addToExisting()),
     );
     final host = widget.afterSomeday;
@@ -466,7 +508,7 @@ class _CaptureOutcomesSectionState
                   _linkedOutcomeRow(
                     key: Key('linked_outcome_${item.outcome.id}'),
                     item: item,
-                    enabled: !_busy,
+                    enabled: !_busy && !_routing,
                     onRetract: () => _retract(item.outcome.id),
                   ),
               ],
@@ -476,9 +518,9 @@ class _CaptureOutcomesSectionState
         ],
         if (!formOpen)
           _AddOutcomeCall(
-            enabled: !_busy,
+            enabled: !_busy && !_routing,
             onTap: () {
-              if (_hostLocked) return;
+              if (_formLocked) return;
               _resetForm(open: true);
             },
           ),
@@ -486,32 +528,32 @@ class _CaptureOutcomesSectionState
           _NewOutcomeForm(
             titleCtrl: _titleCtrl,
             notesCtrl: _notesCtrl,
-            enabled: !_busy,
+            enabled: !_busy && !_routing,
             energyLevel: _energyLevel,
             onEnergy: (level) {
-              if (_hostLocked) return;
+              if (_formLocked) return;
               setState(() => _energyLevel = level);
             },
             priority: _priority,
             onPriority: (level) {
-              if (_hostLocked) return;
+              if (_formLocked) return;
               setState(() => _priority = level);
             },
             timeEstimate: _timeEstimate,
             onEstimate: (m) {
-              if (_hostLocked) return;
+              if (_formLocked) return;
               setState(() => _timeEstimate = m);
             },
             dueDate: _dueDate,
             onPickDate: () async {
-              if (_hostLocked) return;
+              if (_formLocked) return;
               final picked = await _pickDate();
               if (picked != null && mounted) {
                 setState(() => _dueDate = picked);
               }
             },
             onClearDate: () {
-              if (_hostLocked) return;
+              if (_formLocked) return;
               setState(() => _dueDate = null);
             },
             onTitleChanged: _onTitleChanged,
@@ -526,7 +568,7 @@ class _CaptureOutcomesSectionState
                       for (final m in _matches)
                         if (!linkedIds.contains(m.id)) m,
                     ],
-                    enabled: !_busy,
+                    enabled: !_busy && !_routing,
                     onMerge: (match) =>
                         unawaited(_addToExisting(outcomeId: match.id)),
                   ),
@@ -550,8 +592,11 @@ class _CaptureOutcomesSectionState
           titleIsBlank: _titleIsBlank,
           onCarved: _onCarved,
           onCompleted: widget.onCompleted,
-          onRoutingBusyChanged: widget.onRoutingBusyChanged,
-          isHostLocked: widget.isHostLocked,
+          onRoutingBusyChanged: _onRoutingBusy,
+          // The bar reads its lock live, so a tap whose finger went down
+          // before a link write started is a no-op too.
+          isHostLocked: () => _hostLocked || _linking,
+          linking: _linking,
           afterSomeday: formOpen ? _afterSomedaySlot() : widget.afterSomeday,
         ),
       ],
@@ -925,6 +970,7 @@ class _RoutingAndVerdict extends StatelessWidget {
     required this.onCompleted,
     this.onRoutingBusyChanged,
     this.isHostLocked,
+    this.linking = false,
     this.afterSomeday,
   });
 
@@ -951,6 +997,13 @@ class _RoutingAndVerdict extends StatelessWidget {
 
   /// See [CaptureOutcomesSection.isHostLocked].
   final bool Function()? isHostLocked;
+
+  /// True while a link to an Outcome is being added or removed.
+  ///
+  /// While it holds, no destination and no verdict may start: one tap must
+  /// do one thing. The bar's own live lock refuses the tap as well, so a
+  /// finger that was already down when the link write started is a no-op too.
+  final bool linking;
 
   /// A host-owned button drawn just after Someday's place in the order. See
   /// [ProcessToHandlers.afterSomeday].
@@ -1004,6 +1057,9 @@ class _RoutingAndVerdict extends StatelessWidget {
         // way to finish would make the surface a dead end. Completing is safe
         // either way — it stamps the Capture and destroys nothing.
         if (outcomesPending) ProcessAction.completeCapture,
+        // A link write owns the Capture for as long as it lasts: no
+        // destination and no verdict may start beside it.
+        if (linking) ...ProcessAction.values,
       },
       afterSomeday: afterSomeday,
       onProcessingChanged: onRoutingBusyChanged,

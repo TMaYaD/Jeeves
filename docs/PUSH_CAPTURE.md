@@ -147,5 +147,5 @@ adb shell "content insert --uri content://loonyb.in.jeeves.captures/inbox --bind
 A refused send prints `Error while accessing provider`. The `content` tool's exit
 code is not reliable, so judge by its output.
 
-The Capture is queued in the app's `files/share_inbox` and lands in the Inbox
-the next time Jeeves is opened or returns to the foreground.
+The Capture is queued in the app's `files/share_inbox`. It lands in the Inbox at
+once while Jeeves is running, and the next time Jeeves is opened otherwise.

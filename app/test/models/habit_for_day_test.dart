@@ -8,6 +8,7 @@ import 'package:jeeves/database/gtd_database.dart'
     show Habit, HabitCheckIn, HabitInactivePeriod;
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/habit_for_day.dart';
+import 'package:jeeves/models/habit_for_day_facts.dart';
 import 'package:jeeves/models/habit_progress.dart';
 
 var _sequence = 0;
@@ -60,10 +61,8 @@ final _today = DateTime.utc(2026, 11, 20);
 DateTime _day(int dayOfMonth) => DateTime.utc(2026, 11, dayOfMonth);
 
 bool _isFor(HabitHistory history, DateTime day) => isHabitForDay(
-      history,
-      computeHabitProgress(history, _today),
+      habitForDayFactsOf(history, computeHabitProgress(history, _today), _today),
       day: day,
-      today: _today,
     );
 
 void main() {
@@ -117,6 +116,19 @@ void main() {
     expect(_isFor(history, _day(25)), isTrue); // Wednesday
   });
 
+  test('a Habit is for no day before the day the facts were taken', () {
+    final history = HabitHistory(
+      habit: _habit('h'),
+      commitments: [_commitment('h')],
+      // A Check-in before today is taken off the facts, so the facts say
+      // nothing about that day.
+      checkIns: [_checkIn('h', '2026-11-19')],
+    );
+
+    expect(_isFor(history, _day(19)), isFalse);
+    expect(_isFor(history, _today), isTrue);
+  });
+
   test('a Habit is for no Vacation day, and is back the day after', () {
     final history = HabitHistory(
       habit: _habit('h'),
@@ -154,5 +166,108 @@ void main() {
     expect(_isFor(history, _today), isFalse);
     expect(_isFor(history, _day(22)), isFalse); // Sunday, same week
     expect(_isFor(history, _day(23)), isTrue); // next Monday
+  });
+
+  group('a day long after today', () {
+    // Ten days after Friday 20 November 2026 is Monday 30 November 2026.
+    final later = DateTime.utc(2026, 11, 30);
+
+    test('an every-day Habit is for it', () {
+      final history = HabitHistory(
+        habit: _habit('h'),
+        commitments: [_commitment('h')],
+      );
+
+      expect(_isFor(history, later), isTrue);
+    });
+
+    test('a chosen-weekdays Habit is for it only on its weekday', () {
+      final history = HabitHistory(
+        habit: _habit('h'),
+        commitments: [
+          _commitment(
+            'h',
+            repeatKind: HabitRepeatKind.chosenWeekdays,
+            chosenWeekdays: [1, 3],
+          ),
+        ],
+      );
+
+      expect(_isFor(history, later), isTrue); // Monday
+      expect(_isFor(history, DateTime.utc(2026, 12, 1)), isFalse); // Tuesday
+      expect(_isFor(history, DateTime.utc(2026, 12, 2)), isTrue); // Wednesday
+    });
+
+    test('a 3-per-week Habit that reached 3 this week is for a later week',
+        () {
+      final history = HabitHistory(
+        habit: _habit('h'),
+        commitments: [
+          _commitment('h',
+              repeatKind: HabitRepeatKind.timesPerWeek, timesPerPeriod: 3),
+        ],
+        checkIns: [
+          _checkIn('h', '2026-11-16'),
+          _checkIn('h', '2026-11-17'),
+          _checkIn('h', '2026-11-18'),
+        ],
+      );
+
+      expect(_isFor(history, later), isTrue);
+    });
+  });
+
+  group('the facts', () {
+    test('drop what cannot matter on today or a later day', () {
+      final history = HabitHistory(
+        habit: _habit('h'),
+        commitments: [_commitment('h')],
+        inactivePeriods: [_pause('h', '2026-11-10', until: '2026-11-15')],
+        checkIns: [_checkIn('h', '2026-11-12')],
+      ).withVacationDays({'2026-11-13'});
+
+      final facts = habitForDayFactsOf(
+        history,
+        computeHabitProgress(history, _today),
+        _today,
+      );
+
+      expect(facts.todayKey, '2026-11-20');
+      expect(facts.inactiveSpans, isEmpty);
+      expect(facts.checkInDayKeys, isEmpty);
+      expect(facts.vacationDayKeys, isEmpty);
+    });
+
+    test('answer the same as the whole history for today and the days after',
+        () {
+      final history = HabitHistory(
+        habit: _habit('h'),
+        commitments: [_commitment('h')],
+        inactivePeriods: [_pause('h', '2026-11-10', until: '2026-11-15')],
+        checkIns: [_checkIn('h', '2026-11-12')],
+      ).withVacationDays({'2026-11-13'});
+      final progress = computeHabitProgress(history, _today);
+      final trimmed = habitForDayFactsOf(history, progress, _today);
+      // The same facts, with nothing taken off.
+      final untrimmed = HabitForDayFacts(
+        todayKey: '2026-11-20',
+        openToday: progress.todayState == HabitTodayState.notYet,
+        periodCountToday: progress.periodCount,
+        commitments: history.commitments,
+        inactiveSpans: [
+          for (final period in history.inactivePeriods)
+            (startsOn: period.startsOn, endsBefore: period.endsBefore),
+        ],
+        checkInDayKeys: {for (final checkIn in history.checkIns) checkIn.countsForDay},
+        vacationDayKeys: history.vacationDays,
+      );
+
+      for (var offset = 0; offset <= 30; offset++) {
+        final day = DateTime.utc(2026, 11, 20 + offset);
+        expect(isHabitForDay(trimmed, day: day),
+            isHabitForDay(untrimmed, day: day),
+            reason: 'the day $day');
+      }
+    });
   });
 }

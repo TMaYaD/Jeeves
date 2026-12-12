@@ -159,7 +159,7 @@ a different meaning uses a different glyph.
     currently looking at*. The genuine sites: add a planned Action and add a
     context tag on task detail (`task_detail_screen.dart`), carve and merge an
     Outcome in the clarify surface (`capture_outcomes_section.dart`), and the
-    project and person-tag pickers. Never for capture — capture is global, and a
+    folder and person-tag pickers. Never for capture — capture is global, and a
     `+` in the title bar reads as "add an item *here*".
 *   **`Icons.move_to_inbox`** (filled) — the global **Capture** action, pinned in
     the title bar (`capture_action.dart`). The glyph names the destination: a
@@ -329,7 +329,7 @@ Left to right:
     — the leading renders visually disabled (`onPressed: null`) rather than
     tappable (Clarify does this while `_routing`).
 *   **overline** — the small label, with an optional icon, that sits above the
-    title and names what the title belongs to: the project above a task title,
+    title and names what the title belongs to: the folder above a task title,
     the ceremony above a step title. 12px, w600, 0.8 letter-spacing, grey
     `#6B7280`. Optional; when absent the bar is one row shorter.
 *   **title** — a plain string, 20px w700 `#1A1A2E`, one line, ellipsised. It
@@ -386,7 +386,7 @@ any chip in the bar are 4px, never pills.
 
 ## Interaction Patterns
 
-### Managing tags, projects and people
+### Managing tags, folders and people
 Settings → Manage opens one list per kind (row: name, active-Outcome count);
 tapping a row opens a bottom sheet with Rename, Merge into…, Delete and — for
 tags only — Recolour. Merge targets are the same kind only. Merge and delete
@@ -394,7 +394,7 @@ confirm in a dialog that says what happens to the Outcomes and that it cannot
 be undone.
 
 ### Named time windows
-Settings → Manage lists the user's named time windows beside the label, project and people lists.
+Settings → Manage lists the user's named time windows beside the label, folder and people lists.
 
 | Element | Contract |
 |---|---|
@@ -422,7 +422,7 @@ A right-side end drawer headed Filter, with Clear all beside it. Energy: bolt he
 ### Long-press multi-select
 Lists that surface batchable actions enter a multi-select mode on **long-press**, mirroring the long-press affordance the tag cloud uses for tag management. Once selection mode is active, a **contextual bar** appears immediately above the list (not in the screen-level app bar, which the shared title bar owns) showing the selected count, a per-batch preview where relevant (e.g. total planned time), a "Select all" shortcut, a Clear (×) button, and a primary commit button. Cards in selection mode replace per-row trailing actions with a leading checkbox; tapping a card toggles its membership. Deselecting the last item auto-exits the mode. Each selection toggle fires a light haptic.
 
-This pattern is used on Step 5 (Build Today's Plan) of the Daily Planning ritual (commit button "Add to Today") and on the Next, Someday/Maybe, Waiting For and Project lists, where the bar offers Project, Tags and Status for every selected Outcome. Done, Trash and NOW do not enter the mode.
+This pattern is used on Step 5 (Build Today's Plan) of the Daily Planning ritual (commit button "Add to Today") and on the Next, Someday/Maybe, Waiting For and Folder lists, where the bar offers Folder, Tags and Status for every selected Outcome. Done, Trash and NOW do not enter the mode.
 
 ### Capacity bar — two-tone fill
 The Plan Summary capacity bar fills in two segments. Minutes from Outcomes with a real time estimate render in the load-status tone — green (`#16A34A`) at or below 0.8 of available time, amber (`#F59E0B`) up to 1.0, red (`#DC2626`) over — keyed off the *combined* ratio so the warn/over thresholds are unchanged. Minutes contributed by selected Outcomes that carry **no** estimate (counted at the configurable default, see REQUIREMENTS Daily Planning Step 5) render immediately after them as a lighter-blue segment (`#93C5FD`, Tailwind blue-300 — same family as the Daily Planning accent `#2563EB`). The lighter blue marks that provenance; the estimate-less cards themselves look exactly like any other card (no chip). When nothing is counted at the default the bar is a single status-tone fill, unchanged. The bar keeps its 10px height, 4px corner radius, and `#E5E7EB` track.
@@ -444,7 +444,7 @@ A Plan entry's suggested time, drawn at the day's scale: 1.2 px a minute in the 
 | Sprint count | The meta line ends with the Outcome's Sprints and their time: "2 sprints · 46m". A running Sprint counts the time since it started. A tile too short for a meta line shows the count beside its title, and drops it when the tile is too narrow for the count and the title both; the title keeps its room at the text size in force, so the count gives way first. |
 
 ### Outcome peek sheet
-On the Daily Planning Plan Summary step, a plain **tap** on any card (Today's Plan, Up Next, or Skipped) opens the **Outcome peek** — a bottom sheet (`OutcomePeekSheet`, `app/lib/widgets/outcome_peek_sheet.dart`) that reads as a viewer and edits in place. Title and notes are borderless fields saved on focus loss and flushed on dismissal; energy, time estimate and due date are tappable chips; below them sit the context tags, the Waiting For people and the Plan. The sheet reuses the Task Detail editors (`outcome_attribute_editors.dart`, `outcome_plan_section.dart`) and writes through `TaskDetailNotifier`, so stamping and the deleted-Outcome guard behave as on the detail screen. The **Time context** chip (`time_context_sheet.dart`, also at the end of the Task Detail attribute strip) shows the current Action's time — a named window's name, or a quiet `Time context`; it opens a sheet offering the user's named windows beside the one-time From date, day chips and Between range, with a Save that is disabled while the value is invalid and `Clear time context`. Time logged stays read-only, summed from `time_logs`. Status changes and project assignment are deliberately not offered, and Areas and Labels have no editor in the app yet.
+On the Daily Planning Plan Summary step, a plain **tap** on any card (Today's Plan, Up Next, or Skipped) opens the **Outcome peek** — a bottom sheet (`OutcomePeekSheet`, `app/lib/widgets/outcome_peek_sheet.dart`) that reads as a viewer and edits in place. Title and notes are borderless fields saved on focus loss and flushed on dismissal; energy, time estimate and due date are tappable chips; below them sit the context tags, the Waiting For people and the Plan. The sheet reuses the Task Detail editors (`outcome_attribute_editors.dart`, `outcome_plan_section.dart`) and writes through `TaskDetailNotifier`, so stamping and the deleted-Outcome guard behave as on the detail screen. The **Time context** chip (`time_context_sheet.dart`, also at the end of the Task Detail attribute strip) shows the current Action's time — a named window's name, or a quiet `Time context`; it opens a sheet offering the user's named windows beside the one-time From date, day chips and Between range, with a Save that is disabled while the value is invalid and `Clear time context`. Time logged stays read-only, summed from `time_logs`. Status changes and folder assignment are deliberately not offered, and Areas and Labels have no editor in the app yet.
 
 Opening, editing or dismissing never selects, skips or otherwise touches the pick-up state, and an unedited open writes nothing. An edit can change what Up Next shows — a higher energy than the day's level, or a delegate on an Outcome with no current Action, drops it from the pool — without changing any selection. The modal sits over the never-unmounted list, so scroll and selection are preserved.
 
@@ -580,9 +580,9 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 
 | Surface / source | Fields | Layout / representation contract | Interactions |
 |---|---|---|---|
-| Task detail — `screens/task_detail/task_detail_screen.dart` | Project, status, title, attributes, contexts, people, Plan, History, notes, reminders, captured-from | Full Outcome detail | Autosave edits; status menu; attribute editors |
+| Task detail — `screens/task_detail/task_detail_screen.dart` | Folder, status, title, attributes, contexts, people, Plan, History, notes, reminders, captured-from | Full Outcome detail | Autosave edits; status menu; attribute editors |
 | Peek — `widgets/outcome_peek_sheet.dart` | Title, Priority, energy, estimate, logged time, due, contexts, people, Plan, notes | Bottom-sheet Outcome detail | Edit in place; close |
-| Clarify — `widgets/clarify_card.dart` | Title, notes, project, labels, Priority, energy, estimate, due, process-to | Outlined form; shared labels and estimate picker | Capture draft or Outcome autosave, reporting failed saves; process-to routing |
+| Clarify — `widgets/clarify_card.dart` | Title, notes, folder, labels, Priority, energy, estimate, due, process-to | Outlined form; shared labels and estimate picker | Capture draft or Outcome autosave, reporting failed saves; process-to routing |
 | DPR plan summary — `screens/planning/steps/plan_summary_step.dart` | Title, off-Up-Next reason ("Not open before Evening Shutdown" for a time-gated Outcome), estimate, energy | Framed `OutcomeRow`; Up Next rows carry a `schedule` glyph with "from HH:MM" when the time opens later today; checkbox and selection controls | Peek, long-press selection, Select/Skip/Undo |
 | Re-clarify prompt — `widgets/reclarify_prompt_sheet.dart` | Heading, lead, four verdicts (Outcome achieved / More to do… / Waiting on someone… / Defer) | Bottom sheet; the shared `ProcessToHandlers` bar | Defer opens the chooser (`widgets/defer_chooser_sheet.dart`); More to do… opens the next-action dialog |
 | DPR re-clarify — `screens/planning/steps/task_review_step.dart` | Hint, title, notes, current Action | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | `ProcessToHandlers` |
@@ -593,7 +593,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Weekly review — `screens/periodic_review/steps/list_review_step.dart` | Banner, people, title, current Action, notes, coming-week time (Next step) | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Injected `ProcessToHandlers` |
 | Focus — `screens/focus_screen.dart` | Title, due, estimate, sprint hint, added-during-the-day tag; carried-over: muted title, estimate | Flat `OutcomeRow`, trailing Start/status | Open detail; Start/Resume |
 | Search — `screens/search/widgets/search_result_tile.dart` | Title, snippet, match hint, status | Flat `OutcomeRow` | Capture → clarify; Outcome → detail |
-| GTD lists / Project / Waiting For (grouped by person) — `screens/common/gtd_list_screen.dart` | Title, energy, estimate, due when set; Next adds the Place name | Flat `OutcomeRow` | Open detail; long-press multi-selects |
+| GTD lists / Folder / Waiting For (grouped by person) — `screens/common/gtd_list_screen.dart` | Title, energy, estimate, due when set; Next adds the Place name | Flat `OutcomeRow` | Open detail; long-press multi-selects |
 | Time page — `screens/time_page/time_page_screen.dart` | Title, marker (On Next, or when the time opens) | Grouped `OutcomeRow`, one group per named window then one-time | Open detail; long-press multi-selects |
 | Places — `screens/place_page/place_page_screen.dart` | Place name, Outcome or Habit, and a marker: "On Next", "Elsewhere" or "Habit"; a "Near each other" line over a group of two or more | Grouped by the Places that are near each other; inside a group, the Places in name order, then the pins, each under its own name | Open detail; long-press multi-selects |
 | Location-unknown line — [`location_unknown_line.dart`](../app/lib/widgets/location_unknown_line.dart) | One calm line from a pool, drawn once, and "Allow location" only where the permission is refused | Above the Next list, only when an Outcome on Next has a Place | Ask again, or open the app's settings where the OS will not ask |
@@ -607,8 +607,8 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 
 | Surface | Difference | Reason |
 |---|---|---|
-| Task detail | Project and status above; History, reminders and captured-from below | The full record lives here. |
-| Peek | No project or status control | Peeking must not change pick-up state. |
+| Task detail | Folder and status above; History, reminders and captured-from below | The full record lives here. |
+| Peek | No folder or status control | Peeking must not change pick-up state. |
 | Clarify | Outlined fields, required title, inline pickers; draft for Captures; routing sets status | Clarification is a form. |
 | Clarify due picker | Today through +365 days | A new deadline is not set in the past. |
 | Waiting For sheet follow-up | Optional `Follow up from <date>` row on the routing bar's sheet; same bounds as the Time context From picker; × clears | A wait can carry a date to come back on. |

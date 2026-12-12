@@ -30,6 +30,7 @@ import '../../models/ceremony_item_cost.dart';
 import '../../models/clarify_tally.dart';
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
+import '../../providers/ceremony_item_costs_provider.dart';
 import '../../providers/periodic_review_provider.dart';
 import '../../providers/periodic_review_ranker.dart';
 import '../../providers/periodic_review_settings_provider.dart';
@@ -243,9 +244,9 @@ class _PeriodicReviewScreenState
   }
 
   /// The duration-estimate intro (#486): a real first step excluded from the
-  /// progress count. The estimate is `2 min × inbox Captures + 30 s ×
-  /// Outcomes`, sourced from the navs the mount preloads — loading until all
-  /// report `isLoaded`.
+  /// progress count. The estimate is the learned cost per item kind applied to
+  /// the inbox Captures and the Outcomes, sourced from the navs the mount
+  /// preloads — loading until all report `isLoaded`.
   WizardStep _introStep(
     PeriodicReviewState state,
     PeriodicReviewNotifier notifier,
@@ -256,7 +257,7 @@ class _PeriodicReviewScreenState
         state.nextNav.isLoaded &&
         state.somedayNav.isLoaded;
     final itemCount = state.itemCount;
-    final itemsCost = state.itemsCost;
+    final itemsCost = state.itemsCostAt(ref.watch(ceremonyItemCostsProvider));
     final estimate = allLoaded
         ? IntroEstimateReady(
             rawMinutes: ceremonyCostMinutesRoundedUp(itemsCost),

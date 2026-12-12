@@ -615,6 +615,141 @@ void main() {
       expect(find.textContaining('Saved, but finishing up failed.'),
           findsOneWidget);
     });
+    /// Runs the two-finger gesture on [label] and checks that the release
+    /// writes nothing, and that the controls work again once the Habit save
+    /// has settled.
+    ///
+    /// [settle] ends the parked Habit save: a failure, or a success.
+    ///
+    /// [habitSaved] says what the parked save reports once it settles: a real
+    /// Habit id (the success path), or `null` (the user backed out). A failure
+    /// settles with an error, so the save reports nothing at all.
+    Future<void> heldReleaseWritesNothing(
+      WidgetTester tester, {
+      required String label,
+      required bool habitSaved,
+      required void Function(Completer<void> gate) settle,
+    }) async {
+      // The destination and the Habit button must both be on screen for the
+      // two fingers to land on them.
+      tester.view.physicalSize = const Size(1200, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final capture = await _insertCapture(db, id: 'x', title: 'Stretch');
+      final gate = Completer<void>();
+      String? madeHabitId;
+      await tester.pumpWidget(_captureHarness(
+        db,
+        capture: capture,
+        // The parked save settles only when [gate] completes. It reports a
+        // real Habit id when the save succeeds, and `null` when the user
+        // backs out — the two are different paths, and the host is told which
+        // one happened.
+        onMakeHabit: ({required title, notes}) async {
+          await gate.future;
+          return habitSaved ? 'h1' : null;
+        },
+        onHabitMade: (habitId) async => madeHabitId = habitId,
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      expect(find.text(label), findsOneWidget);
+      expect(find.text('Make it a Habit'), findsOneWidget);
+
+      // One finger rests on the control, the other starts the Habit save.
+      final held =
+          await tester.startGesture(tester.getCenter(find.text(label)));
+      await _pumpFrames(tester, frames: 3);
+      await tester.tap(find.text('Make it a Habit'));
+      await _pumpFrames(tester, frames: 5);
+
+      // The first finger lifts inside the save window: its release still
+      // reaches the control it landed on.
+      await held.up();
+      await _pumpFrames(tester, frames: 5);
+
+      expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull,
+          reason: 'no verdict may start beside the Habit save');
+      expect(await db.captureDao.outcomeIdsForCapture('x'), isEmpty,
+          reason: 'no destination may start beside the Habit save');
+
+      // Held, not disabled: once the save has settled the controls work again.
+      settle(gate);
+      await _pumpFrames(tester, frames: 10);
+
+      // The host is told the Habit id on a real success, and nothing on a
+      // back-out or a failure.
+      expect(madeHabitId, habitSaved ? 'h1' : null);
+
+      await tester.tap(find.text('Someday'));
+      await _pumpFrames(tester, frames: 10);
+      expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNotNull);
+    }
+
+    // Blocking the pointer only stops *new* hit tests: a tap whose finger went
+    // down before the Habit save started still delivers its release to the
+    // button it landed on. So the lock has to be read when the action runs.
+    testWidgets(
+        'a tap already under the finger on a destination does not start while '
+        'a Habit is being saved', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Someday',
+        habitSaved: false,
+        settle: (gate) => gate.completeError(StateError('habit write failed')),
+      );
+    });
+
+    testWidgets(
+        'a tap already under the finger on the closing verdict does not start '
+        'while a Habit is being saved', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Discard Capture',
+        habitSaved: false,
+        settle: (gate) => gate.completeError(StateError('habit write failed')),
+      );
+    });
+
+    testWidgets(
+        'a tap already under the finger on a destination does not start while '
+        'a Habit is being saved, and the destination works again once the save '
+        'succeeds', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Someday',
+        habitSaved: true,
+        settle: (gate) => gate.complete(),
+      );
+    });
+
+    testWidgets(
+        'a tap already under the finger on the closing verdict does not start '
+        'while a Habit is being saved, and the destination works again once the '
+        'save succeeds', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Discard Capture',
+        habitSaved: true,
+        settle: (gate) => gate.complete(),
+      );
+    });
+
+    // The user backs out of the Habit save: the host reports no Habit id, so
+    // the card keeps its draft and stays usable.
+    testWidgets(
+        'a tap already under the finger on a destination does not start while '
+        'a Habit is being saved, and the destination works again when the user '
+        'backs out of the save', (tester) async {
+      await heldReleaseWritesNothing(
+        tester,
+        label: 'Someday',
+        habitSaved: false,
+        settle: (gate) => gate.complete(),
+      );
+    });
+
   });
 
   group('ClarifyCard — Add to an existing Outcome (#1191)', () {
@@ -1301,17 +1436,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('PROJECT'), findsOneWidget);
+      expect(find.text('FOLDER'), findsOneWidget);
       expect(find.text('LABELS'), findsOneWidget);
       // Project picker's optional-state affordance.
-      expect(find.text('No project'), findsOneWidget);
+      expect(find.text('No folder'), findsOneWidget);
       // Context picker's "add a tag" placeholder chip.
       expect(find.byKey(const Key('context_tag_picker_add')), findsOneWidget);
 
       // The order is the point: the Project picker sits under PROJECT and the
       // Label picker under LABELS. Without it, a single heading over both
       // pickers would still pass the two assertions above.
-      final projectHeadingY = tester.getTopLeft(find.text('PROJECT')).dy;
+      final projectHeadingY = tester.getTopLeft(find.text('FOLDER')).dy;
       final projectPickerY =
           tester.getTopLeft(find.byType(ProjectPickerWidget)).dy;
       final labelsHeadingY = tester.getTopLeft(find.text('LABELS')).dy;
@@ -1320,6 +1455,10 @@ void main() {
       expect(projectHeadingY, lessThan(projectPickerY));
       expect(projectPickerY, lessThan(labelsHeadingY));
       expect(labelsHeadingY, lessThan(labelPickerY));
+
+      // No visible copy of the old word is left on the card.
+      expect(find.textContaining(RegExp('project', caseSensitive: false)),
+          findsNothing);
     });
 
     testWidgets('assigning a context tag persists via DAO and renders selected',
@@ -1385,7 +1524,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Open the project picker dialog and select the project.
-      await tester.tap(find.text('No project'));
+      await tester.tap(find.text('No folder'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Website').last);
       await tester.pumpAndSettle();
@@ -1495,9 +1634,9 @@ void main() {
       await expectInvariants();
 
       // Assign project (scroll back up past the open tag cloud).
-      await tester.scrollUntilVisible(find.text('No project'), -200,
+      await tester.scrollUntilVisible(find.text('No folder'), -200,
           scrollable: find.byType(Scrollable).first);
-      await tester.tap(find.text('No project'));
+      await tester.tap(find.text('No folder'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Website').last);
       await tester.pumpAndSettle();
@@ -1507,7 +1646,7 @@ void main() {
       // Clear project.
       await tester.tap(find.text('Website'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove project'));
+      await tester.tap(find.text('Remove folder'));
       await tester.pumpAndSettle();
       await refreshTags(tester, 'orth-$intent');
       await expectInvariants();
@@ -1649,7 +1788,7 @@ void main() {
         await tester.tap(find.text('Beta').last);
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
         final joined = await _joinedTagIds(db, 't-proj-switch-fails');
         expect(joined, contains('p1'),
@@ -1684,10 +1823,10 @@ void main() {
         await failWritesTo(db, 'todo_tags', 'DELETE');
         await tester.tap(find.text('Alpha'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Remove project'));
+        await tester.tap(find.text('Remove folder'));
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
         expect(await _joinedTagIds(db, 't-proj-remove-fails'), contains('p1'));
         expect(
@@ -1711,17 +1850,17 @@ void main() {
         await tester.pumpAndSettle();
 
         await failWritesTo(db, 'tags', 'INSERT');
-        await tester.tap(find.text('No project'));
+        await tester.tap(find.text('No folder'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('New project'));
+        await tester.tap(find.text('New folder'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField).last, 'Gamma');
         await tester.tap(find.text('Create'));
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the project. Try again."),
+        expect(find.text("Couldn't save the folder. Try again."),
             findsOneWidget);
-        expect(find.text('No project'), findsOneWidget);
+        expect(find.text('No folder'), findsOneWidget);
         expect(await _joinedTagIds(db, 't-proj-create-fails'), isEmpty);
       });
 
@@ -1739,7 +1878,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.runAsync(() => db.todoDao.deleteOutcome('t-proj-deleted'));
-        await tester.tap(find.text('No project'));
+        await tester.tap(find.text('No folder'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Alpha').last);
         await settleSave(tester);
@@ -2922,10 +3061,10 @@ void main() {
           _captureHarness(db, capture: captured, projectTags: [project]));
       await _pumpFrames(tester, frames: 5);
 
-      await tester.ensureVisible(find.text('No project'));
-      await tester.tap(find.text('No project'));
+      await tester.ensureVisible(find.text('No folder'));
+      await tester.tap(find.text('No folder'));
       await _pumpFrames(tester, frames: 10);
-      expect(find.text('Select project'), findsOneWidget);
+      expect(find.text('Select folder'), findsOneWidget);
 
       await tester.runAsync(
           () => (db.delete(db.captures)..where((c) => c.id.equals('x'))).go());

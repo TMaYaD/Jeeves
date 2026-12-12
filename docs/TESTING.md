@@ -224,8 +224,8 @@ A `SimDevice` is a whole device: a `SyncDatabase` (the convergence substrate), a
 - `merge_strategy_test.dart` — the ADR-0030 laws as laws (commutative, associative, idempotent), not as outcomes. A strategy that passes every vector and fails a law here is one refactor from breaking convergence.
 - `projector_view_notify_test.dart` — view-notify for the projector, per collection group, over the production store topology: a real on-disk sqlite_async database whose synced names are the real tables Drift created. The projector writes through `customStatement` with no `updates:` set, so the notify is what a watcher reading across a collection group depends on.
 - `domain_rebuild_test.dart` — a fresh domain store rebuilt from a real device's op log: reduced state lands, a tombstoned entity does not come back, an empty log leaves an empty store, and a second run produces the same rows. It also covers the replay tail as a *reconcile* site: a log holding two same-`(name, type)` Tag entities rebuilds into two rows and then folds, and the second rebuild is still a no-op with the reconciler in the loop.
-- `tag_convergence_test.dart` — two devices creating the same Tag name offline, end to end; and two devices assigning different Projects to one Outcome, where the later assignment must stand whatever the sync order. Both reach the **same** state (same surviving id, both assignments on it, both unrelated Outcomes present, reduced state byte-equal), asserted in **both arrival orders** as identical between the two runs rather than merely internally consistent on each. `MIN(id)` must beat reference count — the ranking that would make two concurrent folds tombstone each other's survivor and kill both Tags — a tag hint on the loser must follow the fold into `capture_tags`, and a further sync must author no ops and change no rows. It also carries the removal half, cross-device. The three-device case is the rehome pass's reason to exist: with `X < Y < Z`, device A folds `Z→Y`, drops offline before pushing, and while offline tags a new Outcome with the tag it believes is live, while B and C fold `Y→X`. That junction is an entity **no other device ever authored**, so nothing tombstones it, and it arrives asserting a tag that is long gone with the group at `COUNT = 1`. **When changing either pass, verify by disabling it and watching this test fail** — the fold alone converges more of the three-device scenario than it looks like it should, because the repointed junctions carry derived ids and a peer passing through the same intermediate state authors and tombstones the same entity.
-- `domain_reconciler_test.dart` — the three passes at unit grain, on the real Drift schema against a recording capture seam: that the schema now represents a duplicate pair at all, the fold's ranking and its idempotence, the **exact op set** it authors (the half that carries the decision to peers, which cross-device row equality cannot see), and the rehome pass's four outcomes — repoint `todo_tags`, repoint `capture_tags`, leave a junction alone when the pair is unrecoverable, leave it alone when no live tag holds the pair; and the one-Project pass's winner by clock, tie-break and clock-less case.
+- `tag_convergence_test.dart` — two devices creating the same Tag name offline, end to end; and two devices assigning different Folders to one Outcome, where the later assignment must stand whatever the sync order. Both reach the **same** state (same surviving id, both assignments on it, both unrelated Outcomes present, reduced state byte-equal), asserted in **both arrival orders** as identical between the two runs rather than merely internally consistent on each. `MIN(id)` must beat reference count — the ranking that would make two concurrent folds tombstone each other's survivor and kill both Tags — a tag hint on the loser must follow the fold into `capture_tags`, and a further sync must author no ops and change no rows. It also carries the removal half, cross-device. The three-device case is the rehome pass's reason to exist: with `X < Y < Z`, device A folds `Z→Y`, drops offline before pushing, and while offline tags a new Outcome with the tag it believes is live, while B and C fold `Y→X`. That junction is an entity **no other device ever authored**, so nothing tombstones it, and it arrives asserting a tag that is long gone with the group at `COUNT = 1`. **When changing either pass, verify by disabling it and watching this test fail** — the fold alone converges more of the three-device scenario than it looks like it should, because the repointed junctions carry derived ids and a peer passing through the same intermediate state authors and tombstones the same entity.
+- `domain_reconciler_test.dart` — the three passes at unit grain, on the real Drift schema against a recording capture seam: that the schema now represents a duplicate pair at all, the fold's ranking and its idempotence, the **exact op set** it authors (the half that carries the decision to peers, which cross-device row equality cannot see), and the rehome pass's four outcomes — repoint `todo_tags`, repoint `capture_tags`, leave a junction alone when the pair is unrecoverable, leave it alone when no live tag holds the pair; and the one-Folder pass's winner by clock, tie-break and clock-less case.
 - `integration/edit_during_upgrade_reprojection_journey_test.dart` — edits made while the post-upgrade re-projection walks a store that already holds data land before the walk ends and survive a restart. Start from existing rows: a walk over an empty store hides a held writer. `host/rebuild_leaves_pending_edit_test.dart` and `host/pending_project_reconcile_test.dart` pin which projections leave a pending edit alone.
 - `providers/domain_store_rebuild_gate_test.dart` — the forced re-projection that repairs a device already holding a hole, over a real on-disk store and a real op log. The trap it pins is that the naive gate is silently inert: `databaseProvider` wraps the executor in `DatabaseConnection.delayed`, so the migration runs on the first *query*, not at construction, and nothing read off the database object beforehand knows an upgrade is coming. Hence the throwaway `SELECT 1` and the await on `GtdDatabase.opened` — a future fed from `beforeOpen`, which drift runs on **every** open, so a launch that migrates nothing resolves it instead of hanging.
 - `full_day_convergence_test.dart` — capture → clarify → plan → focus (with an offline window) → preference races → evening shutdown, across two devices, then: A ≡ B on canonical bytes; a fresh device C reaching the same bytes by replay from zero; A rewinding its cursor and re-pulling unchanged; the whole log reduced in reverse order to the same bytes; and every domain table equal across all three as full rows.
@@ -483,11 +483,12 @@ re-running the same export completes it — the ids are deterministic, so nothin
 
 ## Manual testing on the Android emulator (for agents)
 
-For flows that are impractical to cover with `flutter_test` / integration tests — in particular the Sign-In With Solana round-trip, which requires a real MWA-compatible wallet — drive the running emulator via `adb`. This section captures the stable coordinates and navigation paths so successive sessions don't have to re-discover them.
+For flows impractical to cover with `flutter_test` / integration tests — in particular the Sign-In With Solana round-trip, which needs a real MWA-compatible wallet — drive the running emulator via `adb`. This section holds the stable coordinates.
 
 ### Device & app context
 
-- Emulator physical size: **1080x2400** (`adb shell wm size` to confirm). All coordinates below assume this; if the device is different, scale proportionally.
+- Emulator physical size: **1080x2400** at dpr 2.625 (411×914 dp); all coordinates below assume it.
+- Navigation: **gesture** (24dp bottom inset, 63px) or three-button (48dp, 126px).
 - Jeeves package (dev flavor debug): `loonyb.in.jeeves.dev`
 - Mock MWA Wallet: `com.solana.mwallet`, PIN **1234** (the "Mock" is the wallet — the app itself must NOT be mocked).
 - Compose stack: `podman compose -f infra/docker-compose.yml up -d` (backend reachable from emulator at `http://10.0.2.2:8000`).
@@ -503,19 +504,20 @@ For flows that are impractical to cover with `flutter_test` / integration tests 
 
 - **Chain taps, don't screenshot between every step.** Each `screencap` + `pull` is ~1–2s of overhead; chain the full navigation in one Bash call, then screenshot only at the verification point. Example — sign-out from inbox:
   ```
-  adb shell input tap 106 170    # open drawer
+  adb shell input tap 105 170    # open drawer
   sleep 1.5
-  adb shell input tap 250 2280   # Settings
+  adb shell input tap 250 2232   # Settings
   sleep 1.2
-  adb shell input tap 540 440    # Sign out tile
+  adb shell uiautomator dump     # find the "Sign out" tile's bounds
+  adb shell input tap X Y        # Sign out tile, at those bounds
   sleep 1
-  adb shell input tap 844 1378   # confirm
+  adb shell input tap 844 1330   # confirm
   sleep 2
   adb shell screencap -p /sdcard/s.png && adb pull /sdcard/s.png /tmp/s.png
   ```
 - Use `adb shell monkey -p loonyb.in.jeeves.dev -c android.intent.category.LAUNCHER 1` to cold-launch; prefix with `adb shell am force-stop loonyb.in.jeeves.dev` for a clean start.
-- Share-sheet capture (queued natively, drained into the Inbox on next start/resume): `adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://example.com' --es android.intent.extra.SUBJECT 'Title' -n loonyb.in.jeeves.dev/loonyb.in.jeeves.ShareReceiverActivity` (toast "Added to Inbox"). For an image, push a PNG and share from Photos. The receiver accepts only `content://` streams from other apps, so an `--eu android.intent.extra.STREAM file:///sdcard/x.png -t image/png` intent must toast the failure and leave `files/share_inbox` and `files/capture_attachments` untouched; so must `--eu android.intent.extra.STREAM content://<own provider authority>/x` and its user-prefixed form `content://0@<own provider authority>/x` (no native tests cover the share receiver itself; this is the manual check). Pending files: `adb shell run-as loonyb.in.jeeves.dev ls files/share_inbox`.
-- Source link on a pushed Capture: send `adb shell "content insert --uri content://loonyb.in.jeeves.dev.captures/inbox --bind text:s:'Read this' --bind link:s:'https\://example.com'"`, open Jeeves and tap the link row: the browser opens. Send the same with `link:s:'nosuchscheme\://x'` and tap: the inline message shows under the row.
+- Share-sheet capture (queued natively, drained into the Inbox at once while Jeeves runs, else at start): `adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://example.com' --es android.intent.extra.SUBJECT 'Title' -n loonyb.in.jeeves.dev/loonyb.in.jeeves.ShareReceiverActivity` (toast "Added to Inbox"). For an image, share a PNG. The receiver accepts only `content://` streams from other apps, so `--eu android.intent.extra.STREAM file:///sdcard/x.png -t image/png` must toast the failure and leave `files/share_inbox` and `files/capture_attachments` untouched; so must `--eu android.intent.extra.STREAM content://<own provider authority>/x` and the user-prefixed `content://0@<own provider authority>/x` (no native test covers the receiver; the manual check). Pending files: `adb shell run-as loonyb.in.jeeves.dev ls files/share_inbox`.
+- Pushed Capture source link: send `adb shell "content insert --uri content://loonyb.in.jeeves.dev.captures/inbox --bind text:s:'Read this' --bind link:s:'https\://example.com'"`. With the Inbox open the insert shows at once. Open Jeeves, tap the link row: the browser opens. Send the same with `link:s:'nosuchscheme\://x'` and tap: the inline message shows under the row.
 - Stream Flutter errors: `adb logcat > /tmp/jeeves.log &` then grep for `flutter:` and `AndroidRuntime`. MWA failures surface as `com.solana.mobilewalletadapter.clientlib.*` stacks.
 
 ### Inspecting the on-device database
@@ -538,46 +540,46 @@ sqlite3 /tmp/jeeves_domain.sqlite "SELECT id, title, intent FROM todos LIMIT 20"
 
 Pull all three files — the WAL usually holds the most recent writes. Every synced name is a real table, so query it directly. If the row is correct there, the bug is in watcher invalidation (see the live-refresh invariant in [ARCHITECTURE.md](./ARCHITECTURE.md)); if it is wrong, the bug is in the write path. To ask the second question, pull `jeeves_sync.sqlite` the same way and read `op_log`, `outbox`, `reduced_fields` and `row_tombstones`.
 
-**`run-as` is debug-only.** A release-flavour install refuses it (`run-as: package not debuggable`), so a store on the user's production phone cannot be pulled at all. Verify store-level behaviour on a debug or emulator install; a release device gets behavioural verification only — what the UI does, and whether the server's op count moves.
+**`run-as` is debug-only.** A release-flavour install refuses it (`run-as: package not debuggable`), so a store on the user's production phone cannot be pulled at all. Verify store-level behaviour on a debug or emulator install; a release device gets behavioural verification only.
 
 ### Navigation tree with tap coordinates
 
-Coordinates are `(x, y)` in device pixels. The drawer lives under a hamburger icon on every main shell route.
+Coordinates are `(x, y)` in device pixels; a target with no stable position is given by its label. The drawer button is the shared title bar's leading slot on every main shell route.
 
-| Location | Coords | Notes |
+| Location | How to reach it | Notes |
 |---|---|---|
-| **App shell (Inbox etc.)** → hamburger / drawer | `(105, 423)` | Top-left button below the large title header; bounds `[42,360][168,486]`. |
+| **App shell (Inbox etc.)** → hamburger / drawer | `(105, 170)` | The shared title bar's leading slot, on the same row as the title — the slot the Settings back arrow also occupies. Computed, not measured: the toolbar row's centre sits at y 170 and the leading slot's centre is 40dp from the left edge (105px on a 1080-wide screen at dpr 2.625). The older position below the large title header (`(105, 423)`) now lands on the list and opens a task. |
 | **Shell list route (not Inbox)** → capture | `(890, 170)` | Left of the funnel. Computed, not measured. |
-| **Shell list route** → funnel (pinned filter) | `(1016, 170)` | Rightmost title-bar slot on Next, Time, Places, Waiting For, Someday/Maybe, Done, Trash, Search. Computed from the layout (48dp slots, 411dp-wide device, dpr 2.625), not measured. An icon-only button carries no accessibility label — Flutter sends a tooltip as the node's tooltip text, not its content description — so `description=` cannot find it and the button is found by coordinate. |
-| **Filter sidebar** → Energy "Low" | `(420, 349)` | First energy chip, under the Energy heading. Computed, not measured: the sidebar's own layout on the 1080×2400 / dpr 2.625 device, with the app's own font (Manrope) loaded, and the funnel's centre placed at the documented `(1016, 170)`. |
+| **Shell list route** → funnel (pinned filter) | `(1016, 170)` | Rightmost title-bar slot on Next, Time, Places, Waiting For, Someday/Maybe, Done, Trash, Search. Computed from the layout (48dp slots, 411dp-wide device, dpr 2.625), not measured. An icon-only button carries no accessibility label (Flutter sends a tooltip as the node's tooltip text, not its content description), so `description=` cannot find it; the button is found by coordinate. |
+| **Filter sidebar** → Energy "Low" | `(420, 349)` | First energy chip, under the Energy heading. Computed, not measured: the sidebar's own layout on the 1080×2400 / dpr 2.625 device, with the app's font (Manrope) loaded and the funnel's centre at the documented `(1016, 170)`. |
 | **Filter sidebar** → Energy "Medium" | `(620, 349)` | Second energy chip, same row. Computed, not measured, as above. |
 | **Filter sidebar** → Energy "High" | `(824, 349)` | Third energy chip, same row: in the app's own font the three chips are narrow enough to fit on one row. Computed, not measured, as above. |
-| **Drawer** → Settings row | `(250, 2280)` | Near bottom of drawer; wait ~1s after opening. |
-| **Filter sidebar** → close | `(100, 1200)` | Tap the scrim left of the sidebar. |
-| **Settings** → back arrow | `(106, 170)` | Top-left `BackButton`. |
-| **Settings (signed-in)** → Sign out tile | `(540, 440)` | The only tile under SYNC when signed in. |
-| **Settings (signed-out)** → "Sign in to sync across devices" tile | `(540, 440)` | First tile under SYNC. |
-| **Sign-out confirm dialog** → red "Sign out" | `(844, 1378)` | Right-side action. |
-| **Sign-out confirm dialog** → "Cancel" | `(284, 1378)` | Left-side action. |
-| **Login screen** → "Connect wallet" button | `(540, 1416)` | Center. In SWS mode this is the only action. |
-| **Login screen (canPop=true)** → close (X) | `(88, 140)` | Only present when reached via push (e.g. from Settings). |
-| **Notification permission dialog** → "Don't allow" | `(540, 1452)` | First-launch prompt. Tapping it disables every notification, Ritual reminders included; Settings then shows the denied row under each enabled reminder. |
-| **Mock MWA Wallet — connect prompt** → "Connect" | `(810, 2200)` | Green button, bottom-right. |
-| **Mock MWA Wallet — SIWS sign message** → "Approve" | `(800, 2160)` | Green button, bottom-right. |
+| **Drawer** → Settings row | `(250, 2232)` | The drawer's last row; wait ~1s after opening. Computed, not measured: the Settings tile is the last child of the drawer's `SafeArea` column, so it sits one 56dp tile (147px) above that column's bottom edge — y 2190–2337 with gesture navigation, y 2127–2274 with three-button navigation. 2232 is inside the tile in either mode. |
+| **Filter sidebar** → close | `(100, 1200)` | Tap the scrim left of the sidebar. Computed, not measured: any point of the scrim left of the sidebar's own edge closes it, and `(100, 1200)` is well clear of the sidebar. |
+| **Settings** → back arrow | `(105, 170)` | The shared title bar's leading slot — the same slot the drawer button uses. Computed, not measured, as above. |
+| **Settings (signed-in)** → Sign out tile | by label `Sign out` | The tile's row moves with the account state: the rows above SYNC — SYSTEM TRUST, "Bypassed after", VACATION, the device name and the vault rows — come and go with it, so no fixed y holds for every state. Find the tile in `adb shell uiautomator dump` and tap its bounds. |
+| **Settings (signed-out)** → "Sign in to sync across devices" tile | by label `Sign in to sync across devices` | As the row above: the tile's row moves with the account state, so it has no fixed y. |
+| **Sign-out confirm dialog** → red "Sign out" | `(844, 1330)` | The app's own alert, centred on the screen. Computed, not measured: Material 3's own paddings give it about 208dp (a title, two content lines, a 48dp action row), so the action row falls in y ≈ 1250–1410 depending on the system navigation inset; 1330 is inside the button in either case. The actions are trailing-aligned, so "Sign out" is the right-hand one, at x ≈ 844 (the dialog spans x 105–975). |
+| **Sign-out confirm dialog** → "Cancel" | by label `Cancel` | The left-hand action of that same trailing-aligned row, so it is not at the dialog's left edge: it sits immediately left of "Sign out". Find it by its label. |
+| **Login screen** → "Connect wallet" button | by label `Connect wallet` | In SWS mode this is the only action. The button is the app's own `ElevatedButton` (key `connect_wallet_button`), not a wallet widget, but its y moves with the screen: lower when shown first (no app bar) than when pushed from Settings (a 56dp app bar). Find it by its label. |
+| **Login screen (canPop=true)** → close (X) | by label `Back` | Only present when reached via push (e.g. from Settings). The login screen keeps a plain Material `AppBar`, so this is that AppBar's own leading button, not the shared title bar's slot; find it by its label. |
+| **Notification permission dialog** → "Don't allow" | `(540, 1452)` | First-launch prompt. Tapping it disables every notification, Ritual reminders included; Settings then shows the denied row under each enabled reminder. The platform draws this dialog, so x 540 is the centred button and the platform chooses the row's height; the shared title bar cannot move a platform dialog. The number was measured on a device before the title bar. |
+| **Mock MWA Wallet — connect prompt** → "Connect" | `(810, 2200)` | Green button, bottom-right. Another app's own screen: the action sits at the bottom right of that window, and the title bar cannot move another app's window. Measured on a device before the title bar. |
+| **Mock MWA Wallet — SIWS sign message** → "Approve" | `(800, 2160)` | Green button, bottom-right. The wallet app's own screen, as above. Measured on a device before the title bar. |
 
-**Habits** has no device coordinates yet. Its tap path (drawer → Habits → Add a Habit → type a title) runs in `app/test/integration/habit_list_detail_journey_test.dart`.
+**Habits** has no device coordinates; its tap path (drawer → Habits → Add a Habit → type a title) runs in `app/test/integration/habit_list_detail_journey_test.dart`.
 
 ### Reference flows
 
 **First-launch SWS sign-in** (assumes Mock MWA Wallet already installed):
 1. Dismiss notification permission: `tap 540 1452`
-2. Connect wallet: `tap 540 1416`, wait ~2s for wallet UI
+2. Connect wallet: tap the button by the label "Connect wallet", wait ~2s for wallet UI
 3. Wallet "Connect": `tap 810 2200`, wait ~2–3s for SIWS dialog
 4. Wallet "Approve": `tap 800 2160`, wait ~3s
 5. Verify: `/inbox` visible with "What's on your mind?"; `POST /auth/sws/challenge` and `POST /auth/sws` both 200 in backend logs; row in `users` with `solana_public_key` populated.
 
 **Sign-out from Settings** (should stay on Settings in its signed-out state):
-1. From `/inbox`: `tap 106 170` → `tap 250 2280` → `/settings`
-2. `tap 540 440` (Sign out tile) → dialog
-3. `tap 844 1378` (red confirm)
+1. From `/inbox`: `tap 105 170` → `tap 250 2232` → `/settings`
+2. Find the "Sign out" tile in `adb shell uiautomator dump` and tap its centre → dialog
+3. `tap 844 1330` (red confirm)
 4. Verify: still on `/settings`, SYNC section now shows the "Sign in to sync across devices" tile in place of "Sign out".

@@ -1,0 +1,5 @@
+# Folder is the named group of Outcomes
+
+The user's name for a group of Outcomes is **Folder**. **Project** goes back to the meaning it had in [ADR-0003](0003-no-multi-outcome-project-composition.md): an Outcome that needs more than one Action — a derived classification that is never shown to the user and never stored. This supersedes [ADR-0050](0050-project-is-a-named-group-of-outcomes.md), which had given the name Project to the group. ADR-0050's rules keep standing: an Outcome is in at most one Folder, a Folder is independent of the Outcome's Area, and a Folder is a flat group that is not itself an Outcome.
+
+Users already have "projects" of their own, and those are usually bigger than one Outcome, so the app's word fought theirs. GTD itself calls a project an outcome that needs more than one action, and in Jeeves that is simply an Outcome. The code and the stored tag type still say `project` until a later rename; the Flagged ambiguity in `CONTEXT.md` records that, and in code `project` always means Folder.

@@ -10,14 +10,16 @@
 /// longer watches is a visit nobody acts on.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../models/action_place_and_time_window.dart';
-import '../models/habit_commitment.dart';
 import '../models/habit_days.dart';
 import '../models/habit_for_day.dart';
+import '../models/habit_for_day_facts.dart';
 import '../models/habit_progress.dart';
 import '../services/arrival_snapshot.dart';
 import '../services/arrival_visit_rule.dart';
@@ -136,8 +138,9 @@ final arrivalSnapshotReconcilerProvider = Provider<void>((ref) {
 /// is never listed, so no Place id of the snapshot is ever a pin's.
 ///
 /// A Habit is due at a Place when it carries that Place; the snapshot records
-/// the days over the next [arrivalHabitHorizonDays] it is for, by the same rule
-/// the Habit notification uses. [today] is a UTC calendar day.
+/// the facts the "is this Habit for this day" rule needs, so that the
+/// background code can judge the arrival day itself — however long after the
+/// snapshot was written it comes. [today] is a UTC calendar day.
 ArrivalSnapshot buildArrivalSnapshot({
   required Set<String> switchedOnPlaceIds,
   required List<Place> namedPlaces,
@@ -160,16 +163,18 @@ ArrivalSnapshot buildArrivalSnapshot({
     final habits = <ArrivalHabit>[];
     for (final history in habitHistories) {
       if (history.habit.placeId != place.id) continue;
-      final todayProgress = computeHabitProgress(history, today);
-      final forDayKeys = <String>[];
-      for (var offset = 0; offset < arrivalHabitHorizonDays; offset++) {
-        final day = DateTime.utc(today.year, today.month, today.day + offset);
-        if (isHabitForDay(history, todayProgress, day: day, today: today)) {
-          forDayKeys.add(habitDayKey(day));
-        }
+      final facts = habitForDayFactsOf(
+        history,
+        computeHabitProgress(history, today),
+        today,
+      );
+      // A Habit that is inactive from today with no end in sight is for no
+      // day at all until the app runs again, and the app rewrites the
+      // snapshot then.
+      if (_inactiveFromTodayWithNoEnd(facts.inactiveSpans, facts.todayKey)) {
+        continue;
       }
-      if (forDayKeys.isEmpty) continue;
-      habits.add((title: history.habit.title, forDayKeys: forDayKeys));
+      habits.add((title: history.habit.title, rule: facts));
     }
 
     places.add((
@@ -401,6 +406,21 @@ class ArrivalSnapshotWriter {
   }
 }
 
+/// Whether a Habit is inactive from [todayKey] with no end in sight.
+///
+/// Such a Habit is for no day at all until the app runs again, and the app
+/// rewrites the snapshot then.
+bool _inactiveFromTodayWithNoEnd(
+  List<HabitInactiveSpan> spans,
+  String todayKey,
+) {
+  for (final span in spans) {
+    if (span.endsBefore != null) continue;
+    if (span.startsOn.compareTo(todayKey) <= 0) return true;
+  }
+  return false;
+}
+
 /// Whether two snapshots say the same thing.
 bool _sameSnapshot(ArrivalSnapshot a, ArrivalSnapshot b) {
   if (a.places.length != b.places.length) return false;
@@ -421,10 +441,9 @@ bool _sameSnapshot(ArrivalSnapshot a, ArrivalSnapshot b) {
     for (var habit = 0; habit < first.dueHabits.length; habit++) {
       final a = first.dueHabits[habit];
       final b = second.dueHabits[habit];
-      if (a.title != b.title) return false;
-      if (a.forDayKeys.length != b.forDayKeys.length) return false;
-      for (var key = 0; key < a.forDayKeys.length; key++) {
-        if (a.forDayKeys[key] != b.forDayKeys[key]) return false;
+      if (jsonEncode(encodeArrivalHabit(a)) !=
+          jsonEncode(encodeArrivalHabit(b))) {
+        return false;
       }
     }
   }

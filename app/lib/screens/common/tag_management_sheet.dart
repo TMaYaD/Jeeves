@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../database/gtd_database.dart' show Tag;
 import '../../providers/tags_provider.dart';
 
 /// The user-facing noun for a tag row of [type]: `context` rows are "labels",
-/// `project` rows "projects" and `person` rows "people" (singular "person").
+/// `project` rows "folders" and `person` rows "people" (singular "person").
 String tagKindNoun(String type) => switch (type) {
-      'project' => 'project',
+      'project' => 'folder',
       'person' => 'person',
       _ => 'label',
     };
 
 /// A bottom sheet with rename, recolour (labels only), merge and delete
-/// actions for a [tag] — which may be a label, a project or a person.
+/// actions for a [tag] — which may be a label, a folder or a person.
 class TagManagementSheet extends ConsumerWidget {
   const TagManagementSheet({super.key, required this.tag});
 
@@ -30,68 +31,92 @@ class TagManagementSheet extends ConsumerWidget {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Handle
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD1D5DB),
-                  borderRadius: BorderRadius.circular(2),
+        // A Label's sheet has five action rows, which is more than a short
+        // landscape phone shows. The scroll view keeps the last one — Delete
+        // — reachable.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Handle
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD1D5DB),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              tag.name,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF1A1A2E),
+              const SizedBox(height: 16),
+              Text(
+                tag.name,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1A1A2E),
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            _ActionTile(
-              icon: Icons.edit_outlined,
-              label: 'Rename',
-              onTap: () {
-                final container = ProviderScope.containerOf(context);
-                Navigator.pop(context);
-                _showRenameDialog(context, container);
-              },
-            ),
-            if (tag.type == 'context')
+              const SizedBox(height: 20),
               _ActionTile(
-                icon: Icons.palette_outlined,
-                label: 'Recolour',
+                icon: Icons.edit_outlined,
+                label: 'Rename',
                 onTap: () {
                   final container = ProviderScope.containerOf(context);
                   Navigator.pop(context);
-                  _showRecolourDialog(context, container);
+                  _showRenameDialog(context, container);
                 },
               ),
-            _ActionTile(
-              icon: Icons.merge_outlined,
-              label: 'Merge into…',
-              onTap: () {
-                Navigator.pop(context);
-                _showMergeSheet(context, ref);
-              },
-            ),
-            _ActionTile(
-              icon: Icons.delete_outline,
-              label: 'Delete',
-              onTap: () {
-                final container = ProviderScope.containerOf(context);
-                Navigator.pop(context);
-                _showDeleteDialog(context, container);
-              },
-            ),
-          ],
+              if (tag.type == 'context')
+                _ActionTile(
+                  icon: Icons.palette_outlined,
+                  label: 'Recolour',
+                  onTap: () {
+                    final container = ProviderScope.containerOf(context);
+                    Navigator.pop(context);
+                    _showRecolourDialog(context, container);
+                  },
+                ),
+              if (tag.type == 'context')
+                _ActionTile(
+                  key: const Key('tag_bulk_add'),
+                  icon: Icons.playlist_add,
+                  label: 'Bulk add Outcomes',
+                  onTap: () {
+                    // The router is read before the sheet is popped: the sheet's
+                    // own context is gone once it closes.
+                    final router = GoRouter.of(context);
+                    Navigator.pop(context);
+                    router.push('/bulk-add/${tag.id}');
+                  },
+                ),
+              _ActionTile(
+                icon: Icons.merge_outlined,
+                label: 'Merge into…',
+                onTap: () {
+                  Navigator.pop(context);
+                  _showMergeSheet(context, ref);
+                },
+              ),
+              _ActionTile(
+                icon: tag.type == 'person'
+                    ? Icons.person_remove_outlined
+                    : Icons.delete_outline,
+                label: tag.type == 'person' ? 'Remove' : 'Delete',
+                onTap: () {
+                  final container = ProviderScope.containerOf(context);
+                  Navigator.pop(context);
+                  if (tag.type == 'person') {
+                    _showRemoveDialog(context, container);
+                  } else {
+                    _showDeleteDialog(context, container);
+                  }
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -166,11 +191,49 @@ class TagManagementSheet extends ConsumerWidget {
     );
   }
 
+  /// The Remove dialog for a Person (#1184).
+  ///
+  /// Removing a Person ends the open waits on them but keeps their record: the
+  /// done and trashed Outcomes still name them, and adding the name again
+  /// brings them back.
+  void _showRemoveDialog(BuildContext context, ProviderContainer container) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove person'),
+        content: Text(
+          'Remove "${tag.name}"? Outcomes waiting on them stop waiting. '
+          'Done and trashed outcomes keep their name. '
+          'Add "${tag.name}" again to bring them back.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await container.read(tagNotifierProvider).remove(tag.id);
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (_) {
+                if (!ctx.mounted) return;
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Could not remove person')),
+                );
+              }
+            },
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showDeleteDialog(BuildContext context, ProviderContainer container) {
     final noun = tagKindNoun(tag.type);
     final consequence = switch (tag.type) {
-      'project' => 'Its outcomes stay, without a project.',
-      'person' => 'Outcomes waiting on them stop waiting; the outcomes stay.',
+      'project' => 'Its outcomes stay, without a folder.',
       _ => 'It is removed from every item that carries it; the items stay.',
     };
     showDialog<void>(
@@ -314,7 +377,7 @@ class TagManagementSheet extends ConsumerWidget {
 
 class _ActionTile extends StatelessWidget {
   const _ActionTile(
-      {required this.icon, required this.label, required this.onTap});
+      {super.key, required this.icon, required this.label, required this.onTap});
 
   final IconData icon;
   final String label;

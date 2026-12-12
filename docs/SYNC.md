@@ -89,6 +89,7 @@ Every current key, grouped by family:
 | `bypass_threshold` | int | `lww` *(registered explicitly)* | Scalar setting; the latest choice on any device wins |
 | `device_name.<device id>` | string | `lww` | A Device's name; two renames resolve to the later one |
 | `vacation.<id>` | JSON | `lww` | Days travel as one value, so a start and an end never mix |
+| `ceremony_sitting_pace.<sitting id>` | JSON | `lww` | One sitting's pace, written once by the device that completed it; never edited, so concurrent sittings never collide |
 | `planning_notification_snoozed_until`, `shutdown_notification_snoozed_until`, `periodic_review_notification_snoozed_until` | datetime | `maxTimestampValue` | Snooze floor must never regress; un-snooze is a tombstone |
 
 
@@ -196,9 +197,9 @@ representable and folded, not prevented
 **One stored value for Label.** Label is `type='context'`; the reconciler
 retypes any `'label'` Tag to it before folding.
 
-**One Project per Outcome.** Each Outcome–Project link is its own entity, so two
-Devices assigning different Projects while apart leave two live links that
-last-write-wins never compares. The one-Project pass keeps the link with
+**One Folder per Outcome.** Each Outcome–Folder link is its own entity, so two
+Devices assigning different Folders while apart leave two live links that
+last-write-wins never compares. The one-Folder pass keeps the link with
 the greatest clock (ties: smaller tag id) and unassigns the rest by tombstone;
 the winner is not re-asserted, so a later assignment elsewhere still beats it.
 
@@ -262,5 +263,5 @@ Decisions are recorded; bytes are kept.
 - **Projection**: `app/test/sync/projector_view_notify_test.dart` (a reduced-in row reaches the watching queries) and `domain_rebuild_test.dart` (a domain store rebuilt from the log, tombstones included).
 - **One refusal, one row**: `app/test/sync/quarantine_once_test.dart` — a refused op fetched twice files one row; two ops at one seq stay two rows.
 - **Refused ops heal**: `app/test/sync/unchained_refusal_release_test.dart` — one refused as `member_not_chained_to_root` is re-received once the author's key is known; a row whose op stays unapplied keeps its refusal; a key Root never vouched for stays refused; `app/test/sync/control_chain_break_release_test.dart` — a control op refused as `control_chain_break` applies once its predecessor does; one naming no real predecessor or served below its predecessor stays refused; one refused for another reason releases its break row, the new refusal unreleased; one whose new refusal a fault lost has it filed, the break row retired, the op unapplied; a lost accusation raised, an answered one left alone; an answered break has its replacement filed, its accusation raised; an applied change offers no decision (`app/test/sync/sync_health_detail_test.dart`, `app/test/providers/sync_health_detail_provider_test.dart`); a device that lost its epoch key fetches it again.
-- **A removal reaches the peer**: `app/test/sync/dao_capture_contract_test.dart` (the task detail's four removal paths each describe their drop, in the deletion's own transaction) and `app/test/sync/tag_convergence_test.dart` (a context, a person, the delegate set and the Project removed on one device are each gone on the other).
+- **A removal reaches the peer**: `app/test/sync/dao_capture_contract_test.dart` (the task detail's four removal paths each describe their drop, in the deletion's own transaction) and `app/test/sync/tag_convergence_test.dart` (a context, a person, the delegate set and the Folder removed on one device are each gone on the other).
 - **The vault**: `app/test/sync/vault/` — two devices sharing a folder (`vault_plugin_journey_test.dart`), the plugin's behaviour (`vault_plugin_behaviour_test.dart`), the page codec (`page_codec_test.dart`) and the store's upgrade path (`vault_migration_test.dart`); app-route journeys: `app/test/integration/vault_sync_journey_test.dart` and `app/test/integration/vault_sync_slow_folder_journey_test.dart`. Derived ids are pinned in `app/test/sync/ids_vectors_test.dart`.
