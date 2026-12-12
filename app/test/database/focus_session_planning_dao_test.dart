@@ -153,6 +153,18 @@ void main() {
       final active = await db.focusSessionDao.getActiveSession();
       expect(active?.id, secondId);
     });
+
+    test('opens the session under a caller-supplied id', () async {
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: [],
+        id: 'fixed-id',
+      );
+
+      expect(sessionId, 'fixed-id');
+      final active = await db.focusSessionDao.getActiveSession();
+      expect(active?.id, 'fixed-id');
+    });
   });
 
   // ---------------------------------------------------------------------------

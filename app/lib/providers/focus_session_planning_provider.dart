@@ -767,6 +767,7 @@ class FocusSessionPlanningState {
     Map<String, String>? reviewActionTexts,
     Set<String>? reviewStaleIds,
     String? startedSessionId,
+    bool clearStartedSessionId = false,
   }) =>
       FocusSessionPlanningState(
         currentStep: currentStep ?? this.currentStep,
@@ -784,7 +785,9 @@ class FocusSessionPlanningState {
         reviewPersonTags: reviewPersonTags ?? this.reviewPersonTags,
         reviewActionTexts: reviewActionTexts ?? this.reviewActionTexts,
         reviewStaleIds: reviewStaleIds ?? this.reviewStaleIds,
-        startedSessionId: startedSessionId ?? this.startedSessionId,
+        startedSessionId: clearStartedSessionId
+            ? null
+            : (startedSessionId ?? this.startedSessionId),
       );
 }
 
@@ -1483,17 +1486,34 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// the UI gates on this by routing the user through Evening Shutdown first.
   /// On success, today's Daily Planning notification is now moot (a qualifying
   /// session exists), so its pending one-off fire is cancelled.
+  ///
+  /// The session's id goes into the planning state **before** the row commits,
+  /// so the open-session stream never shows this session as a blocker
+  /// (#1302): the screen's gate matches the stream's session against this id.
   Future<void> startDay() async {
-    final startedSessionId = await _db.focusSessionDao.openSession(
-      userId: _userId,
-      taskIds: state.pendingSelectedTaskIds,
-      pinnedStartByTaskId: state.pinnedStartByTaskId,
-      // The Outcomes the user tapped Skip on (the set the skipped list shows):
-      // each counts as a pass-over toward Bypassed.
-      skippedTaskIds: state.reviewedTaskIds
-          .where((id) => !state.pendingSelectedTaskIds.contains(id))
-          .toSet(),
-    );
+    final startedSessionId = uuid.v4();
+    state = state.copyWith(startedSessionId: startedSessionId);
+    try {
+      await _db.focusSessionDao.openSession(
+        id: startedSessionId,
+        userId: _userId,
+        taskIds: state.pendingSelectedTaskIds,
+        pinnedStartByTaskId: state.pinnedStartByTaskId,
+        // The Outcomes the user tapped Skip on (the set the skipped list shows):
+        // each counts as a pass-over toward Bypassed.
+        skippedTaskIds: state.reviewedTaskIds
+            .where((id) => !state.pendingSelectedTaskIds.contains(id))
+            .toSet(),
+      );
+    } catch (_) {
+      // The day did not start: take the id back out, so a session that was
+      // never opened is not mistaken for one, and keep the draft so the user
+      // can retry.
+      if (ref.mounted && state.startedSessionId == startedSessionId) {
+        state = state.copyWith(clearStartedSessionId: true);
+      }
+      rethrow;
+    }
     final plannedMinutes = state.availableMinutes;
     // The performance is over: record what it cost the user before the
     // draft is reset. A failed write never stops the day from starting.

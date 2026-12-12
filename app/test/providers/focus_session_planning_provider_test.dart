@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,8 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/sync/hlc.dart';
+import 'package:jeeves/sync/host/hosted_capture.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import '../test_helpers.dart';
 
@@ -120,6 +124,51 @@ Future<Todo?> _outcomeOf(GtdDatabase db, String captureId) async {
   final ids = await db.captureDao.outcomeIdsForCapture(captureId);
   if (ids.isEmpty) return null;
   return db.todoDao.getTodo(ids.single);
+}
+
+/// The sync host's outbox drain, held open by the test.
+///
+/// Production's capture binding asks the host to drain after the commit, and
+/// Start Day waits for that drain. Holding it open makes the window between
+/// the committed session row and the finished Start Day deterministic instead
+/// of timing-dependent.
+class _HeldDrainer implements OutboxDrainer {
+  Completer<void>? _held;
+
+  /// Holds the next drain open. A drain asked for while no hold is in place
+  /// returns at once.
+  void hold() => _held = Completer<void>();
+
+  /// Releases a held drain. Safe to call more than once.
+  void release() {
+    final held = _held;
+    _held = null;
+    if (held != null && !held.isCompleted) held.complete();
+  }
+
+  @override
+  Future<void> drain() async {
+    final held = _held;
+    if (held == null) return;
+    await held.future;
+  }
+}
+
+/// Lets the notifier's background database work finish before a test closes
+/// its database.
+///
+/// The notifier schedules its preloads in microtasks when it is built, and
+/// Start Day's follow-up writes are deliberately not awaited. Each of those
+/// reads opens the database before it runs, and closing the database while
+/// one is still opening makes the read fail on the closed database instead of
+/// on what the test means to pin.
+Future<void> _settleDatabaseWork(GtdDatabase db) async {
+  // A timer callback runs once the microtask queue has drained and the event
+  // loop has moved on, so a read that was still opening has opened, and a
+  // read that was queued behind a transaction has been issued.
+  await Future<void>.delayed(Duration.zero);
+  // A read issued after that one completes only after it has.
+  await db.focusSessionDao.getActiveSession();
 }
 
 void main() {
@@ -385,6 +434,78 @@ void main() {
       expect(state.inboxNav.items, isNull);
       expect(state.inboxNav.index, 0);
       expect(state.inboxRoutings, isEmpty);
+    });
+  });
+
+  // The session Start Day opens is named before its row commits, so the
+  // open-session stream never shows it as a session left open from before
+  // (#1302). The stream is the real database's; the window it needs is the
+  // one production opens, so the drain is held rather than raced.
+  group('FocusSessionPlanningNotifier — the session Start Day opens (#1302)',
+      () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+    late _HeldDrainer drainer;
+
+    setUp(() {
+      drainer = _HeldDrainer();
+      final capture = HostedDomainOpCapture(
+        clock: HlcClock(memberIdHex: '0' * 32, nowMs: () => 0),
+      )..attach(drainer);
+      db = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
+      container = _container(db);
+    });
+
+    tearDown(() async {
+      drainer.release();
+      container.dispose();
+      await db.close();
+    });
+
+    test('names the session in state before the open-session stream can see '
+        'it', () async {
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+
+      // The drain is held: the row has committed, but startDay() has not
+      // returned.
+      drainer.hold();
+      final start = notifier.startDay();
+
+      final session = await db.focusSessionDao
+          .watchActiveSession()
+          .firstWhere((s) => s != null);
+      expect(session, isNotNull);
+      expect(container.read(focusSessionPlanningProvider).startedSessionId,
+          session!.id,
+          reason: 'the id must be in state before the stream carries the '
+              'session, or the gate reads it as a blocker');
+
+      drainer.release();
+      await start;
+      expect(container.read(focusSessionPlanningProvider).startedSessionId,
+          session.id);
+
+      await _settleDatabaseWork(db);
+    });
+
+    test('a start that cannot open a session leaves no started session and '
+        'keeps the draft', () async {
+      await db.todoDao.insertOutcome(id: 'o1', title: 'o1', userId: 'local');
+      // A session left open from before: the invariant's backstop refuses to
+      // open a second one.
+      await db.focusSessionDao.openSession(userId: 'local', taskIds: []);
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      notifier.selectTask('o1');
+
+      await expectLater(notifier.startDay(), throwsA(isA<StateError>()));
+
+      final state = container.read(focusSessionPlanningProvider);
+      expect(state.startedSessionId, isNull,
+          reason: 'no session was opened, so none may be named');
+      expect(state.pendingSelectedTaskIds, ['o1'],
+          reason: 'the draft survives a failed start, so the user can retry');
+
+      await _settleDatabaseWork(db);
     });
   });
 

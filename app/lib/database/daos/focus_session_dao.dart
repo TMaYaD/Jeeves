@@ -143,15 +143,19 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// [taskIds] are ignored.
   ///
   /// [now] is injectable for deterministic testing; defaults to [DateTime.now].
+  ///
+  /// [id] lets a caller know the session's id before the write commits;
+  /// defaults to a fresh v4.
   Future<String> openSession({
     required String userId,
     required List<String> taskIds,
     Set<String> skippedTaskIds = const {},
     Map<String, DateTime> pinnedStartByTaskId = const {},
     DateTime? now,
+    String? id,
   }) async {
     final ts = (now ?? DateTime.now()).toUtc().toIso8601String();
-    final newId = uuid.v4();
+    final newId = id ?? uuid.v4();
 
     await attachedDatabase.capturing(() async {
       // Single-open-session invariant (ADR-0020): never auto-close a prior
