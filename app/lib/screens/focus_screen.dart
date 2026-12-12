@@ -634,16 +634,23 @@ class _NowTimeline extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final extras = ref.watch(nowTimelineExtrasProvider);
-    // Wait for the named windows and for the Place's hours: laid out without
-    // them, a windowed Outcome or one at a Place with hours would start before
-    // its time opens and stay there once started.
-    if (!extras.timeWindowsLoaded || !extras.placeHoursLoaded) {
-      // A failed read says nothing about the windows or the Place's hours: an
-      // empty map would lay a windowed Outcome out before its window opens,
-      // and the day keeps that placement. So a failed read works no day out
-      // and asks the user to try again, the same way the planning screen does.
-      if (extras.timeWindowsReadFailed || extras.placeHoursReadFailed) {
+    // Wait for the Time contexts, the named windows and the Place's hours:
+    // laid out without them, an Outcome with a Time context, a windowed
+    // Outcome or one at a Place with hours would start before its time opens
+    // and stay there once started.
+    if (!extras.timeContextsLoaded ||
+        !extras.timeWindowsLoaded ||
+        !extras.placeHoursLoaded) {
+      // A failed read says nothing about the Time contexts, the windows or
+      // the Place's hours: an empty map would lay an Outcome out before its
+      // time opens, and the day keeps that placement. So a failed read works
+      // no day out and asks the user to try again, the same way the planning
+      // screen does.
+      if (extras.timeContextsReadFailed ||
+          extras.timeWindowsReadFailed ||
+          extras.placeHoursReadFailed) {
         return _NowTimelineReadError(
+          timeContextsReadFailed: extras.timeContextsReadFailed,
           timeWindowsReadFailed: extras.timeWindowsReadFailed,
           placeHoursReadFailed: extras.placeHoursReadFailed,
         );
@@ -720,16 +727,21 @@ class _NowTimeline extends ConsumerWidget {
   }
 }
 
-/// The Now timeline could not read the time windows or the Place's hours, so
-/// no day is worked out: the user is told and offered a retry.
+/// The Now timeline could not read the Time contexts, the time windows or the
+/// Place's hours, so no day is worked out: the user is told and offered a
+/// retry.
 ///
 /// The look copies the planning screen's error and retry
 /// (`planning_timeline_read_error`).
 class _NowTimelineReadError extends ConsumerWidget {
   const _NowTimelineReadError({
+    required this.timeContextsReadFailed,
     required this.timeWindowsReadFailed,
     required this.placeHoursReadFailed,
   });
+
+  /// The Time contexts read failed, so Try again reads them again.
+  final bool timeContextsReadFailed;
 
   /// The windows read failed, so Try again reads them again.
   final bool timeWindowsReadFailed;
@@ -743,7 +755,7 @@ class _NowTimelineReadError extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Could not load today\'s time windows and place hours.',
+          'Could not load today\'s time windows, Time contexts and place hours.',
           key: const Key('now_timeline_read_error'),
           style: TextStyle(fontSize: 14, color: Colors.grey[600]),
         ),
@@ -752,6 +764,9 @@ class _NowTimelineReadError extends ConsumerWidget {
           onPressed: () {
             // Only the source that failed is read again: a source that
             // succeeded keeps its answer.
+            if (timeContextsReadFailed) {
+              ref.invalidate(currentTimeContextsProvider);
+            }
             if (timeWindowsReadFailed) {
               ref.invalidate(currentTimeWindowsProvider);
             }
