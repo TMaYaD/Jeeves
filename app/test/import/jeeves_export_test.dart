@@ -336,6 +336,34 @@ void main() {
       expect(await restored.select(restored.userPreferences).get(), isEmpty);
     });
 
+    test('a removed Person travels in the export and comes back removed',
+        () async {
+      final source = _openInMemory();
+      addTearDown(source.close);
+      await _seed(source);
+      await source.tagDao.upsertTag(TagsCompanion(
+        id: const Value('tag-person'),
+        removedAt: Value(_utc(30, 9, 0, 0)),
+      ));
+
+      final json = encodeJeevesExportJson(
+          await buildJeevesExport(db: source, userId: _userId));
+      final doc = jsonDecode(json) as Map<String, Object?>;
+      final tags =
+          (doc[jeevesExportCollectionsKey] as Map)['tags'] as List;
+      final person = tags.cast<Map<String, Object?>>()
+          .firstWhere((t) => t['id'] == 'tag-person');
+      expect(person['removed_at'], '2026-07-30T09:00:00.000Z');
+
+      final restored = _openInMemory();
+      addTearDown(restored.close);
+      await importJeevesExport(content: json, userId: _userId, db: restored);
+
+      final row = (await restored.select(restored.tags).get())
+          .firstWhere((t) => t.id == 'tag-person');
+      expect(row.removedAt, _utc(30, 9, 0, 0));
+    });
+
     test('re-importing the same export creates no duplicates', () async {
       final source = _openInMemory();
       addTearDown(source.close);

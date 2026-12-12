@@ -83,12 +83,18 @@ class TagManagementSheet extends ConsumerWidget {
               },
             ),
             _ActionTile(
-              icon: Icons.delete_outline,
-              label: 'Delete',
+              icon: tag.type == 'person'
+                  ? Icons.person_remove_outlined
+                  : Icons.delete_outline,
+              label: tag.type == 'person' ? 'Remove' : 'Delete',
               onTap: () {
                 final container = ProviderScope.containerOf(context);
                 Navigator.pop(context);
-                _showDeleteDialog(context, container);
+                if (tag.type == 'person') {
+                  _showRemoveDialog(context, container);
+                } else {
+                  _showDeleteDialog(context, container);
+                }
               },
             ),
           ],
@@ -166,11 +172,49 @@ class TagManagementSheet extends ConsumerWidget {
     );
   }
 
+  /// The Remove dialog for a Person (#1184).
+  ///
+  /// Removing a Person ends the open waits on them but keeps their record: the
+  /// done and trashed Outcomes still name them, and adding the name again
+  /// brings them back.
+  void _showRemoveDialog(BuildContext context, ProviderContainer container) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove person'),
+        content: Text(
+          'Remove "${tag.name}"? Outcomes waiting on them stop waiting. '
+          'Done and trashed outcomes keep their name. '
+          'Add "${tag.name}" again to bring them back.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await container.read(tagNotifierProvider).remove(tag.id);
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (_) {
+                if (!ctx.mounted) return;
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Could not remove person')),
+                );
+              }
+            },
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showDeleteDialog(BuildContext context, ProviderContainer container) {
     final noun = tagKindNoun(tag.type);
     final consequence = switch (tag.type) {
       'project' => 'Its outcomes stay, without a folder.',
-      'person' => 'Outcomes waiting on them stop waiting; the outcomes stay.',
       _ => 'It is removed from every item that carries it; the items stay.',
     };
     showDialog<void>(

@@ -9,7 +9,7 @@ Pre-conditions:
 
 Flow:
   1. Capture an inbox item ("RoundtripTask_G13").
-  2. Open drawer → Focus → "Plan the Day" (Daily Planning ritual).
+  2. Open drawer → Now → "Plan the Day" (Daily Planning ritual).
   3. In step 1 "Clarify Inbox", scroll to the PROCESS TO section and tap
      "Maybe". Item moves out of inbox; ritual advances to next step.
   4. Back out of planning. Open drawer → "Someday/Maybe" inventory.
@@ -20,6 +20,10 @@ Flow:
   8. Open drawer → Next.
   9. ASSERT: "RoundtripTask_G13" is visible in Next.
 
+The drawer is opened through the shared title bar's leading slot and its
+rows are picked by label below the title bar, so the script never taps a
+list row on the way — see docs/testing/shell_nav.py.
+
 Note (2026-05-03 manual run): The status sheet for a Maybe item only
 exposes "Waiting For ›", "Done", and "Trash" — there is no direct
 "Next Action" / restore tile (see widgets/task_status_row.dart). The
@@ -28,8 +32,19 @@ behaviour and will fail until the affordance lands; treat the failure
 in step 7/9 as the bug signal.
 """
 
+import os
+import sys
 import time
+
 import uiautomator2 as u2
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from shell_nav import (  # noqa: E402
+    capture_inbox_item,
+    open_drawer,
+    tap_drawer_entry,
+)
 
 PKG = "loonyb.in.jeeves"
 TITLE = "RoundtripTask_G13"
@@ -42,16 +57,11 @@ def main():
     time.sleep(4)
 
     # 1. Capture inbox item
-    d.xpath('//*[@hint="What\'s on your mind?"]').click()
-    d.send_keys(TITLE)
-    d(description="Add").click()
-    time.sleep(1)
-    assert d(descriptionContains=TITLE).exists, "inbox item not captured"
+    capture_inbox_item(d, TITLE)
 
-    # 2. Open drawer → Focus → Plan the Day
-    d.click(105, 422)  # hamburger (NAF, no a11y label)
-    time.sleep(1)
-    d(description="Focus").click()
+    # 2. Open drawer → Now → Plan the Day
+    open_drawer(d)
+    tap_drawer_entry(d, "Now")
     time.sleep(1.5)
     d(description="Plan the Day").click()
     time.sleep(2)
@@ -72,36 +82,34 @@ def main():
         time.sleep(4)
 
     # 5. Drawer → Maybe → assert visible
-    d.click(105, 422)
-    time.sleep(1)
-    d(description="Someday/Maybe").click()
+    open_drawer(d)
+    tap_drawer_entry(d, "Someday/Maybe")
     time.sleep(1.5)
-    assert d(textContains=TITLE).exists or d(descriptionContains=TITLE).exists, \
+    assert d(descriptionContains=TITLE).exists, \
         f"task '{TITLE}' missing from Someday/Maybe list"
 
     # 6. Open task detail; tap status pill
-    d(textContains=TITLE).click()
+    d(descriptionContains=TITLE).click()
     time.sleep(1)
     d(description="Someday").click()  # status pill label for Maybe items
     time.sleep(0.8)
 
     # 7. Resurrect: tap Next (currently missing — see top-of-file note)
-    assert d(text="Next").exists, \
+    assert d(description="Next").exists, \
         "RESURRECTION AFFORDANCE MISSING: status sheet for Maybe item " \
         "exposes Waiting For/Done/Trash but no Next/Restore tile"
-    d(text="Next").click()
+    d(description="Next").click()
     time.sleep(1)
 
     # 8. Drawer → Next
     d.press("back")
     time.sleep(0.5)
-    d.click(105, 422)
-    time.sleep(1)
-    d(description="Next").click()
+    open_drawer(d)
+    tap_drawer_entry(d, "Next")
     time.sleep(1.5)
 
     # 9. Assert visible in Next
-    assert d(textContains=TITLE).exists, \
+    assert d(descriptionContains=TITLE).exists, \
         f"task '{TITLE}' missing from Next after resurrection"
 
     print("Goal 13 OK: round-tripped via Someday/Maybe.")

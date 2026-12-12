@@ -1178,6 +1178,13 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
         const ClarifyFieldLabel('PROCESS TO'),
         const SizedBox(height: 12),
+        // A Habit ends the clarify, so nothing else on this Capture may start
+        // beside it: no destination, no verdict.
+        //
+        // `IgnorePointer` stops only *new* hit tests. A finger that went down
+        // on a destination before the save started still delivers its release
+        // to the button it landed on, so the live lock below is what makes
+        // that release a no-op.
         IgnorePointer(
           ignoring: _makingHabit,
           child: ProcessToHandlers(
@@ -1201,6 +1208,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             lastAction: widget.lastAction,
             onAfterRoute: _onAfterRoute,
             onProcessingChanged: _onRoutingBusy,
+            // The live lock is read when the action runs, not when the bar is
+            // built: a tap that began before the Habit save must find the lock
+            // held (#1267).
+            isHostLocked: () => _makingHabit,
             // The Outcome's title is edited in an unsaved controller, so the
             // dialog must read it live rather than from the (stale) subject row —
             // both for display and for the blank-save fallback mirror (§6). On a

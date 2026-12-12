@@ -21,7 +21,9 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 
 import 'package:jeeves/database/daos/habit_dao.dart' show HabitCommitmentDraft;
 import 'package:jeeves/database/gtd_database.dart';
-import 'package:jeeves/models/habit_commitment.dart' show HabitRepeatKind;
+import 'package:jeeves/models/habit_commitment.dart'
+    show HabitRepeatKind, habitDayKey;
+import 'package:jeeves/models/habit_for_day.dart' show isHabitForDay;
 import 'package:jeeves/models/habit_progress.dart' show HabitHistory;
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/models/place_area.dart';
@@ -277,6 +279,16 @@ void main() {
     return null;
   }
 
+  /// The days the Habit is for, from [from] on, judged by the same rule the
+  /// background arrival code uses.
+  List<String> dayKeysFor(ArrivalHabit habit, DateTime from, int count) => [
+        for (var offset = 0; offset < count; offset++)
+          DateTime.utc(from.year, from.month, from.day + offset),
+      ]
+          .where((day) => isHabitForDay(habit.rule, day: day))
+          .map(habitDayKey)
+          .toList();
+
   test('the snapshot holds what is due at a switched-on Place, and nothing '
       'else', () async {
     final storeId = await createPlace('Hardware store', _storeLatitude, _storeLongitude);
@@ -481,7 +493,8 @@ void main() {
       final gym = placeIn(snapshot, gymId)!;
       expect(gym.dueCount, 0);
       expect(gym.dueHabits.single.title, 'Workout');
-      expect(gym.dueHabits.single.forDayKeys, [
+      expect(
+          dayKeysFor(gym.dueHabits.single, DateTime.utc(2026, 11, 28), 7), [
         '2026-11-28',
         '2026-11-29',
         '2026-11-30',
@@ -531,7 +544,11 @@ void main() {
         (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).isNotEmpty,
       );
 
-      expect(placeIn(snapshot, gymId)!.dueHabits.single.forDayKeys,
+      expect(
+          dayKeysFor(
+              placeIn(snapshot, gymId)!.dueHabits.single,
+              DateTime.utc(2026, 11, 28),
+              7),
           ['2026-11-30', '2026-12-02']);
     });
 
@@ -541,9 +558,12 @@ void main() {
       final habitId = await createHabit('Workout');
       await db.habitDao.setNamedPlace(habitId, gymId, now: _clockNow);
       await switchOn(gymId);
-      await waitForSnapshot((s) =>
-          placeIn(s, gymId)?.dueHabits.singleOrNull?.forDayKeys.first ==
-          '2026-11-28');
+      await waitForSnapshot((s) {
+        final habit = placeIn(s, gymId)?.dueHabits.singleOrNull;
+        if (habit == null) return false;
+        return dayKeysFor(habit, DateTime.utc(2026, 11, 28), 7).first ==
+            '2026-11-28';
+      });
 
       await db.habitDao.addCheckIn(
         habitId: habitId,
@@ -552,11 +572,17 @@ void main() {
         now: _clockNow,
       );
 
-      final snapshot = await waitForSnapshot((s) =>
-          placeIn(s, gymId)?.dueHabits.singleOrNull?.forDayKeys.first ==
-          '2026-11-29');
+      final snapshot = await waitForSnapshot((s) {
+        final habit = placeIn(s, gymId)?.dueHabits.singleOrNull;
+        if (habit == null) return false;
+        return dayKeysFor(habit, DateTime.utc(2026, 11, 28), 7).first ==
+            '2026-11-29';
+      });
       expect(
-          placeIn(snapshot, gymId)!.dueHabits.single.forDayKeys, hasLength(6));
+        dayKeysFor(
+            placeIn(snapshot, gymId)!.dueHabits.single, DateTime.utc(2026, 11, 28), 7),
+        hasLength(6),
+      );
     });
 
     test('a pause leaves no day key in the paused days, and a Habit paused '
@@ -602,12 +628,58 @@ void main() {
       final habits = placeIn(snapshot, gymId)!.dueHabits;
       expect(habits, hasLength(1));
       expect(habits.single.title, 'Workout');
-      expect(habits.single.forDayKeys, [
+      expect(
+          dayKeysFor(habits.single, DateTime.utc(2026, 11, 28), 7), [
         '2026-11-28',
         '2026-12-02',
         '2026-12-03',
         '2026-12-04',
       ]);
+    });
+
+    test('the snapshot carries the rule the background code judges the day '
+        'with', () async {
+      final gymId = await createPlace('Gym', _storeLatitude, _storeLongitude);
+      final habitId = await createHabit('Workout');
+      await db.habitDao.setNamedPlace(habitId, gymId, now: _clockNow);
+      await switchOn(gymId);
+
+      final snapshot = await waitForSnapshot(
+        (snapshot) => (placeIn(snapshot, gymId)?.dueHabits ?? []).isNotEmpty,
+      );
+
+      final rule = placeIn(snapshot, gymId)!.dueHabits.single.rule;
+      expect(rule.todayKey, '2026-11-28');
+      expect(rule.openToday, isTrue);
+      expect(rule.commitments, hasLength(1));
+      expect(rule.commitments.single.repeatKind, HabitRepeatKind.everyDay);
+    });
+
+    test('an archived Habit is not in the snapshot', () async {
+      final gymId = await createPlace('Gym', _storeLatitude, _storeLongitude);
+      final habitId = await createHabit('Workout');
+      await db.habitDao.setNamedPlace(habitId, gymId, now: _clockNow);
+      await db.habitDao.archive(
+        habitId: habitId,
+        userId: _userId,
+        today: '2026-11-28',
+        now: _clockNow,
+      );
+
+      await waitUntilHistoriesShow(
+        (histories) => histories.any((history) =>
+            history.habit.id == habitId &&
+            history.inactivePeriods.any((period) => period.kind == 'archived')),
+        'the archive in the Habit histories',
+      );
+      await switchOn(gymId);
+
+      final snapshot = await waitForSnapshot(
+        (snapshot) => placeIn(snapshot, gymId) != null,
+      );
+      await container.read(arrivalSnapshotWriterProvider)!.settled();
+
+      expect(placeIn(snapshot, gymId)!.dueHabits, isEmpty);
     });
   });
 

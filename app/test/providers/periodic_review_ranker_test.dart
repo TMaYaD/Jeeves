@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/models/ceremony_item_cost.dart';
 import 'package:jeeves/providers/periodic_review_ranker.dart';
 
 PeriodicReviewCandidate candidate(
@@ -95,7 +96,8 @@ void main() {
           candidate('c$index', step: PeriodicReviewStepKind.inbox),
       ];
       final filled =
-          fillWeeklyReviewBudget(ranked, const Duration(minutes: 30));
+          fillWeeklyReviewBudget(
+              ranked, const Duration(minutes: 30), CeremonyItemCosts.defaults);
       expect(filled.map((c) => c.id),
           [for (var index = 0; index < 15; index++) 'c$index']);
     });
@@ -108,7 +110,8 @@ void main() {
         for (var index = 0; index < 100; index++) candidate('o$index'),
       ];
       final filled =
-          fillWeeklyReviewBudget(ranked, const Duration(minutes: 30));
+          fillWeeklyReviewBudget(
+              ranked, const Duration(minutes: 30), CeremonyItemCosts.defaults);
       expect(filled.map((c) => c.id), [
         for (var index = 0; index < 10; index++) 'c$index',
         for (var index = 0; index < 20; index++) 'o$index',
@@ -123,7 +126,8 @@ void main() {
         for (var index = 0; index < 5; index++) candidate('o$index'),
       ];
       final filled =
-          fillWeeklyReviewBudget(ranked, const Duration(minutes: 15));
+          fillWeeklyReviewBudget(
+              ranked, const Duration(minutes: 15), CeremonyItemCosts.defaults);
       expect(filled.map((c) => c.id),
           [for (var index = 0; index < 7; index++) 'c$index']);
     });
@@ -135,9 +139,25 @@ void main() {
         candidate('n', step: PeriodicReviewStepKind.next),
         candidate('s', step: PeriodicReviewStepKind.someday),
       ];
-      final filled =
-          fillWeeklyReviewBudget(ranked, const Duration(minutes: 1));
+      final filled = fillWeeklyReviewBudget(
+          ranked, const Duration(minutes: 1), CeremonyItemCosts.defaults);
       expect(filled.map((c) => c.id), ['b', 'w']);
+    });
+
+    test('the learned costs decide what fits', () {
+      const costs = CeremonyItemCosts(
+        captureCost: Duration(minutes: 2),
+        outcomeCost: Duration(seconds: 5),
+      );
+      final ranked = [
+        candidate('c', step: PeriodicReviewStepKind.inbox),
+        for (var index = 0; index < 200; index++) candidate('o$index'),
+      ];
+      // 15 minutes hold the Capture (2 minutes) and 156 Outcomes at 5 seconds.
+      final filled = fillWeeklyReviewBudget(
+          ranked, const Duration(minutes: 15), costs);
+      expect(filled.length, 157);
+      expect(filled.last.id, 'o155');
     });
 
     test('a Capture costs two minutes', () {
@@ -145,10 +165,13 @@ void main() {
         candidate('c', step: PeriodicReviewStepKind.inbox),
         candidate('n', step: PeriodicReviewStepKind.next),
       ];
-      expect(fillWeeklyReviewBudget(ranked, const Duration(minutes: 1)),
+      expect(
+          fillWeeklyReviewBudget(ranked, const Duration(minutes: 1),
+              CeremonyItemCosts.defaults),
           isEmpty);
       expect(
-          fillWeeklyReviewBudget(ranked, const Duration(minutes: 2))
+          fillWeeklyReviewBudget(ranked, const Duration(minutes: 2),
+                  CeremonyItemCosts.defaults)
               .map((c) => c.id),
           ['c']);
     });

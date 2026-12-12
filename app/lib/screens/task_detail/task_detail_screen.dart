@@ -404,6 +404,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                           todoId: widget.todoId,
                           assignedPersonTagIds:
                               personTags.map((t) => t.id).toSet(),
+                          assignedPersonTags: personTags,
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),

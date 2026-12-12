@@ -11,6 +11,10 @@
 /// until Jeeves next runs here. The store is the truth; this is the copy of it
 /// that travels to the background.
 ///
+/// A Habit travels as the facts the "is this Habit for this day" rule needs,
+/// so the background code judges the day the arrival comes on — however many
+/// days after the snapshot was written that is.
+///
 /// Two files, both in the app's private support directory, both never synced:
 ///
 /// - `arrival_snapshot.json` — the Places and what is due at each.
@@ -27,6 +31,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../models/habit_commitment.dart';
+import '../models/habit_for_day.dart';
 import 'arrival_visit_rule.dart';
 
 /// The name of the file holding the snapshot.
@@ -39,14 +45,15 @@ const String arrivalVisitsFileName = 'arrival_visits.json';
 const String arrivalGeofencesFileName = 'arrival_geofences.json';
 
 /// The version of the format this build writes.
-const int arrivalSnapshotFormatVersion = 1;
+const int arrivalSnapshotFormatVersion = 2;
 
-/// One Habit due at a Place, and the days over the horizon it is for.
+/// One Habit due at a Place, and the facts the "is this Habit for this day"
+/// rule needs.
 ///
 /// A day key is a local calendar day, `YYYY-MM-DD`. The arrival can come days
-/// after Jeeves was last open, so the snapshot carries the days ahead and the
-/// background code picks today's.
-typedef ArrivalHabit = ({String title, List<String> forDayKeys});
+/// after Jeeves was last open, so the Habit carries the rule's inputs rather
+/// than a list of days: the background code judges the arrival day itself.
+typedef ArrivalHabit = ({String title, HabitForDayFacts rule});
 
 /// One Place the user asked to hear about, and what is due there.
 ///
@@ -71,8 +78,127 @@ const ArrivalSnapshot emptyArrivalSnapshot = (places: <ArrivalPlace>[]);
 /// How many titles the snapshot carries for one Place.
 const int arrivalDueTitlesLimit = 3;
 
-/// How many days ahead, today included, the snapshot says which Habits are for.
-const int arrivalHabitHorizonDays = 7;
+/// The encoded form of one Habit entry, as it stands in the snapshot file.
+Map<String, Object?> encodeArrivalHabit(ArrivalHabit habit) => {
+      'title': habit.title,
+      'rule': _encodeHabitRule(habit.rule),
+    };
+
+/// The encoded form of the facts the "is this Habit for this day" rule needs.
+Map<String, Object?> _encodeHabitRule(HabitForDayFacts facts) => {
+      'todayKey': facts.todayKey,
+      'openToday': facts.openToday,
+      'periodCountToday': facts.periodCountToday,
+      'commitments': [
+        for (final commitment in facts.commitments) _encodeCommitment(commitment),
+      ],
+      'inactiveSpans': [
+        for (final span in facts.inactiveSpans)
+          {'startsOn': span.startsOn, 'endsBefore': span.endsBefore},
+      ],
+      'checkInDayKeys': (facts.checkInDayKeys.toList()..sort()),
+      'vacationDayKeys': (facts.vacationDayKeys.toList()..sort()),
+    };
+
+/// The encoded form of one commitment.
+Map<String, Object?> _encodeCommitment(HabitCommitment commitment) => {
+      'id': commitment.id,
+      'habitId': commitment.habitId,
+      'chosenOn': commitment.chosenOn,
+      'createdAtUtc': commitment.createdAt.toUtc().toIso8601String(),
+      'repeatKind': commitment.repeatKind.storedValue,
+      'chosenWeekdays': commitment.chosenWeekdays,
+      'timesPerPeriod': commitment.timesPerPeriod,
+      'intervalDays': commitment.intervalDays,
+      'preferredDays': commitment.preferredDays,
+      'unitLabel': commitment.unitLabel,
+      'dailyTargetAmount': commitment.dailyTargetAmount,
+    };
+
+/// The facts the rule needs, or null when the text does not hold them.
+///
+/// A Habit whose facts cannot be read is skipped whole: a commitment list
+/// that lost one of its commitments could pick the wrong commitment in force.
+HabitForDayFacts? _decodeHabitRule(Object? value) {
+  if (value is! Map) return null;
+  final todayKey = value['todayKey'];
+  if (todayKey is! String) return null;
+  final openToday = value['openToday'];
+  if (openToday is! bool) return null;
+
+  final rawCommitments = value['commitments'];
+  if (rawCommitments is! List) return null;
+  final commitments = <HabitCommitment>[];
+  for (final entry in rawCommitments) {
+    final commitment = _decodeCommitment(entry);
+    if (commitment == null) return null;
+    commitments.add(commitment);
+  }
+
+  final rawSpans = value['inactiveSpans'];
+  if (rawSpans is! List) return null;
+  final spans = <HabitInactiveSpan>[];
+  for (final entry in rawSpans) {
+    if (entry is! Map) return null;
+    final startsOn = entry['startsOn'];
+    if (startsOn is! String) return null;
+    final endsBefore = entry['endsBefore'];
+    if (endsBefore != null && endsBefore is! String) return null;
+    spans.add((startsOn: startsOn, endsBefore: endsBefore as String?));
+  }
+
+  try {
+    return HabitForDayFacts(
+      todayKey: todayKey,
+      openToday: openToday,
+      periodCountToday: _readNullableInt(value['periodCountToday']),
+      commitments: commitments,
+      inactiveSpans: spans,
+      checkInDayKeys: _readStringSet(value['checkInDayKeys']),
+      vacationDayKeys: _readStringSet(value['vacationDayKeys']),
+    );
+  } on ArgumentError {
+    return null;
+  }
+}
+
+/// The commitment the text holds, or null when it does not hold one.
+HabitCommitment? _decodeCommitment(Object? value) {
+  if (value is! Map) return null;
+  final id = value['id'];
+  final habitId = value['habitId'];
+  final chosenOn = value['chosenOn'];
+  final createdAtText = value['createdAtUtc'];
+  final repeatKindText = value['repeatKind'];
+  if (id is! String ||
+      habitId is! String ||
+      chosenOn is! String ||
+      createdAtText is! String ||
+      repeatKindText is! String) {
+    return null;
+  }
+  final repeatKind = HabitRepeatKind.tryParse(repeatKindText);
+  if (repeatKind == null) return null;
+  final createdAt = DateTime.tryParse(createdAtText);
+  if (createdAt == null) return null;
+  try {
+    return HabitCommitment(
+      id: id,
+      habitId: habitId,
+      chosenOn: chosenOn,
+      createdAt: createdAt.toUtc(),
+      repeatKind: repeatKind,
+      chosenWeekdays: _readIntList(value['chosenWeekdays']),
+      timesPerPeriod: _readNullableInt(value['timesPerPeriod']),
+      intervalDays: _readNullableInt(value['intervalDays']),
+      preferredDays: _readIntList(value['preferredDays']),
+      unitLabel: value['unitLabel'] is String ? value['unitLabel'] as String : null,
+      dailyTargetAmount: _readNullableDouble(value['dailyTargetAmount']),
+    );
+  } on ArgumentError {
+    return null;
+  }
+}
 
 /// Encodes a snapshot as the text of `arrival_snapshot.json`.
 String encodeArrivalSnapshot(ArrivalSnapshot snapshot) => jsonEncode({
@@ -88,8 +214,7 @@ String encodeArrivalSnapshot(ArrivalSnapshot snapshot) => jsonEncode({
             'dueCount': place.dueCount,
             'dueTitles': place.dueTitles,
             'dueHabits': [
-              for (final habit in place.dueHabits)
-                {'title': habit.title, 'forDayKeys': habit.forDayKeys},
+              for (final habit in place.dueHabits) encodeArrivalHabit(habit),
             ],
           },
       ],
@@ -280,8 +405,34 @@ List<String> _readStringList(Object? value) {
   ];
 }
 
+/// The strings [value] holds as a set, or none.
+Set<String> _readStringSet(Object? value) =>
+    _readStringList(value).toSet();
+
+/// The int [value] holds, or null.
+int? _readNullableInt(Object? value) => value is int ? value : null;
+
+/// The double [value] holds, or null.
+///
+/// A whole number is read as a double: a target written as `30` by another
+/// writer is still a target.
+double? _readNullableDouble(Object? value) =>
+    value is num ? value.toDouble() : null;
+
+/// The ints [value] holds, or null.
+List<int>? _readIntList(Object? value) {
+  if (value is! List) return null;
+  final days = <int>[];
+  for (final entry in value) {
+    if (entry is! int) return null;
+    days.add(entry);
+  }
+  return List<int>.unmodifiable(days);
+}
+
 /// The Habits [value] holds. A missing field, or an entry without a title,
-/// reads as no Habit; a day that is not a string is skipped.
+/// reads as no Habit; a day that is not a string is skipped, and so is a
+/// Habit whose rule cannot be read.
 List<ArrivalHabit> _readHabits(Object? value) {
   if (value is! List) return const <ArrivalHabit>[];
   final habits = <ArrivalHabit>[];
@@ -289,7 +440,12 @@ List<ArrivalHabit> _readHabits(Object? value) {
     if (entry is! Map) continue;
     final title = entry['title'];
     if (title is! String || title.isEmpty) continue;
-    habits.add((title: title, forDayKeys: _readStringList(entry['forDayKeys'])));
+    final rule = _decodeHabitRule(entry['rule']);
+    if (rule == null) continue;
+    habits.add((
+      title: title,
+      rule: rule,
+    ));
   }
   return habits;
 }

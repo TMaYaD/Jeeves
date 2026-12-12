@@ -27,6 +27,7 @@ import '../models/time_choice.dart';
 import '../models/routing_kind.dart';
 import '../models/time_context.dart';
 import '../providers/auth_provider.dart';
+import '../providers/database_provider.dart';
 import '../services/clarification_service.dart';
 import 'app_title_bar/app_title_bar.dart';
 import 'capture/capture_action.dart';
@@ -1280,6 +1281,18 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   }
 
   Future<void> _waitingFor() async {
+    final database = ref.read(databaseProvider);
+
+    // A Capture's People come from its *current* hints, read from storage
+    // rather than from the draft: removing a Person drops their hint, so a
+    // draft that still names them would pre-select a Person the app has
+    // already forgotten, and confirming would make them wait again (#1184).
+    final captureHints = switch (widget.subject) {
+      CaptureSubject(:final capture) =>
+        await database.captureDao.tagHintsForCapture(capture.id),
+      _ => const <Tag>[],
+    };
+
     // Pre-seed from the existing Outcome's delegates; a Capture has none —
     // its Outcome does not exist yet (ADR-0006) — so it offers the person
     // hints the user tagged it with instead.
@@ -1287,7 +1300,21 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       OutcomeSubject(:final todo) => await _clarification.getPersonTagIds(
         todo.id,
       ),
-      CaptureSubject(:final draft) => draft().personTagHintIds,
+      CaptureSubject() => {
+        for (final tag in captureHints)
+          if (tag.type == 'person') tag.id,
+      },
+    };
+    if (!mounted) return;
+
+    // The People already on this Outcome stay listed in the picker, even when
+    // they were removed: the record says the Outcome waits on them (#1184).
+    final assignedTags = switch (widget.subject) {
+      OutcomeSubject() => await database.tagDao.getTagsByIds(assigned),
+      CaptureSubject() => [
+        for (final tag in captureHints)
+          if (tag.type == 'person') tag,
+      ],
     };
     if (!mounted) return;
 
@@ -1314,6 +1341,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     final picked = await showPersonPicker(
       context,
       assignedPersonTagIds: assigned,
+      assignedPersonTags: assignedTags,
       requireSelection: true,
       offerFollowUp: true,
       initialFollowUpDate: existingFollowUp,

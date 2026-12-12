@@ -212,7 +212,7 @@ class GtdDatabase extends _$GtdDatabase {
   /// build refuses it: opening it would relabel the file with a version it
   /// does not understand, and the newer build would then find a store it
   /// believes is old.
-  static const int supportedSchemaVersion = 21;
+  static const int supportedSchemaVersion = 22;
 
   /// Completes with the [OpeningDetails] of this store's one open.
   ///
@@ -635,6 +635,21 @@ class GtdDatabase extends _$GtdDatabase {
             }
             if (!has('source_package_label')) {
               await m.addColumn(captures, captures.sourcePackageLabel);
+            }
+          }
+          // v22 (issue #1184): `tags.removed_at` — when a Person was removed.
+          // One nullable `ADD COLUMN`, guarded on its absence like v20 and v21:
+          // every existing Person reads NULL (it was never removed) and every
+          // row, link and colour is kept. There is no backfill — nothing held
+          // this before this build.
+          if (from < 22) {
+            final existing = await m.database
+                .customSelect('PRAGMA table_info(tags)')
+                .get();
+            bool has(String name) =>
+                existing.any((row) => row.read<String>('name') == name);
+            if (!has('removed_at')) {
+              await m.addColumn(tags, tags.removedAt);
             }
           }
         }),

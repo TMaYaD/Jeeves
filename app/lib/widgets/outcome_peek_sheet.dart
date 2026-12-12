@@ -329,6 +329,7 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
                               todoId: todoId,
                               assignedPersonTagIds:
                                   personTags.map((t) => t.id).toSet(),
+                              assignedPersonTags: personTags,
                             ),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 4),

@@ -182,6 +182,23 @@ void main() {
     await expectTableConverges('todo_tags');
   });
 
+  test('a removed Person round-trips with the instant they were removed', () async {
+    final tagId =
+        await a.domain.tagDao.findOrCreateTag('Alice', 'person', _userId);
+    final removedAt = a.clock.asDateTime;
+    await a.domain.tagDao.upsertTag(TagsCompanion(
+      id: Value(tagId),
+      removedAt: Value(removedAt),
+    ));
+    await workspace.syncAll();
+    await expectTableConverges('tags');
+
+    final onB = await b.domain.tagDao.findPersonTagByName('Alice');
+    expect(onB, isNotNull);
+    expect(onB!.removedAt, isNotNull,
+        reason: 'the removal travels to the peer');
+  });
+
   test('captures and both capture junctions round-trip', () async {
     final id = await outcomeOnA();
     await a.domain.captureDao.insertCapture(CapturesCompanion(

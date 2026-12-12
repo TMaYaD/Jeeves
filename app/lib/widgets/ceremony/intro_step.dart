@@ -9,7 +9,8 @@
 /// focal point lives *inside* the sentence, not stacked above it.
 ///
 /// The estimate is an approximation by design: each item is costed by what
-/// it asks (2 minutes for a Capture, 30 seconds for an Outcome — see
+/// it asks — the learned cost per kind (2 minutes for a Capture and 30
+/// seconds for an Outcome until the user's own sittings say otherwise; see
 /// `models/ceremony_item_cost.dart`), plus (Daily Planning only) a flat 5
 /// minutes for the Energy/Time checks and task selection. It is rounded up to
 /// the nearest 5 and floored at 5, so the intro always shows a scannable
