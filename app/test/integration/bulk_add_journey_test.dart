@@ -274,9 +274,91 @@ void main() {
     await tester.binding.handlePopRoute();
     await _settle(tester);
 
+    // The page left and the Folder page is showing again.
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+    expect(find.byKey(const Key('project_bulk_add')), findsOneWidget);
+
     expect(await tagIdsOf('o1'), isEmpty);
     expect(capture.forCollection(todoTagsCollection), isEmpty);
     expect(capture.forCollection(todosCollection), isEmpty);
+  });
+
+  testWidgets('another target starts with no selection', (tester) async {
+    await openPage(tester);
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+
+    // The target changes while the page is open. The ticked Outcome was
+    // picked for the old target, so it does not carry over.
+    router.go('/bulk-add/other');
+    await _settle(tester);
+
+    expect(find.byKey(const Key('bulk_add_search')), findsOneWidget);
+    expect(find.text('0 selected'), findsOneWidget);
+  });
+
+  testWidgets('a sheet above the page does not take the exit',
+      (tester) async {
+    await openPage(tester);
+    await openSidebar(tester);
+
+    // The Label sheet opens above the bulk add page.
+    await tester.scrollUntilVisible(
+      find.text('@Home (1)'),
+      120,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('filter_sidebar')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.longPress(find.text('@Home (1)'));
+    await _settle(tester);
+    expect(find.text('Rename'), findsOneWidget);
+
+    // The target is gone while the sheet stands above the page. The exit must
+    // not close the sheet: the page waits until it is the current route
+    // again.
+    await tester.runAsync(() => db.tagDao.deleteTag('proj'));
+    await _settle(tester);
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.byKey(const Key('bulk_add_search')), findsOneWidget);
+
+    // The sheet closes, and the page leaves then.
+    await tester.tapAt(const Offset(5, 5));
+    await _settle(tester);
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
+  });
+
+  testWidgets('a list that is loading takes no new tick', (tester) async {
+    await openPage(tester);
+
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('energy_filter_low')));
+    // One frame: the list is on its way to the new filter, and the rows of
+    // the old filter are still on screen.
+    await tester.pump();
+
+    // Nothing new can be ticked until the new result arrives: a tick would
+    // land on a row the new filter hides.
+    final checkbox = tester.widget<Checkbox>(find.descendant(
+      of: find.byKey(const Key('bulk_add_row_o2')),
+      matching: find.byType(Checkbox),
+    ));
+    expect(checkbox.onChanged, isNull);
+    final selectAll = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Select all'));
+    expect(selectAll.onPressed, isNull);
+
+    // The new result arrives, and the rows can be ticked again.
+    await _settle(tester);
+    expect(find.text('Order the seeds'), findsNothing);
+    final ticked = tester.widget<Checkbox>(find.descendant(
+      of: find.byKey(const Key('bulk_add_row_o1')),
+      matching: find.byType(Checkbox),
+    ));
+    expect(ticked.onChanged, isNotNull);
   });
 
   testWidgets('a page opened directly goes to the Inbox when Back is tapped',
@@ -626,6 +708,9 @@ void main() {
     await tester.tap(find.byKey(const Key('bulk_add_confirm')));
     await _settle(tester);
 
+    // The user is told that nothing was added.
+    expect(find.text('Nothing was added'), findsOneWidget);
+    expect(find.byKey(const Key('bulk_add_search')), findsNothing);
     expect(await tagIdsOf('o1'), isEmpty);
     expect(capture.forCollection(todoTagsCollection), isEmpty);
   });

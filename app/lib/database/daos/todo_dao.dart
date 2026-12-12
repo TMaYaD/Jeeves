@@ -18,6 +18,7 @@ import 'focus_session_dao.dart'
         FocusSessionDao,
         focusSessionPlanningBypassIdFor,
         focusSessionRescheduleIdFor;
+import 'id_chunks.dart' show idChunks;
 import 'tag_dao.dart' show todoTagIdFor;
 import 'time_log_dao.dart' show TimeLogDao;
 
@@ -450,16 +451,24 @@ EXISTS (
   /// Used to drop a ticked Outcome that a sync completed or trashed while
   /// the page was open. An Outcome that is merely hidden by a search term or
   /// a filter stays open, and stays ticked.
+  ///
+  /// The ids go in chunks: SQLite binds one variable per id, so a long
+  /// selection would otherwise exceed the bound-variable ceiling and the
+  /// lookup would fail.
   Future<Set<String>> openOutcomeIds(Set<String> ids) async {
     if (ids.isEmpty) return <String>{};
-    final rows = await (select(todos)
-          ..where((t) =>
-              t.id.isIn(ids) &
-              t.doneAt.isNull() &
-              t.intent.isIn(['next', 'maybe'])))
-        .map((t) => t.id)
-        .get();
-    return rows.toSet();
+    final open = <String>{};
+    for (final chunk in idChunks(ids)) {
+      final rows = await (select(todos)
+            ..where((t) =>
+                t.id.isIn(chunk) &
+                t.doneAt.isNull() &
+                t.intent.isIn(['next', 'maybe'])))
+          .map((t) => t.id)
+          .get();
+      open.addAll(rows);
+    }
+    return open;
   }
 
   /// Stream of "Waiting For" todos.

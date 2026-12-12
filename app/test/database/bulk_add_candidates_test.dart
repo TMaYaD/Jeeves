@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,15 +43,12 @@ Future<void> _insertOutcome(
       ));
 }
 
-/// The first emission of [watch], or an empty list when the stream says
-/// nothing.
-Future<List<T>> _first<T>(Stream<List<T>> stream) async {
-  final result = <List<T>>[];
-  final subscription = stream.listen(result.add);
-  await Future<void>.delayed(const Duration(milliseconds: 200));
-  await subscription.cancel();
-  return result.isEmpty ? <T>[] : result.first;
-}
+/// The first emission of [stream]: the rows the query answers with.
+///
+/// The wait is bounded, so a query that never answers fails the test instead
+/// of hanging it.
+Future<List<T>> _first<T>(Stream<List<T>> stream) =>
+    stream.first.timeout(const Duration(seconds: 5));
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -133,11 +132,14 @@ void main() {
     await db.tagDao.assignTag('o1', 'home', _userId);
     await db.tagDao.assignTag('o2', 'home', _userId);
     await db.tagDao.assignTag('o2', 'work', _userId);
+    await db.tagDao.assignTag('o3', 'work', _userId);
 
-    final candidates = await _first(
-        db.todoDao.watchBulkAddCandidates('proj', labelTagIds: {'home'}));
+    final candidates = await _first(db.todoDao
+        .watchBulkAddCandidates('proj', labelTagIds: {'home', 'work'}));
 
-    expect(candidates.map((c) => c.outcome.id).toSet(), {'o1', 'o2'});
+    // Only the Outcome that carries both Labels is offered. o1 carries one
+    // and o3 the other, so a filter that kept either would offer them too.
+    expect(candidates.map((c) => c.outcome.id).toSet(), {'o2'});
   });
 
   test('the open ids drop an Outcome that is done or trashed', () async {
@@ -151,22 +153,51 @@ void main() {
     expect(open, {'o1', 'o2'});
   });
 
+  test('a selection longer than the SQLite variable limit is looked up in '
+      'chunks', () async {
+    // SQLite binds one variable per id, so one statement cannot hold a
+    // selection of this size: the ids go in chunks.
+    const count = 32767;
+    final now = DateTime.utc(2026, 7, 28, 9);
+    final ids = [for (var i = 0; i < count; i++) 'o$i'];
+    await db.batch((batch) {
+      batch.insertAll(db.todos, [
+        for (final id in ids)
+          TodosCompanion(
+            id: Value(id),
+            title: Value('Outcome $id'),
+            intent: const Value('next'),
+            userId: const Value(_userId),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ),
+      ]);
+    });
+
+    final open = await db.todoDao.openOutcomeIds(ids.toSet());
+
+    expect(open.length, count);
+  });
+
   test('the stream re-emits after an Outcome joins the target', () async {
     await _insertOutcome(db, 'o1');
 
-    final emissions = <List<String>>[];
-    final subscription =
-        db.todoDao.watchBulkAddCandidates('proj').listen((candidates) {
-      emissions.add(candidates
-          .map((c) => '${c.outcome.id}:${c.inTarget ? 'in' : 'out'}')
-          .toList());
-    });
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-    await db.tagDao.setProjectForOutcomes({'o1'}, 'proj', _userId);
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-    await subscription.cancel();
+    // One subscription for both emissions: the test waits for each one, so a
+    // slow runner cannot miss the first or the second.
+    final emissions = StreamIterator(db.todoDao.watchBulkAddCandidates('proj')
+        .map((candidates) => candidates
+            .map((c) => '${c.outcome.id}:${c.inTarget ? 'in' : 'out'}')
+            .toList()));
+    addTearDown(emissions.cancel);
 
-    expect(emissions.first, ['o1:out']);
-    expect(emissions.last, ['o1:in']);
+    expect(await emissions.moveNext().timeout(const Duration(seconds: 5)),
+        isTrue);
+    expect(emissions.current, ['o1:out']);
+
+    await db.tagDao.setProjectForOutcomes({'o1'}, 'proj', _userId);
+
+    expect(await emissions.moveNext().timeout(const Duration(seconds: 5)),
+        isTrue);
+    expect(emissions.current, ['o1:in']);
   });
 }

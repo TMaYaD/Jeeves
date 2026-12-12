@@ -17,7 +17,8 @@ import '../common/tag_cloud.dart';
 ///
 /// The target is the Tag in the route. A Folder or a Label can be filled; any
 /// other Tag, and a Tag that is gone (deleted or merged away), ends the
-/// visit without writing anything.
+/// visit without writing anything. A new target is a new page: the ticked
+/// Outcomes belong to the old target and do not carry over.
 class BulkAddScreen extends ConsumerStatefulWidget {
   const BulkAddScreen({super.key, required this.targetTagId});
 
@@ -65,6 +66,23 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   /// Set while a write is in flight, so a second tap cannot start a second
   /// write (and a second pop).
   bool _confirming = false;
+
+  /// Set while the page waits for another route to close before it leaves.
+  ///
+  /// The Label sheet can stand above this page: a pop would close that sheet
+  /// and leave this page standing. The route is remembered, so the exit
+  /// belongs to this page and never pops a newer one.
+  ModalRoute<Object?>? _exitWaitingFor;
+
+  @override
+  void didUpdateWidget(covariant BulkAddScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.targetTagId == widget.targetTagId) return;
+    // A different target is a different page: the ticked Outcomes were
+    // picked for the old target, so they do not carry over.
+    _selectedIds = {};
+    _searchController.clear();
+  }
 
   @override
   void dispose() {
@@ -136,7 +154,14 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
             userId: userId,
           );
       if (written.isEmpty) {
-        if (mounted) _leave();
+        // Nothing was written: every ticked Outcome is gone (a sync completed
+        // or trashed it) or already in the target. The user is told, so an
+        // empty result does not look like a successful one.
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nothing was added')),
+        );
+        _leave();
         return;
       }
     } catch (_) {
@@ -172,7 +197,15 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   /// the entry, not the sidebar, decides where a pop goes.
   void _leave() {
     if (_left) return;
-    final route = ModalRoute.of(context);
+    final route = ModalRoute.of<Object?>(context);
+    if (route != null && !route.isCurrent) {
+      // Another route stands above this page: the Label sheet, say. A pop
+      // would close that route and leave this page standing, so the exit
+      // waits until this page is the current route again.
+      _exitWaitingFor = route;
+      return;
+    }
+    _exitWaitingFor = null;
     if (route != null && route.willHandlePopInternally) {
       final scaffold = _scaffoldKey.currentState;
       if (scaffold != null && scaffold.isEndDrawerOpen) {
@@ -239,6 +272,18 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // An exit that waited for another route to close goes on now that this
+    // page is the current route again.
+    final waitingFor = _exitWaitingFor;
+    if (waitingFor != null &&
+        ModalRoute.isCurrentOf(context) == true &&
+        ModalRoute.of<Object?>(context) == waitingFor) {
+      _exitWaitingFor = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _leave();
+      });
+    }
+
     final targetAsync = ref.watch(bulkAddTargetProvider(widget.targetTagId));
     final target = targetAsync.value;
     final targetIsProject = target?.type == 'project';
@@ -258,6 +303,11 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
     final candidatesAsync =
         ref.watch(bulkAddCandidatesProvider(widget.targetTagId));
     final candidates = candidatesAsync.value ?? const <BulkAddCandidate>[];
+    // A filter change reloads the list. The rows on screen are then the rows
+    // of the old filter, so nothing new can be ticked until the new result
+    // arrives: a tick would land on a row the new filter hides. The rows
+    // already ticked keep their tick.
+    final bool listLoading = candidatesAsync.isLoading;
     final term = _searchController.text;
     final visible = candidates
         .where((c) => bulkAddMatches(c.outcome, term))
@@ -333,9 +383,11 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
                 allSelected: selectableIds.isNotEmpty &&
                     _selectedIds.containsAll(selectableIds),
                 onClear: _clear,
-                onSelectAll: () => setState(() {
-                  _selectedIds = {..._selectedIds, ...selectableIds};
-                }),
+                onSelectAll: listLoading
+                    ? null
+                    : () => setState(() {
+                          _selectedIds = {..._selectedIds, ...selectableIds};
+                        }),
                 onConfirm: (_selectedIds.isEmpty || _confirming) ? null : _confirm,
               ),
               Expanded(
@@ -358,7 +410,7 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
                             selectionActive: true,
                             selected: candidate.inTarget ||
                                 _selectedIds.contains(outcome.id),
-                            enabled: !candidate.inTarget,
+                            enabled: !candidate.inTarget && !listLoading,
                             secondary: _secondaryLine(candidate, targetName,
                                 targetIsProject: targetIsProject),
                             onOpen: () {},
@@ -390,7 +442,10 @@ class _BulkAddBar extends StatelessWidget {
   final int count;
   final bool allSelected;
   final VoidCallback onClear;
-  final VoidCallback onSelectAll;
+
+  /// Null while the list is loading: the rows on screen are then the rows of
+  /// the old filter, so nothing new can be ticked.
+  final VoidCallback? onSelectAll;
 
   /// Null while the page cannot confirm yet — the button is then disabled.
   final VoidCallback? onConfirm;
