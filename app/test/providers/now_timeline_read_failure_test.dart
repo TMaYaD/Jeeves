@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_place_and_time_window.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/providers/place_hours_provider.dart';
@@ -115,6 +116,67 @@ void main() {
     // The windows read fine, so that one is not a failure.
     expect(extras.timeWindowsReadFailed, isFalse);
     expect(extras.timeWindowsLoaded, isTrue);
+  });
+
+  test('a failed Time contexts read is flagged, and no value has landed',
+      () async {
+    final timeContexts = StreamController<Map<String, TimeContext>>();
+    final container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      currentTimeContextsProvider.overrideWith((_) => timeContexts.stream),
+      currentTimeWindowsProvider.overrideWith(
+          (_) => Stream.value(const <String, ActionTimeWindow>{})),
+      placeHoursProvider.overrideWith(
+          (_) => Stream.value(const <String, ActionPlaceHours>{})),
+    ]);
+    addTearDown(() async {
+      container.dispose();
+      await timeContexts.close();
+    });
+    container.listen(nowTimelineExtrasProvider, (_, _) {});
+    await pumpEventQueue();
+
+    // The read failed before it gave a value: the failure is the whole
+    // answer, and the day is not worked out from it.
+    timeContexts.addError(StateError('the read failed'));
+    await pumpEventQueue();
+
+    final extras = container.read(nowTimelineExtrasProvider);
+    expect(extras.timeContextsReadFailed, isTrue);
+    expect(extras.timeContextsLoaded, isFalse);
+    // The windows and the Place's hours read fine, so neither is a failure.
+    expect(extras.timeWindowsReadFailed, isFalse);
+    expect(extras.placeHoursReadFailed, isFalse);
+  });
+
+  test('a Time contexts read that landed a value first is not a failure',
+      () async {
+    final timeContexts = StreamController<Map<String, TimeContext>>();
+    final container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      currentTimeContextsProvider.overrideWith((_) => timeContexts.stream),
+      currentTimeWindowsProvider.overrideWith(
+          (_) => Stream.value(const <String, ActionTimeWindow>{})),
+      placeHoursProvider.overrideWith(
+          (_) => Stream.value(const <String, ActionPlaceHours>{})),
+    ]);
+    addTearDown(() async {
+      container.dispose();
+      await timeContexts.close();
+    });
+    container.listen(nowTimelineExtrasProvider, (_, _) {});
+    await pumpEventQueue();
+
+    timeContexts.add(const {});
+    await pumpEventQueue();
+    timeContexts.addError(StateError('the read failed later'));
+    await pumpEventQueue();
+
+    // A value landed first, so the read is not a failure: the last answer
+    // keeps the timeline up.
+    final extras = container.read(nowTimelineExtrasProvider);
+    expect(extras.timeContextsReadFailed, isFalse);
+    expect(extras.timeContextsLoaded, isTrue);
   });
 
   test('a place hours read that landed a value first is not a failure',

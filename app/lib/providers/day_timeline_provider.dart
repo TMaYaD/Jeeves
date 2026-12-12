@@ -148,6 +148,8 @@ class NowTimelineExtras {
     this.pinnedStarts = const {},
     this.engagedTaskIds = const {},
     this.timeContexts = const {},
+    this.timeContextsLoaded = true,
+    this.timeContextsReadFailed = false,
     this.timeWindows = const {},
     this.timeWindowsLoaded = true,
     this.timeWindowsReadFailed = false,
@@ -164,6 +166,17 @@ class NowTimelineExtras {
   final Map<String, DateTime> pinnedStarts;
   final Set<String> engagedTaskIds;
   final Map<String, TimeContext> timeContexts;
+
+  /// False until the first read of [timeContexts] lands. The Now timeline waits
+  /// for it as it waits for the windows and the Place's hours.
+  final bool timeContextsLoaded;
+
+  /// The first read of [timeContexts] failed and no value has arrived since.
+  /// The same as [timeWindowsReadFailed], for the Time contexts: an empty map
+  /// here would lay a Time-context Outcome out at the flow origin, and the
+  /// day keeps that placement. So the Now timeline shows an error with "Try
+  /// again" instead of the day (issue #1311).
+  final bool timeContextsReadFailed;
 
   /// Each Outcome's named time window, so a picked Outcome keeps the time
   /// the planning timeline gave it.
@@ -217,14 +230,16 @@ final nowTimelineExtrasProvider = Provider<NowTimelineExtras>((ref) {
       .get<int>(kLastSessionAvailableMinutesKey);
   final timeWindows = ref.watch(currentTimeWindowsProvider);
   final placeHours = ref.watch(placeHoursProvider);
+  final timeContexts = ref.watch(currentTimeContextsProvider);
   return NowTimelineExtras(
     pinnedStarts:
         ref.watch(activeSessionPinnedStartsProvider).asData?.value ?? const {},
     engagedTaskIds:
         ref.watch(activeSessionEngagedTaskIdsProvider).asData?.value ??
             const {},
-    timeContexts:
-        ref.watch(currentTimeContextsProvider).asData?.value ?? const {},
+    timeContexts: timeContexts.value ?? const {},
+    timeContextsLoaded: timeContexts.hasValue,
+    timeContextsReadFailed: timeContexts.hasError && !timeContexts.hasValue,
     timeWindows: timeWindows.value ?? const {},
     timeWindowsLoaded: timeWindows.hasValue,
     timeWindowsReadFailed: timeWindows.hasError && !timeWindows.hasValue,
