@@ -278,7 +278,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                               const Icon(Icons.folder_outlined, color: Color(0xFF2563EB), size: 16),
                               const SizedBox(width: 4),
                               Text(
-                                projectTag?.name.toUpperCase() ?? 'ADD PROJECT',
+                                projectTag?.name.toUpperCase() ?? 'ADD FOLDER',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,

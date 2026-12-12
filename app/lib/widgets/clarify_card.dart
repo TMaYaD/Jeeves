@@ -739,7 +739,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   Future<void> _saveAssignProject(String tagId) async {
     if (!_isCapture) {
       await _reportIfSaveFails(
-        'project',
+        'folder',
         () => _tagNotifier.assignProject(tagId),
       );
       return;
@@ -754,7 +754,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
   Future<void> _saveClearProject() async {
     if (!_isCapture) {
-      await _reportIfSaveFails('project', () => _tagNotifier.clearProject());
+      await _reportIfSaveFails('folder', () => _tagNotifier.clearProject());
       return;
     }
     final db = ref.read(databaseProvider);
@@ -1052,7 +1052,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         const SizedBox(height: 20),
 
         if (widget.tagSection == ClarifyTagSection.editablePickers) ...[
-          const ClarifyFieldLabel('PROJECT'),
+          const ClarifyFieldLabel('FOLDER'),
           const SizedBox(height: 8),
           // Project row — single-select; reuse ProjectPickerWidget so styling
           // matches task_detail_screen.dart. Its "No project" state doubles as
@@ -1064,7 +1064,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // are hints, and the picker's other hosts keep today's behaviour.
             onCreateFailed: _isCapture
                 ? null
-                : () => _report(_failedSaveMessage('project')),
+                : () => _report(_failedSaveMessage('folder')),
             onAssign: (t) {
               _draftReplaceOfType(t, projectTags);
               unawaited(_saveAssignProject(t.id));

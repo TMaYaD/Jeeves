@@ -76,5 +76,50 @@ void main() {
       // this test without one is the assertion.
       expect(find.textContaining('Import finished with'), findsOneWidget);
     });
+
+    testWidgets('a finished import counts the Folders it created',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final result = ImportResult(
+        importedCount: 3,
+        skippedCount: 0,
+        projectTagsCreated: 2,
+        failedRecords: const [],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            importNotifierProvider
+                .overrideWith(() => _FinishedImportNotifier(result)),
+          ],
+          child: const MaterialApp(home: ImportScreen()),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Folders created'), findsOneWidget);
+      // No copy of the old word is left on the screen.
+      expect(find.textContaining(RegExp('project', caseSensitive: false)),
+          findsNothing);
+    });
+
+    testWidgets('the screen before an import says no project word',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        const ProviderScope(child: MaterialApp(home: ImportScreen())),
+      );
+      await tester.pump();
+
+      expect(find.textContaining(RegExp('project', caseSensitive: false)),
+          findsNothing);
+    });
   });
 }

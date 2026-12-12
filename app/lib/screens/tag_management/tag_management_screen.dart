@@ -19,8 +19,8 @@ enum TagManagementKind {
   projects(
     type: 'project',
     routePath: '/manage/projects',
-    title: 'Projects',
-    emptyText: 'No projects yet.',
+    title: 'Folders',
+    emptyText: 'No folders yet.',
   ),
   people(
     type: 'person',

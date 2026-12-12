@@ -81,7 +81,7 @@ class _MatchHint extends StatelessWidget {
     if (matchedFields.contains(SearchMatchField.projectTag)) {
       final project =
           tags.where((t) => t.type == 'project').firstOrNull;
-      if (project != null) hints.add('project: ${project.name}');
+      if (project != null) hints.add('folder: ${project.name}');
     }
     if (matchedFields.contains(SearchMatchField.contextTag)) {
       final ctxNames = tags

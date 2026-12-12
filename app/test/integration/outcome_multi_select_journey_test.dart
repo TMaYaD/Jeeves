@@ -142,8 +142,11 @@ void main() {
     expect(lastRoute, '/next');
 
     // Set Project.
-    await tester.tap(find.text('Project'));
+    await tester.tap(find.text('Folder'));
     await _settle(tester);
+    // The picker says "folder"; no visible copy of the old word is left.
+    expect(find.textContaining(RegExp('project', caseSensitive: false)),
+        findsNothing);
     await tester.tap(find.text('Garden'));
     await _settle(tester);
     expect(await tagIdsOf(tester, 'o1'), {'proj'});
@@ -245,7 +248,7 @@ void main() {
     await _settle(tester);
     expect(tester.takeException(), isNull);
     expect(find.text('1 selected'), findsOneWidget);
-    for (final label in ['Project', 'Labels', 'Status', 'Select all']) {
+    for (final label in ['Folder', 'Labels', 'Status', 'Select all']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
   });
@@ -255,7 +258,7 @@ void main() {
     await pumpApp(tester);
     await tester.longPress(find.text('Outcome o1'));
     await _settle(tester);
-    await tester.tap(find.text('Project'));
+    await tester.tap(find.text('Folder'));
     await _settle(tester);
     // Sync removes the only selected Outcome underneath the open picker.
     await _real(tester, () => db.todoDao.deleteOutcome('o1'));
@@ -273,9 +276,9 @@ void main() {
     await pumpApp(tester);
     await tester.longPress(find.text('Outcome o1'));
     await _settle(tester);
-    await tester.tap(find.text('Project'));
+    await tester.tap(find.text('Folder'));
     await _settle(tester);
-    await tester.tap(find.text('New project'));
+    await tester.tap(find.text('New folder'));
     await _settle(tester);
     await tester.enterText(find.byType(TextField), 'Fresh');
     // Sync removes the only selected Outcome, disposing the picker, while
