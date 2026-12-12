@@ -21,6 +21,7 @@ import '../../models/ceremony_item_cost.dart';
 import '../../models/clarify_tally.dart';
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
+import '../../providers/ceremony_item_costs_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
 import '../../widgets/ceremony/intro_step.dart';
@@ -44,6 +45,7 @@ class _FocusSessionPlanningScreenState
     extends ConsumerState<FocusSessionPlanningScreen> {
   late final CeremonyInProgressNotifier _ceremonyNotifier;
   late final FocusSessionPlanningNotifier _planningNotifier;
+  late final AppLifecycleListener _lifecycleListener;
 
   static const _ceremonyId = 'planning';
 
@@ -78,6 +80,16 @@ class _FocusSessionPlanningScreenState
     // forbids ref access in dispose).
     _ceremonyNotifier = ref.read(ceremonyInProgressProvider.notifier);
     _planningNotifier = ref.read(focusSessionPlanningProvider.notifier);
+    // The sitting clock runs only while the performance is on screen. The
+    // app going to the background is leaving it; a system dialog over the
+    // app is not, so `onInactive` is left alone.
+    _lifecycleListener = AppLifecycleListener(
+      onHide: _planningNotifier.onAppHidden,
+      onShow: _planningNotifier.onAppShown,
+    );
+    // A performance's state outlives the screen: coming back to one
+    // restarts the clock.
+    _planningNotifier.onPlanningScreenMounted();
     // hold the Nudge while this Ceremony performance is in progress.
     // Defer `enter()` to the post-frame callback — Riverpod 3.x forbids
     // notifier mutation during the build phase, which initState is part of.
@@ -98,12 +110,15 @@ class _FocusSessionPlanningScreenState
 
   @override
   void dispose() {
+    // Leaving the screen leaves the performance: the clock stops here.
+    _lifecycleListener.dispose();
     // Defer `exit()` to a microtask — unmount runs while the widget tree is
     // locked, and Riverpod forbids notifier mutation during that phase (the
     // mirror of the deferred `enter()` above). The notifier guards against
     // the container being torn down before the microtask fires.
     final notifier = _ceremonyNotifier;
     final planning = _planningNotifier;
+    planning.onPlanningScreenUnmounted();
     Future.microtask(() {
       notifier.exit(RitualId.dailyPlanning);
       planning.clearStartedSession();
@@ -177,9 +192,10 @@ class _FocusSessionPlanningScreenState
   // ---------------------------------------------------------------------------
 
   /// The duration-estimate intro (#486): a real first step excluded from the
-  /// progress count. The estimate is `2 min × inbox Captures + 30 s × review
-  /// Outcomes + 5 min` (the flat covers the Energy/Time checks and task
-  /// selection), sourced from [focusSessionPlanningIntroCountsProvider] —
+  /// progress count. The estimate is the learned cost per item kind applied to
+  /// the inbox Captures and the review Outcomes, plus 5 minutes flat (the flat
+  /// covers the Energy/Time checks and task selection), sourced from
+  /// [focusSessionPlanningIntroCountsProvider] —
   /// count-only reads that leave the inbox/review snapshot lifecycles
   /// untouched. Loading until the counts resolve; the CTA proceeds regardless.
   WizardStep _buildIntroStep(
@@ -187,11 +203,13 @@ class _FocusSessionPlanningScreenState
     FocusSessionPlanningNotifier notifier,
   ) {
     final counts = ref.watch(focusSessionPlanningIntroCountsProvider);
+    final costs = ref.watch(ceremonyItemCostsProvider);
     final estimate = counts.when(
       data: (c) {
         final itemCount = c.inboxCount + c.reviewCount;
         return IntroEstimateReady(
           rawMinutes: ceremonyCostMinutesRoundedUp(ceremonyItemsCost(
+                costs: costs,
                 captureCount: c.inboxCount,
                 outcomeCount: c.reviewCount,
               )) +
