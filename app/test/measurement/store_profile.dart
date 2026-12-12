@@ -232,30 +232,104 @@ Directory copyStore(Directory source, String name) {
   return target;
 }
 
+/// The columns a step of the read model's schema added, keyed by the version
+/// that step produced.
+///
+/// The step the build is on has to be in here: the fixture undoes that step,
+/// and a step that adds a column is undone by dropping it. A file that keeps
+/// the column and claims the older version migrates without doing that work —
+/// the step adds a column only when it is absent — so the migration the
+/// measurement times is then not the one a real store of that version gets.
+const Map<int, List<({String table, String column})>>
+    _domainColumnsAddedByStep = {
+  21: [
+    (table: 'captures', column: 'source_package'),
+    (table: 'captures', column: 'source_package_label'),
+  ],
+  22: [
+    (table: 'tags', column: 'removed_at'),
+  ],
+};
+
+/// The columns a step of the op log's schema added, keyed by the version that
+/// step produced.
+///
+/// The op log's steps add their columns unguarded, so a file that keeps the
+/// column and claims the older version fails to migrate: the column is added
+/// twice. Dropping it first leaves a file in the shape the older version had,
+/// and the migration then does to it what it does to a real store of that
+/// version.
+const Map<int, List<({String table, String column})>>
+    _syncColumnsAddedByStep = {
+  21: [
+    (table: 'outbox', column: 'author_member_id'),
+    (table: 'outbox', column: 'carried_over_at'),
+  ],
+  22: [
+    (table: 'pending_key_adoptions', column: 'device_member_id'),
+  ],
+};
+
+/// Put [path] back in the shape the schema version before the build's had.
+///
+/// The file's version goes back one step, and the columns that step added are
+/// dropped first, so the file is in the shape a store of that version really
+/// had. The file has to be at the build's version to begin with — a file at
+/// another one is not the store this means to put back, and it says so rather
+/// than leaving a version behind that no step undoes.
+///
+/// [columnsAddedByStep] says which columns each step added. The step the
+/// build is on has to be in it: when the schema moves on, this says which
+/// step it does not know, instead of leaving a missing column to fail in the
+/// middle of a launch.
+Future<void> _leaveOneSchemaVersionBehind(
+  String path, {
+  required int currentVersion,
+  required Map<int, List<({String table, String column})>> columnsAddedByStep,
+  required String storeName,
+}) async {
+  final addedColumns = columnsAddedByStep[currentVersion];
+  if (addedColumns == null) {
+    throw StateError(
+      'The $storeName fixture undoes schema v$currentVersion, and it does not '
+      'know which columns that step added: extend the columns list in '
+      'store_profile.dart.',
+    );
+  }
+  final raw = SqliteDatabase(path: path);
+  await raw.initialize();
+  try {
+    final fileVersion =
+        (await raw.get('PRAGMA user_version')).values.first! as int;
+    if (fileVersion != currentVersion) {
+      throw StateError(
+        'The $storeName file is at schema v$fileVersion, and the build is at '
+        'v$currentVersion: the fixture only puts back the newest step.',
+      );
+    }
+    for (final column in addedColumns) {
+      await raw.execute(
+        'ALTER TABLE ${column.table} DROP COLUMN ${column.column}',
+      );
+    }
+    await raw.execute('PRAGMA user_version = ${currentVersion - 1}');
+  } finally {
+    await raw.close();
+  }
+}
+
 /// Leave the domain read model's file one schema version behind the build
 /// about to launch.
 ///
 /// The upgrade is what makes the launch do work: the store's migration runs,
 /// and the re-projection that follows it walks the whole store.
-///
-/// **The columns v21 added are put back, not just its version number.** The
-/// step from v20 to v21 adds two columns to `captures`, and it adds them only
-/// when they are absent. A file that still has them and claims to be v20
-/// therefore migrates without doing that work, and the migration the
-/// measurement times is not the one a real v20 store gets. Dropping them
-/// first leaves a file in the shape v20 had.
 Future<void> leaveDomainStoreOneVersionBehind(Directory directory) async {
-  final path = p.join(directory.path, domainStoreFileName);
-  final raw = SqliteDatabase(path: path);
-  await raw.initialize();
-  try {
-    await raw.execute('ALTER TABLE captures DROP COLUMN source_package');
-    await raw.execute('ALTER TABLE captures DROP COLUMN source_package_label');
-    final version = (await raw.get('PRAGMA user_version')).values.first! as int;
-    await raw.execute('PRAGMA user_version = ${version - 1}');
-  } finally {
-    await raw.close();
-  }
+  await _leaveOneSchemaVersionBehind(
+    p.join(directory.path, domainStoreFileName),
+    currentVersion: GtdDatabase.supportedSchemaVersion,
+    columnsAddedByStep: _domainColumnsAddedByStep,
+    storeName: 'read model',
+  );
 }
 
 /// Make every row of the read model differ from merge state, so the upgrade
@@ -278,23 +352,11 @@ Future<void> driftReadModelRows(Directory directory) async {
 
 /// Leave the op log's file one schema version behind the build about to
 /// launch.
-///
-/// **The op log's schema at v21 is put back, not just its version number.**
-/// The step from v21 to v22 adds one column, so a file that still has the
-/// column and claims to be v21 fails to migrate: the column is added twice.
-/// Dropping it first leaves a file in the shape v21 had, and the migration
-/// then does to it what it does to a real v21 store.
 Future<void> leaveSyncStoreOneVersionBehind(Directory directory) async {
-  final path = p.join(directory.path, 'jeeves_sync.sqlite');
-  final raw = SqliteDatabase(path: path);
-  await raw.initialize();
-  try {
-    await raw.execute(
-      'ALTER TABLE pending_key_adoptions DROP COLUMN device_member_id',
-    );
-    final version = (await raw.get('PRAGMA user_version')).values.first! as int;
-    await raw.execute('PRAGMA user_version = ${version - 1}');
-  } finally {
-    await raw.close();
-  }
+  await _leaveOneSchemaVersionBehind(
+    p.join(directory.path, 'jeeves_sync.sqlite'),
+    currentVersion: SyncDatabase.supportedSchemaVersion,
+    columnsAddedByStep: _syncColumnsAddedByStep,
+    storeName: 'op log',
+  );
 }
