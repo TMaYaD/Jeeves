@@ -17,6 +17,7 @@ import 'focus_session_dao.dart' show FocusSessionDao;
 // Habit's Area and Labels. Its derived id lives with the Habit writes, in
 // `habit_dao.dart`.
 import 'habit_dao.dart' show habitTagIdFor;
+import 'id_chunks.dart' show idChunks;
 
 export '../../sync/ids.dart' show todoTagIdFor;
 
@@ -170,6 +171,25 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       }
       return byTask;
     });
+  }
+
+  /// Stream of the Tag with [tagId], or null when it is gone (deleted or
+  /// merged away).
+  Stream<Tag?> watchTagById(String tagId) {
+    return customSelect(
+      'SELECT tags.id, tags.name, tags.color, tags.type, tags.user_id '
+      'FROM tags WHERE tags.id = ?',
+      variables: [Variable(tagId)],
+      readsFrom: {tags},
+    ).watchSingleOrNull().map((row) => row == null
+        ? null
+        : Tag(
+            id: row.read<String>('id'),
+            name: row.read<String>('name'),
+            color: row.readNullable<String>('color'),
+            type: row.read<String>('type'),
+            userId: row.read<String>('user_id'),
+          ));
   }
 
   /// Stream of tags of [type] paired with their active-task count.
@@ -1001,10 +1021,16 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
 
   Future<Set<String>> _presentOutcomeIds(Set<String> outcomeIds) async {
     if (outcomeIds.isEmpty) return <String>{};
-    final rows = await (select(todos)..where((t) => t.id.isIn(outcomeIds)))
-        .map((t) => t.id)
-        .get();
-    return rows.toSet();
+    // The ids go in chunks: SQLite binds one variable per id, so a long list
+    // would otherwise exceed the bound-variable ceiling.
+    final present = <String>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final rows = await (select(todos)..where((t) => t.id.isIn(chunk)))
+          .map((t) => t.id)
+          .get();
+      present.addAll(rows);
+    }
+    return present;
   }
 
   Future<Tag?> _tagOfTypeOrNull(String tagId) =>
@@ -1034,6 +1060,26 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return written;
   }
 
+  /// The ids in [outcomeIds] that already carry the [tagId] Tag.
+  ///
+  /// A read, not a write: a bulk add asks it which Outcomes to leave alone,
+  /// because an Outcome already in the target is not written again.
+  ///
+  /// The ids go in chunks: SQLite binds one variable per id, so a long list
+  /// would otherwise exceed the bound-variable ceiling.
+  Future<Set<String>> outcomeIdsCarryingTag(
+      Set<String> outcomeIds, String tagId) async {
+    if (outcomeIds.isEmpty) return <String>{};
+    final carrying = <String>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final rows = await (select(todoTags)
+            ..where((tt) => tt.tagId.equals(tagId) & tt.todoId.isIn(chunk)))
+          .get();
+      carrying.addAll({for (final row in rows) row.todoId});
+    }
+    return carrying;
+  }
+
   /// Removes the [tagId] Tag from every Outcome in [outcomeIds] that holds it,
   /// authoring a tombstone per removed junction (none for an Outcome that never
   /// held it). Returns the ids it was removed from. Same type guard as
@@ -1061,9 +1107,16 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return removed;
   }
 
-  /// Makes [projectTagId] the one Project of every present Outcome in
-  /// [outcomeIds] (the body of [enforceSingleProject], per Outcome). Returns the
-  /// ids written; empty if the Project tag is gone.
+  /// Makes [projectTagId] the one Folder of every present Outcome in
+  /// [outcomeIds]. Returns the ids written; empty if the Folder tag is gone.
+  ///
+  /// The single-Folder rule: an Outcome holds at most one Folder, so the
+  /// Folder link it had is dropped, and a tombstone tells a peer to drop it
+  /// too.
+  ///
+  /// The Folder links of the whole selection are looked up in one query, not
+  /// one query per Outcome, and the link changes run in the same capture
+  /// scope: a throw rolls the whole batch back and authors no op.
   Future<Set<String>> setProjectForOutcomes(
       Set<String> outcomeIds, String projectTagId, String userId) async {
     final written = <String>{};
@@ -1074,8 +1127,21 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         throw ArgumentError.value(
             projectTagId, 'projectTagId', 'is not a project tag');
       }
-      for (final id in await _presentOutcomeIds(outcomeIds)) {
-        await enforceSingleProject(id, userId, projectTagId);
+      final present = await _presentOutcomeIds(outcomeIds);
+      if (present.isEmpty) return;
+
+      // The Folder links the selection holds, in one query for the whole
+      // selection: the Folder type comes from a join, so the Folder ids are
+      // not read per Outcome.
+      final held = await _folderLinksOfOutcomes(present);
+
+      for (final id in present) {
+        for (final oldFolderId in held[id] ?? const <String>{}) {
+          // The target Folder keeps its link: it is written again below.
+          if (oldFolderId == projectTagId) continue;
+          await unassignTag(id, oldFolderId);
+        }
+        await assignTag(id, projectTagId, userId);
         written.add(id);
       }
     });
@@ -1083,6 +1149,29 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
     }
     return written;
+  }
+
+  /// The Folder links of the Outcomes in [outcomeIds], by Outcome id.
+  ///
+  /// One query for the whole selection: the Folder type comes from a join,
+  /// so the Folder id list is not read per Outcome. The ids go in chunks,
+  /// because SQLite binds one variable per id.
+  Future<Map<String, Set<String>>> _folderLinksOfOutcomes(
+      Set<String> outcomeIds) async {
+    final links = <String, Set<String>>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final rows = await (select(todoTags).join([
+            innerJoin(tags,
+                tags.id.equalsExp(todoTags.tagId) & tags.type.equals('project'))
+          ])
+            ..where(todoTags.todoId.isIn(chunk)))
+          .get();
+      for (final row in rows) {
+        final link = row.readTable(todoTags);
+        links.putIfAbsent(link.todoId, () => <String>{}).add(link.tagId);
+      }
+    }
+    return links;
   }
 
   static void _requireBulkTagType(Tag tag) {

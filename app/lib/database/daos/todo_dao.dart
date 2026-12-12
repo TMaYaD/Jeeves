@@ -18,6 +18,7 @@ import 'focus_session_dao.dart'
         FocusSessionDao,
         focusSessionPlanningBypassIdFor,
         focusSessionRescheduleIdFor;
+import 'id_chunks.dart' show idChunks;
 import 'tag_dao.dart' show todoTagIdFor;
 import 'time_log_dao.dart' show TimeLogDao;
 
@@ -399,6 +400,75 @@ EXISTS (
       variables: [Variable(projectTagId)],
       readsFrom: {todos, todoTags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
+  }
+
+  /// Stream of every open Outcome a bulk add to [targetTagId] can offer.
+  ///
+  /// The list is the open Outcomes: not done, not trashed, `next` or `maybe`.
+  /// Each row also carries the Outcome's current Folder — an Outcome holds at
+  /// most one — and whether it already carries the target, so a selection page
+  /// can mark the ones already there and name the Folder a confirm would move
+  /// the Outcome out of.
+  ///
+  /// [labelTagIds] narrows the list with the same AND semantics as every
+  /// other filtered list.
+  Stream<List<BulkAddCandidate>> watchBulkAddCandidates(
+    String targetTagId, {
+    Set<String> labelTagIds = const {},
+  }) {
+    return customSelect(
+      'SELECT ${todoProjectionSql('todos')}, '
+      "(SELECT pt.tag_id FROM todo_tags pt "
+      "JOIN tags ptag ON ptag.id = pt.tag_id "
+      "WHERE pt.todo_id = todos.id AND ptag.type = 'project' LIMIT 1) "
+      'AS project_tag_id, '
+      "(SELECT ptag.name FROM todo_tags pt "
+      "JOIN tags ptag ON ptag.id = pt.tag_id "
+      "WHERE pt.todo_id = todos.id AND ptag.type = 'project' LIMIT 1) "
+      'AS project_name, '
+      'EXISTS (SELECT 1 FROM todo_tags it '
+      'WHERE it.todo_id = todos.id AND it.tag_id = ?) AS in_target '
+      'FROM todos '
+      'WHERE done_at IS NULL '
+      "AND intent IN ('next', 'maybe') "
+      '${_carriesAllTagsSql(labelTagIds)}'
+      'ORDER BY created_at',
+      variables: [Variable(targetTagId), ...labelTagIds.map(Variable.new)],
+      readsFrom: {todos, todoTags, tags, actions},
+    ).watch().map((rows) => rows
+        .map((row) => BulkAddCandidate(
+              outcome: todos.map(row.data),
+              projectTagId: row.read<String?>('project_tag_id'),
+              projectName: row.read<String?>('project_name'),
+              inTarget: row.read<int>('in_target') == 1,
+            ))
+        .toList());
+  }
+
+  /// The ids in [ids] that are still open Outcomes: not done, not trashed,
+  /// and still Next or Someday/Maybe.
+  ///
+  /// Used to drop a ticked Outcome that a sync completed or trashed while
+  /// the page was open. An Outcome that is merely hidden by a search term or
+  /// a filter stays open, and stays ticked.
+  ///
+  /// The ids go in chunks: SQLite binds one variable per id, so a long
+  /// selection would otherwise exceed the bound-variable ceiling and the
+  /// lookup would fail.
+  Future<Set<String>> openOutcomeIds(Set<String> ids) async {
+    if (ids.isEmpty) return <String>{};
+    final open = <String>{};
+    for (final chunk in idChunks(ids)) {
+      final rows = await (select(todos)
+            ..where((t) =>
+                t.id.isIn(chunk) &
+                t.doneAt.isNull() &
+                t.intent.isIn(['next', 'maybe'])))
+          .map((t) => t.id)
+          .get();
+      open.addAll(rows);
+    }
+    return open;
   }
 
   /// Stream of "Waiting For" todos.
@@ -2113,6 +2183,30 @@ class _RoutingEffects {
   /// An Action was closed at its Timeboxed limit (issue #49). The `actions`
   /// row changed, so the actions view must be notified.
   bool stoppedAtLimit = false;
+}
+
+/// One open Outcome a bulk add can offer, with the context a selection page
+/// needs beside it: the Folder the Outcome currently sits in, and whether it
+/// already carries the target Folder or Label.
+class BulkAddCandidate {
+  const BulkAddCandidate({
+    required this.outcome,
+    this.projectTagId,
+    this.projectName,
+    this.inTarget = false,
+  });
+
+  /// The Outcome itself.
+  final Todo outcome;
+
+  /// The id of the Folder the Outcome currently belongs to, if any.
+  final String? projectTagId;
+
+  /// The name of that Folder, for the row's second line.
+  final String? projectName;
+
+  /// Whether the Outcome already carries the target Folder or Label.
+  final bool inTarget;
 }
 
 /// Thrown by [TodoDao.applyRoutingToOutcomes] when a requested Person no

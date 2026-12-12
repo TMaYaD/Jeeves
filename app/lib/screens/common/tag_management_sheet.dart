@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../database/gtd_database.dart' show Tag;
 import '../../providers/tags_provider.dart';
@@ -30,74 +31,92 @@ class TagManagementSheet extends ConsumerWidget {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Handle
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD1D5DB),
-                  borderRadius: BorderRadius.circular(2),
+        // A Label's sheet has five action rows, which is more than a short
+        // landscape phone shows. The scroll view keeps the last one — Delete
+        // — reachable.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Handle
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD1D5DB),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              tag.name,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF1A1A2E),
+              const SizedBox(height: 16),
+              Text(
+                tag.name,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1A1A2E),
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            _ActionTile(
-              icon: Icons.edit_outlined,
-              label: 'Rename',
-              onTap: () {
-                final container = ProviderScope.containerOf(context);
-                Navigator.pop(context);
-                _showRenameDialog(context, container);
-              },
-            ),
-            if (tag.type == 'context')
+              const SizedBox(height: 20),
               _ActionTile(
-                icon: Icons.palette_outlined,
-                label: 'Recolour',
+                icon: Icons.edit_outlined,
+                label: 'Rename',
                 onTap: () {
                   final container = ProviderScope.containerOf(context);
                   Navigator.pop(context);
-                  _showRecolourDialog(context, container);
+                  _showRenameDialog(context, container);
                 },
               ),
-            _ActionTile(
-              icon: Icons.merge_outlined,
-              label: 'Merge into…',
-              onTap: () {
-                Navigator.pop(context);
-                _showMergeSheet(context, ref);
-              },
-            ),
-            _ActionTile(
-              icon: tag.type == 'person'
-                  ? Icons.person_remove_outlined
-                  : Icons.delete_outline,
-              label: tag.type == 'person' ? 'Remove' : 'Delete',
-              onTap: () {
-                final container = ProviderScope.containerOf(context);
-                Navigator.pop(context);
-                if (tag.type == 'person') {
-                  _showRemoveDialog(context, container);
-                } else {
-                  _showDeleteDialog(context, container);
-                }
-              },
-            ),
-          ],
+              if (tag.type == 'context')
+                _ActionTile(
+                  icon: Icons.palette_outlined,
+                  label: 'Recolour',
+                  onTap: () {
+                    final container = ProviderScope.containerOf(context);
+                    Navigator.pop(context);
+                    _showRecolourDialog(context, container);
+                  },
+                ),
+              if (tag.type == 'context')
+                _ActionTile(
+                  key: const Key('tag_bulk_add'),
+                  icon: Icons.playlist_add,
+                  label: 'Bulk add Outcomes',
+                  onTap: () {
+                    // The router is read before the sheet is popped: the sheet's
+                    // own context is gone once it closes.
+                    final router = GoRouter.of(context);
+                    Navigator.pop(context);
+                    router.push('/bulk-add/${tag.id}');
+                  },
+                ),
+              _ActionTile(
+                icon: Icons.merge_outlined,
+                label: 'Merge into…',
+                onTap: () {
+                  Navigator.pop(context);
+                  _showMergeSheet(context, ref);
+                },
+              ),
+              _ActionTile(
+                icon: tag.type == 'person'
+                    ? Icons.person_remove_outlined
+                    : Icons.delete_outline,
+                label: tag.type == 'person' ? 'Remove' : 'Delete',
+                onTap: () {
+                  final container = ProviderScope.containerOf(context);
+                  Navigator.pop(context);
+                  if (tag.type == 'person') {
+                    _showRemoveDialog(context, container);
+                  } else {
+                    _showDeleteDialog(context, container);
+                  }
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -358,7 +377,7 @@ class TagManagementSheet extends ConsumerWidget {
 
 class _ActionTile extends StatelessWidget {
   const _ActionTile(
-      {required this.icon, required this.label, required this.onTap});
+      {super.key, required this.icon, required this.label, required this.onTap});
 
   final IconData icon;
   final String label;
