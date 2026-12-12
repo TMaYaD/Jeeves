@@ -311,7 +311,7 @@ void _expectNoLaunchLoadingScreen(WidgetTester tester) {
   expect(
     allIndicators.evaluate().length,
     inboxIndicators.evaluate().length,
-    reason: 'no spinner stands in front of the home route',
+    reason: 'no progress indicator stands in front of the home route',
   );
 }
 
