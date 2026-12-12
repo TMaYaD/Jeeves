@@ -228,6 +228,12 @@ List<AsyncValue<int>> _launchWork(ProviderContainer container) => [
 /// would replace the home route or be pushed over it, and both are caught
 /// here.
 ///
+/// **A screen drawn over the home route is caught too.** It leaves the home
+/// route mounted underneath it, so the tree still holds it and nothing above
+/// trips — but it takes the user's hand away, and the home route is no
+/// longer what the user is looking at. So the home route is also looked for
+/// where the user can touch it.
+///
 /// **The app's own spinner is not a loading screen.** The inbox list shows one
 /// while its own rows are loading, and that is the home route's own state.
 void _expectHomeRoute(WidgetTester tester) {
@@ -257,6 +263,17 @@ void _expectHomeRoute(WidgetTester tester) {
       reason: 'nothing is pushed over the home route',
     );
   }
+  // **Nothing may stand in front of the home route.** A screen drawn over
+  // the router leaves the home route mounted underneath it, so the checks
+  // above are all satisfied while the user is looking at that screen
+  // instead. What such a screen takes away is the user's hand: the home
+  // route has to be the widget under the pointer, so a widget in front of
+  // it that takes the hit is caught here whatever it is made of.
+  expect(
+    find.byType(InboxScreen).hitTestable(),
+    findsOneWidget,
+    reason: 'nothing stands in front of the home route',
+  );
   _expectNoLaunchLoadingScreen(tester);
 }
 
@@ -276,13 +293,24 @@ void _expectNoLaunchLoadingScreen(WidgetTester tester) {
     inboxSurfaces.evaluate().length,
     reason: 'the only loading surface is the inbox list loading its own rows',
   );
-  final inboxSpinners = find.descendant(
+  // **Every kind of progress indicator is counted, not only the round one.**
+  // A loading screen with a bar in it is as much a loading screen as one
+  // with a spinner, so the count is over every widget that is a
+  // [ProgressIndicator] — round or bar — and none of them may stand
+  // outside the inbox. [Finder.byType] matches a widget's own type and not
+  // its subclasses, so the count is over the predicate:
+  // `byType(ProgressIndicator)` would match neither the round spinner nor
+  // the bar.
+  final allIndicators = find.byWidgetPredicate(
+    (widget) => widget is ProgressIndicator,
+  );
+  final inboxIndicators = find.descendant(
     of: find.byType(InboxScreen),
-    matching: find.byType(CircularProgressIndicator),
+    matching: allIndicators,
   );
   expect(
-    find.byType(CircularProgressIndicator).evaluate().length,
-    inboxSpinners.evaluate().length,
+    allIndicators.evaluate().length,
+    inboxIndicators.evaluate().length,
     reason: 'no spinner stands in front of the home route',
   );
 }
@@ -431,6 +459,39 @@ Future<void> _windDown(WidgetTester tester, _Launch launch) async {
   );
 }
 
+/// Run a journey, and wind the launch down whatever happens.
+///
+/// **A failed check has to report itself.** The wind-down is what takes the
+/// app's tree down and closes the stores; without it, a failed check leaves
+/// the tree mounted, and the stores' close waits for the app's own questions
+/// — which never come while the tree is up — so the test hangs until the
+/// suite's timeout and reports that timeout instead of the failure the
+/// check found.
+///
+/// The body's own failure is the one that is reported. A wind-down that
+/// fails while the body has already failed is noise, and it must not hide
+/// the failure the check found.
+Future<void> _withWindDown(
+  WidgetTester tester,
+  _Launch launch,
+  Future<void> Function() journey,
+) async {
+  try {
+    await journey();
+  } catch (error, stack) {
+    // The journey failed, and the wind-down still has to happen: the tree
+    // has to come down before the stores can close.
+    try {
+      await _windDown(tester, launch);
+    } catch (_) {
+      // The journey's own failure is the one that is reported. A wind-down
+      // that fails as well is not what the check found.
+    }
+    Error.throwWithStackTrace(error, stack);
+  }
+  await _windDown(tester, launch);
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -551,20 +612,20 @@ void main() {
 
     await tester.pumpWidget(launch.app(versions));
 
-    // **The first frame is the home route.** The app does not wait for the
-    // store's work before it shows the user something.
-    _expectHomeRoute(tester);
+    await _withWindDown(tester, launch, () async {
+      // **The first frame is the home route.** The app does not wait for the
+      // store's work before it shows the user something.
+      _expectHomeRoute(tester);
 
-    // **And no loading screen is shown in any frame.** The launch's work runs
-    // behind that first frame, over real files, so the frames are pumped
-    // through it and every one of them is checked.
-    await _pumpThroughLaunchWork(
-      tester,
-      launch.container,
-      what: "the ordinary launch's work",
-    );
-
-    await _windDown(tester, launch);
+      // **And no loading screen is shown in any frame.** The launch's work
+      // runs behind that first frame, over real files, so the frames are
+      // pumped through it and every one of them is checked.
+      await _pumpThroughLaunchWork(
+        tester,
+        launch.container,
+        what: "the ordinary launch's work",
+      );
+    });
   });
 
   testWidgets('an upgrade launch shows no loading screen either: the work '
@@ -590,18 +651,18 @@ void main() {
 
     await tester.pumpWidget(launch.app(versions));
 
-    // **The home route is there from the first frame**, and nothing stands in
-    // front of it while the store is re-projected. The re-projection is real
-    // work over real files, so the frames are pumped through it — a loading
-    // screen that appeared while it ran would be on one of those frames, and
-    // every one of them is checked.
-    _expectHomeRoute(tester);
-    await _pumpThroughLaunchWork(
-      tester,
-      launch.container,
-      what: "the upgrade launch's work",
-    );
-
-    await _windDown(tester, launch);
+    await _withWindDown(tester, launch, () async {
+      // **The home route is there from the first frame**, and nothing stands
+      // in front of it while the store is re-projected. The re-projection is
+      // real work over real files, so the frames are pumped through it — a
+      // loading screen that appeared while it ran would be on one of those
+      // frames, and every one of them is checked.
+      _expectHomeRoute(tester);
+      await _pumpThroughLaunchWork(
+        tester,
+        launch.container,
+        what: "the upgrade launch's work",
+      );
+    });
   });
 }
