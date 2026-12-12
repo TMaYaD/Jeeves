@@ -86,8 +86,9 @@ by sync, export/import and the vault, which never pass the check below.
    `blob`, `about`, `jar`.
 4. `http` and `https` need a host and may not carry a user name or password, so
    `https://bank.com@evil.example` is refused.
-5. Any other scheme is allowed. Chat and mail apps use their own — `slack:`,
-   `tg:`, `mailto:`, `tel:`.
+5. Any other scheme is allowed, with or without an authority
+   (`myapp:///item/5`). Chat and mail apps use their own — `slack:`, `tg:`,
+   `mailto:`, `tel:`.
 
 ## Refusals
 

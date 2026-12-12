@@ -20,6 +20,13 @@ allow	https://example.com:8443/path
 allow	https://localhost/
 allow	https://1a/
 
+# --- allowed: an app link that names no authority ----------------------------
+# Java allows an empty authority when a path, query or fragment follows the
+# `//`, and apps use it (`things:///show?id=1`). Only a web link needs a host.
+allow	myapp:///item/5
+allow	things:///show?id=1
+allow	myapp://?id=1
+
 # --- refused: schemes that reach inside the phone or run script --------------
 refuse	javascript:alert(1)
 refuse	JavaScript:alert(1)
@@ -37,6 +44,7 @@ refuse	android.resource://com.example/x
 # --- refused: not a link the phone can hand to an app -----------------------
 refuse	relative/path
 refuse	https:///path
+refuse	http:///path
 refuse	https://exa mple.com
 refuse	https://exämple.com
 refuse	https://a.example/%zz
@@ -71,7 +79,9 @@ refuse	https://a.1-a/
 refuse	https://a.1/
 
 # --- refused: not a URI at all ------------------------------------------------
-# A second `#`, and a scheme with nothing after its colon.
+# A second `#`, a scheme with nothing after its colon, and an empty authority
+# with nothing after it.
 refuse	https://a.example/#a#b
 refuse	mailto:
 refuse	x:
+refuse	myapp://

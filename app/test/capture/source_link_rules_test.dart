@@ -64,6 +64,15 @@ void main() {
       expect(sourceLinkRefusal('https://1a/'), isNull);
       expect(sourceLinkRefusal('https://localhost/'), isNull);
     });
+
+    test('an app link may name no authority, but may not end at the `//`', () {
+      // Java allows an empty authority when a path, a query or a fragment
+      // follows the `//` (`myapp:///item/5`), and refuses a link that ends
+      // right there (`myapp://`).
+      expect(sourceLinkRefusal('myapp:///item/5'), isNull);
+      expect(sourceLinkRefusal('myapp://?id=1'), isNull);
+      expect(sourceLinkRefusal('myapp://'), isNotNull);
+    });
   });
 
   group('the rules the vector file leaves to code', () {

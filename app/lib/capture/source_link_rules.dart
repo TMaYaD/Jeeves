@@ -96,10 +96,20 @@ String? sourceLinkRefusal(String link) {
     }
     return null;
   }
-  // A hierarchical link names an authority.
+  // A web link names an authority. Another scheme may leave it empty when a
+  // path, a query or a fragment follows the `//`, as Java allows
+  // (`myapp:///item/5`).
   final authority = _authorityOf(body);
   if (authority.isEmpty) {
-    return 'the link has no host';
+    // Java refuses a link that ends right after the `//` (`myapp://`): there
+    // is nothing left to name. `colon + 3` is the length of `scheme://`.
+    if (link.length == colon + 3) {
+      return 'the link is not a URI';
+    }
+    if (lowerScheme == 'http' || lowerScheme == 'https') {
+      return 'the link has no host';
+    }
+    return null;
   }
   // 5. A web link names a plain host and carries no credentials
   // (`https://bank.com@evil.example`).
