@@ -250,7 +250,7 @@ final appRouter = GoRouter(
       path: '/search',
       builder: (context, state) => const SearchScreen(),
     ),
-    // The bulk add page: fill a Project or a Label from one searchable list.
+    // The bulk add page: fill a Folder or a Label from one searchable list.
     // Outside the shell, like /search: it is a page over the list the user
     // came from, not a place in the app.
     GoRoute(

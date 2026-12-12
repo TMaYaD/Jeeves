@@ -404,9 +404,9 @@ EXISTS (
   /// Stream of every open Outcome a bulk add to [targetTagId] can offer.
   ///
   /// The list is the open Outcomes: not done, not trashed, `next` or `maybe`.
-  /// Each row also carries the Outcome's current Project — an Outcome holds at
+  /// Each row also carries the Outcome's current Folder — an Outcome holds at
   /// most one — and whether it already carries the target, so a selection page
-  /// can mark the ones already there and name the Project a confirm would move
+  /// can mark the ones already there and name the Folder a confirm would move
   /// the Outcome out of.
   ///
   /// [labelTagIds] narrows the list with the same AND semantics as every
@@ -2177,8 +2177,8 @@ class _RoutingEffects {
 }
 
 /// One open Outcome a bulk add can offer, with the context a selection page
-/// needs beside it: the Project the Outcome currently sits in, and whether it
-/// already carries the target Project or Label.
+/// needs beside it: the Folder the Outcome currently sits in, and whether it
+/// already carries the target Folder or Label.
 class BulkAddCandidate {
   const BulkAddCandidate({
     required this.outcome,
@@ -2190,13 +2190,13 @@ class BulkAddCandidate {
   /// The Outcome itself.
   final Todo outcome;
 
-  /// The id of the Project the Outcome currently belongs to, if any.
+  /// The id of the Folder the Outcome currently belongs to, if any.
   final String? projectTagId;
 
-  /// The name of that Project, for the row's second line.
+  /// The name of that Folder, for the row's second line.
   final String? projectName;
 
-  /// Whether the Outcome already carries the target Project or Label.
+  /// Whether the Outcome already carries the target Folder or Label.
   final bool inTarget;
 }
 

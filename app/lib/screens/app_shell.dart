@@ -118,7 +118,7 @@ class AppShell extends ConsumerWidget {
     // user is in an open session (the shutdown-callout state,
     // #499) — mirroring the Inbox badge: the same route-derived condition,
     // supplied top-down to the bar rather than hand-rolled inside the screen.
-    // The Inbox, Now and Project routes are the three that supply page
+    // The Inbox, Now and Folder routes are the three that supply page
     // actions; every other shell route supplies none.
     final showReplan =
         location == '/focus' && ref.watch(hasOpenSessionProvider);
@@ -134,7 +134,7 @@ class AppShell extends ConsumerWidget {
             (head is RitualHead && head.ritual == RitualId.weeklyReview));
     final projectPageActions = projectId != null
         ? [
-            // Bulk add fills the Project from one searchable list of open
+            // Bulk add fills the Folder from one searchable list of open
             // Outcomes (#1070). The page is pushed, so back returns here.
             AppTitleBarAction(
               key: const Key('project_bulk_add'),
@@ -185,7 +185,7 @@ class AppShell extends ConsumerWidget {
                     ),
                   ]
                 : const <AppTitleBarAction>[];
-    // The Project's own action joins the shell's, never replaces it.
+    // The Folder's own action joins the shell's, never replaces it.
     final pageActions = [...projectPageActions, ...otherPageActions];
 
     return Shortcuts(

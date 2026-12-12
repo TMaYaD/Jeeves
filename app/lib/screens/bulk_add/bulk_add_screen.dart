@@ -13,15 +13,15 @@ import '../common/filter_sidebar.dart';
 import '../common/tag_cloud.dart';
 
 /// The bulk add page: every open Outcome in one searchable, filterable list,
-/// ticked and added to a Project or a Label in one action.
+/// ticked and added to a Folder or a Label in one action.
 ///
-/// The target is the Tag in the route. A Project or a Label can be filled; any
+/// The target is the Tag in the route. A Folder or a Label can be filled; any
 /// other Tag, and a Tag that is gone (deleted or merged away), ends the
 /// visit without writing anything.
 class BulkAddScreen extends ConsumerStatefulWidget {
   const BulkAddScreen({super.key, required this.targetTagId});
 
-  /// The id of the Project or the Label to fill.
+  /// The id of the Folder or the Label to fill.
   final String targetTagId;
 
   /// The route, outside the shell like the other pushed pages.
@@ -228,7 +228,7 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
     } else {
       final projectName = candidate.projectName;
       if (projectName == null) return null;
-      // Only a Project moves: a Label joins the Outcome where it is.
+      // Only a Folder moves: a Label joins the Outcome where it is.
       text = targetIsProject ? 'In $projectName · moves here' : 'In $projectName';
     }
     return Text(

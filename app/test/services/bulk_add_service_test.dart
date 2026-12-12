@@ -110,7 +110,7 @@ void main() {
     expect(written, {'o2'});
   });
 
-  test('an Outcome in another Project moves to the target Project',
+  test('an Outcome in another Folder moves to the target Folder',
       () async {
     await db.tagDao.assignTag('o1', 'other', _userId);
 
@@ -123,7 +123,7 @@ void main() {
 
     expect(written, {'o1'});
     expect(await tagIdsOf('o1'), contains('proj'));
-    // The single-Project rule: the old link is gone, not merely hidden.
+    // The single-Folder rule: the old link is gone, not merely hidden.
     expect(await tagIdsOf('o1'), isNot(contains('other')));
   });
 

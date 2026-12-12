@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart';
 import '../providers/database_provider.dart';
 
-/// The write path of a bulk add: the ticked Outcomes join a Project or a
+/// The write path of a bulk add: the ticked Outcomes join a Folder or a
 /// Label in one action.
 ///
 /// A screen never talks to a DAO (`docs/ARCHITECTURE.md`): the Bulk add page
@@ -38,7 +38,7 @@ class BulkAddService {
     final toWrite = selected.difference(already);
     if (toWrite.isEmpty) return <String>{};
     if (targetType == 'project') {
-      // The single-Project rule: an Outcome that sat in another Project
+      // The single-Folder rule: an Outcome that sat in another Folder
       // moves, and its old link is tombstoned.
       return _db.tagDao.setProjectForOutcomes(toWrite, targetTagId, userId);
     }

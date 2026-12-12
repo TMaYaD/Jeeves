@@ -111,7 +111,7 @@ void main() {
     expect(byId['o2']!.inTarget, isFalse);
   });
 
-  test('the current Project is named, and none is named when there is none',
+  test('the current Folder is named, and none is named when there is none',
       () async {
     await _insertOutcome(db, 'o1');
     await _insertOutcome(db, 'o2');

@@ -6,7 +6,7 @@ import 'database_provider.dart';
 import 'outcome_filter_provider.dart';
 import 'tag_filter_provider.dart';
 
-/// The Tag a bulk add is filling: the Project or the Label the Outcomes will
+/// The Tag a bulk add is filling: the Folder or the Label the Outcomes will
 /// join. Null when the Tag is gone (deleted or merged away).
 final bulkAddTargetProvider =
     StreamProvider.autoDispose.family<Tag?, String>((ref, tagId) {

@@ -1,4 +1,4 @@
-/// Journey: the bulk add page — fill a Project or a Label from one
+/// Journey: the bulk add page — fill a Folder or a Label from one
 /// searchable, filterable list of open Outcomes.
 ///
 /// The real page inside a real router, over a real in-memory database and a
@@ -102,7 +102,7 @@ void main() {
     await outcome('o3', 'Fix the tap');
     await outcome('o4', 'Old chore', intent: 'trash');
     await outcome('o5', 'Finished chore', done: true);
-    // o2 sits in another Project; o3 already sits in the target.
+    // o2 sits in another Folder; o3 already sits in the target.
     await db.tagDao.assignTag('o2', 'other', _userId);
     await db.tagDao.assignTag('o3', 'proj', _userId);
     // o3 carries the Label too, so the Label page has one Outcome that is
@@ -161,7 +161,7 @@ void main() {
     await _settle(tester);
   }
 
-  /// Opens the bulk add page for [tagId] over the Project page.
+  /// Opens the bulk add page for [tagId] over the Folder page.
   Future<void> openPage(WidgetTester tester, {String tagId = 'proj'}) async {
     await openApp(tester);
     router.push('/bulk-add/$tagId');
@@ -219,7 +219,7 @@ void main() {
     expect(find.text('0 selected'), findsOneWidget);
   });
 
-  testWidgets('an Outcome in another Project says it moves here',
+  testWidgets('an Outcome in another Folder says it moves here',
       (tester) async {
     await openPage(tester);
     expect(find.text('In Kitchen · moves here'), findsOneWidget);
@@ -463,7 +463,7 @@ void main() {
     expect(find.byKey(const Key('project_bulk_add')), findsOneWidget);
   });
 
-  testWidgets('the Project page offers Bulk add, and it fills the Project',
+  testWidgets('the Folder page offers Bulk add, and it fills the Folder',
       (tester) async {
     await openApp(tester);
     await _untilFound(tester, find.byKey(const Key('project_bulk_add')));
@@ -497,15 +497,15 @@ void main() {
     await tester.tap(find.byKey(const Key('bulk_add_confirm')));
     await _settle(tester);
 
-    // The page is gone, and the Project lists both Outcomes.
+    // The page is gone, and the Folder lists both Outcomes.
     expect(find.byKey(const Key('bulk_add_search')), findsNothing);
     expect(find.text('Paint the fence'), findsOneWidget);
     expect(find.text('Order the seeds'), findsOneWidget);
 
-    // The moved Outcome left its old Project.
+    // The moved Outcome left its old Folder.
     expect(await tagIdsOf('o2'), {'proj'});
     expect(await tagIdsOf('o1'), {'proj'});
-    // The Outcome already in the Project was not written again.
+    // The Outcome already in the Folder was not written again.
     expect(capture.forCollection(todoTagsCollection).where(
         (op) => op.entityId == todoTagIdFor('o3', 'proj')),
         isEmpty);
@@ -586,7 +586,7 @@ void main() {
     expect(await tagIdsOf('o2'), {'other', 'home'});
     // The Outcome already in the Label was not written again.
     expect(await tagIdsOf('o3'), {'proj', 'home'});
-    // Neither Outcome's Project changed.
+    // Neither Outcome's Folder changed.
     expect(await tagIdsOf('o2'), contains('other'));
     expect((await row('o1')).lastClarifiedAt, before.lastClarifiedAt);
     expect(capture.forCollection(todosCollection), isEmpty);
@@ -630,7 +630,7 @@ void main() {
     expect(capture.forCollection(todoTagsCollection), isEmpty);
   });
 
-  testWidgets('the Projects and People sheets offer no Bulk add',
+  testWidgets('the Folders and People sheets offer no Bulk add',
       (tester) async {
     await openApp(tester);
     router.go('/manage/projects');
