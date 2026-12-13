@@ -507,6 +507,32 @@ void main() {
 
       await _settleDatabaseWork(db);
     });
+
+    test('leaving the screen while Start Day is still opening keeps the '
+        'draft', () async {
+      await db.todoDao.insertOutcome(id: 'o1', title: 'o1', userId: 'local');
+      // A session left open from before: the invariant's backstop refuses to
+      // open a second one, so this Start Day fails.
+      await db.focusSessionDao.openSession(userId: 'local', taskIds: []);
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      notifier.selectTask('o1');
+
+      // The user taps Start Day and leaves the planning screen before the
+      // write has finished: the screen's dispose forgets the started session
+      // while the session it names has not opened yet.
+      final start = notifier.startDay();
+      notifier.clearStartedSession();
+
+      await expectLater(start, throwsA(isA<StateError>()));
+
+      final state = container.read(focusSessionPlanningProvider);
+      expect(state.startedSessionId, isNull,
+          reason: 'no session was opened, so none may be named');
+      expect(state.pendingSelectedTaskIds, ['o1'],
+          reason: 'the draft survives a failed start, so the user can retry');
+
+      await _settleDatabaseWork(db);
+    });
   });
 
   // Banner-dismissal tests removed: dismiss state now lives in the Nudge
