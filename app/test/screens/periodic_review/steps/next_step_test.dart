@@ -73,6 +73,9 @@ ProviderContainer _container(
         taskDetailTodoProvider(id).overrideWith((ref) async* {
           yield await db.todoDao.getTodo(id);
         }),
+        // The card watches the Outcome's current Action, to know whether the
+        // Place and the time have an Action to ride on.
+        ...clarifyHostOverrides(db, id),
         taskTagsProvider(id).overrideWith((_) => Stream.value(const <Tag>[])),
       ],
       if (reclarifyIds.isNotEmpty) ...[

@@ -1,8 +1,14 @@
 import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/ritual.dart';
+import 'package:jeeves/providers/current_action_provider.dart';
+import 'package:jeeves/providers/place_gate_provider.dart';
+import 'package:jeeves/providers/place_hours_provider.dart';
+import 'package:jeeves/providers/task_detail_provider.dart';
+import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/services/habit_notifications.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -76,6 +82,37 @@ Future<void> seedPlannedAction(
         createdAt: Value(ts),
         updatedAt: Value(ts),
       ));
+}
+
+/// The overrides a clarify host reads besides the Outcome itself: the
+/// Outcome's current Action, and the Place and time catalogues.
+///
+/// A live drift watch leaves a pending timer behind on dispose
+/// (docs/TESTING.md), so every one of these answers with a static stream.
+/// The current Action is read once; a test that changes the Action while the
+/// host is up passes its own [currentActionStream], so the change lands on
+/// demand.
+List<Override> clarifyHostOverrides(
+  GtdDatabase db,
+  String outcomeId, {
+  Stream<Action?>? currentActionStream,
+}) {
+  return [
+    currentActionProvider(outcomeId).overrideWith((ref) {
+      final stream = currentActionStream;
+      if (stream != null) return stream;
+      return db.actionDao.getCurrentAction(outcomeId).asStream();
+    }),
+    // The Place and the time chips read the Outcome's Place, its named
+    // window and the hours of both through live drift row streams. Stubbed
+    // like the stream above, for the same reason: a live `watch()` here
+    // schedules a close timer that outlives the test.
+    currentPlacesProvider.overrideWith((_) => Stream.value(const {})),
+    currentTimeWindowsProvider.overrideWith((_) => Stream.value(const {})),
+    placeHoursProvider.overrideWith((_) => Stream.value(const {})),
+    // The hours read the current Actions to drop a replaced Action's.
+    currentActionsProvider.overrideWith((_) => Stream.value(const {})),
+  ];
 }
 
 /// Stands in for the OS notification plugin: records what the Nudge

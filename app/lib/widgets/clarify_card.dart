@@ -55,6 +55,7 @@ import '../providers/location_permission_flow.dart';
 import '../providers/location_source_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
+import '../utils/failed_save_message.dart';
 import 'async_subject.dart';
 import 'autosaved_field.dart';
 import 'capture/capture_source_link.dart';
@@ -65,6 +66,7 @@ import 'clarify_shared_widgets.dart';
 import 'meta_chip.dart' show MetaChip, formatDueDateLabel;
 import 'context_tag_picker.dart';
 import 'outcome_picker_sheet.dart';
+import 'place_chip.dart';
 import 'place_picker_sheet.dart';
 import 'process_to_handlers.dart';
 import 'project_picker.dart';
@@ -341,14 +343,15 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   ///
   /// Draft-only, like the effort attributes above: a Capture has no column
   /// for a Place, so it rides the draft into the Action the routing mints.
-  /// The chip that collects it shows on the Capture shape only — an Outcome
-  /// already carries its Place, and the n-m body mints no Action to carry
-  /// one.
+  /// The chip that collects it is the Capture shape's own — the n-m body
+  /// mints no Action to carry one. On the Outcome shape the Place belongs to
+  /// the current Action, and the card shows the same chip Task detail and
+  /// Peek use rather than this draft.
   ActionPlaceDraft? _place;
 
-  /// The time the user chose for the Action the clarification will create: a
-  /// named window or a one-time time. Draft-only like [_place], and shown on
-  /// the Capture shape only for the same reasons.
+  /// The time the user chose for the Action this clarification will create: a
+  /// named window or a one-time time. Draft-only like [_place], and the
+  /// Outcome shape shows the current Action's own time chip instead.
   ActionTimeDraft? _time;
 
   bool _initialised = false;
@@ -694,14 +697,9 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       debugPrint('ClarifyCard: saving the $field failed: $e');
       if (!mounted) return;
       setState(() {}); // the field has put its stored value back
-      _report(_failedSaveMessage(field));
+      _report(failedSaveMessage(field));
     }
   }
-
-  /// The one copy of the failed-save message, so the pickers' own failures
-  /// and the card's report read the same.
-  String _failedSaveMessage(String field) =>
-      "Couldn't save the $field. Try again.";
 
   /// Applies a pick of one autosaved attribute: it shows at once, and on an
   /// Outcome it is written straight away. A write that fails is reported and
@@ -842,9 +840,18 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   @override
   Widget build(BuildContext context) {
     final captureId = widget.captureId;
-    return captureId != null
-        ? _buildForCapture(context, captureId)
-        : _buildForOutcome(context, widget.todoId!);
+    if (captureId != null) return _buildForCapture(context, captureId);
+    final todoId = widget.todoId!;
+    // A Place and a time belong to an Action, so the Outcome shape shows
+    // them only while the Outcome has a current Action to carry them — the
+    // same empty state Task detail shows. The watch is the one the chips
+    // behind those fields make anyway.
+    final action = ref.watch(currentActionProvider(todoId)).asData?.value;
+    return _buildForOutcome(
+      context,
+      todoId,
+      showPlaceAndTime: action != null,
+    );
   }
 
   Widget _buildForCapture(BuildContext context, String captureId) {
@@ -885,12 +892,17 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           context,
           tags: hints,
           subject: CaptureSubject(capture: capture, draft: () => _draft(hints)),
+          showPlaceAndTime: true,
         );
       },
     );
   }
 
-  Widget _buildForOutcome(BuildContext context, String todoId) {
+  Widget _buildForOutcome(
+    BuildContext context,
+    String todoId, {
+    required bool showPlaceAndTime,
+  }) {
     // See [_buildForCapture] for why reconciliation happens in the listener.
     ref.listen<AsyncValue<Todo?>>(taskDetailTodoProvider(todoId), (_, next) {
       final incoming = next.value;
@@ -927,7 +939,12 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         // shape reads it. The Capture arm, which does open the dialog, seeds
         // it from the draft rather than from here — a Capture has no Outcome
         // to carry a current Action.
-        return _buildBody(context, tags: tags, subject: OutcomeSubject(todo));
+        return _buildBody(
+          context,
+          tags: tags,
+          subject: OutcomeSubject(todo),
+          showPlaceAndTime: showPlaceAndTime,
+        );
       },
     );
   }
@@ -954,6 +971,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     BuildContext context, {
     required List<Tag> tags,
     required ClarifySubject subject,
+    required bool showPlaceAndTime,
   }) {
     // Tags are watched live so the pickers re-render on DB change; keeping a
     // local mirror would go stale across the async write. Person tags are
@@ -1064,7 +1082,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // are hints, and the picker's other hosts keep today's behaviour.
             onCreateFailed: _isCapture
                 ? null
-                : () => _report(_failedSaveMessage('folder')),
+                : () => _report(failedSaveMessage('folder')),
             onAssign: (t) {
               _draftReplaceOfType(t, projectTags);
               unawaited(_saveAssignProject(t.id));
@@ -1178,15 +1196,15 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             ],
           ],
         ),
-        if (_isCapture) ...[
+        if (showPlaceAndTime) ...[
           const SizedBox(height: 20),
           const ClarifyFieldLabel('PLACE'),
           const SizedBox(height: 8),
-          _placeChip(),
+          _placeChipFor(subject),
           const SizedBox(height: 20),
           const ClarifyFieldLabel('TIME'),
           const SizedBox(height: 8),
-          _timeChip(),
+          _timeChipFor(subject),
         ],
         const SizedBox(height: 28),
 
@@ -1200,6 +1218,14 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         // to the button it landed on, so the live lock below is what makes
         // that release a no-op.
         IgnorePointer(
+          // The field rows above this one come and go with the Outcome's
+          // current Action, and an unkeyed list child that shifts position is
+          // rebuilt. The routing bar owns the open Next Action dialog, so a
+          // rebuild would drop the verdict the user is about to give: the
+          // dialog's result would come back to a handler that is no longer
+          // mounted, and the save would be lost (#1289). The key keeps this
+          // slot — and the dialog with it — alive when the fields change.
+          key: const ValueKey('clarify-routing-bar'),
           ignoring: _makingHabit,
           child: ProcessToHandlers(
             subject: subject,
@@ -1252,6 +1278,22 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     );
   }
 
+  /// The Place chip for the subject.
+  ///
+  /// A Capture collects the Place in its draft, because the Action it will
+  /// create does not exist yet. An Outcome's Place belongs to its current
+  /// Action, so the card shows the very chip Task detail and Peek use: the
+  /// same read, the same write, one way to set a Place.
+  Widget _placeChipFor(ClarifySubject subject) => subject is CaptureSubject
+      ? _placeChip()
+      : PlaceChip(outcomeId: subject.id);
+
+  /// The time chip for the subject: the Capture's draft chip, or the current
+  /// Action's own time chip — the same one Task detail and Peek use.
+  Widget _timeChipFor(ClarifySubject subject) => subject is CaptureSubject
+      ? _timeChip()
+      : TimeContextChip(outcomeId: subject.id);
+
   /// The Place chip on the Capture shape: the Place the Action this
   /// clarification will create happens at.
   ///
@@ -1284,6 +1326,9 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// Quiet "Time context" when nothing is chosen; the window's name for a
   /// named window ("Time window" while the list has not loaded it); the
   /// one-time value's description otherwise.
+  ///
+  /// The Outcome shape shows [TimeContextChip] instead — the current
+  /// Action's own time, read and written the way Task detail and Peek do it.
   Widget _timeChip() {
     final time = _time;
     final String label;

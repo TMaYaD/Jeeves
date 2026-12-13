@@ -1,8 +1,9 @@
 /// Widget tests for the clarify card's Time chip (issue #1093).
 ///
 /// The chip is the Capture shape's own field: it says when the Action a
-/// clarification creates can be done. An Outcome already carries its time on
-/// its own Time context chip, so the chip is absent there.
+/// clarification creates can be done. On the Outcome shape the card shows
+/// the current Action's time instead — the same chip Task detail and Peek
+/// use, so the time is read and written the same way wherever it is edited.
 ///
 /// **Its own file, deliberately.** The card's live subject binding and the
 /// tag pickers behind it read drift streams, and a watch left open when the
@@ -70,6 +71,27 @@ Future<Todo> _insertOutcome(
         updatedAt: Value(now),
       ));
   return (await db.todoDao.getTodo(id))!;
+}
+
+/// An Outcome with a current Action of its own.
+///
+/// The re-clarify shape that has something to carry a time: the time lives on
+/// the Action, not on the Outcome.
+Future<({Todo todo, String actionId})> _insertOutcomeWithAction(
+  GtdDatabase db, {
+  required String id,
+  String title = 'Buy hinges',
+  String actionText = 'work on it',
+}) async {
+  final todo = await _insertOutcome(db, id: id, title: title);
+  await seedCurrentAction(
+    db,
+    outcomeId: id,
+    text: actionText,
+    userId: _userId,
+  );
+  final actionId = (await db.actionDao.getCurrentAction(id))!.id;
+  return (todo: todo, actionId: actionId);
 }
 
 /// Pumps a bounded number of frames instead of [WidgetTester.pumpAndSettle].
@@ -189,6 +211,18 @@ Widget _captureCard(
   );
 }
 
+/// Makes every write of an Action row fail, the way a database that cannot
+/// be written to fails.
+///
+/// The trigger sits on the table the write touches, so what the chip meets is
+/// a real SQLite error on the real write path — not a stand-in for one.
+Future<void> _failActionWrites(GtdDatabase db) async {
+  await db.customStatement(
+    'CREATE TRIGGER fail_action_writes BEFORE UPDATE ON actions '
+    "BEGIN SELECT RAISE(ABORT, 'the database is not writable'); END;",
+  );
+}
+
 /// The re-clarify shape: an Outcome that has already been through the flow.
 Widget _outcomeCard(
   GtdDatabase db, {
@@ -251,8 +285,10 @@ void main() {
     await _closeCard(tester);
   });
 
-  testWidgets('the chip does not show when re-clarifying an Outcome',
+  testWidgets('an Outcome with no current Action shows no time field',
       (tester) async {
+    // There is no Action for a time to live on, so the card shows neither
+    // the chip nor its label.
     _useTallViewport(tester);
     final todo = await _insertOutcome(db, id: 'o1');
 
@@ -260,7 +296,63 @@ void main() {
     await _pumpFrames(tester);
 
     expect(find.text('PROCESS TO'), findsOneWidget);
+    expect(find.text('TIME'), findsNothing);
+    expect(find.byKey(const Key('time_context_chip')), findsNothing);
     expect(find.byKey(const Key('clarify_time_chip')), findsNothing);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('the Outcome shows the time of its current Action',
+      (tester) async {
+    _useTallViewport(tester);
+    final window = await workHours();
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+    await db.actionDao.setTimeWindow(seeded.actionId, window.id);
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    // The field is there, and it shows the window's own name — the chip the
+    // Task detail screen shows, not the Capture shape's draft chip.
+    expect(find.text('TIME'), findsOneWidget);
+    expect(find.byKey(const Key('time_context_chip')), findsOneWidget);
+    expect(find.byKey(const Key('clarify_time_chip')), findsNothing);
+    expect(find.text('Work hours'), findsOneWidget);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('choosing a window on the Outcome writes it to the current '
+      'Action, and clearing it takes it away', (tester) async {
+    _useTallViewport(tester);
+    final window = await workHours();
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('time_context_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('time_context_choice_window')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('time_context_window_${window.id}')));
+    await _pumpFrames(tester);
+
+    expect(find.text('Work hours'), findsOneWidget);
+    final written = await db.actionDao.getCurrentAction('o1');
+    expect(written!.timeWindowId, window.id,
+        reason: 'the window lands on the current Action');
+
+    // Clear it: the chip is quiet again and the Action carries no time.
+    await tester.tap(find.byKey(const Key('time_context_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('time_context_clear')));
+    await _pumpFrames(tester);
+
+    expect(find.text('Time context'), findsOneWidget);
+    expect(find.text('Work hours'), findsNothing);
+    expect((await db.actionDao.getCurrentAction('o1'))!.timeWindowId, isNull);
 
     await _closeCard(tester);
   });
@@ -359,6 +451,67 @@ void main() {
     await _pumpFrames(tester);
 
     expect(service.recordedAction?.time, isNull);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('a time write that does not land is reported', (tester) async {
+    _useTallViewport(tester);
+    final window = await workHours();
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+
+    // The database refuses every write of an Action row.
+    await _failActionWrites(db);
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('time_context_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('time_context_choice_window')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('time_context_window_${window.id}')));
+    await _pumpFrames(tester);
+
+    // The sheet has closed and the Action carries no time, so the message is
+    // the only thing that tells the user the save did not land.
+    expect(find.text("Couldn't save the Time context. Try again."),
+        findsOneWidget);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('a time chosen for an Action that is no longer current is '
+      'dropped in silence', (tester) async {
+    _useTallViewport(tester);
+    final window = await workHours();
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('time_context_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('time_context_choice_window')));
+    await tester.pumpAndSettle();
+
+    // While the sheet is open, the Action the chip was showing is
+    // superseded: it is no longer the current one, so a time chosen for it
+    // has nowhere to land.
+    await db.actionDao
+        .supersedeCurrentAction('o1', newActionText: 'something else');
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(Key('time_context_window_${window.id}')));
+    await _pumpFrames(tester);
+
+    // The choice is dropped, and a drop is not a failure: nothing is said.
+    expect(find.text("Couldn't save the Time context. Try again."),
+        findsNothing);
+    final written = await db.actionDao.getCurrentAction('o1');
+    expect(written!.id, isNot(seeded.actionId));
+    expect(written.timeWindowId, isNull,
+        reason: 'the time lands on no Action');
 
     await _closeCard(tester);
   });

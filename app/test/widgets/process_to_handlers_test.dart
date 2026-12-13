@@ -179,6 +179,9 @@ Widget _harness(
       // providers (todo + tag list + the pickers' own tag catalogues);
       // static streams avoid drift's StreamQuery timer.
       taskDetailTodoProvider(todo.id).overrideWith((_) => Stream.value(todo)),
+      // The card also watches the Outcome's current Action, to know whether
+      // the Place and the time have an Action to ride on.
+      ...clarifyHostOverrides(db, todo.id),
       taskTagsProvider(todo.id)
           .overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),

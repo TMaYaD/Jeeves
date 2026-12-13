@@ -14,7 +14,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -329,6 +329,11 @@ Widget _harness(
   // Stream feeding `taskDetailTodoProvider` — the card's live subject binding
   // on the re-clarify surface. Same rationale as `taskTagsStream`.
   Stream<Todo?>? todoStream,
+  // Stream feeding `currentActionProvider` — the card's read of the Outcome's
+  // current Action, which decides whether the Place and the time are on the
+  // card. A test that changes the current Action while the card is up passes
+  // a StreamController it owns, so the change lands on demand.
+  Stream<Action?>? currentActionStream,
   // The people the Waiting For picker offers.
   List<Tag> personTags = const <Tag>[],
 }) {
@@ -340,6 +345,10 @@ Widget _harness(
       taskDetailTodoProvider(todo.id).overrideWith(
         (_) => todoStream ?? Stream.value(todo),
       ),
+      // The card watches the Outcome's current Action to know whether the
+      // Place and the time have an Action to ride on.
+      ...clarifyHostOverrides(db, todo.id,
+          currentActionStream: currentActionStream),
       personTagsProvider.overrideWith((_) => Stream.value(personTags)),
       contextTagsProvider.overrideWith((_) => Stream.value(contextTags)),
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
@@ -1399,6 +1408,75 @@ void main() {
           'Decide on venue',
           reason: 'an Actionless Outcome on re-clarify has its Action filled '
               'from the title so the row leaves with a defined action');
+    });
+  });
+
+  group('ClarifyCard — the field set changing under the card (#1289)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    testWidgets(
+        'the routing bar still routes when the Place and the time leave the '
+        'card while its dialog is open', (tester) async {
+      // The Place and the time ride the Outcome's current Action, so they
+      // leave the card when the Action goes — and they sit among the card's
+      // field rows. A row list that loses a child moves every row after it,
+      // and the routing bar was one of them: the move tore the bar down and
+      // built a new one, so the dialog the user had open landed on the
+      // torn-down state and Save closed it without routing anything
+      // (#1289).
+      // A viewport tall enough for the whole card: a ListView builds its
+      // children lazily, and a field that is off screen is not in the tree at
+      // all — so the field set would not change under the card.
+      tester.view.physicalSize = const Size(500, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final todo = await _insertInboxTodo(db, id: 'o1', title: 'Plan party');
+      await seedCurrentAction(
+        db,
+        outcomeId: 'o1',
+        text: 'Email guest list',
+        userId: _userId,
+      );
+      // A broadcast controller, so a provider that is created again can
+      // listen again.
+      final actions = StreamController<Action?>.broadcast();
+      addTearDown(actions.close);
+      final fired = <ProcessAction>[];
+
+      await tester.pumpWidget(_harness(
+        db,
+        todo: todo,
+        currentActionStream: actions.stream,
+        onAfterRoute: (action) async => fired.add(action),
+      ));
+      await _pumpFrames(tester, frames: 5);
+
+      // The Outcome has a current Action, so the Place and the time are here.
+      actions.add(await db.actionDao.getCurrentAction('o1'));
+      await _pumpFrames(tester, frames: 5);
+      expect(find.text('PLACE'), findsOneWidget);
+      expect(find.text('TIME'), findsOneWidget);
+
+      await _scrollAndTap(tester, 'Next Action');
+      await _pumpFrames(tester, frames: 10);
+      expect(find.byType(NextActionDialog), findsOneWidget);
+
+      // The Action goes while the dialog is open: the Place and the time
+      // leave the card and every row after them moves up.
+      actions.add(null);
+      await _pumpFrames(tester, frames: 5);
+      expect(find.text('PLACE'), findsNothing);
+      expect(find.text('TIME'), findsNothing);
+
+      await tester.tap(find.text('Save'));
+      await _pumpFrames(tester, frames: 10);
+
+      // The verdict the dialog asked for still lands.
+      expect(fired, [ProcessAction.nextActionDialog]);
+      expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
     });
   });
 

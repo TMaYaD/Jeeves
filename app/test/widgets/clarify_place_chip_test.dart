@@ -1,8 +1,9 @@
 /// Widget tests for the clarify card's Place chip (issue #1078).
 ///
 /// The chip is the Capture shape's own field: it says where the Action a
-/// clarification creates happens. An Outcome already carries its Place and
-/// re-clarifying edits it in place, so the chip is absent there.
+/// clarification creates happens. On the Outcome shape the card shows the
+/// current Action's Place instead — the same chip Task detail and Peek use,
+/// so the Place is read and written the same way wherever it is edited.
 ///
 /// **Its own file, deliberately.** The card's live subject binding and the
 /// tag pickers behind it read drift streams, and a watch left open when the
@@ -73,6 +74,38 @@ Future<Todo> _insertOutcome(
         updatedAt: Value(now),
       ));
   return (await db.todoDao.getTodo(id))!;
+}
+
+/// An Outcome with a current Action of its own.
+///
+/// The re-clarify shape that has something to carry a Place: the Place and
+/// the time live on the Action, not on the Outcome.
+Future<({Todo todo, String actionId})> _insertOutcomeWithAction(
+  GtdDatabase db, {
+  required String id,
+  String title = 'Buy hinges',
+  String actionText = 'work on it',
+}) async {
+  final todo = await _insertOutcome(db, id: id, title: title);
+  await seedCurrentAction(
+    db,
+    outcomeId: id,
+    text: actionText,
+    userId: _userId,
+  );
+  final actionId = (await db.actionDao.getCurrentAction(id))!.id;
+  return (todo: todo, actionId: actionId);
+}
+
+/// A named Place in the store, so the picker has something to offer.
+Future<String> _insertNamedPlace(GtdDatabase db, {String name = 'Hardware store'}) async {
+  return (await db.placeDao.createNamedPlace(
+    name: name,
+    latitudeDegrees: 52.3702,
+    longitudeDegrees: 4.8952,
+    radiusMeters: 150,
+    userId: _userId,
+  ))!;
 }
 
 /// Pumps a bounded number of frames instead of [WidgetTester.pumpAndSettle].
@@ -207,6 +240,18 @@ Widget _captureCard(
   );
 }
 
+/// Makes every write of an Action row fail, the way a database that cannot
+/// be written to fails.
+///
+/// The trigger sits on the table the write touches, so what the chip meets is
+/// a real SQLite error on the real write path — not a stand-in for one.
+Future<void> _failActionWrites(GtdDatabase db) async {
+  await db.customStatement(
+    'CREATE TRIGGER fail_action_writes BEFORE UPDATE ON actions '
+    "BEGIN SELECT RAISE(ABORT, 'the database is not writable'); END;",
+  );
+}
+
 /// The re-clarify shape: an Outcome that has already been through the flow.
 Widget _outcomeCard(
   GtdDatabase db, {
@@ -260,10 +305,10 @@ void main() {
     await _closeCard(tester);
   });
 
-  testWidgets('the chip does not show when re-clarifying an Outcome',
+  testWidgets('an Outcome with no current Action shows no Place field',
       (tester) async {
-    // An Outcome already carries its Place: the chip on the card would be a
-    // second place to set the same thing.
+    // There is no Action for a Place to live on, so the card shows neither
+    // the chip nor its label.
     _useTallViewport(tester);
     final todo = await _insertOutcome(db, id: 'o1');
 
@@ -272,7 +317,61 @@ void main() {
 
     // The whole card is on screen, so "not there" means "not in the card".
     expect(find.text('PROCESS TO'), findsOneWidget);
+    expect(find.text('PLACE'), findsNothing);
+    expect(find.byKey(const Key('place_chip')), findsNothing);
     expect(find.byKey(const Key('clarify_place_chip')), findsNothing);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('the Outcome shows the Place of its current Action',
+      (tester) async {
+    _useTallViewport(tester);
+    final placeId = await _insertNamedPlace(db);
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+    await db.actionDao.setNamedPlace(seeded.actionId, placeId);
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    // The field is there, and it shows the Place's own name — the chip the
+    // Task detail screen shows, not the Capture shape's draft chip.
+    expect(find.text('PLACE'), findsOneWidget);
+    expect(find.byKey(const Key('place_chip')), findsOneWidget);
+    expect(find.byKey(const Key('clarify_place_chip')), findsNothing);
+    expect(find.text('Hardware store'), findsOneWidget);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('choosing a Place on the Outcome writes it to the current '
+      'Action, and clearing it takes it away', (tester) async {
+    _useTallViewport(tester);
+    final placeId = await _insertNamedPlace(db);
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(Key('place_picker_place_$placeId')));
+    await _pumpFrames(tester);
+
+    expect(find.text('Hardware store'), findsOneWidget);
+    final written = await db.actionDao.getCurrentAction('o1');
+    expect(written!.placeId, placeId,
+        reason: 'the Place lands on the current Action');
+
+    // Clear it: the chip is quiet again and the Action carries no Place.
+    await tester.tap(find.byKey(const Key('place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('place_picker_clear')));
+    await _pumpFrames(tester);
+
+    expect(find.text('Place'), findsOneWidget);
+    expect(find.text('Hardware store'), findsNothing);
+    expect((await db.actionDao.getCurrentAction('o1'))!.placeId, isNull);
 
     await _closeCard(tester);
   });
@@ -358,6 +457,61 @@ void main() {
     await _pumpFrames(tester);
 
     expect(service.recordedAction?.place, isNull);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('a Place write that does not land is reported', (tester) async {
+    _useTallViewport(tester);
+    final placeId = await _insertNamedPlace(db);
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+
+    // The database refuses every write of an Action row.
+    await _failActionWrites(db);
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(Key('place_picker_place_$placeId')));
+    await _pumpFrames(tester);
+
+    // The picker has closed and the Place has not changed, so the message is
+    // the only thing that tells the user the save did not land.
+    expect(find.text("Couldn't save the Place. Try again."), findsOneWidget);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('a Place chosen for an Action that is no longer current is '
+      'dropped in silence', (tester) async {
+    _useTallViewport(tester);
+    final placeId = await _insertNamedPlace(db);
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('place_chip')));
+    await _pumpFrames(tester);
+
+    // While the picker is open, the Action the chip was showing is
+    // superseded: it is no longer the current one, so a Place chosen for it
+    // has nowhere to land.
+    await db.actionDao
+        .supersedeCurrentAction('o1', newActionText: 'something else');
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(Key('place_picker_place_$placeId')));
+    await _pumpFrames(tester);
+
+    // The choice is dropped, and a drop is not a failure: nothing is said.
+    expect(find.text("Couldn't save the Place. Try again."), findsNothing);
+    final written = await db.actionDao.getCurrentAction('o1');
+    expect(written!.id, isNot(seeded.actionId));
+    expect(written.placeId, isNull,
+        reason: 'the Place lands on no Action');
 
     await _closeCard(tester);
   });
