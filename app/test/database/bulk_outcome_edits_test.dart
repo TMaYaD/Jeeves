@@ -171,6 +171,124 @@ void main() {
     });
   });
 
+  group('a sync landing before the bulk write', () {
+    // The page reads the list, a peer changes an Outcome, and only then does
+    // the write happen. The write decides on the Outcome's state at that
+    // moment, so the closed one is left alone.
+
+    test('a completed Outcome is not linked by the Tag batch', () async {
+      await seed(['a', 'b']);
+      final tag = await db.tagDao.findOrCreateTag('home', 'context', _userId);
+      // The page read the list before the sync landed: `a` was eligible.
+      expect(await db.todoDao.openOutcomeIds({'a', 'b'}), {'a', 'b'});
+
+      await db.uncapturedTransaction(() => db.customStatement(
+          "UPDATE todos SET done_at = '2026-07-29T08:00:00.000Z' WHERE id = 'a'"));
+      capture.clear();
+
+      final written = await db.tagDao.assignTagToOutcomes({'a', 'b'}, tag, _userId);
+
+      expect(written, {'b'});
+      expect(await tagIdsOf('a'), isEmpty);
+      expect(await tagIdsOf('b'), {tag});
+      final ops = capture.forCollection(todoTagsCollection);
+      expect(ops, hasLength(1));
+      expect(ops.single.entityId, todoTagIdFor('b', tag));
+    });
+
+    test('a trashed Outcome is not linked by the Tag batch', () async {
+      await seed(['a', 'b']);
+      final tag = await db.tagDao.findOrCreateTag('home', 'context', _userId);
+      expect(await db.todoDao.openOutcomeIds({'a', 'b'}), {'a', 'b'});
+
+      await db.uncapturedTransaction(() => db.customStatement(
+          "UPDATE todos SET intent = 'trash' WHERE id = 'a'"));
+      capture.clear();
+
+      final written = await db.tagDao.assignTagToOutcomes({'a', 'b'}, tag, _userId);
+
+      expect(written, {'b'});
+      expect(await tagIdsOf('a'), isEmpty);
+      expect(await tagIdsOf('b'), {tag});
+      expect(capture.forCollection(todoTagsCollection), hasLength(1));
+    });
+
+    test('a completed Outcome keeps its Folder and authors no op', () async {
+      await seed(['a', 'b']);
+      final first = await db.tagDao.findOrCreateTag('P1', 'project', _userId);
+      final second = await db.tagDao.findOrCreateTag('P2', 'project', _userId);
+      await db.tagDao.enforceSingleProject('a', _userId, first);
+      expect(await db.todoDao.openOutcomeIds({'a', 'b'}), {'a', 'b'});
+
+      await db.uncapturedTransaction(() => db.customStatement(
+          "UPDATE todos SET done_at = '2026-07-29T08:00:00.000Z' WHERE id = 'a'"));
+      capture.clear();
+
+      final written =
+          await db.tagDao.setProjectForOutcomes({'a', 'b'}, second, _userId);
+
+      expect(written, {'b'});
+      // The closed Outcome keeps the Folder it had: the write never touched it.
+      expect(await tagIdsOf('a'), {first});
+      expect(await tagIdsOf('b'), {second});
+      final ops = capture.forCollection(todoTagsCollection);
+      expect(ops, hasLength(1));
+      expect(ops.single.entityId, todoTagIdFor('b', second));
+      expect(ops.single.tombstone, isFalse);
+    });
+
+    test('an Outcome the sync put in the target is not linked again',
+        () async {
+      await seed(['a', 'b']);
+      final tag = await db.tagDao.findOrCreateTag('home', 'context', _userId);
+      expect(await db.todoDao.openOutcomeIds({'a', 'b'}), {'a', 'b'});
+
+      await db.uncapturedTransaction(() => db.into(db.todoTags).insert(
+          TodoTagsCompanion(
+            id: Value(todoTagIdFor('a', tag)),
+            todoId: const Value('a'),
+            tagId: Value(tag),
+            userId: const Value(_userId),
+          )));
+      capture.clear();
+
+      final written = await db.tagDao.assignTagToOutcomes({'a', 'b'}, tag, _userId);
+
+      expect(written, {'b'});
+      expect(await tagIdsOf('a'), {tag});
+      expect(await tagIdsOf('b'), {tag});
+      final ops = capture.forCollection(todoTagsCollection);
+      expect(ops, hasLength(1));
+      expect(ops.single.entityId, todoTagIdFor('b', tag));
+    });
+
+    test('an Outcome the sync put in the target Folder is not written again',
+        () async {
+      await seed(['a', 'b']);
+      final project = await db.tagDao.findOrCreateTag('P2', 'project', _userId);
+      expect(await db.todoDao.openOutcomeIds({'a', 'b'}), {'a', 'b'});
+
+      await db.uncapturedTransaction(() => db.into(db.todoTags).insert(
+          TodoTagsCompanion(
+            id: Value(todoTagIdFor('a', project)),
+            todoId: const Value('a'),
+            tagId: Value(project),
+            userId: const Value(_userId),
+          )));
+      capture.clear();
+
+      final written =
+          await db.tagDao.setProjectForOutcomes({'a', 'b'}, project, _userId);
+
+      expect(written, {'b'});
+      expect(await tagIdsOf('a'), {project});
+      expect(await tagIdsOf('b'), {project});
+      final ops = capture.forCollection(todoTagsCollection);
+      expect(ops, hasLength(1));
+      expect(ops.single.entityId, todoTagIdFor('b', project));
+    });
+  });
+
   group('applyRoutingToOutcomes', () {
     test('each destination equals applyRouting for the same Outcome', () async {
       for (final to in [
