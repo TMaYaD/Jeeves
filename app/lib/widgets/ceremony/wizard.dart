@@ -127,6 +127,7 @@ class Wizard extends StatefulWidget {
     this.progressSegmentCount,
     this.leadingNonProgressSteps = 0,
     this.backgroundColor = Colors.white,
+    this.scaffoldKey,
   });
 
   /// Small uppercase ceremony label rendered above the step title
@@ -163,6 +164,11 @@ class Wizard extends StatefulWidget {
 
   /// Background colour of the scaffold.
   final Color backgroundColor;
+
+  /// The Scaffold's key. A ceremony whose step opens the filter sidebar needs
+  /// it to close that sidebar on system back while it is open — the wizard's
+  /// Scaffold owns the drawer, so only its state can close it.
+  final GlobalKey<ScaffoldState>? scaffoldKey;
 
   @override
   State<Wizard> createState() => _WizardState();
@@ -234,6 +240,7 @@ class _WizardState extends State<Wizard> {
     final progressStep = widget.currentStep - widget.leadingNonProgressSteps;
 
     return Scaffold(
+      key: widget.scaffoldKey,
       backgroundColor: widget.backgroundColor,
       // The drawer belongs to the step: the funnel in the bar resolves to
       // this Scaffold, so the step that offers the funnel is the step that

@@ -209,4 +209,44 @@ void main() {
 
     await _dispose(tester);
   });
+
+  testWidgets('system back closes the open sidebar and keeps the step',
+      (tester) async {
+    await tester.pumpWidget(_harness(db, step: 5));
+    await _settle(tester);
+
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await _settle(tester);
+    expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+
+    expect(find.byKey(const Key('filter_sidebar')), findsNothing,
+        reason: 'system back closes the open sidebar');
+    expect(
+      _containerOf(tester).read(focusSessionPlanningProvider).currentStep,
+      5,
+      reason: 'and the wizard stays on the step that opened it',
+    );
+
+    await _dispose(tester);
+  });
+
+  testWidgets('system back with the sidebar closed steps back as before',
+      (tester) async {
+    await tester.pumpWidget(_harness(db, step: 5));
+    await _settle(tester);
+
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+
+    expect(
+      _containerOf(tester).read(focusSessionPlanningProvider).currentStep,
+      4,
+      reason: 'the ceremony\'s own Back still retreats the step',
+    );
+
+    await _dispose(tester);
+  });
 }

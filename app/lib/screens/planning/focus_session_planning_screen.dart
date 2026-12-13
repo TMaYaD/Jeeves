@@ -51,6 +51,10 @@ class _FocusSessionPlanningScreenState
   late final FocusSessionPlanningNotifier _planningNotifier;
   late final AppLifecycleListener _lifecycleListener;
 
+  /// The wizard's Scaffold. It owns the filter sidebar the last step opens,
+  /// so closing that sidebar on system back goes through its state.
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
   static const _ceremonyId = 'planning';
 
   /// The intro title uses a neutral UI register (not Jeeves speak) — the
@@ -175,11 +179,21 @@ class _FocusSessionPlanningScreenState
       _buildPlanSummaryStep(state, notifier),
     ];
 
+    final stepBack = _backForStep(step, state, notifier);
+
     return CeremonyPopScope(
       // System back mirrors the active step's footer Back; when that is
       // unavailable (step 0, first item) it exits to the execution home.
-      onBack: _backForStep(step, state, notifier),
+      // An open filter sidebar takes the back first: it closes, and the
+      // wizard stays on the step that opened it.
+      onBack: stepBack == null
+          ? null
+          : () {
+              if (_closeEndDrawer()) return;
+              stepBack();
+            },
       child: Wizard(
+        scaffoldKey: _scaffoldKey,
         ceremonyLabel: 'Daily Planning',
         ceremonyIcon: Icons.wb_sunny_outlined,
         accentColor: _accent,
@@ -253,6 +267,17 @@ class _FocusSessionPlanningScreenState
     if (state.currentStep == 0) return null;
     final previous = state.currentStep - 1;
     return () => notifier.goToStep(previous);
+  }
+
+  /// Closes the filter sidebar when it is open — the wizard's Scaffold owns
+  /// it. Returns true when it closed one, so the caller leaves the step
+  /// alone: system back closes the sidebar first, as on every other screen
+  /// that carries one.
+  bool _closeEndDrawer() {
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold == null || !scaffold.isEndDrawerOpen) return false;
+    scaffold.closeEndDrawer();
+    return true;
   }
 
   /// The Back callback for [stepIndex] — the same callback its footer

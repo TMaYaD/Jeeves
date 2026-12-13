@@ -407,14 +407,15 @@ Settings → Manage lists the user's named time windows beside the label, folder
 ### Ceremony back navigation
 System back inside a ceremony mirrors the footer Back affordance — it invokes
 the exact callback the active step's footer renders, retreating the per-item
-cursor first, then the step. While inside the wizard the performance stays
-in-progress. When footer Back is unavailable (first step, first item — or a
-completion screen), system back exits the ceremony to the execution home
-screen (`/focus`, user-titled "Now") — never to the launcher — and abandons
-the performance. The contract is uniform across all three ceremonies and
-every launch path (button, nudge banner, notification deep-link). Implemented
-by `CeremonyPopScope` (`app/lib/widgets/ceremony/ceremony_pop_scope.dart`),
-which wraps each ceremony screen.
+cursor, then the step. An open filter sidebar closes on back. Inside the
+wizard the performance stays in-progress. When footer Back is unavailable
+(first step, first item — or a completion screen), system back exits the
+ceremony to the execution home (`/focus`, user-titled "Now") — never to the
+launcher — and abandons the performance. The contract is uniform across all
+three ceremonies and every launch path (button, nudge banner, notification
+deep-link). Implemented by `CeremonyPopScope`
+(`app/lib/widgets/ceremony/ceremony_pop_scope.dart`), which wraps each
+ceremony screen.
 
 ### Filter sidebar
 A right-side end drawer headed Filter, with Clear all beside it. Energy: bolt heading, Low, Medium and High chips, purple when selected. Time estimate: timer heading, one single-select `≤` chip per option, blue. Labels: the cloud. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for a name no tag has. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
