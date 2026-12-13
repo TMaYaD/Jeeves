@@ -742,12 +742,17 @@ class _AddOutcomeCall extends StatelessWidget {
           children: [
             Icon(Icons.add, size: 18, color: _accentBlue),
             SizedBox(width: 8),
-            Text(
-              'Add another Outcome',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: _accentBlue,
+            // The label takes the width the phone has and wraps onto a second
+            // line when it needs more. Laid out without a limit it ran past
+            // the call on a 320dp screen (#1292).
+            Flexible(
+              child: Text(
+                'Add another Outcome',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: _accentBlue,
+                ),
               ),
             ),
           ],

@@ -77,6 +77,19 @@ Future<void> _pumpFrames(WidgetTester tester, {int frames = 20}) async {
   }
 }
 
+/// Whether a pointer at [location] would reach [target]: the hit test path has
+/// to hold the target's render box or one of its descendants.
+///
+/// This is the question Flutter's own tap asks before it fires a gesture, asked
+/// as a yes or no. A widget that is present but clipped away or covered by
+/// something else answers no here.
+bool _pointerReaches(WidgetTester tester, Finder target, Offset location) {
+  final box = tester.renderObject(target);
+  final hit = tester.hitTestOnBinding(location);
+  return hit.path.any(
+      (entry) => isRenderObjectAncestorOfTarget(box, entry.target));
+}
+
 /// Drains the real event loop, then draws frames: the picker and the draft
 /// page read the store for real, which bounded fake-frame pumping alone never
 /// sees.
@@ -847,13 +860,10 @@ void main() {
           lessThanOrEqualTo(320),
           reason: 'the estimate row stays inside the 320dp screen',
         );
-        // The Capture form's own PROCESS TO bar already overflows at 320dp
-        // (GitHub issue #1292), so the form throws a layout exception that has
-        // nothing to do with the estimate row. The exception is taken here so
-        // it does not fail the test. The proof that the estimate row itself
-        // lays out clean is the geometry above: every chip lies inside the
-        // picker's rect and the picker ends at the screen edge.
-        tester.takeException();
+        // The Capture form lays out clean at 320dp, its PROCESS TO bar
+        // included (GitHub issue #1292).
+        expect(tester.takeException(), isNull,
+            reason: 'the form lays out clean at 320dp and ${scale}x text');
       }
     });
 
@@ -939,6 +949,121 @@ void main() {
       // The form is still open with the typing intact, so Cancel is a way
       // back rather than a way to lose work.
       expect(find.byKey(const Key('outcome_title')), findsOneWidget);
+    });
+  });
+
+  group('the form fits a 320dp screen (#1292)', () {
+    // A destination's label is a button's label, and the bar's buttons sit
+    // in the width the phone has. A label that does not fit wraps onto a
+    // second line; it never runs past the button.
+    testWidgets('the open form lays out without an exception at 320dp',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+
+      for (final scale in [1.0, 2.0]) {
+        await pumpSection(tester, capture,
+            viewSize: const Size(320, 800), textScale: scale);
+
+        expect(tester.takeException(), isNull,
+            reason: 'the open form lays out at 320dp and ${scale}x text');
+      }
+    });
+
+    testWidgets('the bar lays out without an exception at 320dp',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      // One Outcome linked, so the bar carries its closing verdict — the
+      // longest of its labels — instead of the empty-list one.
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Existing', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+
+      for (final scale in [1.0, 2.0]) {
+        await pumpSection(tester, capture,
+            viewSize: const Size(320, 800), textScale: scale);
+
+        expect(tester.takeException(), isNull,
+            reason: 'the bar lays out at 320dp and ${scale}x text');
+
+        // The verdict is a button on the bar like any other: it is there,
+        // and it is live.
+        final verdict = find.ancestor(
+          of: find.text('Done with this Capture'),
+          matching: find.byType(OutlinedButton),
+        );
+        expect(verdict, findsOneWidget,
+            reason: 'the verdict is on the bar at 320dp');
+        expect(tester.widget<OutlinedButton>(verdict).onPressed, isNotNull,
+            reason: 'the verdict can be tapped');
+
+        // A pointer has to reach it too: the bar scrolls, so the verdict is
+        // brought into the viewport, and a pointer at its centre has to land
+        // on the button itself.
+        await tester.ensureVisible(verdict);
+        await _pumpFrames(tester);
+        expect(
+          _pointerReaches(tester, verdict, tester.getCenter(verdict)),
+          isTrue,
+          reason: 'a pointer at the centre of the verdict reaches the button '
+              'at 320dp and ${scale}x text',
+        );
+      }
+    });
+
+    testWidgets('every PROCESS TO option stays visible and tappable at 320dp',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+
+      for (final scale in [1.0, 2.0]) {
+        await pumpSection(tester, capture,
+            viewSize: const Size(320, 800), textScale: scale);
+
+        // A named Outcome, so every destination on the bar is live.
+        await tester.enterText(
+            find.byKey(const Key('outcome_title')), 'Book the flights');
+        await _pumpFrames(tester);
+
+        for (final option in const [
+          'Next Action',
+          'Waiting For',
+          'Someday',
+          'Add to an existing Outcome',
+          'Already done',
+          'Discard Capture',
+        ]) {
+          final button = find.ancestor(
+            of: find.text(option),
+            matching: find.byType(OutlinedButton),
+          );
+          expect(button, findsOneWidget, reason: '$option is on the bar');
+          expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull,
+              reason: '$option can be tapped');
+
+          // On screen: the bar lives in a scrolling form, so the button is
+          // brought into the viewport, and then it has to sit inside it —
+          // a button that runs past the edge of a 320dp phone is clipped,
+          // however enabled it is.
+          await tester.ensureVisible(button);
+          await _pumpFrames(tester);
+
+          final rect = tester.getRect(button);
+          expect(rect.left, greaterThanOrEqualTo(0),
+              reason: '$option is not clipped on the left');
+          expect(rect.right, lessThanOrEqualTo(320),
+              reason: '$option is not clipped on the right');
+          expect(rect.top, greaterThanOrEqualTo(0),
+              reason: '$option is not clipped at the top');
+          expect(rect.bottom, lessThanOrEqualTo(800),
+              reason: '$option is not clipped at the bottom');
+
+          // And reachable: a pointer at the centre of the button has to land
+          // on the button. A button that is enabled but covered, or that the
+          // label has pushed out of reach, fails here.
+          expect(_pointerReaches(tester, button, rect.center), isTrue,
+              reason: 'a pointer at the centre of $option reaches the button '
+                  'at 320dp and ${scale}x text');
+        }
+      }
     });
   });
 
