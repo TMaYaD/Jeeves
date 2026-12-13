@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../providers/focus_session_planning_settings_provider.dart';
 import '../../../providers/place_gate_provider.dart';
+import '../../../widgets/active_filter_bar.dart';
 import '../../../widgets/capacity_bar.dart';
 import '../../../widgets/meta_chip.dart';
 import '../../../widgets/outcome_row.dart';
@@ -179,6 +180,10 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
           onChanged: (_) => setState(() {}),
           onClear: () => setState(_searchController.clear),
         ),
+
+        // The active-filter strip: what narrowed the list, and a way to clear
+        // it without opening the sidebar again.
+        const ActiveFilterBar(),
 
         if (_selectionMode)
           _MultiSelectActionBar(

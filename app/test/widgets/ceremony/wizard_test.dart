@@ -560,6 +560,105 @@ void main() {
     });
   });
 
+  group('Wizard — the filter funnel and the drawer it opens', () {
+    // The pinned filter slot opens the filter sidebar through the hosting
+    // Scaffold, so the wizard has to carry the drawer itself: the bar's own
+    // context resolves to the wizard's Scaffold, which owns it.
+    testWidgets('a step with a filter renders the pinned funnel',
+        (tester) async {
+      await tester.pumpWidget(_Harness(
+        buildSteps: (_, _) => const [
+          WizardStep(
+            title: 'Build Today\'s Plan',
+            body: SizedBox.shrink(),
+            filter: AppTitleBarFilter(active: false),
+          ),
+        ],
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(appTitleBarFilterKey), findsOneWidget);
+      expect(find.byTooltip('Filter'), findsOneWidget);
+    });
+
+    testWidgets('a step without a filter renders no funnel', (tester) async {
+      await tester.pumpWidget(_Harness(
+        buildSteps: (_, _) => const [
+          WizardStep(title: 'Time Check', body: SizedBox.shrink()),
+        ],
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(appTitleBarFilterKey), findsNothing);
+    });
+
+    testWidgets('an active filter fills the funnel', (tester) async {
+      await tester.pumpWidget(_Harness(
+        buildSteps: (_, _) => const [
+          WizardStep(
+            title: 'Build Today\'s Plan',
+            body: SizedBox.shrink(),
+            filter: AppTitleBarFilter(active: true),
+          ),
+        ],
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Filter (active)'), findsOneWidget);
+      expect(find.byTooltip('Filter'), findsNothing);
+    });
+
+    testWidgets('the funnel opens the step\'s end drawer', (tester) async {
+      await tester.pumpWidget(_Harness(
+        buildSteps: (_, _) => const [
+          WizardStep(
+            title: 'Build Today\'s Plan',
+            body: SizedBox.shrink(),
+            filter: AppTitleBarFilter(active: false),
+            endDrawer: Drawer(child: Text('Sidebar body')),
+          ),
+        ],
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sidebar body'), findsNothing);
+
+      await tester.tap(find.byKey(appTitleBarFilterKey));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sidebar body'), findsOneWidget);
+    });
+
+    testWidgets('closing the drawer reports through onEndDrawerChanged',
+        (tester) async {
+      final drawerStates = <bool>[];
+      await tester.pumpWidget(_Harness(
+        buildSteps: (_, _) => [
+          WizardStep(
+            title: 'Build Today\'s Plan',
+            body: const SizedBox.shrink(),
+            filter: const AppTitleBarFilter(active: false),
+            endDrawer: const Drawer(child: Text('Sidebar body')),
+            onEndDrawerChanged: (isOpen) => drawerStates.add(isOpen),
+          ),
+        ],
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(appTitleBarFilterKey));
+      await tester.pumpAndSettle();
+      expect(drawerStates, [true]);
+
+      // The drawer is on the right; tapping the far side of the screen hits
+      // the scrim and closes it.
+      await tester.tapAt(const Offset(10, 300));
+      await tester.pumpAndSettle();
+
+      expect(drawerStates, [true, false]);
+      expect(find.text('Sidebar body'), findsNothing);
+    });
+  });
+
   group('Wizard — leadingNonProgressSteps (intro step, #486)', () {
     // A wizard with one leading non-progress step (the intro) and four
     // numbered working steps behind it. currentStep is fixed per pump.

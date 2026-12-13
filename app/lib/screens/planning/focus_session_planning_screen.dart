@@ -23,9 +23,13 @@ import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
 import '../../providers/ceremony_item_costs_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
+import '../../providers/outcome_filter_provider.dart';
+import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
 import '../../widgets/ceremony/intro_step.dart';
 import '../../widgets/ceremony/wizard.dart';
+import '../common/filter_sidebar.dart';
+import '../common/tag_cloud.dart';
 import 'steps/energy_check_step.dart';
 import 'steps/inbox_clarification_step.dart';
 import 'steps/plan_summary_step.dart';
@@ -388,6 +392,19 @@ class _FocusSessionPlanningScreenState
       title: _stepTitles[5],
       body: const PlanSummaryStep(),
       subtitle: _workingStepSubtitle(5),
+      // The filter sidebar narrows Up Next, the Skipped list and the plan
+      // search, so the step that lists them carries the funnel that opens
+      // it. The funnel reads as filled while any filter is set.
+      filter:
+          AppTitleBarFilter(active: ref.watch(outcomeFilterActiveProvider)),
+      endDrawer: const FilterSidebar(),
+      onEndDrawerChanged: (isOpen) {
+        if (!isOpen) {
+          // The sidebar keeps its Label cloud mounted while it is closed; the
+          // bump tells the cloud to drop its find query.
+          ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
+        }
+      },
       footer: WizardFooter(
         ceremonyId: _ceremonyId,
         accentColor: _accent,
