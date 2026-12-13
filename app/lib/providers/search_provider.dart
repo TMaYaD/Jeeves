@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/outcome_list_order.dart';
 import '../models/search_query.dart';
 import '../models/search_result.dart';
 import 'database_provider.dart';
@@ -59,7 +60,17 @@ final searchResultsProvider =
     timeEstimateMaxMinutes: ref.watch(timeEstimateCeilingMinutesProvider),
   );
 
-  return db.searchDao.search(query);
+  return db.searchDao.search(query).map((hits) {
+    // The Outcome hits are drawn by Priority, then by the earliest due date
+    // (#1313). The Captures keep the order the search found them in, and stay
+    // after the Outcomes.
+    final outcomes = hits.where((hit) => hit.todo != null).toList();
+    final captures = hits.where((hit) => hit.capture != null).toList();
+    return [
+      ...sortedByPriorityThenDue(outcomes, (hit) => hit.todo!),
+      ...captures,
+    ];
+  });
 });
 
 // ---------------------------------------------------------------------------

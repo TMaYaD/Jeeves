@@ -17,6 +17,7 @@ import '../database/daos/habit_dao.dart' show HabitState;
 import '../database/gtd_database.dart' show Habit;
 import '../models/errand_route.dart';
 import '../models/nearby_places.dart';
+import '../models/outcome_list_order.dart';
 import '../models/place_area.dart';
 import 'database_provider.dart';
 import 'gtd_lists_provider.dart';
@@ -71,6 +72,9 @@ typedef _PlaceSection = ({
 });
 
 /// The Outcomes with a Place, grouped by the Places that are near each other.
+///
+/// The Outcomes of a Place are drawn by Priority, then by the earliest due
+/// date (#1313); the Habits of the Place come after them.
 final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
@@ -92,7 +96,9 @@ final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
     // pin is never a bucket of its own kind — pins at opposite ends of town
     // are not near each other.
     final sections = <String, _PlaceSection>{};
-    for (final todo in narrow(todos)) {
+    // The Outcomes of a Place are drawn by Priority, then by the earliest due
+    // date (#1313). The Habits of the Place come after them.
+    for (final todo in sortedByPriorityThenDue(narrow(todos), (t) => t)) {
       final place = places[todo.id];
       if (place == null) continue;
       final row = (todo: todo, isOnNext: onNext.contains(todo.id));
