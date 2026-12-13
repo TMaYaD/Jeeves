@@ -533,6 +533,45 @@ void main() {
 
       await _settleDatabaseWork(db);
     });
+
+    test('a failed start does not clear a newer start that is still opening',
+        () async {
+      await db.todoDao.insertOutcome(id: 'o1', title: 'o1', userId: 'local');
+      // A session left open from before: the invariant's backstop refuses to
+      // open a second one, so the first Start Day fails.
+      await db.focusSessionDao.openSession(userId: 'local', taskIds: []);
+      final open = await db.focusSessionDao.getActiveSession();
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      notifier.selectTask('o1');
+
+      // The user taps Start Day; the drain is held, so the writes that
+      // follow stay in flight.
+      drainer.hold();
+      final first = notifier.startDay();
+      // The session that was open closes between the two writes, so the
+      // second one opens its session and waits in the drain.
+      final closed = db.focusSessionDao.closeSession(sessionId: open!.id);
+      final second = notifier.startDay();
+
+      await expectLater(first, throwsA(isA<StateError>()));
+
+      // The screen leaves the tree while the second Start Day is still
+      // opening: the cleanup must leave the draft alone, because the marker
+      // in the state belongs to that second start, not to the failed one.
+      notifier.clearStartedSession();
+
+      final state = container.read(focusSessionPlanningProvider);
+      expect(state.startedSessionId, isNull,
+          reason: 'the failed start named no session that is open');
+      expect(state.pendingSelectedTaskIds, ['o1'],
+          reason: 'the failed start must not take the draft with it: the '
+              'second Start Day is still opening and owns the marker');
+
+      drainer.release();
+      await closed;
+      await second;
+      await _settleDatabaseWork(db);
+    });
   });
 
   // Banner-dismissal tests removed: dismiss state now lives in the Nudge

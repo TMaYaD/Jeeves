@@ -850,6 +850,11 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// Not part of the state: the state carries the id so the screen's gate can
   /// match the session the stream shows, but only the notifier knows whether
   /// that id names a session that opened or one still on its way (#1302).
+  ///
+  /// It names the newest start that is still in flight, so a start may only
+  /// take it back when it still owns it: a failed start that clears a newer
+  /// start's marker would let the screen's cleanup read that start as
+  /// finished and drop the draft (#1302).
   String? _provisionalSessionId;
 
   @override
@@ -1520,14 +1525,24 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
       // The day did not start: take the id back out, so a session that was
       // never opened is not mistaken for one, and keep the draft so the user
       // can retry.
-      _provisionalSessionId = null;
+      //
+      // Only this attempt's own marker is taken back. A newer Start Day that
+      // is still opening owns the marker now, and clearing it here would
+      // leave that start looking finished: the screen's cleanup would then
+      // read it as a session that opened and drop the draft with it (#1302).
+      if (_provisionalSessionId == startedSessionId) {
+        _provisionalSessionId = null;
+      }
       if (ref.mounted && state.startedSessionId == startedSessionId) {
         state = state.copyWith(clearStartedSessionId: true);
       }
       rethrow;
     }
-    // The session is open: its id is no longer provisional.
-    _provisionalSessionId = null;
+    // The session is open: its id is no longer provisional — unless a newer
+    // Start Day is still opening, which owns the marker until it finishes.
+    if (_provisionalSessionId == startedSessionId) {
+      _provisionalSessionId = null;
+    }
     final plannedMinutes = state.availableMinutes;
     // The performance is over: record what it cost the user before the
     // draft is reset. A failed write never stops the day from starting.
