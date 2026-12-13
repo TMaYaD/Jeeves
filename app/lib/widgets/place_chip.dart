@@ -13,6 +13,7 @@ import '../providers/location_permission_flow.dart';
 import '../providers/location_source_provider.dart';
 import '../providers/place_gate_provider.dart';
 import '../providers/task_detail_provider.dart';
+import '../utils/failed_save_message.dart';
 import 'meta_chip.dart';
 import 'place_picker_sheet.dart';
 
@@ -72,39 +73,74 @@ class _PlaceChipButtonState extends ConsumerState<_PlaceChipButton> {
     // "Clear place" is on offer only when there is a Place to clear.
     final canClear =
         ref.read(currentPlacesProvider).value?[outcomeId] != null;
+    // The messenger is taken before the picker opens: after the await the
+    // chip may be gone, and the messenger is the part that has to outlive
+    // it.
+    final messenger = ScaffoldMessenger.of(context);
     final choice = await showPlacePickerSheet(context, canClear: canClear);
     if (choice == null || !mounted) return;
     switch (choice) {
       case NamedPlaceDraft(:final placeId):
-        await ref.read(taskDetailNotifierProvider(outcomeId)).setNamedPlace(
-              actionId: actionId,
-              placeId: placeId,
-            );
+        await _writePlace(
+          messenger,
+          () => ref
+              .read(taskDetailNotifierProvider(outcomeId))
+              .setNamedPlace(actionId: actionId, placeId: placeId),
+        );
       case PinDraft(:final area, :final name):
         await _dropPin(
+          messenger,
           outcomeId: outcomeId,
           actionId: actionId,
           area: area,
           name: name,
         );
       case ClearPlaceChoice():
-        await ref
-            .read(taskDetailNotifierProvider(outcomeId))
-            .clearPlace(actionId: actionId);
+        await _writePlace(
+          messenger,
+          () => ref
+              .read(taskDetailNotifierProvider(outcomeId))
+              .clearPlace(actionId: actionId),
+        );
     }
   }
 
-  Future<void> _dropPin({
+  /// Runs one write of the Place and reports a write that did not land.
+  ///
+  /// Returns whether the write landed. A choice for an Action that is no
+  /// longer the current one is dropped by the guard in [TaskDetailNotifier]
+  /// without an error, so it stays silent: there is nothing left to save. A
+  /// write that throws is a save that did not land, and the user is told —
+  /// the picker has already closed by then, so nothing else would say so.
+  Future<bool> _writePlace(
+    ScaffoldMessengerState messenger,
+    Future<bool> Function() write,
+  ) async {
+    try {
+      return await write();
+    } catch (e) {
+      debugPrint('PlaceChip: saving the Place failed: $e');
+      if (!messenger.mounted) return false;
+      messenger.showSnackBar(
+        SnackBar(content: Text(failedSaveMessage('Place'))),
+      );
+      return false;
+    }
+  }
+
+  Future<void> _dropPin(
+    ScaffoldMessengerState messenger, {
     required String outcomeId,
     required String actionId,
     required PlaceArea area,
     required String? name,
   }) async {
-    final dropped = await ref.read(taskDetailNotifierProvider(outcomeId)).setPin(
-          actionId: actionId,
-          area: area,
-          name: name,
-        );
+    final dropped = await _writePlace(
+      messenger,
+      () => ref
+          .read(taskDetailNotifierProvider(outcomeId))
+          .setPin(actionId: actionId, area: area, name: name),
+    );
     if (!dropped || !mounted) return;
     // A pin is a Place too: the first one saved may ask for the location. A
     // pin that was not written — the Action is no longer the current one —

@@ -55,6 +55,7 @@ import '../providers/location_permission_flow.dart';
 import '../providers/location_source_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
+import '../utils/failed_save_message.dart';
 import 'async_subject.dart';
 import 'autosaved_field.dart';
 import 'capture/capture_source_link.dart';
@@ -696,14 +697,9 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       debugPrint('ClarifyCard: saving the $field failed: $e');
       if (!mounted) return;
       setState(() {}); // the field has put its stored value back
-      _report(_failedSaveMessage(field));
+      _report(failedSaveMessage(field));
     }
   }
-
-  /// The one copy of the failed-save message, so the pickers' own failures
-  /// and the card's report read the same.
-  String _failedSaveMessage(String field) =>
-      "Couldn't save the $field. Try again.";
 
   /// Applies a pick of one autosaved attribute: it shows at once, and on an
   /// Outcome it is written straight away. A write that fails is reported and
@@ -1086,7 +1082,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // are hints, and the picker's other hosts keep today's behaviour.
             onCreateFailed: _isCapture
                 ? null
-                : () => _report(_failedSaveMessage('folder')),
+                : () => _report(failedSaveMessage('folder')),
             onAssign: (t) {
               _draftReplaceOfType(t, projectTags);
               unawaited(_saveAssignProject(t.id));

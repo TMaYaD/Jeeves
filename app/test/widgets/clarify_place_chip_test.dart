@@ -240,6 +240,18 @@ Widget _captureCard(
   );
 }
 
+/// Makes every write of an Action row fail, the way a database that cannot
+/// be written to fails.
+///
+/// The trigger sits on the table the write touches, so what the chip meets is
+/// a real SQLite error on the real write path — not a stand-in for one.
+Future<void> _failActionWrites(GtdDatabase db) async {
+  await db.customStatement(
+    'CREATE TRIGGER fail_action_writes BEFORE UPDATE ON actions '
+    "BEGIN SELECT RAISE(ABORT, 'the database is not writable'); END;",
+  );
+}
+
 /// The re-clarify shape: an Outcome that has already been through the flow.
 Widget _outcomeCard(
   GtdDatabase db, {
@@ -445,6 +457,61 @@ void main() {
     await _pumpFrames(tester);
 
     expect(service.recordedAction?.place, isNull);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('a Place write that does not land is reported', (tester) async {
+    _useTallViewport(tester);
+    final placeId = await _insertNamedPlace(db);
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+
+    // The database refuses every write of an Action row.
+    await _failActionWrites(db);
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(Key('place_picker_place_$placeId')));
+    await _pumpFrames(tester);
+
+    // The picker has closed and the Place has not changed, so the message is
+    // the only thing that tells the user the save did not land.
+    expect(find.text("Couldn't save the Place. Try again."), findsOneWidget);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('a Place chosen for an Action that is no longer current is '
+      'dropped in silence', (tester) async {
+    _useTallViewport(tester);
+    final placeId = await _insertNamedPlace(db);
+    final seeded = await _insertOutcomeWithAction(db, id: 'o1');
+
+    await tester.pumpWidget(_outcomeCard(db, todo: seeded.todo));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('place_chip')));
+    await _pumpFrames(tester);
+
+    // While the picker is open, the Action the chip was showing is
+    // superseded: it is no longer the current one, so a Place chosen for it
+    // has nowhere to land.
+    await db.actionDao
+        .supersedeCurrentAction('o1', newActionText: 'something else');
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(Key('place_picker_place_$placeId')));
+    await _pumpFrames(tester);
+
+    // The choice is dropped, and a drop is not a failure: nothing is said.
+    expect(find.text("Couldn't save the Place. Try again."), findsNothing);
+    final written = await db.actionDao.getCurrentAction('o1');
+    expect(written!.id, isNot(seeded.actionId));
+    expect(written.placeId, isNull,
+        reason: 'the Place lands on no Action');
 
     await _closeCard(tester);
   });

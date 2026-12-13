@@ -16,6 +16,7 @@ import '../models/time_window_hours.dart';
 import '../providers/place_hours_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
+import '../utils/failed_save_message.dart';
 import 'meta_chip.dart';
 import 'time_window_editor_sheet.dart';
 
@@ -57,6 +58,10 @@ class TimeContextChip extends ConsumerWidget {
         // chip was showing when it was tapped.
         final notifier = ref.read(taskDetailNotifierProvider(outcomeId));
         final actionId = action.id;
+        // The messenger is taken before the sheet opens: after the await the
+        // chip may be gone, and the messenger is the part that has to outlive
+        // it.
+        final messenger = ScaffoldMessenger.of(context);
         final choice = await showTimeContextSheet(
           context,
           current: parsed,
@@ -67,11 +72,20 @@ class TimeContextChip extends ConsumerWidget {
           case null:
             break;
           case TimeWindowDraft(:final windowId):
-            await notifier.setTimeWindow(windowId, actionId: actionId);
+            await _writeTime(
+              messenger,
+              () => notifier.setTimeWindow(windowId, actionId: actionId),
+            );
           case OneTimeDraft(:final value):
-            await notifier.setTimeContext(value, actionId: actionId);
+            await _writeTime(
+              messenger,
+              () => notifier.setTimeContext(value, actionId: actionId),
+            );
           case ClearTimeChoice():
-            await notifier.clearTime(actionId: actionId);
+            await _writeTime(
+              messenger,
+              () => notifier.clearTime(actionId: actionId),
+            );
         }
       },
       child: MetaChip(
@@ -80,6 +94,28 @@ class TimeContextChip extends ConsumerWidget {
         color: isSet ? const Color(0xFF0F766E) : const Color(0xFF9CA3AF),
       ),
     );
+  }
+
+  /// Runs one write of the time and reports a write that did not land.
+  ///
+  /// A choice for an Action that is no longer the current one is dropped by
+  /// the guard in [TaskDetailNotifier] without an error, so it stays silent:
+  /// there is nothing left to save. A write that throws is a save that did
+  /// not land, and the user is told — the sheet has already closed by then,
+  /// so nothing else would say so.
+  Future<void> _writeTime(
+    ScaffoldMessengerState messenger,
+    Future<void> Function() write,
+  ) async {
+    try {
+      await write();
+    } catch (e) {
+      debugPrint('TimeContextChip: saving the Time context failed: $e');
+      if (!messenger.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(failedSaveMessage('Time context'))),
+      );
+    }
   }
 }
 
