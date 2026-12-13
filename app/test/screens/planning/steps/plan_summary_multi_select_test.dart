@@ -37,6 +37,26 @@ GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
 /// state changes (mutating reviewed/selected ids).
 final _testTodosProvider = Provider<List<Todo>>((_) => const []);
 
+/// The rows the harness shows in Up Next. `null` shows every row; a set
+/// shows only those ids — what a filter does to the list, without the
+/// filter's machinery.
+final _visibleIdsProvider =
+    NotifierProvider<_VisibleIds, Set<String>?>(_VisibleIds.new);
+
+class _VisibleIds extends Notifier<Set<String>?> {
+  @override
+  Set<String>? build() => null;
+
+  void showOnly(Set<String>? ids) => state = ids;
+}
+
+/// Narrows the harness's Up Next list, as a filter would.
+void _showOnly(WidgetTester tester, Set<String>? ids) {
+  ProviderScope.containerOf(tester.element(find.byType(PlanSummaryStep)))
+      .read(_visibleIdsProvider.notifier)
+      .showOnly(ids);
+}
+
 Todo _todo({
   required String id,
   required String title,
@@ -80,16 +100,21 @@ Widget _harness(GtdDatabase db, List<Todo> todos) {
         plannedActionsProvider(t.id).overrideWith((_) => Stream.value([])),
       ],
       _testTodosProvider.overrideWith((_) => todos),
-      // Up Next: next-action todos minus anything already reviewed.
+      // Up Next: next-action todos minus anything already reviewed, minus
+      // whatever the harness's filter has hidden.
       nextForFocusSessionPlanningProvider.overrideWith((ref) {
         final state = ref.watch(focusSessionPlanningProvider);
         final reviewed = {
           ...state.reviewedTaskIds,
           ...state.pendingSelectedTaskIds,
         };
+        final visible = ref.watch(_visibleIdsProvider);
         final all = ref.watch(_testTodosProvider);
         return Stream.value(
-          all.where((t) => !reviewed.contains(t.id)).toList(),
+          all
+              .where((t) => !reviewed.contains(t.id))
+              .where((t) => visible == null || visible.contains(t.id))
+              .toList(),
         );
       }),
       // Today's Plan: pending selected, ordered by selection.
@@ -223,6 +248,64 @@ void main() {
 
       expect(find.text('3 selected'), findsOneWidget);
       expect(find.text('Select all'), findsNothing);
+    });
+
+    testWidgets('Select all selects only the rows the filters left visible',
+        (tester) async {
+      await _pumpStep(tester, db, [
+        _todo(id: 't1', title: 'Task one'),
+        _todo(id: 't2', title: 'Task two'),
+        _todo(id: 't3', title: 'Task three'),
+      ]);
+
+      // A filter hides one row before the selection starts.
+      _showOnly(tester, {'t1', 't2'});
+      await tester.pumpAndSettle();
+      expect(find.text('UP NEXT (2)'), findsOneWidget);
+
+      await _longPressCard(tester, 'Task one');
+      await tester.tap(find.text('Select all'));
+      await tester.pumpAndSettle();
+
+      // The hidden row is neither selected nor listed.
+      expect(find.text('2 selected'), findsOneWidget);
+      expect(find.text('Task three'), findsNothing);
+    });
+
+    testWidgets('a row the filters hide leaves the selection',
+        (tester) async {
+      await _pumpStep(tester, db, [
+        _todo(id: 't1', title: 'Task one'),
+        _todo(id: 't2', title: 'Task two'),
+        _todo(id: 't3', title: 'Task three'),
+      ]);
+
+      await _longPressCard(tester, 'Task one');
+      await _tapCard(tester, 'Task two');
+      expect(find.text('2 selected'), findsOneWidget);
+
+      // A filter now hides one of the selected rows.
+      _showOnly(tester, {'t1', 't3'});
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 selected'), findsOneWidget);
+    });
+
+    testWidgets('hiding every selected row ends the selection', (tester) async {
+      await _pumpStep(tester, db, [
+        _todo(id: 't1', title: 'Task one'),
+        _todo(id: 't2', title: 'Task two'),
+      ]);
+
+      await _longPressCard(tester, 'Task one');
+      expect(find.text('1 selected'), findsOneWidget);
+
+      _showOnly(tester, {'t2'});
+      await tester.pumpAndSettle();
+
+      // Nothing selected is left to act on, so the bar goes with it.
+      expect(find.textContaining('selected'), findsNothing);
+      expect(find.text('Add to Today'), findsNothing);
     });
 
     testWidgets(

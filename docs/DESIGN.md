@@ -352,9 +352,9 @@ Left to right:
     position on every screen that pins it; never overflows. It carries the
     reserved capture glyph, never a plain `+` (§ Icon vocabulary). The Inbox is
     the one screen that suppresses it — its `QuickAddBar` already captures.
-*   **pinned filter** — right of capture, on the filtered screens; opens the
-    filter sidebar. Never overflows. Outlined funnel with no filter set, filled
-    while one is; the tooltip says which.
+*   **pinned filter** — right of capture, on the filtered screens (REQUIREMENTS
+    § Filter Sidebar); opens the filter sidebar. Never overflows. Outlined
+    funnel with no filter set, filled while one is; the tooltip says which.
 *   **⋮ overflow** — renders **only** when something overflowed, rightmost of
     all.
 
@@ -420,9 +420,9 @@ which wraps each ceremony screen.
 A right-side end drawer headed Filter, with Clear all beside it. Energy: bolt heading, Low, Medium and High chips, purple when selected. Time estimate: timer heading, one single-select `≤` chip per option, blue. Labels: the cloud. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for a name no tag has. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
 
 ### Long-press multi-select
-Lists that surface batchable actions enter a multi-select mode on **long-press**, mirroring the long-press affordance the tag cloud uses for tag management. Once selection mode is active, a **contextual bar** appears immediately above the list (not in the screen-level app bar, which the shared title bar owns) showing the selected count, a per-batch preview where relevant (e.g. total planned time), a "Select all" shortcut, a Clear (×) button, and a primary commit button. Cards in selection mode replace per-row trailing actions with a leading checkbox; tapping a card toggles its membership. Deselecting the last item auto-exits the mode. Each selection toggle fires a light haptic.
+Lists that surface batchable actions enter a multi-select mode on **long-press**, mirroring the long-press affordance the tag cloud uses for tag management. Once selection mode is active, a **contextual bar** appears immediately above the list (not in the screen-level app bar, which the shared title bar owns) showing the selected count, a per-batch preview where relevant (e.g. total planned time), a "Select all" shortcut for the rows shown, a Clear (×) button, and a primary commit button. Cards in selection mode replace per-row trailing actions with a leading checkbox; tapping a card toggles its membership. Deselecting the last item auto-exits the mode. Each selection toggle fires a light haptic.
 
-This pattern is used on Step 5 (Build Today's Plan) of the Daily Planning ritual (commit button "Add to Today") and on the Next, Someday/Maybe, Waiting For and Folder lists, where the bar offers Folder, Tags and Status for every selected Outcome. Done, Trash and NOW do not enter the mode.
+This pattern is used on Build Today's Plan (commit button "Add to Today") and on the Next, Someday/Maybe, Waiting For and Folder lists, whose bar offers Folder, Tags and Status for every selected Outcome. Done, Trash and NOW do not enter the mode.
 
 ### Capacity bar — two-tone fill
 The Plan Summary capacity bar fills in two segments. Minutes from Outcomes with a real time estimate render in the load-status tone — green (`#16A34A`) at or below 0.8 of available time, amber (`#F59E0B`) up to 1.0, red (`#DC2626`) over — keyed off the *combined* ratio so the warn/over thresholds are unchanged. Minutes contributed by selected Outcomes that carry **no** estimate (counted at the configurable default, see REQUIREMENTS Daily Planning Step 5) render immediately after them as a lighter-blue segment (`#93C5FD`, Tailwind blue-300 — same family as the Daily Planning accent `#2563EB`). The lighter blue marks that provenance; the estimate-less cards themselves look exactly like any other card (no chip). When nothing is counted at the default the bar is a single status-tone fill, unchanged. The bar keeps its 10px height, 4px corner radius, and `#E5E7EB` track.

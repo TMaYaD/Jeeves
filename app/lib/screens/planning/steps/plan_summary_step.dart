@@ -37,8 +37,6 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
 
   bool _matchesQuery(Todo t) => t.title.toLowerCase().contains(_query);
 
-  bool get _selectionMode => _selectedIds.isNotEmpty;
-
   void _toggleSelection(String id) {
     setState(() {
       if (_selectedIds.contains(id)) {
@@ -60,6 +58,9 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
     setState(_selectedIds.clear);
   }
 
+  /// Selects every row the user can see. `pendingTasks` is already the
+  /// filtered list: a row the filters have hidden is not on screen, so it is
+  /// not selected.
   void _selectAll(List<Todo> pendingTasks) {
     setState(() {
       _selectedIds
@@ -103,6 +104,21 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
     final pendingTasks = asyncPending.requireValue;
     final skippedTasks = asyncSkipped.requireValue;
 
+    // A filter that hides a selected row takes it out of the selection, so
+    // the count and the preview match what "Add to Today" commits (the
+    // hidden row is not on screen, so it is not part of today's plan).
+    final visibleIds = pendingTasks.map((t) => t.id).toSet();
+    final selectedIds = _selectedIds.intersection(visibleIds);
+    if (selectedIds.length != _selectedIds.length) {
+      // The prune lands after the frame: the build must not change the
+      // selection it is reading.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _selectedIds.retainAll(visibleIds));
+      });
+    }
+    final selectionMode = selectedIds.isNotEmpty;
+
     // Estimate-less Outcomes are counted at the configurable default (never
     // written onto the Outcome — this fold is the only place the default lands).
     final defaultEstimate = ref.watch(
@@ -128,9 +144,9 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
         defaultEstimate;
     final totalMinutes = realMinutes + defaultMinutes;
 
-    final previewMinutes = _selectionMode
+    final previewMinutes = selectionMode
         ? pendingTasks
-            .where((t) => _selectedIds.contains(t.id))
+            .where((t) => selectedIds.contains(t.id))
             .fold<int>(0, (sum, t) => sum + (t.timeEstimate ?? defaultEstimate))
         : 0;
 
@@ -176,7 +192,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
 
         _SearchField(
           controller: _searchController,
-          enabled: !_selectionMode,
+          enabled: !selectionMode,
           onChanged: (_) => setState(() {}),
           onClear: () => setState(_searchController.clear),
         ),
@@ -185,9 +201,9 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
         // it without opening the sidebar again.
         const ActiveFilterBar(),
 
-        if (_selectionMode)
+        if (selectionMode)
           _MultiSelectActionBar(
-            selectedCount: _selectedIds.length,
+            selectedCount: selectedIds.length,
             pendingCount: pendingTasks.length,
             previewMinutes: previewMinutes,
             onClear: _clearSelection,
@@ -230,7 +246,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
                         isSelected: true,
                         onUndo: () => _handleUndo(t),
                         onSkip: () => _handleSkip(t),
-                        onPeek: _selectionMode
+                        onPeek: selectionMode
                             ? null
                             : () => OutcomePeekSheet.show(context, t),
                       )),
@@ -247,11 +263,11 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
                         placeName: placeNames[t.id],
                         onSelect: () => _handleSelect(t),
                         onSkip: () => _handleSkip(t),
-                        selectionMode: _selectionMode,
-                        isChecked: _selectedIds.contains(t.id),
+                        selectionMode: selectionMode,
+                        isChecked: selectedIds.contains(t.id),
                         onLongPress: () => _enterSelectionMode(t.id),
                         onTapInSelectionMode: () => _toggleSelection(t.id),
-                        onPeek: _selectionMode
+                        onPeek: selectionMode
                             ? null
                             : () => OutcomePeekSheet.show(context, t),
                       )),
@@ -267,7 +283,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
                         isSkipped: true,
                         onSelect: () => _handleSelect(t),
                         onUndo: () => _handleUndo(t),
-                        onPeek: _selectionMode
+                        onPeek: selectionMode
                             ? null
                             : () => OutcomePeekSheet.show(context, t),
                       )),
