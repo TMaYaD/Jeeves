@@ -288,4 +288,59 @@ void main() {
       await landOnFocus(tester, turn);
     });
   });
+
+  testWidgets('Start Day tapped twice, while the first start is still '
+      'opening its session, never shows the session-open page',
+      (tester) async {
+    final drainer = _HeldDrainer();
+    await withHarness(tester,
+        initialLocation: '/focus-session-planning',
+        drainer: drainer,
+        body: (router, turn, latestOpenSession) async {
+      containerOf(tester)
+          .read(focusSessionPlanningProvider.notifier)
+          .goToStep(6);
+      await settleWithRealAsync(tester);
+      expect(find.text('Start Day'), findsOneWidget);
+
+      // The sync host's drain is held open: the session row commits and the
+      // open-session stream carries it, but Start Day has not returned yet.
+      drainer.hold();
+      await tester.tap(find.text('Start Day'));
+      await tester.pump();
+
+      // The second tap, in the window between the first tap and the first
+      // session's row committing. The gate sees no open session yet, so the
+      // day is still on screen and the tap lands.
+      //
+      // A second start takes the first start's allowance away: it publishes
+      // its own session id, and its own open then fails (a session is already
+      // open) and clears the allowance. The gate would then hold an open
+      // session and no matching allowance, and would show the session-open
+      // page for the session the first tap opened (#1302).
+      expect(find.text('Start Day'), findsOneWidget);
+      await tester.tap(find.text('Start Day'));
+      await tester.pump();
+
+      var arrived = false;
+      for (var i = 0; i < 300 && !arrived; i++) {
+        await turn();
+        arrived = latestOpenSession() != null;
+      }
+      expect(arrived, isTrue,
+          reason: 'the open-session stream must carry the new session while '
+              'the drain is held, or this case proves nothing');
+
+      for (var i = 0; i < 20; i++) {
+        await turn();
+        expect(find.text(_interstitial), findsNothing,
+            reason: 'frame after real-async turn $i, after the second tap');
+        expect(find.byKey(_focusKey), findsNothing,
+            reason: 'the day must not start while the drain is held');
+      }
+
+      drainer.release();
+      await landOnFocus(tester, turn);
+    });
+  });
 }
