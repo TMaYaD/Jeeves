@@ -19,13 +19,9 @@ import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
-import 'package:jeeves/providers/current_action_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/providers/place_gate_provider.dart';
-import 'package:jeeves/providers/place_hours_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
-import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
@@ -184,21 +180,8 @@ Widget _harness(
       // static streams avoid drift's StreamQuery timer.
       taskDetailTodoProvider(todo.id).overrideWith((_) => Stream.value(todo)),
       // The card also watches the Outcome's current Action, to know whether
-      // the Place and the time have an Action to ride on. A one-shot read
-      // answers it without a drift `watch()` — and without the pending timer
-      // its disposal leaves behind.
-      currentActionProvider(todo.id).overrideWith((ref) async* {
-        yield await db.actionDao.getCurrentAction(todo.id);
-      }),
-      // The Place and the time chips read the Outcome's Place, its named
-      // window and the hours of both through live drift row streams. Stubbed
-      // like the streams above, for the same reason: a live `watch()` here
-      // schedules a close timer that outlives the test.
-      currentPlacesProvider.overrideWith((_) => Stream.value(const {})),
-      currentTimeWindowsProvider.overrideWith((_) => Stream.value(const {})),
-      placeHoursProvider.overrideWith((_) => Stream.value(const {})),
-      // The hours read the current Actions to drop a replaced Action's.
-      currentActionsProvider.overrideWith((_) => Stream.value(const {})),
+      // the Place and the time have an Action to ride on.
+      ...clarifyHostOverrides(db, todo.id),
       taskTagsProvider(todo.id)
           .overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),

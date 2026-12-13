@@ -224,11 +224,8 @@ List<Override> _hostOverrides(
           .overrideWith((_) => Stream.value(const <Tag>[])),
     if (todo != null)
       // The Outcome's current Action — the one that decides whether the card
-      // has a Place and a time to show. Read once, so the card sees the same
-      // Action the store holds.
-      currentActionProvider(todo.id).overrideWith(
-        (_) => Stream.fromFuture(db.actionDao.getCurrentAction(todo.id)),
-      ),
+      // has a Place and a time to show — and the Place and time catalogues.
+      ...clarifyHostOverrides(db, todo.id),
     personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     contextTagsWithCountProvider
