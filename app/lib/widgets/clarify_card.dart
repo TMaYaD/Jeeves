@@ -1222,6 +1222,14 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         // to the button it landed on, so the live lock below is what makes
         // that release a no-op.
         IgnorePointer(
+          // The field rows above this one come and go with the Outcome's
+          // current Action, and an unkeyed list child that shifts position is
+          // rebuilt. The routing bar owns the open Next Action dialog, so a
+          // rebuild would drop the verdict the user is about to give: the
+          // dialog's result would come back to a handler that is no longer
+          // mounted, and the save would be lost (#1289). The key keeps this
+          // slot — and the dialog with it — alive when the fields change.
+          key: const ValueKey('clarify-routing-bar'),
           ignoring: _makingHabit,
           child: ProcessToHandlers(
             subject: subject,
