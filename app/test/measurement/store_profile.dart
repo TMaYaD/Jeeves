@@ -232,6 +232,32 @@ Directory copyStore(Directory source, String name) {
   return target;
 }
 
+/// Flush every file in [directory] to disk, the way a device's store files
+/// already are.
+///
+/// **Why this matters, and why it cannot be left out.** A file copied just
+/// before a launch is still dirty in the operating system's cache: its pages
+/// have not reached the disk yet. The op log commits through a rollback
+/// journal, so the first `fsync` of that launch has to write out every page
+/// of the copy, and the launch's first write pays for the whole store
+/// instead of for its own row. On a device the store files have been on disk
+/// since the last run, so that cost is not there — and a measurement that
+/// keeps it would report the copy, not the device.
+///
+/// The flush writes nothing: the file is opened for append and closed again,
+/// so its contents are untouched and only the dirty pages are written out.
+void flushStoreFilesToDisk(Directory directory) {
+  for (final entity in directory.listSync()) {
+    if (entity is! File) continue;
+    final handle = entity.openSync(mode: FileMode.append);
+    try {
+      handle.flushSync();
+    } finally {
+      handle.closeSync();
+    }
+  }
+}
+
 /// The columns a step of the read model's schema added, keyed by the version
 /// that step produced.
 ///

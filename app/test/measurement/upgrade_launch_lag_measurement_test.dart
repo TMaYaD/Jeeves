@@ -23,6 +23,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -44,6 +45,8 @@ import 'package:jeeves/providers/time_context_provider.dart'
     show timeContextTagConversionProvider;
 import 'package:jeeves/sync/domain_projector.dart';
 import 'package:jeeves/sync/domain_reconciler.dart';
+import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/host/merge_core.dart';
 import 'package:jeeves/sync/host/merge_state.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
@@ -106,6 +109,7 @@ class LaunchMetrics {
     required this.conversionsMs,
     required this.upgradeWorkMs,
     required this.firstWriteReadyMs,
+    required this.firstWriteOwnWaitMs,
     required this.writeWaitsMs,
     required this.mergeStateEntities,
     required this.reprojectedEntityCount,
@@ -134,6 +138,14 @@ class LaunchMetrics {
 
   /// Until the first probe write was in the store.
   final int firstWriteReadyMs;
+
+  /// The first probe write's own wait: the time from the call to the row
+  /// being in the store, with the launch's work queued in front of it.
+  ///
+  /// This is the wait of that one write. [firstWriteReadyMs] is where the
+  /// write landed on the launch's clock; this is how long the write itself
+  /// took to get there.
+  final int firstWriteOwnWaitMs;
 
   /// The wait of every probe write, in order.
   final List<int> writeWaitsMs;
@@ -216,6 +228,12 @@ Future<LaunchMetrics> measureLaunch({
       );
     }),
   ]);
+  // **The store files are flushed to disk before the clock starts.** A copy
+  // made a moment ago is still dirty in the operating system's cache, so the
+  // launch's first `fsync` would write out the whole copy and the first
+  // write would pay for it. A device's store files have been on disk since
+  // the last run, so the measurement has to measure that.
+  flushStoreFilesToDisk(directory);
   final t0 = DateTime.now();
   try {
     // The app's own start-up order (`main.dart`). None of it is awaited: the
@@ -352,6 +370,7 @@ Future<LaunchMetrics> measureLaunch({
       conversionsMs: conversionsMs,
       upgradeWorkMs: upgradeWorkMs,
       firstWriteReadyMs: firstWriteReadyMs ?? upgradeWorkMs,
+      firstWriteOwnWaitMs: waits.isEmpty ? 0 : waits.first,
       writeWaitsMs: waits,
       mergeStateEntities: mergeStateEntities,
       reprojectedEntityCount: projected,
@@ -419,6 +438,10 @@ Future<List<int>> _timeIdleWrites(
 
 /// The re-projection's three steps, timed on a copy of the store.
 Future<RebuildBreakdown> measureRebuildBreakdown(Directory directory) async {
+  // The copy's files are flushed first, for the same reason a measured
+  // launch's are: a copy that is still dirty in the operating system's cache
+  // would charge the first write for the whole store.
+  flushStoreFilesToDisk(directory);
   final sync = SyncDatabase(
     NativeDatabase(File(p.join(directory.path, 'jeeves_sync.sqlite'))),
   );
@@ -449,6 +472,131 @@ Future<RebuildBreakdown> measureRebuildBreakdown(Directory directory) async {
     await domain.close();
     await opening.database.close();
     await sync.close();
+  }
+}
+
+/// The steps of one drain, timed.
+class DrainRound {
+  const DrainRound({
+    required this.mergeMs,
+    required this.deleteMs,
+    required this.projectMs,
+  });
+
+  /// The op log's transaction that merged the change into merge state.
+  final int mergeMs;
+
+  /// The delete of the outbox row the change came from.
+  final int deleteMs;
+
+  /// The projection of the merged entity over the read model.
+  final int projectMs;
+}
+
+/// The Outcome the drain breakdown writes to: the seeded store's first
+/// Outcome, which every store the measurement seeds has.
+const String _drainOutcomeId = 'outcome-0';
+
+/// The first two drains' steps, timed, on a copy of the store.
+///
+/// **The host's own drainer is detached**, so the drains happen when this
+/// function says so and each step can be timed on its own.
+///
+/// [flushed] says whether the copy's files are on disk before the measurement
+/// starts: a device's store files are, and a copy that was made a moment ago
+/// is not — the copy's pages are still in the operating system's cache, and
+/// the first write to the op log has to write them all out. The two variants
+/// are the same store, and the difference between them is what a device does
+/// not pay.
+Future<List<DrainRound>> measureFirstDrainBreakdown(
+  Directory directory, {
+  required bool flushed,
+}) async {
+  // Every resource this measurement opens is released by the `finally` below,
+  // whether the measurement finished or failed.
+  SqliteDatabase? domainFile;
+  SyncDatabase? sync;
+  GtdDatabase? openedDomain;
+  if (flushed) flushStoreFilesToDisk(directory);
+  final container = ProviderContainer(overrides: [
+    domainStoreProvider.overrideWith((ref) async {
+      final opening = await openDomainStoreIn(directory.path);
+      domainFile = opening.database;
+      return opening;
+    }),
+    syncDatabaseProvider.overrideWith((ref) async {
+      return sync = SyncDatabase(
+        NativeDatabase(File(p.join(directory.path, 'jeeves_sync.sqlite'))),
+      );
+    }),
+  ]);
+  try {
+    final hostFuture = container.read(syncHostProvider.future);
+    await container.read(timeContextTagConversionProvider.future);
+    await container.read(labelTagTypeFoldProvider.future);
+    final host = await hostFuture;
+    // The merge state of this store is seeded already, so this returns at
+    // once. It is awaited so that nothing else writes to the op log while the
+    // steps below are timed.
+    await host.ensureMergeStateSeeded();
+    // **The host's own drainer is detached.** The write this function makes
+    // stages into the outbox and waits there, so the drain it is measured in
+    // is the one below.
+    container.read(hostedDomainOpCaptureProvider).detach();
+
+    final db = container.read(databaseProvider);
+    openedDomain = db;
+    final opLog = sync!;
+    final rounds = <DrainRound>[];
+    for (var round = 0; round < 2; round++) {
+      // The write the drain picks up: it stages a change into the outbox and
+      // leaves it there.
+      final landed = await db.todoDao.writeIfOutcomePresent(
+        _drainOutcomeId,
+        () => db.todoDao.updateFields(
+          _drainOutcomeId,
+          title: 'drain $round',
+        ),
+      );
+      if (!landed) {
+        throw StateError('the drain write did not land on $_drainOutcomeId');
+      }
+      final row = await db
+          .customSelect(
+            'SELECT id, change_json FROM pending_changes ORDER BY id LIMIT 1',
+          )
+          .getSingle();
+      final id = row.read<int>('id');
+      final change = Change.fromJson(
+        (jsonDecode(row.read<String>('change_json')) as Map)
+            .cast<String, Object?>(),
+      );
+      // The three steps of the drain, each timed on its own: the merge into
+      // merge state, the delete of the outbox row, and the projection of the
+      // merged entity over the read model.
+      final mergeStop = Stopwatch()..start();
+      final touched =
+          await opLog.transaction(() => MergeCore(opLog).apply(change));
+      final mergeMs = mergeStop.elapsedMilliseconds;
+      final deleteStop = Stopwatch()..start();
+      await db.customStatement('DELETE FROM pending_changes WHERE id = ?', [id]);
+      final deleteMs = deleteStop.elapsedMilliseconds;
+      final projectStop = Stopwatch()..start();
+      await host.projector.project(touched);
+      final projectMs = projectStop.elapsedMilliseconds;
+      rounds.add(DrainRound(
+        mergeMs: mergeMs,
+        deleteMs: deleteMs,
+        projectMs: projectMs,
+      ));
+    }
+    return rounds;
+  } finally {
+    container.read(hostedDomainOpCaptureProvider).detach();
+    await openedDomain?.close();
+    await sync?.close();
+    await domainFile?.close();
+    container.dispose();
   }
 }
 
@@ -523,6 +671,18 @@ void main() {
         final breakdownDir = copyStore(root, 'breakdown');
         final breakdown = await measureRebuildBreakdown(breakdownDir);
 
+        // The first drain's steps, on a copy of the store each time: one copy
+        // whose files are on disk, as a device's are, and one that is still in
+        // the operating system's cache, as a copy made a moment ago is.
+        final flushedDrain = await measureFirstDrainBreakdown(
+          copyStore(root, 'drain_flushed'),
+          flushed: true,
+        );
+        final unflushedDrain = await measureFirstDrainBreakdown(
+          copyStore(root, 'drain_unflushed'),
+          flushed: false,
+        );
+
         report.writeln('### $size Outcomes');
         report.writeln();
         report.writeln('Merge state holds ${profile.outcomeCount} Outcomes, '
@@ -566,6 +726,8 @@ void main() {
             '${median(ordinaryRuns.map((r) => r.upgradeWorkMs).toList())} |');
         report.writeln('| ordinary | first write in the store | '
             '${median(ordinaryRuns.map((r) => r.firstWriteReadyMs).toList())} |');
+        report.writeln('| ordinary | first write, its own wait | '
+            '${median(ordinaryRuns.map((r) => r.firstWriteOwnWaitMs).toList())} |');
         report.writeln('| ordinary | worst write wait | '
             '${median(ordinaryRuns.map((r) => r.maxWriteWaitMs).toList())} |');
         report.writeln('| ordinary | idle write, host attached | '
@@ -586,6 +748,29 @@ void main() {
         report.writeln('The re-projection, split: reduce '
             '${breakdown.reduceMs} ms, project ${breakdown.projectMs} ms, '
             'reconcile ${breakdown.reconcileMs} ms.');
+        report.writeln();
+        report.writeln('The first drain, on store files already on disk:');
+        report.writeln();
+        report.writeln('| step | first | second |');
+        report.writeln('| --- | --- | --- |');
+        report.writeln('| merge transaction | '
+            '${flushedDrain[0].mergeMs} | ${flushedDrain[1].mergeMs} |');
+        report.writeln('| delete the outbox row | '
+            '${flushedDrain[0].deleteMs} | ${flushedDrain[1].deleteMs} |');
+        report.writeln('| project the entity | '
+            '${flushedDrain[0].projectMs} | ${flushedDrain[1].projectMs} |');
+        report.writeln();
+        report.writeln('The first drain, on store files still in the operating '
+            "system's cache:");
+        report.writeln();
+        report.writeln('| step | first | second |');
+        report.writeln('| --- | --- | --- |');
+        report.writeln('| merge transaction | '
+            '${unflushedDrain[0].mergeMs} | ${unflushedDrain[1].mergeMs} |');
+        report.writeln('| delete the outbox row | '
+            '${unflushedDrain[0].deleteMs} | ${unflushedDrain[1].deleteMs} |');
+        report.writeln('| project the entity | '
+            '${unflushedDrain[0].projectMs} | ${unflushedDrain[1].projectMs} |');
         report.writeln();
       } finally {
         try {
