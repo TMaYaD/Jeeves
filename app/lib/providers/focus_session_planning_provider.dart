@@ -42,9 +42,11 @@ import 'clarify_tally_stream.dart';
 import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'nudge_triggers.dart' show lastAnchorBefore;
+import 'outcome_filter_provider.dart';
 import 'place_hours_provider.dart';
 import 'shutdown_settings_provider.dart' show shutdownSettingsProvider;
 import 'synced_preferences_provider.dart' show syncedPrefs;
+import 'tag_filter_provider.dart';
 import 'time_context_provider.dart';
 import 'time_window_provider.dart';
 
@@ -409,6 +411,10 @@ void _applyPlannedDay({
 /// A null day-energy (Energy step not yet visited) means no filtering at
 /// all; tasks with no energy tag are never filtered out.
 ///
+/// The filter sidebar's Labels, energy levels and time-estimate ceiling
+/// narrow the list on top of that: they are applied after the day cut, so
+/// they can only take rows off it, never put a row back.
+///
 /// An Outcome whose time opens in the day being planned is in the list, even
 /// when it is not open yet: only one whose time does not open in that day is
 /// left out (see [plannedDayTimeProvider]).
@@ -416,18 +422,23 @@ final nextForFocusSessionPlanningProvider =
     StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final planningState = ref.watch(focusSessionPlanningProvider);
+  final tagIds = ref.watch(tagFilterProvider);
+  final narrow = watchOutcomeFilter(ref);
   final reviewed = {
     ...planningState.reviewedTaskIds,
     ...planningState.pendingSelectedTaskIds,
   };
   final dayEnergy = planningState.energyLevel;
   final notInPlannedDay = ref.watch(plannedDayTimeProvider).notInPlannedDay;
-  return db.todoDao.watchNext().map((all) => all
-      .where((t) =>
-          !reviewed.contains(t.id) &&
-          !notInPlannedDay.contains(t.id) &&
-          _energyFits(t.energyLevel, dayEnergy))
-      .toList());
+  return db.todoDao.watchNext(tagIds: tagIds).map((all) {
+    final visible = all
+        .where((t) =>
+            !reviewed.contains(t.id) &&
+            !notInPlannedDay.contains(t.id) &&
+            _energyFits(t.energyLevel, dayEnergy))
+        .toList();
+    return narrow(visible);
+  });
 });
 
 /// Which list an Outcome offered by the plan-building search came from.
@@ -450,11 +461,23 @@ enum OffUpNextReason {
 typedef OffUpNextCandidate = ({Todo todo, OffUpNextReason reason});
 
 final _offUpNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {
-  return ref.watch(databaseProvider).todoDao.watchOffUpNextPlanningCandidates();
+  final tagIds = ref.watch(tagFilterProvider);
+  final narrow = watchOutcomeFilter(ref);
+  return ref
+      .watch(databaseProvider)
+      .todoDao
+      .watchOffUpNextPlanningCandidates(tagIds: tagIds)
+      .map(narrow);
 });
 
 final _allNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {
-  return ref.watch(databaseProvider).todoDao.watchNext();
+  final tagIds = ref.watch(tagFilterProvider);
+  final narrow = watchOutcomeFilter(ref);
+  return ref
+      .watch(databaseProvider)
+      .todoDao
+      .watchNext(tagIds: tagIds)
+      .map(narrow);
 });
 
 /// Outcomes the plan-building search can offer that are not in Up Next:
@@ -529,14 +552,19 @@ final focusSessionPlanningTasksMissingEstimatesProvider =
 });
 
 /// Tasks reviewed today but not selected (skipped / deferred).
+///
+/// The filter sidebar's Labels, energy levels and time-estimate ceiling
+/// narrow the list, the same way they narrow Up Next.
 final skippedNextForFocusSessionPlanningProvider =
     StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final planningState = ref.watch(focusSessionPlanningProvider);
+  final tagIds = ref.watch(tagFilterProvider);
+  final narrow = watchOutcomeFilter(ref);
   final skippedIds = planningState.reviewedTaskIds
       .where((id) => !planningState.pendingSelectedTaskIds.contains(id))
       .toList();
-  return db.todoDao.watchTodosById(skippedIds);
+  return db.todoDao.watchTodosById(skippedIds, tagIds: tagIds).map(narrow);
 });
 
 /// How many planning periods an Actionless Outcome stays out of the Task

@@ -60,6 +60,9 @@ class WizardStep {
     this.footer,
     this.activeFraction = 0.0,
     this.subtitle,
+    this.filter,
+    this.endDrawer,
+    this.onEndDrawerChanged,
   });
 
   /// Step title rendered in the header (e.g. "Clarify Inbox").
@@ -82,6 +85,22 @@ class WizardStep {
   /// Optional secondary header line (e.g. "Step 2 of 5 · 1 / 3 seen").
   /// When null the wizard falls back to "Step N of M".
   final String? subtitle;
+
+  /// The title bar's pinned filter slot for this step. `null` renders no
+  /// funnel. The funnel opens the step's [endDrawer] — the bar lives in the
+  /// hosting Scaffold's `appBar` slot, so it resolves to the wizard's own
+  /// Scaffold, which is why the drawer is the step's to carry.
+  final AppTitleBarFilter? filter;
+
+  /// The Scaffold's end drawer for this step — the filter sidebar on the
+  /// steps whose lists the sidebar narrows. `null` gives the step no
+  /// drawer, and the funnel that opens it is `null` too.
+  final Widget? endDrawer;
+
+  /// Called when the step's [endDrawer] opens or closes; `isOpen` is true
+  /// while it is open. Steps that keep something mounted across a close (the
+  /// sidebar's Label cloud) use it to drop what the close should drop.
+  final DrawerCallback? onEndDrawerChanged;
 }
 
 /// The wizard shell. Renders header + non-swipeable [PageView] + the
@@ -108,6 +127,7 @@ class Wizard extends StatefulWidget {
     this.progressSegmentCount,
     this.leadingNonProgressSteps = 0,
     this.backgroundColor = Colors.white,
+    this.scaffoldKey,
   });
 
   /// Small uppercase ceremony label rendered above the step title
@@ -144,6 +164,11 @@ class Wizard extends StatefulWidget {
 
   /// Background colour of the scaffold.
   final Color backgroundColor;
+
+  /// The Scaffold's key. A ceremony whose step opens the filter sidebar needs
+  /// it to close that sidebar on system back while it is open — the wizard's
+  /// Scaffold owns the drawer, so only its state can close it.
+  final GlobalKey<ScaffoldState>? scaffoldKey;
 
   @override
   State<Wizard> createState() => _WizardState();
@@ -215,7 +240,13 @@ class _WizardState extends State<Wizard> {
     final progressStep = widget.currentStep - widget.leadingNonProgressSteps;
 
     return Scaffold(
+      key: widget.scaffoldKey,
       backgroundColor: widget.backgroundColor,
+      // The drawer belongs to the step: the funnel in the bar resolves to
+      // this Scaffold, so the step that offers the funnel is the step that
+      // carries the drawer.
+      endDrawer: step.endDrawer,
+      onEndDrawerChanged: step.onEndDrawerChanged,
       // The ceremony label + step title live in the shared bar; the leading
       // slot is `none` because ceremonies own their own guarded exit
       // (CeremonyPopScope) — a bar back would be a second, unguarded way out.
@@ -230,6 +261,8 @@ class _WizardState extends State<Wizard> {
         // Capture is reachable mid-ceremony (#458): the Capture waits in the
         // Inbox, ceremony state and snapshot cursors untouched.
         pinnedAction: captureAction(context),
+        // The pinned filter slot, on the steps that narrow their lists.
+        filter: step.filter,
       ),
       body: SafeArea(
         child: Column(

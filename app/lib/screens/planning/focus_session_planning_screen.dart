@@ -23,9 +23,13 @@ import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
 import '../../providers/ceremony_item_costs_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
+import '../../providers/outcome_filter_provider.dart';
+import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
 import '../../widgets/ceremony/intro_step.dart';
 import '../../widgets/ceremony/wizard.dart';
+import '../common/filter_sidebar.dart';
+import '../common/tag_cloud.dart';
 import 'steps/energy_check_step.dart';
 import 'steps/inbox_clarification_step.dart';
 import 'steps/plan_summary_step.dart';
@@ -46,6 +50,10 @@ class _FocusSessionPlanningScreenState
   late final CeremonyInProgressNotifier _ceremonyNotifier;
   late final FocusSessionPlanningNotifier _planningNotifier;
   late final AppLifecycleListener _lifecycleListener;
+
+  /// The wizard's Scaffold. It owns the filter sidebar the last step opens,
+  /// so closing that sidebar on system back goes through its state.
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   static const _ceremonyId = 'planning';
 
@@ -171,11 +179,21 @@ class _FocusSessionPlanningScreenState
       _buildPlanSummaryStep(state, notifier),
     ];
 
+    final stepBack = _backForStep(step, state, notifier);
+
     return CeremonyPopScope(
       // System back mirrors the active step's footer Back; when that is
       // unavailable (step 0, first item) it exits to the execution home.
-      onBack: _backForStep(step, state, notifier),
+      // An open filter sidebar takes the back first: it closes, and the
+      // wizard stays on the step that opened it.
+      onBack: stepBack == null
+          ? null
+          : () {
+              if (_closeEndDrawer()) return;
+              stepBack();
+            },
       child: Wizard(
+        scaffoldKey: _scaffoldKey,
         ceremonyLabel: 'Daily Planning',
         ceremonyIcon: Icons.wb_sunny_outlined,
         accentColor: _accent,
@@ -249,6 +267,17 @@ class _FocusSessionPlanningScreenState
     if (state.currentStep == 0) return null;
     final previous = state.currentStep - 1;
     return () => notifier.goToStep(previous);
+  }
+
+  /// Closes the filter sidebar when it is open — the wizard's Scaffold owns
+  /// it. Returns true when it closed one, so the caller leaves the step
+  /// alone: system back closes the sidebar first, as on every other screen
+  /// that carries one.
+  bool _closeEndDrawer() {
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold == null || !scaffold.isEndDrawerOpen) return false;
+    scaffold.closeEndDrawer();
+    return true;
   }
 
   /// The Back callback for [stepIndex] — the same callback its footer
@@ -388,6 +417,19 @@ class _FocusSessionPlanningScreenState
       title: _stepTitles[5],
       body: const PlanSummaryStep(),
       subtitle: _workingStepSubtitle(5),
+      // The filter sidebar narrows Up Next, the Skipped list and the plan
+      // search, so the step that lists them carries the funnel that opens
+      // it. The funnel reads as filled while any filter is set.
+      filter:
+          AppTitleBarFilter(active: ref.watch(outcomeFilterActiveProvider)),
+      endDrawer: const FilterSidebar(),
+      onEndDrawerChanged: (isOpen) {
+        if (!isOpen) {
+          // The sidebar keeps its Label cloud mounted while it is closed; the
+          // bump tells the cloud to drop its find query.
+          ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
+        }
+      },
       footer: WizardFooter(
         ceremonyId: _ceremonyId,
         accentColor: _accent,
