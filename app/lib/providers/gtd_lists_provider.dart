@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
+import '../models/outcome_list_order.dart';
 import 'database_provider.dart';
 import 'outcome_filter_provider.dart';
 import 'place_gate_provider.dart';
@@ -35,6 +36,11 @@ export '../database/gtd_database.dart' show Capture, Todo;
 /// being planned, and reads a Place's hours as a time, while Add to Plan reads
 /// the Time context set alone. Where the user is hides an Outcome on Next
 /// only.
+///
+/// Outcomes are drawn by Priority (High, Medium, Low, then the ones with no
+/// Priority) and, inside one Priority, by the earliest due date, with the
+/// Outcomes that carry no due date last. Outcomes that tie keep the order the
+/// list already had (#1313).
 final nextProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
@@ -42,9 +48,10 @@ final nextProvider = StreamProvider<List<Todo>>((ref) {
   final hidden = _hiddenOutcomeIds(ref);
   return db.todoDao.watchNext(tagIds: tagIds).map((all) {
     final visible = narrow(all);
-    return hidden.isEmpty
+    final kept = hidden.isEmpty
         ? visible
         : visible.where((t) => !hidden.contains(t.id)).toList();
+    return sortedByPriorityThenDue(kept, (todo) => todo);
   });
 });
 
@@ -67,13 +74,17 @@ Set<String> _hiddenOutcomeIds(Ref ref) => {
 ///
 /// Only the empty state reads it. It is what tells "there is nothing on Next"
 /// from "everything on Next is waiting for its time or its place" (#1076).
+///
+/// The Outcomes are in the same order as on Next: by Priority, then by the
+/// earliest due date (#1313). The Time page reads this list, so it inherits
+/// that order.
 final nextBeforeHidingProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
   final narrow = watchOutcomeFilter(ref);
   return db.todoDao
       .watchNext(tagIds: tagIds)
-      .map((all) => narrow(all));
+      .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
 });
 
 /// Whether every Outcome on Next is hidden by time or by place (#1076).
