@@ -38,6 +38,9 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
+import 'package:jeeves/providers/tags_provider.dart' show labelTagTypeFoldProvider;
+import 'package:jeeves/providers/time_context_provider.dart'
+    show timeContextTagConversionProvider;
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
@@ -62,8 +65,9 @@ const String _secondTitle = 'The second edit at launch';
 /// How long a wait may take in real time before it gives up.
 ///
 /// The suite's budget is a minute per test and the seeding has taken part of
-/// it, so the wait gives up well before that and says what it saw.
-const Duration _waitDeadline = Duration(seconds: 30);
+/// it, so the wait gives up well before that and says what it saw. Ten
+/// seconds is many times what a drain of one change takes.
+const Duration _waitDeadline = Duration(seconds: 10);
 
 /// How often a wait looks at the store.
 const Duration _waitStep = Duration(milliseconds: 20);
@@ -173,10 +177,15 @@ void main() {
     addTearDown(launch.close);
 
     // **The app's own start-up order (`main.dart`).** The host, then the
-    // store's own background work. Neither is awaited: the first frame comes
-    // at once and the work runs behind it — which is the whole point here.
+    // store's own background work: the re-projection and the two one-off
+    // conversions. None of it is awaited: the first frame comes at once and
+    // the work runs behind it — which is the whole point here.
     final hostFuture = launch.container.read(syncHostProvider.future);
-    launch.container.read(domainStoreRebuildProvider);
+    final rebuildFuture =
+        launch.container.read(domainStoreRebuildProvider.future);
+    final conversionsFuture =
+        launch.container.read(timeContextTagConversionProvider.future);
+    final foldsFuture = launch.container.read(labelTagTypeFoldProvider.future);
 
     // **The first edit, made while the launch is still under way.** The
     // notifier is read before the edit, so nothing sits between the look and
@@ -198,7 +207,7 @@ void main() {
     // move, so there is nothing to walk: the launch's own work is over, and
     // the edit did not wait for it.
     expect(
-      await launch.container.read(domainStoreRebuildProvider.future),
+      await rebuildFuture,
       0,
       reason: 'an ordinary launch re-projects nothing',
     );
@@ -251,8 +260,11 @@ void main() {
       reason: "merge state holds the second edit's title",
     );
 
-    // The host's own background work is finished, so nothing is left running
-    // over a store that is about to be closed.
+    // The launch's own work is finished, so nothing is left running over a
+    // store that is about to be closed.
+    await rebuildFuture;
+    await conversionsFuture;
+    await foldsFuture;
     await host.ensureMergeStateSeeded();
   });
 }
