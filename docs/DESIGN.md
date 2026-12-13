@@ -611,10 +611,10 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Peek | No folder or status control | Peeking must not change pick-up state. |
 | Clarify | Outlined fields, required title, inline pickers; draft for Captures; routing sets status | Clarification is a form. |
 | Clarify due picker | Today through +365 days | A new deadline is not set in the past. |
-| Inbox clarify screen | No folder and no labels | [`Capture`](../CONTEXT.md#language) |
+| Inbox clarify screen | No folder and no labels | Its tag hints are read once as draft input. [`Capture`](../CONTEXT.md#language) |
 | Re-clarify screen | No Place and no time while the Outcome has no current Action | [`Place` and `Context`](../CONTEXT.md#language) |
-| n-m New Outcome form | No Place and no time; its Action's Place and time are set on task detail or in the re-clarify screen | [`Place` and `Context`](../CONTEXT.md#language) |
-| Re-clarify prompt | The four verdicts and no fields | [`Clarification`](../CONTEXT.md#language) |
+| n-m New Outcome form | No folder, no labels, no Place and no time; its Action's Place and time are set on task detail or in the re-clarify screen | It creates the Outcome, not an Action, and its tags come from the Capture's hints. [`Place` and `Context`](../CONTEXT.md#language) |
+| Re-clarify prompt | The four verdicts and no fields | A routing prompt, not a clarify view. [`Clarification`](../CONTEXT.md#language) |
 | Waiting For sheet follow-up | Optional `Follow up from <date>` row on the routing bar's sheet; same bounds as the Time context From picker; × clears | A wait can carry a date to come back on. |
 | Waiting For | Person appears in group header | Avoid repeating the person on every row. |
 | Focus | Sprint hint beside estimate; settled title struck | Supports engagement and settlement. |
