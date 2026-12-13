@@ -35,7 +35,7 @@ The current known divergences:
 A raw, unprocessed fragment the user has captured because it has their attention. Pending clarification; not yet an Outcome or Action. A Capture's clarification is its terminal act, recorded once as `clarified_at` — stamped when the user completes the clarify act, whether it produced Outcomes, merged into existing ones, or was **discarded** (see **Discard**). An unstamped Capture sits in the Inbox; a stamped one persists as provenance for the Outcomes it clarified into — Captures are never deleted and merge never consumes them.
 **Clarification never rewrites a Capture** (ADR-0023). The clarify surface seeds its fields from the fragment and feeds the Outcome draft; the Capture keeps what was captured — the raw record, not the interpretation.
 
-A Capture may carry **tag hints** — the one exception to the rule above, written at capture and during clarification. A hint is *not* Organising and never stamps anything: a suggestion beside the raw fragment, not a rewrite of it, surfaced on the Outcome draft at clarification. Organising — sorting an Outcome into structure — happens on the Outcome, not the Capture: the Capture's clarify surface sets no Folder or Label.
+A Capture may carry **tag hints** — the one exception to the rule above, written at capture and during clarification. A hint is *not* Organising and never stamps anything: a suggestion beside the raw fragment, not a rewrite of it, surfaced on the Outcome draft at clarification. Organising — sorting an Outcome into structure — happens on the Outcome, not the Capture.
 _Avoid_: Todo, Task, Item, Inbox item, Thought, Stuff, Note
 
 **Outcome**:

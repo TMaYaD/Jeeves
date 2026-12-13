@@ -14,8 +14,10 @@
 /// - the ceremony clarify step — every canonical field;
 /// - the re-clarify route — every canonical field, less the Place and the
 ///   time when the Outcome has no current Action to carry them;
-/// - the n-m New Outcome form — no Place and no time, because neither lives
-///   on an Outcome that does not exist yet;
+/// - the n-m New Outcome form — the form's own fields only: no folder, no
+///   labels, no Place, no time and no routing bar of its own, because the
+///   form creates an Outcome that does not exist yet and the section's bar
+///   routes the Capture;
 /// - the re-clarify prompt — the verdicts and nothing else.
 ///
 /// **Its own file, deliberately.** Every host binds to live drift watches, and
@@ -367,7 +369,7 @@ void main() {
     await _closeTree(tester);
   });
 
-  testWidgets('the n-m New Outcome form leaves the Place and the time out',
+  testWidgets('the n-m New Outcome form leaves the card\'s own fields out',
       (tester) async {
     _useTallViewport(tester);
     final capture = await _insertCapture(db, id: 'c1');
