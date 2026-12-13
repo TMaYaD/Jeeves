@@ -104,13 +104,15 @@ final nextAllHiddenProvider = Provider<bool>((ref) {
 /// Automatically filtered by the active context tag set from
 /// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
 /// the sidebar's energy and time-estimate filters.
+///
+/// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
 final waitingForProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
   final narrow = watchOutcomeFilter(ref);
   return db.todoDao
       .watchPersonTagged(tagIds: tagIds)
-      .map((all) => narrow(all));
+      .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
 });
 
 /// Stream of waiting-for todos grouped by person-tag.
@@ -118,7 +120,7 @@ final waitingForProvider = StreamProvider<List<Todo>>((ref) {
 /// Each entry maps a person [Tag] to the list of active todos assigned to
 /// that person. A todo with two person-tags appears under both keys.
 /// Tags are ordered alphabetically; todos within each group are ordered by
-/// creation date.
+/// Priority, then by the earliest due date (#1313).
 ///
 /// Automatically filtered by the active context tag set from
 /// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
@@ -132,7 +134,9 @@ final waitingListGroupedProvider = StreamProvider<Map<Tag, List<Todo>>>((ref) {
     final narrowed = <Tag, List<Todo>>{};
     grouped.forEach((person, todos) {
       final kept = narrow(todos);
-      if (kept.isNotEmpty) narrowed[person] = kept;
+      if (kept.isNotEmpty) {
+        narrowed[person] = sortedByPriorityThenDue(kept, (todo) => todo);
+      }
     });
     return narrowed;
   });
@@ -142,13 +146,15 @@ final waitingListGroupedProvider = StreamProvider<Map<Tag, List<Todo>>>((ref) {
 ///
 /// Automatically filtered by the sidebar's Labels ([tagFilterProvider]) and by
 /// the sidebar's energy and time-estimate filters.
+///
+/// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
 final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
   final narrow = watchOutcomeFilter(ref);
   return db.todoDao
       .watchSomedayMaybe(tagIds: tagIds)
-      .map((all) => narrow(all));
+      .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
 });
 
 /// Stream of every active Outcome tagged with the Project [projectTagId],
@@ -157,10 +163,14 @@ final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
 /// Deliberately ignores [tagFilterProvider] and the sidebar's energy and
 /// time-estimate filters: the Project page is a place of its own, not a
 /// filtered view of Next.
+///
+/// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
 final projectOutcomesProvider =
     StreamProvider.family<List<Todo>, String>((ref, projectTagId) {
   final db = ref.watch(databaseProvider);
-  return db.todoDao.watchByProject(projectTagId);
+  return db.todoDao
+      .watchByProject(projectTagId)
+      .map((all) => sortedByPriorityThenDue(all, (todo) => todo));
 });
 
 /// Stream of completed todos ordered by done_at descending.
