@@ -338,13 +338,21 @@ EXISTS (
   /// Waiting For and not on Next. Done and trashed Outcomes are excluded by
   /// `done_at` and by the Intent test; Inbox Captures are not Outcomes and
   /// never appear here.
-  Stream<List<Todo>> watchOffUpNextPlanningCandidates() {
+  ///
+  /// When [tagIds] is non-empty only Outcomes carrying **all** of those
+  /// Labels are offered (AND semantics), the same rule every other filtered
+  /// list follows.
+  Stream<List<Todo>> watchOffUpNextPlanningCandidates({
+    Set<String> tagIds = const {},
+  }) {
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE done_at IS NULL AND ("
       "intent = 'maybe' OR "
       "(intent = 'next' AND NOT $_excludeActionlessPersonBlockedClause)) "
+      '${_carriesAllTagsSql(tagIds)}'
       'ORDER BY created_at',
+      variables: tagIds.map(Variable.new).toList(),
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
@@ -706,15 +714,22 @@ EXISTS (
   /// Stream of [Todo] rows whose [id] is in [ids], ordered by creation date.
   ///
   /// Returns an empty stream when [ids] is empty.
-  Stream<List<Todo>> watchTodosById(List<String> ids) {
+  ///
+  /// When [tagIds] is non-empty only rows carrying **all** of those Labels
+  /// are returned (AND semantics). `todo_tags` joins `readsFrom` under a
+  /// Label filter, so a Label change re-emits the rows.
+  Stream<List<Todo>> watchTodosById(List<String> ids,
+      {Set<String> tagIds = const {}}) {
     if (ids.isEmpty) return Stream.value([]);
     final placeholders = ids.map((_) => '?').join(', ');
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       'WHERE id IN ($placeholders) '
+      '${_carriesAllTagsSql(tagIds)}'
       'ORDER BY created_at',
-      variables: [...ids.map(Variable.new)],
-      readsFrom: {todos, actions},
+      variables: [...ids.map(Variable.new), ...tagIds.map(Variable.new)],
+      readsFrom:
+          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
