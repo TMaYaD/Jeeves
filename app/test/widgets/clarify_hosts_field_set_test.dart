@@ -4,6 +4,8 @@
 /// deliberately leaves out. The omissions are decisions, not oversights —
 /// docs/DESIGN.md § Deliberate variations records each one — so this file
 /// pins them: a host that quietly grows or loses a field is caught here.
+/// The order of the fields is pinned too, so a host that moves one is caught
+/// here as well.
 ///
 /// The hosts, and what each one leaves out:
 ///
@@ -45,6 +47,7 @@ import 'package:jeeves/screens/inbox/inbox_clarify_screen.dart';
 import 'package:jeeves/utils/snapshot_nav.dart';
 import 'package:jeeves/widgets/ceremony/clarify_step.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
+import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:jeeves/widgets/reclarify_prompt_sheet.dart';
 
@@ -159,15 +162,32 @@ Future<void> _closeTree(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 10));
 }
 
-/// Asserts which of the canonical fields are on screen.
+/// The canonical fields on screen, in the order the tree holds them.
 ///
-/// [omitted] is as much a part of the claim as [visible]: a field that is
-/// deliberately left out must not turn up by accident.
+/// The labels come from the tree, so a host that reorders its fields reads
+/// differently here. Only the canonical labels are collected: a host may
+/// carry labels of its own, such as the n-m form's NEW OUTCOME.
+List<String> _fieldsOn(WidgetTester tester) {
+  return tester
+      .widgetList<ClarifyFieldLabel>(find.byType(ClarifyFieldLabel))
+      .map((label) => label.label)
+      .where(_labelledFields.contains)
+      .toList();
+}
+
+/// Asserts which of the canonical fields are on screen, and in what order.
+///
+/// [visible] is the canonical list less what this host leaves out, in the
+/// order the card lays the fields out. [omitted] is as much a part of the
+/// claim as [visible]: a field that is deliberately left out must not turn up
+/// by accident.
 void _expectFields(
   WidgetTester tester, {
   required List<String> visible,
   required List<String> omitted,
 }) {
+  expect(_fieldsOn(tester), orderedEquals(visible),
+      reason: 'this host shows these fields in this order');
   for (final label in visible) {
     expect(find.text(label), findsOneWidget,
         reason: '$label belongs on this host');
@@ -416,6 +436,8 @@ void main() {
       expect(find.text(label), findsNothing,
           reason: '$label is not on the prompt');
     }
+    expect(_fieldsOn(tester), isEmpty,
+        reason: 'the prompt carries no field');
     expect(find.byKey(const Key('clarify_title')), findsNothing);
     expect(find.byKey(const Key('clarify_notes')), findsNothing);
 
