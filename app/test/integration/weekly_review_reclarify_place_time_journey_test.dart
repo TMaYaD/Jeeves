@@ -163,6 +163,11 @@ Future<void> _pumpUntilGone(WidgetTester tester, Finder finder) async {
     await tester.pump(const Duration(milliseconds: 50));
     if (finder.evaluate().isEmpty) return;
   }
+  // The attempts ran out with the widget still there: that is a failure, not
+  // a quiet end. Without this the test would carry on and pass on the
+  // database checks alone, hiding a card that never closed (#1289).
+  expect(finder, findsNothing,
+      reason: 'the widget was still on screen after 20 attempts');
 }
 
 void main() {
