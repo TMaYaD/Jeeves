@@ -26,6 +26,15 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
   /// shift under the user as the clock moves.
   late DateTime _flowOrigin;
 
+  /// True while Start Day is opening its session.
+  ///
+  /// One start at a time: a second tap while the first start is still
+  /// opening would take the first start's allowance away — the second start
+  /// publishes its own session id, and its own open then fails (a session is
+  /// already open) and clears the allowance — and the gate would then show
+  /// the session-open page for the session the first tap opened (#1302).
+  bool _starting = false;
+
   @override
   void initState() {
     super.initState();
@@ -207,6 +216,14 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
   }
 
   Future<void> _startDay(BuildContext context, WidgetRef ref) async {
+    // One start at a time: a second tap while the first start is still
+    // opening its session would take the first start's allowance away — the
+    // second start publishes its own session id, and its own open then fails
+    // (a session is already open) and clears the allowance — and the gate
+    // would then show the session-open page for the session the first tap
+    // opened (#1302). The tap is ignored; the first start carries the day.
+    if (_starting) return;
+    setState(() => _starting = true);
     // Taken before the await: starting the day resets the planning step and
     // opens a session, either of which unmounts this step while startDay() is
     // still awaiting the store (#901). The router outlives it.
@@ -216,6 +233,9 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
       await notifier.startDay();
     } catch (e) {
       debugPrint('Failed to start day: $e');
+      // The day did not start: the button is live again, so the user can try
+      // once more.
+      if (mounted) setState(() => _starting = false);
       return;
     }
     router.go('/focus');

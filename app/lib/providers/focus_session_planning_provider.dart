@@ -795,6 +795,7 @@ class FocusSessionPlanningState {
     Map<String, String>? reviewActionTexts,
     Set<String>? reviewStaleIds,
     String? startedSessionId,
+    bool clearStartedSessionId = false,
   }) =>
       FocusSessionPlanningState(
         currentStep: currentStep ?? this.currentStep,
@@ -812,7 +813,9 @@ class FocusSessionPlanningState {
         reviewPersonTags: reviewPersonTags ?? this.reviewPersonTags,
         reviewActionTexts: reviewActionTexts ?? this.reviewActionTexts,
         reviewStaleIds: reviewStaleIds ?? this.reviewStaleIds,
-        startedSessionId: startedSessionId ?? this.startedSessionId,
+        startedSessionId: clearStartedSessionId
+            ? null
+            : (startedSessionId ?? this.startedSessionId),
       );
 }
 
@@ -868,6 +871,19 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// [ensureAvailableTimePreload] that began before the reset must not apply
   /// its (possibly stale) read to the next draft (#825).
   int _planningGeneration = 0;
+
+  /// The id Start Day published before its session row committed, while that
+  /// write is still in flight.
+  ///
+  /// Not part of the state: the state carries the id so the screen's gate can
+  /// match the session the stream shows, but only the notifier knows whether
+  /// that id names a session that opened or one still on its way (#1302).
+  ///
+  /// It names the newest start that is still in flight, so a start may only
+  /// take it back when it still owns it: a failed start that clears a newer
+  /// start's marker would let the screen's cleanup read that start as
+  /// finished and drop the draft (#1302).
+  String? _provisionalSessionId;
 
   @override
   FocusSessionPlanningState build() {
@@ -1511,17 +1527,50 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// the UI gates on this by routing the user through Evening Shutdown first.
   /// On success, today's Daily Planning notification is now moot (a qualifying
   /// session exists), so its pending one-off fire is cancelled.
+  ///
+  /// The session's id goes into the planning state **before** the row commits,
+  /// so the open-session stream never shows this session as a blocker
+  /// (#1302): the screen's gate matches the stream's session against this id.
   Future<void> startDay() async {
-    final startedSessionId = await _db.focusSessionDao.openSession(
-      userId: _userId,
-      taskIds: state.pendingSelectedTaskIds,
-      pinnedStartByTaskId: state.pinnedStartByTaskId,
-      // The Outcomes the user tapped Skip on (the set the skipped list shows):
-      // each counts as a pass-over toward Bypassed.
-      skippedTaskIds: state.reviewedTaskIds
-          .where((id) => !state.pendingSelectedTaskIds.contains(id))
-          .toSet(),
-    );
+    final startedSessionId = uuid.v4();
+    // Provisional until the row commits: the open-session stream can carry
+    // the session before this write returns.
+    _provisionalSessionId = startedSessionId;
+    state = state.copyWith(startedSessionId: startedSessionId);
+    try {
+      await _db.focusSessionDao.openSession(
+        id: startedSessionId,
+        userId: _userId,
+        taskIds: state.pendingSelectedTaskIds,
+        pinnedStartByTaskId: state.pinnedStartByTaskId,
+        // The Outcomes the user tapped Skip on (the set the skipped list shows):
+        // each counts as a pass-over toward Bypassed.
+        skippedTaskIds: state.reviewedTaskIds
+            .where((id) => !state.pendingSelectedTaskIds.contains(id))
+            .toSet(),
+      );
+    } catch (_) {
+      // The day did not start: take the id back out, so a session that was
+      // never opened is not mistaken for one, and keep the draft so the user
+      // can retry.
+      //
+      // Only this attempt's own marker is taken back. A newer Start Day that
+      // is still opening owns the marker now, and clearing it here would
+      // leave that start looking finished: the screen's cleanup would then
+      // read it as a session that opened and drop the draft with it (#1302).
+      if (_provisionalSessionId == startedSessionId) {
+        _provisionalSessionId = null;
+      }
+      if (ref.mounted && state.startedSessionId == startedSessionId) {
+        state = state.copyWith(clearStartedSessionId: true);
+      }
+      rethrow;
+    }
+    // The session is open: its id is no longer provisional — unless a newer
+    // Start Day is still opening, which owns the marker until it finishes.
+    if (_provisionalSessionId == startedSessionId) {
+      _provisionalSessionId = null;
+    }
     final plannedMinutes = state.availableMinutes;
     // The performance is over: record what it cost the user before the
     // draft is reset. A failed write never stops the day from starting.
@@ -1618,8 +1667,17 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// screen leaves the tree, so the blocked-start gate's allowance for "the
   /// session Start Day just opened" ends with that performance and a later
   /// visit (Re-plan while the session is open) meets the Shutdown-first gate.
+  ///
+  /// While Start Day is still opening its session the id is provisional: the
+  /// session may not open at all, so the draft is still the user's and is
+  /// kept — a start that fails leaves the day as the user planned it (#1302).
+  /// A successful Start Day resets the draft itself.
   void clearStartedSession() {
     if (!ref.mounted || state.startedSessionId == null) return;
+    if (state.startedSessionId == _provisionalSessionId) {
+      state = state.copyWith(clearStartedSessionId: true);
+      return;
+    }
     state = FocusSessionPlanningState(
       currentStep: state.currentStep,
       energyLevel: state.energyLevel,
