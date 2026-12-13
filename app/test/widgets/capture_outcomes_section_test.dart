@@ -77,6 +77,19 @@ Future<void> _pumpFrames(WidgetTester tester, {int frames = 20}) async {
   }
 }
 
+/// Whether a pointer at [location] would reach [target]: the hit test path has
+/// to hold the target's render box or one of its descendants.
+///
+/// This is the question Flutter's own tap asks before it fires a gesture, asked
+/// as a yes or no. A widget that is present but clipped away or covered by
+/// something else answers no here.
+bool _pointerReaches(WidgetTester tester, Finder target, Offset location) {
+  final box = tester.renderObject(target);
+  final hit = tester.hitTestOnBinding(location);
+  return hit.path.any(
+      (entry) => isRenderObjectAncestorOfTarget(box, entry.target));
+}
+
 /// Drains the real event loop, then draws frames: the picker and the draft
 /// page read the store for real, which bounded fake-frame pumping alone never
 /// sees.
@@ -982,34 +995,74 @@ void main() {
             reason: 'the verdict is on the bar at 320dp');
         expect(tester.widget<OutlinedButton>(verdict).onPressed, isNotNull,
             reason: 'the verdict can be tapped');
+
+        // A pointer has to reach it too: the bar scrolls, so the verdict is
+        // brought into the viewport, and a pointer at its centre has to land
+        // on the button itself.
+        await tester.ensureVisible(verdict);
+        await _pumpFrames(tester);
+        expect(
+          _pointerReaches(tester, verdict, tester.getCenter(verdict)),
+          isTrue,
+          reason: 'a pointer at the centre of the verdict reaches the button '
+              'at 320dp and ${scale}x text',
+        );
       }
     });
 
     testWidgets('every PROCESS TO option stays visible and tappable at 320dp',
         (tester) async {
       final capture = await _insertCapture(db, 'c1');
-      await pumpSection(tester, capture, viewSize: const Size(320, 800));
 
-      // A named Outcome, so every destination on the bar is live.
-      await tester.enterText(
-          find.byKey(const Key('outcome_title')), 'Book the flights');
-      await _pumpFrames(tester);
+      for (final scale in [1.0, 2.0]) {
+        await pumpSection(tester, capture,
+            viewSize: const Size(320, 800), textScale: scale);
 
-      for (final option in const [
-        'Next Action',
-        'Waiting For',
-        'Someday',
-        'Add to an existing Outcome',
-        'Already done',
-        'Discard Capture',
-      ]) {
-        final button = find.ancestor(
-          of: find.text(option),
-          matching: find.byType(OutlinedButton),
-        );
-        expect(button, findsOneWidget, reason: '$option is on the bar');
-        expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull,
-            reason: '$option can be tapped');
+        // A named Outcome, so every destination on the bar is live.
+        await tester.enterText(
+            find.byKey(const Key('outcome_title')), 'Book the flights');
+        await _pumpFrames(tester);
+
+        for (final option in const [
+          'Next Action',
+          'Waiting For',
+          'Someday',
+          'Add to an existing Outcome',
+          'Already done',
+          'Discard Capture',
+        ]) {
+          final button = find.ancestor(
+            of: find.text(option),
+            matching: find.byType(OutlinedButton),
+          );
+          expect(button, findsOneWidget, reason: '$option is on the bar');
+          expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull,
+              reason: '$option can be tapped');
+
+          // On screen: the bar lives in a scrolling form, so the button is
+          // brought into the viewport, and then it has to sit inside it —
+          // a button that runs past the edge of a 320dp phone is clipped,
+          // however enabled it is.
+          await tester.ensureVisible(button);
+          await _pumpFrames(tester);
+
+          final rect = tester.getRect(button);
+          expect(rect.left, greaterThanOrEqualTo(0),
+              reason: '$option is not clipped on the left');
+          expect(rect.right, lessThanOrEqualTo(320),
+              reason: '$option is not clipped on the right');
+          expect(rect.top, greaterThanOrEqualTo(0),
+              reason: '$option is not clipped at the top');
+          expect(rect.bottom, lessThanOrEqualTo(800),
+              reason: '$option is not clipped at the bottom');
+
+          // And reachable: a pointer at the centre of the button has to land
+          // on the button. A button that is enabled but covered, or that the
+          // label has pushed out of reach, fails here.
+          expect(_pointerReaches(tester, button, rect.center), isTrue,
+              reason: 'a pointer at the centre of $option reaches the button '
+                  'at 320dp and ${scale}x text');
+        }
       }
     });
   });
