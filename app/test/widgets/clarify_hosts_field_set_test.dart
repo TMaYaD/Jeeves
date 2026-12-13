@@ -17,7 +17,7 @@
 /// - the n-m New Outcome form — the form's own fields only: no folder, no
 ///   labels, no Place, no time and no routing bar of its own, because the
 ///   form creates an Outcome that does not exist yet and the section's bar
-///   routes the Capture;
+///   is where that Outcome is routed;
 /// - the re-clarify prompt — the verdicts and nothing else.
 ///
 /// **Its own file, deliberately.** Every host binds to live drift watches, and
