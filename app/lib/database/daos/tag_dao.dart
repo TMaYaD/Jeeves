@@ -1016,8 +1016,10 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   // Each method is ONE `capturing` scope = one transaction: a throw rolls the
   // whole batch back and authors no ops. An id with no `todos` row is skipped
   // inside that transaction (#444 / #446 / #447), so a row deleted underneath
-  // an open sheet writes nothing. None of them touches `todos`: Organising
-  // never stamps `last_clarified_at`.
+  // an open sheet writes nothing. The add writes skip a closed Outcome and
+  // one already in the target inside that same transaction, so a sync landing
+  // between the page's read and the write cannot slip one through. None of
+  // them touches `todos`: Organising never stamps `last_clarified_at`.
 
   Future<Set<String>> _presentOutcomeIds(Set<String> outcomeIds) async {
     if (outcomeIds.isEmpty) return <String>{};
@@ -1036,8 +1038,25 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   Future<Tag?> _tagOfTypeOrNull(String tagId) =>
       (select(tags)..where((t) => t.id.equals(tagId))).getSingleOrNull();
 
-  /// Adds the [tagId] Tag (a `context`-typed tag) to every present Outcome in
-  /// [outcomeIds]. Returns the ids written; empty if the Tag is gone.
+  /// The ids in [outcomeIds] a bulk add may write to [tagId]: open (not done,
+  /// not trashed — which also means present) and not already carrying it.
+  ///
+  /// Read inside the write's own capturing scope, so a sync cannot land
+  /// between this check and the write: an Outcome the peer completed, trashed
+  /// or already put in the target is left alone.
+  Future<Set<String>> _outcomeIdsWritableTo(
+      Set<String> outcomeIds, String tagId) async {
+    final open = await attachedDatabase.todoDao.openOutcomeIds(outcomeIds);
+    return open.difference(await outcomeIdsCarryingTag(open, tagId));
+  }
+
+  /// Adds the [tagId] Tag (a `context`-typed tag) to every open Outcome in
+  /// [outcomeIds] that does not already carry it. Returns the ids written;
+  /// empty if the Tag is gone.
+  ///
+  /// The eligibility check runs inside the write's own transaction, so an
+  /// Outcome a sync completed, trashed or already put in the target after the
+  /// page read the list is not written.
   ///
   /// Throws [ArgumentError] for a `person` or `project` tag: a person tag is a
   /// PersonBlocker (a Clarification, owned by the status action) and a project
@@ -1049,7 +1068,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       final tag = await _tagOfTypeOrNull(tagId);
       if (tag == null) return;
       _requireBulkTagType(tag);
-      for (final id in await _presentOutcomeIds(outcomeIds)) {
+      for (final id in await _outcomeIdsWritableTo(outcomeIds, tagId)) {
         await assignTag(id, tagId, userId);
         written.add(id);
       }
@@ -1062,8 +1081,9 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
 
   /// The ids in [outcomeIds] that already carry the [tagId] Tag.
   ///
-  /// A read, not a write: a bulk add asks it which Outcomes to leave alone,
-  /// because an Outcome already in the target is not written again.
+  /// A read, not a write: the bulk add asks it which Outcomes to leave alone,
+  /// because an Outcome already in the target is not written again. The bulk
+  /// writes ask it inside their own transaction.
   ///
   /// The ids go in chunks: SQLite binds one variable per id, so a long list
   /// would otherwise exceed the bound-variable ceiling.
@@ -1107,12 +1127,17 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return removed;
   }
 
-  /// Makes [projectTagId] the one Folder of every present Outcome in
-  /// [outcomeIds]. Returns the ids written; empty if the Folder tag is gone.
+  /// Makes [projectTagId] the one Folder of every open Outcome in
+  /// [outcomeIds] that is not already in it. Returns the ids written; empty
+  /// if the Folder tag is gone.
   ///
   /// The single-Folder rule: an Outcome holds at most one Folder, so the
   /// Folder link it had is dropped, and a tombstone tells a peer to drop it
   /// too.
+  ///
+  /// The eligibility check runs inside the write's own transaction, so an
+  /// Outcome a sync completed, trashed or already put in the target after the
+  /// page read the list is not written.
   ///
   /// The Folder links of the whole selection are looked up in one query, not
   /// one query per Outcome, and the link changes run in the same capture
@@ -1127,18 +1152,16 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         throw ArgumentError.value(
             projectTagId, 'projectTagId', 'is not a project tag');
       }
-      final present = await _presentOutcomeIds(outcomeIds);
-      if (present.isEmpty) return;
+      final writable = await _outcomeIdsWritableTo(outcomeIds, projectTagId);
+      if (writable.isEmpty) return;
 
       // The Folder links the selection holds, in one query for the whole
       // selection: the Folder type comes from a join, so the Folder ids are
       // not read per Outcome.
-      final held = await _folderLinksOfOutcomes(present);
+      final held = await _folderLinksOfOutcomes(writable);
 
-      for (final id in present) {
+      for (final id in writable) {
         for (final oldFolderId in held[id] ?? const <String>{}) {
-          // The target Folder keeps its link: it is written again below.
-          if (oldFolderId == projectTagId) continue;
           await unassignTag(id, oldFolderId);
         }
         await assignTag(id, projectTagId, userId);

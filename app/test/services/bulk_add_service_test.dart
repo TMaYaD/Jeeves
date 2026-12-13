@@ -138,4 +138,45 @@ void main() {
     expect(written, isEmpty);
     expect(await tagIdsOf('o1'), isEmpty);
   });
+
+  test('an Outcome completed after the page read the list is not written',
+      () async {
+    // The page read the list before the sync landed: `o1` was on it.
+    final candidates = await db.todoDao.watchBulkAddCandidates('home').first;
+    expect(candidates.map((c) => c.outcome.id), contains('o1'));
+
+    await db.uncapturedTransaction(() => db.customStatement(
+        "UPDATE todos SET done_at = '2026-07-28T11:00:00.000Z' WHERE id = 'o1'"));
+
+    final written = await service().addOutcomes(
+      selectedIds: {'o1', 'o2'},
+      targetTagId: 'home',
+      targetType: 'context',
+      userId: _userId,
+    );
+
+    expect(written, {'o2'});
+    expect(await tagIdsOf('o1'), isEmpty);
+    expect(await tagIdsOf('o2'), contains('home'));
+  });
+
+  test('an Outcome trashed after the page read the list is not written',
+      () async {
+    final candidates = await db.todoDao.watchBulkAddCandidates('proj').first;
+    expect(candidates.map((c) => c.outcome.id), contains('o1'));
+
+    await db.uncapturedTransaction(() => db.customStatement(
+        "UPDATE todos SET intent = 'trash' WHERE id = 'o1'"));
+
+    final written = await service().addOutcomes(
+      selectedIds: {'o1', 'o2'},
+      targetTagId: 'proj',
+      targetType: 'project',
+      userId: _userId,
+    );
+
+    expect(written, {'o2'});
+    expect(await tagIdsOf('o1'), isEmpty);
+    expect(await tagIdsOf('o2'), contains('proj'));
+  });
 }

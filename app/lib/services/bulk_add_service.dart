@@ -23,6 +23,9 @@ class BulkAddService {
   /// Outcome that only the search term or a filter hides stays in the
   /// selection and is written, because it is still open.
   ///
+  /// The check runs inside the write's own transaction, so a sync that lands
+  /// after the page read the list cannot slip a closed Outcome through.
+  ///
   /// Returns the ids that were written.
   Future<Set<String>> addOutcomes({
     required Set<String> selectedIds,
@@ -31,18 +34,12 @@ class BulkAddService {
     required String userId,
   }) async {
     if (selectedIds.isEmpty) return <String>{};
-    final open = await _db.todoDao.openOutcomeIds(selectedIds);
-    final selected = selectedIds.intersection(open);
-    final already =
-        await _db.tagDao.outcomeIdsCarryingTag(selected, targetTagId);
-    final toWrite = selected.difference(already);
-    if (toWrite.isEmpty) return <String>{};
     if (targetType == 'project') {
       // The single-Folder rule: an Outcome that sat in another Folder
       // moves, and its old link is tombstoned.
-      return _db.tagDao.setProjectForOutcomes(toWrite, targetTagId, userId);
+      return _db.tagDao.setProjectForOutcomes(selectedIds, targetTagId, userId);
     }
-    return _db.tagDao.assignTagToOutcomes(toWrite, targetTagId, userId);
+    return _db.tagDao.assignTagToOutcomes(selectedIds, targetTagId, userId);
   }
 }
 
