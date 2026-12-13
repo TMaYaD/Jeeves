@@ -23,9 +23,13 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
+import 'package:jeeves/providers/current_action_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/place_gate_provider.dart';
+import 'package:jeeves/providers/place_hours_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
+import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
 import 'package:jeeves/sync/domain_op_capture.dart'
     show RecordingDomainOpCapture;
@@ -340,6 +344,22 @@ Widget _harness(
       taskDetailTodoProvider(todo.id).overrideWith(
         (_) => todoStream ?? Stream.value(todo),
       ),
+      // The card watches the Outcome's current Action to know whether the
+      // Place and the time have an Action to ride on. A one-shot read answers
+      // the same question without a drift `watch()` — and without the pending
+      // timer its disposal leaves behind.
+      currentActionProvider(todo.id).overrideWith((ref) async* {
+        yield await db.actionDao.getCurrentAction(todo.id);
+      }),
+      // The Place and the time chips read the Outcome's Place, its named
+      // window and the hours of both through live drift row streams. Stubbed
+      // like the streams above, for the same reason: a live `watch()` here
+      // schedules a close timer that outlives the test.
+      currentPlacesProvider.overrideWith((_) => Stream.value(const {})),
+      currentTimeWindowsProvider.overrideWith((_) => Stream.value(const {})),
+      placeHoursProvider.overrideWith((_) => Stream.value(const {})),
+      // The hours read the current Actions to drop a replaced Action's.
+      currentActionsProvider.overrideWith((_) => Stream.value(const {})),
       personTagsProvider.overrideWith((_) => Stream.value(personTags)),
       contextTagsProvider.overrideWith((_) => Stream.value(contextTags)),
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
