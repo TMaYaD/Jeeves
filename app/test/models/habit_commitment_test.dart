@@ -611,6 +611,72 @@ void main() {
       expect(commitmentInForceOn(commitments, '2026-11-19'), future);
     });
 
+    test('a rule the user replaced before it started never governs', () {
+      // The user set a start date, then chose every day the day before that
+      // date came. The rule that was waiting is replaced by the rule the
+      // user chose after it: it never governs a day.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final everyDay = commitment(
+        id: 'c3',
+        chosenOn: '2026-11-17',
+        createdAt: DateTime.utc(2026, 11, 17, 9),
+      );
+      final commitments = [old, waiting, everyDay];
+
+      expect(commitmentInForceOn(commitments, '2026-11-17'), everyDay);
+      // The day the replaced rule would have started is an every day too.
+      expect(commitmentInForceOn(commitments, '2026-11-20'), everyDay);
+      expect(commitmentInForceOn(commitments, '2026-11-25'), everyDay);
+    });
+
+    test('a rule moved to a later start date replaces the rule it replaces',
+        () {
+      // The user moved the start date of a rule that was waiting. The rule
+      // it replaces never governs; the rule in force keeps governing until
+      // the new start date.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final moved = commitment(
+        id: 'c3',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-17',
+        createdAt: DateTime.utc(2026, 11, 17, 9),
+        startsOn: '2026-11-25',
+      );
+      final commitments = [old, waiting, moved];
+
+      // Until the day the user chose, the rule in force keeps governing.
+      expect(commitmentInForceOn(commitments, '2026-11-17'), old);
+      expect(commitmentInForceOn(commitments, '2026-11-20'), old);
+      expect(commitmentInForceOn(commitments, '2026-11-22'), old);
+      // From its new start date the moved rule governs.
+      expect(commitmentInForceOn(commitments, '2026-11-25'), moved);
+    });
+
     test('two commitments written at the same instant are separated by the id', () {
       final writtenAt = DateTime.utc(2026, 11, 16, 9);
       final first = commitment(
@@ -765,9 +831,11 @@ void main() {
       expect(commitmentToEditOn(commitments, '2026-11-20'), waiting);
     });
 
-    test('is the waiting rule when an edit wrote a row without it', () {
-      // The rule that waits is still the one the user chose. A row written
-      // afterwards without the start date does not hide it.
+    test('is the rule the user chose last, when it replaced a waiting rule',
+        () {
+      // The rule that was waiting was replaced by the rule the user chose
+      // after it. The replaced rule is gone, so the detail shows the rule
+      // the user chose last: a waiting rule can be cancelled.
       final old = commitment(
         id: 'c1',
         chosenOn: '2026-11-16',
@@ -788,7 +856,36 @@ void main() {
       );
       final commitments = [old, waiting, later];
 
-      expect(commitmentToEditOn(commitments, '2026-11-17'), waiting);
+      expect(commitmentToEditOn(commitments, '2026-11-17'), later);
+    });
+
+    test('is the rule the user moved to a later start date', () {
+      // The user moved the start date of a rule that was waiting. The rule
+      // it replaces is gone; the detail shows the rule the user chose last.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final moved = commitment(
+        id: 'c3',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-17',
+        createdAt: DateTime.utc(2026, 11, 17, 9),
+        startsOn: '2026-11-25',
+      );
+      final commitments = [old, waiting, moved];
+
+      expect(commitmentToEditOn(commitments, '2026-11-17'), moved);
     });
 
     test('is the waiting rule written last', () {

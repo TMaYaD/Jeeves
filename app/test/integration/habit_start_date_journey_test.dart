@@ -415,6 +415,127 @@ void main() {
     }
   });
 
+  testWidgets('a waiting rule can be cancelled, and it never governs', (
+    tester,
+  ) async {
+    final id = await seed('Read');
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      // The user sets a start date: the rule waits for that day.
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_times_per_week')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('repeat_count')), '3');
+      await tester.pump();
+      await pickStartDate(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      expect(
+        find.byKey(const Key('habit_row_repeat_note')),
+        findsOneWidget,
+        reason: 'the row says the rule waits for its start date',
+      );
+
+      // Then the user changes their mind: every day after all.
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_every_day')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      // The row shows the rule the user chose, and nothing waits any more.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('habit_row_repeat')),
+          matching: find.text('Every day'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('habit_row_repeat_note')), findsNothing);
+      expect(find.textContaining('Applies from'), findsNothing);
+
+      // The rule that was waiting never governs: on the day it would have
+      // started, the Habit is held to every day.
+      final commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(
+        commitmentInForceOn(commitments!, '2026-11-20')?.repeatKind,
+        HabitRepeatKind.everyDay,
+      );
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('a waiting rule can be moved to a later start date', (
+    tester,
+  ) async {
+    final id = await seed('Read');
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      // The user sets a start date: the rule waits for that day.
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_times_per_week')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('repeat_count')), '3');
+      await tester.pump();
+      await pickStartDate(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      // Then the user moves it: the rule waits for a later day.
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await pickStartDate(tester, day: 25);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      // The row shows the rule that waits, for its new day.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('habit_row_repeat')),
+          matching: find.textContaining('3 times a week'),
+        ),
+        findsOneWidget,
+      );
+      final note = tester.widget<Text>(
+        find.byKey(const Key('habit_row_repeat_note')),
+      );
+      expect(note.data, contains('25 Nov'));
+
+      final commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(commitments, hasLength(3));
+      // The rule that was waiting for the old day never governs: the rule
+      // in force keeps governing until the new day.
+      expect(
+        commitmentInForceOn(commitments!, '2026-11-20')?.startsOn,
+        isNull,
+        reason: 'the rule in force is the one that had no start date',
+      );
+      expect(commitmentInForceOn(commitments, '2026-11-24')?.startsOn, isNull);
+      // From the new day the moved rule governs.
+      expect(
+        commitmentInForceOn(commitments, '2026-11-25')?.startsOn,
+        '2026-11-25',
+      );
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
   testWidgets('the Streak is the same before and after a start date is set', (
     tester,
   ) async {

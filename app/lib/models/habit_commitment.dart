@@ -552,12 +552,16 @@ DateTime _utcDayOf(DateTime date) =>
 ///
 /// The daily kinds are judged a day at a time, so a new per-week or per-month
 /// commitment still governs the days of its own period that came earlier.
+///
+/// A commitment the user replaced has no entry: it never governs a day. See
+/// [_standingAmong].
 Map<String, DateTime> effectiveStartsOf(List<HabitCommitment> commitments) {
   final ordered = [...commitments]
     ..sort((a, b) => _isLater(a, b) ? 1 : (_isLater(b, a) ? -1 : 0));
+  final standing = _standingAmong(ordered);
   final starts = <String, DateTime>{};
-  for (var i = 0; i < ordered.length; i++) {
-    final commitment = ordered[i];
+  for (var i = 0; i < standing.length; i++) {
+    final commitment = standing[i];
     var start = effectiveStartOf(commitment);
     final chosen = habitDateFromDayKey(commitment.chosenOn)!;
     final countedKind =
@@ -572,7 +576,7 @@ Map<String, DateTime> effectiveStartsOf(List<HabitCommitment> commitments) {
           day = DateTime.utc(day.year, day.month, day.day + 1)) {
         HabitCommitment? governing;
         for (var k = 0; k < i; k++) {
-          final earlier = ordered[k];
+          final earlier = standing[k];
           if (starts[earlier.id]!.isAfter(day)) continue;
           if (governing == null || _isLater(earlier, governing)) {
             governing = earlier;
@@ -592,12 +596,42 @@ Map<String, DateTime> effectiveStartsOf(List<HabitCommitment> commitments) {
   return starts;
 }
 
+/// The commitments that still stand, oldest first.
+///
+/// A rule the user replaced is gone: it never governs a day, and the detail
+/// pane never shows it. A rule is replaced when it had not started yet on the
+/// day the user chose a later rule: the user chose that rule instead of this
+/// one, so this one never comes to be. The rule in force keeps governing until
+/// the later rule starts.
+List<HabitCommitment> _standingAmong(List<HabitCommitment> ordered) {
+  return [
+    for (var i = 0; i < ordered.length; i++)
+      if (!_isReplacedBy(ordered, i)) ordered[i],
+  ];
+}
+
+/// Whether a later rule replaced the commitment at [index] in [ordered].
+///
+/// It did when that later rule was chosen before the commitment had started:
+/// the user chose the later rule instead of this one, which then never comes
+/// to be.
+bool _isReplacedBy(List<HabitCommitment> ordered, int index) {
+  final start = effectiveStartOf(ordered[index]);
+  for (var j = index + 1; j < ordered.length; j++) {
+    final chosen = habitDateFromDayKey(ordered[j].chosenOn)!;
+    if (chosen.isBefore(start)) return true;
+  }
+  return false;
+}
+
 /// The commitment in force on [dayKey], or null when there is none yet.
 ///
 /// A commitment governs a day when its effective start (see
 /// [effectiveStartsOf]) is on or before that day. Among those, the most
 /// recently created wins, with the id as the tie-break between two written at
 /// the same instant.
+///
+/// A rule the user replaced before it started governs no day at all.
 ///
 /// The commitments are the ones of one Habit; the caller passes that Habit's
 /// commitments.
@@ -608,7 +642,8 @@ HabitCommitment? commitmentInForceOn(
   final starts = effectiveStartsOf(commitments);
   HabitCommitment? winner;
   for (final commitment in commitments) {
-    if (starts[commitment.id]!.isAfter(day)) continue;
+    final start = starts[commitment.id];
+    if (start == null || start.isAfter(day)) continue;
     if (winner == null || _isLater(commitment, winner)) winner = commitment;
   }
   return winner;
@@ -624,6 +659,10 @@ HabitCommitment? commitmentInForceOn(
 ///
 /// So: the rule in force on that day, unless a rule is still waiting for its
 /// start date; then the waiting rule written last.
+///
+/// A rule the user replaced before it started is gone: the rule they chose
+/// after it stands in its place. A waiting rule can therefore be cancelled,
+/// or moved to a later day, by choosing another rule.
 HabitCommitment? commitmentToEditOn(
     List<HabitCommitment> commitments, String dayKey) {
   final day = habitDateFromDayKey(dayKey);
@@ -632,7 +671,11 @@ HabitCommitment? commitmentToEditOn(
   HabitCommitment? inForce;
   HabitCommitment? waiting;
   for (final commitment in commitments) {
-    if (starts[commitment.id]!.isAfter(day)) {
+    final start = starts[commitment.id];
+    // A rule the user replaced is gone: the rule they chose after it stands
+    // in its place.
+    if (start == null) continue;
+    if (start.isAfter(day)) {
       if (waiting == null || _isLater(commitment, waiting)) {
         waiting = commitment;
       }
