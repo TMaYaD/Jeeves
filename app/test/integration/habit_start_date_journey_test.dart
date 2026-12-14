@@ -588,4 +588,104 @@ void main() {
       await closeApp(tester);
     }
   });
+
+  testWidgets('a Habit that starts later says the day it begins', (
+    tester,
+  ) async {
+    final id = await seed(
+      'Read',
+      commitment: HabitCommitmentDraft(
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        startsOn: '2026-11-20',
+      ),
+    );
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      // No rule governs yet: the Habit waits for its start date.
+      final commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(commitmentInForceOn(commitments!, '2026-11-16'), isNull);
+
+      // The weekly summary alone does not say when the Habit begins: it
+      // names the weekdays the week runs, not the day it starts.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('habit_row_repeat')),
+          matching: find.textContaining('3 times a week'),
+        ),
+        findsOneWidget,
+      );
+
+      // The row says the day the Habit begins, and that nothing is due
+      // before then: no rule is in force to stay.
+      final note = tester.widget<Text>(
+        find.byKey(const Key('habit_row_repeat_note')),
+      );
+      expect(note.data, contains('20 Nov'));
+      expect(note.data, isNot(contains('the current rule stays')));
+      expect(note.data, contains('Nothing is due before'));
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('the sheet\'s note follows the rule being chosen', (
+    tester,
+  ) async {
+    final id = await seed(
+      'Read',
+      commitment: HabitCommitmentDraft(
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        startsOn: '2026-11-20',
+      ),
+    );
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+
+      // The sheet opens on the rule that waits for its day.
+      var note = tester.widget<Text>(
+        find.byKey(const Key('habit_sheet_applies_note')),
+      );
+      expect(note.data, contains('20 Nov'));
+      expect(note.data, isNot(contains('the current rule stays')));
+
+      // The user moves the day: the note follows the tile.
+      await pickStartDate(tester, day: 25);
+      note = tester.widget<Text>(
+        find.byKey(const Key('habit_sheet_applies_note')),
+      );
+      expect(note.data, contains('25 Nov'));
+      expect(note.data, isNot(contains('20 Nov')));
+
+      // The user clears the day: no day waits any more.
+      await tester.tap(find.byKey(const Key('repeat_starts_on_clear')));
+      await _settle(tester);
+      note = tester.widget<Text>(
+        find.byKey(const Key('habit_sheet_applies_note')),
+      );
+      expect(note.data, isNot(contains('25 Nov')));
+      expect(note.data, isNot(contains('Nothing is due before')));
+
+      // The user chooses another rule: the note names that rule's period.
+      await tester.tap(find.byKey(const Key('repeat_every_day')));
+      await _settle(tester);
+      note = tester.widget<Text>(
+        find.byKey(const Key('habit_sheet_applies_note')),
+      );
+      expect(note.data, contains('Applies from today'));
+    } finally {
+      await closeApp(tester);
+    }
+  });
 }

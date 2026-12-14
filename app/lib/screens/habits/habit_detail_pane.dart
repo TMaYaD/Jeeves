@@ -305,10 +305,23 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     // A new Habit has no anchors yet, so no loop is possible: every active
     // Habit may be followed or preceded.
     final rows = ref.watch(habitListProvider).value ?? const [];
+    final today = habitDateFromDayKey(_today)!;
     return _fields(
       context,
       title: _draft.title,
       commitment: _draft.commitment,
+      // A new Habit has no rule yet: there are no earlier days to keep, and
+      // nothing governs the days before the day it starts on.
+      apply: HabitApplyScope(
+        today: today,
+        hasRule: false,
+        ruleInForce: false,
+      ),
+      pendingNote: habitPendingStartNote(
+        startsOn: _draft.commitment.startsOn,
+        today: today,
+        ruleInForce: false,
+      ),
       anchor: _draft.anchor,
       area: _draft.area,
       labels: labels,
@@ -369,17 +382,27 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     final anchorStopped =
         anchorTarget != null && anchorTargetState != HabitState.active;
     final flash = _flash ?? _derivedFlash(habit, anchorStopped, anchorTarget);
+    final today = habitDateFromDayKey(_today)!;
     return _fields(
       context,
       habit: habit,
       title: habit.title,
       commitment: draft,
-      // A rule that waits for its start date, while an earlier rule still
-      // governs, says so under the Repeat row: the change is saved, and
-      // the rule in force keeps governing until that day.
-      pendingNote: inForce == null || shown == null || inForce.id == shown.id
-          ? null
-          : _pendingStartNote(draft),
+      apply: HabitApplyScope(
+        today: today,
+        hasRule: commitments.isNotEmpty,
+        // A rule that governs today keeps governing until the rule that
+        // waits for its start date begins.
+        ruleInForce: inForce != null,
+      ),
+      // A rule that waits for its start date says so under the Repeat row:
+      // the change is saved, and the rule in force keeps governing until
+      // that day. When no rule governs today, nothing is due until then.
+      pendingNote: habitPendingStartNote(
+        startsOn: draft.startsOn,
+        today: today,
+        ruleInForce: inForce != null,
+      ),
       anchor: HabitAnchorChoice(
         HabitAnchorKind.tryParse(habit.anchorKind) ?? HabitAnchorKind.none,
         partOfDay: habit.anchorPartOfDay,
@@ -424,6 +447,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     Habit? habit,
     required String title,
     required HabitCommitmentDraft commitment,
+    required HabitApplyScope apply,
     String? pendingNote,
     required HabitAnchorChoice anchor,
     required Tag? area,
@@ -501,7 +525,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             final next = await showCheckInKindSheet(
               context,
               commitment,
-              appliesNote: isDraft ? null : _appliesNote(commitment, false),
+              apply: apply,
             );
             if (next != null) await _setCommitment(habit, next);
           },
@@ -514,8 +538,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             final next = await showRepeatSheet(
               context,
               commitment,
-              today: habitDateFromDayKey(_today)!,
-              appliesNote: isDraft ? null : _appliesNote(commitment, true),
+              apply: apply,
             );
             if (next != null) await _setCommitment(habit, next);
           },
@@ -630,36 +653,6 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       case HabitAnchorKind.beforeHabit:
         return 'Before ${target?.title ?? 'another Habit'}';
     }
-  }
-
-  /// The note that says a rule waits for its start date.
-  ///
-  /// The rule in force keeps governing until that day, so the user is told
-  /// that the change is saved and when it begins.
-  String? _pendingStartNote(HabitCommitmentDraft commitment) {
-    final startsOn = commitment.startsOn;
-    if (startsOn == null) return null;
-    final start = habitDateFromDayKey(startsOn);
-    final today = habitDateFromDayKey(_today);
-    if (start == null || today == null || !start.isAfter(today)) return null;
-    return 'Applies from ${habitTodayDateText(start)}; until then the '
-        'current rule stays.';
-  }
-
-  /// "Applies from today / this week / this month; earlier days keep their
-  /// commitment", naming the period of the rule being edited.
-  ///
-  /// A rule that starts on a day still to come waits for that day: the rule
-  /// in force keeps governing until then.
-  String _appliesNote(HabitCommitmentDraft commitment, bool repeat) {
-    final pending = _pendingStartNote(commitment);
-    if (pending != null) return pending;
-    final period = switch (commitment.repeatKind) {
-      HabitRepeatKind.timesPerWeek => 'this week',
-      HabitRepeatKind.timesPerMonth => 'this month',
-      _ => 'today',
-    };
-    return 'Applies from $period; earlier days keep their commitment.';
   }
 
   Future<void> _setCommitment(Habit? habit, HabitCommitmentDraft next) async {

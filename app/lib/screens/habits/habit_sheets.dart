@@ -87,6 +87,68 @@ String habitCheckInSummary(HabitCommitmentDraft c) =>
 String _amount(double value) =>
     value == value.roundToDouble() ? value.round().toString() : '$value';
 
+/// What the sheets say about when the rule being edited applies.
+///
+/// [today] is the day the note is read on. [hasRule] says whether the
+/// Habit has a rule: without one there are no earlier days to keep.
+/// [ruleInForce] says whether a rule governs today: then that rule keeps
+/// governing until the rule being edited begins; when none does, nothing
+/// is due before that day.
+class HabitApplyScope {
+  const HabitApplyScope({
+    required this.today,
+    required this.hasRule,
+    required this.ruleInForce,
+  });
+
+  final DateTime today;
+  final bool hasRule;
+  final bool ruleInForce;
+
+  /// The note for a rule of [kind] that counts from [startsOn].
+  ///
+  /// Null when there is nothing to say: a Habit without a rule has no
+  /// earlier days to keep. A rule that waits for its start date says so
+  /// instead of the period it applies from.
+  String? note(HabitRepeatKind kind, String? startsOn) {
+    final waiting = habitPendingStartNote(
+      startsOn: startsOn,
+      today: today,
+      ruleInForce: ruleInForce,
+    );
+    if (waiting != null) return waiting;
+    if (!hasRule) return null;
+    final period = switch (kind) {
+      HabitRepeatKind.timesPerWeek => 'this week',
+      HabitRepeatKind.timesPerMonth => 'this month',
+      _ => 'today',
+    };
+    return 'Applies from $period; earlier days keep their commitment.';
+  }
+}
+
+/// The note that says a rule waits for its start date.
+///
+/// Null when the rule does not wait: it begins today or earlier.
+///
+/// A rule governs today: it keeps governing until the waiting rule
+/// begins. No rule governs today: nothing is due until the waiting rule
+/// begins, and there is no current rule to stay.
+String? habitPendingStartNote({
+  required String? startsOn,
+  required DateTime today,
+  required bool ruleInForce,
+}) {
+  if (startsOn == null) return null;
+  final start = habitDateFromDayKey(startsOn);
+  if (start == null || !start.isAfter(today)) return null;
+  if (ruleInForce) {
+    return 'Applies from ${habitTodayDateText(start)}; until then the '
+        'current rule stays.';
+  }
+  return 'Nothing is due before ${habitTodayDateText(start)}.';
+}
+
 const _weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 String _weekdayName(int isoDay) => _weekdayNames[isoDay - 1];
 
@@ -128,15 +190,20 @@ class _DoneRow extends StatelessWidget {
 }
 
 class _AppliesNote extends StatelessWidget {
-  const _AppliesNote(this.text);
+  const _AppliesNote(this.text, {this.noteKey});
   final String? text;
+  final Key? noteKey;
 
   @override
   Widget build(BuildContext context) => text == null
       ? const SizedBox.shrink()
       : Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Text(text!, style: Theme.of(context).textTheme.bodySmall),
+          child: Text(
+            text!,
+            key: noteKey,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         );
 }
 
@@ -146,16 +213,16 @@ class _AppliesNote extends StatelessWidget {
 Future<HabitCommitmentDraft?> showCheckInKindSheet(
   BuildContext context,
   HabitCommitmentDraft current, {
-  String? appliesNote,
+  HabitApplyScope? apply,
 }) => _showSheet(
   context,
-  (_) => _CheckInKindSheet(current: current, note: appliesNote),
+  (_) => _CheckInKindSheet(current: current, apply: apply),
 );
 
 class _CheckInKindSheet extends StatefulWidget {
-  const _CheckInKindSheet({required this.current, this.note});
+  const _CheckInKindSheet({required this.current, this.apply});
   final HabitCommitmentDraft current;
-  final String? note;
+  final HabitApplyScope? apply;
 
   @override
   State<_CheckInKindSheet> createState() => _CheckInKindSheetState();
@@ -242,7 +309,13 @@ class _CheckInKindSheetState extends State<_CheckInKindSheet> {
           ),
         ],
         const SizedBox(height: 12),
-        _AppliesNote(widget.note),
+        _AppliesNote(
+          widget.apply?.note(
+            widget.current.repeatKind,
+            widget.current.startsOn,
+          ),
+          noteKey: const Key('habit_sheet_checkin_note'),
+        ),
         _DoneRow(onDone: _valid ? _done : null),
       ],
     );
@@ -255,11 +328,10 @@ class _CheckInKindSheetState extends State<_CheckInKindSheet> {
 Future<HabitCommitmentDraft?> showRepeatSheet(
   BuildContext context,
   HabitCommitmentDraft current, {
-  required DateTime today,
-  String? appliesNote,
+  required HabitApplyScope apply,
 }) => _showSheet(
   context,
-  (_) => _RepeatSheet(current: current, note: appliesNote, today: today),
+  (_) => _RepeatSheet(current: current, apply: apply),
 );
 
 const _repeatLabels = {
@@ -271,10 +343,9 @@ const _repeatLabels = {
 };
 
 class _RepeatSheet extends StatefulWidget {
-  const _RepeatSheet({required this.current, required this.today, this.note});
+  const _RepeatSheet({required this.current, required this.apply});
   final HabitCommitmentDraft current;
-  final DateTime today;
-  final String? note;
+  final HabitApplyScope apply;
 
   @override
   State<_RepeatSheet> createState() => _RepeatSheetState();
@@ -340,7 +411,7 @@ class _RepeatSheetState extends State<_RepeatSheet> {
   /// before today is kept as it is: it came from an earlier change, and the
   /// rule still counts from it.
   Future<void> _pickStartDate() async {
-    final today = widget.today;
+    final today = widget.apply.today;
     final first = DateTime(today.year, today.month, today.day);
     final last = DateTime(today.year + 5, today.month, today.day);
     final chosen = _startsOn == null ? null : habitDateFromDayKey(_startsOn!);
@@ -427,6 +498,15 @@ class _RepeatSheetState extends State<_RepeatSheet> {
     ],
   );
 
+  /// The note that says when the rule being edited applies.
+  ///
+  /// It follows the draft: a day the user picks, clears or a rule they
+  /// choose is named in it at once, not after Done.
+  String? get _note => widget.apply.note(
+    _kind,
+    _canCarryStartDate ? _startsOn : null,
+  );
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -491,7 +571,7 @@ class _RepeatSheetState extends State<_RepeatSheet> {
             onTap: _pickStartDate,
           ),
         const SizedBox(height: 12),
-        _AppliesNote(widget.note),
+        _AppliesNote(_note, noteKey: const Key('habit_sheet_applies_note')),
         _DoneRow(onDone: _valid ? _done : null),
       ],
     );
