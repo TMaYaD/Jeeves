@@ -1,0 +1,330 @@
+/// Journey: the start date of a Habit's repeat rule (#1303).
+///
+/// The real Habit screens inside the real app shell, over a real in-memory
+/// database: a start date picked in the Repeat sheet reaches the commitment
+/// it is written on, and the days before it keep the rule they had.
+library;
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:jeeves/database/daos/habit_dao.dart';
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/habit_commitment.dart';
+import 'package:jeeves/providers/clock_provider.dart';
+import 'package:jeeves/providers/current_location_provider.dart';
+import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/location_source_provider.dart';
+import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/screens/habits/habit_detail_pane.dart';
+import 'package:jeeves/screens/habits/habits_screen.dart';
+
+import '../helpers/fake_location_source.dart';
+import '../test_helpers.dart';
+
+const _userId = 'local';
+
+/// The user is somewhere else: far outside every Place in this test.
+const _elsewhere = (latitudeDegrees: 52.0, longitudeDegrees: 4.0);
+
+/// A Monday, so the calendar weeks and the picked week are easy to read.
+final _now = DateTime(2026, 11, 16, 9);
+final _today = habitDayKey(_now);
+
+Future<void> _settle(WidgetTester tester, [int frames = 6]) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  late GtdDatabase db;
+  late ProviderContainer container;
+  late GoRouter router;
+  late FakeLocationSource location;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    db = GtdDatabase(NativeDatabase.memory());
+    location = FakeLocationSource()..freshPoint = _elsewhere;
+  });
+
+  tearDown(() async {
+    router.dispose();
+    await location.dispose();
+    await db.close();
+  });
+
+  Future<String> seed(
+    String title, {
+    HabitCommitmentDraft commitment = defaultNewHabitCommitment,
+  }) =>
+      db.habitDao.createHabit(
+        userId: _userId,
+        title: title,
+        today: _today,
+        now: _now,
+        firstCommitment: commitment,
+      );
+
+  Future<void> openApp(WidgetTester tester, {String initial = '/habits'}) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => _now),
+        locationSourceProvider.overrideWithValue(location),
+        currentLocationProvider.overrideWith(
+          () => FixedLocationNotifier(const LocationKnown(_elsewhere)),
+        ),
+      ],
+    );
+    router = GoRouter(
+      initialLocation: initial,
+      routes: [
+        ShellRoute(
+          builder: (_, _, child) => AppShell(child: child),
+          routes: [
+            GoRoute(path: '/habits', builder: (_, _) => const HabitsScreen()),
+            GoRoute(
+              path: '/habits/new',
+              builder: (_, _) => const HabitDetailScreen(habitId: null),
+            ),
+            GoRoute(
+              path: '/habits/:id',
+              builder: (_, state) => HabitDetailScreen(
+                habitId: state.pathParameters['id']!,
+                justCreated: state.uri.queryParameters['new'] == '1',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await _settle(tester);
+  }
+
+  Future<void> closeApp(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() => pumpEventQueue());
+    container.dispose();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+  }
+
+  /// Picks the 20th of November 2026 in the date picker of the sheet.
+  Future<void> pickStartDate(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('repeat_starts_on')));
+    await _settle(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DatePickerDialog),
+        matching: find.text('20'),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('OK'));
+    await _settle(tester);
+  }
+
+  testWidgets('a start date picked for an existing Habit is written on the '
+      'new commitment', (tester) async {
+    final id = await seed('Read');
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_times_per_week')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('repeat_count')), '3');
+      await tester.pump();
+      await pickStartDate(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      final commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(commitments, hasLength(2));
+      expect(commitments!.first.startsOn, isNull);
+      expect(commitments.last.repeatKind, HabitRepeatKind.timesPerWeek);
+      expect(commitments.last.startsOn, '2026-11-20');
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('a Habit without a start date keeps the rule it had', (
+    tester,
+  ) async {
+    final id = await seed('Read');
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_times_per_week')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('repeat_count')), '3');
+      await tester.pump();
+      // The field is there, and empty: the Habit keeps counting from the
+      // day the rule was chosen.
+      expect(find.byKey(const Key('repeat_starts_on')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      final commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(commitments, hasLength(2));
+      expect(commitments!.last.startsOn, isNull);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('a new Habit keeps the start date it was given', (tester) async {
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(const Key('habits_add')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('habit_title')), 'Stretch');
+
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_every_n_days')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('repeat_count')), '5');
+      await tester.pump();
+      await pickStartDate(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('habit_title')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await _settle(tester, 12);
+
+      final commitments = await tester.runAsync(
+        () => db.select(db.habitCommitments).get(),
+      );
+      expect(commitments, hasLength(1));
+      expect(
+        commitments!.single.repeatKind,
+        HabitRepeatKind.everyNDays.storedValue,
+      );
+      expect(commitments.single.intervalDays, 5);
+      expect(commitments.single.startsOn, '2026-11-20');
+      expect(find.textContaining('from Fri 20 Nov'), findsOneWidget,
+          reason: 'the Repeat row says which day the rule counts from');
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('the start date field is hidden for the daily kinds', (
+    tester,
+  ) async {
+    final id = await seed('Read');
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      expect(find.byKey(const Key('repeat_starts_on')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('repeat_chosen_weekdays')));
+      await _settle(tester);
+      expect(find.byKey(const Key('repeat_starts_on')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('repeat_every_n_days')));
+      await _settle(tester);
+      expect(find.byKey(const Key('repeat_starts_on')), findsOneWidget);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('switching the rule to every day drops the start date', (
+    tester,
+  ) async {
+    final id = await seed('Read');
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_every_n_days')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('repeat_count')), '5');
+      await tester.pump();
+      await pickStartDate(tester);
+      await tester.tap(find.byKey(const Key('repeat_every_day')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      final commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(commitments!.last.repeatKind, HabitRepeatKind.everyDay);
+      expect(commitments.last.startsOn, isNull);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('changing the Check-in kind keeps the start date', (
+    tester,
+  ) async {
+    final id = await seed(
+      'Read',
+      commitment: HabitCommitmentDraft(
+        repeatKind: HabitRepeatKind.everyNDays,
+        intervalDays: 5,
+        startsOn: '2026-11-20',
+      ),
+    );
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('habit_row_checkin')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      final commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(commitments, hasLength(2));
+      expect(commitments!.last.startsOn, '2026-11-20');
+    } finally {
+      await closeApp(tester);
+    }
+  });
+}

@@ -505,6 +505,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             final next = await showRepeatSheet(
               context,
               commitment,
+              today: habitDateFromDayKey(_today)!,
               appliesNote: isDraft ? null : _appliesNote(commitment, true),
             );
             if (next != null) await _setCommitment(habit, next);
@@ -615,7 +616,19 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
 
   /// "Applies from today / this week / this month; earlier days keep their
   /// commitment", naming the period of the rule being edited.
+  ///
+  /// A rule that starts on a day still to come waits for that day: the rule
+  /// in force keeps governing until then.
   String _appliesNote(HabitCommitmentDraft commitment, bool repeat) {
+    final startsOn = commitment.startsOn;
+    if (startsOn != null) {
+      final start = habitDateFromDayKey(startsOn);
+      final today = habitDateFromDayKey(_today);
+      if (start != null && today != null && start.isAfter(today)) {
+        return 'Applies from ${habitTodayDateText(start)}; until then the '
+            'current rule stays.';
+      }
+    }
     final period = switch (commitment.repeatKind) {
       HabitRepeatKind.timesPerWeek => 'this week',
       HabitRepeatKind.timesPerMonth => 'this month',

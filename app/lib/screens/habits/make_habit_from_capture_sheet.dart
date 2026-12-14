@@ -159,7 +159,11 @@ class _MakeHabitFromCaptureSheetState
   }
 
   Future<void> _editRepeat() async {
-    final next = await showRepeatSheet(context, _commitment);
+    final next = await showRepeatSheet(
+      context,
+      _commitment,
+      today: ref.read(clockProvider)(),
+    );
     if (next != null && mounted) setState(() => _commitment = next);
   }
 
