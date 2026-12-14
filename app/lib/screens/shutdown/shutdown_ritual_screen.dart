@@ -27,6 +27,7 @@ import '../../providers/shutdown_habits_provider.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
 import '../../widgets/ceremony/wizard.dart';
 import '../habits/habit_copy.dart';
+import 'steps/anything_else_step.dart';
 import 'steps/close_day_step.dart';
 import 'steps/habit_check_in_step.dart';
 import 'steps/settled_review_step.dart';
@@ -62,6 +63,10 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
   static const _ceremonyId = 'shutdown';
   static const _accent = Color(0xFF1E3A5F);
   static const _stepTitles = ['Review Your Day', 'Resolve Unfinished'];
+
+  /// The title of the "anything else" page. The question itself is the
+  /// step's body.
+  static const _anythingElseTitle = 'Anything else';
 
   @override
   void initState() {
@@ -152,10 +157,14 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     }
 
     final pastResolve = step == kShutdownCloseDayStep && !_showCloseDay;
-    if (pastResolve && !shutdownState.habitsStepDone && habitsReady) {
+    // The habit step is reached after the "anything else" question is
+    // answered, so the open Habits are latched then: a Habit added while
+    // the question is up is still asked for.
+    final pastQuestion = pastResolve && shutdownState.anythingElseStepDone;
+    if (pastQuestion && !shutdownState.habitsStepDone && habitsReady) {
       _latchedHabits ??= liveOpenHabits;
     }
-    final habitStepPending = pastResolve &&
+    final habitStepPending = pastQuestion &&
         !shutdownState.habitsStepDone &&
         (_latchedHabits == null || _latchedHabits!.isNotEmpty);
 
@@ -171,7 +180,12 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     // Lock onto CloseDayStep once reached. closeDay() resets currentStep to 0
     // mid fade-out; without this latch the parent would rebuild and unmount
     // CloseDayStep, exposing the Review step underneath.
-    final atCloseDay = step == kShutdownCloseDayStep && !habitStepPending;
+    //
+    // Close Day comes last: the "anything else" question is asked first, and
+    // the habit step after that.
+    final atCloseDay = step == kShutdownCloseDayStep &&
+        !habitStepPending &&
+        shutdownState.anythingElseStepDone;
     if (atCloseDay && !_showCloseDay) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_showCloseDay) {
@@ -231,7 +245,15 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     // The habit step counts as a step only when there are open Habits.
     final habitsForStep = _latchedHabits ?? liveOpenHabits;
     final showsHabitStep = habitsReady && habitsForStep.isNotEmpty;
-    final stepCount = showsHabitStep ? 3 : 2;
+    final stepCount = showsHabitStep ? 4 : 3;
+
+    // The wizard's page is not the ritual's step: the "anything else"
+    // question and the habit step both stand in for Close Day, in that
+    // order. Page 3 exists only while the habit step is pending, which is
+    // the one case that reaches the wizard with the question answered.
+    final page = step < kShutdownCloseDayStep
+        ? step
+        : (shutdownState.anythingElseStepDone ? 3 : 2);
 
     final steps = <WizardStep>[
       WizardStep(
@@ -258,6 +280,17 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
           onBack: _backForStep(1, shutdownState, notifier),
         ),
       ),
+      WizardStep(
+        title: _anythingElseTitle,
+        body: AnythingElseStep(onNo: notifier.finishAnythingElseStep),
+        subtitle: 'Step 3 of $stepCount',
+        // The question has no forward affordance of its own: "No" answers
+        // it, and the entries it holds are added from the body.
+        footer: BackOnlyFooter(
+          ceremonyId: _ceremonyId,
+          onBack: _backForStep(2, shutdownState, notifier),
+        ),
+      ),
       if (showsHabitStep && closingDay != null)
         WizardStep(
           title: habitShutdownStepTitle,
@@ -269,11 +302,11 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
             habitsForStep,
             ref.watch(shutdownHabitCheckInsProvider),
           ),
-          subtitle: 'Step 3 of 3',
+          subtitle: 'Step 4 of $stepCount',
           footer: ListItemFooter(
             ceremonyId: _ceremonyId,
             accentColor: _accent,
-            onBack: _backForStep(kShutdownCloseDayStep, shutdownState, notifier),
+            onBack: _backForStep(3, shutdownState, notifier),
             onSkip: notifier.finishHabitsStep,
             onNext: notifier.finishHabitsStep,
             hasMoreItems: _anyHabitUntouched(
@@ -287,12 +320,12 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     return CeremonyPopScope(
       // System back mirrors the active step's footer Back; on the first
       // step (no Back) it exits to the execution home.
-      onBack: _backForStep(step, shutdownState, notifier),
+      onBack: _backForStep(page, shutdownState, notifier),
       child: Wizard(
         ceremonyLabel: 'Evening Shutdown',
         ceremonyIcon: Icons.nightlight_outlined,
         accentColor: _accent,
-        currentStep: step,
+        currentStep: page,
         steps: steps,
       ),
     );
@@ -359,22 +392,24 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     }
   }
 
-  /// The Back callback for [stepIndex] — the same callback its footer
+  /// The Back callback for [pageIndex] — the same callback its footer
   /// renders. Null when Back is unavailable, which [CeremonyPopScope]
   /// translates into a ceremony exit.
   VoidCallback? _backForStep(
-    int stepIndex,
+    int pageIndex,
     EveningShutdownState shutdownState,
     EveningShutdownNotifier notifier,
   ) =>
-      switch (stepIndex) {
+      switch (pageIndex) {
         kShutdownReviewStep => null,
         kShutdownResolveStep => shutdownState.unfinishedNav.canGoBack
             ? notifier.previousUnfinishedTask
             : () => notifier.goToStep(kShutdownReviewStep),
-        // The habit step: Resolve Unfinished is empty by now and would only
-        // advance again, so Back goes to Review.
-        _ => () => notifier.goToStep(kShutdownReviewStep),
+        // The "anything else" question: Resolve Unfinished is empty by now
+        // and would only advance again, so Back goes to Review.
+        2 => () => notifier.goToStep(kShutdownReviewStep),
+        // The habit step: Back goes to the question in front of it.
+        _ => notifier.reopenAnythingElseStep,
       };
 
   static bool _anyHabitUntouched(

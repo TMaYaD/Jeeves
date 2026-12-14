@@ -138,12 +138,26 @@ void main() {
     await tester.runAsync(() async => container.dispose());
   }
 
-  /// Review → Resolve Unfinished → (roll the Outcome over) → what comes next.
+  /// Answers "No" on the "Did you work on anything else today?" question.
+  Future<void> answerNoOnTheQuestion(WidgetTester tester) async {
+    final no = find.byKey(const Key('anything_else_step_no'));
+    await tester.ensureVisible(no);
+    await tester.tap(no);
+    await settleWithRealAsync(tester, rounds: 2);
+  }
+
+  /// Review → Resolve Unfinished → (roll the Outcome over) → the "anything
+  /// else" question → what comes next.
+  ///
+  /// The question stands between Resolve Unfinished and the habit step, so
+  /// it is answered here: nothing else was worked on, and the flow goes on
+  /// to the Habit step or to Close Day.
   Future<void> throughResolveUnfinished(WidgetTester tester) async {
     await tester.tap(find.byKey(_nextStep));
     await settleWithRealAsync(tester);
     await tester.tap(find.text('Roll Over to Tomorrow'));
     await settleWithRealAsync(tester, rounds: 2);
+    await answerNoOnTheQuestion(tester);
   }
 
   Future<List<HabitCheckIn>> checkIns(
@@ -170,7 +184,7 @@ void main() {
 
       expect(find.byKey(Key('shutdown_habit_row_$stretchId')), findsOneWidget);
       expect(find.byKey(Key('shutdown_habit_row_$waterId')), findsOneWidget);
-      expect(find.text('Step 3 of 3'), findsOneWidget);
+      expect(find.text('Step 4 of 4'), findsOneWidget);
 
       await tester.tap(find.byKey(Key('shutdown_habit_toggle_$stretchId')));
       await settleWithRealAsync(tester, rounds: 2);
@@ -297,7 +311,7 @@ void main() {
             now: evening.toUtc());
       });
       await mount(tester, clock);
-      expect(find.text('Step 1 of 2'), findsOneWidget);
+      expect(find.text('Step 1 of 3'), findsOneWidget);
 
       await throughResolveUnfinished(tester);
       await tester.pump(const Duration(seconds: 2));
@@ -317,7 +331,7 @@ void main() {
     testWidgets('Resolve Unfinished goes straight to Close Day, "of 2"',
         (tester) async {
       await mount(tester, clock);
-      expect(find.text('Step 1 of 2'), findsOneWidget);
+      expect(find.text('Step 1 of 3'), findsOneWidget);
 
       await throughResolveUnfinished(tester);
       await tester.pump(const Duration(seconds: 2));
