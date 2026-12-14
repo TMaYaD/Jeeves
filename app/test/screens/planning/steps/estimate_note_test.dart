@@ -11,12 +11,15 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:jeeves/models/estimate_accuracy.dart';
 import 'package:jeeves/models/estimate_note.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/estimate_note_provider.dart';
 import 'package:jeeves/screens/planning/steps/estimate_note.dart';
+
+import '../../../helpers/fake_preferences_store.dart';
 
 /// A week that ran 30 % over its estimates: 130 minutes logged against 100
 /// planned.
@@ -358,6 +361,43 @@ void main() {
       expect(find.byType(EstimateNoteView), findsNothing);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(estimateNoteDismissedOnKey), '2026-12-14');
+    });
+
+    testWidgets('a phone that refuses the dismissal hides the note without '
+        'an error', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = RefusingPreferencesStore(
+        refusedKeySuffix: estimateNoteDismissedOnKey,
+      )..throwing = true;
+      SharedPreferencesStorePlatform.instance = store;
+      final now = DateTime(2026, 12, 14, 9, 30);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWithValue(() => now),
+            estimateNoteProvider.overrideWith(
+              (_) async => EstimateNoteReading(
+                direction: EstimateNoteDirection.runningShort,
+                figure: shortFigure,
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: EstimateNote()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(EstimateNoteView), findsOneWidget);
+
+      await tester.drag(find.byType(EstimateNoteView), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+
+      // The note is gone, and the phone's refusal raised nothing.
+      expect(find.byType(EstimateNoteView), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

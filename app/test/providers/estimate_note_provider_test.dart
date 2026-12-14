@@ -10,6 +10,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/estimate_note.dart';
@@ -17,6 +18,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/estimate_note_provider.dart';
 
+import '../helpers/fake_preferences_store.dart';
 import '../test_helpers.dart';
 
 const _userId = 'test-user';
@@ -143,9 +145,71 @@ void main() {
   });
 
   test('dismissing writes today\'s day key to the device', () async {
-    await dismissEstimateNoteToday(now);
+    expect(await dismissEstimateNoteToday(now), isTrue);
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(estimateNoteDismissedOnKey), '2026-12-12');
+  });
+
+  test('a dismissal the phone refuses is not kept, and is written again '
+      'when the phone agrees', () async {
+    final store = RefusingPreferencesStore(
+      refusedKeySuffix: estimateNoteDismissedOnKey,
+    );
+    SharedPreferencesStorePlatform.instance = store;
+    await seedRunningShortWeek();
+
+    // The phone refuses the write: the dismissal is not kept.
+    expect(await dismissEstimateNoteToday(now), isFalse);
+    expect(
+      await store.getAll(),
+      isNot(contains('flutter.$estimateNoteDismissedOnKey')),
+    );
+
+    // The note stays away for the rest of the day.
+    expect(await reading(), isNull);
+
+    // The phone takes the next write: the dismissal is written again, so a
+    // cold start does not bring the note back.
+    store.refusing = false;
+    final again = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      clockProvider.overrideWithValue(() => now),
+    ]);
+    addTearDown(again.dispose);
+    again.listen(estimateNoteProvider, (_, _) {}, fireImmediately: true);
+    expect(await again.read(estimateNoteProvider.future), isNull);
+    expect(
+      await store.getAll(),
+      contains('flutter.$estimateNoteDismissedOnKey'),
+    );
+  });
+
+  test('a dismissal the phone throws is not kept, and is written again '
+      'when the phone agrees', () async {
+    final store = RefusingPreferencesStore(
+      refusedKeySuffix: estimateNoteDismissedOnKey,
+    )..throwing = true;
+    SharedPreferencesStorePlatform.instance = store;
+    await seedRunningShortWeek();
+
+    // The phone's storage fails outright rather than saying no: the
+    // dismissal is not kept, and nothing is raised.
+    expect(await dismissEstimateNoteToday(now), isFalse);
+
+    // The phone takes the next write: the dismissal is written again.
+    store.throwing = false;
+    store.refusing = false;
+    final again = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      clockProvider.overrideWithValue(() => now),
+    ]);
+    addTearDown(again.dispose);
+    again.listen(estimateNoteProvider, (_, _) {}, fireImmediately: true);
+    expect(await again.read(estimateNoteProvider.future), isNull);
+    expect(
+      await store.getAll(),
+      contains('flutter.$estimateNoteDismissedOnKey'),
+    );
   });
 }

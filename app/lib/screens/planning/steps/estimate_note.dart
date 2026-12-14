@@ -9,6 +9,7 @@
 /// keeps the only colour on the step, and the note is a word, not a door.
 library;
 
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -198,10 +199,17 @@ class _EstimateNoteState extends ConsumerState<EstimateNote> {
   /// than at the next read.
   bool _dismissed = false;
 
-  Future<void> _dismiss() async {
+  /// Hides the note and records the dismissal.
+  ///
+  /// The note goes at once. If the phone does not keep the dismissal, the
+  /// provider remembers it and writes it again the next time the note is
+  /// read, so the note does not come back today either way.
+  void _dismiss() {
     if (_dismissed) return;
     setState(() => _dismissed = true);
-    await dismissEstimateNoteToday(ref.read(clockProvider)());
+    // The write is not waited for: the note has gone, and a dismissal the
+    // phone did not keep is written again later.
+    unawaited(dismissEstimateNoteToday(ref.read(clockProvider)()));
   }
 
   @override
