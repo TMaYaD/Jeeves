@@ -14,11 +14,11 @@ Where this file and the canvas source differ, this file wins.
 | Slice | Elements |
 |-------|----------|
 | Guided flow, one Outcome per Capture (#1186) | F1–F4, S1–S9, S13–S15, G1 |
-| Two-minute rule | S9a, S10, S11, S12 |
-| Later today | S6a |
-| Several Outcomes from one Capture | P1, P2, P3 (first two choices), P4, P6 |
-| Plan it first | P3c, P5 |
-| Plan-and-clarify flow (follow-up, not designed) | X1 |
+| Two-minute rule (#1383) | S9a, S10, S11, S12 |
+| Later today (#1384) | S6a |
+| Several Outcomes from one Capture (#1385) | P1, P2, P3 (first two choices), P4, P6 |
+| Plan it first (#1386) | P3c, P5 |
+| Plan-and-clarify flow (#1387, not designed yet) | X1 |
 
 ## Rules that apply everywhere
 
