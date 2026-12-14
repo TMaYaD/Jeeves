@@ -4,9 +4,10 @@
 /// measures them. The field takes the minutes the user states by hand, and
 /// Done writes them as one closed stint on the Action it completes.
 ///
-/// The field is optional in the strict sense: empty, zero and a value over the
-/// ceiling all mean "no time was logged", and the Done write leaves the
-/// Action's own log alone.
+/// The field is optional in the strict sense: empty and zero mean "no time
+/// was logged", and the Done write leaves the Action's own log alone. A value
+/// over the ceiling is not "no time": the field says the time is too long,
+/// and Done refuses it until the value is fixed.
 library;
 
 import 'package:flutter/material.dart';
@@ -18,9 +19,11 @@ import 'meta_chip.dart';
 /// The minutes a hand-typed duration holds, or null when it holds none.
 ///
 /// Empty and zero mean "no time was logged", and so does a value over the
-/// ceiling — the field says so rather than letting the user believe it was
-/// kept. The ceiling is the estimate ladder's own top
-/// ([kMaxEstimateMinutes]): ten hours.
+/// ceiling: the field says the time is too long, and the minutes are not
+/// written. A caller that would write them has to tell an over-ceiling value
+/// from an empty one, or it drops what the user typed without a word;
+/// [LoggedTimeField.isOverCeiling] does. The ceiling is the estimate ladder's
+/// own top ([kMaxEstimateMinutes]): ten hours.
 extension LoggedTimeMinutes on TextEditingController {
   /// The minutes this field holds, or null when it holds none worth writing.
   int? minutesOf() {
@@ -39,7 +42,9 @@ extension LoggedTimeMinutes on TextEditingController {
 ///
 /// The field takes digits only, and its ceiling is the estimate ladder's top:
 /// ten hours. A value over it is refused in the field's own words, and is
-/// never written.
+/// never written: [isOverCeiling] tells a caller that would write it, so it
+/// can refuse the value in the field's own words rather than drop the
+/// minutes without a word.
 class LoggedTimeField extends StatefulWidget {
   const LoggedTimeField({
     super.key,
@@ -69,6 +74,15 @@ class LoggedTimeField extends StatefulWidget {
     if (trimmed.isEmpty) return 0;
     return int.tryParse(trimmed) ?? 0;
   }
+
+  /// Whether the field holds a value over the ceiling.
+  ///
+  /// Such a value is not the same as an empty field: the empty field says
+  /// "no time was logged", and this one says the time is too long. A caller
+  /// that would write the minutes has to tell them apart, or it drops what
+  /// the user typed without a word.
+  static bool isOverCeiling(TextEditingController controller) =>
+      rawMinutesOf(controller.text) > kMaxEstimateMinutes;
 
   @override
   State<LoggedTimeField> createState() => _LoggedTimeFieldState();
@@ -129,8 +143,7 @@ class _LoggedTimeFieldState extends State<LoggedTimeField> {
 
   @override
   Widget build(BuildContext context) {
-    final raw = LoggedTimeField.rawMinutesOf(_controller.text);
-    final overCeiling = raw > kMaxEstimateMinutes;
+    final overCeiling = LoggedTimeField.isOverCeiling(_controller);
     final ceilingLabel = formatMinutesLabel(kMaxEstimateMinutes);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

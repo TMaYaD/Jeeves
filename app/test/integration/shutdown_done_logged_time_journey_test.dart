@@ -217,6 +217,32 @@ void main() {
     });
   });
 
+  scenario('Done with a value over the ceiling', ['only'], () {
+    testWidgets('refuses the Done and keeps the value and its reason',
+        (tester) async {
+      await mount(tester);
+      await typeMinutes(tester, '601');
+
+      await _tapVisible(tester, find.text('Done'));
+
+      expect(await logs(tester), isEmpty,
+          reason: 'a value over the ceiling is never written');
+      final rows = await tester.runAsync(() => db.customSelect(
+            'SELECT role FROM actions WHERE outcome_id = ?',
+            variables: [Variable<String>('only')],
+          ).get());
+      expect(rows!.single.read<String>('role'), 'current',
+          reason: 'the Action is not completed');
+      expect(find.text('Outcome achieved'), findsNothing,
+          reason: 'no verdict sheet floats, because nothing was completed');
+      expect(fieldText(tester), '601',
+          reason: 'the minutes stay in the field');
+      expect(find.textContaining('more than'), findsOneWidget,
+          reason: 'the field still says why the value was refused');
+      await unmount(tester);
+    });
+  });
+
   scenario('An Outcome that was never engaged', ['only'], () {
     testWidgets('takes its title as the Action, logs on it, and completes it',
         (tester) async {

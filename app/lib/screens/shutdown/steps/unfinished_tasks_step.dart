@@ -130,14 +130,34 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     _loggedTimeController.clear();
   }
 
+  /// Whether the field holds a value over the ceiling.
+  ///
+  /// Such a value is not "no time": the field says the time is too long, and
+  /// the minutes would be lost without a word if Done took them for none.
+  /// Done refuses it while it stands, and the field keeps it and its reason.
+  bool get _loggedTimeTooLong =>
+      LoggedTimeField.isOverCeiling(_loggedTimeController);
+
+  /// Rebuilds when the field's value changes, so the Done button knows
+  /// whether the field holds a value it has to refuse.
+  void _onLoggedTimeChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
   /// Same two writes as the session screen's Done: complete the current Action,
   /// then float the verdict sheet. A dismissed sheet leaves the card as it was.
   ///
   /// The minutes the user typed ride the completion: they are written as one
   /// closed stint on the Action the same transaction completes, so the two
   /// cannot disagree. An empty field writes no stint at all.
+  ///
+  /// A value over the ceiling is refused, not dropped. The field says the
+  /// time is too long; taking it for "no time" would complete the Action and
+  /// lose the minutes without a word, and the card cannot undo a Done.
   Future<void> _done(Todo todo) async {
     if (!_isCurrentOutcome(todo)) return;
+    if (_loggedTimeTooLong) return;
     if (!_beginResolution()) return;
     try {
       final minutes = _loggedTimeController.minutesOf();
@@ -145,9 +165,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             todo.id,
             loggedMinutes: minutes,
           );
+      if (!mounted) return;
       // The minutes are written; the field starts empty for the next Outcome.
       _clearLoggedTime();
-      if (!mounted) return;
       // Ritual state follows the committed write, not the sheet's result: a
       // dismissal while the write is pending resolves the sheet to null yet
       // the verdict still lands.
@@ -370,6 +390,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             child: LoggedTimeField(
               controller: _loggedTimeController,
               enabled: !_resolutionInFlight,
+              // The field's value decides whether Done can take it, so the
+              // card rebuilds when the value changes.
+              onChanged: (_) => _onLoggedTimeChanged(),
             ),
           ),
           const SizedBox(height: 10),
@@ -379,7 +402,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             icon: Icons.task_alt_outlined,
             color: const Color(0xFF16A34A),
             onTap: () => _done(current),
-            enabled: !_resolutionInFlight,
+            // A value over the ceiling is refused: the Done button does not
+            // take it, and the field keeps it and says why.
+            enabled: !_resolutionInFlight && !_loggedTimeTooLong,
           ),
           const SizedBox(height: 10),
           _ResolutionButton(

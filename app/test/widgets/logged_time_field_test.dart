@@ -140,6 +140,28 @@ void main() {
     });
   });
 
+  group('isOverCeiling', () {
+    test('is false for an empty field', () {
+      expect(LoggedTimeField.isOverCeiling(TextEditingController()), isFalse);
+    });
+
+    test('is false for a value at the ceiling', () {
+      expect(
+        LoggedTimeField.isOverCeiling(
+            TextEditingController(text: '$kMaxEstimateMinutes')),
+        isFalse,
+      );
+    });
+
+    test('is true past the ceiling', () {
+      expect(
+        LoggedTimeField.isOverCeiling(
+            TextEditingController(text: '${kMaxEstimateMinutes + 1}')),
+        isTrue,
+      );
+    });
+  });
+
   group('minutesOf', () {
     test('is null for an empty field', () {
       expect(TextEditingController(text: '').minutesOf(), isNull);
