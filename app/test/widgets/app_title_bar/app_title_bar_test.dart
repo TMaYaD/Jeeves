@@ -523,6 +523,34 @@ void main() {
       expect(pressed, 1);
     });
 
+    testWidgets('the leading tooltip says what the way out does',
+        (tester) async {
+      await tester.pumpWidget(_harness(
+        const AppTitleBar(
+          title: 'Estimates',
+          leadingTooltip: 'Back to Statistics',
+        ),
+      ));
+
+      final leading = tester.widget<IconButton>(
+          find.byKey(appTitleBarLeadingKey));
+      expect(leading.tooltip, 'Back to Statistics');
+      // The glyph stays the shared one: the tooltip names the way out, it
+      // does not replace it.
+      expect(find.byIcon(Icons.arrow_back_ios_new), findsOneWidget);
+    });
+
+    testWidgets('without a tooltip the leading keeps the platform wording',
+        (tester) async {
+      await tester.pumpWidget(_harness(const AppTitleBar(title: 'Estimates')));
+
+      final leading = tester.widget<IconButton>(
+          find.byKey(appTitleBarLeadingKey));
+      final context = tester.element(find.byType(AppTitleBar));
+      expect(leading.tooltip,
+          MaterialLocalizations.of(context).backButtonTooltip);
+    });
+
     testWidgets('none renders no leading affordance', (tester) async {
       await tester.pumpWidget(_harness(
         const AppTitleBar(

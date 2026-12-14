@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../providers/estimates_provider.dart';
+import 'estimates_screen.dart';
 import 'estimates_widget.dart';
 
 /// The Statistics shell route.
@@ -43,9 +44,7 @@ class StatisticsScreen extends ConsumerWidget {
           children: [
             EstimatesWidget(
               summary: summary,
-              // The Estimates page itself arrives with the next step; the
-              // path is the one it will take.
-              onOpen: () => context.push('/statistics/estimates'),
+              onOpen: () => context.push(EstimatesScreen.routePath),
             ),
             // The next widget joins here, 12 px below this one.
           ],
