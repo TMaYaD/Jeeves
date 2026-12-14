@@ -33,6 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/focus_settings.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
@@ -379,6 +380,77 @@ void main() {
 
           expect(container.read(focusModeProvider).activeTodoId, isNull);
           expect(await _openTimeLogs(db), isEmpty);
+        },
+      );
+    });
+
+    testWidgets(
+        'Done on a due Follow-up, then "Waiting on someone…" with no new '
+        'date, leaves the wait on Waiting For only', (tester) async {
+      final now = DateTime.now();
+      final day = DateTime(now.year, now.month, now.day);
+      await _seedOutcome(db, id: _outcomeA, title: 'Contract from Alice');
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('alice'),
+        name: const Value('Alice'),
+        type: const Value('person'),
+        userId: const Value(_userId),
+      ));
+      await db.todoDao.setPersonTagsForTodo(_outcomeA, {'alice'}, _userId);
+
+      // The wait's Follow-up is due today, so it is on Next as well as on
+      // Waiting For before the user touches it.
+      final current = await db.actionDao.getCurrentAction(_outcomeA);
+      await db.actionDao.setTimeContext(
+        current!.id,
+        TimeContext.create(fromDate: day)!,
+      );
+      await tester.runAsync(() async {
+        expect(
+          (await db.todoDao.watchNext(followUpDay: day).first)
+              .map((t) => t.id),
+          contains(_outcomeA),
+        );
+        expect(
+          (await db.todoDao.watchPersonTagged().first).map((t) => t.id),
+          contains(_outcomeA),
+        );
+      });
+
+      await _withApp(
+        tester,
+        db,
+        initialLocation: '/task/$_outcomeA',
+        body: (container, router) async {
+          await _startFocus(tester);
+          await _tapDone(tester);
+
+          await tester.tap(find.text('Waiting on someone…'));
+          await _settle(tester);
+          // Alice is already the one the Outcome waits on, so the picker
+          // opens with her picked.
+          await tester.tap(find.descendant(
+            of: find.byType(PersonTagPickerSheet),
+            matching: find.widgetWithText(FilledButton, 'Done'),
+          ));
+          await _settle(tester);
+
+          expect(container.read(focusModeProvider).activeTodoId, isNull);
+          expect(await _openTimeLogs(db), isEmpty);
+
+          // The Follow-up went with the Action the user completed, and no
+          // new date was set: the wait is on Waiting For only again.
+          await tester.runAsync(() async {
+            expect(
+              (await db.todoDao.watchNext(followUpDay: day).first)
+                  .map((t) => t.id),
+              isNot(contains(_outcomeA)),
+            );
+            expect(
+              (await db.todoDao.watchPersonTagged().first).map((t) => t.id),
+              contains(_outcomeA),
+            );
+          });
         },
       );
     });

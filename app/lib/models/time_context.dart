@@ -64,6 +64,12 @@ class TimeContext {
   static String _date(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${_two(d.month)}-${_two(d.day)}';
 
+  /// The calendar-day key of [day]: `YYYY-MM-DD`.
+  ///
+  /// The same shape [encode] writes for `from`, so a stored `from` and a day
+  /// read through this are two date keys that compare as dates.
+  static String dateKey(DateTime day) => _date(day);
+
   /// The canonical JSON text. Fixed key order `from, days, start, end`, absent
   /// keys omitted, so two devices writing the same value write the same bytes.
   String encode() {
@@ -72,7 +78,7 @@ class TimeContext {
     final start = startMinute;
     final end = endMinute;
     return jsonEncode(<String, Object?>{
-      'from': ?(from == null ? null : _date(from)),
+      'from': ?(from == null ? null : dateKey(from)),
       'days': ?(days == null ? null : (days.toList()..sort())),
       'start': ?(start == null ? null : _clock(start)),
       'end': ?(end == null ? null : _clock(end)),

@@ -7,9 +7,13 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/time_context.dart';
 import '../test_helpers.dart';
 
 const _userId = 'test-user';
+
+/// The day every case is read on.
+final _day = DateTime(2026, 12, 14);
 
 Future<void> _insert(
   GtdDatabase db,
@@ -18,6 +22,7 @@ Future<void> _insert(
   bool withAction = false,
   bool personBlocked = false,
   String? doneAt,
+  DateTime? followUpFrom,
 }) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
@@ -32,6 +37,12 @@ Future<void> _insert(
   if (withAction) {
     await seedCurrentAction(db,
         outcomeId: id, text: 'work on $id', userId: _userId);
+    if (followUpFrom != null) {
+      await db.actionDao.setTimeContext(
+        'action-$id',
+        TimeContext.create(fromDate: followUpFrom),
+      );
+    }
   }
   if (personBlocked) {
     await db.into(db.tags).insert(TagsCompanion(
@@ -56,8 +67,8 @@ void main() {
   setUp(() => db = GtdDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
-  Future<Set<String>> ids() async => (await db.todoDao
-          .watchOffUpNextPlanningCandidates()
+  Future<Set<String>> ids({DateTime? on}) async => (await db.todoDao
+          .watchOffUpNextPlanningCandidates(followUpDay: on ?? _day)
           .first)
       .map((t) => t.id)
       .toSet();
@@ -80,7 +91,19 @@ void main() {
       updatedAt: Value(DateTime.now()),
     ));
 
-    expect(await ids(), {'someday', 'waiting'});
+    // 'next-chase' waits on a person and names no follow-up date, so it is
+    // on Waiting For only — the pool the plan step's search offers.
+    expect(await ids(), {'next-chase', 'someday', 'waiting'});
+  });
+
+  test('a wait leaves the pool once its Follow-up is due', () async {
+    await _insert(db, 'wait', withAction: true, personBlocked: true,
+        followUpFrom: DateTime(2026, 12, 14));
+
+    expect(await ids(on: DateTime(2026, 12, 13)), {'wait'},
+        reason: 'the day before, the wait is on Waiting For only');
+    expect(await ids(on: DateTime(2026, 12, 14)), isEmpty,
+        reason: 'on the day, the wait is on Next');
   });
 
   test('an Outcome leaves the set when its person tag is removed', () async {

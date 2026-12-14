@@ -11,6 +11,7 @@ import 'package:jeeves/database/daos/focus_session_dao.dart'
     show focusSessionPlanningBypassIdFor, focusSessionRescheduleIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart' show Intent;
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 
@@ -18,6 +19,9 @@ import '../test_helpers.dart';
 
 const _userId = 'u1';
 final _ts = DateTime.utc(2030, 1, 10, 9);
+
+/// The day the Bypassed read asks "is this wait's Follow-up due?" against.
+final _followUpDay = DateTime(2030, 1, 10);
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -224,8 +228,8 @@ void main() {
   });
 
   group('getBypassedOutcomes', () {
-    test('a pure Waiting For Outcome is excluded; a person-blocked one with a '
-        'current Action is kept; membership changes live', () async {
+    test('a person-blocked Outcome counts only once its Follow-up is due; '
+        'membership changes live', () async {
       await outcome('waiting', withAction: false);
       await personBlock('waiting');
       await outcome('blockedWithAction');
@@ -234,21 +238,26 @@ void main() {
       await passOver({'waiting', 'blockedWithAction', 'plain'});
 
       Future<Set<String>> ids() async => (await db.focusSessionDao
-              .getBypassedOutcomes(3))
+              .getBypassedOutcomes(3, followUpDay: _followUpDay))
           .map((b) => b.outcome.id)
           .toSet();
-      expect(await ids(), {'blockedWithAction', 'plain'});
+      // The blocked Outcome's Follow-up has not arrived, so only the Outcome
+      // that waits on no Person counts.
+      expect(await ids(), {'plain'});
 
       final seen = <Set<String>>[];
-      final sub = db.focusSessionDao.watchBypassedOutcomes(3).listen(
-          (rows) => seen.add(rows.map((b) => b.outcome.id).toSet()));
+      final sub = db.focusSessionDao
+          .watchBypassedOutcomes(3, followUpDay: _followUpDay)
+          .listen((rows) => seen.add(rows.map((b) => b.outcome.id).toSet()));
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      await seedCurrentAction(db,
-          outcomeId: 'waiting', text: 'now actionable', userId: _userId);
+      await db.actionDao.setTimeContext(
+        'action-blockedWithAction',
+        TimeContext.create(fromDate: DateTime(2030, 1, 8))!,
+      );
       await Future<void>.delayed(const Duration(milliseconds: 50));
       await sub.cancel();
-      expect(seen.last, {'waiting', 'blockedWithAction', 'plain'});
-      expect(seen.first, {'blockedWithAction', 'plain'});
+      expect(seen.first, {'plain'});
+      expect(seen.last, {'blockedWithAction', 'plain'});
     });
 
     test('Someday, Done and Trash Outcomes are never candidates', () async {

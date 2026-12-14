@@ -231,7 +231,9 @@ final hasOpenSessionProvider = Provider<bool>((ref) {
 final lastClosedSessionRolloverTasksProvider =
     StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.focusSessionDao.watchLastClosedSessionRolloverTasks();
+  return db.focusSessionDao.watchLastClosedSessionRolloverTasks(
+    followUpDay: ref.watch(followUpDayProvider),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -423,6 +425,7 @@ final nextForFocusSessionPlanningProvider =
   final db = ref.watch(databaseProvider);
   final planningState = ref.watch(focusSessionPlanningProvider);
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   final reviewed = {
     ...planningState.reviewedTaskIds,
@@ -430,7 +433,9 @@ final nextForFocusSessionPlanningProvider =
   };
   final dayEnergy = planningState.energyLevel;
   final notInPlannedDay = ref.watch(plannedDayTimeProvider).notInPlannedDay;
-  return db.todoDao.watchNext(tagIds: tagIds).map((all) {
+  return db.todoDao
+      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
+      .map((all) {
     final visible = all
         .where((t) =>
             !reviewed.contains(t.id) &&
@@ -462,21 +467,26 @@ typedef OffUpNextCandidate = ({Todo todo, OffUpNextReason reason});
 
 final _offUpNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   return ref
       .watch(databaseProvider)
       .todoDao
-      .watchOffUpNextPlanningCandidates(tagIds: tagIds)
+      .watchOffUpNextPlanningCandidates(
+        tagIds: tagIds,
+        followUpDay: followUpDay,
+      )
       .map(narrow);
 });
 
 final _allNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   return ref
       .watch(databaseProvider)
       .todoDao
-      .watchNext(tagIds: tagIds)
+      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
       .map(narrow);
 });
 
@@ -623,6 +633,7 @@ final focusSessionPlanningIntroCountsProvider =
   final inbox = await db.captureDao.watchInbox().first;
   final review = await db.todoDao.getNeedsReview(
     actionlessReviewCutoff: ref.watch(actionlessReviewCutoffProvider)(),
+    followUpDay: localDayOf(ref.read(clockProvider)()),
   );
   return (inboxCount: inbox.length, reviewCount: review.length);
 });
@@ -690,6 +701,7 @@ class FocusSessionPlanningState {
     this.pendingSelectedTaskIds = const [],
     this.pinnedStartByTaskId = const {},
     this.reviewedTaskIds = const [],
+    this.rolloverSelectedTaskIds = const {},
     this.reviewNav = const SnapshotNav<Todo>(),
     this.reviewActions = const {},
     this.reviewPersonTags = const {},
@@ -745,6 +757,18 @@ class FocusSessionPlanningState {
   /// Task IDs the user has reviewed but skipped (not selected).
   final List<String> reviewedTaskIds;
 
+  /// Task IDs the rollover pre-selection put in the draft on its own.
+  ///
+  /// Tracked apart from the user's own picks so a default that no longer
+  /// holds can be withdrawn: an Outcome this pre-selection added, which has
+  /// since left Next — a **Follow-up** that is no longer due, a route to
+  /// Someday — leaves the draft again (CONTEXT.md § Next).
+  ///
+  /// An Outcome the user picked for themselves is not in here, so it stays in
+  /// the draft even when it is not on Next: the plan search offers a wait
+  /// whose Follow-up is not yet due, and the user's own pick is theirs.
+  final Set<String> rolloverSelectedTaskIds;
+
   /// Snapshot of tasks needing re-clarification plus the navigation cursor.
   /// Loaded once when Step 2 is entered; the DB is never queried for "next".
   /// items == null until step 2 is entered; an empty list short-circuits the
@@ -789,6 +813,7 @@ class FocusSessionPlanningState {
     List<String>? pendingSelectedTaskIds,
     Map<String, DateTime>? pinnedStartByTaskId,
     List<String>? reviewedTaskIds,
+    Set<String>? rolloverSelectedTaskIds,
     SnapshotNav<Todo>? reviewNav,
     Map<int, ReviewActionRecord>? reviewActions,
     Map<String, List<Tag>>? reviewPersonTags,
@@ -808,6 +833,8 @@ class FocusSessionPlanningState {
             pendingSelectedTaskIds ?? this.pendingSelectedTaskIds,
         pinnedStartByTaskId: pinnedStartByTaskId ?? this.pinnedStartByTaskId,
         reviewedTaskIds: reviewedTaskIds ?? this.reviewedTaskIds,
+        rolloverSelectedTaskIds:
+            rolloverSelectedTaskIds ?? this.rolloverSelectedTaskIds,
         reviewNav: reviewNav ?? this.reviewNav,
         reviewActions: reviewActions ?? this.reviewActions,
         reviewPersonTags: reviewPersonTags ?? this.reviewPersonTags,
@@ -926,26 +953,103 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// [undoTaskReview] clears a task from both lists by design, so a later call
   /// legitimately restores it as the rollover default — CONTEXT.md § Engagement.)
   ///
+  /// A default that no longer holds is withdrawn: an Outcome this
+  /// pre-selection added, which has since left Next — a **Follow-up** that is
+  /// no longer due, a route to Someday — leaves the draft again, so
+  /// [startDay] does not commit it. Only ids this pre-selection added are
+  /// withdrawn ([FocusSessionPlanningState.rolloverSelectedTaskIds]); an
+  /// Outcome the user picked for themselves stays, even when it is not on
+  /// Next.
+  ///
   /// Read-only over dispositions: no Disposition is minted here — carrying a
   /// task over stays a user decision (CONTEXT.md § Engagement, Disposition).
+  ///
+  /// A wait is carried over only once its **Follow-up** is due, so a wait
+  /// whose follow-up is still ahead is not pre-selected (CONTEXT.md § Next).
   Future<void> ensureRolloverPreload() async {
     if (await _db.focusSessionDao.getActiveSession() != null) return;
     if (!ref.mounted) return;
-    final ids =
-        await _db.focusSessionDao.getLastClosedSessionRolloverTaskIds();
-    if (ids.isEmpty || !ref.mounted) return;
+    final ids = await _db.focusSessionDao.getLastClosedSessionRolloverTaskIds(
+      followUpDay: localDayOf(ref.read(clockProvider)()),
+    );
+    if (!ref.mounted) return;
+    final qualifying = ids.toSet();
     final pending = Set.of(state.pendingSelectedTaskIds);
     final reviewed = Set.of(state.reviewedTaskIds);
+    // The defaults that no longer hold: the Outcome left Next since this
+    // pre-selection added it.
+    final withdrawn = state.rolloverSelectedTaskIds.difference(qualifying);
     final newIds = ids
         .where((id) => !pending.contains(id) && !reviewed.contains(id))
         .toList();
-    if (newIds.isEmpty) return;
-    state = state.copyWith(
-      pendingSelectedTaskIds: [
-        ...newIds,
-        ...state.pendingSelectedTaskIds,
-      ],
+    if (withdrawn.isEmpty && newIds.isEmpty) return;
+    final kept = _withoutStaleDefaults(state, qualifying);
+    state = kept.copyWith(
+      pendingSelectedTaskIds: [...newIds, ...kept.pendingSelectedTaskIds],
+      rolloverSelectedTaskIds: {...kept.rolloverSelectedTaskIds, ...newIds},
     );
+  }
+
+  /// The draft without the automatic defaults that no longer hold.
+  ///
+  /// [qualifying] is the set of Outcomes that still hold the default: the
+  /// rollover ids that are still on Next. An Outcome this pre-selection added
+  /// that is not in it has left Next, so it leaves the draft — and gives up
+  /// its start-time pin with it. Only ids this pre-selection added are
+  /// withdrawn; an Outcome the user picked for themselves stays.
+  FocusSessionPlanningState _withoutStaleDefaults(
+    FocusSessionPlanningState current,
+    Set<String> qualifying,
+  ) {
+    final withdrawn = current.rolloverSelectedTaskIds.difference(qualifying);
+    if (withdrawn.isEmpty) return current;
+    return current.copyWith(
+      pendingSelectedTaskIds: current.pendingSelectedTaskIds
+          .where((id) => !withdrawn.contains(id))
+          .toList(),
+      // A withdrawn Outcome is no longer in the plan, so it holds no pin.
+      pinnedStartByTaskId: Map.of(current.pinnedStartByTaskId)
+        ..removeWhere((id, _) => withdrawn.contains(id)),
+      rolloverSelectedTaskIds:
+          current.rolloverSelectedTaskIds.difference(withdrawn),
+    );
+  }
+
+  /// Reconciles the rollover pre-selection's defaults against Next.
+  ///
+  /// A default that no longer holds is withdrawn: an Outcome this
+  /// pre-selection added, which has since left Next — a **Follow-up** that is
+  /// no longer due, a route to Someday, a completed Outcome — leaves the
+  /// draft again, so [startDay] does not commit it. Only ids this
+  /// pre-selection added are withdrawn
+  /// ([FocusSessionPlanningState.rolloverSelectedTaskIds]); an Outcome the
+  /// user picked for themselves stays, even when it is not on Next.
+  ///
+  /// [ensureRolloverPreload] reconciles when the draft is built and at every
+  /// planning entry. Eligibility can change while the draft is open — the
+  /// peek editor moves a **Follow-up** date in place, with no preload and no
+  /// remount behind it — and the session rows are written from the pending
+  /// ids, so the reconciliation runs again where it matters: after the peek
+  /// editor closes, and before Start Day commits the draft.
+  ///
+  /// Reads only, and never blocks the day: a read that fails leaves the draft
+  /// as it is, so the user still starts the day they planned.
+  Future<void> reconcileRolloverSelections() async {
+    if (state.rolloverSelectedTaskIds.isEmpty) return;
+    Set<String> qualifying;
+    try {
+      qualifying =
+          (await _db.focusSessionDao.getLastClosedSessionRolloverTaskIds(
+        followUpDay: localDayOf(ref.read(clockProvider)()),
+      )).toSet();
+    } catch (e) {
+      debugPrint('Could not reconcile the rollover defaults: $e');
+      return;
+    }
+    if (!ref.mounted) return;
+    final kept = _withoutStaleDefaults(state, qualifying);
+    if (identical(kept, state)) return;
+    state = kept;
   }
 
   /// Pre-fills [FocusSessionPlanningState.availableMinutes] from the available
@@ -992,6 +1096,7 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
         // § Wizard: steps do not auto-skip).
         final items = await _db.todoDao.getNeedsReview(
           actionlessReviewCutoff: ref.read(actionlessReviewCutoffProvider)(),
+          followUpDay: localDayOf(ref.read(clockProvider)()),
         );
         if (!ref.mounted) return;
         // Batched person-tag lookup so the stale waiting-for card variant
@@ -1338,6 +1443,11 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// the reviewed/skipped list (picking up a task un-skips it). If nothing new
   /// is added the state is left untouched (no rebuild), preserving the
   /// early-return semantics [selectTask] relied on.
+  ///
+  /// A task the user picks is theirs: it stops being the rollover
+  /// pre-selection's default, so the pre-selection does not withdraw it when
+  /// the Outcome later leaves Next. The plan search offers a wait whose
+  /// **Follow-up** is not yet due, and that pick stands.
   void selectTasks(List<String> ids) {
     final existing = state.pendingSelectedTaskIds.toSet();
     final toAdd = <String>[];
@@ -1346,13 +1456,19 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
       // already-selected ids and repeats within [ids].
       if (existing.add(id)) toAdd.add(id);
     }
-    if (toAdd.isEmpty) return;
+    final automatic =
+        state.rolloverSelectedTaskIds.difference(ids.toSet()).toSet();
+    if (toAdd.isEmpty &&
+        automatic.length == state.rolloverSelectedTaskIds.length) {
+      return;
+    }
     final addedSet = toAdd.toSet();
     state = state.copyWith(
       pendingSelectedTaskIds: [...state.pendingSelectedTaskIds, ...toAdd],
       // Remove any newly selected task from the skipped list.
       reviewedTaskIds:
           state.reviewedTaskIds.where((t) => !addedSet.contains(t)).toList(),
+      rolloverSelectedTaskIds: automatic,
     );
   }
 
@@ -1368,6 +1484,10 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
       pendingSelectedTaskIds:
           state.pendingSelectedTaskIds.where((t) => t != id).toList(),
       pinnedStartByTaskId: _withoutPin(id),
+      // A skipped task is not in the draft, so it is not the rollover
+      // pre-selection's default either.
+      rolloverSelectedTaskIds:
+          state.rolloverSelectedTaskIds.where((t) => t != id).toSet(),
     );
   }
 
@@ -1378,6 +1498,10 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
           state.pendingSelectedTaskIds.where((t) => t != id).toList(),
       pinnedStartByTaskId: _withoutPin(id),
       reviewedTaskIds: state.reviewedTaskIds.where((t) => t != id).toList(),
+      // Back in the unreviewed pool: not in the draft, so not the rollover
+      // pre-selection's default either. A later preload may restore it.
+      rolloverSelectedTaskIds:
+          state.rolloverSelectedTaskIds.where((t) => t != id).toSet(),
     );
   }
 
@@ -1532,6 +1656,15 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// so the open-session stream never shows this session as a blocker
   /// (#1302): the screen's gate matches the stream's session against this id.
   Future<void> startDay() async {
+    // The draft's automatic defaults are reconciled against Next before the
+    // session rows are written: eligibility can change while the draft is
+    // open (the peek editor moves a **Follow-up** date in place), and the
+    // session is written from the pending ids. Only a draft that carries
+    // automatic defaults has anything to reconcile, and a draft without them
+    // opens its session in the same tick as it always did.
+    if (state.rolloverSelectedTaskIds.isNotEmpty) {
+      await reconcileRolloverSelections();
+    }
     final startedSessionId = uuid.v4();
     // Provisional until the row commits: the open-session stream can carry
     // the session before this write returns.

@@ -44,9 +44,10 @@ export '../database/gtd_database.dart' show Capture, Todo;
 final nextProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   final hidden = _hiddenOutcomeIds(ref);
-  return db.todoDao.watchNext(tagIds: tagIds).map((all) {
+  return db.todoDao.watchNext(tagIds: tagIds, followUpDay: followUpDay).map((all) {
     final visible = narrow(all);
     final kept = hidden.isEmpty
         ? visible
@@ -81,9 +82,10 @@ Set<String> _hiddenOutcomeIds(Ref ref) => {
 final nextBeforeHidingProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   return db.todoDao
-      .watchNext(tagIds: tagIds)
+      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
       .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
 });
 
@@ -209,7 +211,8 @@ final trashProvider = StreamProvider<List<Todo>>((ref) {
 /// decide whether there is anything to plan.
 final unfilteredNextProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.todoDao.watchNext();
+  final followUpDay = ref.watch(followUpDayProvider);
+  return db.todoDao.watchNext(followUpDay: followUpDay);
 });
 
 /// Stream of waiting-for todos — no sidebar filter.

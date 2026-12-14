@@ -3,10 +3,14 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/clarify_retention_provider.dart';
+import 'package:jeeves/providers/clock_provider.dart';
+import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
 import 'package:jeeves/providers/periodic_review_settings_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,6 +39,55 @@ Future<void> _insertMaybe(GtdDatabase db, String id) async {
         createdAt: Value(now),
         updatedAt: Value(now),
       ));
+}
+
+/// A wait: an Outcome on Next, blocked on a Person, whose current Action
+/// carries a from-date of [from].
+Future<void> _insertWait(
+  GtdDatabase db,
+  String id, {
+  DateTime? from,
+}) async {
+  final now = DateTime.now();
+  await db.into(db.todos).insert(TodosCompanion(
+        id: Value(id),
+        title: Value('Wait $id'),
+        intent: const Value('next'),
+        userId: const Value('local'),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+  await db.into(db.tags).insert(TagsCompanion(
+        id: Value('ptag-$id'),
+        name: Value('Person $id'),
+        type: const Value('person'),
+        userId: const Value('local'),
+      ));
+  await db.into(db.todoTags).insert(TodoTagsCompanion(
+        id: Value('tt-$id'),
+        todoId: Value(id),
+        tagId: Value('ptag-$id'),
+        userId: const Value('local'),
+      ));
+  await seedCurrentAction(
+      db, outcomeId: id, text: 'Chase $id', userId: 'local');
+  final action = (await db.actionDao.getCurrentAction(id))!;
+  await db.actionDao.setTimeContext(
+      action.id, TimeContext.create(fromDate: from ?? DateTime(2026, 12, 15)));
+}
+
+/// Records the Outcome being passed over often enough to be Bypassed.
+Future<void> _passOver(GtdDatabase db, String id) async {
+  for (var i = 0; i < 3; i++) {
+    final sessionId = await db.focusSessionDao.openSession(
+      userId: 'local',
+      taskIds: [],
+      skippedTaskIds: {id},
+      now: DateTime(2026, 12, 10, 9 + i),
+    );
+    await db.focusSessionDao.closeSession(
+        sessionId: sessionId, now: DateTime(2026, 12, 10, 10 + i));
+  }
 }
 
 void main() {
@@ -92,6 +145,43 @@ void main() {
       final nav = container.read(periodicReviewProvider).somedayNav;
       expect(nav.isLoaded, isTrue);
       expect(nav.length, equals(2));
+    });
+
+    test('a sitting reads one Follow-up day, so a wait lands in one step',
+        () async {
+      // The wait's Follow-up falls due on the 15th; the sitting reads the
+      // 14th. If the two steps read different days, a wait whose day turns
+      // between the two loads lands in neither: it is not Bypassed (it was
+      // not on Next when that step was read) and it is not Waiting For (it
+      // is Bypassed by then).
+      var clock = () => DateTime(2026, 12, 14, 23, 50);
+      container.dispose();
+      container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubPeriodicReviewNotificationService()),
+        clockProvider.overrideWith((ref) => () => clock()),
+      ]);
+
+      await _insertWait(db, 'w1');
+      await _passOver(db, 'w1');
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.loadBypassedSnapshot();
+      final bypassed = container.read(periodicReviewProvider).bypassedNav;
+      expect(bypassed.isLoaded, isTrue);
+      expect(bypassed.length, 0,
+          reason: 'the Follow-up is not due on the 14th, so the wait is not '
+              'on Next and cannot be Bypassed');
+
+      // The clock crosses midnight into the day the Follow-up falls due.
+      clock = () => DateTime(2026, 12, 15, 0, 10);
+      await notifier.loadWaitingForSnapshot();
+
+      final waitingFor = container.read(periodicReviewProvider).waitingForNav;
+      expect(waitingFor.items?.map((t) => t.id), contains('w1'),
+          reason: 'the sitting still reads the 14th, so the wait is Waiting '
+              'For and not Bypassed');
     });
 
     test('completeReview persists timestamp and resets in-session state',

@@ -12,6 +12,7 @@ import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart' show ActionDraft;
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/clarify_retention_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
@@ -1690,6 +1691,50 @@ void main() {
       ));
     }
 
+    /// Seeds an Outcome that waits on a Person, whose current Action carries a
+    /// **Follow-up** of [from].
+    ///
+    /// A wait is on Next only once that Follow-up is due (CONTEXT.md § Next),
+    /// so the date decides whether the Outcome is carried over.
+    Future<void> insertWait(String id, DateTime from) async {
+      final now = DateTime.now();
+      await db.into(db.todos).insert(TodosCompanion(
+        id: Value(id),
+        title: Value('Outcome $id'),
+        intent: const Value('next'),
+        userId: const Value('local'),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+      await db.tagDao.upsertTag(const TagsCompanion(
+        id: Value('alice'),
+        name: Value('Alice'),
+        type: Value('person'),
+        userId: Value('local'),
+      ));
+      await db.tagDao.assignTag(id, 'alice', 'local');
+      await seedCurrentAction(
+        db,
+        outcomeId: id,
+        text: 'Chase $id',
+        userId: 'local',
+      );
+      final action = (await db.actionDao.getCurrentAction(id))!;
+      await db.actionDao
+          .setTimeContext(action.id, TimeContext.create(fromDate: from)!);
+    }
+
+    /// A container whose clock stands still, so the follow-up day the provider
+    /// reads is the day the test means.
+    ProviderContainer containerAt(DateTime now) {
+      final c = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+      ]);
+      addTearDown(c.dispose);
+      return c;
+    }
+
     test(
         'reEnterPlanning pre-selects the just-closed session\'s rollover tasks '
         '(same-process replan — primary repro)', () async {
@@ -1848,6 +1893,248 @@ void main() {
         reason:
             'undoTaskReview returns A to the unreviewed pool, so the rollover '
             'default is restored on the next preload.',
+      );
+    });
+
+    test(
+        'a pre-selected wait leaves the draft when its Follow-up is no longer '
+        'due', () async {
+      final container = containerAt(DateTime(2026, 12, 13, 22, 0));
+
+      // A wait whose Follow-up is due today, carried over from a closed
+      // session.
+      await insertWait('W', DateTime(2026, 12, 13));
+      final sid = await db.focusSessionDao.openSession(
+        userId: 'local',
+        taskIds: ['W'],
+        now: DateTime(2026, 5, 1, 9, 0),
+      );
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sid,
+        dispositions: {'W': 'rollover'},
+        now: DateTime(2026, 5, 1, 17, 0),
+      );
+
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.ensureRolloverPreload();
+      expect(
+        container.read(focusSessionPlanningProvider).pendingSelectedTaskIds,
+        ['W'],
+        reason: 'a wait whose Follow-up is due is carried over.',
+      );
+
+      // The Follow-up moves to tomorrow: the wait leaves Next.
+      final action = (await db.actionDao.getCurrentAction('W'))!;
+      await db.actionDao.setTimeContext(
+        action.id,
+        TimeContext.create(fromDate: DateTime(2026, 12, 14))!,
+      );
+
+      await notifier.ensureRolloverPreload();
+      expect(
+        container.read(focusSessionPlanningProvider).pendingSelectedTaskIds,
+        isEmpty,
+        reason:
+            'the wait left Next, so the pre-selection that carried it over is '
+            'withdrawn — Start Day must not commit it.',
+      );
+    });
+
+    test(
+        'a wait whose Follow-up moves in place is not committed by Start Day',
+        () async {
+      final container = containerAt(DateTime(2026, 12, 13, 22, 0));
+
+      // A wait whose Follow-up is due today, carried over from a closed
+      // session: the pre-selection adds it to the draft.
+      await insertWait('W', DateTime(2026, 12, 13));
+      final sid = await db.focusSessionDao.openSession(
+        userId: 'local',
+        taskIds: ['W'],
+        now: DateTime(2026, 5, 1, 9, 0),
+      );
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sid,
+        dispositions: {'W': 'rollover'},
+        now: DateTime(2026, 5, 1, 17, 0),
+      );
+
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.ensureRolloverPreload();
+      expect(
+        container.read(focusSessionPlanningProvider).pendingSelectedTaskIds,
+        ['W'],
+        reason: 'a wait whose Follow-up is due is carried over.',
+      );
+
+      // The in-place edit: the user opens the wait from Today's Plan and
+      // moves its Follow-up to tomorrow. The peek editor writes through the
+      // task detail notifier — no preload runs and planning does not
+      // remount — so the draft still holds the id.
+      final action = (await db.actionDao.getCurrentAction('W'))!;
+      await db.actionDao.setTimeContext(
+        action.id,
+        TimeContext.create(fromDate: DateTime(2026, 12, 14))!,
+      );
+
+      await notifier.startDay();
+
+      // The plan members of the session this Start Day opened: the setup's
+      // closed session carries its own member rows.
+      final startedSessionId =
+          container.read(focusSessionPlanningProvider).startedSessionId!;
+      final sessionTasks = await db.select(db.focusSessionTasks).get();
+      expect(
+        sessionTasks
+            .where((t) => t.focusSessionId == startedSessionId)
+            .map((t) => t.taskId),
+        isNot(contains('W')),
+        reason:
+            'the wait left Next, so the day must not commit it: the Follow-up '
+            'gates the Outcome it belongs to.',
+      );
+      await _settleDatabaseWork(db);
+    });
+
+    test(
+        'an Outcome the user picked is committed even when its Follow-up moved',
+        () async {
+      final container = containerAt(DateTime(2026, 12, 13, 22, 0));
+
+      // A wait whose Follow-up is tomorrow: it is not on Next yet.
+      await insertWait('V', DateTime(2026, 12, 14));
+      final sid = await db.focusSessionDao.openSession(
+        userId: 'local',
+        taskIds: ['V'],
+        now: DateTime(2026, 5, 1, 9, 0),
+      );
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sid,
+        dispositions: {'V': 'rollover'},
+        now: DateTime(2026, 5, 1, 17, 0),
+      );
+
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.ensureRolloverPreload();
+      expect(
+        container.read(focusSessionPlanningProvider).pendingSelectedTaskIds,
+        isEmpty,
+        reason: 'a wait whose Follow-up is not due is not carried over.',
+      );
+
+      // The user picks it from the plan search anyway: the search may find a
+      // wait that is not due.
+      notifier.selectTasks(['V']);
+
+      // Its Follow-up moves further out: still not on Next.
+      final action = (await db.actionDao.getCurrentAction('V'))!;
+      await db.actionDao.setTimeContext(
+        action.id,
+        TimeContext.create(fromDate: DateTime(2026, 12, 15))!,
+      );
+
+      await notifier.startDay();
+
+      // The plan members of the session this Start Day opened: the setup's
+      // closed session carries its own member rows.
+      final startedSessionId =
+          container.read(focusSessionPlanningProvider).startedSessionId!;
+      final sessionTasks = await db.select(db.focusSessionTasks).get();
+      expect(
+        sessionTasks
+            .where((t) => t.focusSessionId == startedSessionId)
+            .map((t) => t.taskId),
+        contains('V'),
+        reason:
+            "the user's own pick is theirs: only the pre-selection's defaults "
+            'are withdrawn.',
+      );
+      await _settleDatabaseWork(db);
+    });
+
+    test(
+        'reconcileRolloverSelections withdraws a default that has left Next',
+        () async {
+      final container = containerAt(DateTime(2026, 12, 13, 22, 0));
+
+      await insertWait('W', DateTime(2026, 12, 13));
+      final sid = await db.focusSessionDao.openSession(
+        userId: 'local',
+        taskIds: ['W'],
+        now: DateTime(2026, 5, 1, 9, 0),
+      );
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sid,
+        dispositions: {'W': 'rollover'},
+        now: DateTime(2026, 5, 1, 17, 0),
+      );
+
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.ensureRolloverPreload();
+      expect(
+        container.read(focusSessionPlanningProvider).rolloverSelectedTaskIds,
+        ['W'],
+        reason: 'the pre-selection added the wait as its own default.',
+      );
+
+      // The in-place edit, with no preload and no remount behind it.
+      final action = (await db.actionDao.getCurrentAction('W'))!;
+      await db.actionDao.setTimeContext(
+        action.id,
+        TimeContext.create(fromDate: DateTime(2026, 12, 14))!,
+      );
+
+      await notifier.reconcileRolloverSelections();
+
+      final state = container.read(focusSessionPlanningProvider);
+      expect(
+        state.pendingSelectedTaskIds,
+        isEmpty,
+        reason: 'the wait left Next, so the default is withdrawn.',
+      );
+      expect(
+        state.rolloverSelectedTaskIds,
+        isEmpty,
+        reason: 'a withdrawn default is no longer the pre-selection\'s.',
+      );
+    });
+
+    test(
+        'an Outcome the user picked stays in the draft when it is not on Next',
+        () async {
+      final container = containerAt(DateTime(2026, 12, 13, 22, 0));
+
+      // A wait whose Follow-up is tomorrow: it is not on Next yet.
+      await insertWait('V', DateTime(2026, 12, 14));
+      final sid = await db.focusSessionDao.openSession(
+        userId: 'local',
+        taskIds: ['V'],
+        now: DateTime(2026, 5, 1, 9, 0),
+      );
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sid,
+        dispositions: {'V': 'rollover'},
+        now: DateTime(2026, 5, 1, 17, 0),
+      );
+
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.ensureRolloverPreload();
+      expect(
+        container.read(focusSessionPlanningProvider).pendingSelectedTaskIds,
+        isEmpty,
+        reason: 'a wait whose Follow-up is not due is not carried over.',
+      );
+
+      // The user picks it from the plan search anyway: the search may find a
+      // wait that is not due.
+      notifier.selectTasks(['V']);
+      await notifier.ensureRolloverPreload();
+      expect(
+        container.read(focusSessionPlanningProvider).pendingSelectedTaskIds,
+        ['V'],
+        reason:
+            "the user's own pick is theirs: the pre-selection never added it, "
+            'so it is not withdrawn.',
       );
     });
 

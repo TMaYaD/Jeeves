@@ -111,11 +111,14 @@ void main() {
       () async {
     container.read(focusSessionPlanningProvider.notifier).setEnergyLevel('low');
 
-    final offered = await offUpNextWhere((c) => c.length >= 3);
+    // 'waiting' is a wait without an Action and 'next-chase' is a wait with
+    // one: neither has a due Follow-up, so both are offered as Waiting For.
+    final offered = await offUpNextWhere((c) => c.length >= 4);
 
     expect(byId(offered), {
       'someday': OffUpNextReason.someday,
       'waiting': OffUpNextReason.waitingFor,
+      'next-chase': OffUpNextReason.waitingFor,
       'heavy': OffUpNextReason.aboveEnergy,
     });
   });
@@ -124,10 +127,10 @@ void main() {
       () async {
     final notifier = container.read(focusSessionPlanningProvider.notifier);
     notifier.setEnergyLevel('low');
-    await offUpNextWhere((c) => c.length >= 3);
+    await offUpNextWhere((c) => c.length >= 4);
 
     notifier.selectTask('someday');
-    final remaining = await offUpNextWhere((c) => c.length == 2);
+    final remaining = await offUpNextWhere((c) => c.length == 3);
     expect(byId(remaining).keys, isNot(contains('someday')));
 
     await notifier.startDay();
