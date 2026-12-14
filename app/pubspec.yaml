@@ -75,6 +75,9 @@ dependencies:
   # Brand / SVG
   flutter_svg: ^2.5.1
 
+  # Material Symbols glyphs the built-in `Icons` lacks (e.g. `Symbols.sweep`).
+  material_symbols_icons: ^4.2960.0
+
   # Utilities
   # `DeepCollectionEquality` for op-payload field values, which are arbitrarily
   # nested decoded JSON — so `FieldWrite ==` has to recurse. Imported directly by

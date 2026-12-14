@@ -27,6 +27,7 @@ import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../helpers/app_title_bar_test_helpers.dart';
 
@@ -334,11 +335,9 @@ void main() {
       ));
       await tester.pump();
 
-      // One act keeps one glyph, and in the title bar an outlined glyph names
-      // a place while a filled one names an act. Re-clarify is an act, so it
-      // is the sweep glyph the Inbox’s Clarify action uses.
-      expect(find.byIcon(Icons.sweep), findsOneWidget);
-      expect(find.byIcon(Icons.sweep_outlined), findsNothing);
+      // One act keeps one glyph: Re-clarify uses the sweep glyph the Inbox’s
+      // Clarify action uses.
+      expect(find.byIcon(Symbols.sweep), findsOneWidget);
     });
 
     testWidgets('except hides specified default actions', (tester) async {

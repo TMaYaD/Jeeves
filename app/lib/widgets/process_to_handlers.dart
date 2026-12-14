@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 // task_detail_screen.dart).
 import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
@@ -495,7 +496,7 @@ const _kDefaultIcons = <ProcessAction, IconData>{
   // `isPreviouslySelected` button — and so a future callsite surfacing
   // both (Keep + Next) reads unambiguously.
   ProcessAction.keep: Icons.bookmark_outline,
-  ProcessAction.reclarify: Icons.sweep,
+  ProcessAction.reclarify: Symbols.sweep,
   ProcessAction.next: Icons.check_circle_outline,
   ProcessAction.waitingFor: Icons.person_outlined,
   ProcessAction.someday: Icons.star_border,

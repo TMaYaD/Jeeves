@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/ritual.dart';
 import '../providers/outcome_filter_provider.dart';
@@ -151,10 +152,10 @@ class AppShell extends ConsumerWidget {
             // `push`, not `go`: the Inbox stays underneath the flow.
             AppTitleBarAction(
               key: const Key('inbox_clarify_action'),
-              // Sweeping the Inbox clear, one Capture at a time. Filled: in the
-              // title bar an outlined glyph names a place and a filled one
-              // names an act, and Clarify is an act.
-              icon: Icons.sweep,
+              // A tick with a list sweeping out beside it: the Inbox being
+              // cleared, one Capture at a time. Material Symbols, since the
+              // built-in `Icons` has no equivalent.
+              icon: Symbols.sweep,
               label: 'Clarify',
               onPressed: () => context.push(ClarifyInboxFlowScreen.routePath),
             ),

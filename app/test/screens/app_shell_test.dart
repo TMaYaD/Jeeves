@@ -19,6 +19,7 @@ import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/common/tag_cloud.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/nudge_banner.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/app_title_bar_test_helpers.dart';
 import '../test_helpers.dart';
@@ -895,16 +896,13 @@ void main() {
 
       // The sweep glyph is the Inbox being cleared, one Capture at a time.
       // The sliders glyph read as settings, which is not what this action does.
-      // Filled, because in the title bar an outlined glyph names a place and
-      // a filled one names an act — and Clarify is an act.
       expect(
         find.descendant(
           of: find.byKey(clarifyKey),
-          matching: find.byIcon(Icons.sweep),
+          matching: find.byIcon(Symbols.sweep),
         ),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.sweep_outlined), findsNothing);
       expect(find.byIcon(Icons.tune), findsNothing);
     });
 
