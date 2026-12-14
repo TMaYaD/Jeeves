@@ -24,7 +24,6 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
-import 'package:jeeves/providers/time_context_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -109,8 +108,8 @@ void main() {
     );
   }
 
-  test('a follow-up date hides the Waiting For Outcome from Next and Up Next '
-      'until the day starts, then it returns with no other write', () async {
+  test('a follow-up date keeps the Waiting For Outcome off Next until the day '
+      'starts, then it is on Next with no other write', () async {
     // Calendar-date arithmetic: `+ 24h` is still today in the first hour of a
     // fall-back DST day.
     final today = DateTime.now();
@@ -142,23 +141,17 @@ void main() {
             (v) => !v.contains(outcomeId)),
         isEmpty);
 
-    // Only now start the real elapsed time, 2 s before midnight, and re-arm the
-    // boundary timer against the new clock.
-    final stopwatch = Stopwatch()..start();
-    final start = midnight.subtract(const Duration(milliseconds: 2000));
-    clock = () => start.add(stopwatch.elapsed);
-    container.invalidate(timeContextBoundaryTickProvider);
-    expect(await ids(nextProvider, (v) => v.contains(outcomeId)), {outcomeId});
-    expect(
-        await ids(nextForFocusSessionPlanningProvider,
-            (v) => v.contains(outcomeId)),
-        {outcomeId});
-    expect(await ids(waitingForProvider, (v) => v.contains(outcomeId)),
-        contains(outcomeId));
+    // The day before the follow-up date the wait is on neither list, and on
+    // the day itself it is on Next — the date alone, with no further write.
+    final dayBefore = DateTime(midnight.year, midnight.month, midnight.day - 1);
+    expect((await db.todoDao.watchNext(followUpDay: dayBefore).first)
+        .map((t) => t.id), isNot(contains(outcomeId)));
+    expect((await db.todoDao.watchNext(followUpDay: midnight).first)
+        .map((t) => t.id), contains(outcomeId));
   });
 
-  test('no follow-up date: nothing is written and the Outcome is on Next at '
-      'once, as before', () async {
+  test('no follow-up date: nothing is written and the Outcome stays on '
+      'Waiting For only — never on Next', () async {
     startContainer();
     final outcomeId = await clarifyToWaitingFor(
       captureId: 'c1',
@@ -171,7 +164,11 @@ void main() {
         outcomeId: outcomeId, text: 'Chase', userId: _userId);
     expect((await db.actionDao.getCurrentAction(outcomeId))!.timeContext,
         isNull);
-    expect(await ids(nextProvider, (v) => v.contains(outcomeId)), {outcomeId});
+    // A wait with no follow-up date is on Waiting For only: the daily lists
+    // hold only what the user can act on today.
+    expect(await ids(nextProvider, (v) => v.contains(outcomeId)), isEmpty);
+    expect(await ids(waitingForProvider, (v) => v.contains(outcomeId)),
+        contains(outcomeId));
   });
 
   test('an Actionless Outcome re-routed with a date gets its title as the '

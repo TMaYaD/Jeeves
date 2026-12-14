@@ -963,82 +963,168 @@ void main() {
 
   });
 
-  group('TodoDao — watchNext (actionless+PersonBlocked exclusion)', () {
+  group('TodoDao — watchNext (the Follow-up rule)', () {
     // The Next List membership rule:
     //
     //   Next = intent='next' ∧ done_at IS NULL ∧
-    //          (has a current Action ∨ no PersonBlocker on the Outcome)
+    //          (no PersonBlocker ∨ Follow-up due)
     //
-    // The single excluded quadrant is actionless (no `actions` row with
-    // role='current') AND PersonBlocked (carries any Tag(type='person')) — that combination
-    // is a pure wait and surfaces only on Waiting For, not on the daily
-    // Next List. Cross-reference CONTEXT.md § Next / Waiting For and the
-    // refined rule at
-    // https://github.com/TMaYaD/Jeeves/pull/315#discussion_r3468901021.
+    // A wait — an Outcome carrying a Tag(type='person') — is on Waiting For
+    // only until its **Follow-up** is due: its current Action's Time context
+    // names a `from` date of today or earlier on the user's local calendar.
+    // Until then the Outcome is on neither list. Cross-reference
+    // CONTEXT.md § Next / Waiting For.
     late GtdDatabase db;
+
+    /// The day every case is read on.
+    final day = DateTime(2026, 12, 14);
 
     setUp(() => db = _openInMemory());
     tearDown(() async => db.close());
 
-    test('Q1: intent=next, has a current Action, no person-tag → on Next',
-        () async {
+    Future<Set<String>> nextIds({DateTime? on}) async =>
+        (await db.todoDao.watchNext(followUpDay: on ?? day).first)
+            .map((t) => t.id)
+            .toSet();
+
+    /// Gives the Outcome a current Action whose Time context is [context].
+    Future<void> seedActionWithTimeContext(
+      String outcomeId, {
+      TimeContext? context,
+    }) async {
+      await db.todoDao.setCurrentActionText(outcomeId, 'Chase it');
+      final action = (await db.actionDao.getCurrentAction(outcomeId))!;
+      await db.actionDao.setTimeContext(action.id, context);
+    }
+
+    /// Makes the Outcome a wait on [personTagId].
+    Future<void> seedWait(String outcomeId, String personTagId) async {
+      await _insertPersonTag(db, id: personTagId, name: 'Person $personTagId');
+      await db.tagDao.assignTag(outcomeId, personTagId, _userId);
+    }
+
+    test('no PersonBlocker, with a current Action → on Next', () async {
       await _insertTodo(db, id: 'q1', title: 'Buy milk');
       await db.todoDao.setCurrentActionText('q1', 'Buy milk');
 
-      final items = await db.todoDao.watchNext().first;
-      expect(items.map((t) => t.id), contains('q1'));
+      expect(await nextIds(), contains('q1'));
     });
 
-    test(
-        'Q2: intent=next, has a current Action, has person-tag → on Next '
-        '(actionable+PersonBlocked overlap)', () async {
-      // The "call Trixy for a follow up" case: PersonBlocker coexists with a
-      // doable current Action, so the Outcome belongs on Next AND on Waiting
-      // For. This PR must NOT exclude it from Next.
-      await _insertTodo(db, id: 'q2', title: 'Catch up with Trixy');
-      await db.todoDao.setCurrentActionText('q2', 'Call Trixy for a follow up');
-      await _insertPersonTag(db, id: 'q2-trixy', name: 'Trixy');
-      await db.tagDao.assignTag('q2', 'q2-trixy', _userId);
+    test('no PersonBlocker, Actionless → on Next', () async {
+      await _insertTodo(db, id: 'q2', title: 'Plan vacation');
 
-      final items = await db.todoDao.watchNext().first;
-      expect(items.map((t) => t.id), contains('q2'),
-          reason: 'actionable+PersonBlocked must remain on Next');
+      expect(await nextIds(), contains('q2'));
     });
 
-    test(
-        'Q3: intent=next, Actionless, no person-tag → on Next '
-        '(re-clarify candidate; still surfaces)', () async {
-      // An actionless Outcome with no PersonBlocker is on Next — the daily
-      // re-clarification surface will pick it up via getNeedsReview,
-      // but it remains a member of the Next List itself.
-      await _insertTodo(db, id: 'q3', title: 'Plan vacation');
+    test('PersonBlocked, Actionless → off Next (Waiting For only)', () async {
+      await _insertTodo(db, id: 'q3', title: 'Hear back from Dave');
+      await seedWait('q3', 'q3-dave');
 
-      final items = await db.todoDao.watchNext().first;
-      expect(items.map((t) => t.id), contains('q3'));
+      expect(await nextIds(), isNot(contains('q3')),
+          reason: 'a wait with nothing to do is on Waiting For only');
     });
 
-    test(
-        'Q4: intent=next, Actionless, has person-tag → NOT on Next '
-        '(pure wait — surfaces only on Waiting For)', () async {
-      // The excluded quadrant this PR introduces. Without a current Action
-      // the Outcome offers nothing the user can do today; its cadence
-      // belongs to the weekly Waiting For pass, not the daily Next List.
-      await _insertTodo(db, id: 'q4', title: 'Hear back from Dave');
-      await _insertPersonTag(db, id: 'q4-dave', name: 'Dave');
-      await db.tagDao.assignTag('q4', 'q4-dave', _userId);
-
-      final items = await db.todoDao.watchNext().first;
-      expect(items.any((t) => t.id == 'q4'), isFalse,
-          reason: 'actionless+PersonBlocked must be excluded from Next');
-    });
-
-    test(
-        'Q4 (tag-filtered): exclusion also applies under context-tag filter',
+    test('PersonBlocked, current Action, no Time context → off Next',
         () async {
-      // The tag-filtered path of watchNext must enforce the same
-      // exclusion as the unfiltered path; otherwise the actionless+
-      // PersonBlocked Outcome leaks onto Next the moment the user
-      // activates a context filter.
+      await _insertTodo(db, id: 'q4', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q4', 'Call Trixy');
+      await seedWait('q4', 'q4-trixy');
+
+      expect(await nextIds(), isNot(contains('q4')),
+          reason: 'a wait with no follow-up date is on Waiting For only');
+    });
+
+    test('PersonBlocked, a recurring window but no from-date → off Next',
+        () async {
+      await _insertTodo(db, id: 'q5', title: 'Catch up with Trixy');
+      await seedActionWithTimeContext('q5',
+          context: TimeContext.create(days: {2}));
+      await seedWait('q5', 'q5-trixy');
+
+      expect(await nextIds(), isNot(contains('q5')),
+          reason: 'a window says when, not that a follow-up is due');
+    });
+
+    test('PersonBlocked, a from-date in the future → off Next', () async {
+      await _insertTodo(db, id: 'q6', title: 'Catch up with Trixy');
+      await seedActionWithTimeContext(
+        'q6',
+        context: TimeContext.create(fromDate: DateTime(2026, 12, 15)),
+      );
+      await seedWait('q6', 'q6-trixy');
+
+      expect(await nextIds(), isNot(contains('q6')));
+    });
+
+    test('PersonBlocked, a from-date of today → on Next', () async {
+      await _insertTodo(db, id: 'q7', title: 'Catch up with Trixy');
+      await seedActionWithTimeContext(
+        'q7',
+        context: TimeContext.create(fromDate: DateTime(2026, 12, 14)),
+      );
+      await seedWait('q7', 'q7-trixy');
+
+      expect(await nextIds(), contains('q7'),
+          reason: 'the follow-up is due today');
+    });
+
+    test('PersonBlocked, a from-date in the past → on Next', () async {
+      await _insertTodo(db, id: 'q8', title: 'Catch up with Trixy');
+      await seedActionWithTimeContext(
+        'q8',
+        context: TimeContext.create(fromDate: DateTime(2026, 12, 1)),
+      );
+      await seedWait('q8', 'q8-trixy');
+
+      expect(await nextIds(), contains('q8'),
+          reason: 'the follow-up was due earlier and is still due');
+    });
+
+    test('a named time window governs: the wait stays off Next', () async {
+      // The Action names a window, so its Time context is ignored — even a
+      // stale one left on the row.
+      await _insertTodo(db, id: 'q9', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q9', 'Call Trixy');
+      await seedWait('q9', 'q9-trixy');
+      final action = (await db.actionDao.getCurrentAction('q9'))!;
+      await (db.update(db.actions)..where((a) => a.id.equals(action.id))).write(
+        ActionsCompanion(
+          timeWindowId: const Value('window-1'),
+          timeContext: const Value('{"from":"2026-12-01"}'),
+        ),
+      );
+
+      expect(await nextIds(), isNot(contains('q9')));
+    });
+
+    test('a malformed Time context leaves the wait off Next, no error',
+        () async {
+      await _insertTodo(db, id: 'q10', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q10', 'Call Trixy');
+      await seedWait('q10', 'q10-trixy');
+      final action = (await db.actionDao.getCurrentAction('q10'))!;
+      await (db.update(db.actions)..where((a) => a.id.equals(action.id))).write(
+        ActionsCompanion(timeContext: const Value('not json')),
+      );
+
+      expect(await nextIds(), isNot(contains('q10')),
+          reason: 'a value the app cannot read leaves the wait where it is');
+    });
+
+    test('removing the PersonBlocker returns the Outcome to Next', () async {
+      await _insertTodo(db, id: 'q11', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q11', 'Call Trixy');
+      await seedWait('q11', 'q11-trixy');
+      expect(await nextIds(), isNot(contains('q11')));
+
+      await (db.delete(db.todoTags)
+            ..where((tt) => tt.todoId.equals('q11')))
+          .go();
+
+      expect(await nextIds(), contains('q11'));
+    });
+
+    test('the rule holds under a context-tag filter', () async {
       const ctxTagId = 'ctx-home';
       await db.tagDao.upsertTag(const TagsCompanion(
         id: Value(ctxTagId),
@@ -1047,26 +1133,29 @@ void main() {
         userId: Value(_userId),
       ));
 
-      // q4f: actionless + person-tagged + context-tagged → must NOT appear.
-      await _insertTodo(db, id: 'q4f', title: 'Hear back from Dave');
-      await _insertPersonTag(db, id: 'q4f-dave', name: 'Dave-f');
-      await db.tagDao.assignTag('q4f', 'q4f-dave', _userId);
-      await db.tagDao.assignTag('q4f', ctxTagId, _userId);
+      // A wait whose follow-up is not due stays off the filtered Next.
+      await _insertTodo(db, id: 'q12', title: 'Hear back from Dave');
+      await db.todoDao.setCurrentActionText('q12', 'Email Dave');
+      await seedWait('q12', 'q12-dave');
+      await db.tagDao.assignTag('q12', ctxTagId, _userId);
 
-      // q2f: actionable + person-tagged + context-tagged → must appear.
-      await _insertTodo(db, id: 'q2f', title: 'Catch up with Trixy');
-      await db.todoDao.setCurrentActionText('q2f', 'Call Trixy');
-      await _insertPersonTag(db, id: 'q2f-trixy', name: 'Trixy-f');
-      await db.tagDao.assignTag('q2f', 'q2f-trixy', _userId);
-      await db.tagDao.assignTag('q2f', ctxTagId, _userId);
+      // The same wait on its follow-up day is on the filtered Next.
+      await _insertTodo(db, id: 'q13', title: 'Catch up with Trixy');
+      await seedActionWithTimeContext(
+        'q13',
+        context: TimeContext.create(fromDate: DateTime(2026, 12, 14)),
+      );
+      await seedWait('q13', 'q13-trixy');
+      await db.tagDao.assignTag('q13', ctxTagId, _userId);
 
-      final items =
-          await db.todoDao.watchNext(tagIds: {ctxTagId}).first;
-      final ids = items.map((t) => t.id).toSet();
-      expect(ids, contains('q2f'),
-          reason: 'actionable+PersonBlocked stays on filtered Next');
-      expect(ids, isNot(contains('q4f')),
-          reason: 'actionless+PersonBlocked excluded from filtered Next too');
+      final ids = (await db.todoDao
+              .watchNext(tagIds: {ctxTagId}, followUpDay: day)
+              .first)
+          .map((t) => t.id)
+          .toSet();
+      expect(ids, isNot(contains('q12')),
+          reason: 'the filtered Next follows the same rule');
+      expect(ids, contains('q13'));
     });
 
   });

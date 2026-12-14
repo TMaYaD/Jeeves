@@ -1909,9 +1909,9 @@ void main() {
     });
 
     test(
-        'starting a sprint on an Actionless person-blocked Outcome moves it '
-        'onto Next: the Next stream re-emits once the title Action exists '
-        '(#711)', () async {
+        'starting a sprint on an Actionless person-blocked Outcome creates the '
+        'title Action and re-emits Next, but the wait stays off Next until '
+        'its Follow-up is due (#711)', () async {
       await _insertTodo(db, id: 'X', title: 'Call Trixy');
       await tagPerson('X');
       final sessionId = await openWith(['X']);
@@ -1929,7 +1929,13 @@ void main() {
           .setCurrentTask(sessionId: sessionId, taskId: 'X', now: anchorAt);
       await pumpEventQueue();
 
-      expect(emissions.last, ['X']);
+      // The title Action exists …
+      expect((await db.actionDao.getCurrentAction('X'))?.actionText,
+          'Call Trixy');
+      // … the Next stream re-emitted …
+      expect(emissions.length, greaterThan(1));
+      // … and the wait is still not on Next: its Follow-up is not due.
+      expect(emissions.last, isEmpty);
     });
 
     test('an Actionless off-Plan Outcome engaged ad hoc also gets its title',

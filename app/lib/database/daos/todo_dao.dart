@@ -24,6 +24,49 @@ import 'time_log_dao.dart' show TimeLogDao;
 
 part 'todo_dao.g.dart';
 
+/// The user's local calendar day — the day a **Follow-up** falls due on.
+///
+/// The read methods that decide Next membership take the day as an argument
+/// and fall back to this, so a caller that knows the day (the app clock) and
+/// one that does not (a plain read) answer the same question.
+DateTime localToday() {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day);
+}
+
+/// Next's PersonBlocker arm (CONTEXT.md § Next): the Outcome waits on no
+/// Person, or its **Follow-up** is due.
+///
+/// A wait — a PersonBlocked Outcome — is on Waiting For only until its
+/// Follow-up is due. The Follow-up is due when the Outcome's current Action
+/// has no named time window and its Time context's `from` date is today or
+/// earlier on the user's local calendar: the same from-date the follow-up
+/// notification uses (#692).
+///
+/// The stored Time context is canonical JSON whose `from` is `YYYY-MM-DD`
+/// (models/time_context.dart), so the comparison against the caller's day is
+/// a comparison of two date keys.
+///
+/// Binds one `?`: the local day as `YYYY-MM-DD`. The `CASE` is required:
+/// `json_extract` raises on malformed JSON and SQLite does not promise to
+/// short-circuit `AND`, so one bad stored value would otherwise fail the
+/// whole query. A value the app cannot read leaves the wait on Waiting For.
+String nextPersonArmSql(String outcome) => '''
+(
+  NOT EXISTS (
+    SELECT 1 FROM todo_tags tt
+    JOIN tags tg ON tg.id = tt.tag_id
+    WHERE tt.todo_id = $outcome.id AND tg.type = 'person'
+  )
+  OR EXISTS (
+    SELECT 1 FROM actions fu
+    WHERE fu.outcome_id = $outcome.id AND fu.role = 'current'
+      AND fu.time_window_id IS NULL
+      AND (CASE WHEN json_valid(fu.time_context)
+                THEN json_extract(fu.time_context, '\$.from') END) <= ?
+  )
+)''';
+
 @DriftAccessor(tables: [Todos, Tags, TodoTags, Actions])
 class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
   TodoDao(super.db);
@@ -236,20 +279,6 @@ EXISTS (
   WHERE actions.outcome_id = todos.id AND actions.role = 'current'
 )''';
 
-  /// SQL fragment excluding the actionless+PersonBlocked quadrant from the
-  /// Next List. See [watchNext] for the precise rule; pulled out as a
-  /// constant so the predicate is named and shared with any future caller
-  /// that needs the same exclusion shape.
-  static const _excludeActionlessPersonBlockedClause = '''
-(
-  $_hasCurrentActionClause
-  OR NOT EXISTS (
-    SELECT 1 FROM todo_tags tt
-    JOIN tags tg ON tg.id = tt.tag_id
-    WHERE tt.todo_id = todos.id AND tg.type = 'person'
-  )
-)''';
-
   /// SQL fragment for "the Outcome carries **all** of these Labels".
   ///
   /// The `COUNT(DISTINCT tag_id) = n` shape over `todo_tags` is the single
@@ -276,35 +305,39 @@ EXISTS (
   /// filter ever needs to change (ANY-of-tags, null-handling on the join, …)
   /// the change happens here, once.
   ///
-  /// When [excludeActionlessPersonBlocked] is true the query additionally
-  /// strips the (no current Action) ∧ (carries Tag(type='person')) quadrant
-  /// — used by [watchNext] to enforce the precise Next List rule.
-  /// Off by default so other lists (Someday/Maybe, …) keep their semantics.
+  /// When [nextFollowUpDay] is given the query also applies Next's
+  /// PersonBlocker arm ([nextPersonArmSql]): the Outcome is on Next only when
+  /// it waits on no Person or its **Follow-up** is due on that day. The day
+  /// binds one variable, after the intent and tag variables.
+  /// Null by default so other lists (Someday/Maybe, …) keep their semantics.
   ///
   /// Watches `todos` always and `todo_tags` when a tag filter is supplied, so
-  /// the stream re-emits when either side changes. The exclusion clause also
+  /// the stream re-emits when either side changes. The PersonBlocker arm also
   /// reads `tags` (for `tg.type = 'person'`) and `actions` (for the current
   /// Action); both are added to `readsFrom` when active, so an Action written
   /// here or synced in from another device re-emits the list.
   Stream<List<Todo>> _watchByIntentAndTags({
     required Intent intent,
     Set<String> tagIds = const {},
-    bool excludeActionlessPersonBlocked = false,
+    DateTime? nextFollowUpDay,
   }) {
     final intentVar = Variable(intent.value);
-    final extraWhere = excludeActionlessPersonBlocked
-        ? ' AND $_excludeActionlessPersonBlockedClause'
-        : '';
+    final extraWhere = nextFollowUpDay == null
+        ? ''
+        : ' AND ${nextPersonArmSql('todos')}';
+    final followUpVar = nextFollowUpDay == null
+        ? null
+        : Variable<String>(TimeContext.dateKey(nextFollowUpDay));
     if (tagIds.isEmpty) {
       return customSelect(
         'SELECT ${todoProjectionSql('todos')} FROM todos '
         'WHERE done_at IS NULL AND intent = ?'
         '$extraWhere '
         'ORDER BY created_at',
-        variables: [intentVar],
-        readsFrom: excludeActionlessPersonBlocked
-            ? {todos, todoTags, tags, actions}
-            : {todos, actions},
+        variables: [intentVar, ?followUpVar],
+        readsFrom: nextFollowUpDay == null
+            ? {todos, actions}
+            : {todos, todoTags, tags, actions},
       ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
     }
     final n = tagIds.length;
@@ -318,10 +351,14 @@ EXISTS (
       '       AND tag_id IN ($placeholders)) = $n'
       '$extraWhere '
       'ORDER BY todos.created_at',
-      variables: [intentVar, ...tagIds.map(Variable.new)],
-      readsFrom: excludeActionlessPersonBlocked
-          ? {todos, todoTags, tags, actions}
-          : {todos, todoTags, actions},
+      variables: [
+        intentVar,
+        ...tagIds.map(Variable.new),
+        ?followUpVar,
+      ],
+      readsFrom: nextFollowUpDay == null
+          ? {todos, todoTags, actions}
+          : {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -331,28 +368,36 @@ EXISTS (
   ///
   /// ```text
   /// done_at IS NULL ∧
-  ///   (intent='maybe' ∨ (intent='next' ∧ actionless ∧ PersonBlocked))
+  ///   (intent='maybe' ∨ (intent='next' ∧ PersonBlocked ∧ Follow-up not due))
   /// ```
   ///
-  /// The second branch is exactly the quadrant [watchNext] strips: it is on
-  /// Waiting For and not on Next. Done and trashed Outcomes are excluded by
-  /// `done_at` and by the Intent test; Inbox Captures are not Outcomes and
-  /// never appear here.
+  /// The second branch is exactly the set [watchNext] leaves out: a wait
+  /// whose **Follow-up** is not due is on Waiting For and not on Next. Done
+  /// and trashed Outcomes are excluded by `done_at` and by the Intent test;
+  /// Inbox Captures are not Outcomes and never appear here.
+  ///
+  /// [followUpDay] is the local day the Follow-up is due on; it defaults to
+  /// today. The day binds the first variable, before the tag variables.
   ///
   /// When [tagIds] is non-empty only Outcomes carrying **all** of those
   /// Labels are offered (AND semantics), the same rule every other filtered
   /// list follows.
   Stream<List<Todo>> watchOffUpNextPlanningCandidates({
     Set<String> tagIds = const {},
+    DateTime? followUpDay,
   }) {
+    final day = followUpDay ?? localToday();
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE done_at IS NULL AND ("
       "intent = 'maybe' OR "
-      "(intent = 'next' AND NOT $_excludeActionlessPersonBlockedClause)) "
+      "(intent = 'next' AND NOT ${nextPersonArmSql('todos')})) "
       '${_carriesAllTagsSql(tagIds)}'
       'ORDER BY created_at',
-      variables: tagIds.map(Variable.new).toList(),
+      variables: [
+        Variable<String>(TimeContext.dateKey(day)),
+        ...tagIds.map(Variable.new),
+      ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
@@ -363,31 +408,29 @@ EXISTS (
   ///
   /// ```text
   /// Next = intent='next' ∧ done_at IS NULL ∧
-  ///        (has a current Action ∨ no PersonBlocker on the Outcome)
+  ///        (no PersonBlocker ∨ Follow-up due)
   /// ```
   ///
-  /// "Has a current Action" is answered from the `actions` table — an
-  /// `actions` row for this Outcome with `role='current'` (ADR-0001 story 3).
-  /// The List still *contains* Outcomes; only the predicate's evidence source
-  /// is the Action entity.
+  /// A wait — an Outcome carrying a `Tag(type='person')` — is on Waiting For
+  /// only until its **Follow-up** is due: its current Action's Time context
+  /// has a `from` date of today or earlier on the user's local calendar.
+  /// Until then the Outcome is on neither list, so the daily lists hold only
+  /// what the user can act on today. See CONTEXT.md § Next / Waiting For.
   ///
-  /// The single excluded quadrant is **actionless** (no current Action row)
-  /// **AND** PersonBlocked (carries any `Tag(type='person')`)
-  /// — that combination is a pure wait and surfaces only on Waiting For. An
-  /// Outcome with a current Action belongs
-  /// on Next regardless of any PersonBlocker: `"call Trixy for a follow up"`
-  /// is doable and eligible for engagement; it also surfaces under Waiting
-  /// For. This overlap is by design — see CONTEXT.md § Next / Waiting For.
+  /// [followUpDay] is the local day the Follow-up is due on; it defaults to
+  /// today, so a plain read answers for the user's current day.
   ///
-  /// The earlier `intent != 'maybe'` formulation admitted `intent='trash'`
-  /// rows (#278). When [tagIds] is non-empty only todos carrying **all**
-  /// specified tags are returned (AND semantics); the actionless+
-  /// PersonBlocked exclusion applies under tag-filtering too.
-  Stream<List<Todo>> watchNext({Set<String> tagIds = const {}}) {
+  /// When [tagIds] is non-empty only todos carrying **all** specified
+  /// tags are returned (AND semantics); the PersonBlocker arm applies under
+  /// tag-filtering too.
+  Stream<List<Todo>> watchNext({
+    Set<String> tagIds = const {},
+    DateTime? followUpDay,
+  }) {
     return _watchByIntentAndTags(
       intent: Intent.next,
       tagIds: tagIds,
-      excludeActionlessPersonBlocked: true,
+      nextFollowUpDay: followUpDay ?? localToday(),
     );
   }
 
@@ -1019,10 +1062,15 @@ AND (
   )
 )''';
 
-  /// One-shot snapshot of active next-action todos that carry **no** person-
-  /// typed tag. Used by the Weekly Review wizard's Next step; the
-  /// person-tag exclusion keeps it disjoint from Waiting For's snapshot so
-  /// each task surfaces in at most one wizard step.
+  /// One-shot snapshot of **Next minus Waiting For**: the active next-action
+  /// Outcomes that carry **no** person-typed tag.
+  ///
+  /// The Weekly Review wizard's Next step takes this. The wizard loads every
+  /// step's snapshot when the ceremony starts, and its Waiting For step
+  /// already reviews every wait — so the Next step must leave the waits out,
+  /// or a due **Follow-up** would be reviewed twice. Under Next's rule that
+  /// set is exactly "Intent next, not done, no PersonBlocker", so the query
+  /// is right as it is.
   Future<List<Todo>> getNextExcludingPersonTagged() {
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
