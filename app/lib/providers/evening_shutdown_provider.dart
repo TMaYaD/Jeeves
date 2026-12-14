@@ -236,6 +236,7 @@ class EveningShutdownState {
     this.currentStep = 0,
     this.dispositions = const {},
     this.deferredTimes = const {},
+    this.heldLoggedMinutesByOutcomeId = const {},
     this.moreWorkVerdictOutcomeIds = const {},
     this.unfinishedNav = const SnapshotNav<Todo>(),
     this.startedSessionId,
@@ -270,6 +271,16 @@ class EveningShutdownState {
   /// was never written.
   final Map<String, DeferredActionTime> deferredTimes;
 
+  /// The durations typed with a Disposition, keyed by Outcome id.
+  ///
+  /// Held in memory: [EveningShutdownNotifier.closeDay] writes them, in the
+  /// same transaction as the Disposition they belong to — one closed TimeLog
+  /// of that many minutes, on the Outcome's current Action. An id is present
+  /// only while its Disposition carries a duration: a choice the user replaces
+  /// takes the duration with it, and there is nothing to undo, because the
+  /// duration was never written.
+  final Map<String, int> heldLoggedMinutesByOutcomeId;
+
   /// The Outcome ids whose Disposition is a held "more work later" verdict.
   ///
   /// A verdict given during the day holds a `rollover`, but whether that
@@ -287,6 +298,7 @@ class EveningShutdownState {
     int? currentStep,
     Map<String, String>? dispositions,
     Map<String, DeferredActionTime>? deferredTimes,
+    Map<String, int>? heldLoggedMinutesByOutcomeId,
     Set<String>? moreWorkVerdictOutcomeIds,
     SnapshotNav<Todo>? unfinishedNav,
     String? startedSessionId,
@@ -298,6 +310,8 @@ class EveningShutdownState {
         currentStep: currentStep ?? this.currentStep,
         dispositions: dispositions ?? this.dispositions,
         deferredTimes: deferredTimes ?? this.deferredTimes,
+        heldLoggedMinutesByOutcomeId:
+            heldLoggedMinutesByOutcomeId ?? this.heldLoggedMinutesByOutcomeId,
         moreWorkVerdictOutcomeIds:
             moreWorkVerdictOutcomeIds ?? this.moreWorkVerdictOutcomeIds,
         unfinishedNav: unfinishedNav ?? this.unfinishedNav,
@@ -422,20 +436,29 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   // ---- Task disposition (in-memory) ------------------------------------------
 
   /// Marks [id] for rollover into tomorrow's session and advances the index.
-  void rolloverTask(String id) {
-    _setDisposition(id, _kDispRollover);
+  ///
+  /// [loggedMinutes] is the time the user typed with this choice; it is held
+  /// with the Disposition and written at Close Day.
+  void rolloverTask(String id, {int? loggedMinutes}) {
+    _setDisposition(id, _kDispRollover, loggedMinutes: loggedMinutes);
     nextUnfinishedTask();
   }
 
   /// Marks [id] to remain in Next and advances the index.
-  void returnToNext(String id) {
-    _setDisposition(id, _kDispLeave);
+  ///
+  /// [loggedMinutes] is the time the user typed with this choice; it is held
+  /// with the Disposition and written at Close Day.
+  void returnToNext(String id, {int? loggedMinutes}) {
+    _setDisposition(id, _kDispLeave, loggedMinutes: loggedMinutes);
     nextUnfinishedTask();
   }
 
   /// Marks [id] to defer to Someday/Maybe and advances the index.
-  void deferTask(String id) {
-    _setDisposition(id, _kDispMaybe);
+  ///
+  /// [loggedMinutes] is the time the user typed with this choice; it is held
+  /// with the Disposition and written at Close Day.
+  void deferTask(String id, {int? loggedMinutes}) {
+    _setDisposition(id, _kDispMaybe, loggedMinutes: loggedMinutes);
     nextUnfinishedTask();
   }
 
@@ -443,16 +466,19 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// time opens, and the time is written at Close Day.
   ///
   /// The time is held with the Disposition, not written now — so a user who
-  /// goes back and chooses differently has nothing to undo.
+  /// goes back and chooses differently has nothing to undo. A duration typed
+  /// with it ([loggedMinutes]) is held the same way.
   void deferUntilTime(
     String id, {
     required String actionId,
     required ActionTimeDraft time,
+    int? loggedMinutes,
   }) {
     _setDisposition(
       id,
       _kDispLeave,
       deferredTime: (actionId: actionId, time: time),
+      loggedMinutes: loggedMinutes,
     );
     nextUnfinishedTask();
   }
@@ -481,6 +507,9 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     if (disposition != null) dispositions[id] = disposition;
     // The verdict answers for the Outcome, so a time held for it goes with it.
     final deferredTimes = {...state.deferredTimes}..remove(id);
+    // A duration typed with a held Disposition goes with it too: Done logs
+    // its own time at once, so it holds none.
+    final loggedMinutes = {...state.heldLoggedMinutesByOutcomeId}..remove(id);
 
     final moreWork = {...state.moreWorkVerdictOutcomeIds};
     if (verdict == RoutingKind.nextAction) {
@@ -499,6 +528,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     state = state.copyWith(
       dispositions: dispositions,
       deferredTimes: deferredTimes,
+      heldLoggedMinutesByOutcomeId: loggedMinutes,
       moreWorkVerdictOutcomeIds: moreWork,
       unfinishedNav: nav.copyWith(items: items, index: index),
     );
@@ -509,6 +539,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     String id,
     String disposition, {
     DeferredActionTime? deferredTime,
+    int? loggedMinutes,
   }) {
     // A Disposition the user tapped is theirs: it leaves the set of held
     // "more work later" verdicts, so Close Day never changes it.
@@ -518,9 +549,14 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     // Nothing has to be undone — the time was never written.
     final deferred = {...state.deferredTimes}..remove(id);
     if (deferredTime != null) deferred[id] = deferredTime;
+    // The duration typed with this choice is held the same way, so going back
+    // and choosing again leaves nothing behind.
+    final held = {...state.heldLoggedMinutesByOutcomeId}..remove(id);
+    if ((loggedMinutes ?? 0) > 0) held[id] = loggedMinutes!;
     state = state.copyWith(
       dispositions: {...state.dispositions, id: disposition},
       deferredTimes: deferred,
+      heldLoggedMinutesByOutcomeId: held,
       moreWorkVerdictOutcomeIds: moreWork,
     );
   }
@@ -665,6 +701,8 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         // The times chosen with those Dispositions, written in the same
         // transaction as the Dispositions themselves.
         deferredTimes: state.deferredTimes,
+        // The durations typed with those Dispositions, written the same way.
+        loggedMinutes: state.heldLoggedMinutesByOutcomeId,
         now: now,
       );
     }

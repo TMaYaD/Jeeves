@@ -1227,6 +1227,123 @@ void main() {
     });
   });
 
+  // ---------------------------------------------------------------------------
+  // A time spent typed with the Disposition (#1348).
+  // ---------------------------------------------------------------------------
+
+  group('A time spent typed with the Disposition', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+
+    setUp(() {
+      db = GtdDatabase(NativeDatabase.memory());
+      container = _container(db);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    Map<String, int> held() =>
+        container.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId;
+
+    test('every Disposition holds the minutes with it', () async {
+      await _insertTodo(db, id: 't1');
+      await _insertTodo(db, id: 't2');
+      await _insertTodo(db, id: 't3');
+      await _insertTodo(db, id: 't4');
+      await _seedNextMove(db, 't1');
+      await _seedNextMove(db, 't4');
+      await _openSessionWith(db, ['t1', 't2', 't3', 't4']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+      notifier.returnToNext('t2', loggedMinutes: 30);
+      notifier.deferTask('t3', loggedMinutes: 20);
+      notifier.deferUntilTime(
+        't4',
+        actionId: 'cur-t4',
+        time: OneTimeDraft(TimeContext.create(days: {4})!),
+        loggedMinutes: 10,
+      );
+
+      expect(held(), {'t1': 40, 't2': 30, 't3': 20, 't4': 10});
+    });
+
+    test('choosing again without minutes drops the ones held', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+      notifier.previousUnfinishedTask();
+      notifier.rolloverTask('t1');
+
+      expect(held(), isEmpty,
+          reason: "a choice without a duration takes the duration with it");
+    });
+
+    test('choosing again with other minutes replaces them', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+      notifier.previousUnfinishedTask();
+      notifier.rolloverTask('t1', loggedMinutes: 25);
+
+      expect(held(), {'t1': 25});
+    });
+
+    test('recordVerdict drops them', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+      notifier.recordVerdict('t1', RoutingKind.nextAction);
+
+      expect(held(), isEmpty,
+          reason: 'Done logs its own time at once, so it holds none');
+    });
+
+    test('closeDay writes them — one row each — and resets the state',
+        () async {
+      await _insertTodo(db, id: 't1');
+      await _insertTodo(db, id: 't2');
+      await _seedNextMove(db, 't1');
+      await _openSessionWith(db, ['t1', 't2']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+      notifier.deferTask('t2', loggedMinutes: 15);
+
+      await notifier.closeDay();
+
+      final logs = await db.select(db.timeLogs).get();
+      expect(logs, hasLength(2));
+      final forT1 = logs.firstWhere((l) => l.taskId == 't1');
+      expect(forT1.endedAt, isNotNull);
+      expect(await db.timeLogDao.totalMinutesForTask('t1'), 40);
+      expect(await db.timeLogDao.totalMinutesForTask('t2'), 15);
+      expect(held(), isEmpty, reason: 'the state is reset at Close Day');
+    });
+  });
+
   group('EveningShutdownNotifier.recordVerdict', () {
     late GtdDatabase db;
     late ProviderContainer container;
