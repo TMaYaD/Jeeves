@@ -18,10 +18,10 @@ library;
 
 import 'dart:convert';
 
-/// The day the week starts on: Monday.
+/// The day the week starts on when a Habit has no start date: Monday.
 ///
-/// A code constant, because only the day the user chose is stored. Changing
-/// this later needs a migration of no rows.
+/// A code constant, because a weekday is only stored when the user chose a
+/// start date. Changing this later needs a migration of no rows.
 const int habitWeekStartsOn = DateTime.monday;
 
 /// The five repeat rules a Habit can carry, and the strings they are stored
@@ -422,26 +422,123 @@ DateTime? habitDateFromDayKey(String dayKey) {
 
 /// The first day [commitment] governs.
 ///
-/// - the day it was chosen, for the daily kinds;
-/// - the Monday of that week, for a per-week commitment;
-/// - the first day of that month, for a per-month commitment.
+/// - the start date the user chose, when it is after the day the rule was
+///   chosen: the Habit is not asked for anything before that day;
+/// - the first day of the period that holds the chosen day, for a per-week
+///   or per-month commitment: the weeks and months are the ones the start
+///   date anchors;
+/// - the chosen day, for the daily kinds.
 DateTime effectiveStartOf(HabitCommitment commitment) {
   final chosen = habitDateFromDayKey(commitment.chosenOn)!;
+  final start = _startDayOf(commitment);
+  if (start != null && start.isAfter(chosen)) return start;
   switch (commitment.repeatKind) {
     case HabitRepeatKind.timesPerWeek:
-      final offset = (chosen.weekday - habitWeekStartsOn + 7) % 7;
-      // Calendar arithmetic, not elapsed time: a clock change inside the week
-      // would otherwise land on the wrong day.
-      final monday = DateTime.utc(chosen.year, chosen.month, chosen.day - offset);
-      return DateTime.utc(monday.year, monday.month, monday.day);
     case HabitRepeatKind.timesPerMonth:
-      return DateTime.utc(chosen.year, chosen.month);
+      return periodStartOf(commitment, chosen);
     case HabitRepeatKind.everyDay:
     case HabitRepeatKind.chosenWeekdays:
     case HabitRepeatKind.everyNDays:
       return chosen;
   }
 }
+
+/// The start date of [commitment] as a UTC calendar day, or null when it has
+/// none.
+DateTime? _startDayOf(HabitCommitment commitment) {
+  final startsOn = commitment.startsOn;
+  if (startsOn == null) return null;
+  return habitDateFromDayKey(startsOn);
+}
+
+/// The weekday the periods of a per-week [commitment] begin on.
+///
+/// The weekday of its start date, or Monday when it has no start date.
+int _anchorWeekdayOf(HabitCommitment commitment) {
+  final start = _startDayOf(commitment);
+  return start == null ? habitWeekStartsOn : start.weekday;
+}
+
+/// The day of the month the periods of a per-month [commitment] begin on.
+///
+/// The day of the month of its start date, or the first when it has none.
+int _anchorDayOfMonthOf(HabitCommitment commitment) {
+  final start = _startDayOf(commitment);
+  return start == null ? 1 : start.day;
+}
+
+/// The first day of the month [year]-[month] that a period beginning on the
+/// [anchorDay] of the month begins on.
+///
+/// A month with fewer days than the anchor has no such day, so the period
+/// begins on its last day instead: a period beginning on the 31st begins on
+/// the 28th of February.
+DateTime _monthBegin(int year, int month, int anchorDay) {
+  final normalised = DateTime.utc(year, month, 1);
+  final lastDay = DateTime.utc(normalised.year, normalised.month + 1, 0).day;
+  return DateTime.utc(
+    normalised.year,
+    normalised.month,
+    anchorDay > lastDay ? lastDay : anchorDay,
+  );
+}
+
+/// The first day of the period of [commitment] that holds [day].
+///
+/// A per-week commitment's periods begin on the weekday of its start date; a
+/// per-month commitment's begin on the day of the month of its start date,
+/// clamped to the last day of a shorter month. Without a start date the
+/// weeks are calendar weeks (Monday to Sunday) and the months are calendar
+/// months.
+///
+/// A day-based commitment has no period: the day is its own.
+DateTime periodStartOf(HabitCommitment commitment, DateTime day) {
+  final target = _utcDayOf(day);
+  switch (commitment.repeatKind) {
+    case HabitRepeatKind.timesPerWeek:
+      final offset = (target.weekday - _anchorWeekdayOf(commitment) + 7) % 7;
+      // Calendar arithmetic on the parts: DateTime.utc rolls a day below 1
+      // into the previous month.
+      return DateTime.utc(target.year, target.month, target.day - offset);
+    case HabitRepeatKind.timesPerMonth:
+      final anchorDay = _anchorDayOfMonthOf(commitment);
+      final begin = _monthBegin(target.year, target.month, anchorDay);
+      if (!target.isBefore(begin)) return begin;
+      // The day is before this month's beginning, so the period began in the
+      // month before.
+      return _monthBegin(target.year, target.month - 1, anchorDay);
+    case HabitRepeatKind.everyDay:
+    case HabitRepeatKind.chosenWeekdays:
+    case HabitRepeatKind.everyNDays:
+      return target;
+  }
+}
+
+/// The last day of the period of [commitment] that holds [day], or null for a
+/// kind that is judged a day at a time.
+///
+/// A per-week period ends the day before the next one begins; a per-month
+/// period ends the day before the next month begins.
+DateTime? periodEndOf(HabitCommitment commitment, DateTime day) {
+  switch (commitment.repeatKind) {
+    case HabitRepeatKind.timesPerWeek:
+      final start = periodStartOf(commitment, day);
+      return DateTime.utc(start.year, start.month, start.day + 6);
+    case HabitRepeatKind.timesPerMonth:
+      final start = periodStartOf(commitment, day);
+      final next = _monthBegin(
+          start.year, start.month + 1, _anchorDayOfMonthOf(commitment));
+      return DateTime.utc(next.year, next.month, next.day - 1);
+    case HabitRepeatKind.everyDay:
+    case HabitRepeatKind.chosenWeekdays:
+    case HabitRepeatKind.everyNDays:
+      return null;
+  }
+}
+
+/// The UTC calendar day with the same year, month and day as [date].
+DateTime _utcDayOf(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day);
 
 /// The first day each commitment governs, by commitment id.
 ///
@@ -482,7 +579,7 @@ Map<String, DateTime> effectiveStartsOf(List<HabitCommitment> commitments) {
           }
         }
         if (governing == null) continue;
-        final periodEnd = _periodEndOf(governing, day);
+        final periodEnd = periodEndOf(governing, day);
         if (periodEnd != null && periodEnd.isBefore(chosen)) lockedThrough = day;
       }
       if (!lockedThrough.isBefore(start)) {
@@ -493,22 +590,6 @@ Map<String, DateTime> effectiveStartsOf(List<HabitCommitment> commitments) {
     starts[commitment.id] = start;
   }
   return starts;
-}
-
-/// The last day of the period of [commitment] that holds [day], or null for a
-/// kind that is judged a day at a time.
-DateTime? _periodEndOf(HabitCommitment commitment, DateTime day) {
-  switch (commitment.repeatKind) {
-    case HabitRepeatKind.timesPerWeek:
-      final offset = (day.weekday - habitWeekStartsOn + 7) % 7;
-      return DateTime.utc(day.year, day.month, day.day - offset + 6);
-    case HabitRepeatKind.timesPerMonth:
-      return DateTime.utc(day.year, day.month + 1, 0);
-    case HabitRepeatKind.everyDay:
-    case HabitRepeatKind.chosenWeekdays:
-    case HabitRepeatKind.everyNDays:
-      return null;
-  }
 }
 
 /// The commitment in force on [dayKey], or null when there is none yet.

@@ -8,6 +8,7 @@ HabitCommitment commitment({
   List<int>? chosenWeekdays,
   int? timesPerPeriod,
   int? intervalDays,
+  String? startsOn,
 }) {
   return HabitCommitment(
     id: 'c',
@@ -18,6 +19,7 @@ HabitCommitment commitment({
     chosenWeekdays: chosenWeekdays,
     timesPerPeriod: timesPerPeriod,
     intervalDays: intervalDays,
+    startsOn: startsOn,
   );
 }
 
@@ -208,6 +210,97 @@ void main() {
 
     test('a day-based commitment has no period', () {
       expect(periodSpan(commitment(), utcDay(2026, 11, 16)), isNull);
+    });
+  });
+
+  group('a start date', () {
+    test('every N days counts from it, and not before it', () {
+      // 2026-12-21 is a Monday.
+      final c = commitment(
+        repeatKind: HabitRepeatKind.everyNDays,
+        intervalDays: 5,
+        chosenOn: '2026-12-21',
+        startsOn: '2026-12-21',
+      );
+      expect(isDueOn(c, utcDay(2026, 12, 20)), isFalse);
+      expect(isDueOn(c, utcDay(2026, 12, 21)), isTrue);
+      expect(isDueOn(c, utcDay(2026, 12, 22)), isFalse);
+      expect(isDueOn(c, utcDay(2026, 12, 26)), isTrue);
+      expect(isDueOn(c, utcDay(2026, 12, 31)), isTrue);
+    });
+
+    test('a start date in the past keeps its own phase', () {
+      // The rule was chosen on the 14th, so the 14th is not due; the 15th is.
+      final c = commitment(
+        repeatKind: HabitRepeatKind.everyNDays,
+        intervalDays: 5,
+        chosenOn: '2026-12-14',
+        startsOn: '2026-12-10',
+      );
+      expect(isDueOn(c, utcDay(2026, 12, 14)), isFalse);
+      expect(isDueOn(c, utcDay(2026, 12, 15)), isTrue);
+      expect(isDueOn(c, utcDay(2026, 12, 20)), isTrue);
+      expect(isDueOn(c, utcDay(2026, 12, 25)), isTrue);
+    });
+
+    test('a week runs from the weekday of the start date', () {
+      // 2026-12-16 is a Wednesday.
+      final c = commitment(
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-12-16',
+        startsOn: '2026-12-16',
+      );
+      final span = periodSpan(c, utcDay(2026, 12, 20))!;
+      expect(span.start, utcDay(2026, 12, 16));
+      expect(span.end, utcDay(2026, 12, 22));
+      expect(span.dayCount, 7);
+    });
+
+    test('a month runs from the day of the month of the start date', () {
+      final c = commitment(
+        repeatKind: HabitRepeatKind.timesPerMonth,
+        timesPerPeriod: 1,
+        chosenOn: '2026-12-25',
+        startsOn: '2027-01-05',
+      );
+      final span = periodSpan(c, utcDay(2027, 1, 20))!;
+      expect(span.start, utcDay(2027, 1, 5));
+      expect(span.end, utcDay(2027, 2, 4));
+    });
+
+    test('a month shorter than the start day holds the period to its last '
+        'day', () {
+      // February 2027 has 28 days, so the period that begins on the 31st
+      // begins on the 28th, and runs to the day before the 31st of March.
+      final c = commitment(
+        repeatKind: HabitRepeatKind.timesPerMonth,
+        timesPerPeriod: 1,
+        chosenOn: '2027-01-31',
+        startsOn: '2027-01-31',
+      );
+      final span = periodSpan(c, utcDay(2027, 2, 28))!;
+      expect(span.start, utcDay(2027, 2, 28));
+      expect(span.end, utcDay(2027, 3, 30));
+      // The period before it ran from the 31st of January to the 27th of
+      // February.
+      final before = periodSpan(c, utcDay(2027, 2, 10))!;
+      expect(before.start, utcDay(2027, 1, 31));
+      expect(before.end, utcDay(2027, 2, 27));
+    });
+
+    test('a Habit with no start date keeps the calendar week and month', () {
+      final weekly = commitment(
+          repeatKind: HabitRepeatKind.timesPerWeek, timesPerPeriod: 3);
+      final week = periodSpan(weekly, utcDay(2026, 12, 20))!;
+      expect(week.start, utcDay(2026, 12, 14));
+      expect(week.end, utcDay(2026, 12, 20));
+
+      final monthly = commitment(
+          repeatKind: HabitRepeatKind.timesPerMonth, timesPerPeriod: 1);
+      final month = periodSpan(monthly, utcDay(2026, 12, 20))!;
+      expect(month.start, utcDay(2026, 12, 1));
+      expect(month.end, utcDay(2026, 12, 31));
     });
   });
 }

@@ -481,6 +481,44 @@ void main() {
         DateTime.utc(2026, 11, 1),
       );
     });
+
+    test('is the start date when it is after the chosen day', () {
+      expect(
+        effectiveStartOf(commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.everyNDays,
+            chosenOn: '2026-11-18',
+            intervalDays: 5,
+            startsOn: '2026-11-23')),
+        DateTime.utc(2026, 11, 23),
+      );
+    });
+
+    test('anchors the period of a weekly commitment', () {
+      // The rule was chosen on the Monday; the start date is the Wednesday
+      // before, so the week runs Wednesday to Tuesday.
+      expect(
+        effectiveStartOf(commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.timesPerWeek,
+            chosenOn: '2026-11-16',
+            timesPerPeriod: 3,
+            startsOn: '2026-11-11')),
+        DateTime.utc(2026, 11, 11),
+      );
+    });
+
+    test('anchors the period of a monthly commitment', () {
+      expect(
+        effectiveStartOf(commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.timesPerMonth,
+            chosenOn: '2026-11-18',
+            timesPerPeriod: 2,
+            startsOn: '2026-11-05')),
+        DateTime.utc(2026, 11, 5),
+      );
+    });
   });
 
   group('the commitment in force on a day', () {
@@ -546,6 +584,31 @@ void main() {
 
       expect(commitmentInForceOn(commitments, '2026-11-16'), second);
       expect(commitmentInForceOn(commitments, '2026-11-22'), second);
+    });
+
+    test('a future start date leaves the old rule in force until that day',
+        () {
+      final old = commitment(
+        id: 'c1',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+        timesPerPeriod: 3,
+      );
+      final future = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        timesPerPeriod: 3,
+        startsOn: '2026-11-18',
+      );
+      final commitments = [old, future];
+
+      expect(commitmentInForceOn(commitments, '2026-11-16'), old);
+      expect(commitmentInForceOn(commitments, '2026-11-17'), old);
+      expect(commitmentInForceOn(commitments, '2026-11-18'), future);
+      expect(commitmentInForceOn(commitments, '2026-11-19'), future);
     });
 
     test('two commitments written at the same instant are separated by the id', () {

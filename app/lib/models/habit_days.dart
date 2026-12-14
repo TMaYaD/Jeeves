@@ -54,6 +54,10 @@ int _daysBetween(DateTime from, DateTime to) =>
 /// an [ArgumentError] rather than quietly answering "no".
 ///
 /// A day before the commitment's effective start is not due.
+///
+/// An "every N days" commitment counts from its start date, when it has one:
+/// the due days are that day and every N days after it. Without a start date
+/// it counts from the day the rule was chosen.
 bool isDueOn(HabitCommitment commitment, DateTime day) {
   final start = _asUtcDay(effectiveStartOf(commitment));
   final target = _asUtcDay(day);
@@ -64,8 +68,13 @@ bool isDueOn(HabitCommitment commitment, DateTime day) {
       return !target.isBefore(start) &&
           commitment.chosenWeekdays!.contains(target.weekday);
     case HabitRepeatKind.everyNDays:
-      final elapsedDays = _daysBetween(start, target);
-      return elapsedDays >= 0 && elapsedDays % commitment.intervalDays! == 0;
+      final anchor = commitment.startsOn == null
+          ? start
+          : _asUtcDay(habitDateFromDayKey(commitment.startsOn!)!);
+      final elapsedDays = _daysBetween(anchor, target);
+      return !target.isBefore(start) &&
+          elapsedDays >= 0 &&
+          elapsedDays % commitment.intervalDays! == 0;
     case HabitRepeatKind.timesPerWeek:
     case HabitRepeatKind.timesPerMonth:
       throw ArgumentError.value(
@@ -108,20 +117,17 @@ class HabitPeriodSpan {
 /// The whole week or month of [commitment] that [day] is in, or null for a
 /// day-based commitment.
 ///
-/// The span is the full calendar week (Monday to Sunday) or month; clipping it
-/// to a commitment run or to the first judged day is the engine's job.
+/// The span is the whole period: a week running from the weekday of the
+/// commitment's start date, or a month running from the day of the month of
+/// it. Without a start date they are the calendar week (Monday to Sunday)
+/// and the calendar month. Clipping the span to a commitment run or to the
+/// first judged day is the engine's job.
 HabitPeriodSpan? periodSpan(HabitCommitment commitment, DateTime day) {
   switch (commitment.repeatKind) {
     case HabitRepeatKind.timesPerWeek:
-      final start = weekStart(day);
-      return HabitPeriodSpan(
-          start: start,
-          end: DateTime.utc(start.year, start.month, start.day + 6));
     case HabitRepeatKind.timesPerMonth:
-      // Day 0 of the next month is the last day of this one.
-      return HabitPeriodSpan(
-          start: monthStart(day),
-          end: DateTime.utc(day.year, day.month + 1, 0));
+      final start = periodStartOf(commitment, day);
+      return HabitPeriodSpan(start: start, end: periodEndOf(commitment, day)!);
     case HabitRepeatKind.everyDay:
     case HabitRepeatKind.chosenWeekdays:
     case HabitRepeatKind.everyNDays:
