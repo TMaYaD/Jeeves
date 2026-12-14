@@ -939,11 +939,15 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   ///
   /// Read-only over dispositions: no Disposition is minted here — carrying a
   /// task over stays a user decision (CONTEXT.md § Engagement, Disposition).
+  ///
+  /// A wait is carried over only once its **Follow-up** is due, so a wait
+  /// whose follow-up is still ahead is not pre-selected (CONTEXT.md § Next).
   Future<void> ensureRolloverPreload() async {
     if (await _db.focusSessionDao.getActiveSession() != null) return;
     if (!ref.mounted) return;
-    final ids =
-        await _db.focusSessionDao.getLastClosedSessionRolloverTaskIds();
+    final ids = await _db.focusSessionDao.getLastClosedSessionRolloverTaskIds(
+      followUpDay: localDayOf(ref.read(clockProvider)()),
+    );
     if (ids.isEmpty || !ref.mounted) return;
     final pending = Set.of(state.pendingSelectedTaskIds);
     final reviewed = Set.of(state.reviewedTaskIds);

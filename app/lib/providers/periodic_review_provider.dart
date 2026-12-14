@@ -350,6 +350,20 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   bool _loadingNextSnapshot = false;
   bool _loadingSomedaySnapshot = false;
 
+  /// The local day this review sitting reads the Follow-up rule against.
+  ///
+  /// One day per sitting: the Bypassed snapshot and the Waiting For step must
+  /// agree on which waits are due, or a wait that falls due between the two
+  /// loads lands in neither step — missing from the Bypassed snapshot, which
+  /// read the earlier day, and excluded from Waiting For, which read the
+  /// later one.
+  DateTime? _followUpDay;
+
+  /// The day the sitting reads, captured on first use and kept until the
+  /// sitting ends.
+  DateTime get _reviewFollowUpDay =>
+      _followUpDay ??= localDayOf(ref.read(clockProvider)());
+
   /// The sitting clock: how long the review was on screen, banked by the
   /// kind of item the step was showing.
   ///
@@ -404,7 +418,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   Future<List<BypassedOutcome>> _bypassedOutcomes() => _db.focusSessionDao
       .getBypassedOutcomes(
         ref.read(bypassThresholdProvider),
-        followUpDay: localDayOf(ref.read(clockProvider)()),
+        followUpDay: _reviewFollowUpDay,
       );
 
   /// Outcome ids the Bypassed step owns, whether or not a short session keeps
@@ -1049,6 +1063,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// Ends only this sitting; the durable review remains open.
   Future<void> finishSession() async {
     _captureCreatedAtCache.clear();
+    _followUpDay = null;
     _sittingClock.reset();
     _sittingId = null;
     _capturesWalked = 0;

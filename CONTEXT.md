@@ -151,15 +151,15 @@ The implicit List of Outcomes the user is willing to handle next. Defined by:
 Intent = next ∧ Completion is null ∧ (no PersonBlocker ∨ Follow-up due)
 ```
 
-The user engages with the row's current Action, but the List contains Outcomes, not Actions. A PersonBlocked Outcome is a wait: it is on Waiting For, and on Next only while its **Follow-up** is due.
+The user engages with the row's current Action, but the List contains Outcomes, not Actions. A PersonBlocked Outcome is a wait: it is on Waiting For, and on Next only while its **Follow-up** is due. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views, § Daily Execution Layer.
 _Avoid_: Next Actions (the list is of Outcomes, not Actions — though "Next Action" remains the user-facing label for the role of the row's current Action), Todo, Ready
 
 **Waiting For**:
-The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person; one blocked on several Persons appears under each. It overlaps Next only while the Outcome's **Follow-up** is due.
+The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person; one blocked on several Persons appears under each. It overlaps Next only while the Outcome's **Follow-up** is due. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views, § Review Tasks.
 _Avoid_: Waiting, Blocked, Pending
 
 **Follow-up**:
-The user's own Action on a Waiting For Outcome to chase or escalate the wait: its current Action, due from the from-date of that Action's Time context on the user's local day. Done clears it; the re-clarify prompt sets the next one. A wait with no from-date has no Follow-up and stays on Waiting For only.
+The user's own Action on a Waiting For Outcome to chase or escalate the wait: its current Action, due from the from-date of that Action's Time context on the user's local day. Done clears it; the re-clarify prompt sets the next one. A wait with no from-date has no Follow-up and stays on Waiting For only. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views, § Review Tasks, § Follow-up notifications.
 _Avoid_: Reminder (reserved), Escalation, Nudge, Chase
 
 **Someday/Maybe**:

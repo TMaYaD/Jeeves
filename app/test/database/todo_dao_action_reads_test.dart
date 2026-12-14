@@ -303,9 +303,12 @@ void main() {
       await _seedOutcome(db, 'o1');
       await _attachPersonTag(db, 'o1');
 
+      // One fixed day for the watcher and the fixture: the test is about the
+      // write notification, not about which day the Follow-up falls due.
+      final followUpDay = DateTime.now();
       final nextEmissions = <List<String>>[];
       final s1 = db.todoDao
-          .watchNext()
+          .watchNext(followUpDay: followUpDay)
           .listen((rows) => nextEmissions.add(rows.map((t) => t.id).toList()));
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
@@ -314,7 +317,7 @@ void main() {
       await db.actionDao.setCurrentAction('o1', 'Ring them back');
       final action = (await db.actionDao.getCurrentAction('o1'))!;
       await db.actionDao.setTimeContext(
-          action.id, TimeContext.create(fromDate: DateTime.now()));
+          action.id, TimeContext.create(fromDate: followUpDay));
       await Future<void>.delayed(const Duration(milliseconds: 40));
 
       await s1.cancel();
@@ -329,8 +332,9 @@ void main() {
       await _attachPersonTag(db, 'o1');
 
       final emissions = <List<String>>[];
+      final followUpDay = DateTime.now();
       final sub = db.todoDao
-          .watchNext()
+          .watchNext(followUpDay: followUpDay)
           .listen((rows) => emissions.add(rows.map((t) => t.id).toList()));
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
@@ -339,7 +343,7 @@ void main() {
           id: 'a-sync',
           outcomeId: 'o1',
           text: 'From afar',
-          timeContext: '{"from":"${TimeContext.dateKey(DateTime.now())}"}');
+          timeContext: '{"from":"${TimeContext.dateKey(followUpDay)}"}');
       db.notifyActionsViewWrite();
       await Future<void>.delayed(const Duration(milliseconds: 40));
       await sub.cancel();

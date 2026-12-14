@@ -402,10 +402,14 @@ void main() {
       // Provenance survived the merge: two Captures claim one Outcome.
       expect(await store.captureDao.captureIdsForOutcome(outcome), hasLength(2));
 
-      // Shutdown's dispositions landed in both homes.
-      final rollover =
-          await store.focusSessionDao.getLastClosedSessionRolloverTaskIds();
-      expect(rollover, contains(outcome));
+      // Shutdown's dispositions landed in both homes. The Disposition is
+      // read where it is written: on the session's Plan row. The next plan's
+      // rollover list is Next's, and this Outcome is a wait whose Follow-up
+      // is not due — so it is not carried into the next plan.
+      final planRows = await (store.select(store.focusSessionTasks)
+            ..where((row) => row.taskId.equals(outcome)))
+          .get();
+      expect(planRows.map((row) => row.disposition), ['rollover']);
     }
   });
 }

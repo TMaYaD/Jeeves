@@ -308,13 +308,16 @@ void main() {
           DateTime.now().subtract(_staleTaskClarifiedOffset).toUtc();
       final completedAt =
           DateTime.now().subtract(_staleTaskCompletedOffset).toUtc();
-      final tomorrow = DateTime.now().add(const Duration(days: 1));
+      // The next calendar day, not 24 hours on: the Follow-up is a date, and
+      // a day across a DST change is not the same date.
+      final today = DateTime.now();
+      final tomorrow = DateTime(today.year, today.month, today.day + 1);
       final id = await _insertClarifiedTask(
         db,
         actionText: 'Email Trixy',
         lastClarifiedAt: clarifiedAt,
         actionTerminatedAt: completedAt,
-        followUpFrom: DateTime(tomorrow.year, tomorrow.month, tomorrow.day),
+        followUpFrom: tomorrow,
         title: 'Waiting on Trixy',
       );
       await _attachPersonTag(db, id, name: 'Trixy', tagId: 'p-trixy');

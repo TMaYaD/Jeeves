@@ -997,6 +997,15 @@ void main() {
       await db.actionDao.setTimeContext(action.id, context);
     }
 
+    /// Stores [context] as the current Action's Time context, verbatim — the
+    /// shapes the app itself never writes, to prove what it can read.
+    Future<void> seedRawTimeContext(String outcomeId, String context) async {
+      final action = (await db.actionDao.getCurrentAction(outcomeId))!;
+      await (db.update(db.actions)..where((a) => a.id.equals(action.id))).write(
+        ActionsCompanion(timeContext: Value(context)),
+      );
+    }
+
     /// Makes the Outcome a wait on [personTagId].
     Future<void> seedWait(String outcomeId, String personTagId) async {
       await _insertPersonTag(db, id: personTagId, name: 'Person $personTagId');
@@ -1109,6 +1118,96 @@ void main() {
 
       expect(await nextIds(), isNot(contains('q10')),
           reason: 'a value the app cannot read leaves the wait where it is');
+    });
+
+    test('a Time context the app cannot read leaves the wait off Next',
+        () async {
+      // The app reads a Time context with TimeContext.tryParse. A value it
+      // refuses names no Follow-up, so the wait stays on Waiting For only —
+      // the rule reads the same shapes the parser accepts.
+      await _insertTodo(db, id: 'q13', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q13', 'Call Trixy');
+      await seedWait('q13', 'q13-trixy');
+      await seedRawTimeContext('q13', '{"from":0}');
+
+      expect(await nextIds(), isNot(contains('q13')),
+          reason: 'a from-date that is not a date names no Follow-up');
+    });
+
+    test('a Time context with empty days leaves the wait off Next',
+        () async {
+      await _insertTodo(db, id: 'q14', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q14', 'Call Trixy');
+      await seedWait('q14', 'q14-trixy');
+      await seedRawTimeContext('q14', '{"from":"2026-12-14","days":[]}');
+
+      expect(await nextIds(), isNot(contains('q14')),
+          reason: 'an empty day set is not a shape the app can read');
+    });
+
+    test('a Time context with an impossible date leaves the wait off Next',
+        () async {
+      await _insertTodo(db, id: 'q15', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q15', 'Call Trixy');
+      await seedWait('q15', 'q15-trixy');
+      await seedRawTimeContext('q15', '{"from":"2026-02-30"}');
+
+      expect(await nextIds(), isNot(contains('q15')),
+          reason: 'a day that never happened names no Follow-up');
+    });
+
+    test('a Time context with an unknown key leaves the wait off Next',
+        () async {
+      await _insertTodo(db, id: 'q16', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q16', 'Call Trixy');
+      await seedWait('q16', 'q16-trixy');
+      await seedRawTimeContext('q16', '{"from":"2026-12-14","later":"soon"}');
+
+      expect(await nextIds(), isNot(contains('q16')),
+          reason: 'the shape is closed: an unknown key is not a shape the '
+              'app can read');
+    });
+
+    test('a readable Time context still puts the wait on Next', () async {
+      await _insertTodo(db, id: 'q17', title: 'Catch up with Trixy');
+      await db.todoDao.setCurrentActionText('q17', 'Call Trixy');
+      await seedWait('q17', 'q17-trixy');
+      await seedRawTimeContext(
+        'q17',
+        '{"from":"2026-12-14","days":[1],"start":"09:00","end":"17:00"}',
+      );
+
+      expect(await nextIds(), contains('q17'),
+          reason: 'a readable context with a due from-date is a Follow-up');
+    });
+
+    test('the winning current Action decides the Follow-up', () async {
+      await _insertTodo(db, id: 'q18', title: 'Catch up with Trixy');
+      await seedWait('q18', 'q18-trixy');
+      // A multi-current race: the winner is the row every read shows — the
+      // newer one. The older row's due date does not put the wait on Next.
+      await db.into(db.actions).insert(ActionsCompanion(
+            id: const Value('q18-old'),
+            outcomeId: const Value('q18'),
+            userId: const Value(_userId),
+            actionText: const Value('Older'),
+            role: const Value('current'),
+            timeContext: const Value('{"from":"2026-12-01"}'),
+            createdAt: Value(DateTime(2026, 12, 1)),
+            updatedAt: Value(DateTime(2026, 12, 1)),
+          ));
+      await db.into(db.actions).insert(ActionsCompanion(
+            id: const Value('q18-new'),
+            outcomeId: const Value('q18'),
+            userId: const Value(_userId),
+            actionText: const Value('Newer'),
+            role: const Value('current'),
+            createdAt: Value(DateTime(2026, 12, 10)),
+            updatedAt: Value(DateTime(2026, 12, 10)),
+          ));
+
+      expect(await nextIds(), isNot(contains('q18')),
+          reason: 'the Action the user sees carries no Follow-up');
     });
 
     test('removing the PersonBlocker returns the Outcome to Next', () async {

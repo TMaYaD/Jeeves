@@ -34,6 +34,95 @@ DateTime localToday() {
   return DateTime(now.year, now.month, now.day);
 }
 
+/// The `from` date a stored Time context names, when the app can read the
+/// value; NULL when it cannot.
+///
+/// The app reads a Time context with [TimeContext.tryParse]: a value it
+/// cannot read names no Follow-up, so the wait stays on Waiting For. This
+/// mirrors that parser — valid JSON, an object, no unknown key, a `from`
+/// that is a real calendar date, a day set of distinct weekdays, and a
+/// window the app can read — so a stored value the app would refuse names
+/// no Follow-up here either. A value the app can read but whose `from` is
+/// absent names no Follow-up either: there is no date to fall due on.
+///
+/// The `CASE` is required throughout: `json_extract` raises on malformed
+/// JSON and SQLite does not promise to short-circuit `AND`, so one bad
+/// stored value would otherwise fail the whole query.
+///
+/// Keep in step with [TimeContext.tryParse] — the shape it accepts is the
+/// shape this accepts.
+String _readableTimeContextFromSql(String column) => '''
+CASE
+  WHEN NOT json_valid($column) THEN NULL
+  WHEN json_type($column) IS NOT 'object' THEN NULL
+  WHEN EXISTS (
+    SELECT 1 FROM json_each($column) k
+    WHERE k.key NOT IN ('from', 'days', 'start', 'end')
+  ) THEN NULL
+  WHEN json_type($column, '\$.from') IS NOT NULL
+    AND (
+      json_type($column, '\$.from') IS NOT 'text'
+      OR json_extract($column, '\$.from')
+         NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      OR CAST(substr(json_extract($column, '\$.from'), 6, 2) AS INTEGER)
+         NOT BETWEEN 1 AND 12
+      OR CAST(substr(json_extract($column, '\$.from'), 9, 2) AS INTEGER) < 1
+      OR CAST(substr(json_extract($column, '\$.from'), 9, 2) AS INTEGER) > (
+        CASE CAST(substr(json_extract($column, '\$.from'), 6, 2) AS INTEGER)
+          WHEN 2 THEN 28 + (
+            CASE WHEN CAST(substr(json_extract($column, '\$.from'), 1, 4) AS INTEGER) % 4 = 0
+                   AND (CAST(substr(json_extract($column, '\$.from'), 1, 4) AS INTEGER) % 100 != 0
+                        OR CAST(substr(json_extract($column, '\$.from'), 1, 4) AS INTEGER) % 400 = 0)
+                 THEN 1 ELSE 0 END)
+          WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30
+          ELSE 31
+        END)
+    ) THEN NULL
+  WHEN json_type($column, '\$.days') IS NOT NULL
+    AND json_type($column, '\$.days') IS NOT 'array' THEN NULL
+  WHEN json_type($column, '\$.days') IS NOT NULL
+    AND json_array_length(json_extract($column, '\$.days')) = 0 THEN NULL
+  WHEN json_type($column, '\$.days') IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM json_each(json_extract($column, '\$.days')) d
+      WHERE d.type IS NOT 'integer' OR d.value < 1 OR d.value > 7
+    ) THEN NULL
+  WHEN json_type($column, '\$.days') IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM json_each(json_extract($column, '\$.days')) d
+      WHERE (
+        SELECT COUNT(*) FROM json_each(json_extract($column, '\$.days')) d2
+        WHERE d2.value = d.value
+      ) > 1
+    ) THEN NULL
+  WHEN json_type($column, '\$.start') IS NOT NULL
+    AND json_type($column, '\$.end') IS NULL THEN NULL
+  WHEN json_type($column, '\$.end') IS NOT NULL
+    AND json_type($column, '\$.start') IS NULL THEN NULL
+  WHEN json_type($column, '\$.start') IS NOT NULL
+    AND (
+      json_type($column, '\$.start') IS NOT 'text'
+      OR json_type($column, '\$.end') IS NOT 'text'
+      OR json_extract($column, '\$.start') NOT GLOB '[0-9][0-9]:[0-9][0-9]'
+      OR json_extract($column, '\$.end') NOT GLOB '[0-9][0-9]:[0-9][0-9]'
+      OR CAST(substr(json_extract($column, '\$.start'), 1, 2) AS INTEGER) > 24
+      OR CAST(substr(json_extract($column, '\$.end'), 1, 2) AS INTEGER) > 24
+      OR CAST(substr(json_extract($column, '\$.start'), 4, 2) AS INTEGER) > 59
+      OR CAST(substr(json_extract($column, '\$.end'), 4, 2) AS INTEGER) > 59
+      OR (
+        CAST(substr(json_extract($column, '\$.start'), 1, 2) AS INTEGER) = 24
+        AND substr(json_extract($column, '\$.start'), 4, 2) <> '00'
+      )
+      OR (
+        CAST(substr(json_extract($column, '\$.end'), 1, 2) AS INTEGER) = 24
+        AND substr(json_extract($column, '\$.end'), 4, 2) <> '00'
+      )
+      OR json_extract($column, '\$.start') >= json_extract($column, '\$.end')
+      OR json_type($column, '\$.days') IS NULL
+    ) THEN NULL
+  ELSE json_extract($column, '\$.from')
+END''';
+
 /// Next's PersonBlocker arm (CONTEXT.md § Next): the Outcome waits on no
 /// Person, or its **Follow-up** is due.
 ///
@@ -43,14 +132,18 @@ DateTime localToday() {
 /// earlier on the user's local calendar: the same from-date the follow-up
 /// notification uses (#692).
 ///
+/// The current Action is the winning one — the row every other read shows
+/// (ActionDao's winner rule) — so the list cannot judge a wait by an Action
+/// the user never sees. A named window governs the Action's time, so the
+/// Time context beside it names no Follow-up.
+///
 /// The stored Time context is canonical JSON whose `from` is `YYYY-MM-DD`
 /// (models/time_context.dart), so the comparison against the caller's day is
 /// a comparison of two date keys.
 ///
-/// Binds one `?`: the local day as `YYYY-MM-DD`. The `CASE` is required:
-/// `json_extract` raises on malformed JSON and SQLite does not promise to
-/// short-circuit `AND`, so one bad stored value would otherwise fail the
-/// whole query. A value the app cannot read leaves the wait on Waiting For.
+/// Binds one `?`: the local day as `YYYY-MM-DD`. A value the app cannot
+/// read names no Follow-up
+/// ([_readableTimeContextFromSql]), so the wait stays on Waiting For.
 String nextPersonArmSql(String outcome) => '''
 (
   NOT EXISTS (
@@ -61,9 +154,9 @@ String nextPersonArmSql(String outcome) => '''
   OR EXISTS (
     SELECT 1 FROM actions fu
     WHERE fu.outcome_id = $outcome.id AND fu.role = 'current'
+      AND fu.id = ${ActionDao.currentActionColumnSubquery('id', '$outcome.id')}
       AND fu.time_window_id IS NULL
-      AND (CASE WHEN json_valid(fu.time_context)
-                THEN json_extract(fu.time_context, '\$.from') END) <= ?
+      AND (${_readableTimeContextFromSql('fu.time_context')}) <= ?
   )
 )''';
 

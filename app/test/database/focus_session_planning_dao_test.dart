@@ -1359,6 +1359,49 @@ void main() {
       // 'old' is from an older session and must not appear.
       expect(ids, isEmpty);
     });
+
+    test('a wait whose Follow-up is not due is not carried over', () async {
+      await _insertTodo(db, id: 'wait', title: 'Wait for Trixy');
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('p-trixy'),
+        name: const Value('Trixy'),
+        type: const Value('person'),
+        userId: const Value(_userId),
+      ));
+      await db.tagDao.assignTag('wait', 'p-trixy', _userId);
+      await db.todoDao.setCurrentActionText('wait', 'Call Trixy');
+      final action = (await db.actionDao.getCurrentAction('wait'))!;
+      await db.actionDao.setTimeContext(
+          action.id, TimeContext.create(fromDate: DateTime(2026, 12, 15)));
+
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['wait'],
+        now: DateTime(2026, 12, 14, 9, 0),
+      );
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'wait': 'rollover'},
+        now: DateTime(2026, 12, 14, 17, 0),
+      );
+
+      // The Follow-up falls due on the 15th. On the 14th the wait is not on
+      // Next yet, so it is not pre-selected in the next plan.
+      expect(
+        await db.focusSessionDao.getLastClosedSessionRolloverTaskIds(
+          followUpDay: DateTime(2026, 12, 14),
+        ),
+        isEmpty,
+      );
+
+      // On the 15th the Follow-up is due, so the wait rides along.
+      expect(
+        await db.focusSessionDao.getLastClosedSessionRolloverTaskIds(
+          followUpDay: DateTime(2026, 12, 15),
+        ),
+        ['wait'],
+      );
+    });
   });
 
   // ---------------------------------------------------------------------------

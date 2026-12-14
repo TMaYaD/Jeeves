@@ -1035,13 +1035,25 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// Only Outcomes still on Next: a Bypassed decision (or any later Someday/Maybe or
   /// Trash routing) moves an Outcome off Next, and its stored `rollover`
   /// Disposition must not put it back on a draft Plan after a restart.
-  Future<List<String>> getLastClosedSessionRolloverTaskIds() async {
+  ///
+  /// A wait — a PersonBlocked Outcome — is on Next only once its
+  /// **Follow-up** is due ([nextPersonArmSql]), so a wait carried over from
+  /// the last session is pre-selected in a draft Plan only from that date.
+  ///
+  /// The day binds one variable, after the two `'rollover'` disposition
+  /// literals; without it the arm applies against the local day.
+  Future<List<String>> getLastClosedSessionRolloverTaskIds({
+    DateTime? followUpDay,
+  }) async {
+    final day = followUpDay ?? localToday();
     final rows = await customSelect(
       'SELECT t.id AS task_id FROM todos t WHERE t.intent = \'next\' '
-      'AND t.id IN ($_lastClosedRolloverTaskIdsSql)',
+      'AND t.id IN ($_lastClosedRolloverTaskIdsSql) '
+      'AND ${nextPersonArmSql('t')}',
       variables: [
         Variable('rollover'),
         Variable('rollover'),
+        Variable<String>(TimeContext.dateKey(day)),
       ],
       readsFrom: {
         todos,
