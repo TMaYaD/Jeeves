@@ -22,6 +22,8 @@ import 'screens/place_management/place_management_screen.dart';
 import 'screens/place_page/place_page_screen.dart';
 import 'screens/planning/focus_session_planning_screen.dart';
 import 'screens/settings/settings_screen.dart';
+import 'screens/statistics/estimates_screen.dart';
+import 'screens/statistics/statistics_screen.dart';
 import 'screens/tag_management/tag_management_screen.dart';
 import 'screens/time_window_management/time_window_management_screen.dart';
 import 'screens/someday_maybe/someday_maybe_screen.dart';
@@ -157,6 +159,13 @@ final appRouter = GoRouter(
       path: EnrolmentCeremonyScreen.routePath,
       builder: (context, state) => const EnrolmentCeremonyScreen(),
     ),
+    // Outside the shell, like /settings: the ledger in full, opened from the
+    // Statistics page's card. It is a page over that page, not a place in the
+    // app, and its way back names where it leads (issue #51).
+    GoRoute(
+      path: EstimatesScreen.routePath,
+      builder: (context, state) => const EstimatesScreen(),
+    ),
     ShellRoute(
       builder: (context, state, child) => AppShell(child: child),
       routes: [
@@ -191,6 +200,12 @@ final appRouter = GoRouter(
         GoRoute(
           path: '/habits',
           builder: (context, state) => const HabitsScreen(),
+        ),
+        // Statistics: what the app knows about the work, not a list of it
+        // (issue #51).
+        GoRoute(
+          path: StatisticsScreen.routePath,
+          builder: (context, state) => const StatisticsScreen(),
         ),
         GoRoute(
           path: '/focus',

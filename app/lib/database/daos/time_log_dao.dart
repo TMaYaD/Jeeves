@@ -222,6 +222,23 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
       '(SELECT COALESCE(SUM(${_stintMinutesCeilSql('dtl')}), 0) '
       'FROM time_logs dtl WHERE dtl.task_id = $taskIdRef)';
 
+  /// Grouped SQL subquery: ceiling-rounded total minutes per Outcome, in one
+  /// pass over `time_logs`.
+  ///
+  /// The batched shape of [totalMinutesSubquery]: the same arithmetic (both
+  /// go through [_stintMinutesCeilSql]) and the same cumulative scope, but
+  /// grouped by Outcome instead of correlated to a single row. `time_logs`
+  /// carries no index on `task_id`, so a correlated sum scans the log rows
+  /// again for every Outcome a surface lists; this reads them once and the
+  /// caller joins the result.
+  ///
+  /// Outcomes with no stints are absent, not zero: read the join as
+  /// `COALESCE(total_minutes, 0)`.
+  static String totalMinutesByTaskGroupedSubquery() =>
+      '(SELECT dtl.task_id AS task_id, '
+      'COALESCE(SUM(${_stintMinutesCeilSql('dtl')}), 0) AS total_minutes '
+      'FROM time_logs dtl GROUP BY dtl.task_id)';
+
   /// Correlated SQL subquery: ceiling-rounded total minutes across all
   /// `time_logs` rows whose `action_id` equals [actionIdRef] (a SQL expression,
   /// e.g. `'actions.id'` or a bound `'?'`) — the Action-grain counterpart of

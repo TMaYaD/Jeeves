@@ -18,6 +18,7 @@ import '../widgets/nudge_banner.dart';
 import 'common/filter_sidebar.dart';
 import 'common/tag_cloud.dart';
 import 'inbox/clarify_inbox_flow_screen.dart';
+import 'statistics/statistics_screen.dart';
 import 'sync_health/sync_health_copy.dart';
 import 'sync_health/sync_health_screen.dart';
 
@@ -35,6 +36,7 @@ const Map<String, String> shellRouteTitles = {
   '/waiting-for': 'Waiting For',
   '/someday-maybe': 'Someday/Maybe',
   '/habits': 'Habits',
+  '/statistics': 'Statistics',
   '/done': 'Done',
   '/trash': 'Trash',
 };
@@ -361,6 +363,14 @@ class CustomDrawer extends ConsumerWidget {
                       icon: Icons.repeat,
                       title: 'Habits',
                       path: '/habits',
+                      location: location),
+                  // Statistics sits with the places the user works in, not with
+                  // the records: it is what the app knows about the work so far
+                  // (issue #51).
+                  _buildNavItem(context,
+                      icon: Icons.insights_outlined,
+                      title: 'Statistics',
+                      path: StatisticsScreen.routePath,
                       location: location),
                   const SizedBox(height: 8),
                   const Divider(height: 1, color: Color(0xFFF3F4F6)),

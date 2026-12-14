@@ -161,6 +161,11 @@ Widget _buildShellOnly({
                         builder: (_, _) => const Scaffold(body: Text('Habits body')),
                       ),
                       GoRoute(
+                        path: '/statistics',
+                        builder: (_, _) =>
+                            const Scaffold(body: Text('Statistics body')),
+                      ),
+                      GoRoute(
                         path: '/done',
                         builder: (_, _) => const Scaffold(body: Text('Done body')),
                       ),
@@ -288,12 +293,14 @@ void main() {
     // execution home (design review: Focus ↔ Now); its route stays /focus, so
     // tapping it lands on 'Focus body'. Done and Trash sit in the record group
     // at the bottom of the scrollable nav column, so their tiles need the
-    // drawer scrolled before they are tappable.
+    // drawer scrolled before they are tappable. Statistics sits below the
+    // fold on a short screen for the same reason.
     const cases = <({String label, String body, bool scroll})>[
       (label: 'Next', body: 'Next body', scroll: false),
       (label: 'Waiting For', body: 'Waiting For body', scroll: false),
       (label: 'Someday/Maybe', body: 'Someday body', scroll: false),
       (label: 'Now', body: 'Focus body', scroll: false),
+      (label: 'Statistics', body: 'Statistics body', scroll: true),
       (label: 'Done', body: 'Done body', scroll: true),
       (label: 'Trash', body: 'Trash body', scroll: true),
     ];
@@ -317,6 +324,32 @@ void main() {
           reason: 'tapping ${c.label} should navigate to ${c.body}');
       await tester.pump(const Duration(milliseconds: 100));
     }
+  });
+
+  testWidgets('the Statistics tile sits under Habits in the drawer',
+      (tester) async {
+    await tester.pumpWidget(_buildShellOnly());
+    await tester.pump();
+
+    await tester.tap(find.byKey(appTitleBarLeadingKey));
+    await tester.pumpAndSettle();
+
+    // Statistics follows the places the user works in, and comes before the
+    // records further down the column.
+    expect(
+        tester.getTopLeft(find.text('Statistics')).dy >
+            tester.getTopLeft(find.text('Habits')).dy,
+        isTrue);
+
+    // Directly after: no other place sneaks in between the two.
+    final titles = tester
+        .widgetList<ListTile>(
+            find.descendant(
+                of: find.byType(Drawer), matching: find.byType(ListTile)))
+        .map((tile) => (tile.title as Text).data)
+        .toList();
+    expect(titles.indexOf('Statistics'), titles.indexOf('Habits') + 1,
+        reason: 'Statistics is the tile right after Habits');
   });
 
   testWidgets('AppShell drawer shows Settings tile', (tester) async {
