@@ -3,6 +3,7 @@ library;
 
 import 'package:drift/drift.dart';
 
+import '../../models/estimate_accuracy.dart';
 import '../../models/follow_up_change.dart';
 import '../../models/intent.dart';
 import '../../models/outcome_priority.dart';
@@ -774,6 +775,48 @@ EXISTS (
     // the `time_logs` view needs the same explicit post-commit notify.
     if (logChanged) attachedDatabase.notifyTimeLogsViewWrite();
     return affected;
+  }
+
+  /// The Outcomes that count towards the estimate ledger (issue #51).
+  ///
+  /// A counted Outcome is Done, not trashed, carries an estimate above zero and
+  /// has time logged against it. The estimate and the logged minutes are the
+  /// two derivations the Evening Shutdown Settled step shows — the current
+  /// Action's estimate else the Outcome's own, and the summed stints — so the
+  /// ledger and the day's end can never disagree about what a day cost.
+  ///
+  /// The whole history is read, not a window: the caller decides which periods
+  /// to look at, and the ledger needs to know whether it has ever held a
+  /// counted Outcome.
+  Stream<List<CountedOutcome>> watchCountedOutcomes() {
+    return customSelect(
+      'SELECT * FROM ('
+      'SELECT t.id AS outcome_id, t.title AS title, t.done_at AS done_at, '
+      '${effectiveTimeEstimateSql('t')} AS estimate_minutes, '
+      '${TimeLogDao.totalMinutesSubquery('t.id')} AS logged_minutes '
+      'FROM todos t '
+      "WHERE t.done_at IS NOT NULL AND t.intent != 'trash'"
+      ') WHERE estimate_minutes > 0 AND logged_minutes > 0 '
+      'ORDER BY done_at DESC',
+      readsFrom: {todos, actions, attachedDatabase.timeLogs},
+    ).watch().map((rows) {
+      final outcomes = <CountedOutcome>[];
+      for (final row in rows) {
+        // `done_at` is ISO-8601 UTC text. A row whose text cannot be read is
+        // not a counted Outcome: it cannot be placed in a period, so it is
+        // left out rather than counted at the wrong end of one.
+        final doneAtUtc = DateTime.tryParse(row.read<String>('done_at'));
+        if (doneAtUtc == null) continue;
+        outcomes.add(CountedOutcome(
+          outcomeId: row.read<String>('outcome_id'),
+          title: row.read<String>('title'),
+          estimateMinutes: row.read<int>('estimate_minutes'),
+          loggedMinutes: row.read<int>('logged_minutes'),
+          doneAtUtc: doneAtUtc.toUtc(),
+        ));
+      }
+      return outcomes;
+    });
   }
 
   /// Stream of completed todos, ordered by [done_at] descending.
