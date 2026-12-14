@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Guided clarify flow</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/jeeves/tokens.css">
+<link rel="stylesheet" href="ds/jeeves/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--jeeves-primary)}a:hover{color:var(--jeeves-primary-hover)}
+.c{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;box-sizing:border-box;padding:8px 14px;text-align:left;background:#fff;border:1px solid var(--gray-200);border-radius:var(--radius-sm);font:600 15px/1.3 var(--font-sans);color:var(--ink);cursor:pointer}
+.c:hover{background:var(--gray-50)}
+.s{display:block;font-weight:400;font-size:13px;color:var(--gray-500);margin-top:2px}
+.p{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border:0;border-radius:var(--radius-xxs);background:var(--jeeves-primary);color:#fff;font:600 16px var(--font-sans);cursor:pointer;box-shadow:var(--shadow-cta);flex-shrink:0}
+.t{min-height:44px;padding:0 8px;border:0;background:none;color:var(--jeeves-primary);font:600 14px var(--font-sans);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.h{margin:0;font:500 22px/1.3 var(--font-sans);color:var(--ink)}
+.d{margin:0;font-size:14px;line-height:1.5;color:var(--gray-500)}
+.i{width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid var(--jeeves-primary);border-radius:var(--radius-xs);font:400 16px/1.4 var(--font-sans);color:var(--ink);resize:none}
+.k{min-height:44px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);background:#fff;color:var(--gray-600);font:600 13px var(--font-sans);cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;display:flex;flex-direction:column;background:var(--bg-app);color:var(--ink);font-family:var(--font-sans);overflow:hidden">
+
+<header style="padding:16px 20px 12px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--gray-100)">
+<div style="display:flex;justify-content:space-between;align-items:baseline">
+<span style="font-size:18px;font-weight:700">Clarify Inbox</span>
+<span style="font-size:13px;color:var(--gray-500)">2 of 7 clarified</span>
+</div>
+<div style="height:4px;border-radius:2px;background:var(--gray-200)"><div style="width:28%;height:4px;border-radius:2px;background:var(--jeeves-primary)"></div></div>
+</header>
+
+<div style="margin:12px 20px 0;padding:12px 14px;background:var(--gray-50);border:1px solid var(--gray-100);border-radius:var(--radius-sm)">
+<div style="font-size:11px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:var(--gray-500)">{{cardEyebrow}}</div>
+<div style="font-size:17px;font-weight:600;margin-top:4px">{{cardTitle}}</div>
+<sc-if value="{{cardNote}}" hint-placeholder-val="{{false}}"><div style="font-size:13px;color:var(--gray-500);margin-top:4px">{{cardNote}}</div></sc-if>
+</div>
+
+<main style="flex:1;min-height:0;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px">
+
+<sc-if value="{{isActionable}}" hint-placeholder-val="{{true}}">
+<h1 class="h">Is there something to do about this?</h1>
+<button class="c" onClick="{{goOutcome}}" style="border-color:var(--jeeves-primary);background:var(--jeeves-primary-soft)"><span class="jv-icon" aria-hidden="true" style="color:var(--jeeves-primary);">bolt</span><span>Yes, something needs doing</span></button>
+<button class="c" onClick="{{fileHabit}}"><span class="jv-icon" aria-hidden="true">repeat</span><span>Yes, again and again</span></button>
+<div style="font-size:11px;font-weight:700;letter-spacing:0.16em;color:var(--gray-500);margin-top:4px">NOTHING TO DO</div>
+<button class="c" onClick="{{fileAlready}}"><span class="jv-icon" aria-hidden="true" style="color:var(--status-done);">task_alt</span><span>It's already done</span></button>
+<button class="c" onClick="{{fileDiscard}}"><span class="jv-icon" aria-hidden="true" style="color:var(--danger);">delete</span><span>It's not worth keeping</span></button>
+</sc-if>
+
+<sc-if value="{{isOutcome}}" hint-placeholder-val="{{false}}">
+<sc-for list="{{rowsBefore}}" as="o" hint-placeholder-count="1"><div style="display:flex;align-items:center;border:1px solid var(--gray-100);border-radius:var(--radius-sm);flex-shrink:0"><button onClick="{{o.open}}" style="flex:1;min-height:52px;padding:6px 0 6px 14px;border:0;background:none;text-align:left;cursor:pointer;font:600 14px var(--font-sans);color:var(--ink)">{{o.text}}<span class="s">{{o.note}}</span></button><button aria-label="Remove {{o.text}}" onClick="{{o.remove}}" style="width:44px;height:44px;border:0;background:none;cursor:pointer;color:var(--gray-500);flex-shrink:0"><span class="jv-icon" aria-hidden="true">close</span></button></div></sc-for>
+<div style="{{formStyle}}">
+<h1 class="h" style="font-size:19px">What's the expected outcome?</h1>
+<textarea class="i" rows="2" aria-label="Expected outcome" placeholder="{{ph}}" value="{{draft}}" onChange="{{setDraft}}" style="flex-shrink:0"></textarea>
+<div style="display:flex;justify-content:space-between;margin:-8px -8px 0"><button class="t" onClick="{{goExisting}}"><span class="jv-icon" aria-hidden="true">search</span>I already have this one</button><button class="t"><span class="jv-icon" aria-hidden="true">notes</span>Add notes</button></div>
+<h2 class="h" style="font-size:19px;margin-top:4px">What's the next physical action? <span style="font-size:13px;color:var(--gray-500)">Optional</span></h2>
+<textarea class="i" rows="2" aria-label="Next physical action" placeholder="{{phAction}}" value="{{action}}" onChange="{{setAction}}" style="flex-shrink:0;border-width:1px;border-color:var(--gray-200)"></textarea>
+</div>
+<sc-for list="{{rowsAfter}}" as="o" hint-placeholder-count="1"><div style="display:flex;align-items:center;border:1px solid var(--gray-100);border-radius:var(--radius-sm);flex-shrink:0"><button onClick="{{o.open}}" style="flex:1;min-height:52px;padding:6px 0 6px 14px;border:0;background:none;text-align:left;cursor:pointer;font:600 14px var(--font-sans);color:var(--ink)">{{o.text}}<span class="s">{{o.note}}</span></button><button aria-label="Remove {{o.text}}" onClick="{{o.remove}}" style="width:44px;height:44px;border:0;background:none;cursor:pointer;color:var(--gray-500);flex-shrink:0"><span class="jv-icon" aria-hidden="true">close</span></button></div></sc-for>
+<div style="flex:1;min-height:0"></div>
+<button class="t" onClick="{{addAnother}}" style="justify-content:center;flex-shrink:0"><span class="jv-icon" aria-hidden="true">add</span>Add another outcome</button>
+<button class="p" onClick="{{addOutcome}}">Continue</button>
+</sc-if>
+
+<sc-if value="{{isExisting}}" hint-placeholder-val="{{false}}">
+<h1 class="h">Which Outcome is it about?</h1>
+<input class="i" aria-label="Search Outcomes" placeholder="Part of the Outcome's title">
+<button class="c" onClick="{{addExisting}}"><span>Car paperwork filed for the year<span class="s">Gather the RC book</span></span></button>
+<button class="c" onClick="{{addExisting}}"><span>Household insurance reviewed</span></button>
+<p class="d">You review its notes, with this Capture added, before anything is saved.</p>
+</sc-if>
+
+<sc-if value="{{isNaming}}" hint-placeholder-val="{{false}}">
+<h1 class="h">What would you call the whole thing?</h1>
+<input class="i" aria-label="Name for the whole thing" value="{{projectName}}" onChange="{{setProject}}">
+<div style="font-size:11px;font-weight:700;letter-spacing:0.16em;color:var(--gray-500);margin-top:4px">OR ADD TO ONE YOU HAVE</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{projects}}" as="chip" hint-placeholder-count="4"><button class="k" onClick="{{chip.pick}}" aria-pressed="{{chip.on}}" style="{{chip.style}}">{{chip.label}}</button></sc-for></div>
+<div style="flex:1;min-height:0"></div>
+<button class="p" onClick="{{goOrder}}">Continue</button>
+</sc-if>
+
+<sc-if value="{{isOrder}}" hint-placeholder-val="{{false}}">
+<h1 class="h">In what order?</h1>
+<div style="display:flex;flex-direction:column;flex-shrink:0"><sc-for list="{{orderRows}}" as="o" hint-placeholder-count="2"><div style="{{o.style}}"><span style="width:20px;text-align:center;color:var(--gray-500)">{{o.n}}</span><span style="flex:1">{{o.text}}</span><button aria-label="Drag to reorder {{o.text}}. Arrow keys also move it." onPointerDown="{{o.grab}}" onKeyDown="{{o.key}}" style="width:44px;height:44px;border:0;background:none;cursor:grab;touch-action:none;color:var(--gray-500);flex-shrink:0"><span class="jv-icon" aria-hidden="true">drag_indicator</span></button></div></sc-for></div>
+<div style="flex:1;min-height:0"></div>
+<button class="c" onClick="{{goSequential}}"><span class="jv-icon" aria-hidden="true">format_list_numbered</span><span>One at a time, in this order</span></button>
+<button class="c" onClick="{{goParallel}}"><span class="jv-icon" aria-hidden="true">done_all</span><span>All at once, in any order</span></button>
+<button class="c" onClick="{{goPlanned}}"><span class="jv-icon" aria-hidden="true">account_tree</span><span>It's tangled. Plan it first<span class="s">Adds a first step to work out the order</span></span></button>
+</sc-if>
+
+<sc-if value="{{isWho}}" hint-placeholder-val="{{false}}">
+<h1 class="h">Who does it?</h1>
+<p class="d">“{{stepText}}”</p>
+<button class="c" onClick="{{goNow}}" style="margin-top:8px"><span class="jv-icon" aria-hidden="true" style="color:var(--jeeves-primary);">person</span><span>Me</span></button>
+<button class="c" onClick="{{goPerson}}"><span class="jv-icon" aria-hidden="true" style="color:var(--status-waiting);">group</span><span>Someone else</span></button>
+</sc-if>
+
+<sc-if value="{{isNow}}" hint-placeholder-val="{{false}}">
+<h1 class="h">Can it be done right now?</h1>
+<p class="d">“{{stepText}}”</p>
+<button class="c" onClick="{{yesNow}}"><span class="jv-icon" aria-hidden="true" style="color:var(--status-done);">bolt</span><span>Yes</span></button>
+<button class="c" onClick="{{goDefer}}"><span class="jv-icon" aria-hidden="true">snooze</span><span>Yes, but I'll do it later</span></button>
+<button class="c" onClick="{{goTime}}"><span class="jv-icon" aria-hidden="true">schedule</span><span>It has to wait for a certain time</span></button>
+<button class="c" onClick="{{goPlace}}"><span class="jv-icon" aria-hidden="true">place</span><span>It has to happen somewhere else</span></button>
+</sc-if>
+
+<sc-if value="{{isDefer}}" hint-placeholder-val="{{false}}">
+<h1 class="h">Until when?</h1>
+<p class="d">It stays out of the way until then.</p>
+<button class="c" onClick="{{deferred}}"><span class="jv-icon" aria-hidden="true">hourglass_top</span><span>Later today<span class="s">This evening</span></span></button>
+<button class="c" onClick="{{deferred}}"><span class="jv-icon" aria-hidden="true">wb_sunny</span><span>Tomorrow<span class="s">Wed, Dec 16</span></span></button>
+<button class="c" onClick="{{deferred}}"><span class="jv-icon" aria-hidden="true">weekend</span><span>This weekend<span class="s">Sat, Dec 19</span></span></button>
+<button class="c" onClick="{{deferred}}"><span class="jv-icon" aria-hidden="true">date_range</span><span>Next week<span class="s">Mon, Dec 21</span></span></button>
+<button class="c" onClick="{{deferred}}"><span class="jv-icon" aria-hidden="true">calendar_today</span><span>Pick a date</span></button>
+<button class="c" onClick="{{toSomeday}}"><span class="jv-icon" aria-hidden="true" style="color:var(--status-someday)">star</span><span>{{somedayLabel}}</span></button>
+</sc-if>
+
+<sc-if value="{{isTimectx}}" hint-placeholder-val="{{false}}">
+<h1 class="h">When can it be done?</h1>
+<button class="c" onClick="{{timed}}"><span class="jv-icon" aria-hidden="true">nights_stay</span><span>Weekday evenings</span></button>
+<button class="c" onClick="{{timed}}"><span class="jv-icon" aria-hidden="true">weekend</span><span>Weekends</span></button>
+<button class="c" onClick="{{timed}}"><span class="jv-icon" aria-hidden="true">business_center</span><span>Office hours</span></button>
+<button class="c" onClick="{{timed}}"><span class="jv-icon" aria-hidden="true">edit_calendar</span><span>From a date, or other hours</span></button>
+<div style="flex:1;min-height:0"></div>
+<button class="t" onClick="{{goPlace}}" style="justify-content:center;flex-shrink:0"><span class="jv-icon" aria-hidden="true">add_location</span>It also needs a place</button>
+</sc-if>
+
+<sc-if value="{{isPlace}}" hint-placeholder-val="{{false}}">
+<h1 class="h">Where does it have to happen?</h1>
+<button class="c" onClick="{{placed}}"><span class="jv-icon" aria-hidden="true">home</span><span>Home</span></button>
+<button class="c" onClick="{{placed}}"><span class="jv-icon" aria-hidden="true">business_center</span><span>Office</span></button>
+<button class="c" onClick="{{placed}}"><span class="jv-icon" aria-hidden="true">hardware</span><span>Hardware store</span></button>
+<button class="c" onClick="{{placed}}"><span class="jv-icon" aria-hidden="true">add_location</span><span>Somewhere new</span></button>
+<div style="flex:1;min-height:0"></div>
+<button class="t" onClick="{{goTime}}" style="justify-content:center;flex-shrink:0"><span class="jv-icon" aria-hidden="true">schedule</span>It also needs a time</button>
+</sc-if>
+
+<sc-if value="{{isEstimate}}" hint-placeholder-val="{{false}}">
+<h1 class="h">{{estimateTitle}}</h1>
+<p class="d">{{estimateSub}}</p>
+<div style="font-size:11px;font-weight:700;letter-spacing:0.16em;color:var(--gray-500);margin-top:4px">{{timeHeading}}</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{times}}" as="chip" hint-placeholder-count="4"><button class="k" onClick="{{chip.pick}}" aria-pressed="{{chip.on}}" style="{{chip.style}}">{{chip.label}}</button></sc-for></div>
+<div style="font-size:11px;font-weight:700;letter-spacing:0.16em;color:var(--gray-500);margin-top:4px">{{energyHeading}}</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{energies}}" as="chip" hint-placeholder-count="4"><button class="k" onClick="{{chip.pick}}" aria-pressed="{{chip.on}}" style="{{chip.style}}">{{chip.label}}</button></sc-for></div>
+<div style="flex:1;min-height:0"></div>
+<button class="p" onClick="{{afterEstimate}}">Continue</button>
+</sc-if>
+
+<sc-if value="{{isDonow}}" hint-placeholder-val="{{false}}">
+<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px;text-align:center">
+<h1 class="h">{{doNowLine}}</h1>
+<p class="d">Two minutes on the clock for “{{stepText}}”.</p>
+</div>
+<button class="p" onClick="{{startTimer}}">Start the timer</button>
+<button class="t" onClick="{{toFiling}}" style="justify-content:center;flex-shrink:0"><span class="jv-icon" aria-hidden="true">schedule</span>Not now</button>
+</sc-if>
+
+<sc-if value="{{isTimer}}" hint-placeholder-val="{{false}}">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
+<p class="d" style="text-align:center">“{{stepText}}”</p>
+<div style="display:flex;align-items:center;gap:20px">
+<button aria-label="01:24. Tap to move the prototype clock on" onClick="{{toOvertime}}" style="position:relative;width:240px;height:240px;padding:0;border:0;background:none;cursor:pointer">
+<svg width="240" height="240" viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="110" fill="none" stroke="var(--jeeves-primary-border)" stroke-width="11"></circle><g transform="translate(120 120) scale(-1 1) rotate(-90)"><circle r="110" fill="none" stroke="var(--jeeves-primary)" stroke-width="11" stroke-linecap="round" stroke-dasharray="484 691"></circle></g></svg>
+<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 40px var(--font-sans);letter-spacing:-1px;font-variant-numeric:tabular-nums;color:var(--jeeves-primary-ink)">01:24</span></button>
+</div>
+</div>
+<div style="display:flex;gap:8px;flex-shrink:0"><button aria-label="Stop the timer" onClick="{{toFiling}}" style="flex:1;height:48px;border:1px solid var(--danger);border-radius:var(--radius-xxs);background:#fff;color:var(--danger);cursor:pointer"><span class="jv-icon" aria-hidden="true">stop</span></button><button class="p" onClick="{{fileAlready}}" style="flex:2;min-height:48px;box-shadow:none">Done</button></div>
+</sc-if>
+
+<sc-if value="{{isOvertime}}" hint-placeholder-val="{{false}}">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
+<p class="d" style="text-align:center">Two minutes are up. One more to finish.</p>
+<div style="display:flex;align-items:center;gap:20px">
+<button aria-label="00:42. Tap to move the prototype clock on" onClick="{{toTimeup}}" style="position:relative;width:240px;height:240px;padding:0;border:0;background:none;cursor:pointer">
+<svg width="240" height="240" viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="110" fill="none" stroke="#fef3c7" stroke-width="11"></circle><g transform="translate(120 120) scale(1 1) rotate(-90)"><circle r="110" fill="none" stroke="var(--warning)" stroke-width="11" stroke-linecap="round" stroke-dasharray="484 691"></circle></g></svg>
+<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 40px var(--font-sans);letter-spacing:-1px;font-variant-numeric:tabular-nums;color:var(--tag-orange-ink)">00:42</span></button>
+</div>
+</div>
+<div style="display:flex;gap:8px;flex-shrink:0"><button aria-label="Stop the timer" onClick="{{toFiling}}" style="flex:1;height:48px;border:1px solid var(--danger);border-radius:var(--radius-xxs);background:#fff;color:var(--danger);cursor:pointer"><span class="jv-icon" aria-hidden="true">stop</span></button><button class="p" onClick="{{fileAlready}}" style="flex:2;min-height:48px;box-shadow:none">Done</button></div>
+</sc-if>
+
+<sc-if value="{{isTimeup}}" hint-placeholder-val="{{false}}">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
+<p class="d" style="text-align:center">“{{stepText}}”</p>
+<div style="display:flex;align-items:center;gap:20px">
+<button aria-label="01:00. Tap to move the prototype clock on" onClick="{{stayPut}}" style="position:relative;width:240px;height:240px;padding:0;border:0;background:none;cursor:pointer">
+<svg width="240" height="240" viewBox="0 0 240 240" aria-hidden="true"><circle cx="120" cy="120" r="110" fill="none" stroke="#fef3c7" stroke-width="11"></circle><g transform="translate(120 120) scale(1 1) rotate(-90)"><circle r="110" fill="none" stroke="var(--danger)" stroke-width="11" stroke-linecap="round" stroke-dasharray="691 691"></circle></g></svg>
+<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 40px var(--font-sans);letter-spacing:-1px;font-variant-numeric:tabular-nums;color:var(--danger)">01:00</span></button>
+</div>
+<p role="status" class="h" style="text-align:center;margin-top:8px">{{timeUpLine}}</p>
+</div>
+<div style="display:flex;gap:8px;flex-shrink:0"><button aria-label="Stop the timer" onClick="{{toFiling}}" style="flex:1;height:48px;border:1px solid var(--danger);border-radius:var(--radius-xxs);background:#fff;color:var(--danger);cursor:pointer"><span class="jv-icon" aria-hidden="true">stop</span></button><button class="p" onClick="{{fileAlready}}" style="flex:2;min-height:48px;box-shadow:none">Done</button></div>
+</sc-if>
+
+<sc-if value="{{isPerson}}" hint-placeholder-val="{{false}}">
+<h1 class="h">Who?</h1>
+<input class="i" aria-label="Search people" placeholder="Search or add a person">
+<div style="display:flex;flex-wrap:wrap;gap:8px"><sc-for list="{{people}}" as="chip" hint-placeholder-count="4"><button class="k" onClick="{{chip.pick}}" aria-pressed="{{chip.on}}" style="{{chip.style}}">{{chip.label}}</button></sc-for></div>
+<div style="flex:1;min-height:0"></div>
+<button class="p" onClick="{{goFollowup}}">Continue</button>
+</sc-if>
+
+<sc-if value="{{isFollowup}}" hint-placeholder-val="{{false}}">
+<h1 class="h">When do you want to follow up?</h1>
+<p class="d">“{{stepText}}” comes back to you then.</p>
+<button class="c" onClick="{{followed}}"><span class="jv-icon" aria-hidden="true">wb_sunny</span><span>Tomorrow<span class="s">Wed, Dec 16</span></span></button>
+<button class="c" onClick="{{followed}}"><span class="jv-icon" aria-hidden="true">date_range</span><span>In three days<span class="s">Fri, Dec 18</span></span></button>
+<button class="c" onClick="{{followed}}"><span class="jv-icon" aria-hidden="true">event</span><span>Next week<span class="s">Mon, Dec 21</span></span></button>
+<button class="c" onClick="{{followed}}"><span class="jv-icon" aria-hidden="true">calendar_today</span><span>Pick a date</span></button>
+<button class="c" onClick="{{followed}}"><span class="jv-icon" aria-hidden="true">do_not_disturb_on</span><span>Don't remind me</span></button>
+</sc-if>
+
+<sc-if value="{{isFiling}}" hint-placeholder-val="{{false}}">
+<h1 class="h">{{filingTitle}}</h1>
+<p class="d">All optional.</p>
+<div style="display:flex;flex-direction:column"><sc-for list="{{filingRows}}" as="row" hint-placeholder-count="3"><button onClick="{{row.pick}}" style="display:flex;align-items:center;gap:12px;min-height:52px;padding:0;border:0;border-bottom:1px solid var(--gray-100);background:none;cursor:pointer;font:600 14px var(--font-sans);color:var(--ink);text-align:left"><span class="jv-icon" aria-hidden="true" style="color:var(--gray-500)">{{row.icon}}</span><span style="flex:1">{{row.label}}</span><span style="{{row.valueStyle}}">{{row.value}}</span></button></sc-for></div>
+<div style="flex:1;min-height:0"></div>
+<button class="p" onClick="{{fileIt}}">File it</button>
+</sc-if>
+
+<sc-if value="{{isFiled}}" hint-placeholder-val="{{false}}">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center">
+<span class="jv-icon" aria-hidden="true" style="color:var(--status-done);font-size:40px;">check_circle</span>
+<h1 class="h">{{filedTo}}</h1>
+<p class="d">The next Capture follows straight away.</p>
+<button class="t" onClick="{{restart}}">Run through it again</button>
+</div>
+</sc-if>
+
+</main>
+
+<sc-if value="{{showFooter}}" hint-placeholder-val="{{true}}">
+<footer style="display:flex;justify-content:space-between;padding:8px 16px 16px;border-top:1px solid var(--gray-100)">
+<button class="t" onClick="{{back}}" style="color:var(--gray-600)"><span class="jv-icon" aria-hidden="true">arrow_back</span>Back</button>
+<button class="t" style="color:var(--gray-600)">Skip<span class="jv-icon" aria-hidden="true">skip_next</span></button>
+</footer>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start":{"editor":"enum","options":["actionable", "outcome", "existing", "another", "editing", "naming", "order", "pwho", "pplan", "pblocked", "pdefer", "who", "now", "defer", "timectx", "place", "estimate", "donow", "timer", "overtime", "timeup", "person", "followup", "filing"],"default":"actionable"},"$preview":{"width":390,"height":844}}'>
+const SCREENS = { order: 'isOrder', actionable: 'isActionable', outcome: 'isOutcome', existing: 'isExisting', naming: 'isNaming', who: 'isWho', now: 'isNow', defer: 'isDefer', timectx: 'isTimectx', place: 'isPlace', estimate: 'isEstimate', donow: 'isDonow', timer: 'isTimer', overtime: 'isOvertime', timeup: 'isTimeup', person: 'isPerson', followup: 'isFollowup', filing: 'isFiling', filed: 'isFiled' };
+const PREVIOUS = { outcome: 'actionable', existing: 'outcome', naming: 'outcome', order: 'naming', who: 'outcome', now: 'who', defer: 'now', timectx: 'now', place: 'now', estimate: 'now', donow: 'estimate', timer: 'donow', overtime: 'donow', timeup: 'donow', person: 'who', followup: 'person', filing: 'estimate' };
+
+const DO_NOW = ["Do it now, sir. It's better to get it out of the way.", 'Two minutes, sir. Less time than it takes to file.', 'Might I suggest now, sir? It will be off your mind.', 'A small matter, sir. Shall we dispose of it at once?'];
+const TIME_UP = ['Time to move on, sir.', 'That will do for now, sir.', 'It has outgrown two minutes, sir.', 'We had best return to it, sir.'];
+
+class Component extends DCLogic {
+  state = { view: null, trail: [] };
+
+  initial() {
+    const start = this.props.start || 'actionable';
+    const first = { text: 'Car insurance renewed', action: 'Call the broker for a quote', after: null };
+    const second = { text: 'New address on the registration', action: 'Book a slot at the transport office', after: null };
+    const special = { another: 'outcome', editing: 'outcome', pwho: 'who', pplan: 'estimate', pblocked: 'estimate', pdefer: 'defer' };
+    const blocked = start === 'pblocked';
+    const planned = start === 'pplan';
+    if (blocked) second.after = first.text;
+    const projects = ['editing', 'naming', 'order', 'pwho', 'pplan', 'pblocked', 'pdefer'].indexOf(start) >= 0;
+    const empty = start === 'actionable' || start === 'outcome' || start === 'another';
+    let items = start === 'another' ? [first] : empty ? [] : projects ? [first, second] : [first];
+    if (planned) {
+      const plan = { text: 'Car paperwork planned out', action: '', after: null, planning: true };
+      items = [plan, Object.assign(first, { after: plan.text, later: true }), Object.assign(second, { after: plan.text, later: true })];
+    }
+    return {
+      screen: special[start] || start, items, editing: start === 'editing' ? 0 : null,
+      draft: empty ? '' : first.text, action: empty ? '' : blocked ? second.action : planned ? '' : first.action,
+      projectName: 'Car paperwork', idx: blocked ? 1 : 0, who: 'Priya', time: blocked || planned ? '30m' : '2m', energy: 'Low',
+      canNow: !(blocked || planned), delegated: false, someday: false, set: {}, filedTo: ''
+    };
+  }
+
+  renderVals() {
+    const v = this.state.view || this.initial();
+    const trail = this.state.trail;
+    const move = (patch) => this.setState({ view: Object.assign({}, v, patch), trail: trail.concat(v) });
+    const edit = (patch) => this.setState({ view: Object.assign({}, v, patch) });
+    const go = (screen, patch) => () => move(Object.assign({ screen }, patch || {}));
+    const fresh = v.items.filter((o) => !o.existing);
+    const pass = fresh.filter((o) => !o.later);
+    const waiting = fresh.length - pass.length;
+    const many = fresh.length > 1;
+    const current = pass[v.idx] || { text: v.draft || 'Car insurance renewed' };
+    const perItem = (idx, list) => ({ screen: 'who', idx, action: ((list || pass)[idx] || {}).action || '', canNow: true, delegated: false, someday: false, set: { Folder: v.set.Folder, Labels: v.set.Labels } });
+    const waitsFor = (o) => o && o.after && fresh.some((x) => x.text === o.after && !x.done) ? o.after : '';
+    const inPass = ['who', 'now', 'defer', 'timectx', 'place', 'estimate', 'donow', 'timer', 'overtime', 'timeup', 'person', 'followup', 'filing'].indexOf(v.screen) >= 0;
+    const fileItem = (label, patch) => () => {
+      if (v.idx + 1 < pass.length) move(Object.assign(perItem(v.idx + 1), patch || {}));
+      else move({ screen: 'filed', filedTo: waiting ? v.projectName + ' filed. ' + waiting + ' outcomes wait for the plan' : many ? v.projectName + ' filed, ' + pass.length + ' outcomes' : label });
+    };
+    const back = () => {
+      if (trail.length) this.setState({ view: trail[trail.length - 1], trail: trail.slice(0, -1) });
+      else {
+        const screen = v.screen === 'estimate' && waitsFor(current) ? 'who' : PREVIOUS[v.screen] || 'actionable';
+        const fromList = v.screen === 'naming';
+        this.setState({ view: Object.assign({}, v, { screen, items: screen === 'outcome' && !fromList ? [] : v.items }, fromList ? { draft: '', action: '', editing: null } : {}) });
+      }
+    };
+    const filedAs = v.someday ? 'Filed to Someday' : v.delegated ? 'Filed to Waiting For' : 'Filed to Next Action';
+    const selected = { borderColor: 'var(--jeeves-primary)', background: 'var(--jeeves-primary-soft)', color: 'var(--jeeves-primary-ink)' };
+    const pickers = (key, list) => list.map((label) => ({ label, on: v[key] === label, style: v[key] === label ? selected : {}, pick: () => edit({ [key]: label }) }));
+    const level = { Low: 1, Medium: 2, High: 3 };
+    const quick = v.canNow && v.time === '2m' && level[v.energy] <= level.Medium;
+    if (this.draw === undefined) this.draw = Math.floor(Math.random() * DO_NOW.length);
+    const flags = {};
+    Object.keys(SCREENS).forEach((k) => { flags[SCREENS[k]] = v.screen === k; });
+    const SAMPLE = { text: 'Car insurance renewed', action: '', after: null };
+    const commit = () => {
+      const typed = (v.draft || '').trim();
+      if (!typed) return v.items;
+      if (v.editing === null) return v.items.concat({ text: typed, action: v.action, after: null });
+      return v.items.map((x, i) => i === v.editing ? Object.assign({}, x, { text: typed, action: v.action }) : x);
+    };
+    const blank = { screen: 'outcome', draft: '', action: '', editing: null };
+    const rows = v.items.map((o, i) => ({
+      i, text: o.text, note: o.existing ? 'Added to this existing Outcome' : o.action || 'No next action',
+      open: () => { if (o.existing) return; const items = commit(); move({ items, editing: i, draft: items[i].text, action: items[i].action || '' }); },
+      remove: () => move({ items: v.items.filter((x, j) => j !== i), editing: v.editing !== null && i < v.editing ? v.editing - 1 : v.editing })
+    }));
+    const adding = v.items.length > 0 && v.editing === null;
+    const moveTo = (item, target) => {
+      const view = this.state.view || v;
+      const order = view.items.filter((o) => !o.existing);
+      const from = order.indexOf(item);
+      const to = Math.max(0, Math.min(order.length - 1, target));
+      if (from < 0 || from === to) return;
+      order.splice(from, 1);
+      order.splice(to, 0, item);
+      let k = 0;
+      this.setState({ view: Object.assign({}, view, { items: view.items.map((o) => o.existing ? o : order[k++]) }) });
+    };
+    const grab = (item, from) => (e) => {
+      e.preventDefault();
+      const host = e.currentTarget.ownerDocument.defaultView;
+      const pitch = 52 * (e.currentTarget.getBoundingClientRect().height / 44 || 1);
+      const startY = e.clientY;
+      const onMove = (ev) => moveTo(item, from + Math.round((ev.clientY - startY) / pitch));
+      const onEnd = () => {
+        host.removeEventListener('pointermove', onMove);
+        host.removeEventListener('pointerup', onEnd);
+        host.removeEventListener('pointercancel', onEnd);
+        this.setState({ dragging: null });
+      };
+      host.addEventListener('pointermove', onMove);
+      host.addEventListener('pointerup', onEnd);
+      host.addEventListener('pointercancel', onEnd);
+      this.setState({ dragging: item, view: this.state.view || v });
+    };
+    const arrows = (item, at) => (e) => {
+      const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      moveTo(item, at + step);
+    };
+    const startWith = (items) => move(Object.assign(perItem(0, items.filter((o) => !o.existing)), { items }));
+    const inOrder = (chain) => () => startWith(v.items.map((o) => o.existing ? o : Object.assign({}, o, { later: false, after: chain && fresh.indexOf(o) > 0 ? fresh[fresh.indexOf(o) - 1].text : null })));
+    return Object.assign(flags, {
+      cardEyebrow: inPass ? (many ? (current.planning ? 'Planning · ' + v.projectName : v.projectName + (pass.length > 1 ? ' · ' + (v.idx + 1) + ' of ' + pass.length : '')) : 'Outcome') : 'Capture · today 9:14',
+      cardTitle: inPass ? current.text : 'car insurance renewal',
+      showFooter: ['timer', 'overtime', 'timeup', 'filed'].indexOf(v.screen) < 0,
+      draft: v.draft, projectName: v.projectName, action: v.action, stepText: (v.action || '').trim() || current.text,
+      filedTo: v.filedTo, doNowLine: DO_NOW[this.draw], timeUpLine: TIME_UP[this.draw], stayPut: () => {},
+      setDraft: (e) => edit({ draft: e.target.value }),
+      setProject: (e) => edit({ projectName: e.target.value }),
+      setAction: (e) => edit({ action: e.target.value }),
+      people: pickers('who', ['Priya', 'Arjun', 'Meera']),
+      times: pickers('time', ['2m', '10m', '30m', '1h', '2h', '4h', '8h']),
+      energies: pickers('energy', ['Low', 'Medium', 'High']),
+      filingRows: [['flag', 'Priority', 'High'], ['calendar_today', 'Due date', 'Jan 4'], ['folder', 'Folder', 'Admin'], ['label', 'Labels', '@phone']].map((r) => ({
+        icon: r[0], label: r[1], value: v.set[r[1]] ? r[2] : 'Add',
+        valueStyle: { color: v.set[r[1]] ? 'var(--ink)' : 'var(--jeeves-primary)', fontSize: '13px' },
+        pick: () => edit({ set: Object.assign({}, v.set, { [r[1]]: !v.set[r[1]] }) })
+      })),
+      goOutcome: go('outcome'), goExisting: go('existing'),
+      rowsBefore: rows.filter((r) => v.editing === null || r.i < v.editing),
+      rowsAfter: rows.filter((r) => v.editing !== null && r.i > v.editing),
+      formStyle: Object.assign({ display: 'flex', flexDirection: 'column', gap: '12px', flexShrink: 0 }, v.items.length ? { border: '1px solid var(--jeeves-primary-border)', borderRadius: 'var(--radius-sm)', padding: '12px' } : {}),
+      ph: adding ? 'New address on the registration' : 'Car insurance renewed',
+      phAction: adding ? 'Book a slot at the transport office' : 'Call the broker for a quote',
+      addAnother: () => { let items = commit(); if (!items.length) items = [SAMPLE]; move(Object.assign({ items }, blank)); },
+      addOutcome: () => {
+        let items = commit(); if (!items.length) items = [SAMPLE];
+        const count = items.filter((o) => !o.existing).length;
+        if (count > 1) move({ screen: 'naming', items, editing: null, draft: '', action: '' });
+        else if (count === 1) startWith(items);
+        else move({ screen: 'filed', filedTo: 'Added to the Outcome' });
+      },
+      addExisting: () => {
+        if (v.items.length) move(Object.assign({ items: v.items.concat({ text: 'Car paperwork filed for the year', existing: true }) }, blank));
+        else move({ screen: 'filed', filedTo: 'Added to the Outcome' });
+      },
+      goOrder: go('order'),
+      projects: pickers('projectName', ['House move', 'Year-end taxes']),
+      orderRows: fresh.map((o, i) => ({ n: i + 1, text: o.text, grab: grab(o, i), key: arrows(o, i), style: { display: 'flex', alignItems: 'center', gap: '12px', height: '52px', boxSizing: 'border-box', borderBottom: '1px solid var(--gray-100)', fontSize: '14px', fontWeight: 600, background: this.state.dragging === o ? 'var(--jeeves-primary-soft)' : 'transparent' } })),
+      goSequential: inOrder(true), goParallel: inOrder(false),
+      goPlanned: () => {
+        const plan = { text: v.projectName + ' planned out', action: '', after: null, planning: true };
+        const items = [plan].concat(v.items.map((o) => o.existing ? o : Object.assign({}, o, { after: plan.text, later: true })));
+        move(Object.assign(perItem(0, [plan]), { items, screen: 'estimate', canNow: false, time: '30m' }));
+      },
+      estimateTitle: current.planning ? 'How long will the planning take, and how much energy will it need?' : 'How long will this take, and how much energy will it need?',
+      estimateSub: current.planning ? 'Just the planning, not the whole of ' + v.projectName + '.' : '“' + ((v.action || '').trim() || current.text) + '”',
+      timeHeading: current.planning ? 'TIME TO PLAN IT' : 'TIME IT WILL TAKE',
+      energyHeading: current.planning ? 'ENERGY TO PLAN IT' : 'ENERGY IT NEEDS',
+      filingTitle: current.planning ? 'Anything to add to the planning?' : 'Anything to add?',
+      cardNote: !inPass ? '' : current.planning ? 'Think it through first. The rest can wait.' : waitsFor(current) ? 'Starts after “' + current.after + '”' : '',
+      somedayLabel: many ? 'Someday, all of ' + v.projectName : 'Someday',
+      goWho: go('who'), goNow: waitsFor(current) ? go('estimate', { delegated: false, canNow: false }) : go('now', { delegated: false }), goPerson: go('person', { delegated: true }),
+      yesNow: go('estimate', { canNow: true }),
+      goDefer: go('defer'), goTime: go('timectx'), goPlace: go('place'),
+      deferred: go('estimate', { canNow: false }), toSomeday: many ? go('filed', { filedTo: 'All of ' + v.projectName + ' is in Someday' }) : go('filing', { canNow: false, someday: true }),
+      timed: go('estimate', { canNow: false }), placed: go('estimate', { canNow: false }),
+      afterEstimate: () => move({ screen: quick ? 'donow' : 'filing' }),
+      startTimer: go('timer'), toOvertime: go('overtime'), toTimeup: go('timeup'), toFiling: go('filing'),
+      goFollowup: go('followup'), followed: go('filing'),
+      fileIt: fileItem(filedAs),
+      fileAlready: inPass ? fileItem('Filed as Already done', { items: v.items.map((x) => x.text === current.text && !x.existing ? Object.assign({}, x, { done: true }) : x) }) : go('filed', { filedTo: 'Filed as Already done' }),
+      fileHabit: go('filed', { filedTo: 'Made a Habit' }),
+      fileDiscard: go('filed', { filedTo: 'Capture discarded' }),
+      back,
+      restart: () => this.setState({ view: Object.assign({}, this.initial(), { screen: 'actionable', items: [] }), trail: [] })
+    });
+  }
+}
+</script>
+</body>
+</html>

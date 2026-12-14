@@ -1,0 +1,306 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-15T00:00:00Z"
+ },
+ "title": "Guided clarify",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "1 · Something to do?",
+   "is_interactive": true
+  },
+  "Outcome.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "2 · Outcome and next action",
+   "is_interactive": true
+  },
+  "Who.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "3 · Who does it?",
+   "is_interactive": true
+  },
+  "RightNow.dc.html": {
+   "x": 1410,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "4 · Right now?",
+   "is_interactive": true
+  },
+  "Estimates.dc.html": {
+   "x": 1880,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "5 · Time and energy",
+   "is_interactive": true
+  },
+  "Filing.dc.html": {
+   "x": 2350,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "6 · Priority, due, folder, labels",
+   "is_interactive": true
+  },
+  "Defer.dc.html": {
+   "x": 0,
+   "y": 1204,
+   "w": 390,
+   "h": 844,
+   "title": "Defer",
+   "is_interactive": true
+  },
+  "TimeContext.dc.html": {
+   "x": 470,
+   "y": 1204,
+   "w": 390,
+   "h": 844,
+   "title": "Time context",
+   "is_interactive": true
+  },
+  "Place.dc.html": {
+   "x": 940,
+   "y": 1204,
+   "w": 390,
+   "h": 844,
+   "title": "Place",
+   "is_interactive": true
+  },
+  "DoItNow.dc.html": {
+   "x": 0,
+   "y": 2408,
+   "w": 390,
+   "h": 844,
+   "title": "Under 2 min · confirm",
+   "is_interactive": true
+  },
+  "Timer.dc.html": {
+   "x": 470,
+   "y": 2408,
+   "w": 390,
+   "h": 844,
+   "title": "Timer · two minutes",
+   "is_interactive": true
+  },
+  "Overtime.dc.html": {
+   "x": 940,
+   "y": 2408,
+   "w": 390,
+   "h": 844,
+   "title": "Timer · extra minute",
+   "is_interactive": true
+  },
+  "TimeUp.dc.html": {
+   "x": 1410,
+   "y": 2408,
+   "w": 390,
+   "h": 844,
+   "title": "Timer · paused at time up",
+   "is_interactive": true
+  },
+  "Person.dc.html": {
+   "x": 0,
+   "y": 3612,
+   "w": 390,
+   "h": 844,
+   "title": "Who?",
+   "is_interactive": true
+  },
+  "FollowUp.dc.html": {
+   "x": 470,
+   "y": 3612,
+   "w": 390,
+   "h": 844,
+   "title": "Follow up when?",
+   "is_interactive": true
+  },
+  "AddAnother.dc.html": {
+   "x": 0,
+   "y": 4816,
+   "w": 390,
+   "h": 844,
+   "title": "1 · Add outcomes in place",
+   "is_interactive": true
+  },
+  "EditInPlace.dc.html": {
+   "x": 470,
+   "y": 4816,
+   "w": 390,
+   "h": 844,
+   "title": "Tap one to edit",
+   "is_interactive": true
+  },
+  "Naming.dc.html": {
+   "x": 940,
+   "y": 4816,
+   "w": 390,
+   "h": 844,
+   "title": "2 · Name the whole",
+   "is_interactive": true
+  },
+  "Order.dc.html": {
+   "x": 1410,
+   "y": 4816,
+   "w": 390,
+   "h": 844,
+   "title": "3 · In what order?",
+   "is_interactive": true
+  },
+  "ProjectWho.dc.html": {
+   "x": 1880,
+   "y": 4816,
+   "w": 390,
+   "h": 844,
+   "title": "4 · Each outcome in turn",
+   "is_interactive": true
+  },
+  "PlanningStep.dc.html": {
+   "x": 2350,
+   "y": 4816,
+   "w": 390,
+   "h": 844,
+   "title": "Tangled: plan it first",
+   "is_interactive": true
+  },
+  "ProjectWaiting.dc.html": {
+   "x": 2820,
+   "y": 4816,
+   "w": 390,
+   "h": 844,
+   "title": "One that has to wait",
+   "is_interactive": true
+  },
+  "ProjectDefer.dc.html": {
+   "x": 3290,
+   "y": 4816,
+   "w": 390,
+   "h": 844,
+   "title": "Someday covers all of it",
+   "is_interactive": true
+  },
+  "Existing.dc.html": {
+   "x": 0,
+   "y": 6020,
+   "w": 390,
+   "h": 844,
+   "title": "Add to existing",
+   "is_interactive": true
+  },
+  "Settings.dc.html": {
+   "x": 470,
+   "y": 6020,
+   "w": 390,
+   "h": 844,
+   "title": "Settings → Clarify",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Outcome.dc.html",
+  "Who.dc.html",
+  "RightNow.dc.html",
+  "Estimates.dc.html",
+  "Filing.dc.html",
+  "Defer.dc.html",
+  "TimeContext.dc.html",
+  "Place.dc.html",
+  "DoItNow.dc.html",
+  "Timer.dc.html",
+  "Overtime.dc.html",
+  "TimeUp.dc.html",
+  "Person.dc.html",
+  "FollowUp.dc.html",
+  "AddAnother.dc.html",
+  "EditInPlace.dc.html",
+  "Naming.dc.html",
+  "Order.dc.html",
+  "ProjectWho.dc.html",
+  "PlanningStep.dc.html",
+  "ProjectWaiting.dc.html",
+  "ProjectDefer.dc.html",
+  "Existing.dc.html",
+  "Settings.dc.html"
+ ],
+ "notes": {
+  "main": {
+   "x": 0,
+   "y": -260,
+   "text": "Main path",
+   "kind": "title1",
+   "maxW": 2740
+  },
+  "later": {
+   "x": 0,
+   "y": 944,
+   "text": "Me: defer, time, place",
+   "kind": "title1",
+   "maxW": 1330
+  },
+  "two": {
+   "x": 0,
+   "y": 2148,
+   "text": "Me: under two minutes",
+   "kind": "title1",
+   "maxW": 1800
+  },
+  "else": {
+   "x": 0,
+   "y": 3352,
+   "text": "Someone else",
+   "kind": "title1",
+   "maxW": 860
+  },
+  "proj": {
+   "x": 0,
+   "y": 4556,
+   "text": "Projects",
+   "kind": "title1",
+   "maxW": 3680
+  },
+  "other": {
+   "x": 0,
+   "y": 5760,
+   "text": "Other",
+   "kind": "title1",
+   "maxW": 860
+  },
+  "decisions": {
+   "x": 3370,
+   "y": 0,
+   "w": 420,
+   "text": "Decisions (for #1186)\n\n• No Reference, no calendar destination, no \"scheduled\".\n• Outcome and next physical action on one screen; the action is an optional note.\n• Final button just says \"File it\".\n• Who: me or someone else.\n• Me: right now, defer, time context or place, then time and energy.\n• Under 2 min, doable now and energy fits: offer a 2-minute timer, plus 1 extra minute.\n• Someone else: who, then follow-up date.\n• Last: Priority, Due date, Folder, Labels.\n• Someday is Defer with no date.\n• Projects: \"Add another outcome\" adds them in place, tap to edit. Then name, order, each outcome in turn.\n• Order: in sequence, any order, or plan it first (adds a planning outcome the others wait on).\n• Sequence and any order: clarify every outcome. Plan first: clarify only the planning outcome.\n• Follow-up issue, not this design: plan-and-clarify flow launched from the planning outcome's notes.\n• A waiting outcome skips \"right now?\" and the timer.\n• Someday covers the whole project.\n• Folder and Labels carry over. Builds on #1340.\n• Back = previous question. Skip keeps today's meaning.\n• Setting: Clarify layout."
+  },
+  "lines": {
+   "x": 1880,
+   "y": 2408,
+   "w": 420,
+   "text": "Jeeves lines, one drawn per sitting\n\nOffering the timer\n• Do it now, sir. It's better to get it out of the way.\n• Two minutes, sir. Less time than it takes to file.\n• Might I suggest now, sir? It will be off your mind.\n• A small matter, sir. Shall we dispose of it at once?\n\nTime up\n• Time to move on, sir.\n• That will do for now, sir.\n• It has outgrown two minutes, sir.\n• We had best return to it, sir."
+  }
+ },
+ "designSystems": [
+  {
+   "title": "Jeeves Design System",
+   "namespace": "jeeves",
+   "artifact": "https://claude.ai/code/artifact/f729e987-5974-4568-8d9d-5418b9f4c505",
+   "version": "1797112947-9028",
+   "copiedAt": "2026-12-15T00:00:00Z"
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+/* Jeeves Design System — Colors & Typography
+   Token values (colours, type, spacing, radii, shadows, the Manrope
+   font) live in tokens.json, compiled to tokens.css; the remaining
+   rules live in components/bundle.css. This file loads both, so a
+   page that links colors_and_type.css keeps working. */
+@import url('./tokens.css');
+@import url('./components/bundle.css');

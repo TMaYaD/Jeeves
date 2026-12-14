@@ -1,0 +1,152 @@
+[
+ {
+  "name": "Main",
+  "title": "1 · Something to do?",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Outcome",
+  "title": "2 · Outcome and next action",
+  "x": 470,
+  "y": 0
+ },
+ {
+  "name": "Who",
+  "title": "3 · Who does it?",
+  "x": 940,
+  "y": 0
+ },
+ {
+  "name": "RightNow",
+  "title": "4 · Right now?",
+  "x": 1410,
+  "y": 0
+ },
+ {
+  "name": "Estimates",
+  "title": "5 · Time and energy",
+  "x": 1880,
+  "y": 0
+ },
+ {
+  "name": "Filing",
+  "title": "6 · Priority, due, folder, labels",
+  "x": 2350,
+  "y": 0
+ },
+ {
+  "name": "Defer",
+  "title": "Defer",
+  "x": 0,
+  "y": 1204
+ },
+ {
+  "name": "TimeContext",
+  "title": "Time context",
+  "x": 470,
+  "y": 1204
+ },
+ {
+  "name": "Place",
+  "title": "Place",
+  "x": 940,
+  "y": 1204
+ },
+ {
+  "name": "DoItNow",
+  "title": "Under 2 min · confirm",
+  "x": 0,
+  "y": 2408
+ },
+ {
+  "name": "Timer",
+  "title": "Timer · two minutes",
+  "x": 470,
+  "y": 2408
+ },
+ {
+  "name": "Overtime",
+  "title": "Timer · extra minute",
+  "x": 940,
+  "y": 2408
+ },
+ {
+  "name": "TimeUp",
+  "title": "Timer · paused at time up",
+  "x": 1410,
+  "y": 2408
+ },
+ {
+  "name": "Person",
+  "title": "Who?",
+  "x": 0,
+  "y": 3612
+ },
+ {
+  "name": "FollowUp",
+  "title": "Follow up when?",
+  "x": 470,
+  "y": 3612
+ },
+ {
+  "name": "AddAnother",
+  "title": "1 · Add outcomes in place",
+  "x": 0,
+  "y": 4816
+ },
+ {
+  "name": "EditInPlace",
+  "title": "Tap one to edit",
+  "x": 470,
+  "y": 4816
+ },
+ {
+  "name": "Naming",
+  "title": "2 · Name the whole",
+  "x": 940,
+  "y": 4816
+ },
+ {
+  "name": "Order",
+  "title": "3 · In what order?",
+  "x": 1410,
+  "y": 4816
+ },
+ {
+  "name": "ProjectWho",
+  "title": "4 · Each outcome in turn",
+  "x": 1880,
+  "y": 4816
+ },
+ {
+  "name": "PlanningStep",
+  "title": "Tangled: plan it first",
+  "x": 2350,
+  "y": 4816
+ },
+ {
+  "name": "ProjectWaiting",
+  "title": "One that has to wait",
+  "x": 2820,
+  "y": 4816
+ },
+ {
+  "name": "ProjectDefer",
+  "title": "Someday covers all of it",
+  "x": 3290,
+  "y": 4816
+ },
+ {
+  "name": "Existing",
+  "title": "Add to existing",
+  "x": 0,
+  "y": 6020
+ },
+ {
+  "name": "Settings",
+  "title": "Settings → Clarify",
+  "x": 470,
+  "y": 6020
+ }
+]

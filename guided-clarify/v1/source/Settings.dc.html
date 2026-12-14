@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings: Clarify</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/jeeves/tokens.css">
+<link rel="stylesheet" href="ds/jeeves/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet><style>body{margin:0}.o{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;min-height:52px;padding:12px 20px;border:0;background:none;cursor:pointer;font:600 16px var(--font-sans);color:var(--ink)}.s{display:block;font-weight:400;font-size:13px;color:var(--gray-500);margin-top:2px}</style></helmet>
+<div style="width:390px;height:844px;background:var(--bg-app);font-family:var(--font-sans);color:var(--ink);padding-top:24px;box-sizing:border-box">
+<h1 style="margin:0;padding:0 20px 16px;font-size:24px;font-weight:700">Settings</h1>
+<h2 style="margin:0;padding:8px 20px;font-size:11px;font-weight:700;letter-spacing:0.16em;color:var(--gray-500)">CLARIFY · LAYOUT</h2>
+<button class="o" onClick="{{pickGuided}}" aria-pressed="{{guided}}"><span class="jv-icon" aria-hidden="true" style="color:var(--jeeves-primary)">{{guidedIcon}}</span><span>One question at a time<span class="s">Jeeves asks, you answer.</span></span></button>
+<button class="o" onClick="{{pickSingle}}" aria-pressed="{{single}}"><span class="jv-icon" aria-hidden="true" style="color:var(--jeeves-primary)">{{singleIcon}}</span><span>All on one screen<span class="s">Every field and destination together.</span></span></button>
+<div style="margin:12px 20px;height:1px;background:var(--gray-100)"></div>
+<h2 style="margin:0;padding:8px 20px;font-size:11px;font-weight:700;letter-spacing:0.16em;color:var(--gray-500)">CLARIFY · MODE</h2>
+<p style="margin:0;padding:4px 20px;font-size:13px;line-height:1.5;color:var(--gray-500)">Today's 1-1 / n-m setting applies to “All on one screen”. Asking one question at a time, Jeeves always lets you name several outcomes.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  state = { layout: 'guided' };
+  renderVals() {
+    const g = this.state.layout === 'guided';
+    return {
+      guided: g, single: !g,
+      guidedIcon: g ? 'radio_button_checked' : 'radio_button_unchecked',
+      singleIcon: g ? 'radio_button_unchecked' : 'radio_button_checked',
+      pickGuided: () => this.setState({ layout: 'guided' }),
+      pickSingle: () => this.setState({ layout: 'single' })
+    };
+  }
+}
+</script>
+</body>
+</html>
