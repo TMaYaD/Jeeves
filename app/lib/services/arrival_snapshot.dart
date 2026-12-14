@@ -113,6 +113,7 @@ Map<String, Object?> _encodeCommitment(HabitCommitment commitment) => {
       'preferredDays': commitment.preferredDays,
       'unitLabel': commitment.unitLabel,
       'dailyTargetAmount': commitment.dailyTargetAmount,
+      'startsOn': commitment.startsOn,
     };
 
 /// The facts the rule needs, or null when the text does not hold them.
@@ -194,6 +195,7 @@ HabitCommitment? _decodeCommitment(Object? value) {
       preferredDays: _readIntList(value['preferredDays']),
       unitLabel: value['unitLabel'] is String ? value['unitLabel'] as String : null,
       dailyTargetAmount: _readNullableDouble(value['dailyTargetAmount']),
+      startsOn: value['startsOn'] is String ? value['startsOn'] as String : null,
     );
   } on ArgumentError {
     return null;

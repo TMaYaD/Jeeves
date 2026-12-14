@@ -221,6 +221,29 @@ void main() {
         expect(commitment.isMeasurable, isTrue);
       });
 
+      test('stores the start date of a non-daily rule as it was given',
+          () async {
+        final habitId = await createHabit(
+          commitment: const HabitCommitmentDraft(
+            repeatKind: HabitRepeatKind.timesPerWeek,
+            timesPerPeriod: 3,
+            startsOn: '2026-11-16',
+          ),
+        );
+
+        final commitment =
+            (await db.habitDao.commitmentsFor(habitId)).single;
+        expect(commitment.startsOn, '2026-11-16');
+      });
+
+      test('a rule with no start date reads none', () async {
+        final habitId = await createHabit();
+
+        final commitment =
+            (await db.habitDao.commitmentsFor(habitId)).single;
+        expect(commitment.startsOn, isNull);
+      });
+
       test('authors no op — the habit tables are local', () async {
         await createHabit();
         expect(capture.recorded, isEmpty);

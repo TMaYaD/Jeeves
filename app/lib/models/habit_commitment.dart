@@ -80,6 +80,7 @@ class HabitCommitment {
     List<int>? preferredDays,
     String? unitLabel,
     double? dailyTargetAmount,
+    String? startsOn,
   }) {
     final weekdays =
         chosenWeekdays == null ? null : List<int>.unmodifiable(chosenWeekdays);
@@ -96,6 +97,7 @@ class HabitCommitment {
       preferredDays: preferred,
       unitLabel: unitLabel,
       dailyTargetAmount: dailyTargetAmount,
+      startsOn: startsOn,
     );
     return HabitCommitment._(
       id: id,
@@ -109,6 +111,7 @@ class HabitCommitment {
       preferredDays: preferred,
       unitLabel: unitLabel,
       dailyTargetAmount: dailyTargetAmount,
+      startsOn: startsOn,
     );
   }
 
@@ -124,6 +127,7 @@ class HabitCommitment {
     required this.preferredDays,
     required this.unitLabel,
     required this.dailyTargetAmount,
+    required this.startsOn,
   });
 
   /// The row's id, minted by the writer. The tie-break between two
@@ -166,6 +170,16 @@ class HabitCommitment {
   /// [unitLabel] for a measurable Habit, null for both on a binary one.
   final double? dailyTargetAmount;
 
+  /// The day the user chose for the rule to count from, a day key
+  /// (`YYYY-MM-DD`).
+  ///
+  /// Null when no day was chosen: the rule then counts from the day it was
+  /// chosen, and its weeks and months are calendar ones. Set only for
+  /// [HabitRepeatKind.everyNDays], [HabitRepeatKind.timesPerWeek] and
+  /// [HabitRepeatKind.timesPerMonth] — the kinds whose due days or periods
+  /// a day can move.
+  final String? startsOn;
+
   /// The chosen weekdays as canonical JSON, ready for
   /// `habit_commitments.chosen_weekdays`.
   String? get chosenWeekdaysJson =>
@@ -190,6 +204,7 @@ class HabitCommitment {
     required List<int>? preferredDays,
     required String? unitLabel,
     required double? dailyTargetAmount,
+    required String? startsOn,
   }) {
     if (id.isEmpty) {
       throw ArgumentError.value(id, 'id', 'A commitment needs an id.');
@@ -285,6 +300,22 @@ class HabitCommitment {
       throw ArgumentError.value(dailyTargetAmount, 'dailyTargetAmount',
           'The target is a finite number more than zero.');
     }
+
+    // The start date is a day the user chose, and only the kinds with a
+    // spacing or a period have one.
+    if (startsOn != null) {
+      if (habitDateFromDayKey(startsOn) == null) {
+        throw ArgumentError.value(startsOn, 'startsOn',
+            'The start date must be a day key (YYYY-MM-DD).');
+      }
+      if (repeatKind != HabitRepeatKind.everyNDays &&
+          repeatKind != HabitRepeatKind.timesPerWeek &&
+          repeatKind != HabitRepeatKind.timesPerMonth) {
+        throw ArgumentError.value(startsOn, 'startsOn',
+            'Only an every-N-days, per-week or per-month commitment has a '
+            'start date.');
+      }
+    }
   }
 
   @override
@@ -300,7 +331,8 @@ class HabitCommitment {
       other.intervalDays == intervalDays &&
       _sameDays(other.preferredDays, preferredDays) &&
       other.unitLabel == unitLabel &&
-      other.dailyTargetAmount == dailyTargetAmount;
+      other.dailyTargetAmount == dailyTargetAmount &&
+      other.startsOn == startsOn;
 
   @override
   int get hashCode => Object.hash(
@@ -315,6 +347,7 @@ class HabitCommitment {
         preferredDays == null ? null : Object.hashAll(preferredDays!),
         unitLabel,
         dailyTargetAmount,
+        startsOn,
       );
 
   @override

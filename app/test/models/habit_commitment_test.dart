@@ -15,6 +15,7 @@ HabitCommitment commitment({
   List<int>? preferredDays,
   String? unitLabel,
   double? dailyTargetAmount,
+  String? startsOn,
 }) {
   return HabitCommitment(
     id: id,
@@ -28,6 +29,7 @@ HabitCommitment commitment({
     preferredDays: preferredDays,
     unitLabel: unitLabel,
     dailyTargetAmount: dailyTargetAmount,
+    startsOn: startsOn,
   );
 }
 
@@ -288,6 +290,49 @@ void main() {
     test('the commitment needs an id and a Habit', () {
       expect(() => commitment(id: ''), throwsArgumentError);
       expect(() => commitment(id: 'c', habitId: ''), throwsArgumentError);
+    });
+
+    test('a start date is a day key', () {
+      expect(
+        () => commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.everyNDays,
+            intervalDays: 5,
+            startsOn: '2026-11-21'),
+        returnsNormally,
+      );
+      expect(
+        () => commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.everyNDays,
+            intervalDays: 5,
+            startsOn: '21-11-2026'),
+        throwsArgumentError,
+      );
+      expect(
+        () => commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.everyNDays,
+            intervalDays: 5,
+            startsOn: '2026-02-30'),
+        throwsArgumentError,
+      );
+    });
+
+    test('only the rules with a spacing or a period have a start date', () {
+      expect(
+        () => commitment(
+            id: 'c', repeatKind: HabitRepeatKind.everyDay, startsOn: '2026-11-21'),
+        throwsArgumentError,
+      );
+      expect(
+        () => commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.chosenWeekdays,
+            chosenWeekdays: [1],
+            startsOn: '2026-11-21'),
+        throwsArgumentError,
+      );
     });
   });
 
