@@ -762,6 +762,13 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// current Action, held in memory until now (issue #1235). The time is
   /// written here, in the same transaction as the Disposition it belongs to.
   ///
+  /// [offPlanLoggedMinutes] maps Outcome IDs to the minutes the user stated
+  /// they spent on an Outcome that is not on the Plan (issue #1349). Each
+  /// entry becomes one closed stint on that Outcome's current Action,
+  /// attributed to this session, with a 'leave' Disposition — the Outcome was
+  /// never planned and stays off the Plan. An Outcome already on the Review
+  /// surface keeps the Disposition the ritual decided for it.
+  ///
   /// Side effects:
   /// - Each 'maybe' task has its intent updated to 'maybe' on [todos].
   /// - Disposition values are persisted by membership class: Plan members to
@@ -780,6 +787,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     required String sessionId,
     required Map<String, String> dispositions,
     Map<String, DeferredActionTime> deferredTimes = const {},
+    Map<String, int> offPlanLoggedMinutes = const {},
     DateTime? now,
   }) async {
     final tsInstant = (now ?? DateTime.now()).toUtc();
@@ -797,6 +805,13 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     // Whether an Outcome deferred to a time moved back to Next, so the views
     // that read the Outcomes are notified too.
     var changedIntent = false;
+    // Whether a stint was written for an Outcome that was not on the Plan, so
+    // the views that read the time logs are notified once the transaction has
+    // committed.
+    var wroteOffPlanTime = false;
+    // Whether the title-as-action fallback had to mint an Action to hold such
+    // a stint, so the views that read the Actions are notified too.
+    var wroteOffPlanAction = false;
 
     await attachedDatabase.capturing(() async {
       final session = await (select(focusSessions)
@@ -846,25 +861,11 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
           // Off-Plan engaged Outcome — no Plan row exists, so its Disposition
           // goes to the separate store. Deterministic id + INSERT OR REPLACE so
           // a re-recorded disposition collapses onto the same row.
-          await into(focusSessionDispositions).insert(
-            FocusSessionDispositionsCompanion(
-              id: Value(focusSessionDispositionIdFor(sessionId, entry.key)),
-              focusSessionId: Value(sessionId),
-              taskId: Value(entry.key),
-              disposition: Value(entry.value),
-              userId: Value(session.userId),
-            ),
-            mode: InsertMode.insertOrReplace,
-          );
-          attachedDatabase.opCapture.write(
-            collection: focusSessionDispositionsCollection,
-            entityId: focusSessionDispositionIdFor(sessionId, entry.key),
-            fields: {
-              'focus_session_id': sessionId,
-              'task_id': entry.key,
-              'disposition': entry.value,
-              'user_id': session.userId,
-            },
+          await _writeOffPlanDisposition(
+            session: session,
+            sessionId: sessionId,
+            taskId: entry.key,
+            disposition: entry.value,
           );
         }
       }
@@ -936,6 +937,43 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         if (wrote) wroteDeferredTime = true;
       }
 
+      // The time the user spent on an Outcome that is not on the Plan is
+      // written here, in the same transaction as the Disposition it belongs to
+      // (issue #1349). Each entry becomes one closed stint on that Outcome's
+      // current Action, attributed to this session.
+      //
+      // An Outcome already on the Review surface — engaged during the session,
+      // or on the Plan — keeps the Disposition the ritual decided for it, and
+      // the Plan is never grown from an off-Plan stint (ADR-0002). An Outcome
+      // that was on neither is 'leave': it was never planned and stays off the
+      // Plan.
+      for (final entry in offPlanLoggedMinutes.entries) {
+        if (entry.value <= 0) continue;
+        if (planTaskIds.contains(entry.key)) continue;
+        final outcome = await (select(todos)
+              ..where((t) => t.id.equals(entry.key)))
+            .getSingleOrNull();
+        if (outcome == null || outcome.doneAt != null) continue;
+        final wasOnSurface = surfaceTaskIds.contains(entry.key);
+        final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
+          outcomeId: entry.key,
+          minutes: entry.value,
+          ts: tsInstant,
+          focusSessionId: sessionId,
+        );
+        if (manual.logId == null) continue;
+        wroteOffPlanTime = true;
+        if (manual.wroteAction) wroteOffPlanAction = true;
+        if (!wasOnSurface) {
+          await _writeOffPlanDisposition(
+            session: session,
+            sessionId: sessionId,
+            taskId: entry.key,
+            disposition: 'leave',
+          );
+        }
+      }
+
       // Close any open time log for this session.
       await _closeSessionLogs(sessionId, ts);
 
@@ -956,6 +994,48 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       attachedDatabase.notifyTodosViewWrite();
     }
     if (changedIntent) attachedDatabase.notifyTodosViewWrite();
+    if (wroteOffPlanTime) attachedDatabase.notifyTimeLogsViewWrite();
+    if (wroteOffPlanAction) {
+      attachedDatabase.notifyActionsViewWrite();
+      attachedDatabase.notifyTodosViewWrite();
+    }
+  }
+
+  /// Records the Disposition of an Outcome that is not on the Plan.
+  ///
+  /// No Plan row exists for such an Outcome (ADR-0002), so its Disposition
+  /// goes to the separate store. Deterministic id + INSERT OR REPLACE so a
+  /// re-recorded Disposition collapses onto the same row.
+  ///
+  /// Called inside the caller's transaction: the Disposition and the write it
+  /// belongs to land together, or not at all.
+  Future<void> _writeOffPlanDisposition({
+    required FocusSession session,
+    required String sessionId,
+    required String taskId,
+    required String disposition,
+  }) async {
+    final id = focusSessionDispositionIdFor(sessionId, taskId);
+    await into(focusSessionDispositions).insert(
+      FocusSessionDispositionsCompanion(
+        id: Value(id),
+        focusSessionId: Value(sessionId),
+        taskId: Value(taskId),
+        disposition: Value(disposition),
+        userId: Value(session.userId),
+      ),
+      mode: InsertMode.insertOrReplace,
+    );
+    attachedDatabase.opCapture.write(
+      collection: focusSessionDispositionsCollection,
+      entityId: id,
+      fields: {
+        'focus_session_id': sessionId,
+        'task_id': taskId,
+        'disposition': disposition,
+        'user_id': session.userId,
+      },
+    );
   }
 
   /// Puts the Outcome [todoId] on Next, and says whether it moved.

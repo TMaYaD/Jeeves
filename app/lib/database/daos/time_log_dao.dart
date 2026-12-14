@@ -142,6 +142,10 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
   /// title-as-action fallback included, so an Actionless Outcome gets a real
   /// Action to hold the log. The open FocusSession is the attribution; there
   /// is none on an ordinary day, which is ordinary ad-hoc engagement.
+  /// [focusSessionId] names the session to attribute the stint to when the
+  /// caller knows it — Close Day writes the time the user spent on an
+  /// Outcome it never planned against the session it is closing, which is
+  /// still open and so the same session, but stated rather than looked up.
   ///
   /// Writes nothing when [minutes] is not positive, when the Outcome is gone,
   /// or when it carries no Action and none can be minted for it.
@@ -151,6 +155,7 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
     required String outcomeId,
     required int minutes,
     required DateTime ts,
+    String? focusSessionId,
   }) async {
     if (minutes <= 0) return (logId: null, wroteAction: false);
     final now = ts.toUtc();
@@ -162,7 +167,10 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
         attachedDatabase, outcomeId, now);
     final actionId = resolved.actionId;
     if (actionId == null) return (logId: null, wroteAction: false);
-    final session = await attachedDatabase.focusSessionDao.getActiveSession();
+    final session = focusSessionId != null
+        ? null
+        : await attachedDatabase.focusSessionDao.getActiveSession();
+    final attributedSessionId = focusSessionId ?? session?.id;
     // The end is the earlier of now and the earliest open stint's start: a
     // manual log waits for the open stint rather than overlapping it.
     var end = now;
@@ -182,7 +190,7 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
           actionId: Value(actionId),
           startedAt: Value(start.toIso8601String()),
           endedAt: Value(end.toIso8601String()),
-          focusSessionId: Value(session?.id),
+          focusSessionId: Value(attributedSessionId),
         ));
     captureLogOpened(
       attachedDatabase,
@@ -191,7 +199,7 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
       taskId: outcomeId,
       actionId: actionId,
       startedAtIso: start.toIso8601String(),
-      focusSessionId: session?.id,
+      focusSessionId: attributedSessionId,
       endedAtIso: end.toIso8601String(),
     );
     return (logId: id, wroteAction: resolved.wroteAction);
