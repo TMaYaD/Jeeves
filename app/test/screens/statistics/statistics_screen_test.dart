@@ -6,26 +6,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/models/estimate_accuracy.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/estimates_provider.dart';
+import 'package:jeeves/screens/statistics/estimates_copy.dart';
 import 'package:jeeves/screens/statistics/estimates_widget.dart';
 import 'package:jeeves/screens/statistics/statistics_screen.dart';
 
 final _now = DateTime.utc(2026, 12, 12, 12);
 
-Widget _app(EstimatesSummary summary) => ProviderScope(
-  overrides: [
-    estimatesSummaryProvider.overrideWithValue(
-      AsyncValue<EstimatesSummary>.data(summary),
-    ),
-  ],
-  child: const MaterialApp(home: StatisticsScreen()),
-);
+Widget _app(List<CountedOutcome> ledger, {DateTime Function()? clock}) =>
+    ProviderScope(
+      overrides: [
+        countedOutcomesProvider.overrideWithValue(
+          AsyncValue<List<CountedOutcome>>.data(ledger),
+        ),
+        clockProvider.overrideWithValue(clock ?? () => _now),
+      ],
+      child: const MaterialApp(home: StatisticsScreen()),
+    );
 
 void main() {
   testWidgets('the page shows the Estimates card with the ledger\'s figure', (
     tester,
   ) async {
-    final summary = EstimatesSummary.from([
+    final ledger = [
       CountedOutcome(
         outcomeId: 'a',
         title: 'Write the report',
@@ -56,9 +60,9 @@ void main() {
         loggedMinutes: 36,
         doneAtUtc: _now.subtract(const Duration(days: 15)),
       ),
-    ], _now);
+    ];
 
-    await tester.pumpWidget(_app(summary));
+    await tester.pumpWidget(_app(ledger));
     await tester.pumpAndSettle();
 
     expect(find.byType(EstimatesWidget), findsOneWidget);
@@ -80,8 +84,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          estimatesSummaryProvider.overrideWithValue(
-            const AsyncValue<EstimatesSummary>.loading(),
+          countedOutcomesProvider.overrideWithValue(
+            const AsyncValue<List<CountedOutcome>>.loading(),
           ),
         ],
         child: const MaterialApp(home: StatisticsScreen()),
@@ -92,5 +96,65 @@ void main() {
     // The read is local and quick: no spinner, nothing said.
     expect(find.byType(EstimatesWidget), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('a failed read leaves the page with the empty card', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          countedOutcomesProvider.overrideWithValue(
+            AsyncValue<List<CountedOutcome>>.error(
+              StateError('the read failed'),
+              StackTrace.current,
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: StatisticsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The card is there and says the ledger is empty: a failed read leaves
+    // the page as it finds it rather than blank.
+    expect(find.byType(EstimatesWidget), findsOneWidget);
+    expect(find.text(estimatesEmptyWidgetLine), findsOneWidget);
+  });
+
+  testWidgets('the card dates the ledger when the page renders', (
+    tester,
+  ) async {
+    var now = _now;
+    final ledger = [
+      CountedOutcome(
+        outcomeId: 'a',
+        title: 'Write the report',
+        estimateMinutes: 30,
+        loggedMinutes: 45,
+        doneAtUtc: _now.subtract(const Duration(days: 6)),
+      ),
+      CountedOutcome(
+        outcomeId: 'b',
+        title: 'Plan the quarter',
+        estimateMinutes: 30,
+        loggedMinutes: 36,
+        doneAtUtc: _now.subtract(const Duration(days: 20)),
+      ),
+    ];
+
+    await tester.pumpWidget(_app(ledger, clock: () => now));
+    await tester.pumpAndSettle();
+
+    // The week holds the first Outcome, so the card's figure is the week's.
+    expect(find.textContaining('over the last 7 days'), findsOneWidget);
+
+    // Two days pass and the page is built again: the week holds nothing
+    // now, and the card's figure is the month's.
+    now = _now.add(const Duration(days: 2));
+    await tester.pumpWidget(_app(List.of(ledger), clock: () => now));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('over the last 30 days'), findsOneWidget);
   });
 }

@@ -14,6 +14,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/estimate_accuracy.dart';
+import '../../providers/clock_provider.dart';
 import '../../providers/estimates_provider.dart';
 import 'estimates_screen.dart';
 import 'estimates_widget.dart';
@@ -27,11 +29,22 @@ class StatisticsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final summary = ref.watch(estimatesSummaryProvider).value;
+    final ledger = ref.watch(countedOutcomesProvider);
 
     // Nothing until the ledger has answered. The read is local and quick,
     // and a spinner would say more than the page knows.
-    if (summary == null) return const SizedBox.shrink();
+    if (!ledger.hasValue && !ledger.hasError) return const SizedBox.shrink();
+
+    // A failed read leaves the page with its empty card: the page has an
+    // empty state and no error state of its own (#51 § 6).
+    final outcomes = ledger.value ?? const <CountedOutcome>[];
+
+    // The summary is dated at the moment the page renders: the periods end
+    // at "now", and "now" moves (#51 § 1, Live: recompute on each open).
+    final summary = EstimatesSummary.from(
+      outcomes,
+      ref.watch(clockProvider)().toUtc(),
+    );
 
     return Align(
       alignment: Alignment.topCenter,

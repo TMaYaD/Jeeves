@@ -51,9 +51,17 @@ class EstimatesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ledger = ref.watch(estimatesSummaryProvider);
-    final summary = ledger.value;
+    final ledger = ref.watch(countedOutcomesProvider);
+    final outcomes = ledger.value;
     final nowUtc = ref.watch(clockProvider)().toUtc();
+
+    // The summary is dated at the moment the page renders: the periods end
+    // at "now", and "now" moves. Each surface dates the ledger at its own
+    // opening, so the page never shows a figure the Statistics card read
+    // before the page opened (#51 § 1, Live: recompute on each open).
+    final summary = outcomes == null
+        ? null
+        : EstimatesSummary.from(outcomes, nowUtc);
 
     return Scaffold(
       appBar: const AppTitleBar(
@@ -64,16 +72,32 @@ class EstimatesScreen extends ConsumerWidget {
         leadingTooltip: 'Back to Statistics',
       ),
       backgroundColor: Colors.white,
-      // Nothing until the ledger has answered: the read is local and quick,
-      // and a spinner would say more than the page knows.
-      body: summary == null
-          ? const SizedBox.shrink()
-          : summary.isEmpty
-          ? _EmptyEstimates(
-              hasEverCountedOutcome: summary.hasEverCountedOutcome,
-            )
-          : EstimatesView(summary: summary, nowUtc: nowUtc),
+      body: _body(ledger, summary, nowUtc),
     );
+  }
+
+  /// The page's body.
+  ///
+  /// Nothing until the ledger has answered: the read is local and quick, and
+  /// a spinner would say more than the page knows. A failed read has no
+  /// state of its own — the page's empty state stands in for it, and the
+  /// read is tried again when the page is opened next (#51 § 6).
+  Widget _body(
+    AsyncValue<List<CountedOutcome>> ledger,
+    EstimatesSummary? summary,
+    DateTime nowUtc,
+  ) {
+    if (summary == null) {
+      return ledger.hasError
+          ? const _EmptyEstimates(hasEverCountedOutcome: false)
+          : const SizedBox.shrink();
+    }
+    if (summary.isEmpty) {
+      return _EmptyEstimates(
+        hasEverCountedOutcome: summary.hasEverCountedOutcome,
+      );
+    }
+    return EstimatesView(summary: summary, nowUtc: nowUtc);
   }
 }
 
@@ -342,7 +366,10 @@ class _ListHeader extends StatelessWidget {
           style: estimatesEyebrowStyle,
         ),
         const SizedBox(height: 4),
-        _QuietText(estimatesListNote, style: _listNoteStyle),
+        // The note is the one visible word with no sentence carrying it: it
+        // says what the list holds and how it is ordered, so a screen reader
+        // hears it.
+        Text(estimatesListNote, style: _listNoteStyle),
       ],
     );
   }
@@ -466,14 +493,18 @@ class _OutcomeRow extends StatelessWidget {
       'took ${formatMinutesLabel(outcome.loggedMinutes)}: $wording.';
 
   /// The day the Outcome was completed: "Today", "Yesterday", or the date.
+  ///
+  /// The days are counted on the calendar, not on the clock: across a
+  /// daylight-saving change two consecutive local midnights can be 23 hours
+  /// apart, and counting hours would call yesterday's Outcome "today".
   String _completionDateLabel(DateTime doneAtUtc, DateTime nowUtc) {
     final done = doneAtUtc.toLocal();
     final today = nowUtc.toLocal();
-    final days = DateTime(
+    final days = DateTime.utc(
       today.year,
       today.month,
       today.day,
-    ).difference(DateTime(done.year, done.month, done.day)).inDays;
+    ).difference(DateTime.utc(done.year, done.month, done.day)).inDays;
     if (days == 0) return 'Today';
     if (days == 1) return 'Yesterday';
     return DateFormat('EEE, MMM d').format(done);

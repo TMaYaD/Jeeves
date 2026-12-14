@@ -13,6 +13,7 @@ import 'package:jeeves/providers/estimates_provider.dart';
 import 'package:jeeves/screens/statistics/estimates_copy.dart';
 import 'package:jeeves/screens/statistics/estimates_screen.dart';
 import 'package:jeeves/screens/statistics/estimates_style.dart';
+import 'package:jeeves/screens/statistics/statistics_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 final _now = DateTime.utc(2026, 12, 12, 12);
@@ -96,10 +97,15 @@ List<CountedOutcome> _ledgerWithoutAWeek() => [
   ),
 ];
 
-Widget _app(EstimatesSummary summary) => ProviderScope(
+/// The page over the ledger.
+///
+/// The page reads the ledger from the store and dates it itself, so the
+/// tests hand it the ledger and fix the clock: "Yesterday" stays a fact
+/// rather than a coincidence of the day it runs.
+Widget _app(List<CountedOutcome> ledger) => ProviderScope(
   overrides: [
-    estimatesSummaryProvider.overrideWithValue(
-      AsyncValue<EstimatesSummary>.data(summary),
+    countedOutcomesProvider.overrideWithValue(
+      AsyncValue<List<CountedOutcome>>.data(ledger),
     ),
     // The page reads the clock for the rows' dates: a fixed clock keeps
     // "Yesterday" a fact rather than a coincidence of the day it runs.
@@ -109,10 +115,10 @@ Widget _app(EstimatesSummary summary) => ProviderScope(
 );
 
 /// The page over a router, for the way back to Now.
-Widget _appWithRouter(EstimatesSummary summary) => ProviderScope(
+Widget _appWithRouter(List<CountedOutcome> ledger) => ProviderScope(
   overrides: [
-    estimatesSummaryProvider.overrideWithValue(
-      AsyncValue<EstimatesSummary>.data(summary),
+    countedOutcomesProvider.overrideWithValue(
+      AsyncValue<List<CountedOutcome>>.data(ledger),
     ),
     clockProvider.overrideWithValue(() => _now),
   ],
@@ -141,11 +147,13 @@ Widget _appWithRouter(EstimatesSummary summary) => ProviderScope(
 String _dateLabel(Duration ago) {
   final done = _now.subtract(ago).toLocal();
   final today = _now.toLocal();
-  final days = DateTime(
+  // The calendar days, not the hours between them: across a daylight-saving
+  // change two consecutive local midnights can be 23 hours apart.
+  final days = DateTime.utc(
     today.year,
     today.month,
     today.day,
-  ).difference(DateTime(done.year, done.month, done.day)).inDays;
+  ).difference(DateTime.utc(done.year, done.month, done.day)).inDays;
   if (days == 0) return 'Today';
   if (days == 1) return 'Yesterday';
   return DateFormat('EEE, MMM d').format(done);
@@ -164,7 +172,7 @@ Finder _row(String title) => find.ancestor(
 
 void main() {
   testWidgets('the page holds a card for each period', (tester) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     expect(find.text('LAST 7 DAYS'), findsOneWidget);
@@ -174,7 +182,7 @@ void main() {
   testWidgets('a period names its figure, its count and its trend', (
     tester,
   ) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     // The week: 30 minutes planned, 60 logged, over three Outcomes.
@@ -189,7 +197,7 @@ void main() {
   });
 
   testWidgets('a period with nothing before it shows no trend', (tester) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     // The thirty days have nothing before them to be compared with, so no
@@ -202,7 +210,7 @@ void main() {
 
   testWidgets('the Outcomes are listed with what they took beside what was '
       'expected', (tester) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     expect(find.text('Write the report'), findsOneWidget);
@@ -218,7 +226,7 @@ void main() {
   });
 
   testWidgets('the rows are newest first', (tester) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     final titles = tester
@@ -242,7 +250,7 @@ void main() {
   testWidgets('a row draws both bars, the longer one full width', (
     tester,
   ) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     final bars = tester
@@ -262,7 +270,7 @@ void main() {
   });
 
   testWidgets('tapping a period card swaps the list', (tester) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     expect(find.text('LAST 7 DAYS · 3 OUTCOMES'), findsOneWidget);
@@ -281,7 +289,7 @@ void main() {
   });
 
   testWidgets('the week is selected when the page opens', (tester) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     expect(find.text('LAST 7 DAYS · 3 OUTCOMES'), findsOneWidget);
@@ -290,9 +298,7 @@ void main() {
   testWidgets('the thirty days are selected when the week holds nothing', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _app(EstimatesSummary.from(_ledgerWithoutAWeek(), _now)),
-    );
+    await tester.pumpWidget(_app(_ledgerWithoutAWeek()));
     await tester.pumpAndSettle();
 
     expect(find.text('LAST 30 DAYS · 1 OUTCOME'), findsOneWidget);
@@ -300,7 +306,7 @@ void main() {
 
   testWidgets('the cards and the rows read as sentences', (tester) async {
     final handle = tester.ensureSemantics();
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     const card =
@@ -317,7 +323,7 @@ void main() {
   });
 
   testWidgets('the way back names where it leads', (tester) async {
-    await tester.pumpWidget(_app(EstimatesSummary.from(_ledger(), _now)));
+    await tester.pumpWidget(_app(_ledger()));
     await tester.pumpAndSettle();
 
     final leading = tester.widget<IconButton>(
@@ -335,8 +341,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          estimatesSummaryProvider.overrideWithValue(
-            const AsyncValue<EstimatesSummary>.loading(),
+          countedOutcomesProvider.overrideWithValue(
+            const AsyncValue<List<CountedOutcome>>.loading(),
           ),
         ],
         child: const MaterialApp(home: EstimatesScreen()),
@@ -349,9 +355,141 @@ void main() {
     expect(find.byType(EstimatesView), findsNothing);
   });
 
+  testWidgets('a failed read leaves the page with its empty state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          countedOutcomesProvider.overrideWithValue(
+            AsyncValue<List<CountedOutcome>>.error(
+              StateError('the read failed'),
+              StackTrace.current,
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: EstimatesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The page has an empty state and no error state of its own: a failed
+    // read lands on the empty page rather than on a blank one, and the read
+    // is tried again when the page is opened next.
+    expect(find.text(estimatesEmptyPageLine), findsOneWidget);
+    expect(find.byType(EstimatesView), findsNothing);
+  });
+
+  testWidgets('the page dates the ledger at its own opening', (tester) async {
+    // The Statistics card is open and reads the clock. Two days later the
+    // Estimates page opens and reads the clock again: the Outcome that has
+    // fallen out of the last seven days is no longer counted there.
+    var now = _now;
+    final container = ProviderContainer(
+      overrides: [
+        countedOutcomesProvider.overrideWithValue(
+          AsyncValue<List<CountedOutcome>>.data([
+            _outcome(
+              'a',
+              'Write the report',
+              daysAgo: 6,
+              estimateMinutes: 30,
+              loggedMinutes: 30,
+            ),
+          ]),
+        ),
+        clockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final router = GoRouter(
+      initialLocation: '/statistics',
+      routes: [
+        GoRoute(
+          path: '/statistics',
+          builder: (_, _) => const StatisticsScreen(),
+        ),
+        GoRoute(
+          path: '/statistics/estimates',
+          builder: (_, _) => const EstimatesScreen(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Six days old: inside the last seven days.
+    expect(find.textContaining('over the last 7 days'), findsOneWidget);
+
+    // Two days pass.
+    now = _now.add(const Duration(days: 2));
+
+    router.push('/statistics/estimates');
+    await tester.pumpAndSettle();
+
+    // Eight days old now: out of the last seven days, in the last thirty.
+    expect(find.text('LAST 30 DAYS · 1 OUTCOME'), findsOneWidget);
+    expect(find.text('LAST 7 DAYS · 1 OUTCOME'), findsNothing);
+  });
+
+  testWidgets('the list note is read out', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_app(_ledger()));
+    await tester.pumpAndSettle();
+
+    // The note says what the list holds and how it is ordered, so it is
+    // read out with the rest of the page.
+    expect(find.bySemanticsLabel(estimatesListNote), findsOneWidget);
+
+    handle.dispose();
+  });
+
+  testWidgets('a row dates the Outcome on the calendar', (tester) async {
+    // Half past midnight on the ninth, and an Outcome finished at half past
+    // eleven on the seventh: two calendar days back, though the clock has
+    // run for only a day and an hour. A row that counted the hours between
+    // the two local midnights would call it yesterday. Across a
+    // daylight-saving change the two midnights can be 23 hours apart, and
+    // counting hours would call last night's Outcome "today" there.
+    final now = DateTime(2026, 3, 9, 0, 30);
+    final done = DateTime(2026, 3, 7, 23, 30);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          countedOutcomesProvider.overrideWithValue(
+            AsyncValue<List<CountedOutcome>>.data([
+              CountedOutcome(
+                outcomeId: 'a',
+                title: 'Write the report',
+                estimateMinutes: 30,
+                loggedMinutes: 30,
+                doneAtUtc: done.toUtc(),
+              ),
+            ]),
+          ),
+          clockProvider.overrideWithValue(() => now),
+        ],
+        child: const MaterialApp(home: EstimatesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(DateFormat('EEE, MMM d').format(done)), findsOneWidget);
+    expect(find.text('Yesterday'), findsNothing);
+  });
+
   group('the empty page', () {
     testWidgets('says so in Jeeves\' words', (tester) async {
-      await tester.pumpWidget(_app(EstimatesSummary.from(const [], _now)));
+      await tester.pumpWidget(_app(const []));
       await tester.pumpAndSettle();
 
       // The pool's line: one of the three, drawn once.
@@ -370,17 +508,15 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        _app(
-          EstimatesSummary.from([
-            _outcome(
-              'old',
-              'Long gone',
-              daysAgo: 90,
-              estimateMinutes: 30,
-              loggedMinutes: 30,
-            ),
-          ], _now),
-        ),
+        _app([
+          _outcome(
+            'old',
+            'Long gone',
+            daysAgo: 90,
+            estimateMinutes: 30,
+            loggedMinutes: 30,
+          ),
+        ]),
       );
       await tester.pumpAndSettle();
 
@@ -389,9 +525,7 @@ void main() {
     });
 
     testWidgets('Go to Now opens Now', (tester) async {
-      await tester.pumpWidget(
-        _appWithRouter(EstimatesSummary.from(const [], _now)),
-      );
+      await tester.pumpWidget(_appWithRouter(const []));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Go to Now'));

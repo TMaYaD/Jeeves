@@ -1,5 +1,5 @@
-/// The estimate ledger's provider: the counted Outcomes read into the two
-/// periods (issue #51).
+/// The estimate ledger's provider: the counted Outcomes, read from the store
+/// (issue #51).
 library;
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/estimate_accuracy.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/estimates_provider.dart';
@@ -76,17 +77,23 @@ void main() {
   }
 
   Future<void> settle() async {
-    container.listen(
-      estimatesSummaryProvider,
-      (_, _) {},
-      fireImmediately: true,
-    );
+    container.listen(countedOutcomesProvider, (_, _) {}, fireImmediately: true);
     for (var i = 0; i < 200; i++) {
-      final value = container.read(estimatesSummaryProvider);
+      final value = container.read(countedOutcomesProvider);
       if (value.hasValue) return;
       await Future<void>.delayed(Duration.zero);
     }
   }
+
+  /// The two periods, built from the ledger the provider read.
+  ///
+  /// The surfaces build the periods themselves and name the instant they are
+  /// dated at — each surface reads the clock when it opens, because "now"
+  /// moves — so the provider hands over the ledger and the caller dates it.
+  EstimatesSummary summaryAtNow() => EstimatesSummary.from(
+    container.read(countedOutcomesProvider).value!,
+    now.toUtc(),
+  );
 
   test('the counted Outcomes are read from the store', () async {
     await seedCounted('a', doneAt: now.subtract(const Duration(days: 1)));
@@ -100,7 +107,7 @@ void main() {
   test('an empty store reads as an empty ledger', () async {
     await settle();
 
-    final summary = container.read(estimatesSummaryProvider).value!;
+    final summary = summaryAtNow();
     expect(summary.hasEverCountedOutcome, isFalse);
     expect(summary.isEmpty, isTrue);
   });
@@ -110,7 +117,7 @@ void main() {
     await seedCounted('older', doneAt: now.subtract(const Duration(days: 20)));
     await settle();
 
-    final summary = container.read(estimatesSummaryProvider).value!;
+    final summary = summaryAtNow();
     expect(summary.last7Days.figure.outcomeCount, 1);
     expect(summary.last30Days.figure.outcomeCount, 2);
     expect(summary.hasEverCountedOutcome, isTrue);
@@ -124,7 +131,7 @@ void main() {
     );
     await settle();
 
-    final summary = container.read(estimatesSummaryProvider).value!;
+    final summary = summaryAtNow();
     expect(summary.hasEverCountedOutcome, isTrue);
     expect(summary.isEmpty, isTrue);
   });
