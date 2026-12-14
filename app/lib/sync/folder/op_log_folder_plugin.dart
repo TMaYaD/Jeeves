@@ -133,11 +133,7 @@ class OpLogFolderPlugin implements SyncPlugin {
     });
     final interval = scanInterval;
     if (interval != null) {
-      _timer = Timer.periodic(interval, (_) {
-        unawaited(scan().catchError((Object error) {
-          debugPrint('op-log folder: scan failed — $error');
-        }));
-      });
+      _timer = Timer.periodic(interval, (_) => requestScan());
     }
   }
 
@@ -156,6 +152,41 @@ class OpLogFolderPlugin implements SyncPlugin {
         await _writer.appendPending();
         await _scanPeers();
       });
+
+  bool _scanRunning = false;
+  bool _scanWaiting = false;
+
+  /// Ask for a scan without waiting for it: from the timer and when the app comes
+  /// back to the front.
+  ///
+  /// **One scan at a time, and at most one waiting.** A folder that takes longer
+  /// to read than a tick has to wait must not queue a scan behind every tick —
+  /// the queue would grow without bound and stopping would wait for all of it.
+  /// A scan that fails is logged; the next request reads again.
+  void requestScan() {
+    if (_stopped) return;
+    if (_scanRunning) {
+      _scanWaiting = true;
+      return;
+    }
+    _scanRunning = true;
+    unawaited(_runRequestedScans());
+  }
+
+  Future<void> _runRequestedScans() async {
+    try {
+      do {
+        _scanWaiting = false;
+        try {
+          await scan();
+        } on Object catch (error) {
+          debugPrint('op-log folder: scan failed — $error');
+        }
+      } while (_scanWaiting && !_stopped);
+    } finally {
+      _scanRunning = false;
+    }
+  }
 
   /// A device that has since signed in, been enrolled, or started another plugin
   /// writes nothing more into the folder and reads nothing from it, however it

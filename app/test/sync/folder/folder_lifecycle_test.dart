@@ -1,0 +1,323 @@
+/// Folder sync as the app runs it: turned on, resumed at launch, turned off, and
+/// kept apart from the vault. Real stores, a real host, a real plugin over a real
+/// directory; the only stand-ins are the platform's folder picker and a folder
+/// that can be made to fail.
+@TestOn('!browser')
+library;
+
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/auth/session_gate.dart';
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/folder_sync_provider.dart';
+import 'package:jeeves/providers/sync_stack_provider.dart';
+import 'package:jeeves/providers/vault_sync_provider.dart';
+import 'package:jeeves/sync/device_key_store.dart';
+import 'package:jeeves/sync/folder/folder_refusal.dart';
+import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
+import 'package:jeeves/sync/folder/segment_folder.dart';
+import 'package:jeeves/sync/folder/segment_folder_io.dart';
+import 'package:jeeves/sync/sync_database.dart';
+
+import '../../test_helpers.dart';
+import 'folder_harness.dart' show snapshotOps;
+
+const String _userId = 'folder-lifecycle-user';
+const String _outcomeA = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
+const String _outcomeB = '4a3e2d5f-6b7c-4d9e-8f01-2b3c4d5e6f70';
+
+class _TestPlatform implements FolderPlatform {
+  _TestPlatform(this.directory);
+
+  final Directory directory;
+
+  /// Makes every folder operation fail while set: the folder is unreachable.
+  bool unreachable = false;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<String?> pickFolder() async => directory.path;
+
+  @override
+  SegmentFolder open(String location) => _SwitchableFolder(this, DirectorySegmentFolder(directory));
+}
+
+class _SwitchableFolder implements SegmentFolder {
+  _SwitchableFolder(this._platform, this._inner);
+
+  final _TestPlatform _platform;
+  final SegmentFolder _inner;
+
+  T _guard<T>(T Function() action) {
+    if (_platform.unreachable) throw const FileSystemException('the folder is not reachable');
+    return action();
+  }
+
+  @override
+  Future<List<String>> listDirectories(String directory) async =>
+      _guard(() => _inner.listDirectories(directory));
+
+  @override
+  Future<List<String>> listFiles(String directory) async =>
+      _guard(() => _inner.listFiles(directory));
+
+  @override
+  Future<int?> length(String path) async => _guard(() => _inner.length(path));
+
+  @override
+  Future<Uint8List> read(String path, {required int offset, required int maxBytes}) async =>
+      _guard(() => _inner.read(path, offset: offset, maxBytes: maxBytes));
+
+  @override
+  Future<void> append(String path, Uint8List bytes) async =>
+      _guard(() => _inner.append(path, bytes));
+
+  @override
+  Future<bool> createIfAbsent(String path, Uint8List bytes) async =>
+      _guard(() => _inner.createIfAbsent(path, bytes));
+}
+
+class _FakeVaultSetting implements VaultFolderSetting {
+  String? reference;
+
+  @override
+  Future<String?> read() async => reference;
+
+  @override
+  Future<bool> save(String reference) async {
+    this.reference = reference;
+    return true;
+  }
+
+  @override
+  Future<bool> clear() async {
+    reference = null;
+    return true;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(configureSqliteForTests);
+
+  late ProviderContainer container;
+  late GtdDatabase db;
+  late SyncDatabase syncDb;
+  late Directory directory;
+  late _TestPlatform platform;
+  late _FakeVaultSetting vaultSetting;
+  late InMemoryDeviceKeyStore keyStore;
+
+  setUp(() {
+    sessionGateNotifier.value = SessionGate.signedOut;
+    directory = Directory.systemTemp.createTempSync('folder-lifecycle-');
+    platform = _TestPlatform(directory);
+    vaultSetting = _FakeVaultSetting();
+    syncDb = SyncDatabase(NativeDatabase.memory());
+    keyStore = InMemoryDeviceKeyStore();
+    container = ProviderContainer(overrides: [
+      databaseProvider.overrideWith((ref) => db),
+      syncDatabaseProvider.overrideWith((ref) async => syncDb),
+      deviceKeyStoreProvider.overrideWithValue(keyStore),
+      folderPlatformProvider.overrideWithValue(platform),
+      vaultFolderSettingProvider.overrideWithValue(vaultSetting),
+    ]);
+    db = GtdDatabase(
+      NativeDatabase.memory(),
+      opCapture: container.read(hostedDomainOpCaptureProvider),
+    );
+  });
+
+  tearDown(() async {
+    sessionGateNotifier.value = SessionGate.checking;
+    try {
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+    } on Object {
+      // Nothing attached.
+    }
+    container.dispose();
+    await db.close();
+    await syncDb.close();
+    directory.deleteSync(recursive: true);
+  });
+
+  Future<void> addOutcome(String id, String title) async {
+    await db.todoDao.insertOutcome(id: id, title: title, userId: _userId);
+    final host = await container.read(syncHostProvider.future);
+    await host.deliverAll();
+  }
+
+  Future<bool> bindingActive() async {
+    container.invalidate(folderBindingActiveProvider);
+    return container.read(folderBindingActiveProvider.future);
+  }
+
+  Future<int?> cursor() async =>
+      (await container.read(syncHostProvider.future)).cursorOf(opLogFolderPluginId);
+
+  group('turning it on and off', () {
+    test('turning it on binds the folder, attaches the plugin and writes this device\'s changes',
+        () async {
+      await addOutcome(_outcomeA, 'Before');
+      final controller = await container.read(folderSyncControllerProvider.future);
+
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+
+      expect(await bindingActive(), isTrue);
+      expect(await cursor(), isNotNull);
+      await addOutcome(_outcomeB, 'After');
+      expect(snapshotOps(directory).keys.where((path) => path.endsWith('.log')), hasLength(1));
+      expect((await controller.summary())!.deviceLabel, 'Phone');
+    });
+
+    test('nothing is written until the person has acknowledged that the folder is not encrypted',
+        () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await expectLater(
+        controller.turnOn(location: directory.path, acknowledgedUnencrypted: false),
+        throwsA(isA<FolderSyncRefusal>()),
+      );
+      expect(directory.listSync(), isEmpty);
+      expect(await bindingActive(), isFalse);
+    });
+
+    test('the default label is this device\'s name when it has one, else "Device" and four hex',
+        () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      final label = await controller.defaultDeviceLabel();
+      expect(label, matches(RegExp(r'^Device [0-9a-f]{4}$')));
+    });
+
+    test('turning it off forgets the cursor and leaves the files', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      await addOutcome(_outcomeA, 'One');
+      final before = snapshotOps(directory);
+
+      await controller.turnOff();
+
+      expect(await bindingActive(), isFalse);
+      expect(await cursor(), isNull);
+      expect(snapshotOps(directory).keys, unorderedEquals(before.keys));
+      expect(await controller.summary(), isNull);
+    });
+  });
+
+  group('a failed attach', () {
+    test('keeps the cursor, so a change made while it could not start is delivered later',
+        () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId); // the app is closed; the cursor stays
+      expect(await cursor(), isNotNull);
+
+      // This device cannot start the plugin (its key is not there to read), and a
+      // change is made meanwhile.
+      final binding = (await controller.activeBinding())!;
+      final key = (await keyStore.read(binding.folderId))!;
+      await keyStore.clear(binding.folderId);
+      await db.todoDao.insertOutcome(id: _outcomeA, title: 'While away', userId: _userId);
+      await expectLater(controller.resume(), throwsA(isA<FolderSyncRefusal>()));
+
+      expect(await cursor(), isNotNull, reason: 'a failed attach does not forget the cursor');
+      await host.deliverAll(); // nothing registered: nothing is taken, nothing breaks
+
+      await keyStore.write(binding.folderId, key);
+      await controller.resume();
+      await host.deliverAll();
+
+      final segments = snapshotOps(directory).entries.where((e) => e.key.endsWith('.log'));
+      expect(segments.single.value, isNotEmpty, reason: 'the change reached the file');
+    });
+  });
+
+  group('launch', () {
+    test('an active binding is attached again', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+
+      await container.read(folderSyncResumeProvider.future);
+
+      expect(await bindingActive(), isTrue);
+      await addOutcome(_outcomeA, 'After launch');
+      expect(snapshotOps(directory).keys.where((path) => path.endsWith('.log')), hasLength(1));
+    });
+
+    test('a device that has signed in since has its binding turned off, with the cursor forgotten',
+        () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+
+      sessionGateNotifier.value = SessionGate.signedInNotEnrolled;
+      await controller.resume();
+
+      expect(await bindingActive(), isFalse);
+      expect(await cursor(), isNull);
+    });
+
+    test('a device whose gate has not answered yet does nothing', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+
+      sessionGateNotifier.value = SessionGate.checking;
+      await container.read(folderSyncResumeProvider.future);
+
+      expect(await bindingActive(), isTrue, reason: 'the binding is not judged until the gate answers');
+      expect(await cursor(), isNotNull);
+    });
+  });
+
+  group('one plugin at a time', () {
+    test('a signed-in device cannot turn folder sync on', () async {
+      sessionGateNotifier.value = SessionGate.signedInNotEnrolled;
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await expectLater(
+        controller.turnOn(location: directory.path, acknowledgedUnencrypted: true),
+        throwsA(isA<FolderSyncRefusal>()),
+      );
+      expect(directory.listSync(), isEmpty);
+    });
+
+    test('a device running the vault cannot turn folder sync on', () async {
+      vaultSetting.reference = 'vault-folder';
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await expectLater(
+        controller.turnOn(location: directory.path, acknowledgedUnencrypted: true),
+        throwsA(isA<FolderSyncRefusal>()),
+      );
+    });
+
+    test('the vault does not attach while a folder binding is active', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      vaultSetting.reference = 'vault-folder';
+      container.invalidate(vaultFolderProvider);
+
+      expect(await container.read(vaultPluginProvider.future), isNull);
+      final host = await container.read(syncHostProvider.future);
+      expect(await host.cursorOf('vault'), isNull);
+    });
+  });
+}
