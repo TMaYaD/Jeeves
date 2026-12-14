@@ -24,6 +24,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/screens/statistics/estimates_screen.dart';
 import 'package:jeeves/screens/statistics/statistics_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
@@ -168,6 +169,10 @@ void main() {
             ),
           ],
         ),
+        GoRoute(
+          path: EstimatesScreen.routePath,
+          builder: (_, _) => const EstimatesScreen(),
+        ),
       ],
     );
     await tester.pumpWidget(
@@ -233,6 +238,80 @@ void main() {
         // week still reads 100 planned against 130 logged.
         expect(find.text('30% longer'), findsNWidgets(2));
         expect(find.text('28% longer'), findsOneWidget);
+      } finally {
+        await closeApp(tester);
+      }
+    });
+
+    testWidgets('the widget opens the Estimates page, which swaps periods', (
+      tester,
+    ) async {
+      await openApp(tester);
+      try {
+        await openStatistics(tester);
+        await pumpUntilFound(tester, find.text('30% longer'));
+
+        await tester.tap(find.text('ESTIMATES'));
+        await settleWithRealAsync(tester);
+
+        // The page opens on the last seven days.
+        expect(find.text('LAST 7 DAYS · 3 OUTCOMES'), findsOneWidget);
+        expect(find.text('Outcome a'), findsOneWidget);
+        expect(find.text('Outcome d'), findsNothing);
+
+        // The last thirty days hold the fourth Outcome as well.
+        await tester.tap(find.text('LAST 30 DAYS'));
+        await tester.pumpAndSettle();
+        expect(find.text('LAST 30 DAYS · 4 OUTCOMES'), findsOneWidget);
+        expect(find.text('Outcome d'), findsOneWidget);
+
+        // The way back returns to Statistics.
+        await tester.tap(find.byKey(appTitleBarLeadingKey));
+        await settleWithRealAsync(tester);
+        expect(find.text('ESTIMATES'), findsOneWidget);
+        expect(find.text('30% longer'), findsNWidgets(2));
+      } finally {
+        await closeApp(tester);
+      }
+    });
+  });
+
+  group('with an empty store', () {
+    testWidgets('the widget and the page say so, and Now is one tap away', (
+      tester,
+    ) async {
+      await openApp(tester);
+      try {
+        await openStatistics(tester);
+
+        // The card's Jeeves pair: a line from the pool and the guidance.
+        await pumpUntilFound(tester, find.textContaining('sir.'));
+        expect(find.textContaining('sir.'), findsOneWidget);
+        expect(
+          find.text(
+            'Time a Done Outcome in Focus, or log it at Evening Shutdown, '
+            'and I shall start the ledger.',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('ESTIMATES'));
+        await settleWithRealAsync(tester);
+
+        // The page's own pair.
+        expect(find.text('Go to Now'), findsOneWidget);
+        expect(
+          find.text(
+            'Give an Outcome an estimate, then time it in Focus or log it at '
+            'Evening Shutdown, and mark it Done. I shall set what it took '
+            'beside what you expected.',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('Go to Now'));
+        await settleWithRealAsync(tester);
+        expect(find.text('Focus body'), findsOneWidget);
       } finally {
         await closeApp(tester);
       }

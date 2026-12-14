@@ -31,6 +31,12 @@ const estimatesEmptyWidgetLine =
     'Time a Done Outcome in Focus, or log it at Evening Shutdown, and I '
     'shall start the ledger.';
 
+/// The empty page's second line.
+const estimatesEmptyPageLine =
+    'Give an Outcome an estimate, then time it in Focus or log it at Evening '
+    'Shutdown, and mark it Done. I shall set what it took beside what you '
+    'expected.';
+
 /// The empty state's first line.
 ///
 /// A counted Outcome that has ever existed but none recent says so in one

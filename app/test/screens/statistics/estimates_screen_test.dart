@@ -4,11 +4,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import 'package:jeeves/models/estimate_accuracy.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/estimates_provider.dart';
+import 'package:jeeves/screens/statistics/estimates_copy.dart';
 import 'package:jeeves/screens/statistics/estimates_screen.dart';
 import 'package:jeeves/screens/statistics/estimates_style.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
@@ -104,6 +106,31 @@ Widget _app(EstimatesSummary summary) => ProviderScope(
     clockProvider.overrideWithValue(() => _now),
   ],
   child: const MaterialApp(home: EstimatesScreen()),
+);
+
+/// The page over a router, for the way back to Now.
+Widget _appWithRouter(EstimatesSummary summary) => ProviderScope(
+  overrides: [
+    estimatesSummaryProvider.overrideWithValue(
+      AsyncValue<EstimatesSummary>.data(summary),
+    ),
+    clockProvider.overrideWithValue(() => _now),
+  ],
+  child: MaterialApp.router(
+    routerConfig: GoRouter(
+      initialLocation: '/statistics/estimates',
+      routes: [
+        GoRoute(
+          path: '/statistics/estimates',
+          builder: (_, _) => const EstimatesScreen(),
+        ),
+        GoRoute(
+          path: '/focus',
+          builder: (_, _) => const Scaffold(body: Text('Now body')),
+        ),
+      ],
+    ),
+  ),
 );
 
 /// The date label a row shows, worked out from the local calendar.
@@ -320,5 +347,57 @@ void main() {
     // The read is local and quick: no spinner, nothing said.
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.byType(EstimatesView), findsNothing);
+  });
+
+  group('the empty page', () {
+    testWidgets('says so in Jeeves\' words', (tester) async {
+      await tester.pumpWidget(_app(EstimatesSummary.from(const [], _now)));
+      await tester.pumpAndSettle();
+
+      // The pool's line: one of the three, drawn once.
+      expect(
+        find.textContaining('sir.'),
+        findsOneWidget,
+        reason: 'the first line comes from the pool, the second is guidance',
+      );
+      expect(find.text(estimatesEmptyPageLine), findsOneWidget);
+      expect(find.text('Go to Now'), findsOneWidget);
+      // The mark: the insight glyph on a soft brand circle.
+      expect(find.byIcon(Icons.insights), findsOneWidget);
+    });
+
+    testWidgets('says what is missing when the ledger has held Outcomes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          EstimatesSummary.from([
+            _outcome(
+              'old',
+              'Long gone',
+              daysAgo: 90,
+              estimateMinutes: 30,
+              loggedMinutes: 30,
+            ),
+          ], _now),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(estimatesEmptyNothingRecentLine), findsOneWidget);
+      expect(find.text(estimatesEmptyPageLine), findsOneWidget);
+    });
+
+    testWidgets('Go to Now opens Now', (tester) async {
+      await tester.pumpWidget(
+        _appWithRouter(EstimatesSummary.from(const [], _now)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Go to Now'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Now body'), findsOneWidget);
+    });
   });
 }

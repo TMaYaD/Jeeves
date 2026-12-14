@@ -603,6 +603,8 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Check-in calendar — `screens/habits/habit_calendar_screen.dart` | Month of day marks (done, partial, missed, not due, paused, away, before the Habit); "5 of 8", "2×", repeat-changed flag; legend | Round marks by shape, never colour; missed is never red; one painter for month, year and strip; phone layout on every width | Title opens the year; a day opens the day sheet: add, change, remove at once with no confirmation or undo |
 | Add to an existing Outcome — `widgets/capture_note_draft_screen.dart` | Title, notes draft | Full page | Save; Save anyway when the notes changed elsewhere; Link only (n-m) |
 | Linked Outcomes — `widgets/capture_outcomes_section.dart` | Title, next Action, contexts, Capture provenance count | Framed `OutcomeRow` | Unlink |
+| Estimates widget — `screens/statistics/estimates_widget.dart` | Timer glyph, eyebrow, figure wording, two period lines with their counts and trend glyphs | Neutral figures only: no amber, no red, and no colour that says good or bad; estimate blue names the estimate and green names logged time, whichever way the two came out | The whole card opens Estimates; each trend glyph keeps its own tooltip and does not navigate |
+| Estimates page — `screens/statistics/estimates_screen.dart` | Intro, two period cards, Outcome title, completion date, Est and Actual chips, two bars | Two selectable period cards; the Actual chip is always green, unlike ES settled, which colours it by the ratio, and the row's difference is in words | Switch period; Go to Now from the empty state |
 
 ### Deliberate variations
 

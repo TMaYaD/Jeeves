@@ -83,7 +83,7 @@ To build a hybrid productivity application that merges the rigid organizational 
     * **Complete:** Log the sprint, complete the current Action, and float the Outcome re-clarify prompt (achieved / more to do / waiting / defer). This re-clarify prompt is **not** the End-of-Sprint Interstitial, which fires on timer expiry, is about *time* and is unimplemented; the re-clarify prompt fires on user-pressed Done and is about the *Outcome*. When Epic 4 lands, its "Complete" resolution funnels into this same prompt.
     * **Extend (Bump & Continue):** Allocate another 20-minute block to the current task. The system automatically prompts the user to "punt" the lowest-priority remaining task from the day's plan to prevent calendar overrun.
     * **Defer (Log & Park):** Log 20 mins, remove from today's plan, and return it to 'Next'.
-* **Estimation Analytics:** System tracks the delta between estimated and actual pomodoros to improve future AI estimations.
+* **Estimation Analytics:** Statistics compares logged time against estimates for finished Outcomes, over 7 and 30 days.
 
 ### Epic 5: System Integrity & The Review Guardrails
 **Goal:** Prevent inventory rot through behavioral nudges and progressive friction.

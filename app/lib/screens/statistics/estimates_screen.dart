@@ -16,8 +16,11 @@
 /// always green, whichever way the two came out.
 library;
 
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/estimate_accuracy.dart';
@@ -65,6 +68,10 @@ class EstimatesScreen extends ConsumerWidget {
       // and a spinner would say more than the page knows.
       body: summary == null
           ? const SizedBox.shrink()
+          : summary.isEmpty
+          ? _EmptyEstimates(
+              hasEverCountedOutcome: summary.hasEverCountedOutcome,
+            )
           : EstimatesView(summary: summary, nowUtc: nowUtc),
     );
   }
@@ -503,6 +510,100 @@ class _Bar extends StatelessWidget {
   }
 }
 
+/// The empty page: the ledger has nothing in it.
+///
+/// The page says so in Jeeves' words, and offers the way back to work.
+class _EmptyEstimates extends StatefulWidget {
+  const _EmptyEstimates({required this.hasEverCountedOutcome});
+
+  /// Whether the ledger has ever held a counted Outcome.
+  final bool hasEverCountedOutcome;
+
+  @override
+  State<_EmptyEstimates> createState() => _EmptyEstimatesState();
+}
+
+class _EmptyEstimatesState extends State<_EmptyEstimates> {
+  final Random _random = Random();
+
+  /// The first line, drawn once so it does not change under the reader
+  /// while they look at it.
+  late final String _firstLine = estimatesEmptyFirstLine(
+    hasEverCountedOutcome: widget.hasEverCountedOutcome,
+    random: _random,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+            child: Column(
+              // Bottom-weighted: the empty page sits low, the way a page that
+              // has nothing to show does.
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const _EmptyGlyph(),
+                const SizedBox(height: 16),
+                Text(
+                  _firstLine,
+                  style: estimatesEmptyFirstStyle,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  estimatesEmptyPageLine,
+                  style: _emptySecondStyle,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton(
+                  onPressed: () => context.go('/focus'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: estimatesBrand,
+                    side: const BorderSide(color: estimatesBorder),
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: const Text('Go to Now'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The empty page's mark: the insight glyph on a soft brand circle.
+class _EmptyGlyph extends StatelessWidget {
+  const _EmptyGlyph();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 64,
+      height: 64,
+      decoration: const BoxDecoration(
+        color: estimatesBrandSoft,
+        shape: BoxShape.circle,
+      ),
+      child: const Icon(Icons.insights, size: 32, color: estimatesBrand),
+    );
+  }
+}
+
 /// A piece of the Estimates page's visible text.
 ///
 /// The page reads its parts aloud in sentences, so the visible words are
@@ -562,3 +663,9 @@ const _rowWordingStyle = TextStyle(
 );
 
 const _rowDateStyle = TextStyle(fontSize: 12, color: estimatesMutedText);
+
+const _emptySecondStyle = TextStyle(
+  fontSize: 14,
+  fontWeight: FontWeight.w500,
+  color: estimatesMutedText,
+);
