@@ -398,4 +398,146 @@ void main() {
       expect(timeline.dy, lessThan(row.dy));
     });
   });
+
+  group('Start Day', () {
+    /// A phone screen. The system navigation bar takes [navBar] logical
+    /// pixels off the bottom when it is given.
+    void usePhone(WidgetTester tester, {double navBar = 0}) {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      if (navBar > 0) {
+        tester.view.padding = FakeViewPadding(bottom: navBar);
+      }
+      addTearDown(tester.view.reset);
+    }
+
+    /// A Plan of [count] Outcomes: enough rows to overflow a phone screen.
+    List<Todo> plan(int count) => List.generate(
+          count,
+          (i) => Todo(
+            id: 'task-$i',
+            title: 'Task $i',
+            userId: 'local',
+            createdAt: DateTime(2030),
+            intent: 'next',
+            timeEstimate: 30,
+          ),
+        );
+
+    /// The step on a phone screen, showing [tasks].
+    Future<void> pumpStep(WidgetTester tester, List<Todo> tasks) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            planningCurrentTimesProvider.overrideWith((_) async => _emptyTimes),
+            planningSprintMarksProvider.overrideWith((_) async => const []),
+            // Which Outcomes are Timeboxed (issue #923). Stubbed: a live Drift
+            // watch would outlive the test.
+            currentTimeboxedProvider
+                .overrideWith((_) => Stream.value(const <String, bool>{})),
+            dayTimelineSettingsProvider
+                .overrideWithValue(const DayTimelineSettings()),
+            focusSessionPlanningProvider
+                .overrideWith(_PlanningWithNoDatabase.new),
+            focusSessionPlanningSelectedTasksProvider
+                .overrideWith((_) => Stream.value(tasks)),
+          ],
+          child:
+              const MaterialApp(home: Scaffold(body: ScheduledReviewStep())),
+        ),
+      );
+      await tester.pump();
+      // The day is worked out once the times read lands: until then the
+      // timeline is not drawn, and the day's height is still to come. A
+      // scroll taken before that lands would measure a day that is not the
+      // one on screen.
+      await _pumpUntil(tester, () => _hasTimeline(tester));
+    }
+
+    /// The button's own box, not the label's: the label sits inside it.
+    Finder startDayButton() => find.ancestor(
+          of: find.text('Start Day'),
+          matching: find.byType(FilledButton),
+        );
+
+    /// The last Plan row. The timeline draws the title of its own, so the
+    /// title's text alone is ambiguous.
+    Finder lastTaskRow() => find.byType(OutcomeRow).last;
+
+    /// Pumps a bounded number of frames, so a fling settles without waiting
+    /// on a `pumpAndSettle` that a live stream would never let finish.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('is on screen without scrolling when the Plan overflows',
+        (tester) async {
+      usePhone(tester);
+      await pumpStep(tester, plan(20));
+
+      // The Plan is longer than the screen: its last row is below the fold.
+      expect(tester.getRect(lastTaskRow()).top, greaterThan(640));
+
+      // Start Day is on screen anyway, without a scroll.
+      final button = tester.getRect(startDayButton());
+      expect(button.top, greaterThanOrEqualTo(0));
+      expect(button.bottom, lessThanOrEqualTo(640));
+    });
+
+    testWidgets('does not move when the day scrolls', (tester) async {
+      usePhone(tester);
+      await pumpStep(tester, plan(20));
+
+      final before = tester.getRect(startDayButton());
+      final rowBefore = tester.getRect(lastTaskRow());
+      await tester.drag(
+          find.byType(SingleChildScrollView), const Offset(0, -300));
+      await settle(tester);
+
+      // The day scrolled, and the button stayed where it was.
+      expect(tester.getRect(lastTaskRow()).top, lessThan(rowBefore.top));
+      expect(tester.getRect(startDayButton()), before);
+    });
+
+    testWidgets('leaves the last task row clear when scrolled to the end',
+        (tester) async {
+      usePhone(tester);
+      await pumpStep(tester, plan(20));
+
+      await tester.drag(
+          find.byType(SingleChildScrollView), const Offset(0, -5000));
+      await settle(tester);
+
+      // The last row is fully on screen, and nothing of it hides behind the
+      // button.
+      final lastRow = tester.getRect(lastTaskRow());
+      final button = tester.getRect(startDayButton());
+      expect(lastRow.top, greaterThanOrEqualTo(0));
+      expect(lastRow.bottom, lessThanOrEqualTo(button.top));
+    });
+
+    testWidgets('stays pinned with an empty Plan', (tester) async {
+      usePhone(tester);
+      await pumpStep(tester, const []);
+
+      expect(
+        find.text('No tasks selected — go back and select some!'),
+        findsOneWidget,
+      );
+      final button = tester.getRect(startDayButton());
+      expect(button.top, greaterThanOrEqualTo(0));
+      expect(button.bottom, lessThanOrEqualTo(640));
+    });
+
+    testWidgets('clears the system navigation bar', (tester) async {
+      usePhone(tester, navBar: 48);
+      await pumpStep(tester, plan(20));
+
+      // The bar owns the bottom 48 pixels: the button rests above it.
+      final button = tester.getRect(startDayButton());
+      expect(button.bottom, lessThanOrEqualTo(640 - 48));
+    });
+  });
 }
