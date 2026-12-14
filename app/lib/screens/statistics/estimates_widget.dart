@@ -106,7 +106,6 @@ class _EstimatesWidgetState extends State<EstimatesWidget> {
       ),
       const SizedBox(height: 12),
       _PeriodLine(summary: summary.last7Days),
-      const SizedBox(height: 12),
       _PeriodLine(summary: summary.last30Days),
     ];
   }
@@ -162,6 +161,10 @@ class _PeriodLine extends StatelessWidget {
         border: Border(top: BorderSide(color: estimatesHairline)),
       ),
       child: Row(
+        // The glyph's 44 px target makes this row taller than its words.
+        // The words stay at the top of it, so the hairline keeps its 8 px
+        // above them, and the glyph's icon stands on the same line.
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: _QuietText(

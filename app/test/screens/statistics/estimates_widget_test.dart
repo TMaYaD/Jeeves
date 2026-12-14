@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/models/estimate_accuracy.dart';
 import 'package:jeeves/screens/statistics/estimates_copy.dart';
+import 'package:jeeves/screens/statistics/estimates_trend_glyph.dart';
 import 'package:jeeves/screens/statistics/estimates_widget.dart';
 
 final _now = DateTime.utc(2026, 12, 12, 12);
@@ -182,6 +183,80 @@ void main() {
         findsOneWidget,
       );
       expect(opened, isFalse);
+    });
+
+    testWidgets('a tap beside the glyph still says what it means', (
+      tester,
+    ) async {
+      var opened = false;
+      await tester.pumpWidget(
+        _app(
+          _summary([
+            ..._recent,
+            ..._previousWeek,
+            ..._older,
+            ..._previousMonth,
+          ]),
+          onOpen: () => opened = true,
+        ),
+      );
+
+      final target = tester.getRect(
+        find.ancestor(
+          of: find.byIcon(Icons.trending_up),
+          matching: find.byType(EstimatesTrendGlyph),
+        ),
+      );
+      expect(
+        target.size,
+        const Size(44, 44),
+        reason: 'the glyph is a 44 by 44 target',
+      );
+
+      // Near the glyph but off its ink: the target is bigger than the line
+      // it stands in, so a tap below the icon is still the glyph's.
+      await tester.tapAt(target.center + const Offset(0, 16));
+      await tester.pump();
+
+      expect(
+        find.text('Improving: the 7 days before took 42% longer'),
+        findsOneWidget,
+      );
+      expect(
+        opened,
+        isFalse,
+        reason: 'a tap on the glyph never opens the page',
+      );
+    });
+
+    testWidgets('the glyph says its sentence once', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _app(
+          _summary([
+            ..._recent,
+            ..._previousWeek,
+            ..._older,
+            ..._previousMonth,
+          ]),
+        ),
+      );
+
+      const sentence = 'Improving: the 7 days before took 42% longer';
+      final labelled = find.bySemanticsLabel(sentence);
+      expect(
+        labelled,
+        findsOneWidget,
+        reason: 'one node carries the sentence',
+      );
+      final node = tester.getSemantics(labelled);
+      expect(node.label, sentence);
+      expect(
+        node.tooltip,
+        isEmpty,
+        reason: 'the sentence is the label, and it is not said twice',
+      );
+      handle.dispose();
     });
 
     testWidgets('tapping the card opens the Estimates page', (tester) async {

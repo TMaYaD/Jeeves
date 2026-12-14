@@ -26,8 +26,10 @@ IconData estimateTrendIcon(EstimateTrend trend) => switch (trend) {
 /// The trend's glyph on the card: neutral, 20 px in a 44 px target, with
 /// the tooltip that gives the word back.
 ///
-/// The target is larger than the line so the glyph can be hit without
-/// looking, and it overflows the line rather than stretching it.
+/// The target is a real 44 by 44 square, so the glyph can be hit without
+/// looking and a tap near it is still the glyph's. The icon stands at the
+/// top of that square, on the line's own words; the room below it belongs
+/// to the target, not to the line.
 class EstimatesTrendGlyph extends StatelessWidget {
   const EstimatesTrendGlyph({
     super.key,
@@ -44,11 +46,18 @@ class EstimatesTrendGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      // The sentence is the glyph's label, and it is said once. The
+      // tooltip's own semantics would say it a second time, so it is kept
+      // out of the tree; this label needs a node of its own to live in.
+      container: true,
       label: tooltip,
       child: Tooltip(
         message: tooltip,
         triggerMode: TooltipTriggerMode.tap,
         preferBelow: true,
+        // The label above says the sentence; the tooltip's own semantics
+        // would say it again.
+        excludeFromSemantics: true,
         constraints: const BoxConstraints(maxWidth: 200),
         decoration: BoxDecoration(
           color: estimatesInk,
@@ -61,21 +70,13 @@ class EstimatesTrendGlyph extends StatelessWidget {
         ),
         child: SizedBox(
           width: 44,
-          height: 24,
-          child: OverflowBox(
-            alignment: Alignment.center,
-            maxWidth: 44,
-            maxHeight: 44,
-            child: SizedBox(
-              width: 44,
-              height: 44,
-              child: Center(
-                child: Icon(
-                  estimateTrendIcon(trend),
-                  size: 20,
-                  color: estimatesSecondaryText,
-                ),
-              ),
+          height: 44,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Icon(
+              estimateTrendIcon(trend),
+              size: 20,
+              color: estimatesSecondaryText,
             ),
           ),
         ),
