@@ -1,0 +1,181 @@
+/// The optional **Time spent** field of an Outcome card (issue #1347).
+///
+/// Some days are worked without a Sprint or a Focus Session, so nothing
+/// measures them. The field takes the minutes the user states by hand, and
+/// Done writes them as one closed stint on the Action it completes.
+///
+/// The field is optional in the strict sense: empty, zero and a value over the
+/// ceiling all mean "no time was logged", and the Done write leaves the
+/// Action's own log alone.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models/estimate.dart';
+import 'meta_chip.dart';
+
+/// The minutes a hand-typed duration holds, or null when it holds none.
+///
+/// Empty and zero mean "no time was logged", and so does a value over the
+/// ceiling — the field says so rather than letting the user believe it was
+/// kept. The ceiling is the estimate ladder's own top
+/// ([kMaxEstimateMinutes]): ten hours.
+extension LoggedTimeMinutes on TextEditingController {
+  /// The minutes this field holds, or null when it holds none worth writing.
+  int? minutesOf() {
+    final minutes = LoggedTimeField.rawMinutesOf(text);
+    if (minutes <= 0) return null;
+    if (minutes > kMaxEstimateMinutes) return null;
+    return minutes;
+  }
+}
+
+/// The optional **Time spent** field: minutes the user types by hand.
+///
+/// [controller] is the caller's when given, so the caller can clear the field
+/// when it moves on to another Outcome. [onChanged] reports the minutes the
+/// field holds — and null whenever it holds none worth writing.
+///
+/// The field takes digits only, and its ceiling is the estimate ladder's top:
+/// ten hours. A value over it is refused in the field's own words, and is
+/// never written.
+class LoggedTimeField extends StatefulWidget {
+  const LoggedTimeField({
+    super.key,
+    this.controller,
+    this.onChanged,
+    this.enabled = true,
+  });
+
+  /// The controller the field writes into.
+  ///
+  /// The caller owns it when it passes one: the shutdown step keeps it across
+  /// Outcomes and clears it when the cursor moves, so a minute typed for one
+  /// Outcome is never carried to the next.
+  final TextEditingController? controller;
+
+  /// Called with the minutes the field holds, and with null when it holds
+  /// none — empty, zero, or over the ceiling.
+  final ValueChanged<int?>? onChanged;
+
+  /// Whether the field takes input.
+  final bool enabled;
+
+  /// The number a field holds, whatever it is: 0 for empty, the number
+  /// itself when it is over the ceiling.
+  static int rawMinutesOf(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return 0;
+    return int.tryParse(trimmed) ?? 0;
+  }
+
+  @override
+  State<LoggedTimeField> createState() => _LoggedTimeFieldState();
+}
+
+class _LoggedTimeFieldState extends State<LoggedTimeField> {
+  /// The field's controller. The caller's when it passed one, ours when it
+  /// did not.
+  late TextEditingController _controller;
+
+  /// Whether the controller is ours to dispose.
+  late bool _ownsController;
+
+  @override
+  void initState() {
+    super.initState();
+    _adoptController();
+    // The field is the truth about what it holds, including a clear from
+    // outside: the error line has to go when the value does.
+    _controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(LoggedTimeField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller == widget.controller) return;
+    _controller.removeListener(_onControllerChanged);
+    if (_ownsController) _controller.dispose();
+    _adoptController();
+    _controller.addListener(_onControllerChanged);
+  }
+
+  void _adoptController() {
+    final given = widget.controller;
+    _ownsController = given == null;
+    _controller = given ?? TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    if (_ownsController) _controller.dispose();
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call(_controller.minutesOf());
+  }
+
+  /// Takes a quick pick: the field shows it, and the caller hears it.
+  void _pick(int minutes) {
+    _controller.text = '$minutes';
+    _controller.selection =
+        TextSelection.collapsed(offset: _controller.text.length);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = LoggedTimeField.rawMinutesOf(_controller.text);
+    final overCeiling = raw > kMaxEstimateMinutes;
+    final ceilingLabel = formatMinutesLabel(kMaxEstimateMinutes);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          key: const Key('logged_time_field'),
+          controller: _controller,
+          enabled: widget.enabled,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: const TextStyle(fontSize: 14, height: 1.3),
+          decoration: InputDecoration(
+            isDense: true,
+            labelText: 'Time spent (optional)',
+            hintText: 'minutes',
+            suffixText: 'min',
+            errorText: overCeiling ? 'That is more than $ceilingLabel.' : null,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Text(
+              'Quick picks',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF6B7280),
+              ),
+            ),
+            const SizedBox(width: 8),
+            for (final minutes in const [15, 30, 60]) ...[
+              ActionChip(
+                key: Key('logged_time_quick_$minutes'),
+                label: Text(formatMinutesLabel(minutes)),
+                labelStyle: const TextStyle(fontSize: 12),
+                visualDensity: VisualDensity.compact,
+                onPressed: widget.enabled ? () => _pick(minutes) : null,
+              ),
+              const SizedBox(width: 6),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
