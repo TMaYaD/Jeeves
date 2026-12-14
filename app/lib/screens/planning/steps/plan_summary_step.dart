@@ -246,9 +246,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
                         isSelected: true,
                         onUndo: () => _handleUndo(t),
                         onSkip: () => _handleSkip(t),
-                        onPeek: selectionMode
-                            ? null
-                            : () => OutcomePeekSheet.show(context, t),
+                        onPeek: selectionMode ? null : () => _peek(t),
                       )),
                   const SizedBox(height: 16),
                 ],
@@ -267,9 +265,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
                         isChecked: selectedIds.contains(t.id),
                         onLongPress: () => _enterSelectionMode(t.id),
                         onTapInSelectionMode: () => _toggleSelection(t.id),
-                        onPeek: selectionMode
-                            ? null
-                            : () => OutcomePeekSheet.show(context, t),
+                        onPeek: selectionMode ? null : () => _peek(t),
                       )),
                   const SizedBox(height: 16),
                 ],
@@ -283,9 +279,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
                         isSkipped: true,
                         onSelect: () => _handleSelect(t),
                         onUndo: () => _handleUndo(t),
-                        onPeek: selectionMode
-                            ? null
-                            : () => OutcomePeekSheet.show(context, t),
+                        onPeek: selectionMode ? null : () => _peek(t),
                       )),
                 ],
 
@@ -330,14 +324,14 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
               placeName: placeNames[t.id],
               onSelect: () => _handleSelect(t),
               onSkip: () => _handleSkip(t),
-              onPeek: () => OutcomePeekSheet.show(context, t),
+              onPeek: () => _peek(t),
             )),
         ...skipped.map((t) => _planOutcomeRow(
               todo: t,
               isSkipped: true,
               onSelect: () => _handleSelect(t),
               onUndo: () => _handleUndo(t),
-              onPeek: () => OutcomePeekSheet.show(context, t),
+              onPeek: () => _peek(t),
             )),
         const SizedBox(height: 16),
       ],
@@ -348,7 +342,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
               todo: c.todo,
               offUpNextReason: c.reason,
               onSelect: () => _handleSelect(c.todo),
-              onPeek: () => OutcomePeekSheet.show(context, c.todo),
+              onPeek: () => _peek(c.todo),
             )),
       ],
       if (upNextCount == 0 && offUpNext.isEmpty)
@@ -365,6 +359,20 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
 
   void _handleSelect(Todo todo) {
     ref.read(focusSessionPlanningProvider.notifier).selectTask(todo.id);
+  }
+
+  /// Opens the peek editor for [todo], then reconciles the draft.
+  ///
+  /// The peek editor can move a **Follow-up** date in place, and that takes
+  /// the Outcome off Next: an automatic default the pre-selection added no
+  /// longer holds, so it leaves the draft (CONTEXT.md § Next). The edit
+  /// writes through the task detail notifier, so nothing else would notice.
+  Future<void> _peek(Todo todo) async {
+    await OutcomePeekSheet.show(context, todo);
+    if (!mounted) return;
+    await ref
+        .read(focusSessionPlanningProvider.notifier)
+        .reconcileRolloverSelections();
   }
 
   void _handleSkip(Todo todo) {

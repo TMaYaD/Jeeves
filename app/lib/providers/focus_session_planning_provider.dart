@@ -983,21 +983,73 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
         .where((id) => !pending.contains(id) && !reviewed.contains(id))
         .toList();
     if (withdrawn.isEmpty && newIds.isEmpty) return;
-    state = state.copyWith(
-      pendingSelectedTaskIds: [
-        ...newIds,
-        ...state.pendingSelectedTaskIds.where((id) => !withdrawn.contains(id)),
-      ],
-      // A withdrawn Outcome is no longer in the plan, so it holds no pin.
-      pinnedStartByTaskId: withdrawn.isEmpty
-          ? state.pinnedStartByTaskId
-          : (Map.of(state.pinnedStartByTaskId)
-            ..removeWhere((id, _) => withdrawn.contains(id))),
-      rolloverSelectedTaskIds: {
-        ...state.rolloverSelectedTaskIds.difference(withdrawn),
-        ...newIds,
-      },
+    final kept = _withoutStaleDefaults(state, qualifying);
+    state = kept.copyWith(
+      pendingSelectedTaskIds: [...newIds, ...kept.pendingSelectedTaskIds],
+      rolloverSelectedTaskIds: {...kept.rolloverSelectedTaskIds, ...newIds},
     );
+  }
+
+  /// The draft without the automatic defaults that no longer hold.
+  ///
+  /// [qualifying] is the set of Outcomes that still hold the default: the
+  /// rollover ids that are still on Next. An Outcome this pre-selection added
+  /// that is not in it has left Next, so it leaves the draft — and gives up
+  /// its start-time pin with it. Only ids this pre-selection added are
+  /// withdrawn; an Outcome the user picked for themselves stays.
+  FocusSessionPlanningState _withoutStaleDefaults(
+    FocusSessionPlanningState current,
+    Set<String> qualifying,
+  ) {
+    final withdrawn = current.rolloverSelectedTaskIds.difference(qualifying);
+    if (withdrawn.isEmpty) return current;
+    return current.copyWith(
+      pendingSelectedTaskIds: current.pendingSelectedTaskIds
+          .where((id) => !withdrawn.contains(id))
+          .toList(),
+      // A withdrawn Outcome is no longer in the plan, so it holds no pin.
+      pinnedStartByTaskId: Map.of(current.pinnedStartByTaskId)
+        ..removeWhere((id, _) => withdrawn.contains(id)),
+      rolloverSelectedTaskIds:
+          current.rolloverSelectedTaskIds.difference(withdrawn),
+    );
+  }
+
+  /// Reconciles the rollover pre-selection's defaults against Next.
+  ///
+  /// A default that no longer holds is withdrawn: an Outcome this
+  /// pre-selection added, which has since left Next — a **Follow-up** that is
+  /// no longer due, a route to Someday, a completed Outcome — leaves the
+  /// draft again, so [startDay] does not commit it. Only ids this
+  /// pre-selection added are withdrawn
+  /// ([FocusSessionPlanningState.rolloverSelectedTaskIds]); an Outcome the
+  /// user picked for themselves stays, even when it is not on Next.
+  ///
+  /// [ensureRolloverPreload] reconciles when the draft is built and at every
+  /// planning entry. Eligibility can change while the draft is open — the
+  /// peek editor moves a **Follow-up** date in place, with no preload and no
+  /// remount behind it — and the session rows are written from the pending
+  /// ids, so the reconciliation runs again where it matters: after the peek
+  /// editor closes, and before Start Day commits the draft.
+  ///
+  /// Reads only, and never blocks the day: a read that fails leaves the draft
+  /// as it is, so the user still starts the day they planned.
+  Future<void> reconcileRolloverSelections() async {
+    if (state.rolloverSelectedTaskIds.isEmpty) return;
+    Set<String> qualifying;
+    try {
+      qualifying =
+          (await _db.focusSessionDao.getLastClosedSessionRolloverTaskIds(
+        followUpDay: localDayOf(ref.read(clockProvider)()),
+      )).toSet();
+    } catch (e) {
+      debugPrint('Could not reconcile the rollover defaults: $e');
+      return;
+    }
+    if (!ref.mounted) return;
+    final kept = _withoutStaleDefaults(state, qualifying);
+    if (identical(kept, state)) return;
+    state = kept;
   }
 
   /// Pre-fills [FocusSessionPlanningState.availableMinutes] from the available
@@ -1604,6 +1656,15 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// so the open-session stream never shows this session as a blocker
   /// (#1302): the screen's gate matches the stream's session against this id.
   Future<void> startDay() async {
+    // The draft's automatic defaults are reconciled against Next before the
+    // session rows are written: eligibility can change while the draft is
+    // open (the peek editor moves a **Follow-up** date in place), and the
+    // session is written from the pending ids. Only a draft that carries
+    // automatic defaults has anything to reconcile, and a draft without them
+    // opens its session in the same tick as it always did.
+    if (state.rolloverSelectedTaskIds.isNotEmpty) {
+      await reconcileRolloverSelections();
+    }
     final startedSessionId = uuid.v4();
     // Provisional until the row commits: the open-session stream can carry
     // the session before this write returns.

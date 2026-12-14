@@ -1036,6 +1036,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// Trash routing) moves an Outcome off Next, and its stored `rollover`
   /// Disposition must not put it back on a draft Plan after a restart.
   ///
+  /// A completed Outcome is off Next too, so it is left out — the same rule
+  /// [watchLastClosedSessionRolloverTasks] applies, so the one-shot read and
+  /// its reactive twin name the same Outcomes.
+  ///
   /// A wait — a PersonBlocked Outcome — is on Next only once its
   /// **Follow-up** is due ([nextPersonArmSql]), so a wait carried over from
   /// the last session is pre-selected in a draft Plan only from that date.
@@ -1048,6 +1052,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     final day = followUpDay ?? localToday();
     final rows = await customSelect(
       'SELECT t.id AS task_id FROM todos t WHERE t.intent = \'next\' '
+      'AND t.done_at IS NULL '
       'AND t.id IN ($_lastClosedRolloverTaskIdsSql) '
       'AND ${nextPersonArmSql('t')}',
       variables: [

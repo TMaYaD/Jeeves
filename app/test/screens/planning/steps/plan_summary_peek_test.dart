@@ -7,6 +7,10 @@
 /// whose action buttons stay fully functional (call-site `onPeek` gating,
 /// test 3b).
 ///
+/// The last group covers the reconciliation a **Follow-up** edit triggers
+/// (#1304): a wait the pre-selection carried over leaves the draft when the
+/// peek editor moves its Follow-up past today.
+///
 /// Harness mirrors [plan_summary_scroll_test.dart]: the three list streams are
 /// overridden with streams over an in-memory todo source (avoiding drift's
 /// `StreamQueryStore` teardown timer), and emit asynchronously via
@@ -23,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
@@ -402,6 +407,87 @@ void main() {
       final state = _planningState(tester);
       expect(state.reviewedTaskIds, isEmpty);
       expect(state.pendingSelectedTaskIds, isEmpty);
+    });
+
+    testWidgets(
+        'a Follow-up moved in the peek takes the carried-over default out of '
+        "Today's Plan", (tester) async {
+      // The wait the pre-selection carries over: it waits on a Person whose
+      // Follow-up is due today, so it rides along into the draft.
+      await tester.runAsync(() async {
+        final now = DateTime.now();
+        await db.into(db.todos).insert(TodosCompanion(
+          id: const Value('t1'),
+          title: const Value('Task one'),
+          intent: const Value('next'),
+          createdAt: Value(now),
+          userId: const Value('local'),
+        ));
+        await db.tagDao.upsertTag(const TagsCompanion(
+          id: Value('alice'),
+          name: Value('Alice'),
+          type: Value('person'),
+          userId: Value('local'),
+        ));
+        await db.tagDao.assignTag('t1', 'alice', 'local');
+        await seedCurrentAction(
+          db,
+          outcomeId: 't1',
+          text: 'Chase Alice',
+          userId: 'local',
+        );
+        final action = (await db.actionDao.getCurrentAction('t1'))!;
+        await db.actionDao
+            .setTimeContext(action.id, TimeContext.create(fromDate: now)!);
+        final sid = await db.focusSessionDao.openSession(
+          userId: 'local',
+          taskIds: ['t1'],
+          now: now,
+        );
+        await db.focusSessionDao.reviewAndCloseSession(
+          sessionId: sid,
+          dispositions: {'t1': 'rollover'},
+          now: now,
+        );
+      });
+
+      await _pumpStep(tester, db, [
+        _todo(id: 't1', title: 'Task one', timeEstimate: 30),
+      ]);
+
+      // The pre-selection adds the carried-over wait to the draft.
+      await tester
+          .runAsync(() => _planningNotifier(tester).ensureRolloverPreload());
+      await tester.pumpAndSettle();
+      expect(_planningState(tester).pendingSelectedTaskIds, contains('t1'),
+          reason: 'the carried-over wait arrives pre-selected.');
+
+      // The user opens it from Today's Plan and moves its Follow-up to
+      // tomorrow: the wait leaves Next.
+      await tester.runAsync(() async {
+        final action = (await db.actionDao.getCurrentAction('t1'))!;
+        await db.actionDao.setTimeContext(
+          action.id,
+          TimeContext.create(
+            fromDate: DateTime.now().add(const Duration(days: 1)),
+          )!,
+        );
+      });
+
+      await tester.tap(find.text('Task one'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutcomePeekSheet), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(
+        _planningState(tester).pendingSelectedTaskIds,
+        isNot(contains('t1')),
+        reason:
+            "the wait left Next, so the pre-selection's default is withdrawn "
+            'when the peek closes.',
+      );
     });
 
     testWidgets(
