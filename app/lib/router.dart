@@ -22,6 +22,7 @@ import 'screens/place_management/place_management_screen.dart';
 import 'screens/place_page/place_page_screen.dart';
 import 'screens/planning/focus_session_planning_screen.dart';
 import 'screens/settings/settings_screen.dart';
+import 'screens/statistics/statistics_screen.dart';
 import 'screens/tag_management/tag_management_screen.dart';
 import 'screens/time_window_management/time_window_management_screen.dart';
 import 'screens/someday_maybe/someday_maybe_screen.dart';
@@ -191,6 +192,12 @@ final appRouter = GoRouter(
         GoRoute(
           path: '/habits',
           builder: (context, state) => const HabitsScreen(),
+        ),
+        // Statistics: what the app knows about the work, not a list of it
+        // (issue #51).
+        GoRoute(
+          path: StatisticsScreen.routePath,
+          builder: (context, state) => const StatisticsScreen(),
         ),
         GoRoute(
           path: '/focus',
