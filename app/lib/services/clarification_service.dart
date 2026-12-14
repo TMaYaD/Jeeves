@@ -364,6 +364,11 @@ abstract class ClarificationService {
   /// written as one closed stint on the Action this call completes, in the
   /// same transaction, so the two cannot disagree. Nothing is written when it
   /// is absent or not positive.
+  ///
+  /// A positive [loggedMinutes] that cannot be written throws
+  /// [ManualTimeLogRefused]: the Outcome may be gone from the store, or it
+  /// may already carry a stint for this session. The caller keeps the minutes
+  /// the user typed and says why they were not written.
   Future<void> completeCurrentAction(String id, {int? loggedMinutes});
 
   /// The "Keep" / "still relevant" verdict: stamps `last_clarified_at`

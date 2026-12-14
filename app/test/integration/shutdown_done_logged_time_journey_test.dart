@@ -6,6 +6,10 @@
 ///
 /// Per docs/TESTING.md the store is staged in `setUp` — one group per scenario
 /// — and read inside a test body only through `tester.runAsync`.
+///
+/// Every mounted journey unmounts in a `finally`: the shutdown provider owns
+/// a midnight timer that is cancelled on disposal, and a cleanup skipped
+/// because an assertion failed leaves it running.
 library;
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -61,7 +65,7 @@ void main() {
 
   late GtdDatabase db;
   late String sessionId;
-  late ProviderContainer container;
+  ProviderContainer? container;
 
   /// Stages [ids] as the session Plan, all unengaged, in `setUp`.
   void scenario(
@@ -93,7 +97,18 @@ void main() {
 
   /// Mounts the real ritual and crosses to "Resolve Unfinished" with the
   /// footer's Next button.
-  Future<void> mount(WidgetTester tester) async {
+  ///
+  /// [keepUnfinishedOnScreen] holds the resolve step on screen when the
+  /// Outcome it shows is gone from the store. The ritual would otherwise move
+  /// on to its next step, which is right — there is nothing left to resolve —
+  /// and the user would never reach the Done that saves the minutes.
+  Future<void> mount(
+    WidgetTester tester, {
+    bool keepUnfinishedOnScreen = false,
+  }) async {
+    final todo = keepUnfinishedOnScreen
+        ? await db.select(db.todos).getSingle()
+        : null;
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       personTagsProvider.overrideWith(
@@ -101,6 +116,10 @@ void main() {
           Tag(id: 'alice', name: 'Alice', type: 'person', userId: _userId),
         ]),
       ),
+      if (todo != null)
+        unfinishedSelectedTodayProvider.overrideWith(
+          (_) => Stream.value([todo]),
+        ),
     ]);
     final router = GoRouter(
       initialLocation: '/shutdown',
@@ -116,7 +135,7 @@ void main() {
       ],
     );
     await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
+      container: container!,
       child: MaterialApp.router(routerConfig: router),
     ));
     await settleWithRealAsync(tester);
@@ -127,7 +146,7 @@ void main() {
   Future<void> unmount(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
-    await tester.runAsync(() async => container.dispose());
+    await tester.runAsync(() async => container?.dispose());
     await tester.pump(const Duration(milliseconds: 100));
   }
 
@@ -152,169 +171,282 @@ void main() {
   scenario('Done with minutes', ['only'], () {
     testWidgets('writes one closed stint of that length on the Action it '
         'completes', (tester) async {
-      await mount(tester);
-      await typeMinutes(tester, '25');
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '25');
 
-      await _tapVisible(tester, find.text('Done'));
-      expect(find.text('Outcome achieved'), findsOneWidget);
-      await tester.tap(find.text('Outcome achieved'));
-      await settleWithRealAsync(tester);
+        await _tapVisible(tester, find.text('Done'));
+        expect(find.text('Outcome achieved'), findsOneWidget);
+        await tester.tap(find.text('Outcome achieved'));
+        await settleWithRealAsync(tester);
 
-      final rows = await logs(tester);
-      expect(rows, hasLength(1));
-      final log = rows.single;
-      expect(log.endedAt, isNotNull, reason: 'the stint is written closed');
-      expect(log.focusSessionId, sessionId,
-          reason: 'the stint belongs to the session that was running');
-      expect(log.taskId, 'only');
+        final rows = await logs(tester);
+        expect(rows, hasLength(1));
+        final log = rows.single;
+        expect(log.endedAt, isNotNull, reason: 'the stint is written closed');
+        expect(log.focusSessionId, sessionId,
+            reason: 'the stint belongs to the session that was running');
+        expect(log.taskId, 'only');
 
-      final started = DateTime.parse(log.startedAt);
-      final ended = DateTime.parse(log.endedAt!);
-      expect(ended.difference(started).inMinutes, 25,
-          reason: 'the stint is exactly as long as the user typed');
+        final started = DateTime.parse(log.startedAt);
+        final ended = DateTime.parse(log.endedAt!);
+        expect(ended.difference(started).inMinutes, 25,
+            reason: 'the stint is exactly as long as the user typed');
 
-      // The Action the stint rides is the one Done completed.
-      final rows2 = await tester.runAsync(() => db.customSelect(
-            'SELECT id, role FROM actions WHERE outcome_id = ?',
-            variables: [Variable<String>('only')],
-          ).get());
-      expect(rows2!.single.read<String>('role'), 'done');
-      expect(log.actionId, rows2.single.read<String>('id'));
-      await unmount(tester);
+        // The Action the stint rides is the one Done completed.
+        final rows2 = await tester.runAsync(() => db.customSelect(
+              'SELECT id, role FROM actions WHERE outcome_id = ?',
+              variables: [Variable<String>('only')],
+            ).get());
+        expect(rows2!.single.read<String>('role'), 'done');
+        expect(log.actionId, rows2.single.read<String>('id'));
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
   scenario('Done without minutes', ['only'], () {
     testWidgets('writes no stint at all', (tester) async {
-      await mount(tester);
+      try {
+        await mount(tester);
 
-      await _tapVisible(tester, find.text('Done'));
-      await tester.tap(find.text('Outcome achieved'));
-      await settleWithRealAsync(tester);
+        await _tapVisible(tester, find.text('Done'));
+        await tester.tap(find.text('Outcome achieved'));
+        await settleWithRealAsync(tester);
 
-      expect(await logs(tester), isEmpty);
-      final rows = await tester.runAsync(() => db.customSelect(
-            'SELECT role FROM actions WHERE outcome_id = ?',
-            variables: [Variable<String>('only')],
-          ).get());
-      expect(rows!.single.read<String>('role'), 'done',
-          reason: 'the Action is still completed');
-      await unmount(tester);
+        expect(await logs(tester), isEmpty);
+        final rows = await tester.runAsync(() => db.customSelect(
+              'SELECT role FROM actions WHERE outcome_id = ?',
+              variables: [Variable<String>('only')],
+            ).get());
+        expect(rows!.single.read<String>('role'), 'done',
+            reason: 'the Action is still completed');
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
   scenario('Done with zero minutes', ['only'], () {
     testWidgets('writes no stint at all', (tester) async {
-      await mount(tester);
-      await typeMinutes(tester, '0');
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '0');
 
-      await _tapVisible(tester, find.text('Done'));
-      await tester.tap(find.text('Outcome achieved'));
-      await settleWithRealAsync(tester);
+        await _tapVisible(tester, find.text('Done'));
+        await tester.tap(find.text('Outcome achieved'));
+        await settleWithRealAsync(tester);
 
-      expect(await logs(tester), isEmpty);
-      await unmount(tester);
+        expect(await logs(tester), isEmpty);
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
   scenario('Done with a value over the ceiling', ['only'], () {
     testWidgets('refuses the Done and keeps the value and its reason',
         (tester) async {
-      await mount(tester);
-      await typeMinutes(tester, '601');
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '601');
 
-      await _tapVisible(tester, find.text('Done'));
+        await _tapVisible(tester, find.text('Done'));
 
-      expect(await logs(tester), isEmpty,
-          reason: 'a value over the ceiling is never written');
-      final rows = await tester.runAsync(() => db.customSelect(
-            'SELECT role FROM actions WHERE outcome_id = ?',
-            variables: [Variable<String>('only')],
-          ).get());
-      expect(rows!.single.read<String>('role'), 'current',
-          reason: 'the Action is not completed');
-      expect(find.text('Outcome achieved'), findsNothing,
-          reason: 'no verdict sheet floats, because nothing was completed');
-      expect(fieldText(tester), '601',
-          reason: 'the minutes stay in the field');
-      expect(find.textContaining('more than'), findsOneWidget,
-          reason: 'the field still says why the value was refused');
-      await unmount(tester);
+        expect(await logs(tester), isEmpty,
+            reason: 'a value over the ceiling is never written');
+        final rows = await tester.runAsync(() => db.customSelect(
+              'SELECT role FROM actions WHERE outcome_id = ?',
+              variables: [Variable<String>('only')],
+            ).get());
+        expect(rows!.single.read<String>('role'), 'current',
+            reason: 'the Action is not completed');
+        expect(find.text('Outcome achieved'), findsNothing,
+            reason: 'no verdict sheet floats, because nothing was completed');
+        expect(fieldText(tester), '601',
+            reason: 'the minutes stay in the field');
+        expect(find.textContaining('more than'), findsOneWidget,
+            reason: 'the field still says why the value was refused');
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
+  scenario('Done with a value no int can hold', ['only'], () {
+    testWidgets('refuses the Done and keeps the value and its reason',
+        (tester) async {
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '9223372036854775808');
+
+        await _tapVisible(tester, find.text('Done'));
+
+        expect(await logs(tester), isEmpty,
+            reason: 'a value no int can hold is never written');
+        final rows = await tester.runAsync(() => db.customSelect(
+              'SELECT role FROM actions WHERE outcome_id = ?',
+              variables: [Variable<String>('only')],
+            ).get());
+        expect(rows!.single.read<String>('role'), 'current',
+            reason: 'the Action is not completed');
+        expect(find.text('Outcome achieved'), findsNothing,
+            reason: 'no verdict sheet floats, because nothing was completed');
+        expect(fieldText(tester), '9223372036854775808',
+            reason: 'the minutes stay in the field');
+        expect(find.textContaining('more than'), findsOneWidget,
+            reason: 'the field still says why the value was refused');
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
   scenario('An Outcome that was never engaged', ['only'], () {
     testWidgets('takes its title as the Action, logs on it, and completes it',
         (tester) async {
-      await mount(tester);
-      await typeMinutes(tester, '40');
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '40');
 
-      await _tapVisible(tester, find.text('Done'));
-      await tester.tap(find.text('Outcome achieved'));
-      await settleWithRealAsync(tester);
+        await _tapVisible(tester, find.text('Done'));
+        await tester.tap(find.text('Outcome achieved'));
+        await settleWithRealAsync(tester);
 
-      final rows = await logs(tester);
-      expect(rows, hasLength(1));
-      final log = rows.single;
-      expect(log.actionId, isNotNull,
-          reason: 'the stint rides a real Action');
+        final rows = await logs(tester);
+        expect(rows, hasLength(1));
+        final log = rows.single;
+        expect(log.actionId, isNotNull,
+            reason: 'the stint rides a real Action');
 
-      final actionRows = await tester.runAsync(() => db.customSelect(
-            'SELECT id, role, text FROM actions WHERE outcome_id = ?',
-            variables: [Variable<String>('only')],
-          ).get());
-      expect(actionRows!.single.read<String>('role'), 'done');
-      expect(actionRows.single.read<String>('text'), 'Outcome only');
-      expect(log.actionId, actionRows.single.read<String>('id'));
-      await unmount(tester);
+        final actionRows = await tester.runAsync(() => db.customSelect(
+              'SELECT id, role, text FROM actions WHERE outcome_id = ?',
+              variables: [Variable<String>('only')],
+            ).get());
+        expect(actionRows!.single.read<String>('role'), 'done');
+        expect(actionRows.single.read<String>('text'), 'Outcome only');
+        expect(log.actionId, actionRows.single.read<String>('id'));
+      } finally {
+        await unmount(tester);
+      }
     });
   }, engaged: false);
+
+  scenario('An Outcome that was deleted after the snapshot', ['only'], () {
+    testWidgets('keeps the minutes and says the time was not saved',
+        (tester) async {
+      try {
+        await mount(tester, keepUnfinishedOnScreen: true);
+        await typeMinutes(tester, '30');
+
+        // The Outcome is gone from the store — deleted on another device, or
+        // by another path — while the snapshot still holds it.
+        await tester.runAsync(() => (db.delete(db.todos)
+              ..where((t) => t.id.equals('only')))
+            .go());
+
+        await _tapVisible(tester, find.text('Done'));
+
+        expect(await logs(tester), isEmpty,
+            reason: 'no stint is written for an Outcome that is gone');
+        expect(find.textContaining('could not be saved'), findsOneWidget,
+            reason: 'the step says the time was not saved');
+        expect(fieldText(tester), '30',
+            reason: 'the minutes stay in the field');
+        expect(find.text('Outcome achieved'), findsNothing,
+            reason: 'no verdict sheet floats, because nothing was completed');
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
+  scenario('A second Done on the same Outcome', ['only'], () {
+    testWidgets('says the minutes are already logged, and writes no second '
+        'stint', (tester) async {
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '25');
+
+        await _tapVisible(tester, find.text('Done'));
+        expect(find.text('Outcome achieved'), findsOneWidget);
+        // The sheet is dismissed, so the card stays as it was and the user can
+        // ask for the same Outcome again.
+        await tester.tapAt(const Offset(10, 10));
+        await settleWithRealAsync(tester);
+
+        await typeMinutes(tester, '25');
+        await _tapVisible(tester, find.text('Done'));
+
+        expect(find.textContaining('already has time logged'), findsOneWidget,
+            reason: 'the step says the minutes are already on the Outcome');
+        expect(await logs(tester), hasLength(1),
+            reason: 'the replay writes no second stint');
+        expect(fieldText(tester), isEmpty,
+            reason: 'the field starts empty again');
+        expect(find.text('Outcome achieved'), findsOneWidget,
+            reason: 'the verdict sheet floats, because the Outcome is done');
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
 
   scenario('Two Outcomes', ['first', 'second'], () {
     testWidgets('the minutes do not follow the cursor to the next Outcome',
         (tester) async {
-      await mount(tester);
-      await typeMinutes(tester, '25');
-      expect(fieldText(tester), '25');
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '25');
+        expect(fieldText(tester), '25');
 
-      await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
-      await settleWithRealAsync(tester);
+        await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
+        await settleWithRealAsync(tester);
 
-      expect(container.read(eveningShutdownProvider).unfinishedNav.current?.id,
-          'second');
-      expect(fieldText(tester), isEmpty,
-          reason: 'a minute typed for one Outcome is not carried to the next');
-      expect(await logs(tester), isEmpty,
-          reason: 'a Roll Over records no time');
-      await unmount(tester);
+        expect(container!.read(eveningShutdownProvider).unfinishedNav.current?.id,
+            'second');
+        expect(fieldText(tester), isEmpty,
+            reason: 'a minute typed for one Outcome is not carried to the next');
+        expect(await logs(tester), isEmpty,
+            reason: 'a Roll Over records no time');
+      } finally {
+        await unmount(tester);
+      }
     });
 
     testWidgets('the settled summary counts the minutes', (tester) async {
-      await mount(tester);
-      await typeMinutes(tester, '25');
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '25');
 
-      await _tapVisible(tester, find.text('Done'));
-      await tester.tap(find.text('Outcome achieved'));
-      await settleWithRealAsync(tester);
+        await _tapVisible(tester, find.text('Done'));
+        await tester.tap(find.text('Outcome achieved'));
+        await settleWithRealAsync(tester);
 
-      // Back from the resolve step crosses to the day's settled summary,
-      // which reads the same minutes the card's chip reads.
-      await _tapVisible(tester, find.byKey(const Key('shutdown_back')));
-      expect(find.text('Actual 25m'), findsOneWidget);
-      await unmount(tester);
+        // Back from the resolve step crosses to the day's settled summary,
+        // which reads the same minutes the card's chip reads.
+        await _tapVisible(tester, find.byKey(const Key('shutdown_back')));
+        expect(find.text('Actual 25m'), findsOneWidget);
+      } finally {
+        await unmount(tester);
+      }
     });
 
     testWidgets('the field is empty once Done has written the minutes',
         (tester) async {
-      await mount(tester);
-      await typeMinutes(tester, '25');
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '25');
 
-      await _tapVisible(tester, find.text('Done'));
-      await tester.tap(find.text('Outcome achieved'));
-      await settleWithRealAsync(tester);
+        await _tapVisible(tester, find.text('Done'));
+        await tester.tap(find.text('Outcome achieved'));
+        await settleWithRealAsync(tester);
 
-      expect(fieldText(tester), isEmpty);
-      await unmount(tester);
+        expect(fieldText(tester), isEmpty);
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 }

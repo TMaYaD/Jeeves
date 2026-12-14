@@ -68,11 +68,16 @@ class LoggedTimeField extends StatefulWidget {
   final bool enabled;
 
   /// The number a field holds, whatever it is: 0 for empty, the number
-  /// itself when it is over the ceiling.
+  /// itself when it is over the ceiling, and the ceiling plus one when the
+  /// text is not a number of minutes an int can hold.
+  ///
+  /// Digits too many for an int are not "no time": they are more minutes than
+  /// the ceiling allows, and the field says so. Reading them as zero would let
+  /// Done complete the Action and drop what the user typed without a word.
   static int rawMinutesOf(String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return 0;
-    return int.tryParse(trimmed) ?? 0;
+    return int.tryParse(trimmed) ?? (kMaxEstimateMinutes + 1);
   }
 
   /// Whether the field holds a value over the ceiling.

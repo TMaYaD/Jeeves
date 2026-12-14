@@ -134,9 +134,46 @@ typedef TerminatedAction = ({Action action, int loggedMinutes});
 /// carries none, or names a window that no longer exists.
 typedef _ActionWithWindow = ({Action action, TimeWindow? window});
 
+/// Thrown when a completion cannot write the hand-written stint the user
+/// asked for (issue #1347).
+///
+/// The minutes the user typed are the caller's to keep: the completion refuses
+/// them rather than dropping them without a word, and the caller says which
+/// way it went.
+class ManualTimeLogRefused implements Exception {
+  /// Nothing can hold the stint: the Outcome is gone from the store, or it
+  /// carries no Action and none can be minted for it.
+  const ManualTimeLogRefused.nothingToWrite() : alreadyLogged = false;
+
+  /// The Outcome already carries a hand-written stint for this FocusSession,
+  /// and a second one would double the recorded time.
+  const ManualTimeLogRefused.alreadyLogged() : alreadyLogged = true;
+
+  /// Whether the refusal is the replay: the Outcome already carries a
+  /// hand-written stint for this FocusSession.
+  final bool alreadyLogged;
+
+  @override
+  String toString() => 'ManualTimeLogRefused('
+      '${alreadyLogged ? 'alreadyLogged' : 'nothingToWrite'})';
+}
+
 @DriftAccessor(tables: [Actions, Todos, TimeLogs, Places, TimeWindows])
 class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   ActionDao(super.db);
+
+  /// The Outcomes this DAO instance has already written a hand-written stint
+  /// for, with the FocusSession each stint was written under (issue #1347).
+  ///
+  /// A hand-written stint cannot be told apart from a clock-measured one in
+  /// the database — `time_logs` carries no marker, and adding one would change
+  /// the sync protocol — so the guard against a replayed completion is held
+  /// here rather than in a query.
+  ///
+  /// The scope is the FocusSession, because that is the span a stint belongs
+  /// to: the same Outcome can carry a hand-written stint again in a later
+  /// session, and this guard must not stand in the way of that.
+  final Map<String, String?> _manualStintSessions = {};
 
   // ---------------------------------------------------------------------------
   // Op-log capture (#550). Capture rides at the *effect* level: the `apply*`
@@ -592,35 +629,68 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   /// the engagement signal, not clarification, so the Outcome immediately
   /// satisfies the re-clarify predicate. It writes nothing to `todos` at all.
   ///
-  /// No-op on an Actionless Outcome, and idempotent: a replay finds no current
-  /// row and writes nothing, so a completion can never produce two terminal
-  /// rows or push the completion timestamp forward.
+  /// No-op on an Actionless Outcome that carries no duration, and idempotent:
+  /// a replay finds no current row and writes nothing, so a completion can
+  /// never produce two terminal rows or push the completion timestamp forward.
   ///
   /// [loggedMinutes] is time the user stated by hand (issue #1347): it is
   /// written as one closed stint on the Action this call completes, in the
   /// same transaction, so the two cannot disagree. Nothing is written when it
   /// is absent or not positive.
+  ///
+  /// A positive [loggedMinutes] that cannot be written throws
+  /// [ManualTimeLogRefused], so the caller keeps the minutes the user typed
+  /// instead of losing them. The refusal says which way it went:
+  /// [ManualTimeLogRefused.nothingToWrite] when the Outcome is gone or has no
+  /// Action to hold the stint, and [ManualTimeLogRefused.alreadyLogged] when
+  /// a repeated completion finds the stint already written for this session.
+  ///
+  /// A repeated completion that already wrote a stint writes nothing at all:
+  /// the guard in [_manualStintSessions] stops the title-as-action fallback
+  /// from minting a second Action to hold a second stint of the same length.
   Future<void> completeCurrentAction(
     String outcomeId, {
     DateTime? now,
     int? loggedMinutes,
   }) async {
     final ts = (now ?? DateTime.now()).toUtc();
+    final minutes = loggedMinutes ?? 0;
     var wroteAction = false;
     var wroteLog = false;
+    String? sessionId;
     final effect = await attachedDatabase.capturing(() async {
+      if (minutes > 0) {
+        sessionId =
+            (await attachedDatabase.focusSessionDao.getActiveSession())?.id;
+        if (_manualStintSessions.containsKey(outcomeId) &&
+            _manualStintSessions[outcomeId] == sessionId) {
+          // A replay of a completion that already wrote a stint: the
+          // title-as-action fallback would otherwise mint a second Action to
+          // hold a second stint of the same length.
+          throw const ManualTimeLogRefused.alreadyLogged();
+        }
+      }
       // The hand-written stint lands first, on the Action that is about to be
       // completed — the title-as-action fallback included, so an Actionless
       // Outcome gets a real Action to hold it.
       final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
         outcomeId: outcomeId,
-        minutes: loggedMinutes ?? 0,
+        minutes: minutes,
         ts: ts,
       );
       wroteAction = manual.wroteAction;
       wroteLog = manual.logId != null;
+      if (minutes > 0 && !wroteLog) {
+        // The user asked for a stint and none was written: the Outcome is
+        // gone, or it has no Action to hold the stint. The caller has to say
+        // so, or the minutes the user typed are lost without a word.
+        throw const ManualTimeLogRefused.nothingToWrite();
+      }
       return applyCompleteCurrentAction(outcomeId, ts: ts);
     });
+    if (wroteLog) {
+      _manualStintSessions[outcomeId] = sessionId;
+    }
     if (effect.changed || wroteAction) {
       attachedDatabase.notifyActionsViewWrite();
       // Deliberately notify the `todos` view even though this transaction no

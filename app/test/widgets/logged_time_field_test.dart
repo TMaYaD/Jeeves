@@ -138,6 +138,23 @@ void main() {
       expect(reported, kMaxEstimateMinutes);
       expect(find.textContaining('more than'), findsNothing);
     });
+
+    testWidgets('refuses a value no int can hold', (tester) async {
+      int? reported;
+      await pumpField(tester, onChanged: (m) => reported = m);
+
+      await tester.enterText(
+          find.byKey(const Key('logged_time_field')), '9223372036854775808');
+      await tester.pump();
+
+      expect(reported, isNull,
+          reason: 'minutes no int can hold are not minutes');
+      expect(
+        find.textContaining('more than'),
+        findsOneWidget,
+        reason: 'the field says why the value was not taken',
+      );
+    });
   });
 
   group('isOverCeiling', () {
@@ -160,6 +177,15 @@ void main() {
         isTrue,
       );
     });
+
+    test('is true for digits no int can hold', () {
+      expect(
+        LoggedTimeField.isOverCeiling(
+            TextEditingController(text: '9223372036854775808')),
+        isTrue,
+        reason: 'such digits are more minutes than the ceiling allows',
+      );
+    });
   });
 
   group('minutesOf', () {
@@ -174,6 +200,13 @@ void main() {
     test('is null past the ceiling', () {
       expect(
         TextEditingController(text: '${kMaxEstimateMinutes + 1}').minutesOf(),
+        isNull,
+      );
+    });
+
+    test('is null for digits no int can hold', () {
+      expect(
+        TextEditingController(text: '9223372036854775808').minutesOf(),
         isNull,
       );
     });

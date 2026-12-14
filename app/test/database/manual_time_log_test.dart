@@ -2,10 +2,11 @@
 /// mark an Outcome done in Evening Shutdown.
 ///
 /// A manual log is an ordinary `time_logs` row, written closed in one go
-/// because there is no stint to run. These tests pin the three things that
-/// make it safe: the row is exactly the length the user typed, it never
-/// overlaps an open stint (two devices can each leave one open), and it lands
-/// on the Action the Done then completes.
+/// because there is no stint to run. These tests pin the things that make it
+/// safe: the row is exactly the length the user typed, it never overlaps an
+/// open stint (two devices can each leave one open), it lands on the Action
+/// the Done then completes, a repeated completion writes nothing, and a
+/// duration that cannot be written is reported instead of lost.
 @TestOn('!browser')
 library;
 
@@ -241,6 +242,89 @@ void main() {
       await db.actionDao.completeCurrentAction('o1', now: _at(120));
 
       expect(await db.select(db.actions).get(), isEmpty);
+      expect(await logs(), isEmpty);
+    });
+  });
+
+  group('a repeated completion', () {
+    test('writes no second stint and no second Action', () async {
+      await seedOutcome('o1');
+      await seedCurrentAction(
+          db, outcomeId: 'o1', text: 'call the plumber', userId: _userId);
+
+      await db.actionDao
+          .completeCurrentAction('o1', now: _at(120), loggedMinutes: 25);
+      await expectLater(
+        db.actionDao
+            .completeCurrentAction('o1', now: _at(180), loggedMinutes: 25),
+        throwsA(isA<ManualTimeLogRefused>()
+            .having((r) => r.alreadyLogged, 'alreadyLogged', isTrue)),
+      );
+
+      expect(await logs(), hasLength(1),
+          reason: 'the replay writes no second stint');
+      final actions = await db.select(db.actions).get();
+      expect(actions, hasLength(1), reason: 'the replay mints no second Action');
+      expect(actions.single.role, 'done');
+    });
+
+    test('of an Actionless Outcome mints no second Action', () async {
+      await seedOutcome('o1', title: 'Ship the release');
+
+      await db.actionDao
+          .completeCurrentAction('o1', now: _at(120), loggedMinutes: 25);
+      await expectLater(
+        db.actionDao
+            .completeCurrentAction('o1', now: _at(180), loggedMinutes: 25),
+        throwsA(isA<ManualTimeLogRefused>()
+            .having((r) => r.alreadyLogged, 'alreadyLogged', isTrue)),
+      );
+
+      final actions = await db.select(db.actions).get();
+      expect(actions, hasLength(1), reason: 'the replay mints no second Action');
+      expect(actions.single.role, 'done');
+      expect(await logs(), hasLength(1),
+          reason: 'the replay writes no second stint');
+    });
+
+    test('in a later session writes a second stint', () async {
+      await seedOutcome('o1');
+      await seedCurrentAction(
+          db, outcomeId: 'o1', text: 'call the plumber', userId: _userId);
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['o1'], now: _t0);
+
+      await db.actionDao
+          .completeCurrentAction('o1', now: _at(120), loggedMinutes: 25);
+      await db.focusSessionDao
+          .closeSession(sessionId: sessionId, now: _at(150));
+      await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['o1'], now: _at(150));
+
+      await db.actionDao
+          .completeCurrentAction('o1', now: _at(180), loggedMinutes: 25);
+
+      expect(await logs(), hasLength(2),
+          reason: 'a later session is a later span of time');
+    });
+  });
+
+  group('a duration that cannot be written', () {
+    test('refuses it when the Outcome is gone', () async {
+      await expectLater(
+        db.actionDao
+            .completeCurrentAction('gone', now: _at(120), loggedMinutes: 25),
+        throwsA(isA<ManualTimeLogRefused>()
+            .having((r) => r.alreadyLogged, 'alreadyLogged', isFalse)),
+      );
+
+      expect(await logs(), isEmpty, reason: 'nothing is written');
+      expect(await db.select(db.actions).get(), isEmpty);
+    });
+
+    test('leaves a completion with no duration alone', () async {
+      await db.actionDao.completeCurrentAction('gone', now: _at(120));
+
       expect(await logs(), isEmpty);
     });
   });

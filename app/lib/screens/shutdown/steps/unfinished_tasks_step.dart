@@ -155,16 +155,48 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// A value over the ceiling is refused, not dropped. The field says the
   /// time is too long; taking it for "no time" would complete the Action and
   /// lose the minutes without a word, and the card cannot undo a Done.
+  ///
+  /// Minutes that cannot be written are refused too, and the card says which
+  /// way it went. The Outcome may be gone from the store since the snapshot
+  /// was taken, and then there is no Action to hold the stint: the field keeps
+  /// the minutes and no verdict sheet floats. A repeated Done may find the
+  /// minutes already on the Outcome, written for this session by an earlier
+  /// Done: the sheet floats as it does for any other Done, and the field
+  /// starts empty again.
   Future<void> _done(Todo todo) async {
     if (!_isCurrentOutcome(todo)) return;
     if (_loggedTimeTooLong) return;
     if (!_beginResolution()) return;
     try {
       final minutes = _loggedTimeController.minutesOf();
-      await ref.read(clarificationServiceProvider).completeCurrentAction(
-            todo.id,
-            loggedMinutes: minutes,
+      try {
+        await ref.read(clarificationServiceProvider).completeCurrentAction(
+              todo.id,
+              loggedMinutes: minutes,
+            );
+      } on ManualTimeLogRefused catch (refusal) {
+        if (!mounted) return;
+        if (!refusal.alreadyLogged) {
+          // Nothing was completed: the minutes stay in the field, so the user
+          // can see what was not saved, and no verdict sheet floats.
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('The time could not be saved, so this Outcome was '
+                  'not marked done.'),
+            ),
           );
+          return;
+        }
+        // The Outcome was completed by an earlier Done and its verdict is
+        // still owed, so the sheet floats as it does for any other Done. The
+        // minutes are already on the Outcome, so the field starts empty.
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('This Outcome already has time logged for this '
+                'session, so no more time was logged.'),
+          ),
+        );
+      }
       if (!mounted) return;
       // The minutes are written; the field starts empty for the next Outcome.
       _clearLoggedTime();
