@@ -637,6 +637,82 @@ class VaultPageBases extends Table {
   Set<Column<Object>> get primaryKey => {pagePath};
 }
 
+/// A folder this device syncs through, and this device's author state in it.
+///
+/// One row per folder; the folder id is the one `folder.json` names. The author
+/// state (next `author_seq`, last envelope hash, the segment being written) is the
+/// truth about this device's own chain in the folder — never a cache — so a row
+/// is never recomputed from the files.
+@DataClassName('FolderSyncBindingRow')
+class FolderSyncBindings extends Table {
+  TextColumn get folderId => text()();
+
+  /// Where the folder is: a path, or a persisted storage-access URI on Android.
+  TextColumn get folderLocation => text()();
+
+  /// This device's member directory name: its device node id as a canonical UUID.
+  TextColumn get memberId => text()();
+  TextColumn get deviceLabel => text()();
+  BoolColumn get isActive => boolean()();
+
+  /// Set in the transaction that enqueues the first upload, so it runs once.
+  BoolColumn get snapshotEnqueued => boolean()();
+  IntColumn get nextAuthorSeq => integer()();
+  BlobColumn get lastEnvelopeHash => blob().nullable()();
+
+  /// The segment file being appended to, how long it is as far as this device
+  /// has recorded, and when its first record was written (epoch ms UTC).
+  IntColumn get segmentNumber => integer()();
+  IntColumn get segmentLengthBytes => integer()();
+  IntColumn get segmentStartedAtMs => integer().nullable()();
+
+  /// The highest host change-sequence number turned into a pending record.
+  IntColumn get lastEnqueuedSequence => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {folderId};
+}
+
+/// Signed records waiting to reach the segment file. The local queue is the
+/// durable hand-off; a row is deleted only after its bytes are on disk.
+@DataClassName('FolderPendingAppendRow')
+class FolderPendingAppends extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get folderId => text()();
+
+  /// Unique, so a redelivered change cannot be queued twice.
+  TextColumn get opId => text().unique()();
+  IntColumn get authorSeq => integer()();
+
+  /// The framed record (length prefix, envelope, checksum), ready to append.
+  BlobColumn get record => blob()();
+}
+
+/// A member of a folder this device has paired with, and how far it has read them.
+@DataClassName('FolderPeerRow')
+class FolderPeers extends Table {
+  TextColumn get folderId => text()();
+  TextColumn get memberId => text()();
+  BlobColumn get signPublicKey => blob()();
+  TextColumn get deviceLabel => text()();
+  IntColumn get pairedAtMs => integer()();
+
+  /// The read cursor: the segment and byte offset just past the last record
+  /// applied, and the chain head reached there.
+  IntColumn get cursorSegment => integer()();
+  IntColumn get cursorOffsetBytes => integer()();
+  IntColumn get headAuthorSeq => integer()();
+  BlobColumn get headEnvelopeHash => blob().nullable()();
+
+  /// The hash of the frame that ends at the byte cursor. It differs from the chain
+  /// head when the last frame was refused and skipped, and it is what a restored
+  /// file must hold again to clear a rollback alarm. Null until a frame is read.
+  BlobColumn get cursorFrameHash => blob().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {folderId, memberId};
+}
+
 /// Whether this device has walked its pre-existing domain rows into merge state.
 ///
 /// A single row (`id = 1`), written after the last collection of the walk. Its
@@ -786,6 +862,9 @@ class EntitiesAwaitingProjection extends Table {
     MergeStateSeeding,
     UnauthoredChanges,
     VaultPageBases,
+    FolderSyncBindings,
+    FolderPendingAppends,
+    FolderPeers,
     EntitiesAwaitingProjection,
     AcceptedChainHoles,
     PendingKeyAdoptions,
@@ -821,7 +900,10 @@ class SyncDatabase extends _$SyncDatabase {
   /// its write was carried over to a later key (#974); v22 adds the column that
   /// says which device key an enrolment's key adoption is pending for, so a
   /// device that is set up again under a new key does not leave the old one
-  /// reading as half-enrolled (#974).
+  /// reading as half-enrolled (#974); v23 adds the three tables the op-log
+  /// folder plugin keeps — its folder binding with this device's author state,
+  /// the signed records waiting for the file, and the paired devices with their
+  /// read cursors (#917).
   @override
   int get schemaVersion => supportedSchemaVersion;
 
@@ -831,7 +913,7 @@ class SyncDatabase extends _$SyncDatabase {
   /// carrying a **higher** version was written by a newer build, and this
   /// build refuses it: the op log is the evidence every merge verdict is
   /// derived from, and a build that cannot read it must not relabel it.
-  static const int supportedSchemaVersion = 22;
+  static const int supportedSchemaVersion = 23;
 
   /// Additive only. A device that already holds a log keeps every byte of it:
   /// each step is `CREATE TABLE`s, an `ADD COLUMN` or a `CREATE INDEX`, and no
@@ -1075,6 +1157,13 @@ CREATE TABLE integrity_alarms (
                 pendingKeyAdoptions.deviceMemberId,
               );
             }
+          }
+          if (from < 23) {
+            // Three new tables for the op-log folder plugin. Nothing is
+            // altered, backfilled, moved or dropped.
+            await migrator.createTable(folderSyncBindings);
+            await migrator.createTable(folderPendingAppends);
+            await migrator.createTable(folderPeers);
           }
         },
       );
