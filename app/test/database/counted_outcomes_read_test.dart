@@ -148,6 +148,23 @@ void main() {
     expect(counted.first.loggedMinutes, 45);
   });
 
+  test('the logged time agrees with the batched per-Outcome totals', () async {
+    await seedOutcome('a', estimateMinutes: 60, doneAt: '2026-12-02T09:00:00.000Z');
+    await seedOutcome('b', estimateMinutes: 30, doneAt: '2026-12-02T10:00:00.000Z');
+    await seedStint('a', minutes: 20, id: 'log-a1');
+    await seedStint('a', minutes: 25, id: 'log-a2');
+    await seedStint('b', minutes: 15, id: 'log-b');
+
+    final counted = await db.todoDao.watchCountedOutcomes().first;
+    final totals = await db.timeLogDao.watchTotalMinutesByTask().first;
+
+    // The ledger reads the minutes in one grouped pass; the batched totals
+    // are the same arithmetic, read the other way round. The two must agree.
+    for (final outcome in counted) {
+      expect(outcome.loggedMinutes, totals[outcome.outcomeId]);
+    }
+  });
+
   test('a stint against another Outcome is not counted', () async {
     await seedOutcome('a', estimateMinutes: 30, doneAt: '2026-12-02T09:00:00.000Z');
     await seedOutcome('b', estimateMinutes: 30, doneAt: '2026-12-02T10:00:00.000Z');

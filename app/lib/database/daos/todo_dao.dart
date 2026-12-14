@@ -788,13 +788,21 @@ EXISTS (
   /// The whole history is read, not a window: the caller decides which periods
   /// to look at, and the ledger needs to know whether it has ever held a
   /// counted Outcome.
+  ///
+  /// The logged minutes are read in one grouped pass over `time_logs` and
+  /// joined to the Outcomes, not summed once per Outcome: `time_logs` carries
+  /// no index on `task_id`, so a correlated sum would scan the log rows again
+  /// for every Outcome in the ledger. The arithmetic is the one
+  /// [TimeLogDao.totalMinutesSubquery] uses, so the two agree.
   Stream<List<CountedOutcome>> watchCountedOutcomes() {
     return customSelect(
       'SELECT * FROM ('
       'SELECT t.id AS outcome_id, t.title AS title, t.done_at AS done_at, '
       '${effectiveTimeEstimateSql('t')} AS estimate_minutes, '
-      '${TimeLogDao.totalMinutesSubquery('t.id')} AS logged_minutes '
+      'COALESCE(tl.total_minutes, 0) AS logged_minutes '
       'FROM todos t '
+      'LEFT JOIN ${TimeLogDao.totalMinutesByTaskGroupedSubquery()} tl '
+      'ON tl.task_id = t.id '
       "WHERE t.done_at IS NOT NULL AND t.intent != 'trash'"
       ') WHERE estimate_minutes > 0 AND logged_minutes > 0 '
       'ORDER BY done_at DESC',
