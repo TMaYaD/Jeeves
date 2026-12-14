@@ -595,12 +595,33 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   /// No-op on an Actionless Outcome, and idempotent: a replay finds no current
   /// row and writes nothing, so a completion can never produce two terminal
   /// rows or push the completion timestamp forward.
-  Future<void> completeCurrentAction(String outcomeId, {DateTime? now}) async {
+  ///
+  /// [loggedMinutes] is time the user stated by hand (issue #1347): it is
+  /// written as one closed stint on the Action this call completes, in the
+  /// same transaction, so the two cannot disagree. Nothing is written when it
+  /// is absent or not positive.
+  Future<void> completeCurrentAction(
+    String outcomeId, {
+    DateTime? now,
+    int? loggedMinutes,
+  }) async {
     final ts = (now ?? DateTime.now()).toUtc();
-    final effect = await attachedDatabase.capturing(
-      () => applyCompleteCurrentAction(outcomeId, ts: ts),
-    );
-    if (effect.changed) {
+    var wroteAction = false;
+    var wroteLog = false;
+    final effect = await attachedDatabase.capturing(() async {
+      // The hand-written stint lands first, on the Action that is about to be
+      // completed — the title-as-action fallback included, so an Actionless
+      // Outcome gets a real Action to hold it.
+      final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
+        outcomeId: outcomeId,
+        minutes: loggedMinutes ?? 0,
+        ts: ts,
+      );
+      wroteAction = manual.wroteAction;
+      wroteLog = manual.logId != null;
+      return applyCompleteCurrentAction(outcomeId, ts: ts);
+    });
+    if (effect.changed || wroteAction) {
       attachedDatabase.notifyActionsViewWrite();
       // Deliberately notify the `todos` view even though this transaction no
       // longer writes `todos` (the cursor clear is gone): the Outcome's own
@@ -612,7 +633,9 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     }
     // Completing the Action closes its open TimeLog (issue #476); the `time_logs`
     // view needs the same explicit notify as the other views.
-    if (effect.logChanged) attachedDatabase.notifyTimeLogsViewWrite();
+    if (effect.logChanged || wroteLog) {
+      attachedDatabase.notifyTimeLogsViewWrite();
+    }
   }
 
   /// Close the Outcome's current Action as **stopped at its limit** (issue #49).
