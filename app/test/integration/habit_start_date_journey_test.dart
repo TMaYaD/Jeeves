@@ -65,14 +65,29 @@ void main() {
   Future<String> seed(
     String title, {
     HabitCommitmentDraft commitment = defaultNewHabitCommitment,
-  }) =>
-      db.habitDao.createHabit(
+    String? chosenOn,
+  }) {
+    final day = chosenOn ?? _today;
+    return db.habitDao.createHabit(
+      userId: _userId,
+      title: title,
+      today: day,
+      now: DateTime.parse('${day}T09:00:00'),
+      firstCommitment: commitment,
+    );
+  }
+
+  /// A Check-in that counts for [day].
+  Future<void> checkIn(WidgetTester tester, String id, String day) async {
+    await tester.runAsync(
+      () => db.habitDao.addCheckIn(
+        habitId: id,
         userId: _userId,
-        title: title,
-        today: _today,
-        now: _now,
-        firstCommitment: commitment,
-      );
+        countsForDay: day,
+        now: DateTime.parse('${day}T08:00:00'),
+      ),
+    );
+  }
 
   Future<void> openApp(WidgetTester tester, {String initial = '/habits'}) async {
     tester.view.physicalSize = const Size(420, 1400);
@@ -127,14 +142,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 10));
   }
 
-  /// Picks the 20th of November 2026 in the date picker of the sheet.
-  Future<void> pickStartDate(WidgetTester tester) async {
+  /// Picks a day of November 2026 in the date picker of the sheet.
+  Future<void> pickStartDate(WidgetTester tester, {int day = 20}) async {
     await tester.tap(find.byKey(const Key('repeat_starts_on')));
     await _settle(tester);
     await tester.tap(
       find.descendant(
         of: find.byType(DatePickerDialog),
-        matching: find.text('20'),
+        matching: find.text('$day'),
       ),
     );
     await _settle(tester);
@@ -323,6 +338,131 @@ void main() {
       );
       expect(commitments, hasLength(2));
       expect(commitments!.last.startsOn, '2026-11-20');
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('a start date waits for its day, and the next edit keeps it', (
+    tester,
+  ) async {
+    final id = await seed('Read');
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_times_per_week')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('repeat_count')), '3');
+      await tester.pump();
+      await pickStartDate(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      // The row shows the rule that waits, not the rule in force.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('habit_row_repeat')),
+          matching: find.textContaining('3 times a week'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('habit_row_repeat_note')),
+        findsOneWidget,
+        reason: 'the row says the rule waits for its start date',
+      );
+
+      // The old rule still governs today.
+      var commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(
+        commitmentInForceOn(commitments!, '2026-11-16')?.startsOn,
+        isNull,
+      );
+
+      // An edit before the start date keeps it.
+      await tester.tap(find.byKey(const Key('habit_row_checkin')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(commitments, hasLength(3));
+      expect(commitments!.last.startsOn, '2026-11-20');
+      expect(commitments.last.repeatKind, HabitRepeatKind.timesPerWeek);
+      // On its start date the rule in force is the one with the start date.
+      expect(
+        commitmentInForceOn(commitments, '2026-11-20')?.startsOn,
+        '2026-11-20',
+      );
+      // The row still shows the rule that waits.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('habit_row_repeat')),
+          matching: find.textContaining('3 times a week'),
+        ),
+        findsOneWidget,
+      );
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('the Streak is the same before and after a start date is set', (
+    tester,
+  ) async {
+    final id = await seed(
+      'Read',
+      commitment: HabitCommitmentDraft(
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+      ),
+      chosenOn: '2026-11-02',
+    );
+    for (final day in const [
+      '2026-11-02',
+      '2026-11-04',
+      '2026-11-06',
+      '2026-11-09',
+      '2026-11-11',
+      '2026-11-13',
+    ]) {
+      await checkIn(tester, id, day);
+    }
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+
+      final before =
+          tester.widget<Text>(find.byKey(const Key('habit_stat_streak')));
+      expect(before.data, '2');
+
+      await tester.tap(find.byKey(const Key('habit_row_repeat')));
+      await _settle(tester);
+      await pickStartDate(tester, day: 18);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      final after =
+          tester.widget<Text>(find.byKey(const Key('habit_stat_streak')));
+      expect(after.data, before.data);
+      expect(after.data, '2');
+
+      // A second row is written; the first is untouched.
+      final commitments = await tester.runAsync(
+        () => db.habitDao.commitmentsFor(id),
+      );
+      expect(commitments, hasLength(2));
+      expect(commitments!.first.startsOn, isNull);
+      expect(commitments.last.startsOn, '2026-11-18');
     } finally {
       await closeApp(tester);
     }

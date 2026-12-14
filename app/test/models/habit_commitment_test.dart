@@ -719,4 +719,108 @@ void main() {
       expect(commitmentInForceOn([only], 'not a day'), isNull);
     });
   });
+
+  group('the commitment a Habit shows and edits', () {
+    test('is the rule in force when no rule waits for a start date', () {
+      final everyDay = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final threeTimesAWeek = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-18',
+        createdAt: DateTime.utc(2026, 11, 18, 9),
+      );
+      final commitments = [everyDay, threeTimesAWeek];
+
+      expect(commitmentToEditOn(commitments, '2026-11-16'), threeTimesAWeek);
+      expect(commitmentToEditOn(commitments, '2026-11-18'), threeTimesAWeek);
+    });
+
+    test('is the rule waiting for its start date', () {
+      // The rule the user chose on Monday starts on Friday. It is not in
+      // force yet, but it is the rule to show and to edit, so an edit of it
+      // carries the start date forward.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final commitments = [old, waiting];
+
+      expect(commitmentToEditOn(commitments, '2026-11-16'), waiting);
+      expect(commitmentToEditOn(commitments, '2026-11-19'), waiting);
+      // From its start date it is in force, and it stays the rule shown.
+      expect(commitmentToEditOn(commitments, '2026-11-20'), waiting);
+    });
+
+    test('is the waiting rule when an edit wrote a row without it', () {
+      // The rule that waits is still the one the user chose. A row written
+      // afterwards without the start date does not hide it.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final later = commitment(
+        id: 'c3',
+        chosenOn: '2026-11-17',
+        createdAt: DateTime.utc(2026, 11, 17, 9),
+      );
+      final commitments = [old, waiting, later];
+
+      expect(commitmentToEditOn(commitments, '2026-11-17'), waiting);
+    });
+
+    test('is the waiting rule written last', () {
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final first = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final second = commitment(
+        id: 'c3',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 5,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 11),
+        startsOn: '2026-11-25',
+      );
+      final commitments = [old, first, second];
+
+      expect(commitmentToEditOn(commitments, '2026-11-16'), second);
+    });
+
+    test('is nothing without a rule', () {
+      expect(commitmentToEditOn(<HabitCommitment>[], '2026-11-16'), isNull);
+      expect(commitmentToEditOn([commitment(id: 'c1')], 'not a day'), isNull);
+    });
+  });
 }

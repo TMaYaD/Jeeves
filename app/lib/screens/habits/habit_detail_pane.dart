@@ -342,9 +342,13 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       _savedTitle = habit.title;
       _savedNotes = habit.notes ?? '';
     }
-    final inForce =
-        commitmentInForceOn(commitments, _today) ??
-        (commitments.isEmpty ? null : commitments.last);
+    // The rule the detail shows and edits: the one in force, unless a rule
+    // is still waiting for its start date. That one is the rule the user
+    // last chose, and editing it carries the start date forward.
+    final shown = commitmentToEditOn(commitments, _today);
+    final inForce = commitmentInForceOn(commitments, _today);
+    final draft =
+        shown == null ? defaultNewHabitCommitment : habitDraftOf(shown);
     final activeHabits = [
       for (final row in rows)
         if (row.state == HabitState.active) row.habit,
@@ -369,9 +373,13 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       context,
       habit: habit,
       title: habit.title,
-      commitment: inForce == null
-          ? defaultNewHabitCommitment
-          : habitDraftOf(inForce),
+      commitment: draft,
+      // A rule that waits for its start date, while an earlier rule still
+      // governs, says so under the Repeat row: the change is saved, and
+      // the rule in force keeps governing until that day.
+      pendingNote: inForce == null || shown == null || inForce.id == shown.id
+          ? null
+          : _pendingStartNote(draft),
       anchor: HabitAnchorChoice(
         HabitAnchorKind.tryParse(habit.anchorKind) ?? HabitAnchorKind.none,
         partOfDay: habit.anchorPartOfDay,
@@ -416,6 +424,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     Habit? habit,
     required String title,
     required HabitCommitmentDraft commitment,
+    String? pendingNote,
     required HabitAnchorChoice anchor,
     required Tag? area,
     required List<Tag> labels,
@@ -511,6 +520,15 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             if (next != null) await _setCommitment(habit, next);
           },
         ),
+        if (pendingNote != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              pendingNote,
+              key: const Key('habit_row_repeat_note'),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
         _FieldRow(
           rowKey: const Key('habit_row_anchor'),
           label: 'Anchor',
@@ -614,21 +632,28 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     }
   }
 
+  /// The note that says a rule waits for its start date.
+  ///
+  /// The rule in force keeps governing until that day, so the user is told
+  /// that the change is saved and when it begins.
+  String? _pendingStartNote(HabitCommitmentDraft commitment) {
+    final startsOn = commitment.startsOn;
+    if (startsOn == null) return null;
+    final start = habitDateFromDayKey(startsOn);
+    final today = habitDateFromDayKey(_today);
+    if (start == null || today == null || !start.isAfter(today)) return null;
+    return 'Applies from ${habitTodayDateText(start)}; until then the '
+        'current rule stays.';
+  }
+
   /// "Applies from today / this week / this month; earlier days keep their
   /// commitment", naming the period of the rule being edited.
   ///
   /// A rule that starts on a day still to come waits for that day: the rule
   /// in force keeps governing until then.
   String _appliesNote(HabitCommitmentDraft commitment, bool repeat) {
-    final startsOn = commitment.startsOn;
-    if (startsOn != null) {
-      final start = habitDateFromDayKey(startsOn);
-      final today = habitDateFromDayKey(_today);
-      if (start != null && today != null && start.isAfter(today)) {
-        return 'Applies from ${habitTodayDateText(start)}; until then the '
-            'current rule stays.';
-      }
-    }
+    final pending = _pendingStartNote(commitment);
+    if (pending != null) return pending;
     final period = switch (commitment.repeatKind) {
       HabitRepeatKind.timesPerWeek => 'this week',
       HabitRepeatKind.timesPerMonth => 'this month',

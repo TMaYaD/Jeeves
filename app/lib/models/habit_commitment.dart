@@ -614,6 +614,35 @@ HabitCommitment? commitmentInForceOn(
   return winner;
 }
 
+/// The commitment whose rule a Habit's detail shows and edits on [dayKey].
+///
+/// The rule in force on that day governs the days up to it. A rule that
+/// starts on a day still to come waits for that day: the rule in force keeps
+/// governing until then, and the waiting rule is the one the user last
+/// chose — so the detail shows it and edits it, and an edit of it carries
+/// the start date forward instead of dropping it.
+///
+/// So: the rule in force on that day, unless a rule is still waiting for its
+/// start date; then the waiting rule written last.
+HabitCommitment? commitmentToEditOn(
+    List<HabitCommitment> commitments, String dayKey) {
+  final day = habitDateFromDayKey(dayKey);
+  if (day == null) return null;
+  final starts = effectiveStartsOf(commitments);
+  HabitCommitment? inForce;
+  HabitCommitment? waiting;
+  for (final commitment in commitments) {
+    if (starts[commitment.id]!.isAfter(day)) {
+      if (waiting == null || _isLater(commitment, waiting)) {
+        waiting = commitment;
+      }
+      continue;
+    }
+    if (inForce == null || _isLater(commitment, inForce)) inForce = commitment;
+  }
+  return waiting ?? inForce;
+}
+
 /// Whether [candidate] was written after [other] — by instant, then by id.
 bool _isLater(HabitCommitment candidate, HabitCommitment other) {
   final byInstant = candidate.createdAt.compareTo(other.createdAt);
