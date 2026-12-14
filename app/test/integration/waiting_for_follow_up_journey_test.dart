@@ -165,6 +165,22 @@ void main() {
         .map((t) => t.id), isNot(contains(outcomeId)));
     expect((await db.todoDao.watchNext(followUpDay: midnight).first)
         .map((t) => t.id), contains(outcomeId));
+
+    // Only now start the real elapsed time, 2 s before midnight, and re-arm
+    // the boundary timer against the new clock. From here on there is no
+    // further write and no further invalidate: the lists must refresh on
+    // their own when the day turns.
+    final stopwatch = Stopwatch()..start();
+    final start = midnight.subtract(const Duration(milliseconds: 2000));
+    clock = () => start.add(stopwatch.elapsed);
+    container.invalidate(timeContextBoundaryTickProvider);
+    expect(await ids(nextProvider, (v) => v.contains(outcomeId)), {outcomeId});
+    expect(
+        await ids(nextForFocusSessionPlanningProvider,
+            (v) => v.contains(outcomeId)),
+        {outcomeId});
+    expect(await ids(waitingForProvider, (v) => v.contains(outcomeId)),
+        contains(outcomeId));
   });
 
   test('a Follow-up dated D keeps the wait on Waiting For only until D, puts '
