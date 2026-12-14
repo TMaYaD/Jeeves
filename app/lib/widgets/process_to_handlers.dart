@@ -495,7 +495,7 @@ const _kDefaultIcons = <ProcessAction, IconData>{
   // `isPreviouslySelected` button — and so a future callsite surfacing
   // both (Keep + Next) reads unambiguously.
   ProcessAction.keep: Icons.bookmark_outline,
-  ProcessAction.reclarify: Icons.sweep,
+  ProcessAction.reclarify: Icons.cleaning_services,
   ProcessAction.next: Icons.check_circle_outline,
   ProcessAction.waitingFor: Icons.person_outlined,
   ProcessAction.someday: Icons.star_border,

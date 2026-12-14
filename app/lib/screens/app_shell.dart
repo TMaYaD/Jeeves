@@ -151,10 +151,10 @@ class AppShell extends ConsumerWidget {
             // `push`, not `go`: the Inbox stays underneath the flow.
             AppTitleBarAction(
               key: const Key('inbox_clarify_action'),
-              // Sweeping the Inbox clear, one Capture at a time. Filled: in the
+              // Sweeping the Inbox clear with a broom, one Capture at a time. Filled: in the
               // title bar an outlined glyph names a place and a filled one
               // names an act, and Clarify is an act.
-              icon: Icons.sweep,
+              icon: Icons.cleaning_services,
               label: 'Clarify',
               onPressed: () => context.push(ClarifyInboxFlowScreen.routePath),
             ),

@@ -888,23 +888,23 @@ void main() {
       }
     });
 
-    testWidgets('shows the sweep glyph, not the settings sliders',
+    testWidgets('shows the broom glyph, not the settings sliders',
         (tester) async {
       await tester.pumpWidget(_buildShellOnly(items: [_capture()]));
       await tester.pumpAndSettle();
 
-      // The sweep glyph is the Inbox being cleared, one Capture at a time.
+      // The broom glyph is the Inbox being cleared, one Capture at a time.
       // The sliders glyph read as settings, which is not what this action does.
       // Filled, because in the title bar an outlined glyph names a place and
       // a filled one names an act — and Clarify is an act.
       expect(
         find.descendant(
           of: find.byKey(clarifyKey),
-          matching: find.byIcon(Icons.sweep),
+          matching: find.byIcon(Icons.cleaning_services),
         ),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.sweep_outlined), findsNothing);
+      expect(find.byIcon(Icons.cleaning_services_outlined), findsNothing);
       expect(find.byIcon(Icons.tune), findsNothing);
     });
 

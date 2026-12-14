@@ -347,7 +347,7 @@ Left to right:
     (task detail's Start focus keeps the primary blue `#2667B7`).
     `AppShell` supplies the shell list routes' page actions from route state:
     Now's Re-plan and Add while a session is open, and the Inbox's Clarify
-    (`Icons.sweep`, the Re-clarify glyph) while it holds a Capture.
+    (`Icons.cleaning_services`, the Re-clarify glyph) while it holds a Capture.
 *   **pinned capture** — the fixed action slot reserved for capture. Identical
     position on every screen that pins it; never overflows. It carries the
     reserved capture glyph, never a plain `+` (§ Icon vocabulary). The Inbox is
