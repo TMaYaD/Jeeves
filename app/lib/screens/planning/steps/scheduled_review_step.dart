@@ -57,64 +57,87 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
         final noDue = tasks.where((t) => t.dueDate == null).toList();
         final sortedTasks = [...withDue, ...noDue];
 
-        // A column, not a lazy list: it is short and finite, and the
-        // timeline's height must never leave the Plan's rows or Start Day
-        // unbuilt below the fold.
-        return SingleChildScrollView(
-          physics: const ClampingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PlanAndTimelineLayout(
-                timelineHeading: "Today's Schedule",
-                // Plan order, not the due-date order of the rows: Autoflow
-                // places in Plan position order.
-                timelineBuilder: (isWide) => tasks.isNotEmpty
-                    ? _timeline(tasks, isWide)
-                    : const SizedBox.shrink(),
-                planHeading: "Today's Tasks",
-                planChildren: [
-                  if (sortedTasks.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      child: Text(
-                        'No tasks selected — go back and select some!',
-                        style: TextStyle(fontSize: 14, color: Colors.grey[400]),
-                        textAlign: TextAlign.center,
-                      ),
-                    )
-                  else
-                    ...sortedTasks.map((t) => OutcomeRow(
-                          title: t.title,
-                          priority: t.priority,
-                          timeEstimateMinutes: t.timeEstimate,
-                          dueDate: t.dueDate,
-                          framed: true,
-                          leading: const Icon(Icons.check_circle_outline,
-                              size: 20, color: Color(0xFF16A34A)),
-                        )),
-                ],
-              ),
-              const SizedBox(height: 48),
-              FilledButton(
-                onPressed: () => _startDay(context, ref),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF2563EB),
-                  minimumSize: const Size.fromHeight(52),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: const Text(
-                  'Start Day',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+        // The day scrolls; Start Day does not. The button sits below the
+        // scroll area, pinned to the bottom of the step, so a Plan longer
+        // than the screen cannot push it below the fold (#1300).
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              // A column, not a lazy list: it is short and finite, and the
+              // timeline's height must never leave the Plan's rows unbuilt
+              // below the fold.
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                child: PlanAndTimelineLayout(
+                  timelineHeading: "Today's Schedule",
+                  // Plan order, not the due-date order of the rows: Autoflow
+                  // places in Plan position order.
+                  timelineBuilder: (isWide) => tasks.isNotEmpty
+                      ? _timeline(tasks, isWide)
+                      : const SizedBox.shrink(),
+                  planHeading: "Today's Tasks",
+                  planChildren: [
+                    if (sortedTasks.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          'No tasks selected — go back and select some!',
+                          style:
+                              TextStyle(fontSize: 14, color: Colors.grey[400]),
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    else
+                      ...sortedTasks.map((t) => OutcomeRow(
+                            title: t.title,
+                            priority: t.priority,
+                            timeEstimateMinutes: t.timeEstimate,
+                            dueDate: t.dueDate,
+                            framed: true,
+                            leading: const Icon(Icons.check_circle_outline,
+                                size: 20, color: Color(0xFF16A34A)),
+                          )),
+                  ],
                 ),
               ),
-              const SizedBox(height: 32),
-            ],
-          ),
+            ),
+            _startDayButton(),
+          ],
         );
       },
+    );
+  }
+
+  /// Start Day, pinned below the scroll area.
+  ///
+  /// Outside the scroll view, so a Plan longer than the screen cannot push
+  /// the button below the fold (#1300). Inside a [SafeArea], so it clears
+  /// the system navigation bar: the planning screen wraps the step in a safe
+  /// area of its own, which has already taken the bottom inset by the time
+  /// the step sees it — this one adds nothing there, and keeps the button
+  /// clear of the bar when the step is drawn on its own.
+  Widget _startDayButton() {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: FilledButton(
+          onPressed: () => _startDay(context, ref),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF2563EB),
+            minimumSize: const Size.fromHeight(52),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12)),
+          ),
+          child: const Text(
+            'Start Day',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+        ),
+      ),
     );
   }
 
