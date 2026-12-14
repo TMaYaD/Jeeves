@@ -187,7 +187,7 @@ _Avoid_: health score, score, System Health
 #### Relationships
 
 - A **Capture** is many-to-many with **Outcome**: one Capture may clarify to zero, one, or several Outcomes; one Outcome may trace back to several Captures (duplicate or complementary fragments merged during clarification).
-- The clarify UX runs in one of two user-selectable modes — a preference over the same many-to-many model, never a storage change. In **1-1 mode** each Capture clarifies to *at most* one Outcome — routing to a destination creates exactly one, adding to an existing Outcome creates none, and `clarified_at` stamps automatically at that first Outcome link, while a discard is the legitimate zero-Outcome verdict that stamps without creating anything; in **n-m mode** (split/merge) the user explicitly completes each Capture, and only that completion stamps `clarified_at` — a Capture stays in the Inbox while Outcomes are incrementally carved out of it, or merged into. Carving and merging are the same gesture on the same field: one names an Outcome that does not exist yet, the other picks one that does. Retracting a claim follows provenance — undoing a carve removes the Outcome it created, while unmerging only detaches, because merge never owned the Outcome in the first place.
+- The clarify UX runs in one of two user-selectable modes (REQUIREMENTS § Clarify Mode) — a preference over the same many-to-many model, never a storage change. In **1-1 mode** each Capture clarifies to *at most* one Outcome; in **n-m mode** (split/merge) only the user's explicit completion stamps `clarified_at`, so the Capture stays in the Inbox while Outcomes are carved out of it or merged into. Carving and merging are the same gesture on the same field: one names an Outcome that does not exist yet, the other picks one that does. Undoing a carve removes the Outcome it created; unmerging only detaches, because merge never owned the Outcome.
 - **Clarifying a Capture routes to one of four destinations** — Next Action, Waiting For, Someday, Done — in both modes. **Done** is for a Capture that is already finished: it creates an Outcome with its Completion recorded and no Action. **Trash** is not a clarify-time destination: it is an Intent the user sets on an Outcome they have decided against. At Capture scope the terminal verdicts are **Done with this Capture** (stamp `clarified_at`, keep every Outcome), **Discard Capture** (the zero-Outcome verdict: stamp, create nothing) and **Make it a Habit** (stamp, create a Habit, no Outcome).
 - An **Outcome** has at most one *current* **Action** at any time, may have any number of *planned* Actions (the user's externalised "what's next" thinking), and has 0..N *terminated* Actions (done or superseded) over its lifetime.
 - An **Outcome** may have any number of **Blockers** that *coexist* with its current **Action**. The classic case: a PersonBlocker "waiting on Trixy" lives on the Outcome while the current Action reads "follow up with Trixy." Acting on the current Action is what *might* resolve the Blocker; the two are not in opposition.
@@ -381,6 +381,10 @@ _Avoid_: Completion, Done, Todo
 **Repeat rule**:
 The Habit's own recurrence — every day, chosen weekdays, N times a week or month, every N days. Not a **Cadence**: a Cadence says when a Ritual is due, a repeat rule says when a Habit is due.
 _Avoid_: Cadence, Schedule, Frequency
+
+**Start date**:
+The day a non-daily Habit's repeat rule counts from: every N days from it, weeks from its weekday, months from its day of the month. Unset, weeks and months are calendar ones.
+_Avoid_: Anchor (that is when in the day), Anchor date, Epoch, Phase
 
 **Anchor**:
 When a Habit is due: a part of the day, a clock time, after another Habit, before another Habit, or none. Only a clock time sends a reminder. Not a **Cadence**'s anchor, which is the moment its own period boundaries land on.
