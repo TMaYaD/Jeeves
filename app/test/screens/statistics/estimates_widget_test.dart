@@ -144,6 +144,34 @@ void main() {
       );
     });
 
+    testWidgets('the two period lines are twelve pixels apart when no trend '
+        'is shown', (tester) async {
+      await tester.pumpWidget(_app(_summary([..._recent, ..._older])));
+
+      // Neither period has a period before it to compare with, so neither
+      // shows a trend, and neither line has room taken for one.
+      expect(find.byIcon(Icons.trending_up), findsNothing);
+      expect(find.byIcon(Icons.trending_flat), findsNothing);
+      expect(find.byIcon(Icons.trending_down), findsNothing);
+
+      final week = tester.getRect(find.text('Last 7 days'));
+      // The month line's hairline is the top of its box.
+      final month = tester.getRect(
+        find
+            .ancestor(
+              of: find.text('Last 30 days'),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+
+      expect(
+        month.top - week.bottom,
+        12,
+        reason: 'the two period lines are 12 px apart',
+      );
+    });
+
     testWidgets('a period without a trend reserves no space for one', (
       tester,
     ) async {
@@ -244,11 +272,7 @@ void main() {
 
       const sentence = 'Improving: the 7 days before took 42% longer';
       final labelled = find.bySemanticsLabel(sentence);
-      expect(
-        labelled,
-        findsOneWidget,
-        reason: 'one node carries the sentence',
-      );
+      expect(labelled, findsOneWidget, reason: 'one node carries the sentence');
       final node = tester.getSemantics(labelled);
       expect(node.label, sentence);
       expect(

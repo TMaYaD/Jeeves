@@ -106,6 +106,11 @@ class _EstimatesWidgetState extends State<EstimatesWidget> {
       ),
       const SizedBox(height: 12),
       _PeriodLine(summary: summary.last7Days),
+      // The two period lines are 12 px apart, as the card is drawn. The room
+      // a trend glyph's 44 px target needs comes out of the line that holds
+      // the glyph, not out of this gap, so the lines stay 12 px apart whether
+      // a trend is shown or not.
+      const SizedBox(height: 12),
       _PeriodLine(summary: summary.last30Days),
     ];
   }
@@ -163,7 +168,9 @@ class _PeriodLine extends StatelessWidget {
       child: Row(
         // The glyph's 44 px target makes this row taller than its words.
         // The words stay at the top of it, so the hairline keeps its 8 px
-        // above them, and the glyph's icon stands on the same line.
+        // above them, and the glyph's icon stands on the same line. The room
+        // the target needs is this line's own: the gap between the two lines
+        // stays 12 px, whether a trend is shown or not.
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(

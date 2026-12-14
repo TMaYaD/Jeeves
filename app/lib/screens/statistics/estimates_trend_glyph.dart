@@ -28,8 +28,9 @@ IconData estimateTrendIcon(EstimateTrend trend) => switch (trend) {
 ///
 /// The target is a real 44 by 44 square, so the glyph can be hit without
 /// looking and a tap near it is still the glyph's. The icon stands at the
-/// top of that square, on the line's own words; the room below it belongs
-/// to the target, not to the line.
+/// top of that square, on the line's own words, and the rest of the square
+/// is the room the target needs: the line that holds the glyph is as tall
+/// as the target, and the lines around it do not move.
 class EstimatesTrendGlyph extends StatelessWidget {
   const EstimatesTrendGlyph({
     super.key,
