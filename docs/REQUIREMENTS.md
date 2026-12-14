@@ -122,7 +122,7 @@ To build a hybrid productivity application that merges the rigid organizational 
 * **Changes apply from the current period.**
 * **Streak Tracking:** Current and best streak, 7/30/90-day rates. Rest days and Vacation days don't break streaks.
 * **Visualization:** Per-habit history; any past day can be corrected.
-* **From the Inbox:** Clarify a Capture into a Habit, inside Daily Planning or the Weekly Review.
+* **From the Inbox:** Clarify a Capture into a Habit, from the Inbox or inside Daily Planning and the Weekly Review.
 * **GTD Integration:** Daily Planning summary (outside task capacity), Evening Shutdown, optional Focus Mode.
 
 ### Epic 10: Extended Capture Channels
@@ -130,9 +130,9 @@ To build a hybrid productivity application that merges the rigid organizational 
 * **Home Screen Widget:** Quick-capture widget for task entry without opening the app.
 * **Email-to-Inbox:** Forward emails to a dedicated address to create inbox items.
 * **Push from another Android app:** Any app can put a Capture in the Inbox in the background ([PUSH_CAPTURE.md](PUSH_CAPTURE.md)); the Capture shows the sender Android names and opens its link in one tap. Message sources stay outside Jeeves.
-* **Due-date notifications:** A due-dated Outcome that is not done or trashed gets a local notification at 09:00 local time on its due day, titled with the Outcome and reading "Due today"; tapping opens the Outcome. It is re-scheduled when the due date changes, the timezone changes or the app restarts, and cancelled when the Outcome is completed, trashed, deleted or loses its due date. The nearest 50 are scheduled; the rest when the app next opens or an Outcome changes, not as alarms fire. No actions or snooze yet.
-* **Follow-up notifications:** A Waiting For Outcome (open, Intent Next, waiting on a Person) whose current Action has a from-date gets a local notification at 09:00 local time on that date, titled with the Outcome and reading "Follow up today"; tapping opens the Outcome. It is kept in step like a due-date notification and cancelled when the Action is completed or retired, the date is cleared or the Outcome stops waiting on anyone, is completed or trashed, independently of the due-date notification.
-* **Habit notifications:** A Habit with a clock-time anchor gets a local notification at that time on each day it is for: due that day, or its weekly or monthly count unmet. A stack's notification is armed at its clock-time Habit's time, naming that day's Habits. Its button follows the first Habit: binary without an estimate, "Check in" (records it without opening the app, applied next run); binary with an estimate, "Start Focus" (opens Focus Mode); measurable, none. Only the coming week is scheduled.
+* **Due-date notifications:** A due-dated Outcome that is not done or trashed gets a local notification at 09:00 local time on its due day, titled with the Outcome, reading "Due today"; tapping opens the Outcome. It is re-scheduled when the due date changes, the timezone changes or the app restarts, and cancelled when the Outcome is completed, trashed, deleted or loses its due date. The nearest 50 are scheduled; the rest when the app next opens or an Outcome changes, not as alarms fire. No actions or snooze yet.
+* **Follow-up notifications:** A Waiting For Outcome (open, Intent Next, waiting on a Person) whose current Action has a from-date gets a local notification at 09:00 local time that day, titled with the Outcome and reading "Follow up today"; tapping opens the Outcome. It is kept in step like a due-date notification and cancelled when the Action is completed or retired, the date is cleared or the Outcome stops waiting on anyone, is completed or trashed, independently of the due-date notification.
+* **Habit notifications:** A Habit with a clock-time anchor gets a local notification at that time each day it is for: due that day, or its weekly or monthly count unmet. A stack's notification is armed at its clock-time Habit's time, naming that day's Habits. Its button follows the first Habit: binary without an estimate, "Check in" (records without opening the app, applied next run); binary with an estimate, "Start Focus" (opens Focus Mode); measurable, none. Only the coming week is scheduled.
 
 ### Epic 11: Data Portability & Migration
 **Goal:** Reduce switching costs and prevent vendor lock-in.
