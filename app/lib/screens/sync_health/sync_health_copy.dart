@@ -83,6 +83,9 @@ String sentenceForAlarmCode(String code, {ConditionDevice? device}) {
     IntegrityAlarmKind.ownWriteRefusedPermanently =>
       "Something you did on this device can't be sent, and newer changes are "
           'stuck behind it.',
+    IntegrityAlarmKind.segmentRolledBack =>
+      'A file in your sync folder went back to an older version. Some changes '
+          'may not sync until the file is restored.',
     IntegrityAlarmKind.epochKeySetUnpublishable =>
       "This device couldn't finish moving your data onto a new encryption key.",
 
@@ -186,6 +189,9 @@ String? _sentenceNamingDevice(
     IntegrityAlarmKind.ownWritesRollback => null,
     IntegrityAlarmKind.ownWriteRefusedPermanently => null,
     IntegrityAlarmKind.ownWritesDivergence => null,
+
+    // A file went back, which says nothing about who wrote it.
+    IntegrityAlarmKind.segmentRolledBack => null,
 
     // No author on the row at all.
     IntegrityAlarmKind.controlChainFork => null,

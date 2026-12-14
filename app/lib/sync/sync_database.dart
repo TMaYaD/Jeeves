@@ -669,6 +669,10 @@ class FolderSyncBindings extends Table {
   /// The highest host change-sequence number turned into a pending record.
   IntColumn get lastEnqueuedSequence => integer()();
 
+  /// Changes skipped because their op was larger than a record may be. A
+  /// count of what never reached the folder, shown in the plugin's health.
+  IntColumn get oversizeSkippedCount => integer().withDefault(const Constant(0))();
+
   @override
   Set<Column<Object>> get primaryKey => {folderId};
 }

@@ -1,0 +1,298 @@
+/// Writing this device's records into its own segment files.
+///
+/// Two halves, each safe to repeat. **Enqueue** turns host changes into signed
+/// records in `folder_pending_appends`, in one transaction with the author state
+/// that advances — so a redelivered change maps to the same op id and is skipped,
+/// and a crash leaves either all of a batch or none of it. **Append** writes the
+/// queue to the file in order, recording the length after each record; a record
+/// leaves the queue only after its bytes are on disk.
+///
+/// The writer touches only `ops/<this member>/`, so every file has exactly one
+/// writing device by construction.
+library;
+
+import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:uuid/uuid.dart';
+
+import '../chain_verifier.dart';
+import '../envelope.dart';
+import '../hlc.dart';
+import '../host/change.dart';
+import '../sync_database.dart';
+import 'folder_alarms.dart';
+import 'folder_codec.dart';
+import 'folder_metadata.dart';
+import 'segment_folder.dart';
+import 'segment_format.dart';
+
+class FolderWriter {
+  FolderWriter({
+    required this.database,
+    required this.folder,
+    required this.signer,
+    required this.folderId,
+    required this.memberId,
+    required this.alarms,
+    required this.mintClock,
+    required this.nowMs,
+    this.rollBytes = segmentRollBytes,
+    this.rollAge = segmentRollAge,
+  });
+
+  final SyncDatabase database;
+  final SegmentFolder folder;
+  final EnvelopeSigner signer;
+  final String folderId;
+  final String memberId;
+  final FolderAlarms alarms;
+  final Hlc Function() mintClock;
+  final int Function() nowMs;
+  final int rollBytes;
+  final Duration rollAge;
+
+  String get _ownDirectory => '$opsDirectoryName/$memberId';
+
+  Future<FolderSyncBindingRow> _binding() => (database.select(database.folderSyncBindings)
+        ..where((row) => row.folderId.equals(folderId)))
+      .getSingle();
+
+  // --- Enqueue ---------------------------------------------------------------
+
+  /// Sign and queue every change above the last one already queued. Returns the
+  /// highest host sequence now durably queued — what the plugin acknowledges.
+  Future<int> enqueueDelivered(List<SequencedChange> changes) async {
+    var acknowledged = 0;
+    await database.transaction(() async {
+      final state = await _AuthorState.load(this);
+      acknowledged = state.lastEnqueuedSequence;
+      for (final sequenced in changes) {
+        if (sequenced.sequence <= state.lastEnqueuedSequence) continue;
+        await _enqueue(state, sequenced.change, 'change:$memberId:${sequenced.sequence}');
+        state.lastEnqueuedSequence = sequenced.sequence;
+        acknowledged = sequenced.sequence;
+      }
+      await state.save(this);
+    });
+    return acknowledged;
+  }
+
+  /// Turn the merged state into ops once per binding, in one transaction with
+  /// the marker that says it was done.
+  Future<void> enqueueSnapshotOnce(Stream<Change> Function() snapshot) async {
+    if ((await _binding()).snapshotEnqueued) return;
+    final entries = await snapshot().toList();
+    await database.transaction(() async {
+      final state = await _AuthorState.load(this);
+      if (state.snapshotEnqueued) return;
+      for (final change in entries) {
+        await _enqueue(state, change, 'snapshot:$memberId:${state.nextAuthorSeq}');
+      }
+      state.snapshotEnqueued = true;
+      await state.save(this);
+    });
+  }
+
+  Future<void> _enqueue(_AuthorState state, Change change, String opName) async {
+    final opId = const Uuid().v5(folderId, opName);
+    final envelope = await encodeChange(
+      change,
+      signer: signer,
+      folderId: folderId,
+      memberId: memberId,
+      opId: opId,
+      authorSeq: state.nextAuthorSeq,
+      prevAuthorHash: state.lastEnvelopeHash,
+      mintClock: mintClock,
+    );
+    if (envelope == null) {
+      debugPrint('op-log folder: skipped ${change.collection}/${change.entityId} — '
+          'it carries no clock or its id is not a canonical UUID');
+      return;
+    }
+    if (envelope.length > maxEnvelopeBytes) {
+      // Every reader would treat it as never arriving; signing it would stall the
+      // chain, and throwing would wedge delivery of everything behind it.
+      state.oversizeSkippedCount += 1;
+      debugPrint('op-log folder: skipped ${change.collection}/${change.entityId} — '
+          'its op is larger than $maxEnvelopeBytes bytes');
+      return;
+    }
+    await database.into(database.folderPendingAppends).insert(
+          FolderPendingAppendsCompanion.insert(
+            folderId: folderId,
+            opId: opId,
+            authorSeq: state.nextAuthorSeq,
+            record: encodeRecord(envelope),
+          ),
+        );
+    state.nextAuthorSeq += 1;
+    state.lastEnvelopeHash = envelopeHash(envelope);
+  }
+
+  // --- Append ----------------------------------------------------------------
+
+  /// Write pending records to the segment file, in order, recording the length
+  /// after each. Stops, with an alarm, when the file is not what this device
+  /// left.
+  Future<void> appendPending() async {
+    while (true) {
+      final pending = await (database.select(database.folderPendingAppends)
+            ..where((row) => row.folderId.equals(folderId))
+            ..orderBy([(row) => OrderingTerm(expression: row.id)])
+            ..limit(1))
+          .getSingleOrNull();
+      if (pending == null) return;
+      var binding = await _binding();
+      final now = nowMs();
+      final record = Uint8List.fromList(pending.record);
+      var segmentNumber = binding.segmentNumber;
+      var path = '$_ownDirectory/${segmentFileName(segmentNumber)}';
+      var recorded = binding.segmentLengthBytes;
+      var actual = await folder.length(path) ?? 0;
+
+      // The tail of the current segment is reconciled before anything else. A
+      // crash between the write and the transaction that records the length
+      // leaves bytes this device wrote but has not recorded; they belong to the
+      // record being appended, so that record is finished here. Rolling first
+      // would write the same record a second time, in the next segment.
+      var tail = await _reconcileTail(path, segmentNumber, recorded, actual, record);
+      if (tail == null) return;
+
+      // A segment is rolled only when it holds exactly what this device recorded.
+      if (!tail.complete &&
+          actual == recorded &&
+          recorded > 0 &&
+          (recorded >= rollBytes ||
+              (binding.segmentStartedAtMs != null &&
+                  now - binding.segmentStartedAtMs! >= rollAge.inMilliseconds))) {
+        segmentNumber = binding.segmentNumber + 1;
+        path = '$_ownDirectory/${segmentFileName(segmentNumber)}';
+        await (database.update(database.folderSyncBindings)
+              ..where((row) => row.folderId.equals(folderId)))
+            .write(FolderSyncBindingsCompanion(
+          segmentNumber: Value(segmentNumber),
+          segmentLengthBytes: const Value(0),
+          segmentStartedAtMs: const Value(null),
+        ));
+        binding = await _binding();
+        recorded = binding.segmentLengthBytes;
+        actual = await folder.length(path) ?? 0;
+        tail = await _reconcileTail(path, segmentNumber, recorded, actual, record);
+        if (tail == null) return;
+      }
+
+      if (!tail.complete) {
+        await folder.append(path, Uint8List.sublistView(record, tail.offset));
+      }
+      await database.transaction(() async {
+        await (database.update(database.folderSyncBindings)
+              ..where((row) => row.folderId.equals(folderId)))
+            .write(FolderSyncBindingsCompanion(
+          segmentLengthBytes: Value(recorded + record.length),
+          segmentStartedAtMs: Value(binding.segmentStartedAtMs ?? now),
+        ));
+        await (database.delete(database.folderPendingAppends)
+              ..where((row) => row.id.equals(pending.id)))
+            .go();
+      });
+    }
+  }
+
+  /// What the bytes past the recorded length say about the record being
+  /// appended; null when writing must stop (an alarm has been raised).
+  Future<_Tail?> _reconcileTail(
+    String path,
+    int segmentNumber,
+    int recorded,
+    int actual,
+    Uint8List record,
+  ) async {
+    if (actual < recorded) {
+      await alarms.raise(
+        IntegrityAlarmKind.segmentRolledBack,
+        authorMemberId: memberId,
+        detail: 'This device wrote $recorded bytes to ${segmentFileName(segmentNumber)} '
+            'but the file now holds $actual.',
+      );
+      return null;
+    }
+    await alarms.resolve(IntegrityAlarmKind.segmentRolledBack, memberId);
+    if (actual == recorded) return const _Tail.appendAt(0);
+    // A torn write from a crash: whatever is past the recorded length must be
+    // the start (or all) of this very record.
+    final extra = actual - recorded;
+    final present = extra < record.length ? extra : record.length;
+    final onDisk = await folder.read(path, offset: recorded, maxBytes: present);
+    if (!sameBytes(onDisk, Uint8List.sublistView(record, 0, present))) {
+      await alarms.raise(
+        IntegrityAlarmKind.authorChainRewrite,
+        authorMemberId: memberId,
+        detail: 'The file ${segmentFileName(segmentNumber)} holds bytes this '
+            'device did not write.',
+      );
+      return null;
+    }
+    if (extra > record.length) {
+      await alarms.raise(
+        IntegrityAlarmKind.authorChainRewrite,
+        authorMemberId: memberId,
+        detail: 'The file ${segmentFileName(segmentNumber)} holds bytes after '
+            'the last record this device wrote.',
+      );
+      return null;
+    }
+    if (extra == record.length) return const _Tail.complete();
+    return _Tail.appendAt(extra);
+  }
+}
+
+/// What the bytes past the recorded length of a segment say about the record
+/// being appended to it.
+class _Tail {
+  const _Tail.appendAt(this.offset) : complete = false;
+
+  /// The record is already whole on disk: it is not written again.
+  const _Tail.complete()
+      : offset = 0,
+        complete = true;
+
+  /// Where the record has to be written from.
+  final int offset;
+  final bool complete;
+}
+
+/// This device's author state in the folder, read and written in one transaction.
+class _AuthorState {
+  _AuthorState._(this.nextAuthorSeq, this.lastEnvelopeHash, this.lastEnqueuedSequence,
+      this.snapshotEnqueued, this.oversizeSkippedCount);
+
+  static Future<_AuthorState> load(FolderWriter writer) async {
+    final row = await writer._binding();
+    return _AuthorState._(
+      row.nextAuthorSeq,
+      row.lastEnvelopeHash == null ? null : Uint8List.fromList(row.lastEnvelopeHash!),
+      row.lastEnqueuedSequence,
+      row.snapshotEnqueued,
+      row.oversizeSkippedCount,
+    );
+  }
+
+  int nextAuthorSeq;
+  Uint8List? lastEnvelopeHash;
+  int lastEnqueuedSequence;
+  bool snapshotEnqueued;
+  int oversizeSkippedCount;
+
+  Future<void> save(FolderWriter writer) async {
+    await (writer.database.update(writer.database.folderSyncBindings)
+          ..where((row) => row.folderId.equals(writer.folderId)))
+        .write(FolderSyncBindingsCompanion(
+      nextAuthorSeq: Value(nextAuthorSeq),
+      lastEnvelopeHash: Value(lastEnvelopeHash),
+      lastEnqueuedSequence: Value(lastEnqueuedSequence),
+      snapshotEnqueued: Value(snapshotEnqueued),
+      oversizeSkippedCount: Value(oversizeSkippedCount),
+    ));
+  }
+}
