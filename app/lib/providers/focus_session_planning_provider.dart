@@ -701,6 +701,7 @@ class FocusSessionPlanningState {
     this.pendingSelectedTaskIds = const [],
     this.pinnedStartByTaskId = const {},
     this.reviewedTaskIds = const [],
+    this.rolloverSelectedTaskIds = const {},
     this.reviewNav = const SnapshotNav<Todo>(),
     this.reviewActions = const {},
     this.reviewPersonTags = const {},
@@ -756,6 +757,18 @@ class FocusSessionPlanningState {
   /// Task IDs the user has reviewed but skipped (not selected).
   final List<String> reviewedTaskIds;
 
+  /// Task IDs the rollover pre-selection put in the draft on its own.
+  ///
+  /// Tracked apart from the user's own picks so a default that no longer
+  /// holds can be withdrawn: an Outcome this pre-selection added, which has
+  /// since left Next — a **Follow-up** that is no longer due, a route to
+  /// Someday — leaves the draft again (CONTEXT.md § Next).
+  ///
+  /// An Outcome the user picked for themselves is not in here, so it stays in
+  /// the draft even when it is not on Next: the plan search offers a wait
+  /// whose Follow-up is not yet due, and the user's own pick is theirs.
+  final Set<String> rolloverSelectedTaskIds;
+
   /// Snapshot of tasks needing re-clarification plus the navigation cursor.
   /// Loaded once when Step 2 is entered; the DB is never queried for "next".
   /// items == null until step 2 is entered; an empty list short-circuits the
@@ -800,6 +813,7 @@ class FocusSessionPlanningState {
     List<String>? pendingSelectedTaskIds,
     Map<String, DateTime>? pinnedStartByTaskId,
     List<String>? reviewedTaskIds,
+    Set<String>? rolloverSelectedTaskIds,
     SnapshotNav<Todo>? reviewNav,
     Map<int, ReviewActionRecord>? reviewActions,
     Map<String, List<Tag>>? reviewPersonTags,
@@ -819,6 +833,8 @@ class FocusSessionPlanningState {
             pendingSelectedTaskIds ?? this.pendingSelectedTaskIds,
         pinnedStartByTaskId: pinnedStartByTaskId ?? this.pinnedStartByTaskId,
         reviewedTaskIds: reviewedTaskIds ?? this.reviewedTaskIds,
+        rolloverSelectedTaskIds:
+            rolloverSelectedTaskIds ?? this.rolloverSelectedTaskIds,
         reviewNav: reviewNav ?? this.reviewNav,
         reviewActions: reviewActions ?? this.reviewActions,
         reviewPersonTags: reviewPersonTags ?? this.reviewPersonTags,
@@ -937,6 +953,14 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// [undoTaskReview] clears a task from both lists by design, so a later call
   /// legitimately restores it as the rollover default — CONTEXT.md § Engagement.)
   ///
+  /// A default that no longer holds is withdrawn: an Outcome this
+  /// pre-selection added, which has since left Next — a **Follow-up** that is
+  /// no longer due, a route to Someday — leaves the draft again, so
+  /// [startDay] does not commit it. Only ids this pre-selection added are
+  /// withdrawn ([FocusSessionPlanningState.rolloverSelectedTaskIds]); an
+  /// Outcome the user picked for themselves stays, even when it is not on
+  /// Next.
+  ///
   /// Read-only over dispositions: no Disposition is minted here — carrying a
   /// task over stays a user decision (CONTEXT.md § Engagement, Disposition).
   ///
@@ -948,18 +972,31 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     final ids = await _db.focusSessionDao.getLastClosedSessionRolloverTaskIds(
       followUpDay: localDayOf(ref.read(clockProvider)()),
     );
-    if (ids.isEmpty || !ref.mounted) return;
+    if (!ref.mounted) return;
+    final qualifying = ids.toSet();
     final pending = Set.of(state.pendingSelectedTaskIds);
     final reviewed = Set.of(state.reviewedTaskIds);
+    // The defaults that no longer hold: the Outcome left Next since this
+    // pre-selection added it.
+    final withdrawn = state.rolloverSelectedTaskIds.difference(qualifying);
     final newIds = ids
         .where((id) => !pending.contains(id) && !reviewed.contains(id))
         .toList();
-    if (newIds.isEmpty) return;
+    if (withdrawn.isEmpty && newIds.isEmpty) return;
     state = state.copyWith(
       pendingSelectedTaskIds: [
         ...newIds,
-        ...state.pendingSelectedTaskIds,
+        ...state.pendingSelectedTaskIds.where((id) => !withdrawn.contains(id)),
       ],
+      // A withdrawn Outcome is no longer in the plan, so it holds no pin.
+      pinnedStartByTaskId: withdrawn.isEmpty
+          ? state.pinnedStartByTaskId
+          : (Map.of(state.pinnedStartByTaskId)
+            ..removeWhere((id, _) => withdrawn.contains(id))),
+      rolloverSelectedTaskIds: {
+        ...state.rolloverSelectedTaskIds.difference(withdrawn),
+        ...newIds,
+      },
     );
   }
 
@@ -1354,6 +1391,11 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   /// the reviewed/skipped list (picking up a task un-skips it). If nothing new
   /// is added the state is left untouched (no rebuild), preserving the
   /// early-return semantics [selectTask] relied on.
+  ///
+  /// A task the user picks is theirs: it stops being the rollover
+  /// pre-selection's default, so the pre-selection does not withdraw it when
+  /// the Outcome later leaves Next. The plan search offers a wait whose
+  /// **Follow-up** is not yet due, and that pick stands.
   void selectTasks(List<String> ids) {
     final existing = state.pendingSelectedTaskIds.toSet();
     final toAdd = <String>[];
@@ -1362,13 +1404,19 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
       // already-selected ids and repeats within [ids].
       if (existing.add(id)) toAdd.add(id);
     }
-    if (toAdd.isEmpty) return;
+    final automatic =
+        state.rolloverSelectedTaskIds.difference(ids.toSet()).toSet();
+    if (toAdd.isEmpty &&
+        automatic.length == state.rolloverSelectedTaskIds.length) {
+      return;
+    }
     final addedSet = toAdd.toSet();
     state = state.copyWith(
       pendingSelectedTaskIds: [...state.pendingSelectedTaskIds, ...toAdd],
       // Remove any newly selected task from the skipped list.
       reviewedTaskIds:
           state.reviewedTaskIds.where((t) => !addedSet.contains(t)).toList(),
+      rolloverSelectedTaskIds: automatic,
     );
   }
 
@@ -1384,6 +1432,10 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
       pendingSelectedTaskIds:
           state.pendingSelectedTaskIds.where((t) => t != id).toList(),
       pinnedStartByTaskId: _withoutPin(id),
+      // A skipped task is not in the draft, so it is not the rollover
+      // pre-selection's default either.
+      rolloverSelectedTaskIds:
+          state.rolloverSelectedTaskIds.where((t) => t != id).toSet(),
     );
   }
 
@@ -1394,6 +1446,10 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
           state.pendingSelectedTaskIds.where((t) => t != id).toList(),
       pinnedStartByTaskId: _withoutPin(id),
       reviewedTaskIds: state.reviewedTaskIds.where((t) => t != id).toList(),
+      // Back in the unreviewed pool: not in the draft, so not the rollover
+      // pre-selection's default either. A later preload may restore it.
+      rolloverSelectedTaskIds:
+          state.rolloverSelectedTaskIds.where((t) => t != id).toSet(),
     );
   }
 
