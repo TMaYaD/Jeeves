@@ -11,8 +11,6 @@
 /// Everything read is untrusted; nothing here decides a value.
 library;
 
-import 'dart:typed_data';
-
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
@@ -20,7 +18,6 @@ import '../chain_verifier.dart';
 import '../envelope.dart';
 import '../host/change.dart';
 import '../sync_database.dart';
-import '../sync_rejection.dart';
 import 'folder_alarms.dart';
 import 'folder_codec.dart';
 import 'folder_metadata.dart';

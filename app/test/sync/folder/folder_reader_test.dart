@@ -12,7 +12,6 @@ import 'package:jeeves/sync/folder/folder_reader.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/sync_database.dart';
-import 'package:jeeves/sync/sync_rejection.dart';
 
 import 'folder_files_rig.dart';
 
