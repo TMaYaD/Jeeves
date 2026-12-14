@@ -136,6 +136,48 @@ void main() {
       rig.segment().writeAsBytesSync(out.toBytes());
     }
 
+    test('a record whose header cannot be read stops the stream, and the genuine record '
+        'restored later is applied', () async {
+      final rig = await FilesRig.open();
+      await rig.write([rig.change(1), rig.change(2, entity: 1)]);
+      final original = rig.segment().readAsBytesSync();
+      // author_seq beyond the representable bound, reframed with a correct
+      // checksum and not re-signed.
+      await reframe(rig, 1, (envelope) => Uint8List.fromList(envelope)..[62] = 0xFF);
+
+      await rig.scan();
+
+      expect(rig.appliedChanges, hasLength(1));
+      expect((await rig.openAlarms()).map((a) => a.kind), [IntegrityAlarmKind.signatureInvalid.code]);
+      final first = readRecords(original).first;
+      expect((await rig.peer()).cursorOffsetBytes, first.endOffset, reason: 'cursor unmoved');
+      expect(await rig.quarantined(), isEmpty);
+
+      rig.segment().writeAsBytesSync(original);
+      await rig.scan();
+      expect(rig.appliedChanges, hasLength(2), reason: 'the genuine record is applied');
+    });
+
+    test('a device that stops being allowed hands nothing more to the host', () async {
+      final rig = await FilesRig.open();
+      await rig.write([rig.change(1), rig.change(2, entity: 1)]);
+      var allowed = true;
+      final reader = rig.reader(mayProceed: () async => allowed);
+      final ok = await reader.scanPeers((changes) async {
+        rig.applied.add(changes);
+        return const [];
+      });
+      expect(ok, isTrue);
+      expect(rig.appliedChanges, hasLength(2));
+
+      await rig.write([rig.change(3, entity: 2)]);
+      allowed = false; // changes between the read of the file and the hand-over
+      final blocked = rig.reader(mayProceed: () async => allowed);
+      expect(await rig.scan(blocked), isFalse);
+      expect(rig.appliedChanges, hasLength(2));
+      expect((await rig.peer()).headAuthorSeq, 2, reason: 'the cursor did not move');
+    });
+
     test('a record whose signature does not verify raises signature_invalid and stops there',
         () async {
       final rig = await FilesRig.open();

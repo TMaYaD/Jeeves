@@ -114,6 +114,7 @@ class OpLogFolderPlugin implements SyncPlugin {
       nowMs: nowMs,
       rollBytes: rollBytes,
       rollAge: rollAge,
+      mayProceed: _mayProceed,
     );
     _reader = FolderReader(
       database: database,
@@ -121,6 +122,7 @@ class OpLogFolderPlugin implements SyncPlugin {
       folderId: folderId,
       alarms: alarms,
       nowMs: nowMs,
+      mayProceed: _mayProceed,
     );
     _stopped = false;
     await _locked(() async {
@@ -187,6 +189,10 @@ class OpLogFolderPlugin implements SyncPlugin {
       _scanRunning = false;
     }
   }
+
+  /// Whether an operation under way may go on: the plugin is still running and
+  /// the device may still use the folder. Checked at the operation boundaries.
+  Future<bool> _mayProceed() async => !_stopped && await isEligible();
 
   /// A device that has since signed in, been enrolled, or started another plugin
   /// writes nothing more into the folder and reads nothing from it, however it

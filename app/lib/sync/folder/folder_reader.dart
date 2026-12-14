@@ -39,6 +39,7 @@ class FolderReader {
     required this.folderId,
     required this.alarms,
     required this.nowMs,
+    this.mayProceed = _alwaysMayProceed,
   });
 
   final SyncDatabase database;
@@ -46,6 +47,11 @@ class FolderReader {
   final String folderId;
   final FolderAlarms alarms;
   final int Function() nowMs;
+
+  /// Asked before each peer is read and before each batch is handed to the host:
+  /// false once the device may no longer use the folder, or the plugin has been
+  /// stopped. Nothing is applied and no cursor moves after that.
+  final Future<bool> Function() mayProceed;
 
   /// Read every paired peer once. Returns whether every peer could be read: a
   /// scan that could not read one is not a success, so a folder that stops
@@ -56,6 +62,7 @@ class FolderReader {
         .get();
     var everyPeerRead = true;
     for (final peer in peers) {
+      if (!await mayProceed()) return false;
       try {
         await _scanPeer(peer, applyRemote);
       } on Object catch (error) {
@@ -90,7 +97,8 @@ class FolderReader {
     final alarmsToRaise = <({IntegrityAlarmKind kind, String detail})>[];
 
     /// Hand the batch to the host, then — and only then — persist the cursor.
-    Future<void> flush() async {
+    Future<bool> flush() async {
+      if (!await mayProceed()) return false;
       if (batch.isNotEmpty) {
         await applyRemote(List<Change>.of(batch));
         batch.clear();
@@ -104,6 +112,7 @@ class FolderReader {
         headEnvelopeHash: Value(headHash),
         cursorFrameHash: Value(frameHash),
       ));
+      return true;
     }
 
     while (!halted) {
@@ -163,11 +172,11 @@ class FolderReader {
         committedSegment = readSegment;
         committedOffset = record.endOffset;
         readOffset = record.endOffset;
-        if (batch.length >= folderApplyBatchSize) await flush();
+        if (batch.length >= folderApplyBatchSize && !await flush()) return;
       }
     }
 
-    await flush();
+    if (!await flush()) return;
     for (final alarm in alarmsToRaise) {
       await alarms.raise(alarm.kind, authorMemberId: memberId, detail: alarm.detail);
     }
@@ -248,17 +257,15 @@ class FolderReader {
     final OpHeader header;
     try {
       header = OpHeader.parse(envelope);
-    } on SyncRejection catch (rejection) {
-      await alarms.quarantine(peer.memberId, null, rejection, envelope);
-      return const _Judgement.skip();
-    } on Object catch (error) {
-      await alarms.quarantine(
-        peer.memberId,
-        null,
-        SyncRejection(SyncRejectionReason.malformedPayload, '$error'),
-        envelope,
+    } on Object {
+      // A header that cannot be read cannot be authenticated, so nothing about the
+      // record is known: not its author, not its chain position. Skipping it would
+      // move the cursor past bytes a genuine record may later replace. Stop this
+      // author's stream on the verified prefix instead.
+      return _Judgement.alarm(
+        IntegrityAlarmKind.signatureInvalid,
+        'A record in ${peer.deviceLabel}\'s files has a header that cannot be read.',
       );
-      return const _Judgement.skip();
     }
     if (header.authorMemberId != peer.memberId ||
         !sameBytes(header.authorKeyId, deriveKeyId(publicKey))) {
@@ -330,3 +337,5 @@ class _Judgement {
   /// The record extended the author's chain.
   final bool accepted;
 }
+
+Future<bool> _alwaysMayProceed() async => true;

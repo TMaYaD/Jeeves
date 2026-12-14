@@ -37,7 +37,9 @@ class _Rig {
 
   int wall = 1000000;
 
-  FolderWriter writer({int? rollBytes, Duration? rollAge}) => FolderWriter(
+  FolderWriter writer({int? rollBytes, Duration? rollAge, Future<bool> Function()? mayProceed}) =>
+      FolderWriter(
+        mayProceed: mayProceed ?? () async => true,
         database: database,
         folder: DirectorySegmentFolder(directory),
         signer: signer,
@@ -315,5 +317,30 @@ void main() {
       expect(_headers(rig.segment(1)).map((h) => h.authorSeq), [1, 2]);
       expect(_headers(rig.segment(2)).map((h) => h.authorSeq), [3]);
     });
+  });
+
+  test('a writer that is no longer allowed appends nothing more, between records', () async {
+    final rig = await _rig();
+    var allowedChecks = 0;
+    final writer = rig.writer(mayProceed: () async => ++allowedChecks <= 4);
+    await writer.enqueueDelivered([_change(rig, 1), _change(rig, 2, entity: 1), _change(rig, 3, entity: 2)]);
+    await writer.appendPending();
+
+    final onDisk = rig.segment().existsSync() ? _headers(rig.segment()).length : 0;
+    expect(onDisk, lessThan(3), reason: 'the queue was not drained once not allowed');
+    expect(await rig.pendingCount(), 3 - onDisk);
+  });
+
+  test('a writer that stops being allowed while the snapshot is collected queues nothing',
+      () async {
+    final rig = await _rig();
+    var allowed = true;
+    final writer = rig.writer(mayProceed: () async => allowed);
+    await writer.enqueueSnapshotOnce(() async* {
+      allowed = false;
+      yield _change(rig, 1).change;
+    });
+    expect(await rig.pendingCount(), 0);
+    expect((await rig.binding()).snapshotEnqueued, isFalse);
   });
 }

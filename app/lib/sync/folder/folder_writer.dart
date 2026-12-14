@@ -38,6 +38,7 @@ class FolderWriter {
     required this.nowMs,
     this.rollBytes = segmentRollBytes,
     this.rollAge = segmentRollAge,
+    this.mayProceed = _alwaysMayProceed,
   });
 
   final SyncDatabase database;
@@ -51,6 +52,12 @@ class FolderWriter {
   final int rollBytes;
   final Duration rollAge;
 
+  /// Asked before every operation that writes: false once the device is no
+  /// longer allowed to use the folder, or the plugin has been stopped. A change
+  /// of that kind during a long write must stop the writing at the next record,
+  /// not at the next delivery.
+  final Future<bool> Function() mayProceed;
+
   String get _ownDirectory => '$opsDirectoryName/$memberId';
 
   Future<FolderSyncBindingRow> _binding() => (database.select(database.folderSyncBindings)
@@ -63,6 +70,7 @@ class FolderWriter {
   /// highest host sequence now durably queued — what the plugin acknowledges.
   Future<int> enqueueDelivered(List<SequencedChange> changes) async {
     var acknowledged = 0;
+    if (!await mayProceed()) return acknowledged;
     await database.transaction(() async {
       final state = await _AuthorState.load(this);
       acknowledged = state.lastEnqueuedSequence;
@@ -82,6 +90,9 @@ class FolderWriter {
   Future<void> enqueueSnapshotOnce(Stream<Change> Function() snapshot) async {
     if ((await _binding()).snapshotEnqueued) return;
     final entries = await snapshot().toList();
+    // Collecting the snapshot takes time; the device may have stopped being
+    // eligible meanwhile.
+    if (!await mayProceed()) return;
     await database.transaction(() async {
       final state = await _AuthorState.load(this);
       if (state.snapshotEnqueued) return;
@@ -137,6 +148,7 @@ class FolderWriter {
   /// left.
   Future<void> appendPending() async {
     while (true) {
+      if (!await mayProceed()) return;
       final pending = await (database.select(database.folderPendingAppends)
             ..where((row) => row.folderId.equals(folderId))
             ..orderBy([(row) => OrderingTerm(expression: row.id)])
@@ -182,6 +194,7 @@ class FolderWriter {
         if (tail == null) return;
       }
 
+      if (!await mayProceed()) return;
       if (!tail.complete) {
         await folder.append(path, Uint8List.sublistView(record, tail.offset));
       }
@@ -296,3 +309,5 @@ class _AuthorState {
     ));
   }
 }
+
+Future<bool> _alwaysMayProceed() async => true;

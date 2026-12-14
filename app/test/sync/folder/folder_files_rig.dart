@@ -83,7 +83,9 @@ class FilesRig {
     return rig;
   }
 
-  FolderWriter writer({int? rollBytes, Duration? rollAge}) => FolderWriter(
+  FolderWriter writer({int? rollBytes, Duration? rollAge, Future<bool> Function()? mayProceed}) =>
+      FolderWriter(
+        mayProceed: mayProceed ?? () async => true,
         database: authorDatabase,
         folder: DirectorySegmentFolder(directory),
         signer: authorSigner,
@@ -99,7 +101,8 @@ class FilesRig {
   FolderAlarms get readerAlarms =>
       FolderAlarms(database: readerDatabase, folderId: rigFolderId, nowMs: () => wall);
 
-  FolderReader reader() => FolderReader(
+  FolderReader reader({Future<bool> Function()? mayProceed}) => FolderReader(
+        mayProceed: mayProceed ?? () async => true,
         database: readerDatabase,
         folder: DirectorySegmentFolder(directory),
         folderId: rigFolderId,
