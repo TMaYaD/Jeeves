@@ -37,6 +37,7 @@ import 'clock_provider.dart';
 import 'periodic_review_ranker.dart';
 import 'synced_preferences_provider.dart';
 import 'periodic_review_settings_provider.dart';
+import 'time_context_provider.dart';
 
 export '../database/gtd_database.dart' show Todo;
 export '../models/routing_kind.dart';
@@ -401,7 +402,10 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
 
   /// Every Bypassed Outcome at the current threshold, most-passed-over first.
   Future<List<BypassedOutcome>> _bypassedOutcomes() => _db.focusSessionDao
-      .getBypassedOutcomes(ref.read(bypassThresholdProvider));
+      .getBypassedOutcomes(
+        ref.read(bypassThresholdProvider),
+        followUpDay: localDayOf(ref.read(clockProvider)()),
+      );
 
   /// Outcome ids the Bypassed step owns, whether or not a short session keeps
   /// them: they never also appear in Review Waiting For or Review Next.

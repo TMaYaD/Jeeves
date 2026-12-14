@@ -1106,7 +1106,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// decision; for (b) a session counts by its `started_at`, for the stored
   /// signals by `recorded_at`. Timestamps are ISO-8601 UTC text, so they order
   /// lexicographically. The empty string is "no floor".
-  static const String _bypassedOutcomeIdsSql = '''
+  ///
+  /// Next's own membership rule is the PersonBlocker arm
+  /// ([nextPersonArmSql]): a wait counts as Bypassed only once its
+  /// **Follow-up** is due, and an Outcome that waits on no Person always
+  /// counts. The day binds one variable, **before** the threshold.
+  static final String _bypassedOutcomeIdsSql = '''
 SELECT f.task_id AS id, COUNT(DISTINCT p.session_id) AS pass_count
 FROM (
   SELECT t.id AS task_id,
@@ -1121,15 +1126,9 @@ FROM (
     ) AS floor_at
   FROM todos t
   WHERE t.intent = 'next' AND t.done_at IS NULL
-    -- Next's own membership rule: the actionless PersonBlocked quadrant is
-    -- Waiting For, which Bypassed never claims.
-    AND (
-      EXISTS (SELECT 1 FROM actions ca
-              WHERE ca.outcome_id = t.id AND ca.role = 'current')
-      OR NOT EXISTS (
-        SELECT 1 FROM todo_tags tt JOIN tags tg ON tg.id = tt.tag_id
-        WHERE tt.todo_id = t.id AND tg.type = 'person')
-    )
+    -- Next's own membership rule: a wait is on Next only while its
+    -- Follow-up is due, and Bypassed never claims a wait that is not.
+    AND ${nextPersonArmSql('t')}
 ) f
 JOIN (
   SELECT fst.task_id AS task_id, fs.id AS session_id, fs.started_at AS passed_at
@@ -1177,10 +1176,20 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   /// One-shot read of the Bypassed Outcomes at [threshold] (see
   /// [_bypassedOutcomeIdsSql]), most-passed-over first. The Weekly Review reads
   /// this once and re-reads after each Bypassed decision.
-  Future<List<BypassedOutcome>> getBypassedOutcomes(int threshold) async {
+  ///
+  /// The **Follow-up** day decides which waits count ([followUpDay]); without
+  /// it the local day is used.
+  Future<List<BypassedOutcome>> getBypassedOutcomes(
+    int threshold, {
+    DateTime? followUpDay,
+  }) async {
+    final day = followUpDay ?? localToday();
     final rows = await customSelect(
       _bypassedOutcomesSql,
-      variables: [Variable<int>(threshold)],
+      variables: [
+        Variable<String>(TimeContext.dateKey(day)),
+        Variable<int>(threshold),
+      ],
       readsFrom: _bypassTables,
     ).get();
     return rows.map(_bypassedOutcomeFromRow).toList();
@@ -1188,10 +1197,17 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
 
   /// Reactive form of [getBypassedOutcomes]; re-emits when any table it reads
   /// changes. Backs the Bypassed count that System Trust reads.
-  Stream<List<BypassedOutcome>> watchBypassedOutcomes(int threshold) {
+  Stream<List<BypassedOutcome>> watchBypassedOutcomes(
+    int threshold, {
+    DateTime? followUpDay,
+  }) {
+    final day = followUpDay ?? localToday();
     return customSelect(
       _bypassedOutcomesSql,
-      variables: [Variable<int>(threshold)],
+      variables: [
+        Variable<String>(TimeContext.dateKey(day)),
+        Variable<int>(threshold),
+      ],
       readsFrom: _bypassTables,
     ).watch().map((rows) => rows.map(_bypassedOutcomeFromRow).toList());
   }
@@ -1448,11 +1464,14 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   /// answered for.
   ///
   /// The bucket ladder, in order: Completion → `done`; `intent = 'maybe'` →
-  /// `someday`; a current Action exists → `next`; a person-typed Tag exists →
-  /// `waitingFor`; otherwise `next`. Rung 3 sits ahead of rung 4 deliberately:
-  /// a re-planned Outcome that already carried a person Tag reads as `next`,
-  /// because the user gave it a next move. See [SessionSettlement] for why the
-  /// ladder is not a claim about List membership.
+  /// `someday`; a person-typed Tag exists → `waitingFor`; a current Action
+  /// exists → `next`; otherwise `next`. The PersonBlocker rung sits ahead of
+  /// the current-Action rung: every PersonBlocked Outcome is on Waiting For,
+  /// and only some of them are also on Next, so the Waiting For heading is
+  /// always true. The ladder is one heading per Outcome, not a claim about
+  /// List membership — a due **Follow-up** is on both Next and Waiting For,
+  /// and the ladder files it under Waiting For. See [SessionSettlement] for
+  /// why the ladder is not a claim about List membership.
   ///
   /// A **dismissed** re-clarify sheet deliberately never settles: it writes
   /// nothing, so the Outcome still owes a re-clarification and belongs in
@@ -1478,13 +1497,13 @@ SELECT t.id AS todo_id,
        CASE
          WHEN t.done_at IS NOT NULL THEN 'done'
          WHEN t.intent = 'maybe' THEN 'someday'
-         WHEN EXISTS (SELECT 1 FROM actions cur_a
-                       WHERE cur_a.outcome_id = t.id
-                         AND cur_a.role = 'current') THEN 'next'
          WHEN EXISTS (SELECT 1 FROM todo_tags ptt
                         JOIN tags ptg ON ptg.id = ptt.tag_id
                        WHERE ptt.todo_id = t.id
                          AND ptg.type = 'person') THEN 'waiting_for'
+         WHEN EXISTS (SELECT 1 FROM actions cur_a
+                       WHERE cur_a.outcome_id = t.id
+                         AND cur_a.role = 'current') THEN 'next'
          ELSE 'next'
        END AS settlement
   FROM todos t

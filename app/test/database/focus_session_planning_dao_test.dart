@@ -1680,8 +1680,8 @@ void main() {
           emitsThrough({'X': SessionSettlement.next}),
           // todo_tags + tags: a person Tag with no current Action.
           emitsThrough({'X': SessionSettlement.waitingFor}),
-          // actions: a current Action outranks the person Tag.
-          emitsThrough({'X': SessionSettlement.next}),
+          // actions: the person Tag still outranks the current Action.
+          emitsThrough({'X': SessionSettlement.waitingFor}),
           // todos: Intent `maybe` outranks both.
           emitsThrough({'X': SessionSettlement.someday}),
         ]),
@@ -1741,7 +1741,8 @@ void main() {
     });
 
     test(
-        'a person Tag AND a current Action → next: rung 3 sits ahead of rung 4',
+        'a person Tag AND a current Action → waitingFor: the PersonBlocker '
+        'rung sits ahead of the current-Action rung',
         () async {
       await _insertTodo(db, id: 'X', title: 'X');
       final sessionId = await openWith(['X']);
@@ -1752,13 +1753,14 @@ void main() {
 
       expect(
         await db.focusSessionDao.getActiveSessionSettlements(),
-        {'X': SessionSettlement.next},
-        reason: 'the user gave it a next move; that is what the summary says',
+        {'X': SessionSettlement.waitingFor},
+        reason: 'every PersonBlocked Outcome is on Waiting For, and only some '
+            'are also on Next — the heading is the truer one',
       );
     });
 
     test(
-        're-planned by promoting an already-queued Action → next, even when '
+        're-planned by promoting an already-queued Action → waitingFor, when '
         'the Outcome carries a person Tag (created_at is untouched by promote)',
         () async {
       await _insertTodo(db, id: 'X', title: 'X');
@@ -1782,7 +1784,7 @@ void main() {
 
       expect(
         await db.focusSessionDao.getActiveSessionSettlements(),
-        {'X': SessionSettlement.next},
+        {'X': SessionSettlement.waitingFor},
       );
     });
 
