@@ -423,6 +423,7 @@ final nextForFocusSessionPlanningProvider =
   final db = ref.watch(databaseProvider);
   final planningState = ref.watch(focusSessionPlanningProvider);
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   final reviewed = {
     ...planningState.reviewedTaskIds,
@@ -430,7 +431,9 @@ final nextForFocusSessionPlanningProvider =
   };
   final dayEnergy = planningState.energyLevel;
   final notInPlannedDay = ref.watch(plannedDayTimeProvider).notInPlannedDay;
-  return db.todoDao.watchNext(tagIds: tagIds).map((all) {
+  return db.todoDao
+      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
+      .map((all) {
     final visible = all
         .where((t) =>
             !reviewed.contains(t.id) &&
@@ -462,21 +465,26 @@ typedef OffUpNextCandidate = ({Todo todo, OffUpNextReason reason});
 
 final _offUpNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   return ref
       .watch(databaseProvider)
       .todoDao
-      .watchOffUpNextPlanningCandidates(tagIds: tagIds)
+      .watchOffUpNextPlanningCandidates(
+        tagIds: tagIds,
+        followUpDay: followUpDay,
+      )
       .map(narrow);
 });
 
 final _allNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   return ref
       .watch(databaseProvider)
       .todoDao
-      .watchNext(tagIds: tagIds)
+      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
       .map(narrow);
 });
 

@@ -31,6 +31,7 @@ import 'habit_progress_provider.dart'
     show habitHistoriesProvider, habitTodayProvider;
 import 'location_source_provider.dart';
 import 'place_gate_provider.dart';
+import 'time_context_provider.dart';
 
 /// The user's named Places, watched.
 final namedPlacesProvider = StreamProvider<List<Place>>((ref) {
@@ -43,7 +44,11 @@ final namedPlacesProvider = StreamProvider<List<Place>>((ref) {
 /// due at its Place, and the arrival notification is about being there, not
 /// about the clock.
 final nextOutcomesProvider = StreamProvider<List<Todo>>((ref) {
-  return ref.watch(databaseProvider).todoDao.watchNext();
+  final followUpDay = ref.watch(followUpDayProvider);
+  return ref
+      .watch(databaseProvider)
+      .todoDao
+      .watchNext(followUpDay: followUpDay);
 });
 
 /// The files the arrival path reads and writes on this device.

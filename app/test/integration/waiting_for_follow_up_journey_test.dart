@@ -24,6 +24,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
+import 'package:jeeves/providers/time_context_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -82,6 +83,22 @@ void main() {
       (v) => v.hasValue && done({for (final t in v.value!) t.id}),
     );
     return {for (final t in value.value ?? const <Todo>[]) t.id};
+  }
+
+  /// Waits for the plan-building search to answer [done], then returns what
+  /// it offered.
+  Future<List<OffUpNextCandidate>> offUpNextWhere(
+    bool Function(List<OffUpNextCandidate>) done,
+  ) async {
+    final sub = container.listen(
+        offUpNextForFocusSessionPlanningProvider, (_, _) {});
+    addTearDown(sub.close);
+    for (var i = 0; i < 800; i++) {
+      final value = sub.read();
+      if (done(value)) return value;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    return sub.read();
   }
 
   Future<String> clarifyToWaitingFor({
@@ -148,6 +165,82 @@ void main() {
         .map((t) => t.id), isNot(contains(outcomeId)));
     expect((await db.todoDao.watchNext(followUpDay: midnight).first)
         .map((t) => t.id), contains(outcomeId));
+  });
+
+  test('a Follow-up dated D keeps the wait on Waiting For only until D, puts '
+      'it on Next and Up Next on D, and Done then "still waiting" takes it '
+      'off again', () async {
+    final day = DateTime(2026, 12, 14);
+    clock = () => DateTime(2026, 12, 13, 12);
+    startContainer();
+
+    final outcomeId = await clarifyToWaitingFor(
+      captureId: 'c1',
+      title: 'Contract from Alice',
+      followUp: FollowUpChange.set(day),
+    );
+
+    // Before the day the wait is on Waiting For only: every Next surface
+    // leaves it out.
+    expect(await ids(waitingForProvider, (v) => v.contains(outcomeId)),
+        contains(outcomeId));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(await ids(nextProvider, (v) => !v.contains(outcomeId)), isEmpty);
+    expect(await ids(nextBeforeHidingProvider, (v) => !v.contains(outcomeId)),
+        isEmpty);
+    expect(await ids(unfilteredNextProvider, (v) => !v.contains(outcomeId)),
+        isEmpty);
+    expect(
+        await ids(nextForFocusSessionPlanningProvider,
+            (v) => !v.contains(outcomeId)),
+        isEmpty);
+
+    // The planning search still finds it, and says which list it came from.
+    final offered = await offUpNextWhere(
+        (c) => c.any((x) => x.todo.id == outcomeId));
+    expect(
+      offered.firstWhere((x) => x.todo.id == outcomeId).reason,
+      OffUpNextReason.waitingFor,
+    );
+
+    // On the day the wait is on Next and on Up Next, and still on Waiting For.
+    clock = () => DateTime(2026, 12, 14, 8);
+    container.invalidate(timeContextBoundaryTickProvider);
+    await container.pump();
+    expect(await ids(nextProvider, (v) => v.contains(outcomeId)),
+        contains(outcomeId));
+    expect(
+        await ids(nextForFocusSessionPlanningProvider,
+            (v) => v.contains(outcomeId)),
+        contains(outcomeId));
+    expect(await ids(waitingForProvider, (v) => v.contains(outcomeId)),
+        contains(outcomeId));
+
+    // Done on the follow-up Action, then "Waiting on someone…" with no new
+    // date: the wait is on Waiting For only again.
+    await db.actionDao.completeCurrentAction(outcomeId);
+    await DaoClarificationService(db).clarifyToOutcome(
+      outcomeId,
+      to: RoutingKind.waitingFor,
+      personTagIds: {alice},
+      userId: _userId,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(await ids(nextProvider, (v) => !v.contains(outcomeId)), isEmpty);
+    expect(
+        await ids(nextForFocusSessionPlanningProvider,
+            (v) => !v.contains(outcomeId)),
+        isEmpty);
+    expect(await ids(waitingForProvider, (v) => v.contains(outcomeId)),
+        contains(outcomeId));
+
+    // Taking the blocker off restores the ordinary Next rule.
+    await db.todoDao.setPersonTagsForTodo(outcomeId, {}, _userId);
+    await seedCurrentAction(db,
+        outcomeId: outcomeId, text: 'Chase', userId: _userId);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(await ids(nextProvider, (v) => v.contains(outcomeId)),
+        contains(outcomeId));
   });
 
   test('no follow-up date: nothing is written and the Outcome stays on '
