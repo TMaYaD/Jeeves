@@ -324,7 +324,7 @@ void main() {
       expect(find.text('Re-clarify…'), findsOneWidget);
     });
 
-    testWidgets('Re-clarify… uses the same filled quiz glyph as the Inbox’s '
+    testWidgets('Re-clarify… uses the same sweep glyph as the Inbox’s '
         'Clarify action', (tester) async {
       final todo = await _insertTodo(db, id: 'rc-glyph');
       await tester.pumpWidget(_harness(
@@ -336,9 +336,9 @@ void main() {
 
       // One act keeps one glyph, and in the title bar an outlined glyph names
       // a place while a filled one names an act. Re-clarify is an act, so it
-      // is the filled quiz glyph the Inbox’s Clarify action uses.
-      expect(find.byIcon(Icons.quiz), findsOneWidget);
-      expect(find.byIcon(Icons.quiz_outlined), findsNothing);
+      // is the sweep glyph the Inbox’s Clarify action uses.
+      expect(find.byIcon(Icons.sweep), findsOneWidget);
+      expect(find.byIcon(Icons.sweep_outlined), findsNothing);
     });
 
     testWidgets('except hides specified default actions', (tester) async {

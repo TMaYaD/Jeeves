@@ -888,23 +888,23 @@ void main() {
       }
     });
 
-    testWidgets('shows the filled quiz glyph, not the settings sliders',
+    testWidgets('shows the sweep glyph, not the settings sliders',
         (tester) async {
       await tester.pumpWidget(_buildShellOnly(items: [_capture()]));
       await tester.pumpAndSettle();
 
-      // The quiz glyph is the stack of cards the clarify flow walks through.
+      // The sweep glyph is the Inbox being cleared, one Capture at a time.
       // The sliders glyph read as settings, which is not what this action does.
       // Filled, because in the title bar an outlined glyph names a place and
       // a filled one names an act — and Clarify is an act.
       expect(
         find.descendant(
           of: find.byKey(clarifyKey),
-          matching: find.byIcon(Icons.quiz),
+          matching: find.byIcon(Icons.sweep),
         ),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.quiz_outlined), findsNothing);
+      expect(find.byIcon(Icons.sweep_outlined), findsNothing);
       expect(find.byIcon(Icons.tune), findsNothing);
     });
 
