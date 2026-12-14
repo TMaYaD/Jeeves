@@ -35,6 +35,7 @@ import 'package:jeeves/providers/time_context_provider.dart';
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/widgets/outcome_review_card.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -264,6 +265,25 @@ void main() {
     await settleWithRealAsync(tester);
   }
 
+  /// Scrolls the card back to its top.
+  ///
+  /// The card is a list, so the Outcome's title and Action are only built
+  /// while they are on screen. Tapping a button near the bottom leaves the
+  /// list scrolled down, and the header is brought back into view before it
+  /// is read.
+  Future<void> scrollCardToTop(WidgetTester tester) async {
+    final scrollable = find
+        .descendant(
+          of: find.byType(OutcomeReviewCard),
+          matching: find.byType(Scrollable),
+        )
+        // The card's own list, not the text field's: the list is the
+        // ancestor, so it comes first.
+        .first;
+    tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+    await settleWithRealAsync(tester);
+  }
+
   /// Taps a row of the Defer chooser.
   Future<void> tapChooser(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(Key(key)));
@@ -444,6 +464,7 @@ void main() {
         await tester.tapAt(const Offset(10, 10));
         await settleWithRealAsync(tester);
 
+        await scrollCardToTop(tester);
         expect(find.text('the next move for $_first'), findsOneWidget);
         expect(container.read(eveningShutdownProvider).dispositions, isEmpty);
         expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);
@@ -455,6 +476,7 @@ void main() {
         await tester.tapAt(const Offset(10, 10));
         await settleWithRealAsync(tester);
 
+        await scrollCardToTop(tester);
         expect(find.text('the next move for $_first'), findsOneWidget);
         expect(container.read(eveningShutdownProvider).dispositions, isEmpty);
         expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);
@@ -625,6 +647,7 @@ void main() {
             findsOneWidget);
 
         // The card is still there, and nothing was chosen.
+        await scrollCardToTop(tester);
         expect(find.text('the next move for $_first'), findsOneWidget);
         expect(container.read(eveningShutdownProvider).dispositions, isEmpty);
         expect(container.read(eveningShutdownProvider).deferredTimes, isEmpty);

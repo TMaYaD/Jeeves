@@ -11,6 +11,7 @@ import '../../../providers/evening_shutdown_provider.dart';
 import '../../../providers/place_hours_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../widgets/defer_chooser_sheet.dart';
+import '../../../widgets/logged_time_field.dart';
 import '../../../widgets/process_to_handlers.dart';
 import '../../../widgets/reclarify_prompt_sheet.dart';
 import '../../../widgets/time_context_sheet.dart';
@@ -107,13 +108,45 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   bool _isCurrentOutcome(Todo todo) =>
       ref.read(eveningShutdownProvider).unfinishedNav.current?.id == todo.id;
 
+  /// The minutes the user typed by hand for the Outcome on screen.
+  ///
+  /// The step owns the controller, so the field can be emptied when the
+  /// cursor moves on: a minute typed for one Outcome is never carried to the
+  /// next, and never written twice.
+  final TextEditingController _loggedTimeController = TextEditingController();
+
+  @override
+  void dispose() {
+    _loggedTimeController.dispose();
+    super.dispose();
+  }
+
+  /// Empties the hand-typed minutes.
+  ///
+  /// The field belongs to the Outcome on screen, so it is emptied when the
+  /// cursor moves to another one and when a Done has taken the minutes.
+  void _clearLoggedTime() {
+    if (_loggedTimeController.text.isEmpty) return;
+    _loggedTimeController.clear();
+  }
+
   /// Same two writes as the session screen's Done: complete the current Action,
   /// then float the verdict sheet. A dismissed sheet leaves the card as it was.
+  ///
+  /// The minutes the user typed ride the completion: they are written as one
+  /// closed stint on the Action the same transaction completes, so the two
+  /// cannot disagree. An empty field writes no stint at all.
   Future<void> _done(Todo todo) async {
     if (!_isCurrentOutcome(todo)) return;
     if (!_beginResolution()) return;
     try {
-      await ref.read(clarificationServiceProvider).completeCurrentAction(todo.id);
+      final minutes = _loggedTimeController.minutesOf();
+      await ref.read(clarificationServiceProvider).completeCurrentAction(
+            todo.id,
+            loggedMinutes: minutes,
+          );
+      // The minutes are written; the field starts empty for the next Outcome.
+      _clearLoggedTime();
       if (!mounted) return;
       // Ritual state follows the committed write, not the sheet's result: a
       // dismissal while the write is pending resolves the sheet to null yet
@@ -233,6 +266,15 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     final nav = ref.watch(
       eveningShutdownProvider.select((s) => s.unfinishedNav),
     );
+    // The hand-typed minutes belong to the Outcome on screen: the cursor
+    // moves on, and they go with it.
+    ref.listen(
+      eveningShutdownProvider.select((s) => s.unfinishedNav),
+      (previous, next) {
+        if (previous?.current?.id == next.current?.id) return;
+        _clearLoggedTime();
+      },
+    );
 
     if (!nav.isLoaded) {
       return const Center(child: CircularProgressIndicator());
@@ -316,6 +358,21 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       actions: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // The time the user worked by hand, for the Done below. It is the
+          // only disposition that records time, so it sits with that button.
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF9FAFB),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: LoggedTimeField(
+              controller: _loggedTimeController,
+              enabled: !_resolutionInFlight,
+            ),
+          ),
+          const SizedBox(height: 10),
           _ResolutionButton(
             label: 'Done',
             subtitle: 'Finished this — say where it stands',
