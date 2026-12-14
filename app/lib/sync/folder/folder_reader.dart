@@ -80,6 +80,11 @@ class FolderReader {
     var frameHash =
         peer.cursorFrameHash == null ? null : Uint8List.fromList(peer.cursorFrameHash!);
 
+    // A segment that is shorter than what was already read, or gone, has been
+    // rolled back. Nothing more is read from this author until the file again
+    // holds the record the cursor ended on.
+    if (!await _segmentHoldsCursor(peer, memberId, frameHash ?? headHash)) return;
+
     var readSegment = committedSegment;
     var readOffset = committedOffset;
     var halted = false;
@@ -132,6 +137,16 @@ class FolderReader {
           readOffset = 0;
           continue;
         }
+        // The next segment is absent. If a later one has arrived, the file syncer
+        // delivered out of order: say so, and stay on the verified prefix.
+        if (next <= _lastSegmentNumber && await _laterSegmentExists(memberId, readSegment)) {
+          alarmsToRaise.add((
+            kind: IntegrityAlarmKind.authorChainGap,
+            detail: '${peer.deviceLabel}\'s ${segmentFileName(next)} has not arrived, '
+                'but a later segment has.',
+          ));
+          halted = true;
+        }
         break;
       }
       for (final record in records) {
@@ -159,11 +174,68 @@ class FolderReader {
     for (final alarm in alarmsToRaise) {
       await alarms.raise(alarm.kind, authorMemberId: memberId, detail: alarm.detail);
     }
+    // The gap alarm stands until a record that chains proves the gap filled: a
+    // scan that reads nothing new has not seen the missing record arrive.
     if (chained > 0 && !halted) {
-      // Kept for the gap alarm (see the alarm step): it stands until a record
-      // that chains proves the gap filled.
       await alarms.resolve(IntegrityAlarmKind.authorChainGap, memberId);
     }
+  }
+
+  /// Whether the file at the cursor is still what the reader read. Raises
+  /// `segment_rolled_back` when it is not, and resolves it when it is again.
+  Future<bool> _segmentHoldsCursor(
+    FolderPeerRow peer,
+    String memberId,
+    Uint8List? frameHash,
+  ) async {
+    final path = '$opsDirectoryName/$memberId/${segmentFileName(peer.cursorSegment)}';
+    if (peer.cursorOffsetBytes > 0) {
+      final length = await folder.length(path);
+      if (length == null || length < peer.cursorOffsetBytes) {
+        await alarms.raise(
+          IntegrityAlarmKind.segmentRolledBack,
+          authorMemberId: memberId,
+          detail: '${peer.deviceLabel}\'s ${segmentFileName(peer.cursorSegment)} is '
+              'shorter than the part already read.',
+        );
+        return false;
+      }
+      // With a rollback alarm standing, the file must again hold the very record
+      // the cursor ended on before the reader trusts it. Without one, the cheap
+      // length check above is all that is done and nothing is read.
+      if (await alarms.isRaised(IntegrityAlarmKind.segmentRolledBack, memberId) &&
+          !await _frameStillHolds(path, peer.cursorOffsetBytes, frameHash)) {
+        await alarms.raise(
+          IntegrityAlarmKind.segmentRolledBack,
+          authorMemberId: memberId,
+          detail: '${peer.deviceLabel}\'s ${segmentFileName(peer.cursorSegment)} no '
+              'longer holds what was already read.',
+        );
+        return false;
+      }
+    }
+    await alarms.resolve(IntegrityAlarmKind.segmentRolledBack, memberId);
+    return true;
+  }
+
+  Future<bool> _frameStillHolds(String path, int cursorOffset, Uint8List? frameHash) async {
+    if (frameHash == null) return false;
+    final bytes = await folder.read(path, offset: 0, maxBytes: cursorOffset);
+    for (final record in readRecords(bytes)) {
+      if (record.endOffset == cursorOffset) {
+        return sameBytes(envelopeHash(record.envelope), frameHash);
+      }
+    }
+    return false;
+  }
+
+  /// Whether a segment beyond the one after [segment] is already in the folder.
+  Future<bool> _laterSegmentExists(String memberId, int segment) async {
+    for (final name in await folder.listFiles('$opsDirectoryName/$memberId')) {
+      final number = parseSegmentFileName(name);
+      if (number != null && number > segment + 1) return true;
+    }
+    return false;
   }
 
   /// Verify one record. Either an alarm (the author's stream stops here, cursor
