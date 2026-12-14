@@ -27,6 +27,7 @@ import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../helpers/app_title_bar_test_helpers.dart';
 
@@ -324,7 +325,7 @@ void main() {
       expect(find.text('Re-clarify…'), findsOneWidget);
     });
 
-    testWidgets('Re-clarify… uses the same filled quiz glyph as the Inbox’s '
+    testWidgets('Re-clarify… uses the same sweep glyph as the Inbox’s '
         'Clarify action', (tester) async {
       final todo = await _insertTodo(db, id: 'rc-glyph');
       await tester.pumpWidget(_harness(
@@ -334,11 +335,9 @@ void main() {
       ));
       await tester.pump();
 
-      // One act keeps one glyph, and in the title bar an outlined glyph names
-      // a place while a filled one names an act. Re-clarify is an act, so it
-      // is the filled quiz glyph the Inbox’s Clarify action uses.
-      expect(find.byIcon(Icons.quiz), findsOneWidget);
-      expect(find.byIcon(Icons.quiz_outlined), findsNothing);
+      // One act keeps one glyph: Re-clarify uses the sweep glyph the Inbox’s
+      // Clarify action uses.
+      expect(find.byIcon(Symbols.sweep), findsOneWidget);
     });
 
     testWidgets('except hides specified default actions', (tester) async {

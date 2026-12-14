@@ -25,6 +25,7 @@ import 'habits_provider.dart';
 import 'outcome_filter_provider.dart';
 import 'place_gate_provider.dart';
 import 'tag_filter_provider.dart';
+import 'time_context_provider.dart';
 
 /// Places near each other, drawn together on the place page.
 typedef PlacePageGroup = ({
@@ -78,6 +79,7 @@ typedef _PlaceSection = ({
 final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
   final db = ref.watch(databaseProvider);
   final tagIds = ref.watch(tagFilterProvider);
+  final followUpDay = ref.watch(followUpDayProvider);
   final narrow = watchOutcomeFilter(ref);
   final places = ref.watch(currentPlacesProvider).value ?? const {};
   // "On Next" is the Next list's own answer, not a second guess at it: an
@@ -91,7 +93,9 @@ final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
   // the Habits list.
   final habitPlaces = ref.watch(habitPlacesProvider).value ?? const {};
   final habitRows = ref.watch(habitListProvider).value ?? const [];
-  return db.todoDao.watchNext(tagIds: tagIds).map((todos) {
+  final nextStream =
+      db.todoDao.watchNext(tagIds: tagIds, followUpDay: followUpDay);
+  return nextStream.map((todos) {
     // One section per Place: a named Place, or a one-time pin of its own. A
     // pin is never a bucket of its own kind — pins at opposite ends of town
     // are not near each other.

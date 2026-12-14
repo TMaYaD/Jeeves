@@ -71,6 +71,32 @@ class TimeContextBoundaryTick extends Notifier<int> {
   }
 }
 
+/// The local calendar day a Follow-up is due on (CONTEXT.md § Next).
+///
+/// A wait joins Next when its current Action's Time context names a from-date
+/// on this day or earlier. The day is the user's own local day, read from
+/// the app clock, so the answer moves at local midnight.
+///
+/// Reading it re-reads the Time contexts through the boundary tick, so a
+/// from-date that arrives today refreshes it; the tick also fires at the
+/// from-date itself, which is the only moment the answer can change. A day
+/// the app spends asleep is picked up when the app comes back: the tick's
+/// timer fires late, and the day is read again then.
+final followUpDayProvider = Provider<DateTime>((ref) {
+  ref.watch(timeContextBoundaryTickProvider);
+  final now = ref.watch(clockProvider)();
+  return localDayOf(now);
+});
+
+/// The user's local calendar day for a given instant — the day a **Follow-up**
+/// falls due on.
+///
+/// The reactive [followUpDayProvider] and the one-shot readers take the same
+/// day, so a read that does not wait for a Provider rebuild still answers
+/// with the user's local day rather than a UTC one.
+DateTime localDayOf(DateTime instant) =>
+    DateTime(instant.year, instant.month, instant.day);
+
 /// Outcome ids whose current Action's TimeContext is not satisfied right now.
 /// The Next List and Add to Plan hide these; every other surface ignores this
 /// set (the Outcome stays on Next, only the surfaces hide it).

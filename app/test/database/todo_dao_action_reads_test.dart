@@ -21,6 +21,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/time_context.dart';
 import '../test_helpers.dart';
 
 const _userId = 'test-user';
@@ -79,6 +80,7 @@ Future<void> _rawAction(
   required String outcomeId,
   required String text,
   String role = 'current',
+  String? timeContext,
   DateTime? createdAt,
   DateTime? updatedAt,
 }) async {
@@ -88,6 +90,7 @@ Future<void> _rawAction(
         userId: const Value(_userId),
         actionText: Value(text),
         role: Value(role),
+        timeContext: Value(timeContext),
         createdAt: Value(createdAt ?? _t0),
         updatedAt: Value(updatedAt),
       ));
@@ -260,10 +263,10 @@ void main() {
       expect(await db.actionDao.getCurrentAction('retired'), isNull);
     });
 
-    test('a PersonBlocked Outcome is engageable exactly when it has a current '
-        'Action', () async {
-      // The excluded Next quadrant is Actionless AND PersonBlocked; adding a
-      // current Action to the same shape puts it back on Next.
+    test('a PersonBlocked Outcome is on Next only when its Follow-up is due',
+        () async {
+      // A wait is on Waiting For only until its Follow-up is due: the
+      // current Action's Time context names a from-date of today or earlier.
       await _seedOutcome(db, 'blocked-actionless');
       await _attachPersonTag(db, 'blocked-actionless');
 
@@ -276,6 +279,13 @@ void main() {
       await _attachPersonTag(db, 'action-only');
       await _rawAction(db,
           id: 'a-only', outcomeId: 'action-only', text: 'Real action');
+      expect((await db.todoDao.watchNext().first).map((t) => t.id),
+          isNot(contains('action-only')),
+          reason: 'a wait with no follow-up date is on Waiting For only');
+
+      // With a due Follow-up the same wait is on Next.
+      await db.actionDao.setTimeContext(
+          'a-only', TimeContext.create(fromDate: DateTime.now()));
       expect((await db.todoDao.watchNext().first).map((t) => t.id),
           contains('action-only'));
     });
@@ -293,13 +303,21 @@ void main() {
       await _seedOutcome(db, 'o1');
       await _attachPersonTag(db, 'o1');
 
+      // One fixed day for the watcher and the fixture: the test is about the
+      // write notification, not about which day the Follow-up falls due.
+      final followUpDay = DateTime.now();
       final nextEmissions = <List<String>>[];
       final s1 = db.todoDao
-          .watchNext()
+          .watchNext(followUpDay: followUpDay)
           .listen((rows) => nextEmissions.add(rows.map((t) => t.id).toList()));
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
+      // A wait joins Next when its Follow-up is due, so the Action carries
+      // the follow-up date as well as the text.
       await db.actionDao.setCurrentAction('o1', 'Ring them back');
+      final action = (await db.actionDao.getCurrentAction('o1'))!;
+      await db.actionDao.setTimeContext(
+          action.id, TimeContext.create(fromDate: followUpDay));
       await Future<void>.delayed(const Duration(milliseconds: 40));
 
       await s1.cancel();
@@ -314,13 +332,18 @@ void main() {
       await _attachPersonTag(db, 'o1');
 
       final emissions = <List<String>>[];
+      final followUpDay = DateTime.now();
       final sub = db.todoDao
-          .watchNext()
+          .watchNext(followUpDay: followUpDay)
           .listen((rows) => emissions.add(rows.map((t) => t.id).toList()));
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
       // Simulates the sync bridge landing an Action row from another device.
-      await _rawAction(db, id: 'a-sync', outcomeId: 'o1', text: 'From afar');
+      await _rawAction(db,
+          id: 'a-sync',
+          outcomeId: 'o1',
+          text: 'From afar',
+          timeContext: '{"from":"${TimeContext.dateKey(followUpDay)}"}');
       db.notifyActionsViewWrite();
       await Future<void>.delayed(const Duration(milliseconds: 40));
       await sub.cancel();

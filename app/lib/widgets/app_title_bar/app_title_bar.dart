@@ -34,6 +34,7 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
     this.pageActions = const <AppTitleBarAction>[],
     this.leading = AppTitleBarLeading.back,
     this.leadingEnabled = true,
+    this.leadingTooltip,
     this.onLeadingPressed,
     this.pinnedAction,
     this.filter,
@@ -60,6 +61,14 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
   /// way out while a route transition is in flight (Clarify's `_routing`
   /// guard). Ignored when [leading] is [AppTitleBarLeading.none].
   final bool leadingEnabled;
+
+  /// What the leading affordance says it does.
+  ///
+  /// Null keeps the platform's own wording ("Back"). A screen whose way out
+  /// leads somewhere worth naming — the Estimates page's "Back to Statistics"
+  /// — says so here. The glyph stays the shared one either way: the tooltip
+  /// names the way out, it does not replace it.
+  final String? leadingTooltip;
 
   /// Overrides the leading's default behaviour (`Navigator.of(context).pop()`
   /// for back, `Scaffold.of(context).openDrawer()` for drawer) — for the
@@ -134,7 +143,8 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
           key: appTitleBarLeadingKey,
           icon: const Icon(Icons.arrow_back_ios_new,
               size: 20, color: _iconColor),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          tooltip: leadingTooltip ??
+              MaterialLocalizations.of(context).backButtonTooltip,
           onPressed: leadingEnabled
               ? (onLeadingPressed ?? () => Navigator.of(context).pop())
               : null,

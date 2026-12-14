@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/ritual.dart';
 import '../providers/outcome_filter_provider.dart';
@@ -17,6 +18,7 @@ import '../widgets/nudge_banner.dart';
 import 'common/filter_sidebar.dart';
 import 'common/tag_cloud.dart';
 import 'inbox/clarify_inbox_flow_screen.dart';
+import 'statistics/statistics_screen.dart';
 import 'sync_health/sync_health_copy.dart';
 import 'sync_health/sync_health_screen.dart';
 
@@ -34,6 +36,7 @@ const Map<String, String> shellRouteTitles = {
   '/waiting-for': 'Waiting For',
   '/someday-maybe': 'Someday/Maybe',
   '/habits': 'Habits',
+  '/statistics': 'Statistics',
   '/done': 'Done',
   '/trash': 'Trash',
 };
@@ -151,10 +154,10 @@ class AppShell extends ConsumerWidget {
             // `push`, not `go`: the Inbox stays underneath the flow.
             AppTitleBarAction(
               key: const Key('inbox_clarify_action'),
-              // The stack of cards the flow walks through, filled: in the
-              // title bar an outlined glyph names a place and a filled one
-              // names an act, and Clarify is an act.
-              icon: Icons.quiz,
+              // A tick with a list sweeping out beside it: the Inbox being
+              // cleared, one Capture at a time. Material Symbols, since the
+              // built-in `Icons` has no equivalent.
+              icon: Symbols.sweep,
               label: 'Clarify',
               onPressed: () => context.push(ClarifyInboxFlowScreen.routePath),
             ),
@@ -360,6 +363,14 @@ class CustomDrawer extends ConsumerWidget {
                       icon: Icons.repeat,
                       title: 'Habits',
                       path: '/habits',
+                      location: location),
+                  // Statistics sits with the places the user works in, not with
+                  // the records: it is what the app knows about the work so far
+                  // (issue #51).
+                  _buildNavItem(context,
+                      icon: Icons.insights_outlined,
+                      title: 'Statistics',
+                      path: StatisticsScreen.routePath,
                       location: location),
                   const SizedBox(height: 8),
                   const Divider(height: 1, color: Color(0xFFF3F4F6)),

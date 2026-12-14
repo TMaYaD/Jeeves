@@ -15,8 +15,10 @@ import '../sync/collection_codecs.dart'
     show encodeInstant, outcomeBypassDecisionsCollection;
 import '../utils/uuid.dart';
 import 'auth_provider.dart';
+import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'synced_preferences_provider.dart';
+import 'time_context_provider.dart';
 
 /// How many FocusSessions must have passed an Outcome over before it is Bypassed.
 /// Synced under `bypass_threshold`; defaults to
@@ -50,7 +52,10 @@ class BypassThresholdNotifier extends Notifier<int> {
 final bypassedOutcomesProvider = FutureProvider.autoDispose<List<BypassedOutcome>>((ref) {
   final db = ref.watch(databaseProvider);
   final threshold = ref.watch(bypassThresholdProvider);
-  return db.focusSessionDao.getBypassedOutcomes(threshold);
+  return db.focusSessionDao.getBypassedOutcomes(
+    threshold,
+    followUpDay: localDayOf(ref.read(clockProvider)()),
+  );
 });
 
 /// How many Outcomes are Bypassed, live — for System Trust.
@@ -58,7 +63,10 @@ final bypassedOutcomeCountProvider = StreamProvider<int>((ref) {
   final db = ref.watch(databaseProvider);
   final threshold = ref.watch(bypassThresholdProvider);
   return db.focusSessionDao
-      .watchBypassedOutcomes(threshold)
+      .watchBypassedOutcomes(
+        threshold,
+        followUpDay: ref.watch(followUpDayProvider),
+      )
       .map((bypassed) => bypassed.length);
 });
 

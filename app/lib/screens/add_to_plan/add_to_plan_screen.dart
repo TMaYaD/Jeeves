@@ -14,14 +14,23 @@ import '../../widgets/outcome_row.dart';
 
 /// Next Outcomes (everything in the Next list, whatever its time context).
 final _addToPlanNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
-    (ref) => ref.watch(databaseProvider).todoDao.watchNext());
+    (ref) {
+  final followUpDay = ref.watch(followUpDayProvider);
+  return ref
+      .watch(databaseProvider)
+      .todoDao
+      .watchNext(followUpDay: followUpDay);
+});
 
 /// Someday/Maybe and Waiting For Outcomes, offered only through search.
 final _addToPlanOffNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
-    (ref) => ref
-        .watch(databaseProvider)
-        .todoDao
-        .watchOffUpNextPlanningCandidates());
+    (ref) {
+  final followUpDay = ref.watch(followUpDayProvider);
+  return ref
+      .watch(databaseProvider)
+      .todoDao
+      .watchOffUpNextPlanningCandidates(followUpDay: followUpDay);
+});
 
 /// "Add to Today's Plan": the deliberate way to put one more Outcome on the
 /// open session's Plan (issue #700). The capacity note is advisory; adding is

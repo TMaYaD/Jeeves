@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/steps/task_review_step.dart';
@@ -30,6 +31,7 @@ Future<String> _insertClarifiedTask(
   String? actionText,
   DateTime? actionTerminatedAt,
   DateTime? lastClarifiedAt,
+  DateTime? followUpFrom,
   String title = 'Task',
 }) async {
   final now = DateTime.now();
@@ -52,6 +54,15 @@ Future<String> _insertClarifiedTask(
     userId: _userId,
     createdAt: now,
   );
+  // The **Follow-up** the wait carries, as the current Action's Time context.
+  // A delegated Outcome is only on Next — and so only in the review queue —
+  // once that date has come.
+  if (followUpFrom != null) {
+    await db.actionDao.setTimeContext(
+      'action-$id',
+      TimeContext.create(fromDate: followUpFrom)!,
+    );
+  }
   // A completed Action after `lastClarifiedAt` is what makes the Outcome Stale.
   if (actionTerminatedAt != null) {
     await db.into(db.actions).insert(ActionsCompanion(
@@ -176,11 +187,13 @@ void main() {
           DateTime.now().subtract(_staleTaskClarifiedOffset).toUtc();
       final completedAt =
           DateTime.now().subtract(_staleTaskCompletedOffset).toUtc();
+      final today = DateTime.now();
       final id = await _insertClarifiedTask(
         db,
         actionText: 'Email Trixy',
         lastClarifiedAt: clarifiedAt,
         actionTerminatedAt: completedAt,
+        followUpFrom: DateTime(today.year, today.month, today.day),
         title: 'Waiting on Trixy',
       );
       await _attachPersonTag(db, id, name: 'Trixy', tagId: 'p-trixy');
@@ -270,11 +283,13 @@ void main() {
           DateTime.now().subtract(_staleTaskClarifiedOffset).toUtc();
       final completedAt =
           DateTime.now().subtract(_staleTaskCompletedOffset).toUtc();
+      final today = DateTime.now();
       final id = await _insertClarifiedTask(
         db,
         actionText: 'Sync with team',
         lastClarifiedAt: clarifiedAt,
         actionTerminatedAt: completedAt,
+        followUpFrom: DateTime(today.year, today.month, today.day),
         title: 'Multi-delegate',
       );
       // Tag names are returned ORDER BY name ASC by getPersonTagsForTodos.
@@ -284,6 +299,35 @@ void main() {
       await _enterReviewStep(tester, db);
 
       expect(find.textContaining('Waiting for Alice, Bob'), findsOneWidget);
+    });
+
+    testWidgets(
+        'stale delegated task whose Follow-up is not due yet is dropped from '
+        'the review queue', (tester) async {
+      final clarifiedAt =
+          DateTime.now().subtract(_staleTaskClarifiedOffset).toUtc();
+      final completedAt =
+          DateTime.now().subtract(_staleTaskCompletedOffset).toUtc();
+      // The next calendar day, not 24 hours on: the Follow-up is a date, and
+      // a day across a DST change is not the same date.
+      final today = DateTime.now();
+      final tomorrow = DateTime(today.year, today.month, today.day + 1);
+      final id = await _insertClarifiedTask(
+        db,
+        actionText: 'Email Trixy',
+        lastClarifiedAt: clarifiedAt,
+        actionTerminatedAt: completedAt,
+        followUpFrom: tomorrow,
+        title: 'Waiting on Trixy',
+      );
+      await _attachPersonTag(db, id, name: 'Trixy', tagId: 'p-trixy');
+
+      await _enterReviewStep(tester, db);
+
+      // The wait is not due yet, so there is nothing to answer today: the
+      // card never reaches the review queue.
+      expect(find.textContaining('Waiting for Trixy'), findsNothing);
+      expect(find.text('Still waiting'), findsNothing);
     });
   });
 }

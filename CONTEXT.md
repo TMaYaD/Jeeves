@@ -148,15 +148,19 @@ _Avoid_: Capture queue, Capture List
 The implicit List of Outcomes the user is willing to handle next. Defined by:
 
 ```text
-Intent = next ∧ Completion is null ∧ (has current Action ∨ no PersonBlocker)
+Intent = next ∧ Completion is null ∧ (no PersonBlocker ∨ Follow-up due)
 ```
 
-The user engages with the row's *current Action* — but the List contains Outcomes, not Actions. The single excluded quadrant is **actionless AND PersonBlocked**: an Outcome with no current Action that is waiting on a Person is a pure wait and surfaces only on Waiting For, whose cadence is the weekly pass. An Outcome *with* a current Action belongs on Next regardless of any PersonBlocker — "call Trixy for a follow up" is engageable while the Outcome waits on Trixy, so it appears on Next *and* under Waiting For.
+The user engages with the row's current Action, but the List contains Outcomes, not Actions. A PersonBlocked Outcome is a wait: it is on Waiting For, and on Next only while its **Follow-up** is due. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views, § Daily Execution Layer.
 _Avoid_: Next Actions (the list is of Outcomes, not Actions — though "Next Action" remains the user-facing label for the role of the row's current Action), Todo, Ready
 
 **Waiting For**:
-The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person. An Outcome blocked on multiple Persons appears under each Person it is blocked on. **Overlaps with Next when the Outcome has a current Action**: it appears on Next (the Action is doable) *and* under Waiting For (the dependency is real), by design — it surfaces "I can do this *while* waiting" without losing either fact. An actionless PersonBlocked Outcome appears here only, excluded from Next.
+The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Person; one blocked on several Persons appears under each. It overlaps Next only while the Outcome's **Follow-up** is due. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views, § Review Tasks.
 _Avoid_: Waiting, Blocked, Pending
+
+**Follow-up**:
+The user's own Action on a Waiting For Outcome to chase or escalate the wait: its current Action, due from the from-date of that Action's Time context on the user's local day. Done clears it; the re-clarify prompt sets the next one. A wait with no from-date has no Follow-up and stays on Waiting For only. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views, § Review Tasks, § Follow-up notifications.
+_Avoid_: Reminder (reserved), Escalation, Nudge, Chase
 
 **Someday/Maybe**:
 The implicit List of Outcomes the user has deferred. Defined by: `Intent = maybe`, `Completion is null`.
@@ -197,7 +201,7 @@ _Avoid_: health score, score, System Health
 - **TimeLog** records are attributed to an Action (not an Outcome) — you log time against the specific *action being performed*. An Outcome's total time invested is summed from the TimeLogs of its current and past Actions.
 - **Clarification stamps `last_clarified_at` per micro-act.** The principle: a write stamps iff it constitutes thinking-about-the-Outcome. Stamping writes include Outcome creation; title/notes/Intent/Priority/due-date edits; any Action mutation (create, edit, supersede, promote, demote, reorder, remove); Blocker add/remove (including PersonBlocker, however stored); explicit "still relevant" confirmation; Outcome completion or trashing. Non-stamping writes include merging or removing a Person from the management list (a bulk edit, not thinking about each Outcome), current Action completion (engagement signal, not clarification), TimeLog writes, and Folder / Area / Label changes (organising).
 - **The three Freshness predicates compose freely.** An Outcome may be {Stale + has-current-Action}, {Actionless but with planned Actions}, {Planless and Stale}, etc. Different review surfaces emphasise different combinations — Daily Planning's re-clarify queue surfaces *Stale ∨ Actionless* (the Actionless arm at most once per review interval after the Outcome was last clarified). The predicates are the contract; the surfaces are downstream.
-- **GTD List membership is defined by filter, not by an "ownership" column** — the Lists are implicit projections, so an Outcome's membership in each is decided independently by that List's predicate. Most pairs are disjoint by construction: `Intent` (`next` / `maybe` / `trash`) partitions Next, Someday/Maybe and Trash; `Completion` separates Done from the active set; Inbox is over Captures, so it overlaps no Outcome-bearing list. The one deliberate overlap is **Next ∩ Waiting For**, conditional on having a current Action (see **Next** and **Waiting For**). The Weekly Review wizard's Next-step snapshot applies a stricter per-step person-tag exclusion, to keep its wizard steps disjoint.
+- **GTD List membership is defined by filter, not by an "ownership" column** — the Lists are implicit projections, so an Outcome's membership in each is decided independently by that List's predicate. Most pairs are disjoint by construction: `Intent` (`next` / `maybe` / `trash`) partitions Next, Someday/Maybe and Trash; `Completion` separates Done from the active set; Inbox is over Captures, so it overlaps no Outcome-bearing list. The one deliberate overlap is **Next ∩ Waiting For**: a PersonBlocked Outcome whose **Follow-up** is due. The Weekly Review's Next step takes Next minus Waiting For, so a due Follow-up is reviewed once, under Waiting For.
 
 #### Flagged ambiguities
 
@@ -272,7 +276,7 @@ An Outcome on the open FocusSession's Review surface whose engagement in that se
 
 Settled says what the user has already *answered for this session*. It says nothing about List membership and writes nothing — an Outcome settled to "more work later" or "waiting" sits on its normal Lists (Next / Waiting For / Someday) exactly as its verdict left it. Its use is session-scoped: the Execution surface strikes off Settled Outcomes and stops offering them, and Review shows them in the summary rather than asking about them again. Two shapes deliberately do not settle — a **dismissed** re-clarify prompt (the Outcome genuinely still owes a re-clarification) and a Done on an **Actionless** Outcome (nothing was completed, so nothing settled).
 
-Settled Outcomes group for the Review summary by a **presentation ladder** — Completion → `done`; Intent `maybe` → `someday`; a current Action → `next`; a PersonBlocker → `waitingFor`; otherwise `next`. The ladder is one heading per Outcome, *not* a statement of List membership: Next and Waiting For overlap by design, so a mutually-exclusive bucket could never equal it.
+Settled Outcomes group for the Review summary by a **presentation ladder** — Completion → `done`; Intent `maybe` → `someday`; a PersonBlocker → `waitingFor`; otherwise `next`. The ladder is one heading per Outcome, not a statement of List membership: a due **Follow-up** is on both Next and Waiting For, and the ladder files it under Waiting For.
 _Avoid_: Resolved / Resolution (spoken for — see Disposition's _Avoid_ and the ambiguity below), Handled, Closed
 
 **Sprint** / **Break**:
@@ -358,7 +362,7 @@ _Avoid_: Holiday, Time off, Do not disturb, Pause (a Habit's)
 #### Flagged ambiguities
 
 - **Nudge** (this context) and **Reminder** (forthcoming, GTD Core) are different concepts. A Nudge targets a *Ritual* — "it's time for your weekly review". A Reminder targets an *individual Action* — "remind me to call John at 5pm". Different scopes, triggers and lifecycles; do not collapse them into one primitive even though both surface as OS notifications.
-- The **due-date notification** (an Outcome due today), the **follow-up notification** (a Waiting For Outcome's follow-up date, the from-date of its current Action's Time context, has arrived) and the **habit notification** (a Habit's clock time on a day it is for) are neither a Nudge nor the reserved **Reminder**. `NotificationService.scheduleReminder` keeps its name but serves due-date notifications; the name is a candidate for renaming when Reminder is built.
+- The **due-date notification** (an Outcome due today), the **follow-up notification** (a **Follow-up** falls due) and the **habit notification** (a Habit's clock time on a day it is for) are neither a Nudge nor the reserved **Reminder**. `NotificationService.scheduleReminder` keeps its name but serves due-date notifications; the name is a candidate for renaming when Reminder is built.
 
 ### Habit Tracking
 

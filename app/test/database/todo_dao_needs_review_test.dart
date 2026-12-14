@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_context.dart';
 import '../test_helpers.dart';
 
 const _userId = 'test-user';
@@ -96,9 +97,27 @@ Future<String> _attachPersonTag(
   return tagId;
 }
 
+/// Gives [todoId]'s current Action a **Follow-up** that is due on the queue's
+/// day, so a delegated Outcome reaches the daily queue at all (#1304).
+Future<void> _attachDueFollowUp(GtdDatabase db, String todoId) async {
+  await db.actionDao.setTimeContext(
+    'action-$todoId',
+    TimeContext.create(fromDate: _followUpDay)!,
+  );
+}
+
 /// The queue with the Actionless freshness gate wide open.
-Future<List<Todo>> _queue(GtdDatabase db) => db.todoDao
-    .getNeedsReview(actionlessReviewCutoff: actionlessGateOpenCutoff);
+///
+/// The Follow-up day is fixed, so a fixture's answer does not depend on the
+/// day the suite happens to run on.
+Future<List<Todo>> _queue(GtdDatabase db, {DateTime? followUpDay}) => db.todoDao
+    .getNeedsReview(
+      actionlessReviewCutoff: actionlessGateOpenCutoff,
+      followUpDay: followUpDay ?? _followUpDay,
+    );
+
+/// The day the queue asks "is this wait's Follow-up due?" against.
+final _followUpDay = DateTime(2026, 7, 1);
 
 /// Is [id] currently in the re-clarification queue? Asked through the one
 /// surviving production entry point, [TodoDao.getNeedsReview] — the
@@ -417,9 +436,10 @@ void main() {
       expect(result, isEmpty);
     });
 
-    // Delegated + stale (an Action completed after lastClarifiedAt) DOES
-    // surface — the stale branch fires regardless of person-tag presence.
-    test('delegated stale task — in result (stale branch unaffected)',
+    // Delegated + stale (an Action completed after lastClarifiedAt) does NOT
+    // surface while its Follow-up is not due: a wait is re-clarified once its
+    // Follow-up falls due, not every day (#1304).
+    test('delegated stale task — not in result while its Follow-up is not due',
         () async {
       final clarifiedAt =
           DateTime.now().subtract(const Duration(hours: 2)).toUtc();
@@ -434,6 +454,28 @@ void main() {
       await _attachPersonTag(db, id);
 
       final result = await _queue(db);
+      expect(result, isEmpty);
+    });
+
+    // The same stale wait comes back on the day its Follow-up is due.
+    test('a stale wait whose Follow-up is due is in result', () async {
+      final clarifiedAt =
+          DateTime.now().subtract(const Duration(hours: 2)).toUtc();
+      final completedAt =
+          DateTime.now().subtract(const Duration(hours: 1)).toUtc();
+      final id = await _insertClarifiedTask(
+        db,
+        actionText: 'Draft email',
+        lastClarifiedAt: clarifiedAt,
+        actionTerminatedAt: completedAt,
+      );
+      await _attachPersonTag(db, id);
+      await db.actionDao.setTimeContext(
+        'action-$id',
+        TimeContext.create(fromDate: DateTime(2026, 6, 30))!,
+      );
+
+      final result = await _queue(db);
       expect(result, hasLength(1));
       expect(result.first.id, id);
     });
@@ -445,6 +487,9 @@ void main() {
   // Every fixture here attaches a person tag so the Actionless branch is
   // excluded and only the Stale branch can put the Outcome in the result — the
   // widening is what is under test, not the pre-existing Actionless rule.
+  //
+  // A delegated Outcome also needs a due **Follow-up** to reach the queue at
+  // all (#1304), so the fixtures that must appear carry one.
   // ---------------------------------------------------------------------------
   group('TodoDao.getNeedsReview — Action-termination widening', () {
     late GtdDatabase db;
@@ -460,14 +505,14 @@ void main() {
         'history at all', () async {
       final id = await _insertClarifiedTask(
         db,
-        actionText: null,
+        actionText: 'Draft email',
         lastClarifiedAt: clarifiedAt,
       );
       await _attachPersonTag(db, id);
+      await _attachDueFollowUp(db, id);
       await _insertAction(db,
           id: 'a-done', outcomeId: id, role: 'done', doneAt: after);
 
-      expect(await _queue(db), hasLength(1));
       expect(await _queue(db), hasLength(1));
       expect(await _isNeedsReview(db, id), isTrue);
     });
@@ -476,10 +521,11 @@ void main() {
         () async {
       final id = await _insertClarifiedTask(
         db,
-        actionText: null,
+        actionText: 'Draft email',
         lastClarifiedAt: clarifiedAt,
       );
       await _attachPersonTag(db, id);
+      await _attachDueFollowUp(db, id);
       await _insertAction(db,
           id: 'a-done', outcomeId: id, role: 'done', doneAt: before);
 
@@ -490,10 +536,11 @@ void main() {
     test('a done row missing done_at falls back to updated_at', () async {
       final id = await _insertClarifiedTask(
         db,
-        actionText: null,
+        actionText: 'Draft email',
         lastClarifiedAt: clarifiedAt,
       );
       await _attachPersonTag(db, id);
+      await _attachDueFollowUp(db, id);
       await _insertAction(db,
           id: 'a-done', outcomeId: id, role: 'done', updatedAt: after);
 
@@ -508,8 +555,22 @@ void main() {
         lastClarifiedAt: clarifiedAt,
       );
       await _attachPersonTag(db, id);
+      await _attachDueFollowUp(db, id);
 
       await db.actionDao.clearCurrentAction(id, now: after);
+
+      // The supersession retired the current Action, so a fresh one keeps the
+      // Outcome eligible for the queue — what the Stale branch reads is still
+      // the only thing that can put it there.
+      await _insertAction(db,
+          id: 'cur-again',
+          outcomeId: id,
+          role: 'current',
+          text: 'Chase the reply');
+      await db.actionDao.setTimeContext(
+        'cur-again',
+        TimeContext.create(fromDate: _followUpDay)!,
+      );
 
       expect(await _queue(db), isEmpty,
           reason: 'equality, not `<` — the supersession already clarified');
@@ -520,10 +581,11 @@ void main() {
       // stamping; the widening must not read those as engagement (R2).
       final id = await _insertClarifiedTask(
         db,
-        actionText: null,
+        actionText: 'Draft email',
         lastClarifiedAt: clarifiedAt,
       );
       await _attachPersonTag(db, id);
+      await _attachDueFollowUp(db, id);
       await _insertAction(db,
           id: 'a-repaired',
           outcomeId: id,
@@ -534,23 +596,41 @@ void main() {
       expect(await _isNeedsReview(db, id), isFalse);
     });
 
-    test('completeCurrentAction puts the Outcome in the result without '
-        'stamping, and re-clarifying takes it back out', () async {
+    test('completeCurrentAction stamps nothing, and a delegated Outcome comes '
+        'back once its Follow-up falls due', () async {
       final id = await _insertClarifiedTask(
         db,
         actionText: 'Draft email',
         lastClarifiedAt: clarifiedAt,
       );
       await _attachPersonTag(db, id);
+      await _attachDueFollowUp(db, id);
       expect(await _queue(db), isEmpty);
 
       await db.actionDao.completeCurrentAction(id, now: after);
 
-      expect(await _queue(db), hasLength(1));
-
-      await db.todoDao.setCurrentActionText(id, 'Chase the reply');
-
+      // The completed Action leaves the Outcome with no current Action, so it
+      // has no Follow-up: a wait is re-clarified when its Follow-up falls due,
+      // not every day (#1304).
       expect(await _queue(db), isEmpty);
+      expect(await _isNeedsReview(db, id), isFalse);
+      // The completion stamped nothing of its own.
+      final todo =
+          await (db.select(db.todos)..where((t) => t.id.equals(id))).getSingle();
+      expect(todo.lastClarifiedAt, clarifiedAt);
+
+      // A Follow-up that has come round brings it back: the completed Action
+      // still makes it stale.
+      await _insertAction(db,
+          id: 'cur-again',
+          outcomeId: id,
+          role: 'current',
+          text: 'Chase the reply');
+      await db.actionDao.setTimeContext(
+        'cur-again',
+        TimeContext.create(fromDate: _followUpDay)!,
+      );
+      expect(await _queue(db), hasLength(1));
     });
   });
 

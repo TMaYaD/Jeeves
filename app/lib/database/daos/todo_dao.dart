@@ -3,6 +3,7 @@ library;
 
 import 'package:drift/drift.dart';
 
+import '../../models/estimate_accuracy.dart';
 import '../../models/follow_up_change.dart';
 import '../../models/intent.dart';
 import '../../models/outcome_priority.dart';
@@ -23,6 +24,142 @@ import 'tag_dao.dart' show todoTagIdFor;
 import 'time_log_dao.dart' show TimeLogDao;
 
 part 'todo_dao.g.dart';
+
+/// The user's local calendar day — the day a **Follow-up** falls due on.
+///
+/// The read methods that decide Next membership take the day as an argument
+/// and fall back to this, so a caller that knows the day (the app clock) and
+/// one that does not (a plain read) answer the same question.
+DateTime localToday() {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day);
+}
+
+/// The `from` date a stored Time context names, when the app can read the
+/// value; NULL when it cannot.
+///
+/// The app reads a Time context with [TimeContext.tryParse]: a value it
+/// cannot read names no Follow-up, so the wait stays on Waiting For. This
+/// mirrors that parser — valid JSON, an object, no unknown key, a `from`
+/// that is a real calendar date, a day set of distinct weekdays, and a
+/// window the app can read — so a stored value the app would refuse names
+/// no Follow-up here either. A value the app can read but whose `from` is
+/// absent names no Follow-up either: there is no date to fall due on.
+///
+/// The `CASE` is required throughout: `json_extract` raises on malformed
+/// JSON and SQLite does not promise to short-circuit `AND`, so one bad
+/// stored value would otherwise fail the whole query.
+///
+/// Keep in step with [TimeContext.tryParse] — the shape it accepts is the
+/// shape this accepts.
+String _readableTimeContextFromSql(String column) => '''
+CASE
+  WHEN NOT json_valid($column) THEN NULL
+  WHEN json_type($column) IS NOT 'object' THEN NULL
+  WHEN EXISTS (
+    SELECT 1 FROM json_each($column) k
+    WHERE k.key NOT IN ('from', 'days', 'start', 'end')
+  ) THEN NULL
+  WHEN json_type($column, '\$.from') IS NOT NULL
+    AND (
+      json_type($column, '\$.from') IS NOT 'text'
+      OR json_extract($column, '\$.from')
+         NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      OR CAST(substr(json_extract($column, '\$.from'), 6, 2) AS INTEGER)
+         NOT BETWEEN 1 AND 12
+      OR CAST(substr(json_extract($column, '\$.from'), 9, 2) AS INTEGER) < 1
+      OR CAST(substr(json_extract($column, '\$.from'), 9, 2) AS INTEGER) > (
+        CASE CAST(substr(json_extract($column, '\$.from'), 6, 2) AS INTEGER)
+          WHEN 2 THEN 28 + (
+            CASE WHEN CAST(substr(json_extract($column, '\$.from'), 1, 4) AS INTEGER) % 4 = 0
+                   AND (CAST(substr(json_extract($column, '\$.from'), 1, 4) AS INTEGER) % 100 != 0
+                        OR CAST(substr(json_extract($column, '\$.from'), 1, 4) AS INTEGER) % 400 = 0)
+                 THEN 1 ELSE 0 END)
+          WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30
+          ELSE 31
+        END)
+    ) THEN NULL
+  WHEN json_type($column, '\$.days') IS NOT NULL
+    AND json_type($column, '\$.days') IS NOT 'array' THEN NULL
+  WHEN json_type($column, '\$.days') IS NOT NULL
+    AND json_array_length(json_extract($column, '\$.days')) = 0 THEN NULL
+  WHEN json_type($column, '\$.days') IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM json_each(json_extract($column, '\$.days')) d
+      WHERE d.type IS NOT 'integer' OR d.value < 1 OR d.value > 7
+    ) THEN NULL
+  WHEN json_type($column, '\$.days') IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM json_each(json_extract($column, '\$.days')) d
+      WHERE (
+        SELECT COUNT(*) FROM json_each(json_extract($column, '\$.days')) d2
+        WHERE d2.value = d.value
+      ) > 1
+    ) THEN NULL
+  WHEN json_type($column, '\$.start') IS NOT NULL
+    AND json_type($column, '\$.end') IS NULL THEN NULL
+  WHEN json_type($column, '\$.end') IS NOT NULL
+    AND json_type($column, '\$.start') IS NULL THEN NULL
+  WHEN json_type($column, '\$.start') IS NOT NULL
+    AND (
+      json_type($column, '\$.start') IS NOT 'text'
+      OR json_type($column, '\$.end') IS NOT 'text'
+      OR json_extract($column, '\$.start') NOT GLOB '[0-9][0-9]:[0-9][0-9]'
+      OR json_extract($column, '\$.end') NOT GLOB '[0-9][0-9]:[0-9][0-9]'
+      OR CAST(substr(json_extract($column, '\$.start'), 1, 2) AS INTEGER) > 24
+      OR CAST(substr(json_extract($column, '\$.end'), 1, 2) AS INTEGER) > 24
+      OR CAST(substr(json_extract($column, '\$.start'), 4, 2) AS INTEGER) > 59
+      OR CAST(substr(json_extract($column, '\$.end'), 4, 2) AS INTEGER) > 59
+      OR (
+        CAST(substr(json_extract($column, '\$.start'), 1, 2) AS INTEGER) = 24
+        AND substr(json_extract($column, '\$.start'), 4, 2) <> '00'
+      )
+      OR (
+        CAST(substr(json_extract($column, '\$.end'), 1, 2) AS INTEGER) = 24
+        AND substr(json_extract($column, '\$.end'), 4, 2) <> '00'
+      )
+      OR json_extract($column, '\$.start') >= json_extract($column, '\$.end')
+      OR json_type($column, '\$.days') IS NULL
+    ) THEN NULL
+  ELSE json_extract($column, '\$.from')
+END''';
+
+/// Next's PersonBlocker arm (CONTEXT.md § Next): the Outcome waits on no
+/// Person, or its **Follow-up** is due.
+///
+/// A wait — a PersonBlocked Outcome — is on Waiting For only until its
+/// Follow-up is due. The Follow-up is due when the Outcome's current Action
+/// has no named time window and its Time context's `from` date is today or
+/// earlier on the user's local calendar: the same from-date the follow-up
+/// notification uses (#692).
+///
+/// The current Action is the winning one — the row every other read shows
+/// (ActionDao's winner rule) — so the list cannot judge a wait by an Action
+/// the user never sees. A named window governs the Action's time, so the
+/// Time context beside it names no Follow-up.
+///
+/// The stored Time context is canonical JSON whose `from` is `YYYY-MM-DD`
+/// (models/time_context.dart), so the comparison against the caller's day is
+/// a comparison of two date keys.
+///
+/// Binds one `?`: the local day as `YYYY-MM-DD`. A value the app cannot
+/// read names no Follow-up
+/// ([_readableTimeContextFromSql]), so the wait stays on Waiting For.
+String nextPersonArmSql(String outcome) => '''
+(
+  NOT EXISTS (
+    SELECT 1 FROM todo_tags tt
+    JOIN tags tg ON tg.id = tt.tag_id
+    WHERE tt.todo_id = $outcome.id AND tg.type = 'person'
+  )
+  OR EXISTS (
+    SELECT 1 FROM actions fu
+    WHERE fu.outcome_id = $outcome.id AND fu.role = 'current'
+      AND fu.id = ${ActionDao.currentActionColumnSubquery('id', '$outcome.id')}
+      AND fu.time_window_id IS NULL
+      AND (${_readableTimeContextFromSql('fu.time_context')}) <= ?
+  )
+)''';
 
 @DriftAccessor(tables: [Todos, Tags, TodoTags, Actions])
 class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
@@ -236,20 +373,6 @@ EXISTS (
   WHERE actions.outcome_id = todos.id AND actions.role = 'current'
 )''';
 
-  /// SQL fragment excluding the actionless+PersonBlocked quadrant from the
-  /// Next List. See [watchNext] for the precise rule; pulled out as a
-  /// constant so the predicate is named and shared with any future caller
-  /// that needs the same exclusion shape.
-  static const _excludeActionlessPersonBlockedClause = '''
-(
-  $_hasCurrentActionClause
-  OR NOT EXISTS (
-    SELECT 1 FROM todo_tags tt
-    JOIN tags tg ON tg.id = tt.tag_id
-    WHERE tt.todo_id = todos.id AND tg.type = 'person'
-  )
-)''';
-
   /// SQL fragment for "the Outcome carries **all** of these Labels".
   ///
   /// The `COUNT(DISTINCT tag_id) = n` shape over `todo_tags` is the single
@@ -276,35 +399,39 @@ EXISTS (
   /// filter ever needs to change (ANY-of-tags, null-handling on the join, …)
   /// the change happens here, once.
   ///
-  /// When [excludeActionlessPersonBlocked] is true the query additionally
-  /// strips the (no current Action) ∧ (carries Tag(type='person')) quadrant
-  /// — used by [watchNext] to enforce the precise Next List rule.
-  /// Off by default so other lists (Someday/Maybe, …) keep their semantics.
+  /// When [nextFollowUpDay] is given the query also applies Next's
+  /// PersonBlocker arm ([nextPersonArmSql]): the Outcome is on Next only when
+  /// it waits on no Person or its **Follow-up** is due on that day. The day
+  /// binds one variable, after the intent and tag variables.
+  /// Null by default so other lists (Someday/Maybe, …) keep their semantics.
   ///
   /// Watches `todos` always and `todo_tags` when a tag filter is supplied, so
-  /// the stream re-emits when either side changes. The exclusion clause also
+  /// the stream re-emits when either side changes. The PersonBlocker arm also
   /// reads `tags` (for `tg.type = 'person'`) and `actions` (for the current
   /// Action); both are added to `readsFrom` when active, so an Action written
   /// here or synced in from another device re-emits the list.
   Stream<List<Todo>> _watchByIntentAndTags({
     required Intent intent,
     Set<String> tagIds = const {},
-    bool excludeActionlessPersonBlocked = false,
+    DateTime? nextFollowUpDay,
   }) {
     final intentVar = Variable(intent.value);
-    final extraWhere = excludeActionlessPersonBlocked
-        ? ' AND $_excludeActionlessPersonBlockedClause'
-        : '';
+    final extraWhere = nextFollowUpDay == null
+        ? ''
+        : ' AND ${nextPersonArmSql('todos')}';
+    final followUpVar = nextFollowUpDay == null
+        ? null
+        : Variable<String>(TimeContext.dateKey(nextFollowUpDay));
     if (tagIds.isEmpty) {
       return customSelect(
         'SELECT ${todoProjectionSql('todos')} FROM todos '
         'WHERE done_at IS NULL AND intent = ?'
         '$extraWhere '
         'ORDER BY created_at',
-        variables: [intentVar],
-        readsFrom: excludeActionlessPersonBlocked
-            ? {todos, todoTags, tags, actions}
-            : {todos, actions},
+        variables: [intentVar, ?followUpVar],
+        readsFrom: nextFollowUpDay == null
+            ? {todos, actions}
+            : {todos, todoTags, tags, actions},
       ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
     }
     final n = tagIds.length;
@@ -318,10 +445,14 @@ EXISTS (
       '       AND tag_id IN ($placeholders)) = $n'
       '$extraWhere '
       'ORDER BY todos.created_at',
-      variables: [intentVar, ...tagIds.map(Variable.new)],
-      readsFrom: excludeActionlessPersonBlocked
-          ? {todos, todoTags, tags, actions}
-          : {todos, todoTags, actions},
+      variables: [
+        intentVar,
+        ...tagIds.map(Variable.new),
+        ?followUpVar,
+      ],
+      readsFrom: nextFollowUpDay == null
+          ? {todos, todoTags, actions}
+          : {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -331,28 +462,36 @@ EXISTS (
   ///
   /// ```text
   /// done_at IS NULL ∧
-  ///   (intent='maybe' ∨ (intent='next' ∧ actionless ∧ PersonBlocked))
+  ///   (intent='maybe' ∨ (intent='next' ∧ PersonBlocked ∧ Follow-up not due))
   /// ```
   ///
-  /// The second branch is exactly the quadrant [watchNext] strips: it is on
-  /// Waiting For and not on Next. Done and trashed Outcomes are excluded by
-  /// `done_at` and by the Intent test; Inbox Captures are not Outcomes and
-  /// never appear here.
+  /// The second branch is exactly the set [watchNext] leaves out: a wait
+  /// whose **Follow-up** is not due is on Waiting For and not on Next. Done
+  /// and trashed Outcomes are excluded by `done_at` and by the Intent test;
+  /// Inbox Captures are not Outcomes and never appear here.
+  ///
+  /// [followUpDay] is the local day the Follow-up is due on; it defaults to
+  /// today. The day binds the first variable, before the tag variables.
   ///
   /// When [tagIds] is non-empty only Outcomes carrying **all** of those
   /// Labels are offered (AND semantics), the same rule every other filtered
   /// list follows.
   Stream<List<Todo>> watchOffUpNextPlanningCandidates({
     Set<String> tagIds = const {},
+    DateTime? followUpDay,
   }) {
+    final day = followUpDay ?? localToday();
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE done_at IS NULL AND ("
       "intent = 'maybe' OR "
-      "(intent = 'next' AND NOT $_excludeActionlessPersonBlockedClause)) "
+      "(intent = 'next' AND NOT ${nextPersonArmSql('todos')})) "
       '${_carriesAllTagsSql(tagIds)}'
       'ORDER BY created_at',
-      variables: tagIds.map(Variable.new).toList(),
+      variables: [
+        Variable<String>(TimeContext.dateKey(day)),
+        ...tagIds.map(Variable.new),
+      ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
@@ -363,31 +502,29 @@ EXISTS (
   ///
   /// ```text
   /// Next = intent='next' ∧ done_at IS NULL ∧
-  ///        (has a current Action ∨ no PersonBlocker on the Outcome)
+  ///        (no PersonBlocker ∨ Follow-up due)
   /// ```
   ///
-  /// "Has a current Action" is answered from the `actions` table — an
-  /// `actions` row for this Outcome with `role='current'` (ADR-0001 story 3).
-  /// The List still *contains* Outcomes; only the predicate's evidence source
-  /// is the Action entity.
+  /// A wait — an Outcome carrying a `Tag(type='person')` — is on Waiting For
+  /// only until its **Follow-up** is due: its current Action's Time context
+  /// has a `from` date of today or earlier on the user's local calendar.
+  /// Until then the Outcome is on neither list, so the daily lists hold only
+  /// what the user can act on today. See CONTEXT.md § Next / Waiting For.
   ///
-  /// The single excluded quadrant is **actionless** (no current Action row)
-  /// **AND** PersonBlocked (carries any `Tag(type='person')`)
-  /// — that combination is a pure wait and surfaces only on Waiting For. An
-  /// Outcome with a current Action belongs
-  /// on Next regardless of any PersonBlocker: `"call Trixy for a follow up"`
-  /// is doable and eligible for engagement; it also surfaces under Waiting
-  /// For. This overlap is by design — see CONTEXT.md § Next / Waiting For.
+  /// [followUpDay] is the local day the Follow-up is due on; it defaults to
+  /// today, so a plain read answers for the user's current day.
   ///
-  /// The earlier `intent != 'maybe'` formulation admitted `intent='trash'`
-  /// rows (#278). When [tagIds] is non-empty only todos carrying **all**
-  /// specified tags are returned (AND semantics); the actionless+
-  /// PersonBlocked exclusion applies under tag-filtering too.
-  Stream<List<Todo>> watchNext({Set<String> tagIds = const {}}) {
+  /// When [tagIds] is non-empty only todos carrying **all** specified
+  /// tags are returned (AND semantics); the PersonBlocker arm applies under
+  /// tag-filtering too.
+  Stream<List<Todo>> watchNext({
+    Set<String> tagIds = const {},
+    DateTime? followUpDay,
+  }) {
     return _watchByIntentAndTags(
       intent: Intent.next,
       tagIds: tagIds,
-      excludeActionlessPersonBlocked: true,
+      nextFollowUpDay: followUpDay ?? localToday(),
     );
   }
 
@@ -638,6 +775,56 @@ EXISTS (
     // the `time_logs` view needs the same explicit post-commit notify.
     if (logChanged) attachedDatabase.notifyTimeLogsViewWrite();
     return affected;
+  }
+
+  /// The Outcomes that count towards the estimate ledger (issue #51).
+  ///
+  /// A counted Outcome is Done, not trashed, carries an estimate above zero and
+  /// has time logged against it. The estimate and the logged minutes are the
+  /// two derivations the Evening Shutdown Settled step shows — the current
+  /// Action's estimate else the Outcome's own, and the summed stints — so the
+  /// ledger and the day's end can never disagree about what a day cost.
+  ///
+  /// The whole history is read, not a window: the caller decides which periods
+  /// to look at, and the ledger needs to know whether it has ever held a
+  /// counted Outcome.
+  ///
+  /// The logged minutes are read in one grouped pass over `time_logs` and
+  /// joined to the Outcomes, not summed once per Outcome: `time_logs` carries
+  /// no index on `task_id`, so a correlated sum would scan the log rows again
+  /// for every Outcome in the ledger. The arithmetic is the one
+  /// [TimeLogDao.totalMinutesSubquery] uses, so the two agree.
+  Stream<List<CountedOutcome>> watchCountedOutcomes() {
+    return customSelect(
+      'SELECT * FROM ('
+      'SELECT t.id AS outcome_id, t.title AS title, t.done_at AS done_at, '
+      '${effectiveTimeEstimateSql('t')} AS estimate_minutes, '
+      'COALESCE(tl.total_minutes, 0) AS logged_minutes '
+      'FROM todos t '
+      'LEFT JOIN ${TimeLogDao.totalMinutesByTaskGroupedSubquery()} tl '
+      'ON tl.task_id = t.id '
+      "WHERE t.done_at IS NOT NULL AND t.intent != 'trash'"
+      ') WHERE estimate_minutes > 0 AND logged_minutes > 0 '
+      'ORDER BY done_at DESC',
+      readsFrom: {todos, actions, attachedDatabase.timeLogs},
+    ).watch().map((rows) {
+      final outcomes = <CountedOutcome>[];
+      for (final row in rows) {
+        // `done_at` is ISO-8601 UTC text. A row whose text cannot be read is
+        // not a counted Outcome: it cannot be placed in a period, so it is
+        // left out rather than counted at the wrong end of one.
+        final doneAtUtc = DateTime.tryParse(row.read<String>('done_at'));
+        if (doneAtUtc == null) continue;
+        outcomes.add(CountedOutcome(
+          outcomeId: row.read<String>('outcome_id'),
+          title: row.read<String>('title'),
+          estimateMinutes: row.read<int>('estimate_minutes'),
+          loggedMinutes: row.read<int>('logged_minutes'),
+          doneAtUtc: doneAtUtc.toUtc(),
+        ));
+      }
+      return outcomes;
+    });
   }
 
   /// Stream of completed todos, ordered by [done_at] descending.
@@ -1001,7 +1188,7 @@ EXISTS (
  FROM actions
  WHERE actions.outcome_id = todos.id AND actions.role = 'done')''';
 
-  static const _needsReviewWhere = '''
+  static final _needsReviewWhere = '''
 done_at IS NULL
 AND intent = 'next'
 AND (
@@ -1017,12 +1204,18 @@ AND (
       WHERE tt.todo_id = todos.id AND tg.type = 'person'
     )
   )
-)''';
+)
+AND ${nextPersonArmSql('todos')}''';
 
-  /// One-shot snapshot of active next-action todos that carry **no** person-
-  /// typed tag. Used by the Weekly Review wizard's Next step; the
-  /// person-tag exclusion keeps it disjoint from Waiting For's snapshot so
-  /// each task surfaces in at most one wizard step.
+  /// One-shot snapshot of **Next minus Waiting For**: the active next-action
+  /// Outcomes that carry **no** person-typed tag.
+  ///
+  /// The Weekly Review wizard's Next step takes this. The wizard loads every
+  /// step's snapshot when the ceremony starts, and its Waiting For step
+  /// already reviews every wait — so the Next step must leave the waits out,
+  /// or a due **Follow-up** would be reviewed twice. Under Next's rule that
+  /// set is exactly "Intent next, not done, no PersonBlocker", so the query
+  /// is right as it is.
   Future<List<Todo>> getNextExcludingPersonTagged() {
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
@@ -1100,13 +1293,24 @@ AND (
   /// Outcome clarified at or after [actionlessReviewCutoff] stays out of it
   /// (one never clarified is always in). The DAO holds no clock, so the caller
   /// derives the cutoff from the planning period (`actionlessReviewCutoffProvider`).
+  ///
+  /// A delegated Outcome comes back to the daily queue only when its
+  /// **Follow-up** is due: the query applies Next's PersonBlocker arm
+  /// ([nextPersonArmSql]) with [followUpDay], so a wait whose Follow-up is
+  /// still in the future is not re-clarified every day. Without [followUpDay]
+  /// the arm still applies, against the local day.
   Future<List<Todo>> getNeedsReview({
     required DateTime actionlessReviewCutoff,
+    DateTime? followUpDay,
   }) {
+    final day = followUpDay ?? localToday();
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       'WHERE $_needsReviewWhere ORDER BY created_at',
-      variables: [Variable<String>(encodeInstant(actionlessReviewCutoff)!)],
+      variables: [
+        Variable<String>(encodeInstant(actionlessReviewCutoff)!),
+        Variable<String>(TimeContext.dateKey(day)),
+      ],
       readsFrom: {todos, todoTags, tags, actions},
     ).get().then((rows) => rows.map((r) => todos.map(r.data)).toList());
   }

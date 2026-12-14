@@ -9,11 +9,12 @@ import 'package:uuid/enums.dart' show Namespace;
 import '../../sync/collection_codecs.dart';
 import '../../sync/ids.dart' show focusSessionTaskIdFor;
 import '../../models/time_choice.dart';
+import '../../models/time_context.dart';
 import '../gtd_database.dart';
 import 'action_dao.dart';
 import 'sprint_dao.dart' show SprintDao;
 import 'time_log_dao.dart' show TimeLogDao;
-import 'todo_dao.dart' show TodoDao;
+import 'todo_dao.dart' show TodoDao, localToday, nextPersonArmSql;
 
 part 'focus_session_dao.g.dart';
 
@@ -1034,13 +1035,30 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// Only Outcomes still on Next: a Bypassed decision (or any later Someday/Maybe or
   /// Trash routing) moves an Outcome off Next, and its stored `rollover`
   /// Disposition must not put it back on a draft Plan after a restart.
-  Future<List<String>> getLastClosedSessionRolloverTaskIds() async {
+  ///
+  /// A completed Outcome is off Next too, so it is left out — the same rule
+  /// [watchLastClosedSessionRolloverTasks] applies, so the one-shot read and
+  /// its reactive twin name the same Outcomes.
+  ///
+  /// A wait — a PersonBlocked Outcome — is on Next only once its
+  /// **Follow-up** is due ([nextPersonArmSql]), so a wait carried over from
+  /// the last session is pre-selected in a draft Plan only from that date.
+  ///
+  /// The day binds one variable, after the two `'rollover'` disposition
+  /// literals; without it the arm applies against the local day.
+  Future<List<String>> getLastClosedSessionRolloverTaskIds({
+    DateTime? followUpDay,
+  }) async {
+    final day = followUpDay ?? localToday();
     final rows = await customSelect(
       'SELECT t.id AS task_id FROM todos t WHERE t.intent = \'next\' '
-      'AND t.id IN ($_lastClosedRolloverTaskIdsSql)',
+      'AND t.done_at IS NULL '
+      'AND t.id IN ($_lastClosedRolloverTaskIdsSql) '
+      'AND ${nextPersonArmSql('t')}',
       variables: [
         Variable('rollover'),
         Variable('rollover'),
+        Variable<String>(TimeContext.dateKey(day)),
       ],
       readsFrom: {
         todos,
@@ -1060,19 +1078,35 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// shows only while no session is open. Re-emits when a session closes.
   /// Only Outcomes still on Next are listed: one Trashed, moved to
   /// Someday/Maybe, or completed since the rollover drops out.
-  Stream<List<Todo>> watchLastClosedSessionRolloverTasks() {
+  ///
+  /// When [followUpDay] is given the query also applies Next's PersonBlocker
+  /// arm ([nextPersonArmSql]): a wait is carried over only once its
+  /// **Follow-up** is due. The day binds one variable, after the two
+  /// `'rollover'` disposition literals. Without [followUpDay] the arm still
+  /// applies, against the local day.
+  Stream<List<Todo>> watchLastClosedSessionRolloverTasks({
+    DateTime? followUpDay,
+  }) {
+    final day = followUpDay ?? localToday();
     return customSelect(
       'SELECT $_todoColumnsSql FROM todos t WHERE t.id IN '
       '($_lastClosedRolloverTaskIdsSql) '
       "AND t.intent = 'next' "
-      "AND t.done_at IS NULL",
-      variables: [Variable('rollover'), Variable('rollover')],
+      "AND t.done_at IS NULL"
+      ' AND ${nextPersonArmSql('t')}',
+      variables: [
+        Variable('rollover'),
+        Variable('rollover'),
+        Variable<String>(TimeContext.dateKey(day)),
+      ],
       readsFrom: {
         focusSessions,
         focusSessionTasks,
         focusSessionDispositions,
         todos,
         attachedDatabase.actions,
+        attachedDatabase.todoTags,
+        attachedDatabase.tags,
       },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
@@ -1089,7 +1123,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// decision; for (b) a session counts by its `started_at`, for the stored
   /// signals by `recorded_at`. Timestamps are ISO-8601 UTC text, so they order
   /// lexicographically. The empty string is "no floor".
-  static const String _bypassedOutcomeIdsSql = '''
+  ///
+  /// Next's own membership rule is the PersonBlocker arm
+  /// ([nextPersonArmSql]): a wait counts as Bypassed only once its
+  /// **Follow-up** is due, and an Outcome that waits on no Person always
+  /// counts. The day binds one variable, **before** the threshold.
+  static final String _bypassedOutcomeIdsSql = '''
 SELECT f.task_id AS id, COUNT(DISTINCT p.session_id) AS pass_count
 FROM (
   SELECT t.id AS task_id,
@@ -1104,15 +1143,9 @@ FROM (
     ) AS floor_at
   FROM todos t
   WHERE t.intent = 'next' AND t.done_at IS NULL
-    -- Next's own membership rule: the actionless PersonBlocked quadrant is
-    -- Waiting For, which Bypassed never claims.
-    AND (
-      EXISTS (SELECT 1 FROM actions ca
-              WHERE ca.outcome_id = t.id AND ca.role = 'current')
-      OR NOT EXISTS (
-        SELECT 1 FROM todo_tags tt JOIN tags tg ON tg.id = tt.tag_id
-        WHERE tt.todo_id = t.id AND tg.type = 'person')
-    )
+    -- Next's own membership rule: a wait is on Next only while its
+    -- Follow-up is due, and Bypassed never claims a wait that is not.
+    AND ${nextPersonArmSql('t')}
 ) f
 JOIN (
   SELECT fst.task_id AS task_id, fs.id AS session_id, fs.started_at AS passed_at
@@ -1160,10 +1193,20 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   /// One-shot read of the Bypassed Outcomes at [threshold] (see
   /// [_bypassedOutcomeIdsSql]), most-passed-over first. The Weekly Review reads
   /// this once and re-reads after each Bypassed decision.
-  Future<List<BypassedOutcome>> getBypassedOutcomes(int threshold) async {
+  ///
+  /// The **Follow-up** day decides which waits count ([followUpDay]); without
+  /// it the local day is used.
+  Future<List<BypassedOutcome>> getBypassedOutcomes(
+    int threshold, {
+    DateTime? followUpDay,
+  }) async {
+    final day = followUpDay ?? localToday();
     final rows = await customSelect(
       _bypassedOutcomesSql,
-      variables: [Variable<int>(threshold)],
+      variables: [
+        Variable<String>(TimeContext.dateKey(day)),
+        Variable<int>(threshold),
+      ],
       readsFrom: _bypassTables,
     ).get();
     return rows.map(_bypassedOutcomeFromRow).toList();
@@ -1171,10 +1214,17 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
 
   /// Reactive form of [getBypassedOutcomes]; re-emits when any table it reads
   /// changes. Backs the Bypassed count that System Trust reads.
-  Stream<List<BypassedOutcome>> watchBypassedOutcomes(int threshold) {
+  Stream<List<BypassedOutcome>> watchBypassedOutcomes(
+    int threshold, {
+    DateTime? followUpDay,
+  }) {
+    final day = followUpDay ?? localToday();
     return customSelect(
       _bypassedOutcomesSql,
-      variables: [Variable<int>(threshold)],
+      variables: [
+        Variable<String>(TimeContext.dateKey(day)),
+        Variable<int>(threshold),
+      ],
       readsFrom: _bypassTables,
     ).watch().map((rows) => rows.map(_bypassedOutcomeFromRow).toList());
   }
@@ -1431,11 +1481,14 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   /// answered for.
   ///
   /// The bucket ladder, in order: Completion → `done`; `intent = 'maybe'` →
-  /// `someday`; a current Action exists → `next`; a person-typed Tag exists →
-  /// `waitingFor`; otherwise `next`. Rung 3 sits ahead of rung 4 deliberately:
-  /// a re-planned Outcome that already carried a person Tag reads as `next`,
-  /// because the user gave it a next move. See [SessionSettlement] for why the
-  /// ladder is not a claim about List membership.
+  /// `someday`; a person-typed Tag exists → `waitingFor`; a current Action
+  /// exists → `next`; otherwise `next`. The PersonBlocker rung sits ahead of
+  /// the current-Action rung: every PersonBlocked Outcome is on Waiting For,
+  /// and only some of them are also on Next, so the Waiting For heading is
+  /// always true. The ladder is one heading per Outcome, not a claim about
+  /// List membership — a due **Follow-up** is on both Next and Waiting For,
+  /// and the ladder files it under Waiting For. See [SessionSettlement] for
+  /// why the ladder is not a claim about List membership.
   ///
   /// A **dismissed** re-clarify sheet deliberately never settles: it writes
   /// nothing, so the Outcome still owes a re-clarification and belongs in
@@ -1461,13 +1514,13 @@ SELECT t.id AS todo_id,
        CASE
          WHEN t.done_at IS NOT NULL THEN 'done'
          WHEN t.intent = 'maybe' THEN 'someday'
-         WHEN EXISTS (SELECT 1 FROM actions cur_a
-                       WHERE cur_a.outcome_id = t.id
-                         AND cur_a.role = 'current') THEN 'next'
          WHEN EXISTS (SELECT 1 FROM todo_tags ptt
                         JOIN tags ptg ON ptg.id = ptt.tag_id
                        WHERE ptt.todo_id = t.id
                          AND ptg.type = 'person') THEN 'waiting_for'
+         WHEN EXISTS (SELECT 1 FROM actions cur_a
+                       WHERE cur_a.outcome_id = t.id
+                         AND cur_a.role = 'current') THEN 'next'
          ELSE 'next'
        END AS settlement
   FROM todos t
