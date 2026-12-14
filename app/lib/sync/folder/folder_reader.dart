@@ -1,0 +1,263 @@
+/// Reading the paired devices' segment files and handing what they carry to the
+/// host.
+///
+/// For each paired author, from the stored cursor, the reader takes the complete
+/// records it can find and judges each one: signature against the pinned key,
+/// author and key id, then the chain verdict. What passes is turned into changes
+/// and handed to the host in batches; the cursor moves only after the host has
+/// returned. Bytes that are not yet a whole, checksummed record are waited for, not
+/// alarmed about: a file syncer delivers a file in pieces.
+///
+/// Everything read is untrusted; nothing here decides a value.
+library;
+
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+
+import '../chain_verifier.dart';
+import '../envelope.dart';
+import '../host/change.dart';
+import '../sync_database.dart';
+import '../sync_rejection.dart';
+import 'folder_alarms.dart';
+import 'folder_codec.dart';
+import 'folder_metadata.dart';
+import 'segment_folder.dart';
+import 'segment_format.dart';
+
+/// How many changes are handed to the host in one call.
+const int folderApplyBatchSize = 200;
+
+const int _firstReadChunkBytes = 1024 * 1024;
+const int _lastSegmentNumber = 999999;
+
+typedef ApplyRemote = Future<List<Change>> Function(List<Change> changes);
+
+class FolderReader {
+  FolderReader({
+    required this.database,
+    required this.folder,
+    required this.folderId,
+    required this.alarms,
+    required this.nowMs,
+  });
+
+  final SyncDatabase database;
+  final SegmentFolder folder;
+  final String folderId;
+  final FolderAlarms alarms;
+  final int Function() nowMs;
+
+  /// Read every paired peer once. Returns whether every peer could be read: a
+  /// scan that could not read one is not a success, so a folder that stops
+  /// delivering shows as stale.
+  Future<bool> scanPeers(ApplyRemote applyRemote) async {
+    final peers = await (database.select(database.folderPeers)
+          ..where((row) => row.folderId.equals(folderId)))
+        .get();
+    var everyPeerRead = true;
+    for (final peer in peers) {
+      try {
+        await _scanPeer(peer, applyRemote);
+      } on Object catch (error) {
+        everyPeerRead = false;
+        debugPrint('op-log folder: reading ${peer.memberId} failed — $error');
+      }
+    }
+    return everyPeerRead;
+  }
+
+  Future<void> _scanPeer(FolderPeerRow peer, ApplyRemote applyRemote) async {
+    final memberId = requireMemberDirectoryName(peer.memberId);
+    final publicKey = Uint8List.fromList(peer.signPublicKey);
+    var committedSegment = peer.cursorSegment;
+    var committedOffset = peer.cursorOffsetBytes;
+    var headSeq = peer.headAuthorSeq;
+    var headHash =
+        peer.headEnvelopeHash == null ? null : Uint8List.fromList(peer.headEnvelopeHash!);
+    var frameHash =
+        peer.cursorFrameHash == null ? null : Uint8List.fromList(peer.cursorFrameHash!);
+
+    var readSegment = committedSegment;
+    var readOffset = committedOffset;
+    var halted = false;
+    var chained = 0;
+    final batch = <Change>[];
+    final alarmsToRaise = <({IntegrityAlarmKind kind, String detail})>[];
+
+    /// Hand the batch to the host, then — and only then — persist the cursor.
+    Future<void> flush() async {
+      if (batch.isNotEmpty) {
+        await applyRemote(List<Change>.of(batch));
+        batch.clear();
+      }
+      await (database.update(database.folderPeers)
+            ..where((row) => row.folderId.equals(folderId) & row.memberId.equals(memberId)))
+          .write(FolderPeersCompanion(
+        cursorSegment: Value(committedSegment),
+        cursorOffsetBytes: Value(committedOffset),
+        headAuthorSeq: Value(headSeq),
+        headEnvelopeHash: Value(headHash),
+        cursorFrameHash: Value(frameHash),
+      ));
+    }
+
+    while (!halted) {
+      final path = '$opsDirectoryName/$memberId/${segmentFileName(readSegment)}';
+      final length = await folder.length(path);
+      var records = const <SegmentRecord>[];
+      if (length != null && length > readOffset) {
+        final wanted = length - readOffset;
+        var bytes = await folder.read(path,
+            offset: readOffset,
+            maxBytes: wanted < _firstReadChunkBytes ? wanted : _firstReadChunkBytes);
+        records = readRecords(bytes, startOffset: readOffset);
+        if (records.isEmpty && wanted > bytes.length) {
+          // One record larger than the first chunk: read as much as a record can be.
+          bytes = await folder.read(path,
+              offset: readOffset,
+              maxBytes: wanted < maxEnvelopeBytes + 16 ? wanted : maxEnvelopeBytes + 16);
+          records = readRecords(bytes, startOffset: readOffset);
+        }
+      }
+      if (records.isEmpty) {
+        // Nothing complete here. If the next segment exists, continue there: its
+        // first record's chain link says whether anything is missing.
+        final next = readSegment + 1;
+        if (next <= _lastSegmentNumber &&
+            await folder.length('$opsDirectoryName/$memberId/${segmentFileName(next)}') != null) {
+          readSegment = next;
+          readOffset = 0;
+          continue;
+        }
+        break;
+      }
+      for (final record in records) {
+        final outcome = await _judge(record, peer, publicKey, headSeq, headHash);
+        if (outcome.alarm != null) {
+          alarmsToRaise.add((kind: outcome.alarm!, detail: outcome.detail));
+          halted = true;
+          break;
+        }
+        if (outcome.change != null) batch.add(outcome.change!);
+        if (outcome.accepted) {
+          chained += 1;
+          headSeq = outcome.authorSeq!;
+          headHash = envelopeHash(record.envelope);
+        }
+        frameHash = envelopeHash(record.envelope);
+        committedSegment = readSegment;
+        committedOffset = record.endOffset;
+        readOffset = record.endOffset;
+        if (batch.length >= folderApplyBatchSize) await flush();
+      }
+    }
+
+    await flush();
+    for (final alarm in alarmsToRaise) {
+      await alarms.raise(alarm.kind, authorMemberId: memberId, detail: alarm.detail);
+    }
+    if (chained > 0 && !halted) {
+      // Kept for the gap alarm (see the alarm step): it stands until a record
+      // that chains proves the gap filled.
+      await alarms.resolve(IntegrityAlarmKind.authorChainGap, memberId);
+    }
+  }
+
+  /// Verify one record. Either an alarm (the author's stream stops here, cursor
+  /// unmoved), a quarantine-and-skip, or an accepted change.
+  Future<_Judgement> _judge(
+    SegmentRecord record,
+    FolderPeerRow peer,
+    Uint8List publicKey,
+    int headSeq,
+    Uint8List? headHash,
+  ) async {
+    final envelope = record.envelope;
+    final OpHeader header;
+    try {
+      header = OpHeader.parse(envelope);
+    } on SyncRejection catch (rejection) {
+      await alarms.quarantine(peer.memberId, null, rejection, envelope);
+      return const _Judgement.skip();
+    } on Object catch (error) {
+      await alarms.quarantine(
+        peer.memberId,
+        null,
+        SyncRejection(SyncRejectionReason.malformedPayload, '$error'),
+        envelope,
+      );
+      return const _Judgement.skip();
+    }
+    if (header.authorMemberId != peer.memberId ||
+        !sameBytes(header.authorKeyId, deriveKeyId(publicKey))) {
+      return _Judgement.alarm(
+        IntegrityAlarmKind.signatureInvalid,
+        'A record in ${peer.deviceLabel}\'s files names a different author or key.',
+      );
+    }
+    try {
+      await verifyEnvelope(envelope, publicKey);
+    } on SyncRejection {
+      return _Judgement.alarm(
+        IntegrityAlarmKind.signatureInvalid,
+        'A record in ${peer.deviceLabel}\'s files is not signed by the key you paired.',
+      );
+    }
+    final verdict = chainVerdict(
+      header: header,
+      envelope: envelope,
+      head: headSeq == 0 || headHash == null
+          ? null
+          : (authorSeq: headSeq, envelopeHash: headHash),
+    );
+    if (verdict.isRefusal) {
+      return _Judgement.alarm(verdict.alarm!, verdict.rejection!.message);
+    }
+    if (verdict.outcome != ChainOutcome.accept) return const _Judgement.skip();
+
+    try {
+      final change = changeOfEnvelope(header, envelope, folderId: folderId, nowMs: nowMs());
+      return _Judgement.accept(header.authorSeq, change);
+    } on SyncRejection catch (rejection) {
+      await alarms.quarantine(peer.memberId, header.authorSeq, rejection, envelope);
+      // Chain-valid but refused: the chain still advances past it.
+      return _Judgement.refusedButChained(header.authorSeq);
+    }
+  }
+}
+
+class _Judgement {
+  const _Judgement.skip()
+      : alarm = null,
+        detail = '',
+        change = null,
+        authorSeq = null,
+        accepted = false;
+
+  const _Judgement.alarm(IntegrityAlarmKind this.alarm, this.detail)
+      : change = null,
+        authorSeq = null,
+        accepted = false;
+
+  const _Judgement.accept(int this.authorSeq, Change this.change)
+      : alarm = null,
+        detail = '',
+        accepted = true;
+
+  const _Judgement.refusedButChained(int this.authorSeq)
+      : alarm = null,
+        detail = '',
+        change = null,
+        accepted = true;
+
+  final IntegrityAlarmKind? alarm;
+  final String detail;
+  final Change? change;
+  final int? authorSeq;
+
+  /// The record extended the author's chain.
+  final bool accepted;
+}
