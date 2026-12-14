@@ -11,12 +11,14 @@ import '../sync_health.dart';
 
 class FolderSyncRows {
   const FolderSyncRows({
+    required this.folderId,
     required this.alarms,
     required this.refusals,
     required this.pendingRecordCount,
     this.oversizeSkippedCount = 0,
   });
 
+  final String folderId;
   final List<IntegrityAlarmRow> alarms;
   final List<QuarantineRow> refusals;
   final int pendingRecordCount;
@@ -45,6 +47,7 @@ Future<FolderSyncRows> readFolderSyncRows(SyncDatabase database, String folderId
         ..where((row) => row.folderId.equals(folderId)))
       .getSingleOrNull();
   return FolderSyncRows(
+    folderId: folderId,
     alarms: alarms,
     refusals: refusals,
     pendingRecordCount: pending,

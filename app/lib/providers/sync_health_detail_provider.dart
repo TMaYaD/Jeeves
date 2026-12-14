@@ -28,6 +28,7 @@ import '../sync/sync_stack.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
 import 'device_names_provider.dart';
+import 'folder_sync_provider.dart';
 import 'sync_lifecycle_provider.dart';
 import 'sync_stack_provider.dart';
 import 'user_constants.dart';
@@ -136,7 +137,17 @@ final syncHealthDetailProvider =
     StreamProvider<List<SyncHealthCondition>>((ref) async* {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == kLocalUserId) {
-    yield const [];
+    // A signed-out device syncing through a folder shows the folder's own rows.
+    final rows = ref.watch(folderPlatformProvider).isAvailable
+        ? ref.watch(folderSyncRowsProvider).value
+        : null;
+    yield rows == null
+        ? const []
+        : syncHealthConditionsFor(
+            workspaceId: rows.folderId,
+            alarms: rows.alarms,
+            refusals: rows.refusals,
+          );
     return;
   }
 

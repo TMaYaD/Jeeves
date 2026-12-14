@@ -18,10 +18,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/session_gate.dart';
 import '../sync/folder/android_segment_folder.dart';
+import '../sync/folder/folder_health.dart';
 import '../sync/folder/segment_folder.dart';
 import '../sync/folder/segment_folder_factory.dart';
 import '../sync/folder_sync_controller.dart';
 import '../sync/host/hosted_capture.dart';
+import '../sync/sync_health.dart';
 import 'database_provider.dart';
 import 'device_names_provider.dart';
 import 'sync_stack_provider.dart';
@@ -153,3 +155,36 @@ final folderSyncSummaryProvider = FutureProvider.autoDispose<FolderSyncSummary?>
   final controller = await ref.watch(folderSyncControllerProvider.future);
   return controller.summary();
 });
+
+/// The active folder's alarms, refusals and queue, live; null while folder sync is
+/// off. What the indicator and the sync-health screen read for a signed-out device.
+final StreamProvider<FolderSyncRows?> folderSyncRowsProvider =
+    StreamProvider<FolderSyncRows?>((ref) async* {
+  // Both are watched before either is awaited: a watch made after an await can
+  // find the provider already rebuilt, and a provider may not be used then.
+  final databaseFuture = ref.watch(syncDatabaseProvider.future);
+  // Read again when the binding is turned on or off.
+  final activeFuture = ref.watch(folderBindingActiveProvider.future);
+  final database = await databaseFuture;
+  final active = await activeFuture;
+  if (!ref.mounted) return;
+  if (!active) {
+    yield null;
+    return;
+  }
+  final binding = await (database.select(database.folderSyncBindings)
+        ..where((row) => row.isActive.equals(true))
+        ..limit(1))
+      .getSingleOrNull();
+  if (binding == null) {
+    yield null;
+    return;
+  }
+  yield* watchFolderSyncRows(database, binding.folderId);
+});
+
+/// The active folder's health, for the indicator. Null while folder sync is off.
+final Provider<AsyncValue<SyncHealth?>> folderSyncHealthProvider =
+    Provider<AsyncValue<SyncHealth?>>((ref) => ref
+        .watch(folderSyncRowsProvider)
+        .whenData((rows) => rows == null ? null : folderHealthOf(rows)));
