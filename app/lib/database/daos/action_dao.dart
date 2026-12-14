@@ -145,12 +145,12 @@ class ManualTimeLogRefused implements Exception {
   /// carries no Action and none can be minted for it.
   const ManualTimeLogRefused.nothingToWrite() : alreadyLogged = false;
 
-  /// The Outcome already carries a hand-written stint for this FocusSession,
-  /// and a second one would double the recorded time.
+  /// The Outcome already carries a stint for this FocusSession, and a second
+  /// one would double the recorded time.
   const ManualTimeLogRefused.alreadyLogged() : alreadyLogged = true;
 
-  /// Whether the refusal is the replay: the Outcome already carries a
-  /// hand-written stint for this FocusSession.
+  /// Whether the refusal is the replay: the Outcome already carries a stint
+  /// for this FocusSession.
   final bool alreadyLogged;
 
   @override
@@ -161,19 +161,6 @@ class ManualTimeLogRefused implements Exception {
 @DriftAccessor(tables: [Actions, Todos, TimeLogs, Places, TimeWindows])
 class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   ActionDao(super.db);
-
-  /// The Outcomes this DAO instance has already written a hand-written stint
-  /// for, with the FocusSession each stint was written under (issue #1347).
-  ///
-  /// A hand-written stint cannot be told apart from a clock-measured one in
-  /// the database — `time_logs` carries no marker, and adding one would change
-  /// the sync protocol — so the guard against a replayed completion is held
-  /// here rather than in a query.
-  ///
-  /// The scope is the FocusSession, because that is the span a stint belongs
-  /// to: the same Outcome can carry a hand-written stint again in a later
-  /// session, and this guard must not stand in the way of that.
-  final Map<String, String?> _manualStintSessions = {};
 
   // ---------------------------------------------------------------------------
   // Op-log capture (#550). Capture rides at the *effect* level: the `apply*`
@@ -643,11 +630,14 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   /// instead of losing them. The refusal says which way it went:
   /// [ManualTimeLogRefused.nothingToWrite] when the Outcome is gone or has no
   /// Action to hold the stint, and [ManualTimeLogRefused.alreadyLogged] when
-  /// a repeated completion finds the stint already written for this session.
+  /// the stint would double the time already recorded for this session.
   ///
-  /// A repeated completion that already wrote a stint writes nothing at all:
-  /// the guard in [_manualStintSessions] stops the title-as-action fallback
-  /// from minting a second Action to hold a second stint of the same length.
+  /// That guard covers one case only: the Outcome has **no current Action**,
+  /// so the title-as-action fallback would mint one to hold a second stint of
+  /// work already recorded in this session. An Outcome that *has* a current
+  /// Action is never guarded — that Action is the work being finished now,
+  /// its stint is not a duplicate, and it is completed as usual. See
+  /// [_wouldDoubleTheTime].
   Future<void> completeCurrentAction(
     String outcomeId, {
     DateTime? now,
@@ -657,16 +647,11 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     final minutes = loggedMinutes ?? 0;
     var wroteAction = false;
     var wroteLog = false;
-    String? sessionId;
     final effect = await attachedDatabase.capturing(() async {
       if (minutes > 0) {
-        sessionId =
+        final sessionId =
             (await attachedDatabase.focusSessionDao.getActiveSession())?.id;
-        if (_manualStintSessions.containsKey(outcomeId) &&
-            _manualStintSessions[outcomeId] == sessionId) {
-          // A replay of a completion that already wrote a stint: the
-          // title-as-action fallback would otherwise mint a second Action to
-          // hold a second stint of the same length.
+        if (await _wouldDoubleTheTime(outcomeId, sessionId)) {
           throw const ManualTimeLogRefused.alreadyLogged();
         }
       }
@@ -688,9 +673,6 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
       }
       return applyCompleteCurrentAction(outcomeId, ts: ts);
     });
-    if (wroteLog) {
-      _manualStintSessions[outcomeId] = sessionId;
-    }
     if (effect.changed || wroteAction) {
       attachedDatabase.notifyActionsViewWrite();
       // Deliberately notify the `todos` view even though this transaction no
@@ -706,6 +688,47 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     if (effect.logChanged || wroteLog) {
       attachedDatabase.notifyTimeLogsViewWrite();
     }
+  }
+
+  /// Whether a hand-written stint for [outcomeId] would double the time
+  /// already recorded for it in this FocusSession (issue #1347).
+  ///
+  /// The title-as-action fallback mints an Action for an Outcome that has
+  /// none, and a minted Action is a second piece of work: a repeated
+  /// completion would put a second stint on it, and the recorded time would
+  /// count the same work twice. The guard covers exactly that case — no
+  /// current Action, and a stint already recorded under this session.
+  ///
+  /// An Outcome that **has** a current Action is never guarded. That Action is
+  /// the work being finished now: the user may be back on an Outcome they
+  /// already recorded time on, with a fresh Action named after it, and that
+  /// stint is a second piece of work, not a duplicate. The Action is
+  /// completed as usual.
+  ///
+  /// The guard reads the store rather than memory, so it holds across a
+  /// restart: the row the earlier stint wrote is the record of it, and a
+  /// replay after a restart is refused as it is before one. A hand-written
+  /// stint cannot be told apart from a clock-measured one in the database —
+  /// `time_logs` carries no marker, and adding one would change the sync
+  /// protocol — so the row is the record of either.
+  ///
+  /// [sessionId] is the open FocusSession, or null when none is open (an
+  /// ordinary ad-hoc day).
+  Future<bool> _wouldDoubleTheTime(
+    String outcomeId,
+    String? sessionId,
+  ) async {
+    final current =
+        await ActionDao.currentActionIdFor(attachedDatabase, outcomeId);
+    if (current != null) return false;
+    final inSession = sessionId == null
+        ? timeLogs.focusSessionId.isNull()
+        : timeLogs.focusSessionId.equals(sessionId);
+    final recorded = await (select(timeLogs)
+          ..where((t) => t.taskId.equals(outcomeId) & inSession)
+          ..limit(1))
+        .get();
+    return recorded.isNotEmpty;
   }
 
   /// Close the Outcome's current Action as **stopped at its limit** (issue #49).

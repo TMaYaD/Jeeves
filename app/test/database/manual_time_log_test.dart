@@ -5,8 +5,9 @@
 /// because there is no stint to run. These tests pin the things that make it
 /// safe: the row is exactly the length the user typed, it never overlaps an
 /// open stint (two devices can each leave one open), it lands on the Action
-/// the Done then completes, a repeated completion writes nothing, and a
-/// duration that cannot be written is reported instead of lost.
+/// the Done then completes, a repeated completion of an Outcome with no
+/// Action to hold the stint writes nothing, and a duration that cannot be
+/// written is reported instead of lost.
 @TestOn('!browser')
 library;
 
@@ -64,6 +65,26 @@ void main() {
           taskId: Value(taskId),
           actionId: Value(actionId),
           startedAt: Value(startedAt.toIso8601String()),
+        ));
+  }
+
+  /// Seeds a closed stint, as a Done with a hand-written duration leaves it.
+  Future<void> seedClosedLog({
+    required String id,
+    required String taskId,
+    String? actionId,
+    String? focusSessionId,
+    required DateTime startedAt,
+    required DateTime endedAt,
+  }) async {
+    await db.into(db.timeLogs).insert(TimeLogsCompanion(
+          id: Value(id),
+          userId: const Value(_userId),
+          taskId: Value(taskId),
+          actionId: Value(actionId),
+          startedAt: Value(startedAt.toIso8601String()),
+          endedAt: Value(endedAt.toIso8601String()),
+          focusSessionId: Value(focusSessionId),
         ));
   }
 
@@ -306,6 +327,81 @@ void main() {
 
       expect(await logs(), hasLength(2),
           reason: 'a later session is a later span of time');
+    });
+
+    test('a new current Action in the same session takes the second stint',
+        () async {
+      await seedOutcome('o1');
+      await seedCurrentAction(
+          db, outcomeId: 'o1', text: 'call the plumber', userId: _userId);
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['o1'], now: _t0);
+
+      await db.actionDao
+          .completeCurrentAction('o1', now: _at(120), loggedMinutes: 25);
+
+      // The user is back on the Outcome with a fresh Action named after it —
+      // "More to do…" in the verdict sheet leaves exactly this behind. The
+      // stint is on that Action, so it is a second piece of work and not a
+      // repeat of the first.
+      await seedCurrentAction(
+        db,
+        outcomeId: 'o1',
+        text: 'call the plumber again',
+        userId: _userId,
+        id: 'action-o1-2',
+      );
+
+      await db.actionDao
+          .completeCurrentAction('o1', now: _at(180), loggedMinutes: 10);
+
+      final rows = await logs();
+      expect(rows, hasLength(2),
+          reason: 'the new Action takes a stint of its own');
+      final second = rows.firstWhere((r) => r.actionId == 'action-o1-2');
+      expect(second.focusSessionId, sessionId);
+      expect(
+        DateTime.parse(second.endedAt!)
+            .difference(DateTime.parse(second.startedAt))
+            .inMinutes,
+        10,
+        reason: 'the stint is as long as the user typed',
+      );
+      final actions = await db.select(db.actions).get();
+      expect(
+        actions.firstWhere((a) => a.id == 'action-o1-2').role,
+        'done',
+        reason: 'the Action the stint rides is completed as usual',
+      );
+    });
+  });
+
+  group('a stint already in the store', () {
+    test('refuses a second one for an Outcome with no current Action, even '
+        'after a restart', () async {
+      await seedOutcome('o1');
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['o1'], now: _t0);
+      // The row an earlier Done wrote. The guard reads the store rather than
+      // memory, so a restart does not open the door to a second stint.
+      await seedClosedLog(
+        id: 'log-1',
+        taskId: 'o1',
+        focusSessionId: sessionId,
+        startedAt: _at(95),
+        endedAt: _at(120),
+      );
+
+      await expectLater(
+        db.actionDao
+            .completeCurrentAction('o1', now: _at(180), loggedMinutes: 25),
+        throwsA(isA<ManualTimeLogRefused>()
+            .having((r) => r.alreadyLogged, 'alreadyLogged', isTrue)),
+      );
+
+      expect(await logs(), hasLength(1), reason: 'no second stint is written');
+      expect(await db.select(db.actions).get(), isEmpty,
+          reason: 'the refused replay mints no Action to hold a second stint');
     });
   });
 

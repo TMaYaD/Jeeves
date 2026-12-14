@@ -393,6 +393,66 @@ void main() {
     });
   });
 
+  scenario('A second Done on an Outcome with a new Action', ['only'], () {
+    testWidgets('writes the minutes on the new Action and completes it',
+        (tester) async {
+      try {
+        await mount(tester);
+        await typeMinutes(tester, '25');
+
+        await _tapVisible(tester, find.text('Done'));
+        expect(find.text('Outcome achieved'), findsOneWidget);
+        // The sheet is dismissed, so the card stays as it was and the user can
+        // ask for the same Outcome again.
+        await tester.tapAt(const Offset(10, 10));
+        await settleWithRealAsync(tester);
+
+        // The user is back on the Outcome with a fresh Action named after it —
+        // "More to do…" in the verdict sheet leaves exactly this behind.
+        await tester.runAsync(() => seedCurrentAction(
+              db,
+              outcomeId: 'only',
+              text: 'work on only again',
+              userId: _userId,
+              id: 'action-only-2',
+            ));
+        await tester.pumpAndSettle();
+
+        await typeMinutes(tester, '10');
+        await _tapVisible(tester, find.text('Done'));
+
+        expect(find.textContaining('already has time logged'), findsNothing,
+            reason: 'the new Action takes the minutes; nothing is refused');
+        expect(find.text('Outcome achieved'), findsOneWidget,
+            reason: 'the verdict sheet floats for the completed Action');
+
+        final rows = await logs(tester);
+        expect(rows, hasLength(2),
+            reason: 'the new Action takes a stint of its own');
+        final second = rows.firstWhere((r) => r.actionId == 'action-only-2');
+        expect(second.taskId, 'only');
+        final started = DateTime.parse(second.startedAt);
+        final ended = DateTime.parse(second.endedAt!);
+        expect(ended.difference(started).inMinutes, 10,
+            reason: 'the stint is exactly as long as the user typed');
+
+        final actionRows = await tester.runAsync(() => db.customSelect(
+              'SELECT id, role FROM actions WHERE outcome_id = ?',
+              variables: [Variable<String>('only')],
+            ).get());
+        expect(
+          actionRows!
+              .firstWhere((r) => r.read<String>('id') == 'action-only-2')
+              .read<String>('role'),
+          'done',
+          reason: 'the Action the stint rides is completed as usual',
+        );
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
   scenario('Two Outcomes', ['first', 'second'], () {
     testWidgets('the minutes do not follow the cursor to the next Outcome',
         (tester) async {
