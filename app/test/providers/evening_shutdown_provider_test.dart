@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/habit_commitment.dart' show habitDayKey;
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
@@ -714,6 +715,150 @@ void main() {
       await notifier.closeDay();
       expect(await db.select(db.focusSessionTasks).get(), equals(after));
       expect(await db.select(db.focusSessionDispositions).get(), isEmpty);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Held off-Plan time
+  // ---------------------------------------------------------------------------
+
+  group('Held off-Plan time', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+
+    setUp(() {
+      db = GtdDatabase(NativeDatabase.memory());
+      container = _container(db);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    /// An Outcome off the Plan, with a current Action to hold the time.
+    Future<Todo> offPlanOutcome(String id) async {
+      await _insertTodo(db, id: id);
+      await _seedNextMove(db, id);
+      return (await db.todoDao.getTodo(id))!;
+    }
+
+    /// The local calendar day the open session started on — the day
+    /// [EveningShutdownNotifier.closeAfterAllDone] is given.
+    String closingDayNow() =>
+        habitDayKey(DateTime.now().toLocal());
+
+    test('holding time on an Outcome sums the minutes', () async {
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      final outcome = await offPlanOutcome('X');
+
+      notifier.holdOffPlanTime(outcome, 30);
+      notifier.holdOffPlanTime(outcome, 15);
+
+      final held = container.read(eveningShutdownProvider).heldOffPlanTimes;
+      expect(held['X']!.minutes, 45);
+      expect(held['X']!.outcome.id, 'X');
+    });
+
+    test('holding time of no minutes is ignored', () async {
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      final outcome = await offPlanOutcome('X');
+
+      notifier.holdOffPlanTime(outcome, 0);
+
+      expect(container.read(eveningShutdownProvider).heldOffPlanTimes, isEmpty);
+    });
+
+    test('removing an entry drops it', () async {
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      final outcome = await offPlanOutcome('X');
+      notifier.holdOffPlanTime(outcome, 30);
+
+      notifier.removeOffPlanTime('X');
+
+      expect(container.read(eveningShutdownProvider).heldOffPlanTimes, isEmpty);
+    });
+
+    test('a new session resets the question', () async {
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await _openSessionWith(db, []);
+      await notifier.markStarted();
+      notifier.finishAnythingElseStep();
+      expect(container.read(eveningShutdownProvider).anythingElseStepDone, isTrue);
+
+      // A different session is a new performance: the question is owed again.
+      await db.focusSessionDao.closeSession(
+          sessionId: (await db.focusSessionDao.getActiveSession())!.id);
+      await _openSessionWith(db, []);
+      await notifier.markStarted();
+
+      expect(container.read(eveningShutdownProvider).anythingElseStepDone, isFalse);
+    });
+
+    test('closeDay writes the held entries as closed stints, and resets the '
+        'state', () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      final sessionId = await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      await notifier.closeDay();
+
+      final logs = await db.select(db.timeLogs).get();
+      expect(logs, hasLength(1));
+      expect(logs.single.taskId, 'X');
+      expect(logs.single.focusSessionId, sessionId);
+      final started = DateTime.parse(logs.single.startedAt);
+      final ended = DateTime.parse(logs.single.endedAt!);
+      expect(ended.difference(started), const Duration(minutes: 30));
+
+      final state = container.read(eveningShutdownProvider);
+      expect(state.heldOffPlanTimes, isEmpty);
+      expect(state.anythingElseStepDone, isFalse);
+    });
+
+    test('closeAfterAllDone with no held entries closes the session', () async {
+      await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+
+      expect(await notifier.closeAfterAllDone(closingDayNow()), isTrue);
+      expect(await db.focusSessionDao.getActiveSession(), isNull);
+    });
+
+    test('closeAfterAllDone with held entries and an all-done surface closes '
+        'and writes', () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      await _insertTodo(db, id: 'A', doneAt: DateTime.now().toIso8601String());
+      final sessionId = await _openSessionWith(db, ['A']);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      expect(await notifier.closeAfterAllDone(closingDayNow()), isTrue);
+      expect(await db.focusSessionDao.getActiveSession(), isNull);
+
+      final logs = await db.select(db.timeLogs).get();
+      expect(logs, hasLength(1));
+      expect(logs.single.taskId, 'X');
+      expect(logs.single.focusSessionId, sessionId);
+    });
+
+    test('closeAfterAllDone with held entries and an unfinished surface '
+        'refuses, writes nothing and keeps the entries', () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      await _insertTodo(db, id: 'A');
+      await _openSessionWith(db, ['A']);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      expect(await notifier.closeAfterAllDone(closingDayNow()), isFalse);
+      expect(await db.focusSessionDao.getActiveSession(), isNotNull);
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(
+          container.read(eveningShutdownProvider).heldOffPlanTimes['X']!.minutes,
+          30);
     });
   });
 

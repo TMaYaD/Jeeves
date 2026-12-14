@@ -331,8 +331,8 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
               ceremonyId: _ceremonyId,
               accentColor: _accent,
               onBack: () => context.go(kCeremonyExitRoute),
-              onSkip: () => _closeAfterHabitsOnly(notifier, closingDay),
-              onNext: () => _closeAfterHabitsOnly(notifier, closingDay),
+              onSkip: () => _closeAfterAllDone(notifier, closingDay),
+              onNext: () => _closeAfterAllDone(notifier, closingDay),
               hasMoreItems: _anyHabitUntouched(habits, made),
               nextLabel: habitShutdownForwardLabelHabitsOnly,
             ),
@@ -342,20 +342,20 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     );
   }
 
-  bool _closingAfterHabitsOnly = false;
+  bool _closingAfterAllDone = false;
 
   /// Closes the session and leaves for the inbox; when something turns out to
   /// be unfinished, the full ritual starts instead.
-  Future<void> _closeAfterHabitsOnly(
+  Future<void> _closeAfterAllDone(
       EveningShutdownNotifier notifier, String closingDay) async {
-    if (_closingAfterHabitsOnly) return;
-    _closingAfterHabitsOnly = true;
+    if (_closingAfterAllDone) return;
+    _closingAfterAllDone = true;
     try {
-      final closed = await notifier.closeAfterHabitsOnly(closingDay);
+      final closed = await notifier.closeAfterAllDone(closingDay);
       if (!mounted) return;
       context.go(closed ? '/inbox' : '/shutdown');
     } finally {
-      _closingAfterHabitsOnly = false;
+      _closingAfterAllDone = false;
     }
   }
 

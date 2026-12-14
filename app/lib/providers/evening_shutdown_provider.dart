@@ -230,6 +230,14 @@ const _kDispRollover = 'rollover';
 const _kDispLeave = 'leave';
 const _kDispMaybe = 'maybe';
 
+/// Time the user spent on an Outcome that is not on the Plan, held until
+/// Close Day writes it (issue #1349).
+///
+/// The Outcome and the minutes the user stated for it. Held in memory like
+/// the Dispositions: nothing is written before Close Day, so a user who goes
+/// back and changes their mind has nothing to undo.
+typedef HeldOffPlanTime = ({Todo outcome, int minutes});
+
 /// Immutable state for the evening shutdown UI.
 class EveningShutdownState {
   const EveningShutdownState({
@@ -240,6 +248,8 @@ class EveningShutdownState {
     this.unfinishedNav = const SnapshotNav<Todo>(),
     this.startedSessionId,
     this.habitsStepDone = false,
+    this.anythingElseStepDone = false,
+    this.heldOffPlanTimes = const {},
   });
 
   final int currentStep;
@@ -248,6 +258,20 @@ class EveningShutdownState {
   /// then, reaching [kShutdownCloseDayStep] shows the habit step first when
   /// the closing day has open Habits.
   final bool habitsStepDone;
+
+  /// Whether the user has answered "Did you work on anything else today?".
+  ///
+  /// Until they have, reaching [kShutdownCloseDayStep] shows the question
+  /// first — the same way the habit step is shown in place of Close Day.
+  final bool anythingElseStepDone;
+
+  /// The time the user stated they spent on Outcomes that are not on the Plan,
+  /// keyed by Outcome id.
+  ///
+  /// Held in memory: [EveningShutdownNotifier.closeDay] writes them, in the
+  /// same transaction as the Disposition each one carries. An Outcome picked
+  /// twice holds one entry with the minutes added up.
+  final Map<String, HeldOffPlanTime> heldOffPlanTimes;
 
   /// The id of the FocusSession that was open when the user started this
   /// performance, or null before it is started. Evening Shutdown has no intro,
@@ -291,16 +315,20 @@ class EveningShutdownState {
     SnapshotNav<Todo>? unfinishedNav,
     String? startedSessionId,
     bool? habitsStepDone,
+    bool? anythingElseStepDone,
+    Map<String, HeldOffPlanTime>? heldOffPlanTimes,
   }) =>
       EveningShutdownState(
         startedSessionId: startedSessionId ?? this.startedSessionId,
         habitsStepDone: habitsStepDone ?? this.habitsStepDone,
+        anythingElseStepDone: anythingElseStepDone ?? this.anythingElseStepDone,
         currentStep: currentStep ?? this.currentStep,
         dispositions: dispositions ?? this.dispositions,
         deferredTimes: deferredTimes ?? this.deferredTimes,
         moreWorkVerdictOutcomeIds:
             moreWorkVerdictOutcomeIds ?? this.moreWorkVerdictOutcomeIds,
         unfinishedNav: unfinishedNav ?? this.unfinishedNav,
+        heldOffPlanTimes: heldOffPlanTimes ?? this.heldOffPlanTimes,
       );
 }
 
@@ -328,8 +356,13 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final session = await _db.focusSessionDao.getActiveSession();
     if (!ref.mounted || session == null) return;
     if (state.startedSessionId == session.id) return;
-    // A different session is a new performance, so its Habits step is owed.
-    state = state.copyWith(startedSessionId: session.id, habitsStepDone: false);
+    // A different session is a new performance, so its Habits step and its
+    // "anything else" question are both owed.
+    state = state.copyWith(
+      startedSessionId: session.id,
+      habitsStepDone: false,
+      anythingElseStepDone: false,
+    );
   }
 
   // ---- Step navigation -------------------------------------------------------
@@ -343,7 +376,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     state = state.copyWith(currentStep: step.clamp(0, _kShutdownMaxStep));
   }
 
-  /// Closes the session after the habits-only ritual, when every Outcome is
+  /// Closes the session after the all-done ritual, when every Outcome is
   /// done. Returns whether it closed: false when something on the Review
   /// surface is unfinished after all, in which case nothing was written and the
   /// full ritual is the way on (the same refusal the all-done shortcut has).
@@ -352,14 +385,72 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// now closes a different day, the session changed under the screen: nothing
   /// is closed and false is returned, so the user is not shown one day's Habits
   /// and closed out of another's.
-  Future<bool> closeAfterHabitsOnly(String displayedClosingDay) async {
+  ///
+  /// With no held off-Plan time the session closes as it always has, with
+  /// nothing to dispose. With held entries there are stints to write, so the
+  /// close is Close Day's — and it needs the Review surface to hold nothing
+  /// unfinished, because an unfinished Outcome needs a Disposition, which only
+  /// the full ritual gives it.
+  Future<bool> closeAfterAllDone(String displayedClosingDay) async {
     final session = await _db.focusSessionDao.getActiveSession();
     if (session == null) return true;
     final activeClosingDay =
         shutdownClosingDayOf(session, ref.read(clockProvider)());
     if (activeClosingDay != displayedClosingDay) return false;
-    return _db.focusSessionDao
-        .closeSessionIfNothingToDispose(sessionId: session.id);
+    if (state.heldOffPlanTimes.isEmpty) {
+      return _db.focusSessionDao
+          .closeSessionIfNothingToDispose(sessionId: session.id);
+    }
+    final surface = await _db.focusSessionDao.getReviewSurface(session.id);
+    if (surface.any((todo) => todo.doneAt == null)) return false;
+    await closeDay();
+    return true;
+  }
+
+  /// The Outcome ids on the open session's Review surface — the Plan members
+  /// and the Outcomes already engaged off-Plan.
+  ///
+  /// One-shot reads, never a live Drift `watch().first`: awaiting one from a
+  /// widget-driven path never returns (docs/TESTING.md § Frontend). The picker
+  /// leaves these Outcomes out — they were already reviewed in this ritual.
+  Future<Set<String>> reviewSurfaceOutcomeIds() async {
+    final session = await _db.focusSessionDao.getActiveSession();
+    if (session == null) return const {};
+    final surface = await _db.focusSessionDao.getReviewSurface(session.id);
+    return {for (final outcome in surface) outcome.id};
+  }
+
+  /// Holds the time the user spent on an Outcome that is not on the Plan.
+  ///
+  /// Nothing is written: the entry is held until Close Day, like the
+  /// Dispositions. Picking the same Outcome again adds the minutes to the
+  /// entry it already holds.
+  void holdOffPlanTime(Todo outcome, int minutes) {
+    if (minutes <= 0) return;
+    final held = {...state.heldOffPlanTimes};
+    final existing = held[outcome.id];
+    held[outcome.id] = (
+      outcome: outcome,
+      minutes: (existing?.minutes ?? 0) + minutes,
+    );
+    state = state.copyWith(heldOffPlanTimes: held);
+  }
+
+  /// Drops the held entry for [outcomeId], if there is one.
+  void removeOffPlanTime(String outcomeId) {
+    if (!state.heldOffPlanTimes.containsKey(outcomeId)) return;
+    final held = {...state.heldOffPlanTimes}..remove(outcomeId);
+    state = state.copyWith(heldOffPlanTimes: held);
+  }
+
+  /// Leaves the "anything else" question for the rest of the ritual.
+  void finishAnythingElseStep() {
+    state = state.copyWith(anythingElseStepDone: true);
+  }
+
+  /// Puts the "anything else" question back in front of the user.
+  void reopenAnythingElseStep() {
+    state = state.copyWith(anythingElseStepDone: false);
   }
 
   /// Leaves the habit step for Close Day.
@@ -665,6 +756,13 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         // The times chosen with those Dispositions, written in the same
         // transaction as the Dispositions themselves.
         deferredTimes: state.deferredTimes,
+        // The time the user stated they spent on Outcomes that are not on the
+        // Plan: one closed stint each, written in the same transaction as the
+        // Disposition it carries.
+        offPlanLoggedMinutes: {
+          for (final entry in state.heldOffPlanTimes.entries)
+            entry.key: entry.value.minutes,
+        },
         now: now,
       );
     }

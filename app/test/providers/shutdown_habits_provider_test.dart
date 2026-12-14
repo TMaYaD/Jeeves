@@ -190,10 +190,10 @@ void main() {
     await finishWriteTask();
     final notifier = container.read(eveningShutdownProvider.notifier);
 
-    expect(await notifier.closeAfterHabitsOnly('2026-11-17'), isFalse);
+    expect(await notifier.closeAfterAllDone('2026-11-17'), isFalse);
     expect(await db.focusSessionDao.getActiveSession(), isNotNull);
 
-    expect(await notifier.closeAfterHabitsOnly('2026-11-18'), isTrue);
+    expect(await notifier.closeAfterAllDone('2026-11-18'), isTrue);
     expect(await db.focusSessionDao.getActiveSession(), isNull);
   });
 
