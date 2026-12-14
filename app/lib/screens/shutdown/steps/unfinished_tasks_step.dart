@@ -44,6 +44,13 @@ import '../../../providers/task_detail_provider.dart';
 ///   Action, or to Someday/Maybe. With no current Action, only Someday/Maybe
 ///   is on offer.
 ///
+/// The **Time spent** field at the top of the card takes the minutes the user
+/// worked by hand, and every Disposition takes it. Done writes them at once,
+/// on the Action it completes. The other three hold them with the Disposition
+/// until Close Day, where they are written as one closed stint on the
+/// Outcome's current Action — so going back and choosing again leaves nothing
+/// behind.
+///
 /// One resolution at a time: while one is under way the other buttons are
 /// disabled, so a second resolution cannot join it. A resolution also runs
 /// only for the card the cursor is on: the buttons are rebuilt when the
@@ -110,9 +117,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
 
   /// The minutes the user typed by hand for the Outcome on screen.
   ///
-  /// The step owns the controller, so the field can be emptied when the
-  /// cursor moves on: a minute typed for one Outcome is never carried to the
-  /// next, and never written twice.
+  /// The step owns the controller, so the field can follow the cursor: a
+  /// minute typed for one Outcome is never carried to the next, and the one
+  /// held with a Disposition comes back when the user goes back to it.
   final TextEditingController _loggedTimeController = TextEditingController();
 
   /// The card's words for a stint that could not be written.
@@ -173,6 +180,22 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     if (!mounted) return;
     if (_loggedTimeRefusal == reason) return;
     setState(() => _loggedTimeRefusal = reason);
+  }
+
+  /// Shows the minutes held for [outcomeId].
+  ///
+  /// A duration typed with a Disposition is held until Close Day, so it comes
+  /// back with the card when the user goes back to it — and it can be changed
+  /// there. An Outcome with nothing held shows an empty field.
+  void _showHeldLoggedTime(String? outcomeId) {
+    final held = outcomeId == null
+        ? null
+        : ref
+            .read(eveningShutdownProvider)
+            .heldLoggedMinutesByOutcomeId[outcomeId];
+    final text = held == null ? '' : '$held';
+    if (_loggedTimeController.text == text) return;
+    _loggedTimeController.text = text;
   }
 
   /// Same two writes as the session screen's Done: complete the current Action,
@@ -294,7 +317,13 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       final notifier = ref.read(eveningShutdownProvider.notifier);
 
       if (choice == DeferChoice.someday) {
-        notifier.deferTask(todo.id);
+        // The minutes are read here, at the commit: the dialogs above may
+        // have taken time, and the field holds what the user typed for this
+        // Outcome.
+        notifier.deferTask(
+          todo.id,
+          loggedMinutes: _loggedTimeController.minutesOf(),
+        );
         return;
       }
 
@@ -329,7 +358,14 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       if (!mounted) return;
       if (draft is! ActionTimeDraft) return; // dismissed — nothing changed
 
-      notifier.deferUntilTime(todo.id, actionId: current.id, time: draft);
+      notifier.deferUntilTime(
+        todo.id,
+        actionId: current.id,
+        time: draft,
+        // Read at the commit, after the sheets: the minutes belong to the
+        // Outcome the choice is made for.
+        loggedMinutes: _loggedTimeController.minutesOf(),
+      );
     } finally {
       _endResolution();
     }
@@ -350,14 +386,19 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       eveningShutdownProvider.select((s) => s.unfinishedNav),
     );
     // The hand-typed minutes belong to the Outcome on screen: the cursor
-    // moves on, and they go with it.
+    // moves on, and they go with it. The card the cursor lands on shows the
+    // minutes held for it, so a duration typed with a Disposition comes back
+    // when the user goes back to that card.
     ref.listen(
       eveningShutdownProvider.select((s) => s.unfinishedNav),
       (previous, next) {
         if (previous?.current?.id == next.current?.id) return;
-        _clearLoggedTime();
         // The reason was about the Outcome the cursor has left.
         _setRefusalReason(null);
+        // The card the cursor lands on shows the minutes held for it, so a
+        // duration typed with a Disposition comes back when the user goes back
+        // to that card.
+        _showHeldLoggedTime(next.current?.id);
       },
     );
 
@@ -443,8 +484,10 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       actions: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // The time the user worked by hand, for the Done below. It is the
-          // only disposition that records time, so it sits with that button.
+          // The time the user worked by hand. Every Disposition takes it:
+          // Done writes it at once, on the Action it completes; the others
+          // hold it until Close Day, where it is written with the Disposition
+          // it was typed with.
           Container(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             decoration: BoxDecoration(
@@ -490,7 +533,10 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             onTap: () {
               if (_resolutionInFlight) return;
               if (!_isCurrentOutcome(current)) return;
-              notifier.rolloverTask(current.id);
+              notifier.rolloverTask(
+                current.id,
+                loggedMinutes: _loggedTimeController.minutesOf(),
+              );
             },
             enabled: !_resolutionInFlight,
             isPreviouslySelected: dispositions[current.id] == 'rollover',
@@ -504,7 +550,10 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             onTap: () {
               if (_resolutionInFlight) return;
               if (!_isCurrentOutcome(current)) return;
-              notifier.returnToNext(current.id);
+              notifier.returnToNext(
+                current.id,
+                loggedMinutes: _loggedTimeController.minutesOf(),
+              );
             },
             enabled: !_resolutionInFlight,
             isPreviouslySelected: dispositions[current.id] == 'leave' &&
