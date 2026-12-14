@@ -231,7 +231,9 @@ final hasOpenSessionProvider = Provider<bool>((ref) {
 final lastClosedSessionRolloverTasksProvider =
     StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.focusSessionDao.watchLastClosedSessionRolloverTasks();
+  return db.focusSessionDao.watchLastClosedSessionRolloverTasks(
+    followUpDay: ref.watch(followUpDayProvider),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -631,6 +633,7 @@ final focusSessionPlanningIntroCountsProvider =
   final inbox = await db.captureDao.watchInbox().first;
   final review = await db.todoDao.getNeedsReview(
     actionlessReviewCutoff: ref.watch(actionlessReviewCutoffProvider)(),
+    followUpDay: localDayOf(ref.read(clockProvider)()),
   );
   return (inboxCount: inbox.length, reviewCount: review.length);
 });
@@ -1000,6 +1003,7 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
         // § Wizard: steps do not auto-skip).
         final items = await _db.todoDao.getNeedsReview(
           actionlessReviewCutoff: ref.read(actionlessReviewCutoffProvider)(),
+          followUpDay: localDayOf(ref.read(clockProvider)()),
         );
         if (!ref.mounted) return;
         // Batched person-tag lookup so the stale waiting-for card variant

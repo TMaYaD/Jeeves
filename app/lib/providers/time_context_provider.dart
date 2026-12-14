@@ -85,8 +85,17 @@ class TimeContextBoundaryTick extends Notifier<int> {
 final followUpDayProvider = Provider<DateTime>((ref) {
   ref.watch(timeContextBoundaryTickProvider);
   final now = ref.watch(clockProvider)();
-  return DateTime(now.year, now.month, now.day);
+  return localDayOf(now);
 });
+
+/// The user's local calendar day for a given instant — the day a **Follow-up**
+/// falls due on.
+///
+/// The reactive [followUpDayProvider] and the one-shot readers take the same
+/// day, so a read that does not wait for a Provider rebuild still answers
+/// with the user's local day rather than a UTC one.
+DateTime localDayOf(DateTime instant) =>
+    DateTime(instant.year, instant.month, instant.day);
 
 /// Outcome ids whose current Action's TimeContext is not satisfied right now.
 /// The Next List and Add to Plan hide these; every other surface ignores this

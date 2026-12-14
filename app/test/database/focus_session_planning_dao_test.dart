@@ -1452,6 +1452,64 @@ void main() {
       expect(tasks.map((t) => t.id), ['keep']);
     });
 
+    test('a carried-over wait is listed only once its Follow-up is due',
+        () async {
+      await _insertTodo(db, id: 'w', title: 'W');
+      // The Outcome waits on a Person, and its current Action names a
+      // from-date — the Follow-up.
+      await db.into(db.actions).insert(ActionsCompanion(
+            id: const Value('cur-w'),
+            outcomeId: const Value('w'),
+            userId: const Value(_userId),
+            actionText: const Value('the next move'),
+            role: const Value('current'),
+            createdAt: Value(DateTime(2026, 4, 29, 9)),
+          ));
+      await db.into(db.tags).insert(TagsCompanion(
+            id: const Value('tag-person'),
+            name: const Value('Trixy'),
+            type: const Value('person'),
+            userId: const Value(_userId),
+          ));
+      await db.into(db.todoTags).insert(TodoTagsCompanion(
+            id: const Value('tt-w'),
+            todoId: const Value('w'),
+            tagId: const Value('tag-person'),
+            userId: const Value(_userId),
+          ));
+      await db.actionDao.setTimeContext(
+        'cur-w',
+        TimeContext.create(fromDate: DateTime(2026, 5, 2))!,
+      );
+
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['w'],
+        now: DateTime(2026, 4, 29, 9, 0),
+      );
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'w': 'rollover'},
+        now: DateTime(2026, 4, 29, 17, 0),
+      );
+
+      // Before the Follow-up is due, the wait is not carried over.
+      final before = await db.focusSessionDao
+          .watchLastClosedSessionRolloverTasks(
+            followUpDay: DateTime(2026, 5, 1),
+          )
+          .first;
+      expect(before, isEmpty);
+
+      // On its Follow-up day it is.
+      final on = await db.focusSessionDao
+          .watchLastClosedSessionRolloverTasks(
+            followUpDay: DateTime(2026, 5, 2),
+          )
+          .first;
+      expect(on.map((t) => t.id), ['w']);
+    });
+
     test('re-emits when a session closes', () async {
       await _insertTodo(db, id: 'x', title: 'X');
       final stream =

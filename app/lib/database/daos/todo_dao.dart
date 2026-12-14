@@ -1044,7 +1044,7 @@ EXISTS (
  FROM actions
  WHERE actions.outcome_id = todos.id AND actions.role = 'done')''';
 
-  static const _needsReviewWhere = '''
+  static final _needsReviewWhere = '''
 done_at IS NULL
 AND intent = 'next'
 AND (
@@ -1060,7 +1060,8 @@ AND (
       WHERE tt.todo_id = todos.id AND tg.type = 'person'
     )
   )
-)''';
+)
+AND ${nextPersonArmSql('todos')}''';
 
   /// One-shot snapshot of **Next minus Waiting For**: the active next-action
   /// Outcomes that carry **no** person-typed tag.
@@ -1148,13 +1149,24 @@ AND (
   /// Outcome clarified at or after [actionlessReviewCutoff] stays out of it
   /// (one never clarified is always in). The DAO holds no clock, so the caller
   /// derives the cutoff from the planning period (`actionlessReviewCutoffProvider`).
+  ///
+  /// A delegated Outcome comes back to the daily queue only when its
+  /// **Follow-up** is due: the query applies Next's PersonBlocker arm
+  /// ([nextPersonArmSql]) with [followUpDay], so a wait whose Follow-up is
+  /// still in the future is not re-clarified every day. Without [followUpDay]
+  /// the arm still applies, against the local day.
   Future<List<Todo>> getNeedsReview({
     required DateTime actionlessReviewCutoff,
+    DateTime? followUpDay,
   }) {
+    final day = followUpDay ?? localToday();
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       'WHERE $_needsReviewWhere ORDER BY created_at',
-      variables: [Variable<String>(encodeInstant(actionlessReviewCutoff)!)],
+      variables: [
+        Variable<String>(encodeInstant(actionlessReviewCutoff)!),
+        Variable<String>(TimeContext.dateKey(day)),
+      ],
       readsFrom: {todos, todoTags, tags, actions},
     ).get().then((rows) => rows.map((r) => todos.map(r.data)).toList());
   }

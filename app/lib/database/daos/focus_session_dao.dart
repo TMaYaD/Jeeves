@@ -9,11 +9,12 @@ import 'package:uuid/enums.dart' show Namespace;
 import '../../sync/collection_codecs.dart';
 import '../../sync/ids.dart' show focusSessionTaskIdFor;
 import '../../models/time_choice.dart';
+import '../../models/time_context.dart';
 import '../gtd_database.dart';
 import 'action_dao.dart';
 import 'sprint_dao.dart' show SprintDao;
 import 'time_log_dao.dart' show TimeLogDao;
-import 'todo_dao.dart' show TodoDao;
+import 'todo_dao.dart' show TodoDao, localToday, nextPersonArmSql;
 
 part 'focus_session_dao.g.dart';
 
@@ -1060,19 +1061,35 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// shows only while no session is open. Re-emits when a session closes.
   /// Only Outcomes still on Next are listed: one Trashed, moved to
   /// Someday/Maybe, or completed since the rollover drops out.
-  Stream<List<Todo>> watchLastClosedSessionRolloverTasks() {
+  ///
+  /// When [followUpDay] is given the query also applies Next's PersonBlocker
+  /// arm ([nextPersonArmSql]): a wait is carried over only once its
+  /// **Follow-up** is due. The day binds one variable, after the two
+  /// `'rollover'` disposition literals. Without [followUpDay] the arm still
+  /// applies, against the local day.
+  Stream<List<Todo>> watchLastClosedSessionRolloverTasks({
+    DateTime? followUpDay,
+  }) {
+    final day = followUpDay ?? localToday();
     return customSelect(
       'SELECT $_todoColumnsSql FROM todos t WHERE t.id IN '
       '($_lastClosedRolloverTaskIdsSql) '
       "AND t.intent = 'next' "
-      "AND t.done_at IS NULL",
-      variables: [Variable('rollover'), Variable('rollover')],
+      "AND t.done_at IS NULL"
+      ' AND ${nextPersonArmSql('t')}',
+      variables: [
+        Variable('rollover'),
+        Variable('rollover'),
+        Variable<String>(TimeContext.dateKey(day)),
+      ],
       readsFrom: {
         focusSessions,
         focusSessionTasks,
         focusSessionDispositions,
         todos,
         attachedDatabase.actions,
+        attachedDatabase.todoTags,
+        attachedDatabase.tags,
       },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
