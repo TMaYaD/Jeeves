@@ -125,6 +125,43 @@ void main() {
     expect(await sublistOf('o1'), isNull);
   });
 
+  test('routing into a Sublist that has gone still lands the Outcome',
+      () async {
+    await insertOutcome('o1');
+
+    await service.clarifyToOutcome(
+      'o1',
+      to: RoutingKind.maybe,
+      sublist: const SublistChoice.sublist('sub-gone'),
+      userId: _userId,
+    );
+
+    final outcome = await db.todoDao.getTodo('o1');
+    expect(outcome!.intent, 'maybe',
+        reason: 'the route lands even though the Sublist is gone');
+    expect(await sublistOf('o1'), isNull,
+        reason: 'no link is written for a Sublist that is gone');
+  });
+
+  test('a Capture clarified into a Sublist that has gone still lands', () async {
+    await insertCapture('c1');
+
+    await service.clarifyCaptureToOutcome(
+      'c1',
+      to: RoutingKind.maybe,
+      userId: _userId,
+      title: 'Read a book',
+      sublist: const SublistChoice.sublist('sub-gone'),
+      outcomeId: 'o1',
+    );
+
+    final outcome = await db.todoDao.getTodo('o1');
+    expect(outcome!.intent, 'maybe',
+        reason: 'the route lands even though the Sublist is gone');
+    expect(await sublistOf('o1'), isNull,
+        reason: 'no link is written for a Sublist that is gone');
+  });
+
   test('an omitted choice leaves the Outcome where it was filed', () async {
     await sublist('sub-books', 'Books to read');
     await insertOutcome('o1');

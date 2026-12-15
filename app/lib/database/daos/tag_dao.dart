@@ -1084,15 +1084,16 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// Never touches `todos`, so it never stamps `last_clarified_at`: assigning a
   /// Sublist is Organising.
   ///
-  /// Silently returns without changes if [todoId] does not exist. Throws
-  /// [ArgumentError] if [sublistTagId] is not a Sublist.
+  /// Silently returns without changes if [todoId] does not exist, or if
+  /// [sublistTagId] names a Sublist that has gone. Throws [ArgumentError] if
+  /// [sublistTagId] names a Tag that exists but is not a Sublist.
   Future<void> setSublistOfOutcome(
       String todoId, String userId, String? sublistTagId) async {
     await attachedDatabase.capturing(() async {
       final todo = await (select(todos)..where((t) => t.id.equals(todoId)))
           .getSingleOrNull();
       if (todo == null) return;
-      await _requireSublistTag(sublistTagId);
+      if (!await _isLiveSublistTag(sublistTagId)) return;
       await _setExclusiveLink(
         todoId: todoId,
         userId: userId,
@@ -1113,11 +1114,14 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// A null [sublistTagId] moves the Outcomes back to the default list. An
   /// Outcome that holds no Sublist is already in the default list, so it is
   /// left alone.
+  ///
+  /// Throws [ArgumentError] if [sublistTagId] names a Tag that exists but is
+  /// not a Sublist.
   Future<Set<String>> setSublistForOutcomes(
       Set<String> outcomeIds, String? sublistTagId, String userId) async {
     final written = <String>{};
     await attachedDatabase.capturing(() async {
-      await _requireSublistTag(sublistTagId);
+      if (!await _isLiveSublistTag(sublistTagId)) return;
       final open = await attachedDatabase.todoDao.openOutcomeIds(outcomeIds);
       if (open.isEmpty) return;
       final sublistIds = await _tagIdsOfType(sublistTagType);
@@ -1184,15 +1188,26 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return holding;
   }
 
-  /// Throws [ArgumentError] unless [tagId] names a live Sublist.
+  /// Whether [tagId] names a live Sublist.
   ///
-  /// A null [tagId] is the default list, and there is nothing to check.
-  Future<void> _requireSublistTag(String? tagId) async {
-    if (tagId == null) return;
+  /// A null [tagId] is the default list, and there is nothing to check: it is
+  /// a choice like any other.
+  ///
+  /// False means the Sublist is gone: another Device deleted it and its sync
+  /// landed, or a fold by (name, type) removed the loser. That is a race, not
+  /// a mistake, so the write is skipped and the Outcome is left where it is —
+  /// the same as the Folder writer skips a Folder that has gone.
+  ///
+  /// Throws [ArgumentError] for a Tag that exists but is not a Sublist: that
+  /// is the caller's mistake, not a race.
+  Future<bool> _isLiveSublistTag(String? tagId) async {
+    if (tagId == null) return true;
     final tag = await _tagOfTypeOrNull(tagId);
-    if (tag == null || tag.type != sublistTagType) {
+    if (tag == null) return false;
+    if (tag.type != sublistTagType) {
       throw ArgumentError.value(tagId, 'sublistTagId', 'is not a sublist tag');
     }
+    return true;
   }
 
   // ── Bulk Organising (list multi-select) ────────────────────────────────────

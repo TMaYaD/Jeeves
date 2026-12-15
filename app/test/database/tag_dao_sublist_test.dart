@@ -142,6 +142,37 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('a Sublist that has gone writes nothing', () async {
+      await outcome('o1');
+      await sublist('books', 'Books to read');
+
+      // The Sublist is deleted on another Device and its sync lands between
+      // the picker opening and the write.
+      await db.tagDao.deleteTag('books');
+
+      await db.tagDao.setSublistOfOutcome('o1', _userId, 'books');
+
+      expect(await db.select(db.todoTags).get(), isEmpty,
+          reason: 'a Sublist that is gone writes no link');
+    });
+
+    test('a write to a Sublist that has gone leaves the Outcome where it is',
+        () async {
+      await outcome('o1');
+      await sublist('books', 'Books to read');
+      await sublist('trips', 'Trips to take');
+      await db.tagDao.setSublistOfOutcome('o1', _userId, 'books');
+
+      // The Sublist is deleted on another Device and its sync lands between
+      // the picker opening and the write.
+      await db.tagDao.deleteTag('trips');
+
+      await db.tagDao.setSublistOfOutcome('o1', _userId, 'trips');
+
+      expect(await sublistLinksOf('o1'), ['books'],
+          reason: 'the write to a Sublist that is gone touches nothing');
+    });
   });
 
   group('a Sublist is Organising, not clarifying', () {
@@ -203,6 +234,25 @@ void main() {
       expect(written, {'o1', 'o2'});
       expect(await sublistLinksOf('o1'), ['books']);
       expect(await sublistLinksOf('o2'), ['books']);
+    });
+
+    test('a bulk assignment to a Sublist that has gone writes nothing',
+        () async {
+      await outcome('o1');
+      await outcome('o2');
+      await sublist('books', 'Books to read');
+
+      // The Sublist is deleted on another Device and its sync lands between
+      // the picker opening and the write.
+      await db.tagDao.deleteTag('books');
+
+      final written =
+          await db.tagDao.setSublistForOutcomes({'o1', 'o2'}, 'books', _userId);
+
+      expect(written, isEmpty,
+          reason: 'a Sublist that is gone writes no Outcome');
+      expect(await db.select(db.todoTags).get(), isEmpty,
+          reason: 'the bulk write authors no link');
     });
 
     test('a bulk clear moves every Outcome back to the default list',
