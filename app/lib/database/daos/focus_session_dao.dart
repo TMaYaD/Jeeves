@@ -1247,7 +1247,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// engaged with it" means: a stint that ran from 17:00 to 17:50 was
   /// engagement until 17:50, so a session that passed the Outcome over at
   /// 17:40 did not pass it over. A stint typed by hand (issue #1347) ends when
-  /// it is written, so logging time by hand moves the floor to that moment.
+  /// it is written — or earlier, when an open stint had already started,
+  /// because a hand-written stint waits for an open stint rather than
+  /// overlapping it. Logging time by hand therefore moves the floor to that
+  /// moment at the latest.
   ///
   /// Next's own membership rule is the PersonBlocker arm
   /// ([nextPersonArmSql]): a wait counts as Bypassed only once its
