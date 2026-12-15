@@ -1178,6 +1178,15 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// signals by `recorded_at`. Timestamps are ISO-8601 UTC text, so they order
   /// lexicographically. The empty string is "no floor".
   ///
+  /// A TimeLog counts by the moment the engagement **ended** — its `ended_at`,
+  /// or its `started_at` while it is still open. That is the reading the other
+  /// two arms take (a completed Action counts by its `done_at`, a Bypassed
+  /// decision by its `decided_at`), and it is what "since the user last
+  /// engaged with it" means: a stint that ran from 17:00 to 17:50 was
+  /// engagement until 17:50, so a session that passed the Outcome over at
+  /// 17:40 did not pass it over. A stint typed by hand (issue #1347) ends when
+  /// it is written, so logging time by hand moves the floor to that moment.
+  ///
   /// Next's own membership rule is the PersonBlocker arm
   /// ([nextPersonArmSql]): a wait counts as Bypassed only once its
   /// **Follow-up** is due, and an Outcome that waits on no Person always
@@ -1187,7 +1196,7 @@ SELECT f.task_id AS id, COUNT(DISTINCT p.session_id) AS pass_count
 FROM (
   SELECT t.id AS task_id,
     MAX(
-      COALESCE((SELECT MAX(tl.started_at) FROM time_logs tl
+      COALESCE((SELECT MAX(COALESCE(tl.ended_at, tl.started_at)) FROM time_logs tl
                 WHERE tl.task_id = t.id), ''),
       COALESCE((SELECT MAX(a.done_at) FROM actions a
                 WHERE a.outcome_id = t.id AND a.role = 'done'

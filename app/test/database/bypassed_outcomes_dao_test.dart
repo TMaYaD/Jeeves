@@ -304,6 +304,41 @@ void main() {
           );
       expect(await db.focusSessionDao.getBypassedOutcomes(3), isEmpty);
     });
+
+    test('the floor is when the engagement ended: a session that passed the '
+        'Outcome over during the stint did not pass it over', () async {
+      await outcome('o');
+      // Two sessions passed it over before the user worked on it, and one
+      // after. The middle session opened while the user was working on the
+      // Outcome, so it did not pass it over.
+      Future<String> passOverAt(DateTime at) async {
+        final id = await db.focusSessionDao.openSession(
+          userId: _userId,
+          taskIds: [],
+          skippedTaskIds: {'o'},
+          now: at,
+        );
+        await db.focusSessionDao.closeSession(sessionId: id, now: at);
+        return id;
+      }
+
+      await passOverAt(DateTime.utc(2030, 1, 10, 9));
+      await passOverAt(DateTime.utc(2030, 1, 10, 10));
+      // The user typed 40 minutes on the Outcome at 15:00, so the engagement
+      // ran from 14:20 to 15:00.
+      await db.capturing(() => db.timeLogDao.applyManualTimeLog(
+            outcomeId: 'o',
+            minutes: 40,
+            ts: DateTime.utc(2030, 1, 10, 15),
+          ));
+      await passOverAt(DateTime.utc(2030, 1, 10, 14, 30));
+      await passOverAt(DateTime.utc(2030, 1, 10, 16));
+
+      // Only the session after the stint counts, so the Outcome is not
+      // Bypassed: the stint is engagement until it ended.
+      expect(await db.focusSessionDao.getBypassedOutcomes(2), isEmpty);
+      expect(await db.focusSessionDao.getBypassedOutcomes(1), hasLength(1));
+    });
   });
 
   test('deleteOutcome removes and tombstones the Bypassed rows', () async {
