@@ -192,6 +192,18 @@ void main() {
     await _settle(tester);
   }
 
+  /// The Select all / Deselect all box in the bar.
+  Finder selectAllBox() => find.descendant(
+        of: find.byKey(const Key('bulk_add_select_all')),
+        matching: find.byType(Checkbox),
+      );
+
+  /// The tick box of one row.
+  Finder rowBox(String todoId) => find.descendant(
+        of: find.byKey(Key('bulk_add_row_$todoId')),
+        matching: find.byType(Checkbox),
+      );
+
   testWidgets('only the open Outcomes are listed', (tester) async {
     await openPage(tester);
     expect(find.text('Paint the fence'), findsOneWidget);
@@ -330,6 +342,120 @@ void main() {
     expect(find.byKey(const Key('bulk_add_search')), findsNothing);
   });
 
+  testWidgets('Select all and Deselect all act only on the rows the filter shows',
+      (tester) async {
+    // Two more low-energy Outcomes, so the filter leaves three tickable rows.
+    final created = DateTime.utc(2026, 7, 28, 10);
+    for (final (id, title) in const [
+      ('o6', 'Paint the shed'),
+      ('o7', 'Paint the gate'),
+    ]) {
+      await db.into(db.todos).insert(TodosCompanion(
+            id: Value(id),
+            title: Value(title),
+            intent: const Value('next'),
+            energyLevel: const Value('low'),
+            userId: const Value(_userId),
+            createdAt: Value(created),
+            updatedAt: Value(created),
+          ));
+    }
+
+    await openPage(tester);
+
+    // Two Outcomes are ticked: one the filter will hide (a) and one it will
+    // leave on show (c).
+    await tester.tap(find.text('Order the seeds'));
+    await _settle(tester);
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('energy_filter_low')));
+    await _settle(tester);
+    await closeSidebar(tester);
+
+    // The rows on show are b, c and d. The ticked one (a) is hidden.
+    expect(find.text('Paint the shed'), findsOneWidget);
+    expect(find.text('Paint the fence'), findsOneWidget);
+    expect(find.text('Paint the gate'), findsOneWidget);
+    expect(find.text('Order the seeds'), findsNothing);
+    expect(find.text('Fix the tap'), findsNothing);
+
+    // The box shows a dash: one of the three rows on show is ticked.
+    expect(tester.widget<Checkbox>(selectAllBox()).value, isNull);
+    expect(find.text('Select all'), findsOneWidget);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    // Select all ticks the rows on show and leaves the hidden tick alone.
+    await tester.tap(find.text('Select all'));
+    await _settle(tester);
+    expect(find.text('4 selected'), findsOneWidget);
+    expect(tester.widget<Checkbox>(selectAllBox()).value, isTrue);
+    expect(find.text('Deselect all'), findsOneWidget);
+    expect(tester.widget<Checkbox>(rowBox('o6')).value, isTrue);
+    expect(tester.widget<Checkbox>(rowBox('o7')).value, isTrue);
+
+    // Deselect all unticks the rows on show and leaves the hidden tick alone.
+    await tester.tap(find.text('Deselect all'));
+    await _settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(tester.widget<Checkbox>(selectAllBox()).value, isFalse);
+    expect(find.text('Select all'), findsOneWidget);
+
+    // The Add writes the hidden tick as well.
+    await tester.tap(find.byKey(const Key('bulk_add_confirm')));
+    await _settle(tester);
+    expect(await tagIdsOf('o2'), {'proj'});
+    expect(await tagIdsOf('o1'), isEmpty);
+    expect(await tagIdsOf('o6'), isEmpty);
+    expect(await tagIdsOf('o7'), isEmpty);
+  });
+
+  testWidgets('an Outcome already in the target is not counted by Select all',
+      (tester) async {
+    await openPage(tester);
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    await tester.tap(find.text('Order the seeds'));
+    await _settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    // Every row on show that can be ticked is ticked, so the box says so.
+    // The Outcome already in the target is not one of them: it cannot be
+    // ticked, so it does not count.
+    expect(tester.widget<Checkbox>(selectAllBox()).value, isTrue);
+    expect(find.text('Deselect all'), findsOneWidget);
+
+    await tester.tap(find.text('Deselect all'));
+    await _settle(tester);
+    expect(find.text('0 selected'), findsOneWidget);
+
+    // The Outcome already in the target keeps its own tick.
+    final already = tester.widget<Checkbox>(rowBox('o3'));
+    expect(already.value, isTrue);
+    expect(already.onChanged, isNull);
+  });
+
+  testWidgets('the Select all control is off when no row can be ticked',
+      (tester) async {
+    await openPage(tester);
+
+    // A search that matches nothing leaves no row on show.
+    await tester.enterText(
+        find.byKey(const Key('bulk_add_search')), 'nothing matches this');
+    await _settle(tester);
+    expect(tester.widget<Checkbox>(selectAllBox()).onChanged, isNull);
+
+    // The one row on show is already in the target, so none can be ticked.
+    await tester.enterText(find.byKey(const Key('bulk_add_search')), 'tap');
+    await _settle(tester);
+    expect(find.text('Fix the tap'), findsOneWidget);
+    expect(tester.widget<Checkbox>(selectAllBox()).onChanged, isNull);
+  });
+
   testWidgets('a list that is loading takes no new tick', (tester) async {
     await openPage(tester);
 
@@ -347,9 +473,8 @@ void main() {
       matching: find.byType(Checkbox),
     ));
     expect(checkbox.onChanged, isNull);
-    final selectAll = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, 'Select all'));
-    expect(selectAll.onPressed, isNull);
+    // The Select all control is off for the same reason.
+    expect(tester.widget<Checkbox>(selectAllBox()).onChanged, isNull);
 
     // The new result arrives, and the rows can be ticked again.
     await _settle(tester);
@@ -359,6 +484,7 @@ void main() {
       matching: find.byType(Checkbox),
     ));
     expect(ticked.onChanged, isNotNull);
+    expect(tester.widget<Checkbox>(selectAllBox()).onChanged, isNotNull);
   });
 
   testWidgets('a page opened directly goes to the Inbox when Back is tapped',
