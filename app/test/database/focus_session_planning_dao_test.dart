@@ -13,6 +13,9 @@ import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
+import 'package:jeeves/sync/collection_codecs.dart';
+import 'package:jeeves/sync/domain_op_capture.dart';
+import '../sync/harness/fault_injecting_store.dart';
 import '../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -35,6 +38,7 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   addOutcomeToPlanTests();
+  addOutcomesToPlanTests();
 
   // ---------------------------------------------------------------------------
   // openSession
@@ -2223,6 +2227,160 @@ void addOutcomeToPlanTests() {
             .addOutcomeToPlan(sessionId: sessionId, taskId: 'a', now: at),
         throwsStateError,
       );
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// addOutcomesToPlan (issue #1365)
+// ---------------------------------------------------------------------------
+
+void addOutcomesToPlanTests() {
+  group('FocusSessionDao — addOutcomesToPlan', () {
+    late GtdDatabase db;
+    final at = DateTime.utc(2026, 11, 16, 10);
+
+    setUp(() {
+      // The rollback test opens a second store beside this one.
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      db = _openInMemory();
+    });
+    tearDown(() async => db.close());
+
+    test('adds every Outcome in the order given, each marked as added',
+        () async {
+      await _insertTodo(db, id: 'a', title: 'A');
+      await _insertTodo(db, id: 'b', title: 'B');
+      await _insertTodo(db, id: 'c', title: 'C');
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['a']);
+
+      final added = await db.focusSessionDao.addOutcomesToPlan(
+        sessionId: sessionId,
+        taskIds: ['b', 'c'],
+        now: at,
+      );
+
+      expect(added, 2);
+      final rows = await (db.select(db.focusSessionTasks)
+            ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+          .get();
+      expect(rows.map((r) => (r.taskId, r.position)),
+          [('a', 0), ('b', 1), ('c', 2)]);
+      expect(rows[0].addedDuringExecutionAt, isNull);
+      expect(rows[1].addedDuringExecutionAt!.isAtSameMomentAs(at), isTrue);
+      expect(rows[2].addedDuringExecutionAt!.isAtSameMomentAs(at), isTrue);
+      expect(
+          await db.focusSessionDao
+              .watchActiveSessionAddedDuringExecutionTaskIds()
+              .first,
+          {'b', 'c'});
+    });
+
+    test('skips a member and counts only those that joined', () async {
+      await _insertTodo(db, id: 'a', title: 'A');
+      await _insertTodo(db, id: 'b', title: 'B');
+      await _insertTodo(db, id: 'c', title: 'C');
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['a']);
+
+      final added = await db.focusSessionDao.addOutcomesToPlan(
+        sessionId: sessionId,
+        taskIds: ['a', 'b'],
+        now: at,
+      );
+
+      expect(added, 1);
+      final rows = await (db.select(db.focusSessionTasks)
+            ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+          .get();
+      expect(rows.map((r) => r.taskId), ['a', 'b']);
+      expect(rows[0].addedDuringExecutionAt, isNull);
+      expect(rows[1].addedDuringExecutionAt!.isAtSameMomentAs(at), isTrue);
+    });
+
+    test('refuses a closed session and writes nothing', () async {
+      await _insertTodo(db, id: 'a', title: 'A');
+      final sessionId =
+          await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      await expectLater(
+        db.focusSessionDao.addOutcomesToPlan(
+          sessionId: sessionId,
+          taskIds: ['a'],
+          now: at,
+        ),
+        throwsStateError,
+      );
+      expect(await db.select(db.focusSessionTasks).get(), isEmpty);
+    });
+
+    test('refuses a closed session even when no Outcome is asked for',
+        () async {
+      final sessionId =
+          await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      await expectLater(
+        db.focusSessionDao.addOutcomesToPlan(
+          sessionId: sessionId,
+          taskIds: [],
+          now: at,
+        ),
+        throwsStateError,
+      );
+      expect(await db.select(db.focusSessionTasks).get(), isEmpty);
+    });
+
+    test('adds nothing for an empty request on an open session', () async {
+      final sessionId =
+          await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
+
+      final added = await db.focusSessionDao.addOutcomesToPlan(
+        sessionId: sessionId,
+        taskIds: [],
+        now: at,
+      );
+
+      expect(added, 0);
+      expect(await db.select(db.focusSessionTasks).get(), isEmpty);
+    });
+
+    test('rolls the whole batch back when a later Outcome cannot be written',
+        () async {
+      // A storage fault on the second Plan row, as a full disk would give:
+      // the first Outcome's row lands, the second's raises, so the batch must
+      // leave neither behind.
+      final faults = FaultInjectingInterceptor();
+      final capture = RecordingDomainOpCapture();
+      final faultedDb = GtdDatabase(
+        NativeDatabase.memory().interceptWith(faults),
+        opCapture: capture,
+      );
+      addTearDown(faultedDb.close);
+      await _insertTodo(faultedDb, id: 'a', title: 'A');
+      await _insertTodo(faultedDb, id: 'b', title: 'B');
+      final sessionId = await faultedDb.focusSessionDao
+          .openSession(userId: _userId, taskIds: []);
+      capture.clear();
+
+      faults.failNthInsertInto('focus_session_tasks', 2);
+
+      await expectLater(
+        faultedDb.focusSessionDao.addOutcomesToPlan(
+          sessionId: sessionId,
+          taskIds: ['a', 'b'],
+          now: at,
+        ),
+        throwsA(isA<SqliteException>()),
+      );
+      expect(faults.firedCount, 1, reason: 'the fault was reached');
+
+      expect(await faultedDb.select(faultedDb.focusSessionTasks).get(), isEmpty,
+          reason: 'the first Outcome went back with the second\'s failure');
+      expect(capture.forCollection(focusSessionTasksCollection), isEmpty,
+          reason: 'a rolled-back batch authors no op');
     });
   });
 }

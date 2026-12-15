@@ -1349,6 +1349,35 @@ void main() {
           containsAll(collectionCodecs[focusSessionTasksCollection]!.columns.keys));
     });
 
+    test('addOutcomesToPlan captures one Plan entry per Outcome, in order',
+        () async {
+      final planned = await seedOutcome(id: 'planned-1', title: 'Planned');
+      final first = await seedOutcome(id: 'first-1', title: 'First');
+      final second = await seedOutcome(id: 'second-1', title: 'Second');
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: [planned], now: _ts);
+      capture.clear();
+      final added = await db.focusSessionDao.addOutcomesToPlan(
+        sessionId: sessionId,
+        taskIds: [first, second],
+        now: _ts,
+      );
+      expect(added, 2);
+      final ops = capture.forCollection(focusSessionTasksCollection);
+      expect(ops, hasLength(2));
+      expect(ops[0].entityId, focusSessionTaskIdFor(sessionId, first));
+      expect(ops[0].fields['position'], 1);
+      expect(ops[0].fields['added_during_execution_at'], isNotNull);
+      expect(ops[1].entityId, focusSessionTaskIdFor(sessionId, second));
+      expect(ops[1].fields['position'], 2);
+      expect(ops[1].fields['added_during_execution_at'], isNotNull);
+      // Every codec field is authored, as the one-at-a-time add does.
+      for (final op in ops) {
+        expect(op.fields.keys.toSet(),
+            containsAll(collectionCodecs[focusSessionTasksCollection]!.columns.keys));
+      }
+    });
+
     test('openSession writes a time set during planning with the Plan row',
         () async {
       final pinned = await seedOutcome(id: 'pinned-1', title: 'Pinned');

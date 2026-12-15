@@ -126,7 +126,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('add_to_plan_row_later')));
     await tester.pump();
     expect(find.byKey(const Key('add_to_plan_warning')), findsNothing);
-    expect(find.text('Add'), findsOneWidget);
+    expect(find.text('Add 1'), findsOneWidget);
+    // The ticked row shows a ticked box.
+    final laterBox = find.descendant(
+        of: find.byKey(const ValueKey('add_to_plan_row_later')),
+        matching: find.byType(Checkbox));
+    expect(laterBox, findsOneWidget);
+    expect(tester.widget<Checkbox>(laterBox).value, isTrue);
 
     await tester.tap(find.byKey(const Key('add_to_plan_confirm')));
     await settleWithRealAsync(tester);
@@ -161,13 +167,122 @@ void main() {
       tester.widget<Text>(warning).data,
       contains('Estimates total 2h 30m; 2h remain.'),
     );
-    expect(find.text('Add anyway'), findsOneWidget);
+    expect(find.text('Add 1 anyway'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('add_to_plan_confirm')));
     await settleWithRealAsync(tester);
 
     expect(_nowRowTitle('Outcome later'), findsOneWidget);
     expect(find.byType(AddedDuringTheDayTag), findsOneWidget);
+
+    await _dispose(tester);
+  });
+
+  testWidgets('ticks several, one found by search, and adds them all',
+      (tester) async {
+    await _insertOutcome(db, 'third', estimate: 25);
+    await _insertOutcome(db, 'dream', intent: 'maybe');
+    await _openAddScreen(tester, db, now: _sessionStart);
+
+    // Nothing ticked: the button is disabled and reads "Add".
+    final confirm = find.byKey(const Key('add_to_plan_confirm'));
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    expect(find.text('Add'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_later')));
+    await tester.pump();
+    expect(find.text('Add 1'), findsOneWidget);
+
+    // A search that hides the ticked Outcome keeps the tick.
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), 'dream');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('add_to_plan_row_later')), findsNothing);
+    expect(find.text('Add 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_dream')));
+    await tester.pump();
+    expect(find.text('Add 2'), findsOneWidget);
+
+    // Clearing the search brings the ticked Outcome back, still ticked.
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), '');
+    await tester.pump();
+    final laterBox = find.descendant(
+        of: find.byKey(const ValueKey('add_to_plan_row_later')),
+        matching: find.byType(Checkbox));
+    expect(laterBox, findsOneWidget);
+    expect(tester.widget<Checkbox>(laterBox).value, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_third')));
+    await tester.pump();
+    expect(find.text('Add 3'), findsOneWidget);
+
+    // A tap toggles: untick, then tick again.
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_third')));
+    await tester.pump();
+    expect(find.text('Add 2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_third')));
+    await tester.pump();
+    expect(find.text('Add 3'), findsOneWidget);
+
+    await tester.tap(confirm);
+    await settleWithRealAsync(tester);
+
+    // Back on Now: all three are on the Plan, each marked as added today.
+    expect(_nowRowTitle('Outcome later'), findsOneWidget);
+    expect(_nowRowTitle('Outcome third'), findsOneWidget);
+    expect(_nowRowTitle('Outcome dream'), findsOneWidget);
+    expect(find.byType(AddedDuringTheDayTag), findsNWidgets(3));
+
+    await _dispose(tester);
+  });
+
+  testWidgets('the note totals every ticked estimate', (tester) async {
+    await _insertOutcome(db, 'third', estimate: 25);
+    await _insertOutcome(db, 'dream', intent: 'maybe');
+    // 6 hours into the 8-hour day: 120 minutes remain, 60 of them planned.
+    final lateInDay = _sessionStart.add(const Duration(hours: 6));
+    await _openAddScreen(tester, db, now: lateInDay);
+
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_later')));
+    await tester.pump();
+    expect(find.byKey(const Key('add_to_plan_warning')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_third')));
+    await tester.pump();
+    expect(find.byKey(const Key('add_to_plan_warning')), findsNothing);
+
+    // 'dream' carries no estimate, so it counts at the 10-minute default.
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), 'dream');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_dream')));
+    await tester.pump();
+
+    final warning = find.byKey(const Key('add_to_plan_warning'));
+    expect(warning, findsOneWidget);
+    expect(
+      tester.widget<Text>(warning).data,
+      contains('Estimates total 2h 5m; 2h remain.'),
+    );
+    expect(tester.widget<Text>(warning).data, contains('them'));
+    // The note advises; it never blocks the add.
+    expect(find.text('Add 3 anyway'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('add_to_plan_confirm')))
+          .onPressed,
+      isNotNull,
+    );
+
+    // Untick, and the note goes with it.
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_dream')));
+    await tester.pump();
+    expect(find.byKey(const Key('add_to_plan_warning')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('add_to_plan_confirm')));
+    await settleWithRealAsync(tester);
+
+    expect(_nowRowTitle('Outcome later'), findsOneWidget);
+    expect(_nowRowTitle('Outcome third'), findsOneWidget);
+    expect(find.byType(AddedDuringTheDayTag), findsNWidgets(2));
 
     await _dispose(tester);
   });
