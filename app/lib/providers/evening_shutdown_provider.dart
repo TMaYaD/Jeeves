@@ -358,10 +358,15 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     if (state.startedSessionId == session.id) return;
     // A different session is a new performance, so its Habits step and its
     // "anything else" question are both owed.
+    //
+    // The held off-Plan times go with it. They were stated for the session
+    // that closed without this device's Close Day, so writing them later
+    // would put yesterday's work on today's session.
     state = state.copyWith(
       startedSessionId: session.id,
       habitsStepDone: false,
       anythingElseStepDone: false,
+      heldOffPlanTimes: const {},
     );
   }
 

@@ -780,19 +780,27 @@ void main() {
     });
 
     test('a new session resets the question', () async {
+      await _insertTodo(db, id: 'X');
       final notifier = container.read(eveningShutdownProvider.notifier);
       await _openSessionWith(db, []);
       await notifier.markStarted();
       notifier.finishAnythingElseStep();
+      notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
       expect(container.read(eveningShutdownProvider).anythingElseStepDone, isTrue);
+      expect(container.read(eveningShutdownProvider).heldOffPlanTimes,
+          hasLength(1));
 
       // A different session is a new performance: the question is owed again.
+      // The session that was open closed without this device's Close Day, so
+      // the time the user stated belongs to that day and must not be written
+      // on the next one.
       await db.focusSessionDao.closeSession(
           sessionId: (await db.focusSessionDao.getActiveSession())!.id);
       await _openSessionWith(db, []);
       await notifier.markStarted();
 
       expect(container.read(eveningShutdownProvider).anythingElseStepDone, isFalse);
+      expect(container.read(eveningShutdownProvider).heldOffPlanTimes, isEmpty);
     });
 
     test('closeDay writes the held entries as closed stints, and resets the '
