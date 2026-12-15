@@ -115,6 +115,24 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// next, and never written twice.
   final TextEditingController _loggedTimeController = TextEditingController();
 
+  /// The card's words for a stint that could not be written.
+  static const _notSavedReason =
+      'The time could not be saved, so this Outcome was not marked done.';
+
+  /// The card's words for minutes that are already on the Outcome.
+  static const _alreadyLoggedReason =
+      'This Outcome already has time logged for this session, so no more '
+      'time was logged.';
+
+  /// Why the last Done refused the minutes, in the card's own words.
+  ///
+  /// The reason outlives the tap that produced it. A SnackBar would dismiss
+  /// itself, and the verdict sheet covers it, so a reason the user has to
+  /// read is said on the card, beside the minutes it is about. It goes when
+  /// the minutes change, when the Outcome changes, and when a Done goes
+  /// through.
+  String? _loggedTimeRefusal;
+
   @override
   void dispose() {
     _loggedTimeController.dispose();
@@ -140,9 +158,21 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
 
   /// Rebuilds when the field's value changes, so the Done button knows
   /// whether the field holds a value it has to refuse.
+  ///
+  /// A new value is a new attempt, so the reason for the last refusal goes
+  /// with it: it was about the minutes as they were.
   void _onLoggedTimeChanged() {
     if (!mounted) return;
-    setState(() {});
+    setState(() {
+      _loggedTimeRefusal = null;
+    });
+  }
+
+  /// Says why the last Done refused the minutes, or forgets the reason.
+  void _setRefusalReason(String? reason) {
+    if (!mounted) return;
+    if (_loggedTimeRefusal == reason) return;
+    setState(() => _loggedTimeRefusal = reason);
   }
 
   /// Same two writes as the session screen's Done: complete the current Action,
@@ -159,16 +189,18 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// Minutes that cannot be written are refused too, and the card says which
   /// way it went. The Outcome may be gone from the store since the snapshot
   /// was taken, and then there is no Action to hold the stint: the field keeps
-  /// the minutes and no verdict sheet floats. A repeated Done may find the
-  /// minutes already on the Outcome, written for this session by an earlier
-  /// Done: the sheet floats as it does for any other Done, and the field
-  /// starts empty again.
+  /// the minutes, the card says the time was not saved, and no verdict sheet
+  /// floats. A repeated Done may find the minutes already on the Outcome,
+  /// written for this session by an earlier Done: the sheet floats as it does
+  /// for any other Done, the field starts empty again, and the card says why
+  /// no more time was logged.
   Future<void> _done(Todo todo) async {
     if (!_isCurrentOutcome(todo)) return;
     if (_loggedTimeTooLong) return;
     if (!_beginResolution()) return;
     try {
       final minutes = _loggedTimeController.minutesOf();
+      var alreadyLogged = false;
       try {
         await ref.read(clarificationServiceProvider).completeCurrentAction(
               todo.id,
@@ -178,28 +210,27 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         if (!mounted) return;
         if (!refusal.alreadyLogged) {
           // Nothing was completed: the minutes stay in the field, so the user
-          // can see what was not saved, and no verdict sheet floats.
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('The time could not be saved, so this Outcome was '
-                  'not marked done.'),
-            ),
-          );
+          // can see what was not saved, and the card says why beside them.
+          _setRefusalReason(_notSavedReason);
           return;
         }
         // The Outcome was completed by an earlier Done and its verdict is
         // still owed, so the sheet floats as it does for any other Done. The
         // minutes are already on the Outcome, so the field starts empty.
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('This Outcome already has time logged for this '
-                'session, so no more time was logged.'),
-          ),
-        );
+        alreadyLogged = true;
       }
       if (!mounted) return;
-      // The minutes are written; the field starts empty for the next Outcome.
+      // The minutes are written, or were already on the Outcome; either way
+      // the field starts empty for the next Outcome.
       _clearLoggedTime();
+      if (alreadyLogged) {
+        // The card says why no more time was logged, and keeps saying it:
+        // the sheet covers the card while it is up.
+        _setRefusalReason(_alreadyLoggedReason);
+      } else {
+        // The minutes went through, so no reason is left over.
+        _setRefusalReason(null);
+      }
       // Ritual state follows the committed write, not the sheet's result: a
       // dismissal while the write is pending resolves the sheet to null yet
       // the verdict still lands.
@@ -325,6 +356,8 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       (previous, next) {
         if (previous?.current?.id == next.current?.id) return;
         _clearLoggedTime();
+        // The reason was about the Outcome the cursor has left.
+        _setRefusalReason(null);
       },
     );
 
@@ -425,6 +458,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
               // The field's value decides whether Done can take it, so the
               // card rebuilds when the value changes.
               onChanged: (_) => _onLoggedTimeChanged(),
+              // Why the last Done refused: on the card, beside the minutes it
+              // is about, where it outlives the tap that produced it.
+              message: _loggedTimeRefusal,
             ),
           ),
           const SizedBox(height: 10),

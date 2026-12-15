@@ -19,11 +19,16 @@ void main() {
     WidgetTester tester, {
     TextEditingController? controller,
     ValueChanged<int?>? onChanged,
+    String? message,
   }) async {
     final owned = controller ?? TextEditingController();
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: LoggedTimeField(controller: owned, onChanged: onChanged),
+        body: LoggedTimeField(
+          controller: owned,
+          onChanged: onChanged,
+          message: message,
+        ),
       ),
     ));
     return owned;
@@ -106,6 +111,22 @@ void main() {
       await tester.pump();
 
       expect(controller.text, '60');
+    });
+  });
+
+  group('a message', () {
+    testWidgets('is said under the field', (tester) async {
+      await pumpField(tester, message: 'The time could not be saved.');
+
+      expect(find.byKey(const Key('logged_time_message')), findsOneWidget);
+      expect(find.text('The time could not be saved.'), findsOneWidget,
+          reason: 'the reason is on the card, not in a SnackBar');
+    });
+
+    testWidgets('is not said when there is none', (tester) async {
+      await pumpField(tester);
+
+      expect(find.byKey(const Key('logged_time_message')), findsNothing);
     });
   });
 

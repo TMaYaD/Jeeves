@@ -351,11 +351,21 @@ void main() {
         expect(await logs(tester), isEmpty,
             reason: 'no stint is written for an Outcome that is gone');
         expect(find.textContaining('could not be saved'), findsOneWidget,
-            reason: 'the step says the time was not saved');
+            reason: 'the card says the time was not saved');
+        expect(find.byKey(const Key('logged_time_message')), findsOneWidget,
+            reason: 'the reason is on the card, beside the field it is about');
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'the reason is not in a SnackBar, which dismisses itself');
         expect(fieldText(tester), '30',
             reason: 'the minutes stay in the field');
         expect(find.text('Outcome achieved'), findsNothing,
             reason: 'no verdict sheet floats, because nothing was completed');
+
+        // A new value is a new attempt, so the reason for the last refusal
+        // goes with the minutes it was about.
+        await typeMinutes(tester, '45');
+        expect(find.byKey(const Key('logged_time_message')), findsNothing,
+            reason: 'the reason was about the minutes as they were');
       } finally {
         await unmount(tester);
       }
@@ -380,13 +390,22 @@ void main() {
         await _tapVisible(tester, find.text('Done'));
 
         expect(find.textContaining('already has time logged'), findsOneWidget,
-            reason: 'the step says the minutes are already on the Outcome');
+            reason: 'the card says the minutes are already on the Outcome');
         expect(await logs(tester), hasLength(1),
             reason: 'the replay writes no second stint');
         expect(fieldText(tester), isEmpty,
             reason: 'the field starts empty again');
         expect(find.text('Outcome achieved'), findsOneWidget,
             reason: 'the verdict sheet floats, because the Outcome is done');
+
+        // The sheet covers the card while it is up. Dismissed, the reason is
+        // still on the card — a SnackBar would have gone with itself.
+        await tester.tapAt(const Offset(10, 10));
+        await settleWithRealAsync(tester);
+        expect(find.byKey(const Key('logged_time_message')), findsOneWidget,
+            reason: 'the reason outlives the sheet that covered it');
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'the reason is not in a SnackBar, which dismisses itself');
       } finally {
         await unmount(tester);
       }

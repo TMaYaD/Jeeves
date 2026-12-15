@@ -45,12 +45,18 @@ extension LoggedTimeMinutes on TextEditingController {
 /// never written: [isOverCeiling] tells a caller that would write it, so it
 /// can refuse the value in the field's own words rather than drop the
 /// minutes without a word.
+///
+/// [message] is a line under the field for the caller's own words about the
+/// value — why a write was refused, say. It belongs to the card: a SnackBar
+/// dismisses itself, and a sheet can cover it, so a reason that has to be
+/// read is said where the minutes are.
 class LoggedTimeField extends StatefulWidget {
   const LoggedTimeField({
     super.key,
     this.controller,
     this.onChanged,
     this.enabled = true,
+    this.message,
   });
 
   /// The controller the field writes into.
@@ -66,6 +72,13 @@ class LoggedTimeField extends StatefulWidget {
 
   /// Whether the field takes input.
   final bool enabled;
+
+  /// A line under the field, in the caller's words, about the value.
+  ///
+  /// The caller keeps it: the reason for a refused write has to outlive the
+  /// tap that produced it, and the card is the only place that outlives
+  /// everything.
+  final String? message;
 
   /// The number a field holds, whatever it is: 0 for empty, the number
   /// itself when it is over the ceiling, and the ceiling plus one when the
@@ -193,6 +206,19 @@ class _LoggedTimeFieldState extends State<LoggedTimeField> {
             ],
           ],
         ),
+        if (widget.message != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              widget.message!,
+              key: const Key('logged_time_message'),
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.3,
+                color: Color(0xFF4B5563),
+              ),
+            ),
+          ),
       ],
     );
   }
