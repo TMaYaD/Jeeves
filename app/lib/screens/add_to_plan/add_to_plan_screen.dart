@@ -8,10 +8,14 @@ import '../../providers/database_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
+import '../../providers/outcome_filter_provider.dart';
 import '../../providers/time_context_provider.dart';
+import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_row.dart';
 import '../../widgets/select_all_checkbox.dart';
+import '../common/filter_sidebar.dart';
+import '../common/tag_cloud.dart';
 
 /// Next Outcomes (everything in the Next list, whatever its time context).
 final _addToPlanNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
@@ -223,14 +227,22 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
             : 'Add $selectionCount anyway';
 
     return Scaffold(
-      appBar: AppBar(
-        leading: TextButton(
-          key: const Key('add_to_plan_cancel'),
-          onPressed: () => context.pop(),
-          child: const Text('Cancel'),
+      // The sidebar's filters narrow the rows below, so the sidebar belongs
+      // on this screen.
+      endDrawer: const FilterSidebar(),
+      onEndDrawerChanged: (isOpen) {
+        if (!isOpen) {
+          ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
+        }
+      },
+      appBar: AppTitleBar(
+        title: "Add to Today's Plan",
+        // The way out says what it does: it leaves the screen for Now.
+        leadingTooltip: 'Cancel',
+        onLeadingPressed: () => context.pop(),
+        filter: AppTitleBarFilter(
+          active: ref.watch(outcomeFilterActiveProvider),
         ),
-        leadingWidth: 88,
-        title: const Text("Add to Today's Plan"),
       ),
       body: session == null
           ? const Center(child: Text('No session is open.'))
