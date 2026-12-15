@@ -204,6 +204,33 @@ void main() {
       expect(await logs(), isEmpty);
     });
 
+    test('a trashed Outcome gets no row: it was thrown away, not worked on',
+        () async {
+      await db.todoDao.insertOutcome(
+        id: 'X',
+        title: 'Outcome X',
+        userId: _userId,
+        now: _t0,
+      );
+      await db.customUpdate(
+        'UPDATE todos SET intent = ? WHERE id = ?',
+        variables: [Variable('trash'), Variable('X')],
+        updates: {db.todos},
+      );
+      final sessionId = await openSession([_plan]);
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {},
+        offPlanLoggedMinutes: const {'X': 30},
+        now: _close,
+      );
+
+      expect(await logs(), isEmpty);
+      expect(await dispositions(), isEmpty,
+          reason: 'a thrown-away Outcome takes no Disposition either');
+    });
+
     test('zero minutes gets no row', () async {
       await seedOutcome('X');
       final sessionId = await openSession([_plan]);

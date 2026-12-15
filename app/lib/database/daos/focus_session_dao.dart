@@ -954,6 +954,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
               ..where((t) => t.id.equals(entry.key)))
             .getSingleOrNull();
         if (outcome == null || outcome.doneAt != null) continue;
+        // A trashed Outcome was thrown away, so it is not worked on: the
+        // picker leaves it out, and a stint on it would be time on an
+        // Outcome the user threw away.
+        if (outcome.intent == 'trash') continue;
         final wasOnSurface = surfaceTaskIds.contains(entry.key);
         final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
           outcomeId: entry.key,
