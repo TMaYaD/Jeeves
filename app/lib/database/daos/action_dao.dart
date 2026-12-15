@@ -636,8 +636,9 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   /// so the title-as-action fallback would mint one to hold a second stint of
   /// work already recorded in this session. An Outcome that *has* a current
   /// Action is never guarded — that Action is the work being finished now,
-  /// its stint is not a duplicate, and it is completed as usual. See
-  /// [_wouldDoubleTheTime].
+  /// its stint is not a duplicate, and it is completed as usual. A stint on
+  /// an **abandoned** Action is no record of a Done either, so it does not
+  /// refuse the minutes. See [_wouldDoubleTheTime].
   Future<void> completeCurrentAction(
     String outcomeId, {
     DateTime? now,
@@ -705,6 +706,14 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   /// stint is a second piece of work, not a duplicate. The Action is
   /// completed as usual.
   ///
+  /// A stint on an **abandoned** Action is not the record of a Done either.
+  /// The user walked away from that work: the Action is retired
+  /// (`role='superseded'`) and the minutes measured on it stay where they
+  /// were measured. Work done afterwards is a second piece of work, and the
+  /// hand-written minutes belong on the Action Done mints. A stint on an
+  /// Action that is `done` — or on no Action at all — still refuses a
+  /// replay.
+  ///
   /// The guard reads the store rather than memory, so it holds across a
   /// restart: the row the earlier stint wrote is the record of it, and a
   /// replay after a restart is refused as it is before one. A hand-written
@@ -725,10 +734,22 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
         ? timeLogs.focusSessionId.isNull()
         : timeLogs.focusSessionId.equals(sessionId);
     final recorded = await (select(timeLogs)
-          ..where((t) => t.taskId.equals(outcomeId) & inSession)
-          ..limit(1))
+          ..where((t) => t.taskId.equals(outcomeId) & inSession))
         .get();
-    return recorded.isNotEmpty;
+    if (recorded.isEmpty) return false;
+    // A stint on an abandoned Action does not count: the user walked away
+    // from that work, and the minutes measured on it stay where they were
+    // measured. Only a stint a Done could have written blocks a repeat, and a
+    // Done leaves its Action `done` — never retired.
+    final actionIds = recorded.map((t) => t.actionId).whereType<String>().toSet();
+    final recordedActions = actionIds.isEmpty
+        ? const <Action>[]
+        : await (select(actions)..where((a) => a.id.isIn(actionIds))).get();
+    final abandonedIds = recordedActions
+        .where((a) => a.role == 'superseded')
+        .map((a) => a.id)
+        .toSet();
+    return recorded.any((t) => !abandonedIds.contains(t.actionId));
   }
 
   /// Close the Outcome's current Action as **stopped at its limit** (issue #49).

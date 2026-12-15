@@ -405,6 +405,54 @@ void main() {
     });
   });
 
+  group('an abandoned Action', () {
+    test('its clock stint does not refuse a later hand-written one',
+        () async {
+      await seedOutcome('o1');
+      await seedCurrentAction(
+          db, outcomeId: 'o1', text: 'call the plumber', userId: _userId);
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['o1'], now: _t0);
+      // The clock measured a stint on the Action, and the user walked away
+      // from it: the Action is retired, and the stint stays on it.
+      await seedClosedLog(
+        id: 'clock-1',
+        taskId: 'o1',
+        actionId: 'action-o1',
+        focusSessionId: sessionId,
+        startedAt: _at(30),
+        endedAt: _at(60),
+      );
+      await db.actionDao.clearCurrentAction('o1', now: _at(90));
+
+      // More work, typed by hand at the end of the day. The abandoned stint
+      // is not the record of a Done, so it does not refuse these minutes.
+      await db.actionDao
+          .completeCurrentAction('o1', now: _at(180), loggedMinutes: 25);
+
+      final rows = await logs();
+      expect(rows, hasLength(2),
+          reason: 'the hand-written stint is written beside the abandoned one');
+      final manual = rows.firstWhere((r) => r.id != 'clock-1');
+      final actions = await db.select(db.actions).get();
+      final abandoned = actions.firstWhere((a) => a.id == 'action-o1');
+      expect(abandoned.role, 'superseded',
+          reason: 'the abandoned Action keeps its terminal role');
+      final minted = actions.firstWhere((a) => a.id != 'action-o1');
+      expect(minted.role, 'done',
+          reason: 'Done completes the Action the fallback minted');
+      expect(manual.actionId, minted.id,
+          reason: 'the hand-written stint rides the Action Done completed');
+      expect(
+        DateTime.parse(manual.endedAt!)
+            .difference(DateTime.parse(manual.startedAt))
+            .inMinutes,
+        25,
+        reason: 'the stint is as long as the user typed',
+      );
+    });
+  });
+
   group('a duration that cannot be written', () {
     test('refuses it when the Outcome is gone', () async {
       await expectLater(
