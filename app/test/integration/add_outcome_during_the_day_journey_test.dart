@@ -34,11 +34,14 @@ const _userId = 'local';
 final _sessionStart = DateTime.utc(2026, 11, 16, 8, 0);
 
 Future<void> _insertOutcome(GtdDatabase db, String id,
-    {int? estimate, String intent = 'next', int? priority}) async {
+    {int? estimate,
+    String intent = 'next',
+    int? priority,
+    String? title}) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),
-        title: Value('Outcome $id'),
+        title: Value(title ?? 'Outcome $id'),
         intent: Value(intent),
         userId: const Value(_userId),
         createdAt: Value(now),
@@ -60,6 +63,28 @@ Future<void> _insertOutcome(GtdDatabase db, String id,
 /// the day timeline, so a bare `find.text` would find two.
 Finder _nowRowTitle(String title) => find.descendant(
     of: find.byType(OutcomeRow), matching: find.text(title));
+
+/// The header's tri-state box on "Add to Today's Plan".
+Finder _headerBox() => find.descendant(
+    of: find.byKey(const Key('add_to_plan_select_all')),
+    matching: find.byType(Checkbox));
+
+/// The header's label on "Add to Today's Plan", which names the tap.
+Finder _headerLabel(String label) => find.descendant(
+    of: find.byKey(const Key('add_to_plan_select_all')),
+    matching: find.text(label));
+
+/// A row's tick on "Add to Today's Plan".
+Finder _rowBox(String id) => find.descendant(
+    of: find.byKey(ValueKey('add_to_plan_row_$id')),
+    matching: find.byType(Checkbox));
+
+/// A tall surface, so every listed row is on screen and can be tapped.
+void _useTallSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+}
 
 Widget _app(GtdDatabase db, {required DateTime now}) {
   final router = GoRouter(
@@ -283,6 +308,173 @@ void main() {
     expect(_nowRowTitle('Outcome later'), findsOneWidget);
     expect(_nowRowTitle('Outcome third'), findsOneWidget);
     expect(find.byType(AddedDuringTheDayTag), findsNWidgets(2));
+
+    await _dispose(tester);
+  });
+
+  testWidgets('Select all on a narrowed list keeps hidden ticks and adds them',
+      (tester) async {
+    _useTallSurface(tester);
+    await _insertOutcome(db, 'a', title: 'Call the bank');
+    await _insertOutcome(db, 'b', title: 'Buy milk');
+    await _insertOutcome(db, 'c', title: 'Buy bread');
+    await _insertOutcome(db, 'd', title: 'Buy eggs');
+    await _insertOutcome(db, 'e', title: 'Walk the dog');
+    await _openAddScreen(tester, db, now: _sessionStart);
+
+    // Two of the six listed rows are ticked: the header is the dash.
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_a')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_c')));
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_headerBox()).value, isNull);
+
+    // The search narrows the list to b, c and d. 'a' is hidden but stays
+    // ticked, so the header is still the dash and reads "Select all".
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), 'buy');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('add_to_plan_row_b')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add_to_plan_row_a')), findsNothing);
+    expect(tester.widget<Checkbox>(_headerBox()).value, isNull);
+    expect(_headerLabel('Select all'), findsOneWidget);
+    expect(find.text('Add 2'), findsOneWidget);
+
+    // One tap on the header ticks every row on show: b, c and d.
+    await tester.tap(_headerBox());
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_headerBox()).value, isTrue);
+    expect(_headerLabel('Deselect all'), findsOneWidget);
+    expect(find.text('Add 4'), findsOneWidget);
+
+    // Clearing the search brings the hidden tick back, still ticked.
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), '');
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_rowBox('a')).value, isTrue);
+    expect(tester.widget<Checkbox>(_rowBox('b')).value, isTrue);
+    expect(tester.widget<Checkbox>(_rowBox('c')).value, isTrue);
+    expect(tester.widget<Checkbox>(_rowBox('d')).value, isTrue);
+    expect(tester.widget<Checkbox>(_rowBox('e')).value, isFalse);
+    expect(tester.widget<Checkbox>(_rowBox('later')).value, isFalse);
+
+    await tester.tap(find.byKey(const Key('add_to_plan_confirm')));
+    await settleWithRealAsync(tester);
+
+    // Back on Now: a, b, c and d joined the Plan; e and later did not.
+    expect(_nowRowTitle('Call the bank'), findsOneWidget);
+    expect(_nowRowTitle('Buy milk'), findsOneWidget);
+    expect(_nowRowTitle('Buy bread'), findsOneWidget);
+    expect(_nowRowTitle('Buy eggs'), findsOneWidget);
+    expect(_nowRowTitle('Walk the dog'), findsNothing);
+    expect(_nowRowTitle('Outcome later'), findsNothing);
+    expect(find.byType(AddedDuringTheDayTag), findsNWidgets(4));
+
+    await _dispose(tester);
+  });
+
+  testWidgets('Deselect all on a narrowed list leaves hidden ticks',
+      (tester) async {
+    _useTallSurface(tester);
+    await _insertOutcome(db, 'a', title: 'Call the bank');
+    await _insertOutcome(db, 'b', title: 'Buy milk');
+    await _insertOutcome(db, 'c', title: 'Buy bread');
+    await _insertOutcome(db, 'd', title: 'Buy eggs');
+    await _insertOutcome(db, 'e', title: 'Walk the dog');
+    await _openAddScreen(tester, db, now: _sessionStart);
+
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_a')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_c')));
+    await tester.pump();
+
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), 'buy');
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_headerBox()).value, isNull);
+
+    // The first tap ticks every row on show, which is what puts Deselect all
+    // one tap away.
+    await tester.tap(_headerBox());
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_headerBox()).value, isTrue);
+    expect(_headerLabel('Deselect all'), findsOneWidget);
+    expect(find.text('Add 4'), findsOneWidget);
+
+    // The second tap unticks them again and leaves the hidden tick alone.
+    await tester.tap(_headerBox());
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_headerBox()).value, isFalse);
+    expect(find.text('Add 1'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), '');
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_rowBox('a')).value, isTrue);
+    expect(tester.widget<Checkbox>(_rowBox('b')).value, isFalse);
+    expect(tester.widget<Checkbox>(_rowBox('c')).value, isFalse);
+    expect(tester.widget<Checkbox>(_rowBox('d')).value, isFalse);
+
+    await tester.tap(find.byKey(const Key('add_to_plan_confirm')));
+    await settleWithRealAsync(tester);
+
+    expect(_nowRowTitle('Call the bank'), findsOneWidget);
+    expect(_nowRowTitle('Buy milk'), findsNothing);
+    expect(find.byType(AddedDuringTheDayTag), findsOneWidget);
+
+    await _dispose(tester);
+  });
+
+  testWidgets('Select all with no search acts on every row', (tester) async {
+    _useTallSurface(tester);
+    await _insertOutcome(db, 'a', title: 'Call the bank');
+    await _insertOutcome(db, 'b', title: 'Buy milk');
+    await _insertOutcome(db, 'c', title: 'Buy bread');
+    await _insertOutcome(db, 'd', title: 'Buy eggs');
+    await _insertOutcome(db, 'e', title: 'Walk the dog');
+    await _openAddScreen(tester, db, now: _sessionStart);
+
+    expect(tester.widget<Checkbox>(_headerBox()).value, isFalse);
+    expect(_headerLabel('Select all'), findsOneWidget);
+
+    // Every listed row is ticked: a to e and 'later'.
+    await tester.tap(_headerBox());
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_headerBox()).value, isTrue);
+    expect(_headerLabel('Deselect all'), findsOneWidget);
+    expect(find.text('Add 6'), findsOneWidget);
+
+    // A second tap unticks them all.
+    await tester.tap(_headerBox());
+    await tester.pump();
+    expect(tester.widget<Checkbox>(_headerBox()).value, isFalse);
+    expect(find.text('Add'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('add_to_plan_confirm')))
+          .onPressed,
+      isNull,
+    );
+
+    await _dispose(tester);
+  });
+
+  testWidgets('the control is disabled when nothing is on show',
+      (tester) async {
+    _useTallSurface(tester);
+    await _insertOutcome(db, 'a', title: 'Call the bank');
+    await _openAddScreen(tester, db, now: _sessionStart);
+
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), 'zzz');
+    await tester.pump();
+
+    expect(find.text('Nothing else to add.'), findsOneWidget);
+    expect(tester.widget<Checkbox>(_headerBox()).onChanged, isNull);
+
+    // A tap on the disabled control changes nothing.
+    await tester.tap(_headerBox());
+    await tester.pump();
+    expect(find.text('Add'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('add_to_plan_confirm')))
+          .onPressed,
+      isNull,
+    );
 
     await _dispose(tester);
   });

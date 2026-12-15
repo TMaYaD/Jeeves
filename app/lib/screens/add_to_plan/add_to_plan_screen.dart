@@ -11,6 +11,7 @@ import '../../providers/nudge_clock_provider.dart';
 import '../../providers/time_context_provider.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_row.dart';
+import '../../widgets/select_all_checkbox.dart';
 
 /// Next Outcomes (everything in the Next list, whatever its time context).
 final _addToPlanNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
@@ -63,6 +64,18 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     setState(() {
       if (!_selectedIds.remove(id)) _selectedIds.add(id);
     });
+  }
+
+  /// Ticks every Outcome on show. The ticks on the rows the search hides stay
+  /// where they are.
+  void _selectAll(Set<String> visibleIds) {
+    setState(() => _selectedIds.addAll(visibleIds));
+  }
+
+  /// Unticks every Outcome on show. The ticks on the rows the search hides
+  /// stay where they are.
+  void _deselectAll(Set<String> visibleIds) {
+    setState(() => _selectedIds.removeAll(visibleIds));
   }
 
   Future<void> _add(FocusSession session, List<String> taskIds) async {
@@ -123,6 +136,13 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                   _matches(t))
                 (todo: t, reason: OffUpNextReason.outsideTimeContext),
           ];
+
+    // The Outcomes on show, in the order they are shown. Select all and
+    // Deselect all act on these and on no others.
+    final visibleIds = <String>{
+      for (final t in nextRows) t.id,
+      for (final c in offNext) c.todo.id,
+    };
 
     // Every Outcome that may be ticked, by id, whatever the search says: the
     // Next pool and the off-Next pool, each minus the Plan and the done.
@@ -235,6 +255,19 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                     decoration: const InputDecoration(
                       hintText: 'Search tasks',
                       prefixIcon: Icon(Icons.search, size: 20),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SelectAllCheckbox(
+                      key: const Key('add_to_plan_select_all'),
+                      visibleIds: visibleIds,
+                      selectedIds: _selectedIds,
+                      onSelectAll: () => _selectAll(visibleIds),
+                      onDeselectAll: () => _deselectAll(visibleIds),
                     ),
                   ),
                 ),
