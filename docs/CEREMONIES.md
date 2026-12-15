@@ -148,6 +148,9 @@ duplicated into each Trigger.
 - **The day can end when there is nowhere left to write.** A Close Day that
   follows one that could not write the review, with still no session open, has
   nothing the held minutes could go with: it names them and ends the day.
+  A day that could not be recorded keeps the naming: the report is kept until
+  the next Close Day, which names those Outcomes again and writes nothing a
+  second time.
 - A Time context brings a Someday/Maybe Outcome back to Next: a time gates
   Next and no other List, so one left on Someday/Maybe would never come back
   at the hour the user chose.

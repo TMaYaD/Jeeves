@@ -1695,6 +1695,58 @@ void main() {
       expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
           reason: 'the day is recorded');
     });
+
+    test('a completion preference that fails keeps the unsaved duration '
+        'pending, so the next attempt names the Outcome', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      final sessionId = await _openSessionWith(db, ['t1']);
+
+      final refusing = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          notificationServiceProvider
+              .overrideWithValue(StubNotificationService()),
+          syncedPreferencesProvider
+              .overrideWith(_RefusesFirstWritePreferences.new),
+        ],
+      );
+      addTearDown(refusing.dispose);
+
+      final notifier = refusing.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+
+      // Closed on another device while the ritual was open.
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      // The ritual asks again: there is nothing to write the review to, and
+      // the minutes stay held for the choice made next.
+      final first = await notifier.closeDay();
+      expect(first.sessionAlreadyClosed, isTrue,
+          reason: 'the review was not written, and the result says so');
+
+      // There is still no session to write to: the minutes are named, and the
+      // completion preference is refused on the way out.
+      await expectLater(notifier.closeDay(), throwsA(isA<StateError>()));
+
+      // The screen never received that report, so it is still pending: the
+      // next attempt names the Outcome again, and writes nothing.
+      final third = await notifier.closeDay();
+
+      expect(third.unsavedDurations['t1'], 'Task t1',
+          reason: 'the user is told which Outcome the duration was for');
+      expect(await db.select(db.timeLogs).get(), isEmpty,
+          reason: 'the duration had nowhere to go, and is not written twice');
+      expect(
+        refusing.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId,
+        isEmpty,
+        reason: 'the minutes were dropped with the review they went with',
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
+          reason: 'the day is recorded once there is nothing left to write');
+    });
   });
 
   group('EveningShutdownNotifier.recordVerdict', () {

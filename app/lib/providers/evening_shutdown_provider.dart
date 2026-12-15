@@ -357,6 +357,16 @@ final eveningShutdownProvider =
 class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   bool _loadingUnfinishedSnapshot = false;
 
+  /// The report of a Close Day the screen never received.
+  ///
+  /// A Close Day that writes the review and then fails to record the day
+  /// throws, so the screen never gets the report: the durations it names
+  /// would be lost with the state. The report stays pending until a Close
+  /// Day hands it over, so the next attempt names those Outcomes again — and
+  /// writes nothing, because they were written already or never had anywhere
+  /// to go.
+  CloseDayResult? _pendingCloseDayResult;
+
   @override
   EveningShutdownState build() {
     return const EveningShutdownState();
@@ -691,6 +701,13 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// choice belonged to a session that has been replaced — is named as not
   /// saved, because a duration written without its choice would put minutes
   /// into a session the user never chose them for.
+  ///
+  /// A Close Day that writes the review and then fails to record the day
+  /// throws, so the screen never receives the report: the durations it names
+  /// would be lost with the state. The report stays pending until a Close
+  /// Day hands it over, and the next attempt names those Outcomes again —
+  /// writing nothing, because they were written already or never had
+  /// anywhere to go.
   Future<CloseDayResult> closeDay({DateTime? now}) async {
     // Read before the first await: the shutdown's own shape — who launched it,
     // and when the day ends — has to be known before the reads that depend on
@@ -830,6 +847,18 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       unsavedDurations[id] = await _displayNameOf(id);
     }
 
+    // A report the screen never received is reported again: the durations it
+    // names were dropped with the state, so nothing else would say which
+    // Outcomes they were for.
+    final result = CloseDayResult(
+      unsavedDurations: {
+        ...?_pendingCloseDayResult?.unsavedDurations,
+        ...unsavedDurations,
+      },
+      sessionAlreadyClosed: sessionAlreadyClosed,
+      sessionChanged: sessionChanged,
+    );
+
     if (sessionAlreadyClosed || sessionChanged) {
       // The review was not written, so the day is not recorded as done and
       // the ritual is not cleared: the minutes the user typed stay held, and
@@ -844,27 +873,33 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         deferredTimes: const {},
         unfinishedNav: state.unfinishedNav.copyWith(clearItems: true),
       );
-    } else {
-      final today = planningToday();
-      final prefs = await SharedPreferences.getInstance();
-      // The review is written and the session is closed, so the ceremony's
-      // own state goes with them: a failure in the completion preference
-      // cannot leave the day looking like a review that was not written. The
-      // next Close Day finds nothing to write and records the day.
-      state = const EveningShutdownState();
-      try {
-        await prefs.setString(_kShutdownCompletedDateKey, today);
-        await syncedPrefs(ref).set(_kShutdownCompletedDateKey, today);
-      } catch (e) {
-        await prefs.remove(_kShutdownCompletedDateKey);
-        rethrow;
-      }
+      // The screen has the report now.
+      _pendingCloseDayResult = null;
+      return result;
     }
-    return CloseDayResult(
-      unsavedDurations: unsavedDurations,
-      sessionAlreadyClosed: sessionAlreadyClosed,
-      sessionChanged: sessionChanged,
-    );
+
+    final today = planningToday();
+    final prefs = await SharedPreferences.getInstance();
+    // The review is written and the session is closed, so the ceremony's
+    // own state goes with them: a failure in the completion preference
+    // cannot leave the day looking like a review that was not written. The
+    // next Close Day finds nothing to write and records the day.
+    state = const EveningShutdownState();
+    try {
+      await prefs.setString(_kShutdownCompletedDateKey, today);
+      await syncedPrefs(ref).set(_kShutdownCompletedDateKey, today);
+    } catch (e) {
+      await prefs.remove(_kShutdownCompletedDateKey);
+      // The screen never received the report, so it stays pending: the
+      // durations it names must not be lost with the state. The next attempt
+      // names them again and writes nothing — they were written already, or
+      // never had anywhere to go.
+      _pendingCloseDayResult = result;
+      rethrow;
+    }
+    // The screen has the report now.
+    _pendingCloseDayResult = null;
+    return result;
   }
 
   /// The name the user knows an Outcome by, for a message about it.
