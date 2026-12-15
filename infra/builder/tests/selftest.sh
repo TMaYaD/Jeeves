@@ -85,7 +85,7 @@ vm "$JB --no-sync --timeout-minutes 5 -- 'exit 3'" </dev/null >/dev/null 2>&1; c
 
 # Warm-tree pool: a source goes to the copy it differs least from, a source
 # unlike every copy gets a new one, and the least recently used copy goes first.
-POOLJB='env JEEVES_BUILD_POOL=$HOME/jb-selftest/pool JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage JEEVES_BUILD_MAX_TREES=2 JEEVES_BUILD_NEW_TREE_MIN_CHANGES=5 $HOME/jb-selftest/jeeves-build'
+POOLJB='env JEEVES_BUILD_POOL=$HOME/jb-selftest/pool JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage JEEVES_BUILD_MAX_TREES=2 JEEVES_BUILD_MIN_FREE_KB=0 JEEVES_BUILD_NEW_TREE_MIN_CHANGES=5 $HOME/jb-selftest/jeeves-build'
 vm 'rm -rf ~/jb-selftest/pool' </dev/null
 git archive --format=tar HEAD | vm "$POOLJB -- 'mkdir -p build && touch build/marker_a'" >/dev/null 2>&1
 git archive --format=tar HEAD | vm "$POOLJB -- 'test -f build/marker_a'" >/dev/null 2>&1; check "pool: same source returns to its copy" 0 $?
@@ -100,5 +100,16 @@ tar -cf - -C "$SCRATCH_OTHER" . | vm "$POOLJB -- 'test -f selftest_third_1.txt'"
 check "pool: pool stays at its cap" 2 "$(vm 'ls -d ~/jb-selftest/pool/*/ | wc -l' </dev/null | tr -d ' ')"
 git archive --format=tar HEAD | vm "$POOLJB -- 'test -f build/marker_a && test ! -f selftest_third_1.txt'" >/dev/null 2>&1; check "pool: recently used copy survived eviction" 0 $?
 rm -rf "$SCRATCH_OTHER"
+
+# --no-sync with no usage directory yet is "no tree" (65), not a silent crash.
+vm 'rm -rf ~/jb-selftest/pool-empty' </dev/null
+vm "env JEEVES_BUILD_POOL=\$HOME/jb-selftest/pool-empty JEEVES_BUILD_LOCK=\$HOME/jb-selftest/lock \$HOME/jb-selftest/jeeves-build --no-sync -- true" </dev/null >/dev/null 2>&1; check "no usage dir: --no-sync -> 65" 65 $?
+# A zero-padded limit is decimal.
+vm "$JB --no-sync --timeout-minutes 08 -- 'exit 3'" </dev/null >/dev/null 2>&1; check "--timeout-minutes 08 is decimal" 3 $?
+# A caller that stalls mid-upload is cut off by the time limit and frees the lock.
+( echo -n x; sleep 30 ) | vm "$TJB -- true" >/dev/null 2>&1; check "stalled upload -> 124" 124 $?
+vm "$JB --no-sync --wait 5 -- true" </dev/null >/dev/null 2>&1; check "stalled upload releases the lock" 0 $?
+# A build that ends on its own, whatever the watchdog is doing, returns its own code.
+vm "$JB --no-sync -- 'sleep 0; exit 5'" </dev/null >/dev/null 2>&1; check "quick build exit passthrough" 5 $?
 
 echo "passed=$pass failed=$fail"

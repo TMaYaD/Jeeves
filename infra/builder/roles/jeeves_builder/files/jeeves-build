@@ -23,7 +23,7 @@
 # off and uses that one tree.
 #
 # Time limit: a build that runs longer than 30 minutes from the moment the call
-# got the lock (waiting does not count) is stopped, with its whole process
+# got the lock (waiting does not count, the upload of the source does) is stopped, with its whole process
 # tree, and the lock is released. --timeout-minutes N changes the limit for
 # one call (1 to 120).
 #
@@ -67,7 +67,10 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || { echo "jeeves-build: no command given" >&2; usage >&2; exit 64; }
 CMD="$*"
-case "$TIMEOUT_MINUTES" in ''|*[!0-9]*) TIMEOUT_MINUTES=0 ;; esac
+case "$TIMEOUT_MINUTES" in
+  ''|*[!0-9]*) TIMEOUT_MINUTES=0 ;;
+  *) TIMEOUT_MINUTES=$(( 10#$TIMEOUT_MINUTES )) ;;  # "010" is ten, not octal
+esac
 if [ "$TIMEOUT_MINUTES" -lt 1 ] || [ "$TIMEOUT_MINUTES" -gt "$MAX_TIMEOUT_MINUTES" ]; then
   echo "jeeves-build: --timeout-minutes must be 1 to $MAX_TIMEOUT_MINUTES" >&2; exit 64
 fi
@@ -84,6 +87,9 @@ if ! flock -w "$WAIT" 9; then
   echo "jeeves-build: another build held the lock for ${WAIT}s; nothing ran" >&2
   exit 75
 fi
+# The time limit runs from here, so it also covers a stalled upload below.
+# JEEVES_BUILD_TIMEOUT_SECONDS exists for the self-test only.
+deadline=$(( $(date +%s) + ${JEEVES_BUILD_TIMEOUT_SECONDS:-$(( TIMEOUT_MINUTES * 60 ))} ))
 
 # Pool bookkeeping. $POOL/<name>/ is a tree; $POOL/.used/<name> is touched
 # whenever the tree is picked, so its mtime says when it was last used. (The
@@ -108,6 +114,13 @@ oldest_tree_except() {  # $1 = tree to keep
 }
 free_kb() { df -Pk "$POOL" | awk 'NR==2 {print $4}'; }
 
+prune_for_disk() {  # $1 = tree to keep (may be empty)
+  local victim
+  while [ "$(free_kb)" -lt "$MIN_FREE_KB" ]; do
+    victim=$(oldest_tree_except "${1:-}"); [ -n "$victim" ] || break; drop_tree "$victim"
+  done
+}
+
 prune_pool() {  # $1 = tree to keep (may be empty)
   local n now victim
   now=$(date +%s)
@@ -118,9 +131,7 @@ prune_pool() {  # $1 = tree to keep (may be empty)
   while [ "$(tree_names | wc -l)" -gt "$MAX_TREES" ]; do
     victim=$(oldest_tree_except "${1:-}"); [ -n "$victim" ] || break; drop_tree "$victim"
   done
-  while [ "$(free_kb)" -lt "$MIN_FREE_KB" ]; do
-    victim=$(oldest_tree_except "${1:-}"); [ -n "$victim" ] || break; drop_tree "$victim"
-  done
+  prune_for_disk "${1:-}"
 }
 
 choose_tree() {  # sets TREE; stage is already unpacked
@@ -135,12 +146,14 @@ choose_tree() {  # sets TREE; stage is already unpacked
   fi
   # Unlike every tree: start a new one, cloned from the nearest so its caches
   # are not cold. Make room first (never at the cost of the nearest tree).
-  local name="t$(date +%Y%m%d-%H%M%S)"
   while [ "$(tree_names | wc -l)" -ge "$MAX_TREES" ]; do
     victim=$(oldest_tree_except "$best"); [ -n "$victim" ] || break; drop_tree "$victim"
   done
-  if [ -n "$best" ]; then cp -a "$POOL/$best" "$POOL/$name"; else mkdir -p "$POOL/$name"; fi
-  TREE="$POOL/$name"
+  prune_for_disk "$best"   # before the copy, so the copy has room
+  local new_dir
+  new_dir=$(mktemp -d "$POOL/t$(date +%Y%m%d-%H%M%S).XXXXXX")  # unique even within one second
+  if [ -n "$best" ]; then cp -a "$POOL/$best/." "$new_dir/"; fi
+  TREE="$new_dir"
 }
 
 if [ -n "$TREE" ]; then
@@ -156,7 +169,13 @@ fi
 if [ "$SYNC" = 1 ]; then
   rm -rf "$STAGE"
   mkdir -p "$STAGE"
-  tar -xf - -C "$STAGE"
+  # Bounded by the time limit: a caller that stalls mid-upload must not hold the lock.
+  remaining=$(( deadline - $(date +%s) )); [ "$remaining" -ge 1 ] || remaining=1
+  if ! timeout "$remaining" tar -xf - -C "$STAGE"; then
+    rm -rf "$STAGE"
+    echo "jeeves-build: the upload did not finish within the ${TIMEOUT_MINUTES}-minute time limit (or was broken); nothing ran" >&2
+    exit 124
+  fi
   if [ ! -d "$STAGE/app" ]; then
     echo "jeeves-build: stream has no app/ directory; send the repository root" >&2
     exit 65
@@ -170,8 +189,9 @@ if [ "$SYNC" = 1 ]; then
   rm -rf "$STAGE"
 elif [ -z "$TREE" ]; then
   # --no-sync: the tree used last.
-  last=$(ls -t "$POOL/.used" 2>/dev/null | head -n 1)
-  [ -n "$last" ] && TREE="$POOL/$last"
+  last=""
+  if [ -d "$POOL/.used" ]; then last=$(ls -t "$POOL/.used" | head -n 1); fi
+  if [ -n "$last" ]; then TREE="$POOL/$last"; fi
 fi
 if [ -z "$TREE" ] || [ ! -d "$TREE/app" ]; then
   echo "jeeves-build: no tree to run in; sync one first" >&2
@@ -212,11 +232,15 @@ set +m
 
 # Stop a build and everything it started: its process group, then any
 # descendant that left the group (Gradle and Dart helpers can).
+# Descendants seen on the TERM pass are remembered: once their parent dies they
+# are re-parented and no longer found through it, but the KILL pass still
+# needs them.
+SEEN_PIDS=""
 kill_build_tree() {
-  local sig=$1 pids p
-  pids=$(descendants "$job")
+  local sig=$1 p
+  SEEN_PIDS="$SEEN_PIDS $(descendants "$job")"
   kill "-$sig" -- "-$job" 2>/dev/null
-  for p in $pids; do kill "-$sig" "$p" 2>/dev/null; done
+  for p in $SEEN_PIDS; do kill "-$sig" "$p" 2>/dev/null; done
   return 0
 }
 descendants() {
@@ -225,25 +249,27 @@ descendants() {
 }
 
 TIMED_OUT="$(mktemp)"; rm -f "$TIMED_OUT"
-# JEEVES_BUILD_TIMEOUT_SECONDS exists for the self-test only.
-deadline=$(( $(date +%s) + ${JEEVES_BUILD_TIMEOUT_SECONDS:-$(( TIMEOUT_MINUTES * 60 ))} ))
 (
   exec 9>&-
+  # Its messages go to the caller's stderr, which is closed when the caller has
+  # gone; a failed write must not stop the watchdog before it stops the build.
+  trap '' PIPE
+  set +e
   while kill -0 "$job" 2>/dev/null; do
     if [ -n "$sshd_pid" ] && ! kill -0 "$sshd_pid" 2>/dev/null; then
-      echo "jeeves-build: caller disconnected; stopping the build" >&2
+      echo "jeeves-build: caller disconnected; stopping the build" >&2 || true
       kill_build_tree TERM; sleep 10; kill_build_tree KILL
       exit 0
     fi
     if [ "$(date +%s)" -ge "$deadline" ]; then
       : > "$TIMED_OUT"
-      echo "jeeves-build: stopped after the ${TIMEOUT_MINUTES}-minute time limit; pass --timeout-minutes N (up to $MAX_TIMEOUT_MINUTES) to allow longer" >&2
+      echo "jeeves-build: stopped after the ${TIMEOUT_MINUTES}-minute time limit; pass --timeout-minutes N (up to $MAX_TIMEOUT_MINUTES) to allow longer" >&2 || true
       kill_build_tree TERM; sleep 10; kill_build_tree KILL
       exit 0
     fi
     sleep 2
   done
-) </dev/null >/dev/null 2>&1 &
+) </dev/null >/dev/null &   # stderr stays, so its messages reach the caller
 watchdog=$!
 
 set +e
@@ -251,5 +277,8 @@ wait "$job"
 rc=$?
 set -e
 if [ -e "$TIMED_OUT" ]; then wait "$watchdog" 2>/dev/null || true; rm -f "$TIMED_OUT"; exit 124; fi
-kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null || true
+# The watchdog may already be gone; its pending sleep must not hold the caller's stderr open.
+pkill -P "$watchdog" 2>/dev/null || true
+kill "$watchdog" 2>/dev/null || true
+wait "$watchdog" 2>/dev/null || true
 exit "$rc"
