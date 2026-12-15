@@ -171,6 +171,12 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
         'This session was closed elsewhere, so the review was not saved.',
       );
     }
+    if (result.sessionChanged) {
+      lines.add(
+        'This session changed while you were reviewing, so the review was not '
+        'saved. Review it again.',
+      );
+    }
     for (final name in result.unsavedDurations.values) {
       final subject = name.isEmpty ? 'an Outcome' : "'$name'";
       lines.add('The time for $subject was not saved.');

@@ -136,8 +136,11 @@ duplicated into each Trigger.
 - **A duration with nowhere to go is reported, not dropped.** The held minutes
   have no stint to land in when the Outcome was completed on another device, or
   carries no Action to hold one, or the session they were typed in is not the
-  one being closed. The rest of the review is saved, and the Close Day step
-  names the Outcomes whose time was not saved.
+  one being closed. The Close Day step names the Outcomes whose time was not
+  saved. A review that could not be written at all — the session was closed
+  elsewhere, or it changed under the ritual — is not recorded as done: the
+  ritual asks again, and the Dispositions and the minutes the user chose stay
+  held.
 - A Time context brings a Someday/Maybe Outcome back to Next: a time gates
   Next and no other List, so one left on Someday/Maybe would never come back
   at the hour the user chose.

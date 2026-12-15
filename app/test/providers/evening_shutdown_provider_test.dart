@@ -1363,6 +1363,41 @@ void main() {
       expect(result.unsavedDurations.keys, contains('t1'),
           reason: 'the minutes the user typed are named, not dropped');
       expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(held(), {'t1': 40},
+          reason: 'the minutes the user typed are still held, not lost');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNull,
+          reason: 'the day is not recorded as done when the review was not '
+              'written');
+      expect(container.read(eveningShutdownProvider).unfinishedNav.items, isNull,
+          reason: 'the cards are released, so the ritual asks again');
+    });
+
+    test('the session closes between the read and the commit: the review is '
+        'not written and the day is not recorded', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      final sessionId = await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+
+      // The session is closed while Close Day runs — after the ritual read
+      // the open session, before the review is written.
+      final closing = notifier.closeDay();
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+      final result = await closing;
+
+      expect(result.sessionAlreadyClosed, isTrue,
+          reason: 'nothing was written into a session that was closed');
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(held(), {'t1': 40},
+          reason: 'the minutes the user typed are still held, not lost');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNull,
+          reason: 'the day is not recorded as done when the review was not '
+              'written');
     });
 
     test('a session that changed under the ritual: the duration is not '
@@ -1387,6 +1422,16 @@ void main() {
       expect(result.unsavedDurations.keys, contains('t1'));
       expect(result.sessionAlreadyClosed, isFalse,
           reason: 'the session that was open was closed as asked');
+      expect(result.sessionChanged, isTrue,
+          reason: 'the review was not written into the replacement session');
+      expect(await db.focusSessionDao.getActiveSession(), isNotNull,
+          reason: 'the replacement session is not closed on the user\'s behalf');
+      expect(held(), {'t1': 40},
+          reason: 'the minutes the user typed are still held, not lost');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNull,
+          reason: 'the day is not recorded as done when the review was not '
+              'written');
     });
   });
 

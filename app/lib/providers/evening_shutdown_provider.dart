@@ -316,11 +316,14 @@ class EveningShutdownState {
     SnapshotNav<Todo>? unfinishedNav,
     String? startedSessionId,
     String? snapshotSessionId,
+    bool clearSnapshotSessionId = false,
     bool? habitsStepDone,
   }) =>
       EveningShutdownState(
         startedSessionId: startedSessionId ?? this.startedSessionId,
-        snapshotSessionId: snapshotSessionId ?? this.snapshotSessionId,
+        snapshotSessionId: clearSnapshotSessionId
+            ? null
+            : (snapshotSessionId ?? this.snapshotSessionId),
         habitsStepDone: habitsStepDone ?? this.habitsStepDone,
         currentStep: currentStep ?? this.currentStep,
         dispositions: dispositions ?? this.dispositions,
@@ -672,19 +675,20 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final instant = now ?? ref.read(clockProvider)();
 
     final session = await _db.focusSessionDao.getActiveSession();
-    // The durations typed with a Disposition belong to the session they were
-    // typed in. Two open sessions is a reachable sync state (ADR-0020) and the
-    // open one can change while the ritual runs, so the session about to be
-    // closed may not be the one the cards came from. A duration is then not
-    // written: it would land in a session it was never typed in.
-    final durationsForAnotherSession = session != null &&
+    // The cards the user is asked about belong to one session, and a duration
+    // typed with a Disposition belongs to the session it was typed in. Two
+    // open sessions is a reachable sync state (ADR-0020) and the open one can
+    // change while the ritual runs, so the session about to be closed may not
+    // be the one the cards came from. The review is not written into another
+    // session's review: the close is refused, and the ritual asks again.
+    final sessionChanged = session != null &&
         state.snapshotSessionId != null &&
         state.snapshotSessionId != session.id;
     // The Outcomes whose typed duration was not written, and whether the
     // session was closed elsewhere — the review was not saved at all.
     final unsavedDurationOutcomeIds = <String>{};
     var sessionAlreadyClosed = false;
-    if (session != null) {
+    if (session != null && !sessionChanged) {
       // Derived fresh from the live store at commit time and never stored, so
       // re-entering an abandoned ritual accumulates nothing and an item that
       // settled while ES was backgrounded is still caught.
@@ -754,11 +758,8 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         // The times chosen with those Dispositions, written in the same
         // transaction as the Dispositions themselves.
         deferredTimes: state.deferredTimes,
-        // The durations typed with those Dispositions, written the same way —
-        // unless the session being closed is not the one they were typed in.
-        loggedMinutes: durationsForAnotherSession
-            ? const <String, int>{}
-            : state.heldLoggedMinutesByOutcomeId,
+        // The durations typed with those Dispositions, written the same way.
+        loggedMinutes: state.heldLoggedMinutesByOutcomeId,
         now: now,
       );
       // A duration that had nowhere to go was not written: the Outcome is
@@ -768,14 +769,15 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       // The session was closed by someone else between the read and the
       // commit, so nothing was written: no Disposition, no duration.
       if (!result.sessionClosed) sessionAlreadyClosed = true;
-    } else if (state.dispositions.isNotEmpty ||
-        state.heldLoggedMinutesByOutcomeId.isNotEmpty) {
+    } else if (session == null &&
+        (state.dispositions.isNotEmpty ||
+            state.heldLoggedMinutesByOutcomeId.isNotEmpty)) {
       // The session the ritual reviewed is gone — it was closed on another
       // device — so there is nothing to write the review to, and the minutes
       // the user typed go with it.
       sessionAlreadyClosed = true;
     }
-    if (durationsForAnotherSession || sessionAlreadyClosed) {
+    if (sessionChanged || sessionAlreadyClosed) {
       // The durations the user typed were not written, for one reason or
       // another. They are reported, not dropped without a word.
       unsavedDurationOutcomeIds.addAll(state.heldLoggedMinutesByOutcomeId.keys);
@@ -784,19 +786,32 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       for (final id in unsavedDurationOutcomeIds) id: _displayNameOf(id),
     };
 
-    final today = planningToday();
-    final prefs = await SharedPreferences.getInstance();
-    try {
-      await prefs.setString(_kShutdownCompletedDateKey, today);
-      await syncedPrefs(ref).set(_kShutdownCompletedDateKey, today);
-      state = const EveningShutdownState();
-    } catch (e) {
-      await prefs.remove(_kShutdownCompletedDateKey);
-      rethrow;
+    if (sessionAlreadyClosed || sessionChanged) {
+      // The review was not written, so the day is not recorded as done and
+      // the ritual is not cleared: the Dispositions and the minutes the user
+      // chose stay held, and the ritual asks again. The cards are released
+      // with them, so the next run reads the session that is open now.
+      state = state.copyWith(
+        currentStep: 0,
+        clearSnapshotSessionId: true,
+        unfinishedNav: state.unfinishedNav.copyWith(clearItems: true),
+      );
+    } else {
+      final today = planningToday();
+      final prefs = await SharedPreferences.getInstance();
+      try {
+        await prefs.setString(_kShutdownCompletedDateKey, today);
+        await syncedPrefs(ref).set(_kShutdownCompletedDateKey, today);
+        state = const EveningShutdownState();
+      } catch (e) {
+        await prefs.remove(_kShutdownCompletedDateKey);
+        rethrow;
+      }
     }
     return CloseDayResult(
       unsavedDurations: unsavedDurations,
       sessionAlreadyClosed: sessionAlreadyClosed,
+      sessionChanged: sessionChanged,
     );
   }
 
@@ -820,6 +835,7 @@ class CloseDayResult {
   const CloseDayResult({
     this.unsavedDurations = const {},
     this.sessionAlreadyClosed = false,
+    this.sessionChanged = false,
   });
 
   /// The Outcomes whose typed duration was not written, with the name the
@@ -833,6 +849,13 @@ class CloseDayResult {
   /// Whether the session was closed elsewhere, so the review was not written
   /// at all.
   final bool sessionAlreadyClosed;
+
+  /// Whether the session changed under the ritual, so the review was not
+  /// written to it: the cards the user was asked about belong to another
+  /// session, and a review is not written into another session's review.
+  ///
+  /// Nothing was closed and nothing was written. The ritual asks again.
+  final bool sessionChanged;
 }
 
 /// The Disposition [id] ends up with: the one Close Day writes, and the one
