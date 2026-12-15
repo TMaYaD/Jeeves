@@ -22,6 +22,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/current_action_provider.dart';
 import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/providers/place_hours_provider.dart';
+import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart'
     show shutdownThenPlanProvider, activeSessionSettlementsProvider;
 import 'package:jeeves/services/notification_service.dart';
@@ -168,6 +169,26 @@ Future<void> _projectOpenSession(
 /// The active-session read fails, so the rule's third source is an error.
 class _SessionReadFailed implements Exception {
   const _SessionReadFailed();
+}
+
+/// A preference store that refuses the first write it is given.
+///
+/// The completion preference is written after the review is committed, so a
+/// store that refuses it stands for a failure that lands between the two.
+class _RefusesFirstWritePreferences extends SyncedPreferencesNotifier {
+  bool _refusesNext = true;
+
+  @override
+  Future<SyncedPreferences> build() async => const SyncedPreferences({});
+
+  @override
+  Future<void> set(String key, dynamic value) async {
+    if (_refusesNext) {
+      _refusesNext = false;
+      throw StateError('the preference store refused the write');
+    }
+    await super.set(key, value);
+  }
 }
 
 /// Makes the active-session winner change *between* two awaits, deterministically.
@@ -1579,6 +1600,100 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
           reason: 'the day is recorded once the review is written');
+    });
+
+    test('a retained duration is not written into the replacement session '
+        'without a choice made there', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      final first = await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 30);
+
+      // The session the ritual is about closes on another device, and
+      // another session is open in its place.
+      await db.focusSessionDao.closeSession(sessionId: first);
+      final second = await _openSessionWith(db, ['t1']);
+      // The Outcome is Settled in the replacement session, so it is not
+      // offered as a card: the user cannot choose it there.
+      await _settleInSession(db, sessionId: second, taskId: 't1');
+
+      final refused = await notifier.closeDay();
+
+      expect(refused.sessionChanged, isTrue,
+          reason: 'the review was not written into the replacement session');
+      expect(held(), {'t1': 30},
+          reason: 'the minutes the user typed are still held, not lost');
+
+      // The ritual asks again: the Outcome is Settled, so no card is offered
+      // and no choice can be made for it.
+      await notifier.loadUnfinishedSnapshot();
+      expect(container.read(eveningShutdownProvider).unfinishedNav.items,
+          isEmpty,
+          reason: 'the Outcome is not offered as a card');
+
+      final result = await notifier.closeDay();
+
+      expect(result.unsavedDurations.keys, contains('t1'),
+          reason: 'the minutes had no choice to go with, and the user is told '
+              'which Outcome they were for');
+      final logs = await (db.select(db.timeLogs)
+            ..where((l) => l.taskId.equals('t1')))
+          .get();
+      expect(logs, hasLength(1),
+          reason: 'the only stint on the Outcome is the one it was settled '
+              'with: the held minutes were not written');
+      expect(await db.timeLogDao.totalMinutesForTask('t1'), 25,
+          reason: 'the minutes belong to the choice made in the session that '
+              'was reviewed, and to no other');
+    });
+
+    test('a completion preference that fails does not make the saved review '
+        'look unsaved', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      await _openSessionWith(db, ['t1']);
+
+      final refusing = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          notificationServiceProvider
+              .overrideWithValue(StubNotificationService()),
+          syncedPreferencesProvider
+              .overrideWith(_RefusesFirstWritePreferences.new),
+        ],
+      );
+      addTearDown(refusing.dispose);
+
+      final notifier = refusing.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+
+      // The completion preference is refused after the review is committed.
+      await expectLater(notifier.closeDay(), throwsA(isA<StateError>()));
+
+      expect(await db.timeLogDao.totalMinutesForTask('t1'), 40,
+          reason: 'the review was written before the preference failed');
+      expect(await db.focusSessionDao.getActiveSession(), isNull,
+          reason: 'the session was closed');
+
+      // The retry records the day: the review was written, so it is not
+      // reported as one that was not saved, and the minutes are not named.
+      final result = await notifier.closeDay();
+
+      expect(result.sessionAlreadyClosed, isFalse,
+          reason: 'the review was written here, so it was not closed '
+              'elsewhere');
+      expect(result.sessionChanged, isFalse);
+      expect(result.unsavedDurations, isEmpty,
+          reason: 'the minutes were written, so none are unsaved');
+      expect(await db.timeLogDao.totalMinutesForTask('t1'), 40,
+          reason: 'the minutes are written once, not twice');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
+          reason: 'the day is recorded');
     });
   });
 

@@ -266,15 +266,26 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
                 // Render the button continuously so the moon doesn't shift
                 // when it appears; fade in via opacity instead of swapping.
                 if (_warning != null) ...[
-                  Text(
-                    _warning!,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFFE2C97E),
-                      fontWeight: FontWeight.w300,
-                      height: 1.5,
+                  // One line per Outcome whose time was not saved, so the
+                  // warning grows with the number of them. It is capped and
+                  // scrolls within the space above the button: the button
+                  // stays on screen, and the day can always be finished.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.25,
                     ),
-                    textAlign: TextAlign.center,
+                    child: SingleChildScrollView(
+                      child: Text(
+                        _warning!,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Color(0xFFE2C97E),
+                          fontWeight: FontWeight.w300,
+                          height: 1.5,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 16),
                 ],

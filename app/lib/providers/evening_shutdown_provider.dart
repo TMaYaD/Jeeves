@@ -685,6 +685,12 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// session to write to, has nothing the durations could go with: it names
   /// them and ends the day, because a day that cannot be closed is worse than
   /// one that closes with its minutes named.
+  ///
+  /// A duration is written only with a choice made in the review being
+  /// written. A duration whose Outcome the user did not choose again — the
+  /// choice belonged to a session that has been replaced — is named as not
+  /// saved, because a duration written without its choice would put minutes
+  /// into a session the user never chose them for.
   Future<CloseDayResult> closeDay({DateTime? now}) async {
     // Read before the first await: the shutdown's own shape — who launched it,
     // and when the day ends — has to be known before the reads that depend on
@@ -771,6 +777,20 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
             implied: implied[id] ?? _kDispLeave,
           ),
       };
+      // A duration is written only with a choice the user made in this
+      // review. An implied Disposition is not such a choice: the Outcome
+      // settled in this session, so it was never offered a card, and the
+      // choice the user made for it belonged to the session that has been
+      // replaced. Such a duration is named as not saved, not written into a
+      // session the user never chose for.
+      final chosenLoggedMinutes = <String, int>{};
+      for (final entry in state.heldLoggedMinutesByOutcomeId.entries) {
+        if (state.dispositions.containsKey(entry.key)) {
+          chosenLoggedMinutes[entry.key] = entry.value;
+        } else {
+          unsavedDurationOutcomeIds.add(entry.key);
+        }
+      }
       final result = await _db.focusSessionDao.reviewAndCloseSession(
         sessionId: session.id,
         // Explicit last: a Disposition the user actually tapped always wins
@@ -780,7 +800,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         // transaction as the Dispositions themselves.
         deferredTimes: state.deferredTimes,
         // The durations typed with those Dispositions, written the same way.
-        loggedMinutes: state.heldLoggedMinutesByOutcomeId,
+        loggedMinutes: chosenLoggedMinutes,
         now: now,
       );
       // A duration that had nowhere to go was not written: the Outcome is
@@ -827,10 +847,14 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     } else {
       final today = planningToday();
       final prefs = await SharedPreferences.getInstance();
+      // The review is written and the session is closed, so the ceremony's
+      // own state goes with them: a failure in the completion preference
+      // cannot leave the day looking like a review that was not written. The
+      // next Close Day finds nothing to write and records the day.
+      state = const EveningShutdownState();
       try {
         await prefs.setString(_kShutdownCompletedDateKey, today);
         await syncedPrefs(ref).set(_kShutdownCompletedDateKey, today);
-        state = const EveningShutdownState();
       } catch (e) {
         await prefs.remove(_kShutdownCompletedDateKey);
         rethrow;

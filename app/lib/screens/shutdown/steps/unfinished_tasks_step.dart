@@ -270,7 +270,11 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         if (!refusal.alreadyLogged) {
           // Nothing was completed: the minutes stay in the field, so the user
           // can see what was not saved, and the card says why beside them.
-          _setRefusalReason(_notSavedReason);
+          //
+          // The card the cursor is on owns the field and the reason: the
+          // user can move the cursor while the write is under way, and a
+          // reason about one card's minutes must not land on another's.
+          if (_isCurrentOutcome(todo)) _setRefusalReason(_notSavedReason);
           return;
         }
         // The Outcome was completed by an earlier Done and its verdict is
@@ -279,9 +283,18 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         alreadyLogged = true;
       }
       if (!mounted) return;
-      // The minutes are written, or were already on the Outcome; either way
-      // the field starts empty for the next Outcome.
-      _clearLoggedTime();
+      // The field and the refusal reason belong to the card on screen, and
+      // the user can move the cursor while the write is under way (Back
+      // stays available). They are only touched when the cursor is still on
+      // the Outcome the Done was for: emptying another card's field would
+      // take the minutes it holds, and a reason about this card's minutes
+      // would land on another card.
+      final stillOnThisOutcome = _isCurrentOutcome(todo);
+      if (stillOnThisOutcome) {
+        // The minutes are written, or were already on the Outcome; either
+        // way the field starts empty for the next Outcome.
+        _clearLoggedTime();
+      }
       // The held duration for this Outcome goes with them: a Done writes its
       // own minutes at once, so a duration held with a Disposition for the
       // same Outcome would be a second stint for the same work — Close Day
@@ -289,13 +302,15 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       // were already on the Outcome.
       final notifier = ref.read(eveningShutdownProvider.notifier);
       notifier.discardHeldLoggedMinutes(todo.id);
-      if (alreadyLogged) {
-        // The card says why no more time was logged, and keeps saying it:
-        // the sheet covers the card while it is up.
-        _setRefusalReason(_alreadyLoggedReason);
-      } else {
-        // The minutes went through, so no reason is left over.
-        _setRefusalReason(null);
+      if (stillOnThisOutcome) {
+        if (alreadyLogged) {
+          // The card says why no more time was logged, and keeps saying it:
+          // the sheet covers the card while it is up.
+          _setRefusalReason(_alreadyLoggedReason);
+        } else {
+          // The minutes went through, so no reason is left over.
+          _setRefusalReason(null);
+        }
       }
       // Ritual state follows the committed write, not the sheet's result: a
       // dismissal while the write is pending resolves the sheet to null yet
