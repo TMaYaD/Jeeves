@@ -37,6 +37,7 @@ import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
 import 'package:jeeves/widgets/priority_label.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -150,6 +151,7 @@ class _SequencedClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -166,6 +168,7 @@ class _SequencedClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );
@@ -184,6 +187,7 @@ class _SequencedClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -200,6 +204,7 @@ class _SequencedClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );

@@ -49,6 +49,14 @@ class TagWithCount {
 class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   TagDao(super.db);
 
+  /// The rows [watchByType] streams and [tagsByType] reads.
+  static const _tagsOfTypeSql =
+      'SELECT tags.* FROM tags WHERE tags.type = ? AND ('
+      'tags.removed_at IS NULL OR EXISTS ('
+      'SELECT 1 FROM todo_tags tt JOIN todos t ON t.id = tt.todo_id '
+      "WHERE tt.tag_id = tags.id AND t.done_at IS NULL AND t.intent != 'trash'"
+      ')) ORDER BY tags.name';
+
   /// Stream of all tags of [type], ordered by name.
   ///
   /// A removed Person is not listed: they are hidden while they are removed
@@ -58,14 +66,24 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// they are still wanted.
   Stream<List<Tag>> watchByType(String type) {
     return customSelect(
-      'SELECT tags.* FROM tags WHERE tags.type = ? AND ('
-      'tags.removed_at IS NULL OR EXISTS ('
-      'SELECT 1 FROM todo_tags tt JOIN todos t ON t.id = tt.todo_id '
-      "WHERE tt.tag_id = tags.id AND t.done_at IS NULL AND t.intent != 'trash'"
-      ')) ORDER BY tags.name',
+      _tagsOfTypeSql,
       variables: [Variable(type)],
       readsFrom: {tags, todoTags, todos},
     ).watch().map((rows) => rows.map(_tagFromRow).toList());
+  }
+
+  /// The tags of [type], read once.
+  ///
+  /// The same rows [watchByType] streams, read without a query left running
+  /// behind it: a caller that needs them at one moment — the Sublist chooser,
+  /// opened by a tap — must not hold a query open for the rest of its life.
+  Future<List<Tag>> tagsByType(String type) async {
+    final rows = await customSelect(
+      _tagsOfTypeSql,
+      variables: [Variable(type)],
+      readsFrom: {tags, todoTags, todos},
+    ).get();
+    return rows.map(_tagFromRow).toList();
   }
 
   /// A [Tag] row as a raw query row carries.

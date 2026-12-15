@@ -33,6 +33,7 @@ import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 import '../models/time_context.dart';
 import '../models/routing_kind.dart';
+import '../models/sublist_choice.dart';
 import '../providers/database_provider.dart';
 
 /// Thrown by a Capture write whose Capture is no longer in local storage. The
@@ -117,6 +118,11 @@ abstract class ClarificationService {
   /// [userId] denormalises onto the Outcome, the provenance link, and any tag
   /// rows. [outcomeId] / [now] are injectable for deterministic testing.
   /// Returns the new Outcome id.
+  ///
+  /// [sublist] files the new Outcome under a Sublist (issue #1305): the link
+  /// is created on the Outcome this call mints, in the same transaction as
+  /// the routing. A null [sublist], or the default list, leaves the Outcome in
+  /// the default Someday/Maybe list.
   Future<String> clarifyCaptureToOutcome(
     String captureId, {
     required RoutingKind to,
@@ -129,6 +135,7 @@ abstract class ClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   });
@@ -159,6 +166,10 @@ abstract class ClarificationService {
   /// or they are lost.
   ///
   /// Returns the new Outcome id.
+  ///
+  /// [sublist] files the carved Outcome under a Sublist (issue #1305), in the
+  /// same transaction as the routing — the same rule as
+  /// [clarifyCaptureToOutcome].
   Future<String> carveOutcome(
     String captureId, {
     required String userId,
@@ -171,6 +182,7 @@ abstract class ClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   });
@@ -331,6 +343,11 @@ abstract class ClarificationService {
   /// Returns whether the routing landed. The Outcome's presence is checked
   /// inside the write's own transaction; a vanished Outcome writes nothing and
   /// returns `false`.
+  ///
+  /// [sublist] files the Outcome under a Sublist (issue #1305): the link is
+  /// written in the routing's own capturing scope, so the Outcome is never
+  /// routed without the Sublist it was filed under. A null [sublist], or the
+  /// default list, leaves the Outcome in the default Someday/Maybe list.
   Future<bool> clarifyToOutcome(
     String id, {
     required RoutingKind to,
@@ -342,6 +359,7 @@ abstract class ClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    SublistChoice? sublist,
     String? userId,
   });
 
@@ -420,6 +438,7 @@ class DaoClarificationService implements ClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -478,6 +497,13 @@ class DaoClarificationService implements ClarificationService {
         userId: personTagIds != null ? userId : null,
         now: now,
       );
+      // The Sublist the user picked is linked on the Outcome this call
+      // minted, in this same transaction: the Outcome is never routed without
+      // the Sublist it was filed under. The default list clears the link the
+      // Outcome held, which for a fresh Outcome is nothing.
+      if (sublist != null) {
+        await _db.tagDao.setSublistOfOutcome(id, userId, sublist.sublistTagId);
+      }
       // The Place the card carried lands on the Action the routing minted, in
       // this same transaction. Only the Next and Waiting For arms mint an
       // Action, so everywhere else the Place is dropped with the routing.
@@ -647,6 +673,7 @@ class DaoClarificationService implements ClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -685,6 +712,11 @@ class DaoClarificationService implements ClarificationService {
           userId: personTagIds != null ? userId : null,
           now: now,
         );
+      }
+      // The Sublist the user picked is linked on the carved Outcome, in this
+      // same transaction — the same rule as [clarifyCaptureToOutcome].
+      if (sublist != null) {
+        await _db.tagDao.setSublistOfOutcome(id, userId, sublist.sublistTagId);
       }
       // One instant for the Outcome and its link — see
       // [CaptureDao.outcomeIdsCreatedFrom].
@@ -814,6 +846,7 @@ class DaoClarificationService implements ClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    SublistChoice? sublist,
     String? userId,
   }) =>
       _db.todoDao.applyRouting(
@@ -827,6 +860,7 @@ class DaoClarificationService implements ClarificationService {
         time: time,
         personTagIds: personTagIds,
         followUp: followUp,
+        sublist: sublist,
         userId: userId,
       );
 

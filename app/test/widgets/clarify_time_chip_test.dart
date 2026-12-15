@@ -24,6 +24,7 @@ import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/time_choice.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';
@@ -153,6 +154,7 @@ class _RecordingClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) {
@@ -169,6 +171,7 @@ class _RecordingClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );

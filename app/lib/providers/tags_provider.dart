@@ -1,21 +1,18 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/tag_dao.dart' show TagWithCount, sublistTagType;
 import '../database/gtd_database.dart';
+import '../models/sublist_choice.dart' show kSublistOrderPrefKey;
 import 'synced_preferences_provider.dart';
 import 'tag_filter_provider.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
 
 export '../database/daos/tag_dao.dart' show TagWithCount;
-
-/// The synced preference that holds the order of the Sublists: a JSON list of
-/// Tag ids, last-writer-wins as a whole.
-///
-/// One preference, not a column on every Tag: two Devices reordering at once
-/// produce one of the two orders, never a mix.
-const kSublistOrderPrefKey = 'someday_sublist_order';
+export '../models/sublist_choice.dart' show kSublistOrderPrefKey;
 
 /// Stream of all project tags.
 final projectTagsProvider = StreamProvider<List<Tag>>((ref) {
@@ -73,6 +70,38 @@ final orderedSublistsProvider = Provider<List<Tag>>((ref) {
       ?.get<List<Object?>>(kSublistOrderPrefKey);
   return orderSublists(sublists, storedOrder);
 });
+
+/// The Sublists, in the order the user put them in, read once.
+///
+/// [orderedSublistsProvider] is what the screens watch: it holds a query open
+/// and rebuilds when a Sublist changes. The chooser cannot use it — it opens
+/// on a tap, on a bar that holds no query open, and a stream read at the tap
+/// would arrive too late to open the chooser at all. So this reads the
+/// Sublists and the stored order in one go, and leaves nothing running.
+Future<List<Tag>> readOrderedSublists(WidgetRef ref) async {
+  final database = ref.read(databaseProvider);
+  final sublists = await database.tagDao.tagsByType(sublistTagType);
+  final userId = ref.read(currentUserIdProvider);
+  final stored = await database.userPreferencesDao.get(
+    userId,
+    kSublistOrderPrefKey,
+  );
+  return orderSublists(sublists, _decodeSublistOrder(stored));
+}
+
+/// The stored Sublist order, read from the raw preference value.
+///
+/// The preference holds a JSON list of Tag ids. A value that is not a list is
+/// no order at all, and the Sublists fall back to name order.
+List<Object?>? _decodeSublistOrder(String? raw) {
+  if (raw == null) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    return decoded is List ? decoded.cast<Object?>() : null;
+  } on FormatException {
+    return null;
+  }
+}
 
 /// The Sublists in the order the user put them in.
 ///
