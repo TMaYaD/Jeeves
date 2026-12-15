@@ -66,7 +66,7 @@ To build a hybrid productivity application that merges the rigid organizational 
     * **Roll Over** — it stays on Next, pre-checked in the next plan. If its time does not open that day, it says so; answered work is left out.
     * **Return to Next** — it stays on Next, unchanged.
     * **Defer** — to Someday/Maybe, or a Time context on its current Action: it ends on Next, not pre-checked. With no current Action, only Someday/Maybe.
-    Done tasks show read-only. If all Plan Outcomes, and every one engaged off-Plan, are done, the "anything else" question comes before the session closes; otherwise the user goes through Evening Shutdown. It takes an existing Outcome and the time spent on it, which stays off the Plan with a `leave` Disposition. Close Day records each Disposition with the FocusSession and writes the chosen Time context.
+    Done tasks show read-only. If all Plan Outcomes, and every one engaged off-Plan, are done, the "anything else" question comes before the session closes; otherwise the user goes through Evening Shutdown. It takes an existing Outcome and the time spent on it, staying off the Plan with a `leave` Disposition. Close Day records each Disposition with the FocusSession and writes the chosen Time context.
 
 ### Epic 3: Dynamic Timeboxing & Pomodoro Engine
 **Goal:** Adapt rigid time constraints to varying task lengths.
