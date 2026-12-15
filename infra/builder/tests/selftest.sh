@@ -28,6 +28,7 @@ kill_caller_during() {
   wait "$client" 2>/dev/null
 }
 JB='env JEEVES_BUILD_TREE=$HOME/jb-selftest/tree JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage $HOME/jb-selftest/jeeves-build'
+SCRATCH_OTHER=$(mktemp -d)
 cd "$REPO"
 pass=0; fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1 (want $2, got $3)"; fail=$((fail+1)); fi; }
@@ -70,5 +71,23 @@ vm "$JB --no-sync --wait 15 -- true" </dev/null >/dev/null 2>&1; check "killed c
 
 # A real exit status still comes back through the job wait.
 vm "$JB --no-sync -- 'exit 7'" </dev/null >/dev/null 2>&1; check "exit code passthrough via job" 7 $?
+
+# Warm-tree pool: a source goes to the copy it differs least from, a source
+# unlike every copy gets a new one, and the least recently used copy goes first.
+POOLJB='env JEEVES_BUILD_POOL=$HOME/jb-selftest/pool JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage JEEVES_BUILD_MAX_TREES=2 JEEVES_BUILD_NEW_TREE_MIN_CHANGES=5 $HOME/jb-selftest/jeeves-build'
+vm 'rm -rf ~/jb-selftest/pool' </dev/null
+git archive --format=tar HEAD | vm "$POOLJB -- 'mkdir -p build && touch build/marker_a'" >/dev/null 2>&1
+git archive --format=tar HEAD | vm "$POOLJB -- 'test -f build/marker_a'" >/dev/null 2>&1; check "pool: same source returns to its copy" 0 $?
+# A different source: HEAD plus enough extra files to pass the new-copy threshold.
+mkdir -p "$SCRATCH_OTHER" && git archive --format=tar HEAD | tar -xf - -C "$SCRATCH_OTHER" && for i in 1 2 3 4 5 6 7 8; do echo "$i" > "$SCRATCH_OTHER/app/selftest_extra_$i.txt"; done
+tar -cf - -C "$SCRATCH_OTHER" . | vm "$POOLJB -- 'test -f selftest_extra_1.txt'" >/dev/null 2>&1; check "pool: unlike source gets its own copy" 0 $?
+check "pool: two copies on disk" 2 "$(vm 'ls -d ~/jb-selftest/pool/*/ | wc -l' </dev/null | tr -d ' ')"
+git archive --format=tar HEAD | vm "$POOLJB -- 'test -f build/marker_a && test ! -f selftest_extra_1.txt'" >/dev/null 2>&1; check "pool: first source finds its copy again" 0 $?
+# A third unlike source evicts the least recently used copy (the extra-files one).
+rm -f "$SCRATCH_OTHER"/app/selftest_extra_*.txt; for i in 1 2 3 4 5 6 7 8; do echo "$i" > "$SCRATCH_OTHER/app/selftest_third_$i.txt"; done
+tar -cf - -C "$SCRATCH_OTHER" . | vm "$POOLJB -- 'test -f selftest_third_1.txt'" >/dev/null 2>&1; check "pool: third unlike source runs" 0 $?
+check "pool: pool stays at its cap" 2 "$(vm 'ls -d ~/jb-selftest/pool/*/ | wc -l' </dev/null | tr -d ' ')"
+git archive --format=tar HEAD | vm "$POOLJB -- 'test -f build/marker_a && test ! -f selftest_third_1.txt'" >/dev/null 2>&1; check "pool: recently used copy survived eviction" 0 $?
+rm -rf "$SCRATCH_OTHER"
 
 echo "passed=$pass failed=$fail"

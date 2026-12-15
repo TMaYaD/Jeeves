@@ -12,7 +12,17 @@
 # The command runs in <tree>/app through a login shell, so the toolchain from
 # ~/.profile is on PATH.
 #
-# Why one lock around sync *and* build: the warm checkout is shared. Syncing
+# Warm trees: the builder keeps a small pool of working copies (default at most
+# 6, under ~/jeeves-trees), each with its own build/, .dart_tool/ and generated
+# code. A sync goes into the tree that already differs least from the incoming
+# source, so a repeat build of the same branch finds its caches warm; a source
+# unlike every tree gets a new tree cloned from the nearest one. The least
+# recently used trees are removed when the pool is full, when a tree has been
+# idle for more than 14 days, or when the disk has under 15 GB free.
+# --no-sync runs in the tree used last. JEEVES_BUILD_TREE=<dir> turns the pool
+# off and uses that one tree.
+#
+# Why one lock around sync *and* build: the warm checkouts are shared. Syncing
 # outside the lock lets one caller's `rsync --delete` replace the tree while
 # another caller's build is reading it.
 #
@@ -24,13 +34,18 @@
 
 set -euo pipefail
 
-TREE="${JEEVES_BUILD_TREE:-$HOME/jeeves}"
+TREE="${JEEVES_BUILD_TREE:-}"
+POOL="${JEEVES_BUILD_POOL:-$HOME/jeeves-trees}"
+MAX_TREES="${JEEVES_BUILD_MAX_TREES:-6}"
+MAX_IDLE_DAYS="${JEEVES_BUILD_MAX_IDLE_DAYS:-14}"
+MIN_FREE_KB="${JEEVES_BUILD_MIN_FREE_KB:-15728640}"
+NEW_TREE_MIN_CHANGES="${JEEVES_BUILD_NEW_TREE_MIN_CHANGES:-150}"
 LOCK="${JEEVES_BUILD_LOCK:-$HOME/.jeeves-build.lock}"
 STAGE="${JEEVES_BUILD_STAGE:-$HOME/.jeeves-build-stage}"
 WAIT=3600
 SYNC=1
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -57,21 +72,101 @@ if ! flock -w "$WAIT" 9; then
   exit 75
 fi
 
+# Pool bookkeeping. $POOL/<name>/ is a tree; $POOL/.used/<name> is touched
+# whenever the tree is picked, so its mtime says when it was last used. (The
+# marker lives outside the tree because rsync --delete would remove it.)
+EXCLUDES=(--exclude=.git --exclude=build/ --exclude=.dart_tool/ --exclude=.gradle/)
+# Generated code is git-ignored, so it is never in the source. For choosing a
+# tree it must not count as a difference.
+SCORE_EXCLUDES=("${EXCLUDES[@]}" --exclude='*.g.dart' --exclude='*.freezed.dart' --exclude='*.gr.dart')
+
+tree_last_used() { stat -c %Y "$POOL/.used/$1" 2>/dev/null || echo 0; }
+tree_names() { local d; for d in "$POOL"/*/; do [ -d "$d" ] && basename "$d"; done; }
+mark_used() { mkdir -p "$POOL/.used"; touch "$POOL/.used/$1"; }
+drop_tree() { echo "jeeves-build: removing tree $1 (least recently used)" >&2; rm -rf "${POOL:?}/$1" "$POOL/.used/$1"; }
+oldest_tree_except() {  # $1 = tree to keep
+  local n best="" best_t=0 t
+  for n in $(tree_names); do
+    [ "$n" = "${1:-}" ] && continue
+    t=$(tree_last_used "$n")
+    if [ -z "$best" ] || [ "$t" -lt "$best_t" ]; then best=$n best_t=$t; fi
+  done
+  echo "$best"
+}
+free_kb() { df -Pk "$POOL" | awk 'NR==2 {print $4}'; }
+
+prune_pool() {  # $1 = tree to keep (may be empty)
+  local n now victim
+  now=$(date +%s)
+  for n in $(tree_names); do
+    [ "$n" = "${1:-}" ] && continue
+    if [ $(( now - $(tree_last_used "$n") )) -gt $(( MAX_IDLE_DAYS * 86400 )) ]; then drop_tree "$n"; fi
+  done
+  while [ "$(tree_names | wc -l)" -gt "$MAX_TREES" ]; do
+    victim=$(oldest_tree_except "${1:-}"); [ -n "$victim" ] || break; drop_tree "$victim"
+  done
+  while [ "$(free_kb)" -lt "$MIN_FREE_KB" ]; do
+    victim=$(oldest_tree_except "${1:-}"); [ -n "$victim" ] || break; drop_tree "$victim"
+  done
+}
+
+choose_tree() {  # sets TREE; stage is already unpacked
+  local n changes best="" best_changes=999999999
+  for n in $(tree_names); do
+    [ -d "$POOL/$n/app" ] || continue
+    changes=$(rsync -rln --size-only --delete -i "${SCORE_EXCLUDES[@]}" "$STAGE"/ "$POOL/$n"/ | wc -l)
+    if [ "$changes" -lt "$best_changes" ]; then best=$n best_changes=$changes; fi
+  done
+  if [ -n "$best" ] && [ "$best_changes" -lt "$NEW_TREE_MIN_CHANGES" ]; then
+    TREE="$POOL/$best"; return
+  fi
+  # Unlike every tree: start a new one, cloned from the nearest so its caches
+  # are not cold. Make room first (never at the cost of the nearest tree).
+  local name="t$(date +%Y%m%d-%H%M%S)"
+  while [ "$(tree_names | wc -l)" -ge "$MAX_TREES" ]; do
+    victim=$(oldest_tree_except "$best"); [ -n "$victim" ] || break; drop_tree "$victim"
+  done
+  if [ -n "$best" ]; then cp -a "$POOL/$best" "$POOL/$name"; else mkdir -p "$POOL/$name"; fi
+  TREE="$POOL/$name"
+}
+
+if [ -n "$TREE" ]; then
+  : # single-tree mode, JEEVES_BUILD_TREE set by the caller
+else
+  mkdir -p "$POOL"
+  # The tree this script used before the pool existed becomes the first pool tree.
+  if [ -z "${JEEVES_BUILD_POOL:-}" ] && [ -d "$HOME/jeeves/app" ] && [ ! -e "$POOL/legacy" ]; then
+    mv "$HOME/jeeves" "$POOL/legacy"; mark_used legacy
+  fi
+fi
+
 if [ "$SYNC" = 1 ]; then
   rm -rf "$STAGE"
-  mkdir -p "$STAGE" "$TREE"
+  mkdir -p "$STAGE"
   tar -xf - -C "$STAGE"
   if [ ! -d "$STAGE/app" ]; then
     echo "jeeves-build: stream has no app/ directory; send the repository root" >&2
     exit 65
   fi
+  if [ -z "$TREE" ]; then choose_tree; fi
+  mkdir -p "$TREE"
   # Content-compared and without -t: unchanged files keep their mtimes, so
   # incremental Dart/Gradle work sees only what really changed. The excludes
   # protect the warm build output and caches from --delete.
-  rsync -rlp --checksum --delete \
-    --exclude=.git --exclude=build/ --exclude=.dart_tool/ --exclude=.gradle/ \
-    "$STAGE"/ "$TREE"/
+  rsync -rlp --checksum --delete "${EXCLUDES[@]}" "$STAGE"/ "$TREE"/
   rm -rf "$STAGE"
+elif [ -z "$TREE" ]; then
+  # --no-sync: the tree used last.
+  last=$(ls -t "$POOL/.used" 2>/dev/null | head -n 1)
+  [ -n "$last" ] && TREE="$POOL/$last"
+fi
+if [ -z "$TREE" ] || [ ! -d "$TREE/app" ]; then
+  echo "jeeves-build: no tree to run in; sync one first" >&2
+  exit 65
+fi
+if [ -z "${JEEVES_BUILD_TREE:-}" ]; then
+  mark_used "$(basename "$TREE")"
+  prune_pool "$(basename "$TREE")"
 fi
 
 if [ ! -d "$TREE/app" ]; then

@@ -69,21 +69,28 @@ under `jeeves-build`, and `b` runs afterwards in the login directory, outside
 the lock.
 
 `jeeves-build` holds one lock for sync *and* build, so concurrent callers
-queue instead of overwriting each other's source mid-build. It rsyncs into
-`~/jeeves/`, keeping `build/`, `.dart_tool/` and `~/.gradle` so builds stay
-warm (a cold APK build is many times slower than a warm one), runs the command
-in `~/jeeves/app` through a login shell, and stops the build if the caller's
-SSH session ends, so an abandoned build cannot hold the machine.
+queue instead of overwriting each other's source mid-build. It keeps a pool of
+up to six warm working copies under `~/jeeves-trees/`, each with its own
+`build/`, `.dart_tool/` and generated code (`~/.gradle` and the pub cache are
+shared). A sync goes into the copy that already differs least from the source
+sent, so a repeat build of a branch finds its caches warm instead of
+regenerating another branch's code (a cold APK build is many times slower than a
+warm one). A source unlike every copy gets a new copy cloned from the nearest.
+The least recently used copy is removed when the pool is full, when a copy has
+been idle for 14 days, or when the disk has under 15 GB free. Callers never name
+a copy. The command runs in that copy's `app/` through a login shell, and the
+build stops if the caller's SSH session ends, so an abandoned build cannot hold
+the machine.
 
 `jeeves-build --no-sync -- '<command>'` skips the sync and runs the command
-against whatever tree is in `~/jeeves/` now, which is the tree of the last
-caller that synced. On a machine others share, that can be another caller's
-branch, so a green run may not have tested the code you sent. Send your tree
-with every call — the `git archive … | ssh <builder> "jeeves-build -- '…'"`
-form above — even when nothing changed. That stays warm: the sync compares
-file contents, so unchanged files keep their mtimes, and `.git`, `build/`,
-`.dart_tool/` and `.gradle/` are never deleted; the only cost is sending the
-tar stream. Use `--no-sync` only when you know nobody else uses the machine.
+against the copy used last, which is the copy of the last caller. On a machine
+others share, that can be another caller's branch, so a green run may not have
+tested the code you sent. Send your tree with every call — the
+`git archive … | ssh <builder> "jeeves-build -- '…'"` form above — even when
+nothing changed. That stays warm: the sync compares file contents, so unchanged
+files keep their mtimes, and `.git`, `build/`, `.dart_tool/` and `.gradle/` are
+never deleted; the only cost is sending the tar stream. Use `--no-sync` only
+when you know nobody else uses the machine.
 
 Exit codes: the command's own; `64` usage; `65` not a Jeeves tree; `75` lock
 wait timed out (nothing ran — retry). `ssh` itself exits `255` when the
