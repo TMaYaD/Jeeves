@@ -72,6 +72,17 @@ vm "$JB --no-sync --wait 15 -- true" </dev/null >/dev/null 2>&1; check "killed c
 # A real exit status still comes back through the job wait.
 vm "$JB --no-sync -- 'exit 7'" </dev/null >/dev/null 2>&1; check "exit code passthrough via job" 7 $?
 
+# Time limit: a build past the limit is stopped with its children, the lock
+# is free afterwards, and the exit code is 124.
+TJB='env JEEVES_BUILD_TIMEOUT_SECONDS=4 JEEVES_BUILD_TREE=$HOME/jb-selftest/tree JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage $HOME/jb-selftest/jeeves-build'
+vm "$TJB --no-sync -- 'sleep 41 & sleep 42; true'" </dev/null >/dev/null 2>&1; check "time limit -> 124" 124 $?
+sleep 1
+vm "$JB --no-sync --wait 5 -- true" </dev/null >/dev/null 2>&1; check "time limit releases the lock" 0 $?
+check "time limit stops the build's children" 0 "$(vm 'pgrep -u "$USER" -f "^sleep 4[12]$" | wc -l' </dev/null | tr -d ' ')"
+vm "$JB --no-sync --timeout-minutes 0 -- true" </dev/null >/dev/null 2>&1; check "--timeout-minutes 0 -> 64" 64 $?
+vm "$JB --no-sync --timeout-minutes 121 -- true" </dev/null >/dev/null 2>&1; check "--timeout-minutes 121 -> 64" 64 $?
+vm "$JB --no-sync --timeout-minutes 5 -- 'exit 3'" </dev/null >/dev/null 2>&1; check "--timeout-minutes accepted, exit passthrough" 3 $?
+
 # Warm-tree pool: a source goes to the copy it differs least from, a source
 # unlike every copy gets a new one, and the least recently used copy goes first.
 POOLJB='env JEEVES_BUILD_POOL=$HOME/jb-selftest/pool JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage JEEVES_BUILD_MAX_TREES=2 JEEVES_BUILD_NEW_TREE_MIN_CHANGES=5 $HOME/jb-selftest/jeeves-build'

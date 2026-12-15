@@ -93,7 +93,9 @@ never deleted; the only cost is sending the tar stream. Use `--no-sync` only
 when you know nobody else uses the machine.
 
 Exit codes: the command's own; `64` usage; `65` not a Jeeves tree; `75` lock
-wait timed out (nothing ran — retry). `ssh` itself exits `255` when the
+wait timed out (nothing ran — retry); `124` the build ran past its time limit
+and was stopped with all its child processes (30 minutes from getting the
+lock, waiting not counted; `--timeout-minutes N` raises it, at most 120). `ssh` itself exits `255` when the
 machine is unreachable. `jeeves-build --help` has the details.
 
 The commands to run are the project's own — the same ones CI runs, e.g.

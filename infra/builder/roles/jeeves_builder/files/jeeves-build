@@ -6,8 +6,8 @@
 # Knows nothing about any particular machine; callers reach it however they
 # like (typically `ssh <builder> jeeves-build ...`).
 #
-#   <tar stream of the repo root> | jeeves-build [--wait SECONDS] -- '<command>'
-#   jeeves-build --no-sync [--wait SECONDS] -- '<command>'
+#   <tar stream of the repo root> | jeeves-build [--wait SECONDS] [--timeout-minutes N] -- '<command>'
+#   jeeves-build --no-sync [--wait SECONDS] [--timeout-minutes N] -- '<command>'
 #
 # The command runs in <tree>/app through a login shell, so the toolchain from
 # ~/.profile is on PATH.
@@ -22,6 +22,11 @@
 # --no-sync runs in the tree used last. JEEVES_BUILD_TREE=<dir> turns the pool
 # off and uses that one tree.
 #
+# Time limit: a build that runs longer than 30 minutes from the moment the call
+# got the lock (waiting does not count) is stopped, with its whole process
+# tree, and the lock is released. --timeout-minutes N changes the limit for
+# one call (1 to 120).
+#
 # Why one lock around sync *and* build: the warm checkouts are shared. Syncing
 # outside the lock lets one caller's `rsync --delete` replace the tree while
 # another caller's build is reading it.
@@ -30,6 +35,7 @@
 #   64  usage error           nothing ran
 #   65  stream is not a Jeeves tree (no app/)  nothing ran
 #   75  lock wait timed out   nothing ran; try again later
+#   124 time limit reached    the build was stopped; raise --timeout-minutes
 # (ssh itself exits 255 when the VM cannot be reached.)
 
 set -euo pipefail
@@ -43,13 +49,16 @@ NEW_TREE_MIN_CHANGES="${JEEVES_BUILD_NEW_TREE_MIN_CHANGES:-150}"
 LOCK="${JEEVES_BUILD_LOCK:-$HOME/.jeeves-build.lock}"
 STAGE="${JEEVES_BUILD_STAGE:-$HOME/.jeeves-build-stage}"
 WAIT=3600
+TIMEOUT_MINUTES=30
+MAX_TIMEOUT_MINUTES=120
 SYNC=1
 
-usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --wait)    WAIT="${2:?--wait needs seconds}"; shift 2 ;;
+    --timeout-minutes) TIMEOUT_MINUTES="${2:?--timeout-minutes needs a number}"; shift 2 ;;
     --no-sync) SYNC=0; shift ;;
     -h|--help) usage; exit 0 ;;
     --)        shift; break ;;
@@ -58,6 +67,10 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || { echo "jeeves-build: no command given" >&2; usage >&2; exit 64; }
 CMD="$*"
+case "$TIMEOUT_MINUTES" in ''|*[!0-9]*) TIMEOUT_MINUTES=0 ;; esac
+if [ "$TIMEOUT_MINUTES" -lt 1 ] || [ "$TIMEOUT_MINUTES" -gt "$MAX_TIMEOUT_MINUTES" ]; then
+  echo "jeeves-build: --timeout-minutes must be 1 to $MAX_TIMEOUT_MINUTES" >&2; exit 64
+fi
 
 if [ "$SYNC" = 1 ] && [ -t 0 ]; then
   echo "jeeves-build: expected a tar stream on stdin (or pass --no-sync)" >&2
@@ -197,27 +210,46 @@ bash -lc "$CMD" 9>&- </dev/null &
 job=$!
 set +m
 
-watchdog=""
-if [ -n "$sshd_pid" ]; then
-  (
-    exec 9>&-
-    while kill -0 "$job" 2>/dev/null; do
-      if ! kill -0 "$sshd_pid" 2>/dev/null; then
-        echo "jeeves-build: caller disconnected; stopping the build" >&2
-        kill -TERM -- "-$job" 2>/dev/null
-        sleep 10
-        kill -KILL -- "-$job" 2>/dev/null
-        exit 0
-      fi
-      sleep 2
-    done
-  ) </dev/null >/dev/null 2>&1 &
-  watchdog=$!
-fi
+# Stop a build and everything it started: its process group, then any
+# descendant that left the group (Gradle and Dart helpers can).
+kill_build_tree() {
+  local sig=$1 pids p
+  pids=$(descendants "$job")
+  kill "-$sig" -- "-$job" 2>/dev/null
+  for p in $pids; do kill "-$sig" "$p" 2>/dev/null; done
+  return 0
+}
+descendants() {
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descendants "$c"; done
+}
+
+TIMED_OUT="$(mktemp)"; rm -f "$TIMED_OUT"
+# JEEVES_BUILD_TIMEOUT_SECONDS exists for the self-test only.
+deadline=$(( $(date +%s) + ${JEEVES_BUILD_TIMEOUT_SECONDS:-$(( TIMEOUT_MINUTES * 60 ))} ))
+(
+  exec 9>&-
+  while kill -0 "$job" 2>/dev/null; do
+    if [ -n "$sshd_pid" ] && ! kill -0 "$sshd_pid" 2>/dev/null; then
+      echo "jeeves-build: caller disconnected; stopping the build" >&2
+      kill_build_tree TERM; sleep 10; kill_build_tree KILL
+      exit 0
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      : > "$TIMED_OUT"
+      echo "jeeves-build: stopped after the ${TIMEOUT_MINUTES}-minute time limit; pass --timeout-minutes N (up to $MAX_TIMEOUT_MINUTES) to allow longer" >&2
+      kill_build_tree TERM; sleep 10; kill_build_tree KILL
+      exit 0
+    fi
+    sleep 2
+  done
+) </dev/null >/dev/null 2>&1 &
+watchdog=$!
 
 set +e
 wait "$job"
 rc=$?
 set -e
-[ -n "$watchdog" ] && { kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null; } || true
+if [ -e "$TIMED_OUT" ]; then wait "$watchdog" 2>/dev/null || true; rm -f "$TIMED_OUT"; exit 124; fi
+kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null || true
 exit "$rc"
