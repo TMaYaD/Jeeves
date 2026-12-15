@@ -38,6 +38,7 @@ import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
 import 'package:jeeves/widgets/priority_label.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -2113,7 +2114,10 @@ void main() {
 
       // The old save settles first. Its own lock goes; the new one must not.
       first.complete();
-      await _pumpFrames(tester);
+      // The unlink is a real write on a real database: it lands on the real
+      // event queue, and a bounded pump of frames does not wait for it. The
+      // row is then read before the unlink has been written (docs/TESTING.md).
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'),
           isNot(contains('o1')),
           reason: 'the old save landed');
@@ -2121,7 +2125,7 @@ void main() {
           reason: "the new section's link save is still in flight");
 
       second.complete();
-      await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(busy.last, isFalse);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
           reason: 'both saves landed');
