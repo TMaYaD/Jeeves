@@ -22,10 +22,12 @@
 # --no-sync runs in the tree used last. JEEVES_BUILD_TREE=<dir> turns the pool
 # off and uses that one tree.
 #
-# Time limit: a build that runs longer than 30 minutes from the moment the call
-# got the lock (waiting does not count, the upload of the source does) is stopped, with its whole process
-# tree, and the lock is released. --timeout-minutes N changes the limit for
-# one call (1 to 120).
+# Time limit: everything done while holding the lock (the upload, choosing and
+# copying a tree, the sync, the build) must finish within 30 minutes of the call
+# getting the lock; waiting for the lock does not count. Past that, the call's
+# whole process tree is stopped and the lock is released. A tree that was only
+# partly created is removed. --timeout-minutes N changes the limit for one call
+# (1 to 120).
 #
 # Why one lock around sync *and* build: the warm checkouts are shared. Syncing
 # outside the lock lets one caller's `rsync --delete` replace the tree while
@@ -91,6 +93,106 @@ fi
 # JEEVES_BUILD_TIMEOUT_SECONDS exists for the self-test only.
 deadline=$(( $(date +%s) + ${JEEVES_BUILD_TIMEOUT_SECONDS:-$(( TIMEOUT_MINUTES * 60 ))} ))
 
+# The sshd process serving our caller, if any. When the caller goes away
+# (agent run killed or timed out), sshd exits but a non-tty command keeps
+# running, and would keep the lock for up to an hour on a cold build.
+caller_sshd() {
+  local pid=$$ comm
+  while [ "${pid:-1}" -gt 1 ]; do
+    pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null) || return 0
+    case "$comm" in sshd*) echo "$pid"; return 0 ;; esac
+  done
+}
+sshd_pid=$(caller_sshd)
+
+# One watchdog supervises everything done while the lock is held: the upload,
+# choosing and cloning a tree, the checksum sync, pruning, and the build. At the
+# time limit, or when the caller has gone, it stops every process this script
+# started (TERM, ten seconds, then KILL), so a stalled copy or sync cannot hold
+# the lock any more than a stuck build can. It leaves a marker in $STATE first,
+# so the main process knows to wait for the KILL pass before releasing the lock.
+STATE="$(mktemp -d)"
+MAIN_PID=$$
+NEW_TREE=""   # a tree being created; removed again unless it was filled completely
+
+descendants() {
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descendants "$c"; done
+}
+
+# Descendants of the main process that are not the watchdog itself or its helpers.
+build_side_descendants() {
+  local p q
+  for p in $(descendants "$MAIN_PID"); do
+    q=$p
+    while [ -n "$q" ] && [ "$q" -gt 1 ]; do
+      [ "$q" = "$1" ] && continue 2
+      q=$(ps -o ppid= -p "$q" 2>/dev/null | tr -d ' ')
+    done
+    echo "$p"
+  done
+}
+
+cleanup() {
+  local rc=$?
+  trap - EXIT TERM HUP
+  set +e
+  if [ -n "${watchdog:-}" ]; then
+    if [ -e "$STATE/stopping" ]; then
+      wait "$watchdog" 2>/dev/null          # let the KILL pass finish before the lock goes
+    else
+      # The watchdog may already be gone; its pending sleep must not hold the caller's stderr open.
+      pkill -P "$watchdog" 2>/dev/null; kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
+    fi
+  fi
+  if [ -n "$NEW_TREE" ]; then rm -rf "$NEW_TREE" "$POOL/.used/$(basename "$NEW_TREE")"; fi
+  [ "$SYNC" = 1 ] && rm -rf "$STAGE"
+  if [ -e "$STATE/timed_out" ]; then rc=124; fi
+  rm -rf "$STATE"
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM HUP
+
+(
+  exec 9>&-
+  # Its messages go to the caller's stderr, which is closed when the caller has
+  # gone; a failed write must not stop the watchdog before it stops the build.
+  trap '' PIPE
+  set +e
+  me=$BASHPID
+  SEEN_PIDS=""   # descendants seen on the TERM pass are re-parented once their parent dies; the KILL pass still needs them
+  kill_everything() {
+    local sig=$1 p
+    SEEN_PIDS="$SEEN_PIDS $(build_side_descendants "$me")"
+    [ -s "$STATE/job" ] && kill "-$sig" -- "-$(cat "$STATE/job")" 2>/dev/null
+    for p in $SEEN_PIDS; do kill "-$sig" "$p" 2>/dev/null; done
+  }
+  stop_everything() {
+    : > "$STATE/stopping"
+    [ "$1" = timeout ] && : > "$STATE/timed_out"
+    kill_everything TERM
+    # Before the build starts the main process is still working through its
+    # steps; stop it too, or it would go on to the next one.
+    [ -s "$STATE/job" ] || kill -TERM "$MAIN_PID" 2>/dev/null
+    sleep 10
+    kill_everything KILL
+  }
+  while kill -0 "$MAIN_PID" 2>/dev/null; do
+    if [ -n "$sshd_pid" ] && ! kill -0 "$sshd_pid" 2>/dev/null; then
+      echo "jeeves-build: caller disconnected; stopping the build" >&2 || true
+      stop_everything disconnect; exit 0
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "jeeves-build: stopped after the ${TIMEOUT_MINUTES}-minute time limit; pass --timeout-minutes N (up to $MAX_TIMEOUT_MINUTES) to allow longer" >&2 || true
+      stop_everything timeout; exit 0
+    fi
+    sleep 2
+  done
+) </dev/null >/dev/null &   # stderr stays, so its messages reach the caller
+watchdog=$!
+
 # Pool bookkeeping. $POOL/<name>/ is a tree; $POOL/.used/<name> is touched
 # whenever the tree is picked, so its mtime says when it was last used. (The
 # marker lives outside the tree because rsync --delete would remove it.)
@@ -152,6 +254,7 @@ choose_tree() {  # sets TREE; stage is already unpacked
   prune_for_disk "$best"   # before the copy, so the copy has room
   local new_dir
   new_dir=$(mktemp -d "$POOL/t$(date +%Y%m%d-%H%M%S).XXXXXX")  # unique even within one second
+  NEW_TREE=$new_dir   # removed by cleanup if the copy or the sync after it does not complete
   if [ -n "$best" ]; then cp -a "$POOL/$best/." "$new_dir/"; fi
   TREE="$new_dir"
 }
@@ -169,10 +272,8 @@ fi
 if [ "$SYNC" = 1 ]; then
   rm -rf "$STAGE"
   mkdir -p "$STAGE"
-  # Bounded by the time limit: a caller that stalls mid-upload must not hold the lock.
-  remaining=$(( deadline - $(date +%s) )); [ "$remaining" -ge 1 ] || remaining=1
-  if ! timeout "$remaining" tar -xf - -C "$STAGE"; then
-    rm -rf "$STAGE"
+  # Bounded by the watchdog: a caller that stalls mid-upload must not hold the lock.
+  if ! tar -xf - -C "$STAGE"; then
     echo "jeeves-build: the upload did not finish within the ${TIMEOUT_MINUTES}-minute time limit (or was broken); nothing ran" >&2
     exit 124
   fi
@@ -186,6 +287,7 @@ if [ "$SYNC" = 1 ]; then
   # incremental Dart/Gradle work sees only what really changed. The excludes
   # protect the warm build output and caches from --delete.
   rsync -rlp --checksum --delete "${EXCLUDES[@]}" "$STAGE"/ "$TREE"/
+  NEW_TREE=""
   rm -rf "$STAGE"
 elif [ -z "$TREE" ]; then
   # --no-sync: the tree used last.
@@ -209,76 +311,18 @@ fi
 cd "$TREE/app"
 echo "jeeves-build: in $TREE/app: $CMD" >&2
 
-# The sshd process serving our caller, if any. When the caller goes away
-# (agent run killed or timed out), sshd exits but a non-tty command keeps
-# running — and would keep the lock for up to an hour on a cold build.
-caller_sshd() {
-  local pid=$$ comm
-  while [ "${pid:-1}" -gt 1 ]; do
-    pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
-    comm=$(ps -o comm= -p "$pid" 2>/dev/null) || return 0
-    case "$comm" in sshd*) echo "$pid"; return 0 ;; esac
-  done
-}
-sshd_pid=$(caller_sshd)
-
 # Run the command as its own process group so it can be stopped as a whole.
 # 9>&- : daemons the build starts (Gradle, Kotlin) outlive it; they must not
 # inherit the lock, or it is never released.
+[ ! -e "$STATE/stopping" ] || exit 143
 set -m
 bash -lc "$CMD" 9>&- </dev/null &
 job=$!
 set +m
-
-# Stop a build and everything it started: its process group, then any
-# descendant that left the group (Gradle and Dart helpers can).
-# Descendants seen on the TERM pass are remembered: once their parent dies they
-# are re-parented and no longer found through it, but the KILL pass still
-# needs them.
-SEEN_PIDS=""
-kill_build_tree() {
-  local sig=$1 p
-  SEEN_PIDS="$SEEN_PIDS $(descendants "$job")"
-  kill "-$sig" -- "-$job" 2>/dev/null
-  for p in $SEEN_PIDS; do kill "-$sig" "$p" 2>/dev/null; done
-  return 0
-}
-descendants() {
-  local c
-  for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descendants "$c"; done
-}
-
-TIMED_OUT="$(mktemp)"; rm -f "$TIMED_OUT"
-(
-  exec 9>&-
-  # Its messages go to the caller's stderr, which is closed when the caller has
-  # gone; a failed write must not stop the watchdog before it stops the build.
-  trap '' PIPE
-  set +e
-  while kill -0 "$job" 2>/dev/null; do
-    if [ -n "$sshd_pid" ] && ! kill -0 "$sshd_pid" 2>/dev/null; then
-      echo "jeeves-build: caller disconnected; stopping the build" >&2 || true
-      kill_build_tree TERM; sleep 10; kill_build_tree KILL
-      exit 0
-    fi
-    if [ "$(date +%s)" -ge "$deadline" ]; then
-      : > "$TIMED_OUT"
-      echo "jeeves-build: stopped after the ${TIMEOUT_MINUTES}-minute time limit; pass --timeout-minutes N (up to $MAX_TIMEOUT_MINUTES) to allow longer" >&2 || true
-      kill_build_tree TERM; sleep 10; kill_build_tree KILL
-      exit 0
-    fi
-    sleep 2
-  done
-) </dev/null >/dev/null &   # stderr stays, so its messages reach the caller
-watchdog=$!
+echo "$job" > "$STATE/job"
 
 set +e
 wait "$job"
 rc=$?
 set -e
-if [ -e "$TIMED_OUT" ]; then wait "$watchdog" 2>/dev/null || true; rm -f "$TIMED_OUT"; exit 124; fi
-# The watchdog may already be gone; its pending sleep must not hold the caller's stderr open.
-pkill -P "$watchdog" 2>/dev/null || true
-kill "$watchdog" 2>/dev/null || true
-wait "$watchdog" 2>/dev/null || true
-exit "$rc"
+exit "$rc"   # cleanup waits for or stops the watchdog, and turns a time-limit stop into 124
