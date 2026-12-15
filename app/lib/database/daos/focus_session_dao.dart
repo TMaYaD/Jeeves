@@ -68,6 +68,31 @@ class BypassedOutcome {
 /// Outcome's Lists are exactly what its verdict left them.
 enum SessionSettlement { done, next, waitingFor, someday }
 
+/// What a Close Day commit did to the session it was given.
+///
+/// A Close Day that closes the session and leaves something out says so here,
+/// so the user is not left to find out later that their review did not land.
+class ReviewCloseResult {
+  const ReviewCloseResult({
+    required this.sessionClosed,
+    this.unsavedDurationOutcomeIds = const {},
+  });
+
+  /// Whether the session was closed by the commit.
+  ///
+  /// False when the session was already closed: the commit wrote nothing at
+  /// all — no Disposition, no duration — and the caller must not treat it as
+  /// a review that was saved.
+  final bool sessionClosed;
+
+  /// The Outcome ids whose typed duration was not written.
+  ///
+  /// The Outcome is gone, or it was completed on another device before Close
+  /// Day, so no Action is left to hold the stint and the minutes the user
+  /// typed have nowhere to go.
+  final Set<String> unsavedDurationOutcomeIds;
+}
+
 @DriftAccessor(tables: [
   FocusSessions,
   FocusSessionTasks,
@@ -784,7 +809,17 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// - Any open time log for the session is closed.
   ///
   /// [now] is injectable for deterministic testing.
-  Future<void> reviewAndCloseSession({
+  ///
+  /// Returns what the commit did. [ReviewCloseResult.sessionClosed] is false
+  /// when the session was already closed — the call wrote nothing at all, and
+  /// the caller must not treat it as a review that was saved.
+  /// [ReviewCloseResult.unsavedDurationOutcomeIds] holds the Outcomes whose
+  /// typed duration had nowhere to go: the Outcome is gone, or it was
+  /// completed on another device, or it carries no Action and none can be
+  /// minted for it (its name is blank). Those minutes are not written, and
+  /// the caller is told which Outcome they were for — the review is saved,
+  /// but it is not saved whole.
+  Future<ReviewCloseResult> reviewAndCloseSession({
     required String sessionId,
     required Map<String, String> dispositions,
     Map<String, DeferredActionTime> deferredTimes = const {},
@@ -812,6 +847,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     // Whether an Outcome deferred to a time moved back to Next, so the views
     // that read the Outcomes are notified too.
     var changedIntent = false;
+    // Whether the session was closed by this call. A session that was already
+    // closed is left alone: the review is not written and the caller is told.
+    var sessionClosed = false;
+    // The Outcomes whose typed duration had nowhere to go: the Outcome is
+    // gone or already done, so no Action is left to hold the stint.
+    final unsavedDurationOutcomeIds = <String>{};
 
     await attachedDatabase.capturing(() async {
       final session = await (select(focusSessions)
@@ -974,14 +1015,30 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         final outcome = await (select(todos)
               ..where((t) => t.id.equals(entry.key)))
             .getSingleOrNull();
-        if (outcome == null || outcome.doneAt != null) continue;
+        if (outcome == null || outcome.doneAt != null) {
+          // The Outcome is gone, or it was completed on another device before
+          // Close Day: the Disposition held in memory is stale by then, and
+          // there is no Action left to hold the stint. The minutes the user
+          // typed are not written, and the caller is told which Outcome they
+          // were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
         final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
           outcomeId: entry.key,
           minutes: entry.value,
           ts: tsInstant,
           focusSessionId: sessionId,
         );
-        if (manual.logId != null) wroteLoggedTime = true;
+        if (manual.logId == null) {
+          // Nothing can hold the stint: the Outcome carries no Action and none
+          // can be minted for it (its name is blank). The review is still
+          // saved — the rest of it is the user's — but these minutes are not,
+          // and the caller is told which Outcome they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        wroteLoggedTime = true;
         if (manual.wroteAction) wroteAction = true;
       }
 
@@ -999,6 +1056,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         entityId: sessionId,
         fields: {'ended_at': ts, 'current_task_id': null},
       );
+      sessionClosed = true;
     });
     if (wroteDeferredTime) {
       attachedDatabase.notifyActionsViewWrite();
@@ -1010,6 +1068,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       attachedDatabase.notifyTodosViewWrite();
     }
     if (changedIntent) attachedDatabase.notifyTodosViewWrite();
+    return ReviewCloseResult(
+      sessionClosed: sessionClosed,
+      unsavedDurationOutcomeIds: unsavedDurationOutcomeIds,
+    );
   }
 
   /// Puts the Outcome [todoId] on Next, and says whether it moved.

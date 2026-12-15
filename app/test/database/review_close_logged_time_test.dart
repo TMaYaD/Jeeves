@@ -295,7 +295,7 @@ void main() {
         now: _t0,
       );
 
-      await db.focusSessionDao.reviewAndCloseSession(
+      final result = await db.focusSessionDao.reviewAndCloseSession(
         sessionId: sessionId,
         dispositions: {'o1': 'rollover'},
         loggedMinutes: {'o1': 40},
@@ -306,6 +306,34 @@ void main() {
           reason: 'a completed Outcome gets no time, and no minted Action');
       expect(await db.select(db.actions).get(), hasLength(1),
           reason: 'the Action it already had is the only one');
+      expect(result.unsavedDurationOutcomeIds, {'o1'},
+          reason: 'the minutes the user typed are reported, not dropped '
+              'without a word');
+    });
+
+    test('an Outcome with no Action and no name to mint one from',
+        () async {
+      await seedOutcome('o1', title: '');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['o1'],
+        now: _t0,
+      );
+
+      final result = await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'o1': 'rollover'},
+        loggedMinutes: {'o1': 40},
+        now: _at(120),
+      );
+
+      expect(await logs(), isEmpty,
+          reason: 'there is no Action to hold the stint');
+      expect(result.unsavedDurationOutcomeIds, {'o1'});
+      expect(result.sessionClosed, isTrue,
+          reason: 'the rest of the review is still saved');
+      expect(await planDisposition(sessionId, 'o1'), 'rollover',
+          reason: 'the Disposition the user chose is written as it is');
     });
 
     test('zero minutes', () async {
@@ -326,6 +354,34 @@ void main() {
       );
 
       expect(await logs(), isEmpty);
+    });
+  });
+
+  group('a session that was closed elsewhere', () {
+    test('the commit says it wrote nothing', () async {
+      await seedOutcome('o1');
+      await seedCurrentAction(
+          db, outcomeId: 'o1', text: 'call the plumber', userId: _userId);
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['o1'],
+        now: _t0,
+      );
+      // Closed on another device while this one was still open.
+      await db.focusSessionDao.closeSession(sessionId: sessionId, now: _at(60));
+
+      final result = await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: {'o1': 'rollover'},
+        loggedMinutes: {'o1': 40},
+        now: _at(120),
+      );
+
+      expect(result.sessionClosed, isFalse,
+          reason: 'the session was already closed, so nothing was written');
+      expect(await logs(), isEmpty);
+      expect(await planDisposition(sessionId, 'o1'), isNull,
+          reason: 'no Disposition was written either');
     });
   });
 }

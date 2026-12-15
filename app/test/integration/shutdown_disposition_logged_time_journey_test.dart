@@ -317,6 +317,50 @@ void main() {
         await unmount(tester);
       }
     });
+
+    testWidgets('a Done writes its own time, and the duration held for the '
+        'same Outcome is not written again at Close Day', (tester) async {
+      try {
+        await mount(tester);
+
+        await typeMinutes(tester, '40');
+        await tapCard(tester, 'Roll Over to Tomorrow');
+
+        // Back returns to the card the duration was typed on.
+        await tester.tap(find.byKey(_back));
+        await settleWithRealAsync(tester);
+
+        // Done writes the minutes at once.
+        await tapCard(tester, 'Done');
+        expect(find.text('Outcome achieved'), findsOneWidget,
+            reason: 'the verdict sheet floats over the card');
+        // The sheet is dismissed, so no verdict lands and the ritual state is
+        // left as it was.
+        await tester.binding.handlePopRoute();
+        await settleWithRealAsync(tester);
+
+        expect(
+          container.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId,
+          isEmpty,
+          reason: 'the Done wrote the minutes, so the duration held for the '
+              'same Outcome goes with them',
+        );
+
+        await tapCard(tester, 'Roll Over to Tomorrow');
+        // The other Outcome takes a Disposition too, so the ritual moves on
+        // to Close Day.
+        await tapCard(tester, 'Defer');
+        await tapChooser(tester, 'defer_chooser_someday');
+        await closeDay(tester);
+
+        final rows = await logs(tester);
+        expect(rows, hasLength(1),
+            reason: 'the stint is written once, by the Done');
+        expect(rows.single.taskId, _first);
+      } finally {
+        await unmount(tester);
+      }
+    });
   });
 
   group('A value over the ceiling', () {

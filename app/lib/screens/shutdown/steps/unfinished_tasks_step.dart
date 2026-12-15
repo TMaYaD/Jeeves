@@ -282,6 +282,13 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       // The minutes are written, or were already on the Outcome; either way
       // the field starts empty for the next Outcome.
       _clearLoggedTime();
+      // The held duration for this Outcome goes with them: a Done writes its
+      // own minutes at once, so a duration held with a Disposition for the
+      // same Outcome would be a second stint for the same work — Close Day
+      // would log it again. It goes whether the minutes were written now or
+      // were already on the Outcome.
+      final notifier = ref.read(eveningShutdownProvider.notifier);
+      notifier.discardHeldLoggedMinutes(todo.id);
       if (alreadyLogged) {
         // The card says why no more time was logged, and keeps saying it:
         // the sheet covers the card while it is up.
@@ -293,7 +300,6 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       // Ritual state follows the committed write, not the sheet's result: a
       // dismissal while the write is pending resolves the sheet to null yet
       // the verdict still lands.
-      final notifier = ref.read(eveningShutdownProvider.notifier);
       await ReclarifyPromptSheet.show(
         context,
         todo,

@@ -36,6 +36,9 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
   bool _fadingOut = false;
   bool _closing = false;
 
+  /// What Close Day could not save, shown until the user ends the day.
+  String? _warning;
+
   /// Decided once at mount: the flag is cleared mid-flight by [_onCloseDay],
   /// so it must not be watched.
   late bool _skipAnimation;
@@ -92,27 +95,50 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
 
   Future<void> _onCloseDay() async {
     if (_closing) return;
-    setState(() => _closing = true);
     // Read the sequenced-entry intent before closeDay resets ceremony state.
     final thenPlan = ref.read(shutdownThenPlanProvider);
-    try {
-      await ref.read(eveningShutdownProvider.notifier).closeDay();
-    } catch (_) {
-      if (!mounted) return;
-      if (!_enteredFromPlanning) {
-        setState(() => _closing = false);
-        rethrow;
+    if (_warning == null) {
+      setState(() => _closing = true);
+      CloseDayResult result;
+      try {
+        result = await ref.read(eveningShutdownProvider.notifier).closeDay();
+      } catch (_) {
+        if (!mounted) return;
+        if (!_enteredFromPlanning) {
+          setState(() => _closing = false);
+          rethrow;
+        }
+        // Sequenced path failed: show the ordinary step so there is a control
+        // to retry with, after every failure. The flag stays set, so a retry
+        // still ends in planning.
+        _controller.value = 1;
+        setState(() {
+          _skipAnimation = false;
+          _closing = false;
+          _showButton = true;
+        });
+        return;
       }
-      // Sequenced path failed: show the ordinary step so there is a control
-      // to retry with, after every failure. The flag stays set, so a retry
-      // still ends in planning.
-      _controller.value = 1;
-      setState(() {
-        _skipAnimation = false;
-        _closing = false;
-        _showButton = true;
-      });
-      return;
+      if (!mounted) return;
+      final warning = _warningFor(result);
+      if (warning != null) {
+        // The review is saved, but not whole: the day ends on the next tap,
+        // and until then the warning stands.
+        if (_enteredFromPlanning) {
+          // Sequenced path: the ordinary step appears, so there is a control
+          // to acknowledge the warning with.
+          _controller.value = 1;
+        }
+        setState(() {
+          if (_enteredFromPlanning) {
+            _skipAnimation = false;
+            _showButton = true;
+          }
+          _warning = warning;
+          _closing = false;
+        });
+        return;
+      }
     }
     if (!mounted) return;
     if (thenPlan) {
@@ -133,6 +159,24 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
       return;
     }
     setState(() => _fadingOut = true);
+  }
+
+  /// What Close Day could not save, in the user's words.
+  ///
+  /// Null when the review landed whole: there is nothing to say.
+  String? _warningFor(CloseDayResult result) {
+    final lines = <String>{};
+    if (result.sessionAlreadyClosed) {
+      lines.add(
+        'This session was closed elsewhere, so the review was not saved.',
+      );
+    }
+    for (final name in result.unsavedDurations.values) {
+      final subject = name.isEmpty ? 'an Outcome' : "'$name'";
+      lines.add('The time for $subject was not saved.');
+    }
+    if (lines.isEmpty) return null;
+    return lines.join('\n');
   }
 
   @override
@@ -194,6 +238,19 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
                 ),
                 // Render the button continuously so the moon doesn't shift
                 // when it appears; fade in via opacity instead of swapping.
+                if (_warning != null) ...[
+                  Text(
+                    _warning!,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFFE2C97E),
+                      fontWeight: FontWeight.w300,
+                      height: 1.5,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 SizedBox(
                   width: double.infinity,
                   child: AnimatedOpacity(

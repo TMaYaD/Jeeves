@@ -1342,6 +1342,52 @@ void main() {
       expect(await db.timeLogDao.totalMinutesForTask('t2'), 15);
       expect(held(), isEmpty, reason: 'the state is reset at Close Day');
     });
+
+    test('a session closed elsewhere: the review says it was not saved',
+        () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      final sessionId = await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+
+      // Closed on another device while the ritual was open.
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      final result = await notifier.closeDay();
+
+      expect(result.sessionAlreadyClosed, isTrue,
+          reason: 'the review was not written, and the result says so');
+      expect(result.unsavedDurations.keys, contains('t1'),
+          reason: 'the minutes the user typed are named, not dropped');
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+    });
+
+    test('a session that changed under the ritual: the duration is not '
+        'written into a session it was never typed in', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      final first = await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+
+      // The session the ritual is about closes on another device, and
+      // another session is open in its place.
+      await db.focusSessionDao.closeSession(sessionId: first);
+      await db.focusSessionDao.openSession(userId: _uid, taskIds: ['t1']);
+
+      final result = await notifier.closeDay();
+
+      expect(await db.select(db.timeLogs).get(), isEmpty,
+          reason: 'the duration belongs to the session it was typed in');
+      expect(result.unsavedDurations.keys, contains('t1'));
+      expect(result.sessionAlreadyClosed, isFalse,
+          reason: 'the session that was open was closed as asked');
+    });
   });
 
   group('EveningShutdownNotifier.recordVerdict', () {
