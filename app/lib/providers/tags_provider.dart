@@ -1,13 +1,21 @@
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../database/daos/tag_dao.dart' show TagWithCount;
+import '../database/daos/tag_dao.dart' show TagWithCount, sublistTagType;
 import '../database/gtd_database.dart';
+import 'synced_preferences_provider.dart';
 import 'tag_filter_provider.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
 
 export '../database/daos/tag_dao.dart' show TagWithCount;
+
+/// The synced preference that holds the order of the Sublists: a JSON list of
+/// Tag ids, last-writer-wins as a whole.
+///
+/// One preference, not a column on every Tag: two Devices reordering at once
+/// produce one of the two orders, never a mix.
+const kSublistOrderPrefKey = 'someday_sublist_order';
 
 /// Stream of all project tags.
 final projectTagsProvider = StreamProvider<List<Tag>>((ref) {
@@ -49,6 +57,45 @@ final tagsWithCountByTypeProvider =
   final db = ref.watch(databaseProvider);
   return db.tagDao.watchTagsWithActiveCount(type);
 });
+
+/// The Sublists, in the order the user put them in.
+///
+/// The order is one synced preference, [kSublistOrderPrefKey]: a JSON list of
+/// Tag ids. Ids with no live Sublist are ignored — the Sublist was deleted, or
+/// folded away — and a Sublist the order does not mention follows in name
+/// order, so a new Sublist appears at the end without a write.
+final orderedSublistsProvider = Provider<List<Tag>>((ref) {
+  final sublists =
+      ref.watch(tagsByTypeProvider(sublistTagType)).value ?? const <Tag>[];
+  final storedOrder = ref
+      .watch(syncedPreferencesProvider)
+      .value
+      ?.get<List<Object?>>(kSublistOrderPrefKey);
+  return orderSublists(sublists, storedOrder);
+});
+
+/// The Sublists in the order the user put them in.
+///
+/// [storedOrder] is the [kSublistOrderPrefKey] preference: a JSON list of Tag
+/// ids. The ids that name a live Sublist come first, in the stored order; the
+/// Sublists the order does not mention follow, by name.
+List<Tag> orderSublists(List<Tag> sublists, List<Object?>? storedOrder) {
+  final byId = {for (final sublist in sublists) sublist.id: sublist};
+  final ordered = <Tag>[];
+  final placed = <String>{};
+  for (final id in storedOrder ?? const <Object?>[]) {
+    if (id is! String) continue;
+    final sublist = byId[id];
+    if (sublist == null || !placed.add(id)) continue;
+    ordered.add(sublist);
+  }
+  final rest = sublists.where((sublist) => !placed.contains(sublist.id)).toList()
+    ..sort((a, b) {
+      final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return byName != 0 ? byName : a.id.compareTo(b.id);
+    });
+  return [...ordered, ...rest];
+}
 
 /// Exposes tag mutation operations.
 final tagNotifierProvider = Provider<TagNotifier>((ref) => TagNotifier(ref));

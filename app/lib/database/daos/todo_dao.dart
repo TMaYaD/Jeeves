@@ -721,6 +721,75 @@ EXISTS (
     return _watchByIntentAndTags(intent: Intent.maybe, tagIds: tagIds);
   }
 
+  /// Stream of the Someday/Maybe Outcomes in the **default list**: the
+  /// `maybe` Outcomes in no Sublist.
+  ///
+  /// Someday/Maybe is the default list, so this is the list the Someday/Maybe
+  /// screen and the nav count read. An Outcome in a Sublist is on that
+  /// Sublist's own list instead.
+  ///
+  /// A link to a Tag that is not a live Sublist does not hold an Outcome out
+  /// of this list: a Sublist that was deleted leaves its Outcomes here rather
+  /// than in no list at all.
+  ///
+  /// When [tagIds] is non-empty only Outcomes carrying **all** of those Labels
+  /// are returned (AND semantics), the same rule every other filtered list
+  /// follows.
+  Stream<List<Todo>> watchSomedayDefaultList({Set<String> tagIds = const {}}) {
+    return _watchSomedayBySublist(sublistTagId: null, tagIds: tagIds);
+  }
+
+  /// Stream of the `maybe` Outcomes in the Sublist [sublistTagId].
+  ///
+  /// An Outcome is in a Sublist while it is `maybe`. The link itself is
+  /// dormant: an Outcome moved to Next keeps it and comes back to this Sublist
+  /// when it returns to Someday/Maybe.
+  ///
+  /// When [tagIds] is non-empty only Outcomes carrying **all** of those Labels
+  /// are returned (AND semantics).
+  Stream<List<Todo>> watchSublistOutcomes(
+      String sublistTagId, {Set<String> tagIds = const {}}) {
+    return _watchSomedayBySublist(sublistTagId: sublistTagId, tagIds: tagIds);
+  }
+
+  /// The Someday/Maybe list, split by Sublist.
+  ///
+  /// A null [sublistTagId] is the default list: the `maybe` Outcomes in no
+  /// Sublist. A Sublist id is that Sublist's own list.
+  ///
+  /// The join to `tags` matters twice: a link to a Tag that is not a Sublist
+  /// does not count, and neither does a link to a Tag whose row is gone.
+  ///
+  /// The variables bind in the order the SQL reads them: the intent, then the
+  /// Sublist id (only for a Sublist list), then the Label filter.
+  Stream<List<Todo>> _watchSomedayBySublist({
+    String? sublistTagId,
+    Set<String> tagIds = const {},
+  }) {
+    final sublistArm = sublistTagId == null
+        ? 'AND NOT EXISTS (SELECT 1 FROM todo_tags '
+            'JOIN tags ON tags.id = todo_tags.tag_id '
+            "WHERE todo_tags.todo_id = todos.id AND tags.type = 'sublist')"
+        : 'AND EXISTS (SELECT 1 FROM todo_tags '
+            'JOIN tags ON tags.id = todo_tags.tag_id '
+            'WHERE todo_tags.todo_id = todos.id AND tags.id = ? '
+            "AND tags.type = 'sublist')";
+    return customSelect(
+      'SELECT ${todoProjectionSql('todos')} FROM todos '
+      'WHERE todos.done_at IS NULL '
+      'AND todos.intent = ? '
+      '$sublistArm '
+      '${_carriesAllTagsSql(tagIds)}'
+      'ORDER BY todos.created_at',
+      variables: [
+        Variable(Intent.maybe.value),
+        if (sublistTagId != null) Variable(sublistTagId),
+        ...tagIds.map(Variable.new),
+      ],
+      readsFrom: {todos, todoTags, tags, actions},
+    ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
+  }
+
   // ---------------------------------------------------------------------------
   // Done
   // ---------------------------------------------------------------------------
