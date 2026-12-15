@@ -35,6 +35,7 @@ import 'package:jeeves/providers/habit_progress_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/planning/steps/plan_summary_step.dart';
 import 'package:jeeves/widgets/outcome_peek_sheet.dart';
+import 'package:jeeves/widgets/outcome_row.dart';
 import 'package:jeeves/widgets/priority_label.dart';
 
 import '../../../test_helpers.dart';
@@ -283,7 +284,14 @@ void main() {
       expect(find.text('1 selected'), findsOneWidget);
 
       // Only the single pending card grew a checkbox; Today/Skipped did not.
-      expect(find.byType(Checkbox), findsOneWidget);
+      // The footer's own Select all box sits on no card.
+      expect(
+        find.descendant(
+          of: find.byType(OutcomeRow),
+          matching: find.byType(Checkbox),
+        ),
+        findsOneWidget,
+      );
 
       // Today card keeps its Undo + Skip buttons; Skipped keeps Select + Un-skip.
       final todayCard = _cardWithTitle('Today task');

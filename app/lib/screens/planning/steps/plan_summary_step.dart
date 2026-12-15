@@ -12,6 +12,7 @@ import '../../../widgets/capacity_bar.dart';
 import '../../../widgets/meta_chip.dart';
 import '../../../widgets/outcome_row.dart';
 import '../../../widgets/outcome_peek_sheet.dart';
+import '../../../widgets/select_all_checkbox.dart';
 import 'estimate_note.dart';
 import 'plan_habits_row.dart';
 
@@ -208,12 +209,14 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
 
         if (selectionMode)
           _MultiSelectActionBar(
-            selectedCount: selectedIds.length,
-            pendingCount: pendingTasks.length,
+            visibleIds: visibleIds,
+            selectedIds: selectedIds,
             previewMinutes: previewMinutes,
             onClear: _clearSelection,
-            onSelectAll:
-                pendingTasks.isEmpty ? null : () => _selectAll(pendingTasks),
+            onSelectAll: () => _selectAll(pendingTasks),
+            // The step keeps the selection inside the visible rows, so
+            // unticking them all clears the selection, which ends the mode.
+            onDeselectAll: _clearSelection,
             onAddToToday: () => _addSelectedToToday(pendingTasks),
           ),
 
@@ -429,24 +432,30 @@ class _SectionLabel extends StatelessWidget {
 /// by [FocusSessionPlanningScreen] and renders step progress).
 class _MultiSelectActionBar extends StatelessWidget {
   const _MultiSelectActionBar({
-    required this.selectedCount,
-    required this.pendingCount,
+    required this.visibleIds,
+    required this.selectedIds,
     required this.previewMinutes,
     required this.onClear,
     required this.onSelectAll,
+    required this.onDeselectAll,
     required this.onAddToToday,
   });
 
-  final int selectedCount;
-  final int pendingCount;
+  /// The ids of the Up Next rows on show: what Select all acts on.
+  final Set<String> visibleIds;
+
+  /// The ids of the ticked rows.
+  final Set<String> selectedIds;
+
   final int previewMinutes;
   final VoidCallback onClear;
-  final VoidCallback? onSelectAll;
+  final VoidCallback onSelectAll;
+  final VoidCallback onDeselectAll;
   final VoidCallback onAddToToday;
 
   @override
   Widget build(BuildContext context) {
-    final allSelected = selectedCount >= pendingCount && pendingCount > 0;
+    final selectedCount = selectedIds.length;
     return Semantics(
       label: '$selectedCount task${selectedCount == 1 ? '' : 's'} selected',
       container: true,
@@ -454,66 +463,80 @@ class _MultiSelectActionBar extends StatelessWidget {
         color: const Color(0xFFEFF6FF),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-          child: Row(
+          // Two lines: the count and the Select all box on the first, the
+          // commit button on the second. The tri-state box brings its own
+          // 48dp hit target and its label, so one row would squeeze the
+          // count to nothing on a narrow phone.
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Tooltip(
-                message: 'Clear selection',
-                child: IconButton(
-                  icon: const Icon(Icons.close, size: 20),
-                  color: const Color(0xFF374151),
-                  onPressed: onClear,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+              SizedBox(
+                width: double.infinity,
+                child: Row(
                   children: [
-                    Text(
-                      '$selectedCount selected',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF1A1A2E),
+                    Tooltip(
+                      message: 'Clear selection',
+                      child: IconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        color: const Color(0xFF374151),
+                        onPressed: onClear,
                       ),
                     ),
-                    if (previewMinutes > 0)
-                      Text(
-                        '+${formatMinutesLabel(previewMinutes)} planned',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[600],
-                        ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$selectedCount selected',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF1A1A2E),
+                            ),
+                          ),
+                          if (previewMinutes > 0)
+                            Text(
+                              '+${formatMinutesLabel(previewMinutes)} planned',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey[600],
+                              ),
+                            ),
+                        ],
                       ),
+                    ),
+                    SelectAllCheckbox(
+                      key: const Key('plan_summary_select_all'),
+                      visibleIds: visibleIds,
+                      selectedIds: selectedIds,
+                      onSelectAll: onSelectAll,
+                      onDeselectAll: onDeselectAll,
+                    ),
                   ],
                 ),
               ),
-              if (onSelectAll != null && !allSelected)
-                TextButton(
-                  onPressed: onSelectAll,
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFF2563EB),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Tooltip(
+                  message:
+                      'Add $selectedCount task${selectedCount == 1 ? '' : 's'} to today\'s plan',
+                  child: FilledButton(
+                    onPressed: onAddToToday,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF2563EB),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      minimumSize: Size.zero,
+                    ),
+                    child: const Text('Add to Today'),
                   ),
-                  child: const Text('Select all'),
-                ),
-              const SizedBox(width: 4),
-              Tooltip(
-                message:
-                    'Add $selectedCount task${selectedCount == 1 ? '' : 's'} to today\'s plan',
-                child: FilledButton(
-                  onPressed: onAddToToday,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 10),
-                    minimumSize: Size.zero,
-                  ),
-                  child: const Text('Add to Today'),
                 ),
               ),
             ],

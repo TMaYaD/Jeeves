@@ -183,6 +183,18 @@ Future<void> _tapCard(WidgetTester tester, String title) async {
   await tester.pumpAndSettle();
 }
 
+/// The Select all / Deselect all box in the selection footer.
+Finder _selectAllBox() => find.descendant(
+      of: find.byKey(const Key('plan_summary_select_all')),
+      matching: find.byType(Checkbox),
+    );
+
+/// Taps the footer's Select all / Deselect all box.
+Future<void> _tapSelectAll(WidgetTester tester) async {
+  await tester.tap(_selectAllBox());
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -213,8 +225,18 @@ void main() {
       // Trailing icon slot is hidden in selection mode.
       expect(find.byTooltip('Select for today'), findsNothing);
       expect(find.byTooltip('Skip for today'), findsNothing);
-      // Leading checkbox visible on every pending card.
-      expect(find.byType(Checkbox), findsNWidgets(3));
+      // Leading checkbox visible on every pending card (the footer's own
+      // Select all box sits on no card).
+      expect(
+        find.descendant(
+          of: find.byType(OutcomeRow),
+          matching: find.byType(Checkbox),
+        ),
+        findsNWidgets(3),
+      );
+      // The footer's box shows the dash: one row of three is ticked.
+      expect(tester.widget<Checkbox>(_selectAllBox()).value, isNull);
+      expect(find.text('Select all'), findsOneWidget);
     });
 
     testWidgets('tap toggles selection while in mode', (tester) async {
@@ -243,11 +265,40 @@ void main() {
 
       await _longPressCard(tester, 'Task one');
 
-      await tester.tap(find.text('Select all'));
-      await tester.pumpAndSettle();
+      // The dash offers to select the rest of the visible rows.
+      expect(tester.widget<Checkbox>(_selectAllBox()).value, isNull);
+      expect(find.text('Select all'), findsOneWidget);
+
+      await _tapSelectAll(tester);
 
       expect(find.text('3 selected'), findsOneWidget);
+      // Every visible row is ticked, so the box is a tick and the label
+      // offers to untick them again.
+      expect(tester.widget<Checkbox>(_selectAllBox()).value, isTrue);
+      expect(find.text('Deselect all'), findsOneWidget);
       expect(find.text('Select all'), findsNothing);
+    });
+
+    testWidgets('Deselect all clears the selection and leaves the mode',
+        (tester) async {
+      await _pumpStep(tester, db, [
+        _todo(id: 't1', title: 'Task one'),
+        _todo(id: 't2', title: 'Task two'),
+        _todo(id: 't3', title: 'Task three'),
+      ]);
+
+      await _longPressCard(tester, 'Task one');
+      await _tapSelectAll(tester);
+      expect(find.text('3 selected'), findsOneWidget);
+
+      await _tapSelectAll(tester);
+
+      // The bar goes with the selection: no count, no commit button.
+      expect(find.textContaining('selected'), findsNothing);
+      expect(find.text('Add to Today'), findsNothing);
+      // The rows carry their own actions again.
+      expect(find.byTooltip('Select for today'), findsWidgets);
+      expect(find.byTooltip('Skip for today'), findsWidgets);
     });
 
     testWidgets('Select all selects only the rows the filters left visible',
@@ -264,12 +315,63 @@ void main() {
       expect(find.text('UP NEXT (2)'), findsOneWidget);
 
       await _longPressCard(tester, 'Task one');
-      await tester.tap(find.text('Select all'));
-      await tester.pumpAndSettle();
+      await _tapSelectAll(tester);
 
       // The hidden row is neither selected nor listed.
       expect(find.text('2 selected'), findsOneWidget);
+      expect(tester.widget<Checkbox>(_selectAllBox()).value, isTrue);
       expect(find.text('Task three'), findsNothing);
+    });
+
+    testWidgets('Add to Today commits the rows Select all took',
+        (tester) async {
+      await _pumpStep(tester, db, [
+        _todo(id: 't1', title: 'Task one', timeEstimate: 30),
+        _todo(id: 't2', title: 'Task two', timeEstimate: 45),
+        _todo(id: 't3', title: 'Task three'),
+      ]);
+
+      await _longPressCard(tester, 'Task one');
+      await _tapSelectAll(tester);
+
+      await tester.tap(find.text('Add to Today'));
+      await tester.pumpAndSettle();
+
+      // All three moved to Today's Plan; Up Next is empty.
+      expect(find.text('TODAY\'S PLAN (3)'), findsOneWidget);
+      expect(find.textContaining('UP NEXT'), findsNothing);
+    });
+
+    testWidgets('the footer fits a narrow phone', (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await _pumpStep(tester, db, [
+        _todo(id: 't1', title: 'Task one', timeEstimate: 30),
+        _todo(id: 't2', title: 'Task two', timeEstimate: 45),
+        _todo(id: 't3', title: 'Task three'),
+      ]);
+
+      await _longPressCard(tester, 'Task one');
+      await _tapSelectAll(tester);
+
+      // The longer label is the one on show.
+      expect(find.text('Deselect all'), findsOneWidget);
+      // Nothing spills out of the bar.
+      expect(tester.takeException(), isNull);
+      // Measured, not inferred: the box and the commit button stay on screen.
+      final box = tester.getRect(
+        find.byKey(const Key('plan_summary_select_all')),
+      );
+      final commit = tester.getRect(
+        find.widgetWithText(FilledButton, 'Add to Today'),
+      );
+      expect(box.right, lessThanOrEqualTo(360.0));
+      expect(commit.right, lessThanOrEqualTo(360.0));
+      expect(box.width, greaterThan(0.0));
+      expect(commit.width, greaterThan(0.0));
     });
 
     testWidgets('a row the filters hide leaves the selection',
