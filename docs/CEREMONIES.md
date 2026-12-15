@@ -143,8 +143,8 @@ duplicated into each Trigger.
   it changed under the ritual — is not recorded as done: the Close Day step
   says so and offers to go back to Review, where the choices are made again.
   The minutes the user typed stay held and come back with the card; the
-  Dispositions do not come back — a Disposition belongs to the session it was
-  made in ([CONTEXT.md § Disposition](../CONTEXT.md#engagement)).
+  Dispositions do not come back
+  ([CONTEXT.md § Disposition](../CONTEXT.md#engagement)).
 - **The day can end when there is nowhere left to write.** A Close Day that
   follows one that could not write the review, with still no session open, has
   nothing the held minutes could go with: it names them and ends the day.
