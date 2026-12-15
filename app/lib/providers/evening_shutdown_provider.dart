@@ -250,6 +250,7 @@ class EveningShutdownState {
     this.habitsStepDone = false,
     this.anythingElseStepDone = false,
     this.heldOffPlanTimes = const {},
+    this.heldOffPlanSessionId,
   });
 
   final int currentStep;
@@ -272,6 +273,15 @@ class EveningShutdownState {
   /// same transaction as the Disposition each one carries. An Outcome picked
   /// twice holds one entry with the minutes added up.
   final Map<String, HeldOffPlanTime> heldOffPlanTimes;
+
+  /// The id of the FocusSession the held off-Plan times were stated in.
+  ///
+  /// A stint is one session's work. The entries are held against the
+  /// session this performance was started on, and Close Day writes them
+  /// against that session and no other: a newer session can arrive through
+  /// sync while the ritual is open (ADR-0020), and one day's work must
+  /// never land on another's session.
+  final String? heldOffPlanSessionId;
 
   /// The id of the FocusSession that was open when the user started this
   /// performance, or null before it is started. Evening Shutdown has no intro,
@@ -317,9 +327,14 @@ class EveningShutdownState {
     bool? habitsStepDone,
     bool? anythingElseStepDone,
     Map<String, HeldOffPlanTime>? heldOffPlanTimes,
+    String? heldOffPlanSessionId,
+    bool clearHeldOffPlanSession = false,
   }) =>
       EveningShutdownState(
         startedSessionId: startedSessionId ?? this.startedSessionId,
+        heldOffPlanSessionId: clearHeldOffPlanSession
+            ? null
+            : (heldOffPlanSessionId ?? this.heldOffPlanSessionId),
         habitsStepDone: habitsStepDone ?? this.habitsStepDone,
         anythingElseStepDone: anythingElseStepDone ?? this.anythingElseStepDone,
         currentStep: currentStep ?? this.currentStep,
@@ -367,6 +382,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       habitsStepDone: false,
       anythingElseStepDone: false,
       heldOffPlanTimes: const {},
+      clearHeldOffPlanSession: true,
     );
   }
 
@@ -379,6 +395,23 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
 
   void goToStep(int step) {
     state = state.copyWith(currentStep: step.clamp(0, _kShutdownMaxStep));
+  }
+
+  /// The session this performance is for.
+  ///
+  /// The ritual is performed for the session that was open when the
+  /// performance started, and the ritual's Close Day closes that session. A
+  /// newer session can arrive through sync while the ritual is open
+  /// (ADR-0020): it was never reviewed here, and closing it would close work
+  /// nobody saw. The performance therefore stays with its own session, and
+  /// falls back to the open one when it has none.
+  Future<FocusSession?> _performanceSession() async {
+    final boundId = state.startedSessionId;
+    if (boundId != null) {
+      final bound = await _db.focusSessionDao.getSessionById(boundId);
+      if (bound != null) return bound;
+    }
+    return _db.focusSessionDao.getActiveSession();
   }
 
   /// Closes the session after the all-done ritual, when every Outcome is
@@ -396,8 +429,13 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// close is Close Day's — and it needs the Review surface to hold nothing
   /// unfinished, because an unfinished Outcome needs a Disposition, which only
   /// the full ritual gives it.
+  ///
+  /// The session closed is the one this performance is for — the session the
+  /// surface was read from — and not whichever session is open when the close
+  /// runs. A session can arrive through sync in between (ADR-0020); closing
+  /// that one would close work this ritual never reviewed.
   Future<bool> closeAfterAllDone(String displayedClosingDay) async {
-    final session = await _db.focusSessionDao.getActiveSession();
+    final session = await _performanceSession();
     if (session == null) return true;
     final activeClosingDay =
         shutdownClosingDayOf(session, ref.read(clockProvider)());
@@ -408,7 +446,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     }
     final surface = await _db.focusSessionDao.getReviewSurface(session.id);
     if (surface.any((todo) => todo.doneAt == null)) return false;
-    await closeDay();
+    await closeDay(sessionId: session.id);
     return true;
   }
 
@@ -430,22 +468,36 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// Nothing is written: the entry is held until Close Day, like the
   /// Dispositions. Picking the same Outcome again adds the minutes to the
   /// entry it already holds.
-  void holdOffPlanTime(Todo outcome, int minutes) {
+  ///
+  /// The entry is bound to the session this performance is for: the minutes
+  /// are that session's work, and Close Day writes them against that session
+  /// only. A performance that has no session of its own falls back to the
+  /// open one, which is the session the work belongs to.
+  Future<void> holdOffPlanTime(Todo outcome, int minutes) async {
     if (minutes <= 0) return;
+    final sessionId = state.startedSessionId ??
+        (await _db.focusSessionDao.getActiveSession())?.id;
+    if (!ref.mounted) return;
     final held = {...state.heldOffPlanTimes};
     final existing = held[outcome.id];
     held[outcome.id] = (
       outcome: outcome,
       minutes: (existing?.minutes ?? 0) + minutes,
     );
-    state = state.copyWith(heldOffPlanTimes: held);
+    state = state.copyWith(
+      heldOffPlanTimes: held,
+      heldOffPlanSessionId: sessionId,
+    );
   }
 
   /// Drops the held entry for [outcomeId], if there is one.
   void removeOffPlanTime(String outcomeId) {
     if (!state.heldOffPlanTimes.containsKey(outcomeId)) return;
     final held = {...state.heldOffPlanTimes}..remove(outcomeId);
-    state = state.copyWith(heldOffPlanTimes: held);
+    state = state.copyWith(
+      heldOffPlanTimes: held,
+      clearHeldOffPlanSession: held.isEmpty,
+    );
   }
 
   /// Leaves the "anything else" question for the rest of the ritual.
@@ -666,6 +718,12 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// Tasks not present in [state.dispositions] are left as-is on
   /// [focus_session_tasks] (their disposition column stays at its default).
   ///
+  /// [sessionId] names the session to close. Without it the session is the one
+  /// this performance is for: the session that was open when the performance
+  /// started, which is the session the ritual reviewed. A newer session can
+  /// arrive through sync while the ritual is open (ADR-0020), and closing that
+  /// one would close work this ritual never saw.
+  ///
   /// **Settled Outcomes take an implicit Disposition here.** They never reach
   /// the disposition step (they were resolved in-session), so without this they
   /// would leave Review with no Disposition at all — and a `next`-Settled item,
@@ -680,7 +738,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// exactly that case. Seeding earlier would not work either: the step's own
   /// loader never runs on a day where *everything* settled, because the wizard
   /// auto-advances past an empty step 1.
-  Future<void> closeDay({DateTime? now}) async {
+  Future<void> closeDay({DateTime? now, String? sessionId}) async {
     // Read before the first await: the shutdown's own shape — who launched it,
     // and when the day ends — has to be known before the reads that depend on
     // it, and the live provider this rule also drives is auto-disposed and
@@ -690,7 +748,9 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final shutdownTime = ref.read(shutdownSettingsProvider).shutdownTime;
     final instant = now ?? ref.read(clockProvider)();
 
-    final session = await _db.focusSessionDao.getActiveSession();
+    final session = sessionId != null
+        ? await _db.focusSessionDao.getSessionById(sessionId)
+        : await _performanceSession();
     if (session != null) {
       // Derived fresh from the live store at commit time and never stored, so
       // re-entering an abandoned ritual accumulates nothing and an item that
@@ -763,11 +823,9 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         deferredTimes: state.deferredTimes,
         // The time the user stated they spent on Outcomes that are not on the
         // Plan: one closed stint each, written in the same transaction as the
-        // Disposition it carries.
-        offPlanLoggedMinutes: {
-          for (final entry in state.heldOffPlanTimes.entries)
-            entry.key: entry.value.minutes,
-        },
+        // Disposition it carries — and only the stints held against this
+        // session, so one day's work never lands on another's session.
+        offPlanLoggedMinutes: _offPlanMinutesFor(session.id),
         now: now,
       );
     }
@@ -782,6 +840,20 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       await prefs.remove(_kShutdownCompletedDateKey);
       rethrow;
     }
+  }
+
+  /// The held off-Plan minutes that belong to [sessionId].
+  ///
+  /// A stint is the work of the session it was stated in. Close Day writes
+  /// only the minutes held against the session it closes, so a session that
+  /// arrived through sync while the ritual was open (ADR-0020) never carries
+  /// another's work.
+  Map<String, int> _offPlanMinutesFor(String sessionId) {
+    if (state.heldOffPlanSessionId != sessionId) return const {};
+    return {
+      for (final entry in state.heldOffPlanTimes.entries)
+        entry.key: entry.value.minutes,
+    };
   }
 }
 

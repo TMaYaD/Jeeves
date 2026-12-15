@@ -136,23 +136,22 @@ duplicated into each Trigger.
 ## The anything-else question in Evening Shutdown
 
 - **The question.** "Did you work on anything else today?" is asked after
-  Resolve Unfinished, before the habit step. Some work happens off the Plan —
-  the bike was fixed, the chapter was read — and nothing on the Plan says so.
-  The question is asked on every day the ritual runs, and on a day with
-  nothing left to resolve it is the first step of the ritual.
+  Resolve Unfinished, before the habit step. The question is asked on every
+  day the ritual runs, and on a day with nothing left to resolve it is the
+  first step of the ritual.
 - **Logging a stint.** "Yes, log time" opens the Outcome picker and then the
-  time sheet. The Outcomes already on the Review surface are left out: they
-  were reviewed in this ritual, and their time belongs to the card that asked
-  for it. The entry is **held**, not written — it joins the ritual's state and
-  waits for Close Day, like the Dispositions and the held Defer times, so
-  going back leaves nothing to undo.
+  time sheet. The picker leaves out the Outcomes already on the Review surface
+  ([CONTEXT.md § Engagement](../CONTEXT.md#engagement)). The entry is
+  **held**, not written — it joins the ritual's state and waits for Close
+  Day, like the Dispositions and the held Defer times.
 - **Answering.** "No" ends the question, and the ritual goes on to the habit
   step or to Close Day. The question stays up while entries are held, and an
   entry can be taken back from it.
 - **What Close Day writes.** Each held stint is written as one closed TimeLog
   against the current Action of the Outcome the user named, attributed to the
-  open session. The Outcome keeps a `leave` Disposition and never joins the
-  Plan: work done off the Plan stays off the Plan.
+  session being closed. The Outcome takes a `leave` Disposition, and the Plan
+  is never grown from it
+  ([ADR-0002](adr/0002-plan-as-commitment-not-auto-growing.md)).
 - **A day with nothing left to resolve.** When every Outcome on the Review
   surface is done — or the Plan was empty and nothing was engaged off-Plan —
   ending the session from Now opens the question alone: no Review, no Resolve

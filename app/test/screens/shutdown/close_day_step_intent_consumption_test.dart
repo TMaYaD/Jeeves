@@ -31,12 +31,12 @@ class _FailTwiceShutdown extends EveningShutdownNotifier {
   int _failures = 0;
 
   @override
-  Future<void> closeDay({DateTime? now}) async {
+  Future<void> closeDay({DateTime? now, String? sessionId}) async {
     if (_failures < 2) {
       _failures++;
       throw StateError('write failed');
     }
-    return super.closeDay(now: now);
+    return super.closeDay(now: now, sessionId: sessionId);
   }
 }
 
@@ -44,9 +44,9 @@ class _CountingShutdown extends EveningShutdownNotifier {
   int closeDayCallCount = 0;
 
   @override
-  Future<void> closeDay({DateTime? now}) {
+  Future<void> closeDay({DateTime? now, String? sessionId}) {
     closeDayCallCount++;
-    return super.closeDay(now: now);
+    return super.closeDay(now: now, sessionId: sessionId);
   }
 }
 

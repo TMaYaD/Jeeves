@@ -73,7 +73,7 @@ class _AnythingElseStepState extends ConsumerState<AnythingElseStep> {
         outcomeTitle: outcome.title,
       );
       if (minutes == null || !mounted) return;
-      notifier.holdOffPlanTime(outcome, minutes);
+      await notifier.holdOffPlanTime(outcome, minutes);
     } finally {
       if (mounted) setState(() => _picking = false);
     }

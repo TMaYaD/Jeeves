@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../database/gtd_database.dart' show ManualTimeLogRefused;
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
 import '../../providers/evening_shutdown_provider.dart';
@@ -32,6 +33,7 @@ import '../../providers/shutdown_habits_provider.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
 import '../../widgets/ceremony/wizard.dart';
 import '../habits/habit_copy.dart';
+import 'shutdown_copy.dart';
 import 'steps/anything_else_step.dart';
 import 'steps/close_day_step.dart';
 import 'steps/habit_check_in_step.dart';
@@ -447,6 +449,14 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
       final closed = await notifier.closeAfterAllDone(closingDay);
       if (!mounted) return;
       context.go(closed ? '/inbox' : '/shutdown');
+    } on ManualTimeLogRefused {
+      // The minutes the user stated have nowhere to go, so the close rolled
+      // back: the session is still open and the entries are still held. The
+      // ritual stays where it is, and the user is told why.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(shutdownOffPlanTimeRefusedText)),
+      );
     } finally {
       _closingAfterAllDone = false;
     }

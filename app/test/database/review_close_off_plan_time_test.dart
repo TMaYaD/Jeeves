@@ -261,6 +261,38 @@ void main() {
     });
   });
 
+  group('a stint with nowhere to go', () {
+    test('refuses the close, and nothing is committed', () async {
+      // An Outcome with no Action and no title: there is nothing to put the
+      // minutes on, and none can be minted for it.
+      await db.todoDao.insertOutcome(
+        id: 'X',
+        title: '',
+        userId: _userId,
+        now: _t0,
+      );
+      final sessionId = await openSession([_plan]);
+
+      await expectLater(
+        db.focusSessionDao.reviewAndCloseSession(
+          sessionId: sessionId,
+          dispositions: const {},
+          offPlanLoggedMinutes: const {'X': 30},
+          now: _close,
+        ),
+        throwsA(isA<ManualTimeLogRefused>()),
+      );
+
+      expect(await logs(), isEmpty);
+      expect(await dispositions(), isEmpty);
+      final session = await (db.select(db.focusSessions)
+            ..where((s) => s.id.equals(sessionId)))
+          .getSingle();
+      expect(session.endedAt, isNull,
+          reason: 'the close rolled back: the session is still open');
+    });
+  });
+
   group('an Outcome already on the Review surface', () {
     test('keeps the Disposition it already has, and the log is still written',
         () async {

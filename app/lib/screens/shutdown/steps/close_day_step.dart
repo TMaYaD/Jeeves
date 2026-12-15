@@ -14,11 +14,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../database/gtd_database.dart' show ManualTimeLogRefused;
 import '../../../providers/evening_shutdown_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart'
     show focusSessionPlanningProvider, shutdownThenPlanProvider;
 import '../../../services/platform_helper.dart'
     if (dart.library.io) '../../../services/platform_helper_io.dart';
+import '../shutdown_copy.dart';
 
 class CloseDayStep extends ConsumerStatefulWidget {
   const CloseDayStep({super.key});
@@ -97,6 +99,17 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
     final thenPlan = ref.read(shutdownThenPlanProvider);
     try {
       await ref.read(eveningShutdownProvider.notifier).closeDay();
+    } on ManualTimeLogRefused {
+      // The minutes the user stated have nowhere to go: the Outcome has no
+      // Action to hold them. The close rolled back, so the session is still
+      // open and the entries are still held — the user can fix the Outcome
+      // and close the day again.
+      if (!mounted) return;
+      setState(() => _closing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(shutdownOffPlanTimeRefusedText)),
+      );
+      return;
     } catch (_) {
       if (!mounted) return;
       if (!_enteredFromPlanning) {

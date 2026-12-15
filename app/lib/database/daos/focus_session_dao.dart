@@ -541,6 +541,16 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         ..limit(1))
       .getSingleOrNull();
 
+  /// One-shot query for the session with [sessionId], open or closed.
+  ///
+  /// A session that is no longer open is still a session: the Evening Shutdown
+  /// reads the one its performance was started on, and another device may
+  /// have closed it in the meantime. The row is the record of what the
+  /// session was, so it is read whether it is open or not.
+  Future<FocusSession?> getSessionById(String sessionId) =>
+      (select(focusSessions)..where((s) => s.id.equals(sessionId)))
+          .getSingleOrNull();
+
   /// Stream of whether any session, open or closed, started at or after
   /// [since]. The Daily Planning nudge passes the start of the current calendar
   /// day: a session counts as that day's plan only if it started that day.
@@ -769,6 +779,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// never planned and stays off the Plan. An Outcome already on the Review
   /// surface keeps the Disposition the ritual decided for it.
   ///
+  /// A stint that cannot be written throws [ManualTimeLogRefused]: the
+  /// Outcome has no Action and none can be minted for it, so the minutes the
+  /// user stated have nowhere to go. The whole close rolls back with it — the
+  /// session stays open and nothing is committed — so the caller can say so
+  /// and the user can fix the Outcome.
+  ///
   /// Side effects:
   /// - Each 'maybe' task has its intent updated to 'maybe' on [todos].
   /// - Disposition values are persisted by membership class: Plan members to
@@ -965,7 +981,15 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
           ts: tsInstant,
           focusSessionId: sessionId,
         );
-        if (manual.logId == null) continue;
+        if (manual.logId == null) {
+          // The user stated these minutes and nothing can hold them: the
+          // Outcome has no Action and none can be minted for it. The close
+          // rolls back with the refusal — the session stays open, the
+          // Dispositions stay uncommitted and the entries stay held — so the
+          // minutes are not lost without a word. The same refusal the Done
+          // card gives, and the same exception.
+          throw const ManualTimeLogRefused.nothingToWrite();
+        }
         wroteOffPlanTime = true;
         if (manual.wroteAction) wroteOffPlanAction = true;
         if (!wasOnSurface) {
