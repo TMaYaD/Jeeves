@@ -425,7 +425,7 @@ Batchable lists enter multi-select on **long-press**. A **contextual bar** shows
 
 Used on Build Today's Plan (commit "Add to Today") and the Next, Someday/Maybe, Waiting For and Folder lists, whose bar offers Folder, Tags and Status. Done, Trash and NOW never enter the mode.
 
-**Select all checkbox.** Tri-state: unchecked, dash or checked as no, some or all visible rows are ticked. Labelled "Select all" or "Deselect all" when all are; hidden ticks stay. Heads Add to Today's Plan, the lists' bar (Deselect all exits the mode) and Bulk add.
+**Select all checkbox.** Tri-state: unchecked, dash or checked as no, some or all visible selectable rows are ticked. Labelled "Select all", or "Deselect all" when all are, acting on those rows only; hidden ticks stay. Heads Add to Today's Plan, the lists' bar (Deselect all exits the mode) and Bulk add.
 
 ### Capacity bar — two-tone fill
 The Plan Summary capacity bar fills in two segments. Minutes from Outcomes with a real time estimate render in the load-status tone — green (`#16A34A`) at or below 0.8 of available time, amber (`#F59E0B`) up to 1.0, red (`#DC2626`) over — keyed off the *combined* ratio so the warn/over thresholds are unchanged. Minutes contributed by selected Outcomes that carry **no** estimate (counted at the configurable default, see REQUIREMENTS Daily Planning Step 5) render immediately after them as a lighter-blue segment (`#93C5FD`, Tailwind blue-300 — same family as the Daily Planning accent `#2563EB`). The lighter blue marks that provenance; the estimate-less cards themselves look exactly like any other card (no chip). When nothing is counted at the default the bar is a single status-tone fill, unchanged. The bar keeps its 10px height, 4px corner radius, and `#E5E7EB` track.
