@@ -43,6 +43,23 @@ class FolderDevice {
   /// "the person signed in".
   bool eligible = true;
 
+  /// When set, the plugin's eligibility answers go through it: it is called with
+  /// the number of the answer asked for since [armEligibilityHook], and a test
+  /// can hold an answer back to interleave `stop()` with it.
+  Future<void> Function(int call)? eligibilityHook;
+  int _eligibilityCalls = 0;
+
+  void armEligibilityHook(Future<void> Function(int call) hook) {
+    _eligibilityCalls = 0;
+    eligibilityHook = hook;
+  }
+
+  Future<bool> _pluginEligibility() async {
+    final hook = eligibilityHook;
+    if (hook != null) await hook(_eligibilityCalls++);
+    return eligible;
+  }
+
   static Future<FolderDevice> open(
     String label,
     Directory folderDirectory, {
@@ -86,7 +103,7 @@ class FolderDevice {
         folder: files,
         keyStore: keyStore,
         folderId: folderId,
-        isEligible: () async => eligible,
+        isEligible: _pluginEligibility,
         nowMs: () => device.wall.nowMs,
         rollBytes: rollBytes ?? segmentRollBytes,
         rollAge: rollAge ?? segmentRollAge,

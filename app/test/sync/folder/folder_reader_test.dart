@@ -178,6 +178,19 @@ void main() {
       expect((await rig.peer()).headAuthorSeq, 2, reason: 'the cursor did not move');
     });
 
+    test('a scan that loses permission after reading bytes is not a success', () async {
+      final rig = await FilesRig.open();
+      await rig.write([rig.change(1), rig.change(2, entity: 1)]);
+      var calls = 0;
+      // The peer-entry check passes; the check before the hand-over does not.
+      final reader = rig.reader(mayProceed: () async => calls++ == 0);
+      expect(await rig.scan(reader), isFalse);
+      expect(rig.appliedChanges, isEmpty);
+      final peer = await rig.peer();
+      expect(peer.cursorOffsetBytes, 0, reason: 'the cursor stayed behind');
+      expect(peer.headAuthorSeq, isNot(2));
+    });
+
     test('a record whose signature does not verify raises signature_invalid and stops there',
         () async {
       final rig = await FilesRig.open();

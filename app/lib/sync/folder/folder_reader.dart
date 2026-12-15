@@ -64,7 +64,9 @@ class FolderReader {
     for (final peer in peers) {
       if (!await mayProceed()) return false;
       try {
-        await _scanPeer(peer, applyRemote);
+        // A peer scan cut short by losing permission is not a success either:
+        // its batch was not applied and its cursor stayed behind.
+        if (!await _scanPeer(peer, applyRemote)) everyPeerRead = false;
       } on Object catch (error) {
         everyPeerRead = false;
         debugPrint('op-log folder: reading ${peer.memberId} failed — $error');
@@ -73,7 +75,9 @@ class FolderReader {
     return everyPeerRead;
   }
 
-  Future<void> _scanPeer(FolderPeerRow peer, ApplyRemote applyRemote) async {
+  /// Returns false when the scan was interrupted because the device may no longer
+  /// use the folder; true otherwise.
+  Future<bool> _scanPeer(FolderPeerRow peer, ApplyRemote applyRemote) async {
     final memberId = requireMemberDirectoryName(peer.memberId);
     final publicKey = Uint8List.fromList(peer.signPublicKey);
     var committedSegment = peer.cursorSegment;
@@ -87,7 +91,7 @@ class FolderReader {
     // A segment that is shorter than what was already read, or gone, has been
     // rolled back. Nothing more is read from this author until the file again
     // holds the record the cursor ended on.
-    if (!await _segmentHoldsCursor(peer, memberId, frameHash ?? headHash)) return;
+    if (!await _segmentHoldsCursor(peer, memberId, frameHash ?? headHash)) return true;
 
     var readSegment = committedSegment;
     var readOffset = committedOffset;
@@ -172,11 +176,11 @@ class FolderReader {
         committedSegment = readSegment;
         committedOffset = record.endOffset;
         readOffset = record.endOffset;
-        if (batch.length >= folderApplyBatchSize && !await flush()) return;
+        if (batch.length >= folderApplyBatchSize && !await flush()) return false;
       }
     }
 
-    if (!await flush()) return;
+    if (!await flush()) return false;
     for (final alarm in alarmsToRaise) {
       await alarms.raise(alarm.kind, authorMemberId: memberId, detail: alarm.detail);
     }
@@ -185,6 +189,7 @@ class FolderReader {
     if (chained > 0 && !halted) {
       await alarms.resolve(IntegrityAlarmKind.authorChainGap, memberId);
     }
+    return true;
   }
 
   /// Whether the file at the cursor is still what the reader read. Raises

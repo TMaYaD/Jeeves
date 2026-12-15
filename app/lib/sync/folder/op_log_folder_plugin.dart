@@ -192,7 +192,12 @@ class OpLogFolderPlugin implements SyncPlugin {
 
   /// Whether an operation under way may go on: the plugin is still running and
   /// the device may still use the folder. Checked at the operation boundaries.
-  Future<bool> _mayProceed() async => !_stopped && await isEligible();
+  Future<bool> _mayProceed() async {
+    if (_stopped) return false;
+    final eligible = await isEligible();
+    // stop() can land while the eligibility answer is pending: look again.
+    return eligible && !_stopped;
+  }
 
   /// A device that has since signed in, been enrolled, or started another plugin
   /// writes nothing more into the folder and reads nothing from it, however it

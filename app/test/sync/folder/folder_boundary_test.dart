@@ -3,6 +3,7 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -114,5 +115,41 @@ void main() {
       [for (final path in snapshotOps(directory).keys) if (path.endsWith('.log')) path],
       isEmpty,
     );
+  });
+
+  test('stop() landing while the eligibility answer is pending writes nothing more', () async {
+    final directory = _tempFolder();
+    final a = await FolderDevice.open('a', directory);
+    addTearDown(a.close);
+    await a.bind();
+    await a.attach();
+    await a.device.domain.todoDao
+        .insertOutcome(id: _outcomeA, title: 'Before stop', userId: _userId);
+    await a.host.deliverAll();
+    final before = snapshotOps(directory);
+
+    final held = Completer<void>();
+    final reached = Completer<void>();
+    // Answer 0 is the delivery's own entry check; every later one is held back.
+    a.armEligibilityHook((call) async {
+      if (call == 0) return;
+      if (!reached.isCompleted) reached.complete();
+      await held.future;
+    });
+    a.device.wall.advance();
+    await a.device.domain.todoDao.insertOutcome(
+        id: '4a3e2d5f-6b7c-4d9e-8f01-2b3c4d5e6f70', title: 'During stop', userId: _userId);
+    final delivering = a.host.deliverAll();
+    await reached.future;
+    final stopping = a.plugin!.stop(); // not awaited: it waits for the delivery
+    held.complete(); // eligibility then resolves true
+    await delivering;
+    await stopping;
+
+    final after = snapshotOps(directory);
+    expect(after.keys, unorderedEquals(before.keys));
+    for (final entry in before.entries) {
+      expect(after[entry.key], entry.value, reason: '${entry.key} is byte-identical');
+    }
   });
 }
