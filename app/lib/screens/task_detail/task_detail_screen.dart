@@ -246,6 +246,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
 
           final tags = tagsAsync.asData?.value ?? [];
           final projectTag = tags.where((t) => t.type == 'project').firstOrNull;
+          final sublistTag = tags.where((t) => t.type == 'sublist').firstOrNull;
           final contextTags = tags.where((t) => t.type == 'context').toList();
           final personTags = tags.where((t) => t.type == 'person').toList();
 
@@ -291,6 +292,20 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
+                      // The Sublist row, after the Folder row. A Sublist only
+                      // means something while the Outcome is in Someday/Maybe,
+                      // so the row is there and nowhere else.
+                      if (todo.intent == 'maybe') ...[
+                        ProjectPickerWidget(
+                          key: const Key('task_detail_sublist_picker'),
+                          tagType: 'sublist',
+                          currentTag: sublistTag,
+                          onAssign: (tag) =>
+                              _notifier.assignSublist(tag.id).ignore(),
+                          onClear: () => _notifier.clearSublist().ignore(),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       if (tagsAsync.asData != null)
                         TaskStatusRow(todo: todo, tags: tags),
                       const SizedBox(height: 8),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/gtd_database.dart';
 import '../providers/tags_provider.dart';
 
@@ -49,6 +50,17 @@ const _kPickerCopyByType = <String, _PickerCopy>{
     nameHint: 'Folder name',
     icon: Icons.folder_outlined,
     rowIcon: Icons.folder,
+  ),
+  // A Sublist is not a label: the picker reads where the Outcome is, and the
+  // row that clears it puts it back in the default Someday/Maybe list.
+  'sublist': _PickerCopy(
+    emptyLabel: 'Someday/Maybe',
+    selectTitle: 'Move to Sublist',
+    removeLabel: 'Back to Someday/Maybe',
+    newLabel: 'New Sublist',
+    nameHint: 'Sublist name',
+    icon: Icons.bookmark_outlined,
+    rowIcon: Icons.bookmark,
   ),
   // The Area's mark is provisional: the design boards that fix it have not
   // reached engineering yet.
@@ -119,12 +131,19 @@ class ProjectPickerWidget extends ConsumerWidget {
     final copy = _copyFor(tagType);
     // The project rows keep their own provider, so every Outcome surface
     // reads exactly the tags it read before the picker grew a tag type.
-    final tagsAsync = tagType == 'project'
-        ? ref.watch(projectTagsProvider)
-        : ref.watch(tagsByTypeProvider(tagType));
+    // The Sublists come in the order the user put them in, not in name
+    // order: the chooser offers them the way the nav lists them.
+    final List<Tag> tags;
+    if (tagType == 'project') {
+      tags = ref.watch(projectTagsProvider).asData?.value ?? const <Tag>[];
+    } else if (tagType == sublistTagType) {
+      tags = ref.watch(orderedSublistsProvider);
+    } else {
+      tags = ref.watch(tagsByTypeProvider(tagType)).asData?.value ?? const <Tag>[];
+    }
 
     return InkWell(
-      onTap: () => _showPicker(context, ref, tagsAsync.asData?.value ?? []),
+      onTap: () => _showPicker(context, ref, tags),
       borderRadius: BorderRadius.circular(8),
       child: customChild ??
           Container(

@@ -177,6 +177,13 @@ Future<void> _seedOpenStint(
           (_) => terminatedActionsStream ?? Stream.value(terminatedActions)),
       projectTagsProvider.overrideWith((_) => Stream.value([])),
       contextTagsProvider.overrideWith((_) => Stream.value([])),
+      // The Sublist row on an Outcome in Someday/Maybe reads the Sublists
+      // through the same provider the nav uses. It is stubbed like the two
+      // above: a live Drift watch here would schedule a zero-duration close
+      // timer on dispose that outlives the test ("A Timer is still
+      // pending…"). The Sublist row itself is covered by the Sublist journey
+      // test, which runs against the real database.
+      orderedSublistsProvider.overrideWithValue(const []),
     ],
     child: MaterialApp.router(routerConfig: router),
   );
