@@ -129,8 +129,15 @@ duplicated into each Trigger.
   Someday/Maybe gives it `maybe`. Both are held until Close Day, so going back
   and choosing again replaces them and leaves nothing behind. A **Time spent**
   typed on the card is held with the choice the same way, and Close Day writes
-  it as one closed stint on the Outcome's Action. For what the values mean,
+  it as one closed stint on the Outcome's Action. A Done writes its own minutes
+  at once, so minutes held with an earlier choice for that Outcome go with it
+  and are not written a second time. For what the values mean,
   [CONTEXT.md § Engagement](../CONTEXT.md#engagement).
+- **A duration with nowhere to go is reported, not dropped.** The held minutes
+  have no stint to land in when the Outcome was completed on another device, or
+  carries no Action to hold one, or the session they were typed in is not the
+  one being closed. The rest of the review is saved, and the Close Day step
+  names the Outcomes whose time was not saved.
 - A Time context brings a Someday/Maybe Outcome back to Next: a time gates
   Next and no other List, so one left on Someday/Maybe would never come back
   at the hour the user chose.
