@@ -117,7 +117,7 @@ void main() {
     );
   });
 
-  test('stop() landing while the eligibility answer is pending writes nothing more', () async {
+  test('stop() landing while the final pre-append answer is pending appends nothing', () async {
     final directory = _tempFolder();
     final a = await FolderDevice.open('a', directory);
     addTearDown(a.close);
@@ -130,10 +130,13 @@ void main() {
 
     final held = Completer<void>();
     final reached = Completer<void>();
-    // Answer 0 is the delivery's own entry check; every later one is held back.
+    // On the delivery path the answers are: 0 the entry check, 1 before enqueue,
+    // 2 at the top of the append loop, 3 the last one, right before the append.
+    // Only answer 3 is held back, so the old defect (an answer that resolves true
+    // after stop() set the flag) is the only thing that could let the append run.
     a.armEligibilityHook((call) async {
-      if (call == 0) return;
-      if (!reached.isCompleted) reached.complete();
+      if (call != 3) return;
+      reached.complete();
       await held.future;
     });
     a.device.wall.advance();
@@ -151,5 +154,57 @@ void main() {
     for (final entry in before.entries) {
       expect(after[entry.key], entry.value, reason: '${entry.key} is byte-identical');
     }
+  });
+
+  test('stop() landing while the final pre-apply answer is pending applies nothing', () async {
+    final directory = _tempFolder();
+    final a = await FolderDevice.open('a', directory);
+    final b = await FolderDevice.open('b', directory);
+    addTearDown(a.close);
+    addTearDown(b.close);
+    await a.bind();
+    await b.bind();
+    await a.pairWith(b);
+    await b.pairWith(a);
+    await a.attach();
+    await b.attach();
+    await a.device.domain.todoDao
+        .insertOutcome(id: _outcomeA, title: 'From A', userId: _userId);
+    await a.host.deliverAll();
+
+    final lastSyncedTimes = <DateTime?>[];
+    final subscription = b.plugin!.health.listen((health) => lastSyncedTimes.add(health.lastSyncedAt));
+    addTearDown(subscription.cancel);
+    final cursorBefore = await b.device.sync.select(b.device.sync.folderPeers).get();
+    b.device.wall.advance(10000); // a stamped scan would now carry a later time
+    final scanTimeMs = b.device.wall.nowMs;
+
+    final held = Completer<void>();
+    final reached = Completer<void>();
+    // On the scan path the answers are: 0 the entry check, 1 the append loop,
+    // 2 before reading the peer, 3 the last one, right before the apply.
+    b.armEligibilityHook((call) async {
+      if (call != 3) return;
+      reached.complete();
+      await held.future;
+    });
+    final scanning = b.plugin!.scan();
+    await reached.future;
+    final stopping = b.plugin!.stop();
+    held.complete();
+    await scanning;
+    await stopping;
+
+    final titles = await b.device.domain.customSelect('SELECT title FROM todos').get();
+    expect(titles.map((row) => row.read<String>('title')), isNot(contains('From A')));
+    final cursorAfter = await b.device.sync.select(b.device.sync.folderPeers).get();
+    expect(cursorAfter.single.cursorOffsetBytes, cursorBefore.single.cursorOffsetBytes);
+    expect(cursorAfter.single.cursorSegment, cursorBefore.single.cursorSegment);
+    expect(cursorAfter.single.headAuthorSeq, cursorBefore.single.headAuthorSeq);
+    expect(
+      lastSyncedTimes.every((time) => time == null || time.millisecondsSinceEpoch < scanTimeMs),
+      isTrue,
+      reason: 'an interrupted scan does not move the last-synced time',
+    );
   });
 }
