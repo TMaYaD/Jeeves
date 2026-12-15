@@ -14,7 +14,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../database/gtd_database.dart' show ManualTimeLogRefused;
+import '../../../database/gtd_database.dart'
+    show ManualTimeLogRefused, SessionAlreadyClosed;
 import '../../../providers/evening_shutdown_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart'
     show focusSessionPlanningProvider, shutdownThenPlanProvider;
@@ -105,26 +106,30 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
       // open and the entries are still held — the user can fix the Outcome
       // and close the day again.
       if (!mounted) return;
-      setState(() => _closing = false);
+      _restoreRetryControls();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text(shutdownOffPlanTimeRefusedText)),
       );
       return;
+    } on SessionAlreadyClosed {
+      // The session this ritual is for has ended — closed elsewhere, or
+      // closed by a sync that arrived while the ritual was open. The close
+      // rolled back with it, so the answers and the stated minutes are still
+      // held; the user is told why rather than shown a close that never
+      // happened.
+      if (!mounted) return;
+      _restoreRetryControls();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(shutdownSessionAlreadyClosedText)),
+      );
+      return;
     } catch (_) {
       if (!mounted) return;
-      if (!_enteredFromPlanning) {
-        setState(() => _closing = false);
-        rethrow;
-      }
-      // Sequenced path failed: show the ordinary step so there is a control
-      // to retry with, after every failure. The flag stays set, so a retry
-      // still ends in planning.
-      _controller.value = 1;
-      setState(() {
-        _skipAnimation = false;
-        _closing = false;
-        _showButton = true;
-      });
+      _restoreRetryControls();
+      if (!_enteredFromPlanning) rethrow;
+      // Sequenced path failed: the ordinary step is showing, with its
+      // control, so the user can retry. The flag stays set, so a retry still
+      // ends in planning.
       return;
     }
     if (!mounted) return;
@@ -146,6 +151,31 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
       return;
     }
     setState(() => _fadingOut = true);
+  }
+
+  /// Puts the Close Day control back in front of the user after a refusal.
+  ///
+  /// A refusal leaves the ritual where it is: the session is still open and
+  /// the entries the user stated are still held, so the user has to be able
+  /// to try again.
+  ///
+  /// On the sequenced path the step shows no button at all — the commit runs
+  /// by itself — so a refusal has to bring the ordinary step back, with its
+  /// button, or the user would be left on a blank screen with no way forward.
+  /// The intent to continue into planning is untouched: a retry still ends in
+  /// planning.
+  void _restoreRetryControls() {
+    if (!_enteredFromPlanning) {
+      // The ordinary step is already showing, with its button.
+      setState(() => _closing = false);
+      return;
+    }
+    _controller.value = 1;
+    setState(() {
+      _skipAnimation = false;
+      _closing = false;
+      _showButton = true;
+    });
   }
 
   @override

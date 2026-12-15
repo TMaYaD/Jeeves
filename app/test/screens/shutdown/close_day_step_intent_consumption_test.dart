@@ -21,6 +21,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
+import 'package:jeeves/screens/shutdown/shutdown_copy.dart';
 import 'package:jeeves/screens/shutdown/steps/close_day_step.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
@@ -50,6 +51,19 @@ class _CountingShutdown extends EveningShutdownNotifier {
   }
 }
 
+/// A commit that refuses: the minutes the user stated cannot be written, or
+/// the session the ritual is for has ended.
+class _RefusingShutdown extends EveningShutdownNotifier {
+  _RefusingShutdown(this.refusal);
+
+  final Object refusal;
+
+  @override
+  Future<void> closeDay({DateTime? now, String? sessionId}) async {
+    throw refusal;
+  }
+}
+
 class _FailingReEnterPlanningNotifier extends FocusSessionPlanningNotifier {
   int reEnterCallCount = 0;
 
@@ -62,11 +76,14 @@ class _FailingReEnterPlanningNotifier extends FocusSessionPlanningNotifier {
 
 (Widget, ProviderContainer) _app(GtdDatabase db,
     {bool failTwice = false,
+    Object? refusal,
     _CountingShutdown? countingShutdown,
     FocusSessionPlanningNotifier Function()? planningNotifierFactory}) {
   final container = ProviderContainer(overrides: [
     if (failTwice)
       eveningShutdownProvider.overrideWith(_FailTwiceShutdown.new),
+    if (refusal != null)
+      eveningShutdownProvider.overrideWith(() => _RefusingShutdown(refusal)),
     if (countingShutdown != null)
       eveningShutdownProvider.overrideWith(() => countingShutdown),
     if (planningNotifierFactory != null)
@@ -79,7 +96,9 @@ class _FailingReEnterPlanningNotifier extends FocusSessionPlanningNotifier {
     routes: [
       GoRoute(
         path: '/shutdown-close-day',
-        builder: (_, _) => const CloseDayStep(),
+        // The Scaffold is what a SnackBar needs to be seen: the refusal
+        // messages are shown in one.
+        builder: (_, _) => const Scaffold(body: CloseDayStep()),
       ),
       GoRoute(
         path: '/focus-session-planning',
@@ -200,6 +219,77 @@ void main() {
     }
     expect(find.text('focus-session-planning'), findsOneWidget);
     expect(container.read(shutdownThenPlanProvider), isFalse);
+  });
+
+  testWidgets(
+      'and-then-plan intent set, the commit is refused: the ordinary step '
+      'with an enabled button comes back, the intent stays set and the user '
+      'is told why', (tester) async {
+    final db = GtdDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final (widget, container) = _app(db,
+        refusal: const ManualTimeLogRefused.nothingToWrite());
+    addTearDown(container.dispose);
+    container.read(shutdownThenPlanProvider.notifier).set(true);
+
+    await tester.pumpWidget(widget);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump();
+      await tester.runAsync(() => pumpEventQueue());
+    }
+
+    // The sequenced path shows no button at all, so a refusal has to bring
+    // the ordinary step back — otherwise the user is left on a blank screen
+    // with no way forward.
+    expect(find.byIcon(Icons.nightlight_round), findsWidgets,
+        reason: 'the ordinary Close Day step is back');
+    final ignore = tester.widget<IgnorePointer>(find
+        .ancestor(
+          of: find.text('Close Day'),
+          matching: find.byType(IgnorePointer),
+        )
+        .first);
+    expect(ignore.ignoring, isFalse,
+        reason: 'the Close Day button is usable again');
+    expect(find.text(shutdownOffPlanTimeRefusedText), findsOneWidget,
+        reason: 'the user is told the minutes were not saved');
+    expect(container.read(shutdownThenPlanProvider), isTrue,
+        reason: 'the intent stays set, so a retry still ends in planning');
+  });
+
+  testWidgets(
+      'and-then-plan intent set, the session has ended: the ordinary step '
+      'with an enabled button comes back, and the user is told why',
+      (tester) async {
+    final db = GtdDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final (widget, container) = _app(db,
+        refusal: const SessionAlreadyClosed('session-1'));
+    addTearDown(container.dispose);
+    container.read(shutdownThenPlanProvider.notifier).set(true);
+
+    await tester.pumpWidget(widget);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump();
+      await tester.runAsync(() => pumpEventQueue());
+    }
+
+    expect(find.byIcon(Icons.nightlight_round), findsWidgets,
+        reason: 'the ordinary Close Day step is back');
+    final ignore = tester.widget<IgnorePointer>(find
+        .ancestor(
+          of: find.text('Close Day'),
+          matching: find.byType(IgnorePointer),
+        )
+        .first);
+    expect(ignore.ignoring, isFalse,
+        reason: 'the Close Day button is usable again');
+    expect(find.text(shutdownSessionAlreadyClosedText), findsOneWidget,
+        reason: 'the user is told the session had already closed');
+    expect(container.read(shutdownThenPlanProvider), isTrue,
+        reason: 'the intent stays set, so a retry still ends in planning');
   });
 
   testWidgets(

@@ -23,7 +23,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../database/gtd_database.dart' show ManualTimeLogRefused;
+import '../../database/gtd_database.dart'
+    show ManualTimeLogRefused, SessionAlreadyClosed;
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
 import '../../providers/evening_shutdown_provider.dart';
@@ -456,6 +457,14 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text(shutdownOffPlanTimeRefusedText)),
+      );
+    } on SessionAlreadyClosed {
+      // The session this ritual is for has ended, so the close rolled back
+      // with it: the answers and the stated minutes are still held. The
+      // ritual stays where it is, and the user is told why.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(shutdownSessionAlreadyClosedText)),
       );
     } finally {
       _closingAfterAllDone = false;

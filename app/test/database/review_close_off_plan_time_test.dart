@@ -263,6 +263,16 @@ void main() {
 
   group('a stint with nowhere to go', () {
     test('refuses the close, and nothing is committed', () async {
+      // A valid entry first, so the refusal has to roll back a batch that
+      // would otherwise have written something: the batch writes the valid
+      // entry's stint, mints its Action, writes the Plan's Disposition and
+      // only then reaches the entry it cannot honour.
+      await db.todoDao.insertOutcome(
+        id: 'Y',
+        title: 'Outcome Y',
+        userId: _userId,
+        now: _t0,
+      );
       // An Outcome with no Action and no title: there is nothing to put the
       // minutes on, and none can be minted for it.
       await db.todoDao.insertOutcome(
@@ -272,6 +282,46 @@ void main() {
         now: _t0,
       );
       final sessionId = await openSession([_plan]);
+      final opsBefore = capture.recorded.length;
+
+      await expectLater(
+        db.focusSessionDao.reviewAndCloseSession(
+          sessionId: sessionId,
+          dispositions: const {_plan: 'rollover'},
+          offPlanLoggedMinutes: const {'Y': 20, 'X': 30},
+          now: _close,
+        ),
+        throwsA(isA<ManualTimeLogRefused>()),
+      );
+
+      expect(await logs(), isEmpty,
+          reason: 'the valid entry wrote no row either');
+      expect(await dispositions(), isEmpty,
+          reason: 'neither the off-Plan Disposition nor the Plan\'s own '
+              'Disposition was committed');
+      final planRows = await db.select(db.focusSessionTasks).get();
+      expect(planRows.map((r) => r.disposition), everyElement(isNull),
+          reason: 'the Plan Disposition the ritual decided is unchanged');
+      expect(await db.select(db.actions).get(), isEmpty,
+          reason: 'no Action was minted for the valid entry');
+      expect(capture.recorded.length, opsBefore,
+          reason: 'the captured operations match their pre-call baseline');
+      final session = await (db.select(db.focusSessions)
+            ..where((s) => s.id.equals(sessionId)))
+          .getSingle();
+      expect(session.endedAt, isNull,
+          reason: 'the close rolled back: the session is still open');
+    });
+  });
+
+  group('a session that is no longer open', () {
+    test('refuses the close, and nothing is committed', () async {
+      await seedOutcome('X');
+      final sessionId = await openSession([_plan]);
+      // The session was closed on another device, or by a sync that brought
+      // its close in, while the ritual was open here.
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+      final opsBefore = capture.recorded.length;
 
       await expectLater(
         db.focusSessionDao.reviewAndCloseSession(
@@ -280,16 +330,18 @@ void main() {
           offPlanLoggedMinutes: const {'X': 30},
           now: _close,
         ),
-        throwsA(isA<ManualTimeLogRefused>()),
+        throwsA(isA<SessionAlreadyClosed>()),
       );
 
       expect(await logs(), isEmpty);
       expect(await dispositions(), isEmpty);
+      expect(capture.recorded.length, opsBefore,
+          reason: 'the captured operations match their pre-call baseline');
       final session = await (db.select(db.focusSessions)
             ..where((s) => s.id.equals(sessionId)))
           .getSingle();
-      expect(session.endedAt, isNull,
-          reason: 'the close rolled back: the session is still open');
+      expect(session.endedAt, isNotNull,
+          reason: 'the session stays closed: the refusal did not reopen it');
     });
   });
 

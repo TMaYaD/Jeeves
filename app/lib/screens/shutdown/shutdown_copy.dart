@@ -12,3 +12,13 @@ library;
 const shutdownOffPlanTimeRefusedText =
     'That time could not be saved: the Outcome has no Action to hold it. '
     'Nothing was closed.';
+
+/// The line shown when the session the ritual is for is no longer open.
+///
+/// The session was closed on another device, or a sync brought its close in,
+/// while the ritual was open here — so the answers the user gave and the
+/// time they stated cannot be written onto it. Nothing was committed, and the
+/// entries stay held.
+const shutdownSessionAlreadyClosedText =
+    'This session has already closed, so your answers and the time you '
+    'stated could not be saved.';

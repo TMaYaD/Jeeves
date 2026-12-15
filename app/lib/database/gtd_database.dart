@@ -46,6 +46,7 @@ export 'tables.dart';
 // typed by hand (issue #1347). Exported here so a caller of the database API
 // can catch it without reaching into the DAO.
 export 'daos/action_dao.dart' show ManualTimeLogRefused;
+export 'daos/focus_session_dao.dart' show SessionAlreadyClosed;
 
 part 'gtd_database.g.dart';
 

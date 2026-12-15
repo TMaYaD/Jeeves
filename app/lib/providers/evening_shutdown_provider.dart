@@ -8,7 +8,7 @@
 ///
 /// Public surface:
 /// - [sessionSettlementGroupsProvider], [unfinishedSelectedTodayProvider] —
-///   stream providers driven by the active focus session's members.
+///   stream providers driven by the session the ritual is for.
 /// - [loggedMinutesByOutcomeProvider] — the derived time-spent total the Review
 ///   steps render beside those Outcomes.
 /// - [eveningShutdownProvider] — step / disposition state for the ritual.
@@ -34,7 +34,6 @@ import 'current_action_provider.dart';
 import 'database_provider.dart';
 import 'focus_session_planning_provider.dart'
     show
-        activeSessionSettlementsProvider,
         planningToday,
         plannedDayTimesFor,
         shutdownThenPlanProvider;
@@ -104,8 +103,71 @@ String shutdownClosingDayOf(FocusSession? session, DateTime now) {
 }
 
 // ---------------------------------------------------------------------------
-// Stream providers — backed by the active focus session
+// Stream providers — bound to the session the ritual is for
 // ---------------------------------------------------------------------------
+
+/// The FocusSession this Evening Shutdown performance is for.
+///
+/// The ritual is performed for one session: the one that was open when the
+/// performance started, and the one Close Day closes. A newer session can
+/// arrive through sync while the ritual is open (ADR-0020) — it was never
+/// reviewed here, and closing it would close work nobody saw.
+///
+/// Null until the performance has named its session, and null when no session
+/// is open. Before it has named one, the open session is the only candidate
+/// there is, so the reads below fall back to it.
+final performanceSessionIdProvider = Provider<String?>((ref) {
+  return ref.watch(eveningShutdownProvider.select((s) => s.startedSessionId));
+});
+
+/// The Review surface of the session the ritual is for: its Plan members and
+/// the Outcomes engaged with during it.
+///
+/// Pinned to [performanceSessionIdProvider] rather than to "whatever session
+/// is open now". Two open sessions is a reachable sync state (see
+/// [FocusSessionDao.openSessionWinnerFirstSql]) and the winner can change
+/// while the ritual is open, so an unbound read would show one session's
+/// Outcomes under another's identity — and the Outcome the user dispositions
+/// would not be the one Close Day closes.
+final performanceReviewSurfaceProvider = StreamProvider<List<Todo>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final sessionId = ref.watch(performanceSessionIdProvider);
+  if (sessionId == null) {
+    // No session named yet: the open session is the only candidate.
+    return db.focusSessionDao.watchActiveSessionReviewSurface();
+  }
+  return db.focusSessionDao.watchReviewSurface(sessionId);
+});
+
+/// The Settlements of the session the ritual is for.
+///
+/// The ritual's own signal, pinned like [performanceReviewSurfaceProvider]:
+/// the Ritual's Review and Resolve steps must read the session Close Day
+/// closes, so the Summary cannot describe another session's day.
+final performanceSettlementsProvider =
+    StreamProvider<Map<String, SessionSettlement>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final sessionId = ref.watch(performanceSessionIdProvider);
+  if (sessionId == null) {
+    return db.focusSessionDao.watchActiveSessionSettlements();
+  }
+  return db.focusSessionDao.watchSettlementsForSession(sessionId);
+});
+
+/// The Plan entries of the session the ritual is for that were added during
+/// Execution rather than chosen in Planning.
+///
+/// Pinned like [performanceReviewSurfaceProvider]: the tag marks work added
+/// to *that* session's Plan, so it follows the session the ritual reviews.
+final performanceAddedDuringExecutionTaskIdsProvider =
+    StreamProvider<Set<String>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final sessionId = ref.watch(performanceSessionIdProvider);
+  if (sessionId == null) {
+    return db.focusSessionDao.watchActiveSessionAddedDuringExecutionTaskIds();
+  }
+  return db.focusSessionDao.watchAddedDuringExecutionTaskIdsForSession(sessionId);
+});
 
 /// A stream that never emits and never closes, so a [StreamProvider] returning
 /// it stays in its loading state instead of publishing a value it does not
@@ -143,26 +205,26 @@ const sessionSettlementRenderOrder = <SessionSettlement>[
 /// state, which is the right reading (ADR-0048).
 final sessionSettlementGroupsProvider =
     StreamProvider<Map<SessionSettlement, List<Todo>>>((ref) {
-  final db = ref.watch(databaseProvider);
-  final surfaceStream = db.focusSessionDao.watchActiveSessionReviewSurface();
-  final settlementsAsync = ref.watch(activeSessionSettlementsProvider);
+  final surfaceAsync = ref.watch(performanceReviewSurfaceProvider);
+  final settlementsAsync = ref.watch(performanceSettlementsProvider);
+  if (surfaceAsync.hasError) {
+    return Stream.error(surfaceAsync.error!, surfaceAsync.stackTrace);
+  }
   if (settlementsAsync.hasError) {
     return Stream.error(settlementsAsync.error!, settlementsAsync.stackTrace);
   }
   // The two streams emit independently, so defaulting a not-yet-emitted map to
   // empty publishes a first AsyncData claiming the day resolved nothing —
   // which the summary step renders as its empty state.
+  final surface = surfaceAsync.value;
   final settlements = settlementsAsync.value;
-  if (settlements == null) return _holdInLoading();
-  return surfaceStream.map((surface) {
-    final groups = <SessionSettlement, List<Todo>>{};
-    for (final bucket in sessionSettlementRenderOrder) {
-      final members =
-          surface.where((t) => settlements[t.id] == bucket).toList();
-      if (members.isNotEmpty) groups[bucket] = members;
-    }
-    return groups;
-  });
+  if (surface == null || settlements == null) return _holdInLoading();
+  final groups = <SessionSettlement, List<Todo>>{};
+  for (final bucket in sessionSettlementRenderOrder) {
+    final members = surface.where((t) => settlements[t.id] == bucket).toList();
+    if (members.isNotEmpty) groups[bucket] = members;
+  }
+  return Stream.value(groups);
 });
 
 /// Minutes logged per Outcome, keyed by Outcome id — the derived time-spent
@@ -195,12 +257,14 @@ final loggedMinutesByOutcomeProvider = StreamProvider<Map<String, int>>((ref) {
 /// now implied by it (a completed Outcome settles as `done`) and stays only as
 /// the cheap guard.
 final unfinishedSelectedTodayProvider = StreamProvider<List<Todo>>((ref) {
-  final db = ref.watch(databaseProvider);
   final dispositions = ref.watch(
     eveningShutdownProvider.select((s) => s.dispositions),
   );
-  final surfaceStream = db.focusSessionDao.watchActiveSessionReviewSurface();
-  final settlementsAsync = ref.watch(activeSessionSettlementsProvider);
+  final surfaceAsync = ref.watch(performanceReviewSurfaceProvider);
+  final settlementsAsync = ref.watch(performanceSettlementsProvider);
+  if (surfaceAsync.hasError) {
+    return Stream.error(surfaceAsync.error!, surfaceAsync.stackTrace);
+  }
   if (settlementsAsync.hasError) {
     return Stream.error(settlementsAsync.error!, settlementsAsync.stackTrace);
   }
@@ -208,16 +272,17 @@ final unfinishedSelectedTodayProvider = StreamProvider<List<Todo>>((ref) {
   // defaulted to empty would count every Settled Outcome as unfinished work on
   // the first emission — the banner's count and the ritual header's
   // "remaining" figure.
+  final surface = surfaceAsync.value;
   final settlements = settlementsAsync.value;
-  if (settlements == null) return _holdInLoading();
-  return surfaceStream.map(
-        (tasks) => tasks
-            .where((t) =>
-                t.doneAt == null &&
-                !settlements.containsKey(t.id) &&
-                !dispositions.containsKey(t.id))
-            .toList(),
-      );
+  if (surface == null || settlements == null) return _holdInLoading();
+  return Stream.value(
+    surface
+        .where((t) =>
+            t.doneAt == null &&
+            !settlements.containsKey(t.id) &&
+            !dispositions.containsKey(t.id))
+        .toList(),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -450,14 +515,20 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     return true;
   }
 
-  /// The Outcome ids on the open session's Review surface — the Plan members
-  /// and the Outcomes already engaged off-Plan.
+  /// The Outcome ids on the Review surface of the session this performance is
+  /// for — the Plan members and the Outcomes already engaged off-Plan.
   ///
   /// One-shot reads, never a live Drift `watch().first`: awaiting one from a
   /// widget-driven path never returns (docs/TESTING.md § Frontend). The picker
   /// leaves these Outcomes out — they were already reviewed in this ritual.
+  ///
+  /// The session is the one the performance is for, not whichever session is
+  /// open when the query runs: a newer session can arrive through sync while
+  /// the ritual is open (ADR-0020), and excluding *its* Outcomes would leave
+  /// this ritual's own Plan on offer, to be logged against a session the
+  /// ritual never reviewed.
   Future<Set<String>> reviewSurfaceOutcomeIds() async {
-    final session = await _db.focusSessionDao.getActiveSession();
+    final session = await _performanceSession();
     if (session == null) return const {};
     final surface = await _db.focusSessionDao.getReviewSurface(session.id);
     return {for (final outcome in surface) outcome.id};
@@ -475,8 +546,8 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// open one, which is the session the work belongs to.
   Future<void> holdOffPlanTime(Todo outcome, int minutes) async {
     if (minutes <= 0) return;
-    final sessionId = state.startedSessionId ??
-        (await _db.focusSessionDao.getActiveSession())?.id;
+    final session = await _performanceSession();
+    final sessionId = session?.id;
     if (!ref.mounted) return;
     final held = {...state.heldOffPlanTimes};
     final existing = held[outcome.id];
@@ -523,17 +594,21 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   ///
   /// The step iterates this frozen snapshot, not the stream, so this is the
   /// exclusion that decides what the user is actually asked about (#694 AC4).
-  /// Settlements come from the one-shot read: awaiting a live Drift
-  /// `watch().first` from a widget-driven path never returns
+  /// The snapshot is read for the session this performance is for, the same
+  /// session Close Day closes: one-shot reads, never a live Drift
+  /// `watch().first` — awaiting one from a widget-driven path never returns
   /// (docs/TESTING.md § Frontend).
   Future<void> loadUnfinishedSnapshot() async {
     if (state.unfinishedNav.isLoaded || _loadingUnfinishedSnapshot) return;
     _loadingUnfinishedSnapshot = true;
     try {
-      final allTasks =
-          await _db.focusSessionDao.watchActiveSessionReviewSurface().first;
-      final settlements =
-          await _db.focusSessionDao.getActiveSessionSettlements();
+      final session = await _performanceSession();
+      final allTasks = session == null
+          ? const <Todo>[]
+          : await _db.focusSessionDao.getReviewSurface(session.id);
+      final settlements = session == null
+          ? const <String, SessionSettlement>{}
+          : await _db.focusSessionDao.getSettlementsForSession(session.id);
       final unfinished = allTasks
           .where((t) => t.doneAt == null && !settlements.containsKey(t.id))
           .toList();
@@ -738,6 +813,13 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// exactly that case. Seeding earlier would not work either: the step's own
   /// loader never runs on a day where *everything* settled, because the wizard
   /// auto-advances past an empty step 1.
+  ///
+  /// A session that is no longer open refuses the close with
+  /// `SessionAlreadyClosed`: it can be closed on another device, or by a sync
+  /// that brought its close in, while the ritual is open here. The refusal
+  /// leaves the ritual's state alone — the Dispositions and the stated minutes
+  /// stay held — and the caller says so, rather than the close reporting a
+  /// success that never happened.
   Future<void> closeDay({DateTime? now, String? sessionId}) async {
     // Read before the first await: the shutdown's own shape — who launched it,
     // and when the day ends — has to be known before the reads that depend on

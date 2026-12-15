@@ -68,6 +68,28 @@ class BypassedOutcome {
 /// Outcome's Lists are exactly what its verdict left them.
 enum SessionSettlement { done, next, waitingFor, someday }
 
+/// The FocusSession a close was asked for is no longer open.
+///
+/// A session closes only by explicit user action (ADR-0020), but that action
+/// can happen somewhere else: the user closes the day on another device, or a
+/// sync brings that close in, while the Evening Shutdown ritual is still open
+/// here. The Dispositions and the off-Plan minutes the user just stated belong
+/// to that session, and writing them onto a session that has already ended
+/// would put one day's work on another's day.
+///
+/// The close refuses instead of writing nothing and reporting success, so the
+/// ritual can say so and the user keeps what they stated. The refusal is
+/// raised inside the close's transaction, so nothing is committed by it.
+class SessionAlreadyClosed implements Exception {
+  const SessionAlreadyClosed(this.sessionId);
+
+  /// The session the close was asked for.
+  final String sessionId;
+
+  @override
+  String toString() => 'SessionAlreadyClosed($sessionId)';
+}
+
 @DriftAccessor(tables: [
   FocusSessions,
   FocusSessionTasks,
@@ -353,6 +375,27 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       'WHERE fst.focus_session_id = $_activeSessionIdSql '
       'AND fst.added_during_execution_at IS NOT NULL',
       variables: [],
+      readsFrom: {focusSessionTasks, focusSessions},
+    ).watch().map(
+          (rows) => rows.map((r) => r.read<String>('task_id')).toSet(),
+        );
+  }
+
+  /// The Plan entries of [sessionId] that were added during Execution rather
+  /// than chosen in Planning, pinned to that session.
+  ///
+  /// The sibling of [watchActiveSessionAddedDuringExecutionTaskIds] for a
+  /// reader that already holds the id of the session it means: the tag marks
+  /// work added to *that* session's Plan, so it has to follow the session the
+  /// ritual reviews.
+  Stream<Set<String>> watchAddedDuringExecutionTaskIdsForSession(
+    String sessionId,
+  ) {
+    return customSelect(
+      'SELECT fst.task_id AS task_id FROM focus_session_tasks fst '
+      'WHERE fst.focus_session_id = ?1 '
+      'AND fst.added_during_execution_at IS NOT NULL',
+      variables: [Variable<String>(sessionId)],
       readsFrom: {focusSessionTasks, focusSessions},
     ).watch().map(
           (rows) => rows.map((r) => r.read<String>('task_id')).toSet(),
@@ -785,6 +828,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// session stays open and nothing is committed — so the caller can say so
   /// and the user can fix the Outcome.
   ///
+  /// A session that is no longer open throws [SessionAlreadyClosed]: the
+  /// Dispositions and the stints belong to that session, and nothing may be
+  /// written onto a session that has already ended. The refusal rolls the
+  /// close back with it, so the caller can say so and the user keeps what
+  /// they stated.
+  ///
   /// Side effects:
   /// - Each 'maybe' task has its intent updated to 'maybe' on [todos].
   /// - Disposition values are persisted by membership class: Plan members to
@@ -833,7 +882,15 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       final session = await (select(focusSessions)
             ..where((s) => s.id.equals(sessionId) & s.endedAt.isNull()))
           .getSingleOrNull();
-      if (session == null) return;
+      if (session == null) {
+        // The session this close is for has ended — closed on another device,
+        // or closed by a sync that brought the close in while the ritual was
+        // open here. Returning quietly would report a close that never
+        // happened and drop the minutes the user stated on the floor, so the
+        // close refuses and rolls back: the ritual can say so, and the entries
+        // stay held.
+        throw SessionAlreadyClosed(sessionId);
+      }
 
       // Partition dispositions by Plan membership: a Plan member has a
       // focus_session_tasks row for this session, an off-Plan engaged Outcome
@@ -1450,6 +1507,30 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   /// The single source of truth is [TodoDao.todoProjectionSql].
   static final String _todoColumnsSql = TodoDao.todoProjectionSql('t');
 
+  /// The Review-surface query body, with the session binding left open.
+  ///
+  /// One body, two bindings: [_activeSessionIdSql] for "whatever is open right
+  /// now", and a bound parameter for the reader that already holds the id of
+  /// the session it means. The predicate must not fork.
+  static String _reviewSurfaceSql(String sessionIdSql) => '''
+SELECT $_todoColumnsSql, 0 AS surface_order, fst.position AS sort_key
+FROM todos t
+JOIN focus_session_tasks fst ON fst.task_id = t.id
+WHERE fst.focus_session_id = $sessionIdSql
+UNION ALL
+SELECT $_todoColumnsSql, 1 AS surface_order,
+       CAST(strftime('%s', MIN(tl.started_at)) AS INTEGER) AS sort_key
+FROM todos t
+JOIN time_logs tl ON tl.task_id = t.id
+WHERE tl.focus_session_id = $sessionIdSql
+  AND NOT EXISTS (
+    SELECT 1 FROM focus_session_tasks fst2
+    WHERE fst2.focus_session_id = $sessionIdSql
+      AND fst2.task_id = t.id
+  )
+GROUP BY t.id
+ORDER BY surface_order, sort_key''';
+
   /// Reactive Review surface for the currently open session — the union of
   ///
   /// 1. Outcomes on the session's Plan (rows in [focus_session_tasks]), and
@@ -1470,24 +1551,31 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   /// stream (issue #604).
   Stream<List<Todo>> watchActiveSessionReviewSurface() {
     return customSelect(
-      'SELECT $_todoColumnsSql, 0 AS surface_order, fst.position AS sort_key '
-      'FROM todos t '
-      'JOIN focus_session_tasks fst ON fst.task_id = t.id '
-      'WHERE fst.focus_session_id = $_activeSessionIdSql '
-      'UNION ALL '
-      'SELECT $_todoColumnsSql, 1 AS surface_order, '
-      '       CAST(strftime(\'%s\', MIN(tl.started_at)) AS INTEGER) AS sort_key '
-      'FROM todos t '
-      'JOIN time_logs tl ON tl.task_id = t.id '
-      'WHERE tl.focus_session_id = $_activeSessionIdSql '
-      '  AND NOT EXISTS ('
-      '    SELECT 1 FROM focus_session_tasks fst2 '
-      '    WHERE fst2.focus_session_id = $_activeSessionIdSql '
-      '      AND fst2.task_id = t.id'
-      '  ) '
-      'GROUP BY t.id '
-      'ORDER BY surface_order, sort_key',
+      _reviewSurfaceSql(_activeSessionIdSql),
       variables: [],
+      readsFrom: {
+        focusSessionTasks,
+        timeLogs,
+        focusSessions,
+        todos,
+        attachedDatabase.actions,
+      },
+    ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
+  }
+
+  /// Reactive Review surface pinned to [sessionId], rather than to whichever
+  /// session happens to be open when the query runs.
+  ///
+  /// Same body, same union, same ordering as
+  /// [watchActiveSessionReviewSurface] — only the session binding differs. This
+  /// is the form for a reader that has already settled which session it means:
+  /// two open sessions is a reachable sync state (see [openSessionWinnerFirstSql])
+  /// and the winner can change between two reads, so a reader that re-resolves
+  /// "the open session" can show one session's Plan under another's identity.
+  Stream<List<Todo>> watchReviewSurface(String sessionId) {
+    return customSelect(
+      _reviewSurfaceSql('?1'),
+      variables: [Variable<String>(sessionId)],
       readsFrom: {
         focusSessionTasks,
         timeLogs,
@@ -1520,27 +1608,8 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
       // GROUP BY on the engaged side de-duplicates Todos that have multiple
       // TimeLogs for the session.  The NOT EXISTS clause keeps Plan members
       // from appearing a second time in the engaged half of the UNION.
-      'SELECT $_todoColumnsSql, 0 AS surface_order, fst.position AS sort_key '
-      'FROM todos t '
-      'JOIN focus_session_tasks fst ON fst.task_id = t.id '
-      'WHERE fst.focus_session_id = ? '
-      'UNION ALL '
-      'SELECT $_todoColumnsSql, 1 AS surface_order, '
-      '       CAST(strftime(\'%s\', MIN(tl.started_at)) AS INTEGER) AS sort_key '
-      'FROM todos t '
-      'JOIN time_logs tl ON tl.task_id = t.id '
-      'WHERE tl.focus_session_id = ? '
-      '  AND NOT EXISTS ('
-      '    SELECT 1 FROM focus_session_tasks fst2 '
-      '    WHERE fst2.focus_session_id = ? AND fst2.task_id = t.id'
-      '  ) '
-      'GROUP BY t.id '
-      'ORDER BY surface_order, sort_key',
-      variables: [
-        Variable<String>(sessionId),
-        Variable<String>(sessionId),
-        Variable<String>(sessionId),
-      ],
+      _reviewSurfaceSql('?1'),
+      variables: [Variable<String>(sessionId)],
       readsFrom: {focusSessionTasks, timeLogs, todos, attachedDatabase.actions},
     ).get();
     return rows.map((r) => todos.map(r.data)).toList();
@@ -1676,6 +1745,23 @@ SELECT t.id AS todo_id,
     return customSelect(
       _activeSessionSettlementsSql,
       variables: [],
+      readsFrom: _settlementReadsFrom,
+    ).watch().map(_settlementsFromRows);
+  }
+
+  /// Reactive Settlement map pinned to [sessionId], rather than to whichever
+  /// session happens to be open when the query runs.
+  ///
+  /// The reactive sibling of [getSettlementsForSession]: same predicate, same
+  /// buckets, same tables observed — only the session binding differs. A
+  /// reader that has already settled which session it means uses this, so the
+  /// active-session winner cannot change under it between two reads.
+  Stream<Map<String, SessionSettlement>> watchSettlementsForSession(
+    String sessionId,
+  ) {
+    return customSelect(
+      _sessionSettlementsSql,
+      variables: [Variable<String>(sessionId)],
       readsFrom: _settlementReadsFrom,
     ).watch().map(_settlementsFromRows);
   }
