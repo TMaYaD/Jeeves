@@ -9,7 +9,7 @@
 # `requires-python` band in pyproject.toml, which is the single source of truth
 # for the interpreter: `pip install -e .` below enforces that at build time,
 # and tests/test_python_version.py enforces it by name, without a build.
-FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+FROM python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 
 WORKDIR /app
 
