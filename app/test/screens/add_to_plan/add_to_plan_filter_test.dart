@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
@@ -43,11 +44,41 @@ void main() {
   tearDown(() async => db.close());
 
   /// Opens the filter sidebar and selects the Label chip [tagId].
+  ///
+  /// The sidebar stays open: it covers the screen, so a test that needs to
+  /// reach the rows or the button closes it with [closeSidebar].
   Future<void> selectLabel(WidgetTester tester, String tagId) async {
     await tester.tap(find.byKey(appTitleBarFilterKey));
     await drainRealAsync(tester);
     await tester.tap(find.byKey(Key('tag_chip_$tagId')));
     await drainRealAsync(tester);
+  }
+
+  /// Closes the filter sidebar, so the rows and the button are reachable.
+  Future<void> closeSidebar(WidgetTester tester) async {
+    if (find.byKey(const Key('filter_sidebar')).evaluate().isNotEmpty) {
+      // The drawer covers the screen while it is open: a tap beside it
+      // closes it.
+      await tester.tapAt(const Offset(20, 300));
+      await drainRealAsync(tester);
+    }
+  }
+
+  /// The ids the Next list holds, once it has answered.
+  ///
+  /// The list is read in the real async zone, where its drift watch can run.
+  Future<Set<String>> nextIds(WidgetTester tester) async {
+    final ids = await tester.runAsync(() async {
+      final container = app.container!;
+      final subscription = container.listen(nextProvider, (_, _) {});
+      try {
+        final rows = await container.read(nextProvider.future);
+        return {for (final todo in rows) todo.id};
+      } finally {
+        subscription.close();
+      }
+    });
+    return ids ?? const <String>{};
   }
 
   testWidgets('a Label narrows the rows to the Outcomes carrying it',
@@ -206,6 +237,125 @@ void main() {
       expect(app.container!.read(tagFilterProvider), isEmpty);
     } finally {
       await app.release(tester);
+    }
+  });
+
+  testWidgets('two Labels selected show only the Outcome carrying both',
+      (tester) async {
+    try {
+      final home = await addToPlanLabel(db, 'home');
+      final shop = await addToPlanLabel(db, 'shop');
+      await insertAddToPlanOutcome(db, id: 'both', labels: ['home', 'shop']);
+      await insertAddToPlanOutcome(db, id: 'atHome', label: 'home');
+      await insertAddToPlanOutcome(db, id: 'atShop', label: 'shop');
+      await app.open(tester);
+
+      expect(_row('both'), findsOneWidget);
+      expect(_row('atHome'), findsOneWidget);
+      expect(_row('atShop'), findsOneWidget);
+
+      await tester.tap(find.byKey(appTitleBarFilterKey));
+      await drainRealAsync(tester);
+      await tester.tap(find.byKey(Key('tag_chip_$home')));
+      await drainRealAsync(tester);
+      await tester.tap(find.byKey(Key('tag_chip_$shop')));
+      await drainRealAsync(tester);
+
+      // An Outcome must carry every selected Label: only one does.
+      expect(_row('both'), findsOneWidget);
+      expect(_row('atHome'), findsNothing);
+      expect(_row('atShop'), findsNothing);
+    } finally {
+      await app.release(tester);
+    }
+  });
+
+  testWidgets('a filter set on Next shows here', (tester) async {
+    try {
+      final home = await addToPlanLabel(db, 'home');
+      await insertAddToPlanOutcome(db, id: 'plants', label: 'home');
+      await insertAddToPlanOutcome(db, id: 'milk', label: 'shop');
+      // The filter is set before the screen is pushed, the way another
+      // screen sets it.
+      await app.open(tester, before: (container) {
+        container.read(tagFilterProvider.notifier).toggle(home);
+      });
+
+      // The funnel says a filter is on, and only the Outcome carrying the
+      // Label is listed.
+      expect(find.byIcon(Icons.filter_alt), findsOneWidget);
+      expect(_row('plants'), findsOneWidget);
+      expect(_row('milk'), findsNothing);
+    } finally {
+      await app.release(tester);
+    }
+  });
+
+  testWidgets('a filter set here shows on Next', (tester) async {
+    try {
+      final home = await addToPlanLabel(db, 'home');
+      await insertAddToPlanOutcome(db, id: 'plants', label: 'home');
+      await insertAddToPlanOutcome(db, id: 'milk', label: 'shop');
+      await app.open(tester);
+
+      await selectLabel(tester, home);
+
+      // The shared state holds the Label...
+      expect(app.container!.read(tagFilterProvider), {home});
+
+      // ...and the Next list reads it: only the Outcome carrying the Label
+      // is on Next.
+      final onNext = await nextIds(tester);
+      expect(onNext, contains('plants'));
+      expect(onNext, isNot(contains('milk')));
+    } finally {
+      await app.release(tester);
+    }
+  });
+
+  testWidgets('a tick a filter hides stays, and counts', (tester) async {
+    // Seven hours into the day: an hour is left, so the note is up.
+    final late2 = AddToPlanApp(db,
+        now: addToPlanSessionStart.add(const Duration(hours: 7)));
+    try {
+      final home = await addToPlanLabel(db, 'home');
+      await insertAddToPlanOutcome(db,
+          id: 'a', title: 'Call the bank', label: 'home', timeEstimate: 60);
+      await insertAddToPlanOutcome(db,
+          id: 'b', title: 'Buy milk', timeEstimate: 30);
+      await late2.open(tester);
+
+      // Both Outcomes are ticked.
+      await tester.tap(_row('a'));
+      await tester.pump();
+      await tester.tap(_row('b'));
+      await tester.pump();
+      expect(find.text('Add 2 anyway'), findsOneWidget);
+
+      // The Label hides the Outcome without it, but the tick stays.
+      await selectLabel(tester, home);
+      await closeSidebar(tester);
+      expect(_row('a'), findsOneWidget);
+      expect(_row('b'), findsNothing);
+
+      // The button counts both, and the note totals both: 60 and 30 minutes
+      // on top of the Plan's own 10.
+      expect(find.text('Add 2 anyway'), findsOneWidget);
+      final note = find.byKey(const Key('add_to_plan_warning'));
+      expect(note, findsOneWidget);
+      expect(
+        tester.widget<Text>(note).data,
+        contains('Estimates total 1h 40m; 1h remain.'),
+      );
+
+      await tester.tap(find.byKey(const Key('add_to_plan_confirm')));
+      await drainRealAsync(tester);
+
+      // Both joined the Plan, the hidden one included.
+      final tasks = await db.select(db.focusSessionTasks).get();
+      expect(tasks.map((t) => t.taskId), containsAll(['a', 'b']));
+    } finally {
+      await late2.release(tester);
     }
   });
 }
