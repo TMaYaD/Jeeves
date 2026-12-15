@@ -12,6 +12,7 @@ import '../../../widgets/capacity_bar.dart';
 import '../../../widgets/meta_chip.dart';
 import '../../../widgets/outcome_row.dart';
 import '../../../widgets/outcome_peek_sheet.dart';
+import 'estimate_note.dart';
 import 'plan_habits_row.dart';
 
 class PlanSummaryStep extends ConsumerStatefulWidget {
@@ -185,6 +186,10 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
                     selectedTasks.length, totalMinutes, availableMinutes),
                 style: TextStyle(fontSize: 13, color: Colors.grey[600]),
               ),
+              // The note about the last seven days, under the capacity
+              // summary. It adds its own gap, so a week that needs no note
+              // leaves the block exactly as it was.
+              const EstimateNote(),
             ],
           ),
         ),

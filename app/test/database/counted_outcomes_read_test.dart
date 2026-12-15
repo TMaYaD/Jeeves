@@ -209,6 +209,35 @@ void main() {
     expect(counted.map((o) => o.outcomeId), ['new', 'old']);
   });
 
+  test('the one-shot read agrees with the live read', () async {
+    await seedOutcome('a', estimateMinutes: 30, doneAt: '2026-12-02T09:00:00.000Z');
+    await seedStint('a', minutes: 45);
+
+    final watched = await db.todoDao.watchCountedOutcomes().first;
+    final read = await db.todoDao.countedOutcomes();
+
+    expect(
+      read
+          .map((o) => (
+                o.outcomeId,
+                o.title,
+                o.estimateMinutes,
+                o.loggedMinutes,
+                o.doneAtUtc,
+              ))
+          .toList(),
+      watched
+          .map((o) => (
+                o.outcomeId,
+                o.title,
+                o.estimateMinutes,
+                o.loggedMinutes,
+                o.doneAtUtc,
+              ))
+          .toList(),
+    );
+  });
+
   test('a logged stint re-emits the ledger', () async {
     await seedOutcome('a', estimateMinutes: 30, doneAt: '2026-12-02T09:00:00.000Z');
 

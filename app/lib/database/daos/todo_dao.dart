@@ -795,6 +795,22 @@ EXISTS (
   /// for every Outcome in the ledger. The arithmetic is the one
   /// [TimeLogDao.totalMinutesSubquery] uses, so the two agree.
   Stream<List<CountedOutcome>> watchCountedOutcomes() {
+    return _countedOutcomesQuery().watch().map(_mapCountedOutcomes);
+  }
+
+  /// The counted Outcomes, read once.
+  ///
+  /// The same read as [watchCountedOutcomes], taken once instead of watched:
+  /// a surface that shows a settled figure — the Estimate note — must not
+  /// hold a live watch.
+  Future<List<CountedOutcome>> countedOutcomes() async {
+    final rows = await _countedOutcomesQuery().get();
+    return _mapCountedOutcomes(rows);
+  }
+
+  /// The one query behind both counted-Outcome reads, so the live read and the
+  /// one-shot read can never drift apart.
+  Selectable<QueryRow> _countedOutcomesQuery() {
     return customSelect(
       'SELECT * FROM ('
       'SELECT t.id AS outcome_id, t.title AS title, t.done_at AS done_at, '
@@ -807,24 +823,27 @@ EXISTS (
       ') WHERE estimate_minutes > 0 AND logged_minutes > 0 '
       'ORDER BY done_at DESC',
       readsFrom: {todos, actions, attachedDatabase.timeLogs},
-    ).watch().map((rows) {
-      final outcomes = <CountedOutcome>[];
-      for (final row in rows) {
-        // `done_at` is ISO-8601 UTC text. A row whose text cannot be read is
-        // not a counted Outcome: it cannot be placed in a period, so it is
-        // left out rather than counted at the wrong end of one.
-        final doneAtUtc = DateTime.tryParse(row.read<String>('done_at'));
-        if (doneAtUtc == null) continue;
-        outcomes.add(CountedOutcome(
-          outcomeId: row.read<String>('outcome_id'),
-          title: row.read<String>('title'),
-          estimateMinutes: row.read<int>('estimate_minutes'),
-          loggedMinutes: row.read<int>('logged_minutes'),
-          doneAtUtc: doneAtUtc.toUtc(),
-        ));
-      }
-      return outcomes;
-    });
+    );
+  }
+
+  /// The rows of the counted-Outcome query as counted Outcomes.
+  List<CountedOutcome> _mapCountedOutcomes(List<QueryRow> rows) {
+    final outcomes = <CountedOutcome>[];
+    for (final row in rows) {
+      // `done_at` is ISO-8601 UTC text. A row whose text cannot be read is
+      // not a counted Outcome: it cannot be placed in a period, so it is
+      // left out rather than counted at the wrong end of one.
+      final doneAtUtc = DateTime.tryParse(row.read<String>('done_at'));
+      if (doneAtUtc == null) continue;
+      outcomes.add(CountedOutcome(
+        outcomeId: row.read<String>('outcome_id'),
+        title: row.read<String>('title'),
+        estimateMinutes: row.read<int>('estimate_minutes'),
+        loggedMinutes: row.read<int>('logged_minutes'),
+        doneAtUtc: doneAtUtc.toUtc(),
+      ));
+    }
+    return outcomes;
   }
 
   /// Stream of completed todos, ordered by [done_at] descending.
