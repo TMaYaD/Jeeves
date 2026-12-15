@@ -9,6 +9,7 @@ import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
 import '../../providers/outcome_filter_provider.dart';
+import '../../providers/tag_filter_provider.dart';
 import '../../providers/time_context_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/meta_chip.dart';
@@ -35,6 +36,37 @@ final _addToPlanOffNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
       .watch(databaseProvider)
       .todoDao
       .watchOffUpNextPlanningCandidates(followUpDay: followUpDay);
+});
+
+/// The Next pool, narrowed by the filter sidebar: an Outcome shows when it
+/// carries **all** the selected Labels, and passes the energy levels and the
+/// time-estimate ceiling.
+///
+/// The narrow is taken in the provider body, so the filters are read once per
+/// change and the stream re-subscribes when they change.
+final _addToPlanFilteredNextProvider = StreamProvider.autoDispose<List<Todo>>(
+    (ref) {
+  final followUpDay = ref.watch(followUpDayProvider);
+  final tagIds = ref.watch(tagFilterProvider);
+  final narrow = watchOutcomeFilter(ref);
+  return ref
+      .watch(databaseProvider)
+      .todoDao
+      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
+      .map(narrow);
+});
+
+/// The off-Next pool, narrowed by the same filters as the Next pool.
+final _addToPlanFilteredOffNextProvider =
+    StreamProvider.autoDispose<List<Todo>>((ref) {
+  final followUpDay = ref.watch(followUpDayProvider);
+  final tagIds = ref.watch(tagFilterProvider);
+  final narrow = watchOutcomeFilter(ref);
+  return ref
+      .watch(databaseProvider)
+      .todoDao
+      .watchOffUpNextPlanningCandidates(tagIds: tagIds, followUpDay: followUpDay)
+      .map(narrow);
 });
 
 /// "Add to Today's Plan": the deliberate way to put one or more Outcomes on the
@@ -114,8 +146,15 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     // Outcome keeps its estimate after the search that found it is cleared.
     final offNextPool =
         ref.watch(_addToPlanOffNextPoolProvider).value ?? const <Todo>[];
+    // The pools the filter sidebar narrows: the rows on show come from
+    // these, so a filter set here narrows the rows and the search results
+    // alike, the off-Next group included.
+    final filteredNextPool =
+        ref.watch(_addToPlanFilteredNextProvider).value ?? const <Todo>[];
+    final filteredOffNextPool =
+        ref.watch(_addToPlanFilteredOffNextProvider).value ?? const <Todo>[];
     final searching = _query.isNotEmpty;
-    final nextRows = nextPool
+    final nextRows = filteredNextPool
         .where((t) =>
             !planIds.contains(t.id) &&
             t.doneAt == null &&
@@ -125,7 +164,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final offNext = !searching
         ? const <OffUpNextCandidate>[]
         : [
-            for (final t in offNextPool)
+            for (final t in filteredOffNextPool)
               if (!planIds.contains(t.id) && t.doneAt == null && _matches(t))
                 (
                   todo: t,
@@ -133,7 +172,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                       ? OffUpNextReason.someday
                       : OffUpNextReason.waitingFor,
                 ),
-            for (final t in nextPool)
+            for (final t in filteredNextPool)
               if (!planIds.contains(t.id) &&
                   t.doneAt == null &&
                   outsideTimeContext.contains(t.id) &&
@@ -148,8 +187,10 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
       for (final c in offNext) c.todo.id,
     };
 
-    // Every Outcome that may be ticked, by id, whatever the search says: the
-    // Next pool and the off-Next pool, each minus the Plan and the done.
+    // Every Outcome that may be ticked, by id, whatever the search and the
+    // filter say: the Next pool and the off-Next pool, each minus the Plan
+    // and the done. The pools are the unfiltered ones, so a tick the filter
+    // hides stays, and counts.
     final candidatesById = <String, Todo>{
       for (final t in [...nextPool, ...offNextPool])
         if (!planIds.contains(t.id) && t.doneAt == null) t.id: t,
