@@ -966,10 +966,14 @@ void main() {
         expect(find.byType(OutcomeSelectionBar), findsOneWidget);
 
         // The one Outcome is everything that can be selected: the Habit is not
-        // counted, so there is nothing left for Select all to add.
+        // counted, so the bar's box is ticked and offers to deselect.
         expect(find.text('1 selected'), findsOneWidget);
-        expect(find.text('Select all'), findsNothing);
-        expect(find.byType(Checkbox), findsOneWidget);
+        expect(find.text('Deselect all'), findsOneWidget);
+        expect(
+            find.descendant(
+                of: find.byKey(Key('place_page_habit_row_$habitId')),
+                matching: find.byType(Checkbox)),
+            findsNothing);
       } finally {
         await tearDownTree(tester);
       }

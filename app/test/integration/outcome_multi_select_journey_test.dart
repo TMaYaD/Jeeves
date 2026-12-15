@@ -38,6 +38,13 @@ Future<void> _settle(WidgetTester tester) async {
 Future<T> _real<T>(WidgetTester tester, Future<T> Function() body) async =>
     (await tester.runAsync(body)) as T;
 
+/// The state of the selection bar's own box: unchecked, the dash or ticked.
+bool? _barBoxValue(WidgetTester tester) => tester
+    .widget<Checkbox>(find.descendant(
+        of: find.byKey(const Key('selection_bar_select_all')),
+        matching: find.byType(Checkbox)))
+    .value;
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -219,6 +226,35 @@ void main() {
     expect(find.text('Outcome o2'), findsOneWidget);
   });
 
+  testWidgets('the bar\'s box selects every listed row; Deselect all exits',
+      (tester) async {
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+    // One of three: the dash, offering to select the rest.
+    expect(_barBoxValue(tester), isNull);
+    expect(find.text('Select all'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('selection_bar_select_all')));
+    await _settle(tester);
+    expect(find.text('3 selected'), findsOneWidget);
+    expect(find.text('Deselect all'), findsOneWidget);
+    // Every row is ticked: the bar\'s own box and one box per row.
+    final boxes = tester.widgetList<Checkbox>(find.byType(Checkbox)).toList();
+    expect(boxes, hasLength(4));
+    expect(boxes.map((box) => box.value), everyElement(isTrue));
+
+    // Deselect all clears the selection, writes nothing and ends the mode.
+    capture.clear();
+    await tester.tap(find.byKey(const Key('selection_bar_select_all')));
+    await _settle(tester);
+    expect(find.textContaining('selected'), findsNothing);
+    expect(find.byType(Checkbox), findsNothing);
+    expect(lastRoute, '/next');
+    expect(capture.recorded, isEmpty);
+  });
+
   testWidgets('long-press on a Waiting For row enters selection',
       (tester) async {
     await db.tagDao.assignTag('o1', 'sam', 'local');
@@ -251,6 +287,12 @@ void main() {
     for (final label in ['Folder', 'Labels', 'Status', 'Select all']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    // "Deselect all" is wider than "Select all", and the bar still fits.
+    await tester.tap(find.byKey(const Key('selection_bar_select_all')));
+    await _settle(tester);
+    expect(find.text('3 selected'), findsOneWidget);
+    expect(find.text('Deselect all'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a Project picker outliving its selection writes nothing',
@@ -337,5 +379,12 @@ void main() {
     await tester.longPress(find.text('Outcome o1').first);
     await _settle(tester);
     expect(find.text('1 selected'), findsOneWidget);
+    // The one Outcome is the whole list, so the box is ticked and offers to
+    // deselect.
+    expect(_barBoxValue(tester), isTrue);
+    expect(find.text('Deselect all'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('selection_bar_select_all')));
+    await _settle(tester);
+    expect(find.textContaining('selected'), findsNothing);
   });
 }
