@@ -242,6 +242,7 @@ class EveningShutdownState {
     this.startedSessionId,
     this.snapshotSessionId,
     this.habitsStepDone = false,
+    this.reviewNotSaved = false,
   });
 
   final int currentStep;
@@ -307,6 +308,16 @@ class EveningShutdownState {
   /// items == null until loaded.
   final SnapshotNav<Todo> unfinishedNav;
 
+  /// Whether the last Close Day wrote no review at all.
+  ///
+  /// The session was closed elsewhere, or a different session is open: the
+  /// Dispositions and the durations the user chose had nowhere to go, so the
+  /// day is not recorded and the ritual asks again. The ritual's Close Day
+  /// screen offers to go back to Review, where the choices are made afresh —
+  /// a duration is written only with the choice it belongs to, so a retry
+  /// never carries an old choice into a session the user never chose for.
+  final bool reviewNotSaved;
+
   EveningShutdownState copyWith({
     int? currentStep,
     Map<String, String>? dispositions,
@@ -318,6 +329,7 @@ class EveningShutdownState {
     String? snapshotSessionId,
     bool clearSnapshotSessionId = false,
     bool? habitsStepDone,
+    bool? reviewNotSaved,
   }) =>
       EveningShutdownState(
         startedSessionId: startedSessionId ?? this.startedSessionId,
@@ -333,6 +345,7 @@ class EveningShutdownState {
         moreWorkVerdictOutcomeIds:
             moreWorkVerdictOutcomeIds ?? this.moreWorkVerdictOutcomeIds,
         unfinishedNav: unfinishedNav ?? this.unfinishedNav,
+        reviewNotSaved: reviewNotSaved ?? this.reviewNotSaved,
       );
 }
 
@@ -788,12 +801,16 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
 
     if (sessionAlreadyClosed || sessionChanged) {
       // The review was not written, so the day is not recorded as done and
-      // the ritual is not cleared: the Dispositions and the minutes the user
-      // chose stay held, and the ritual asks again. The cards are released
-      // with them, so the next run reads the session that is open now.
+      // the ritual is not cleared: the minutes the user typed stay held, and
+      // the ritual asks again. The Dispositions go with the review that was
+      // not written — the cards are offered again, and a duration is written
+      // only with the choice it belongs to, so a retry cannot carry an old
+      // choice into a session the user never chose for.
       state = state.copyWith(
-        currentStep: 0,
+        reviewNotSaved: true,
         clearSnapshotSessionId: true,
+        dispositions: const {},
+        deferredTimes: const {},
         unfinishedNav: state.unfinishedNav.copyWith(clearItems: true),
       );
     } else {

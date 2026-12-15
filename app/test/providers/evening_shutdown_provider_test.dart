@@ -1433,6 +1433,63 @@ void main() {
           reason: 'the day is not recorded as done when the review was not '
               'written');
     });
+
+    test('the ritual asks again: the duration is written only after the '
+        'Outcome is chosen again', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      final first = await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+
+      // The session the ritual is about closes on another device, and
+      // another session with the same Outcome is open in its place.
+      await db.focusSessionDao.closeSession(sessionId: first);
+      await db.focusSessionDao.openSession(userId: _uid, taskIds: ['t1']);
+
+      final result = await notifier.closeDay();
+
+      expect(result.sessionChanged, isTrue,
+          reason: 'the review was not written into the replacement session');
+      expect(await db.select(db.timeLogs).get(), isEmpty,
+          reason: 'the duration belongs to the session it was typed in');
+      expect(container.read(eveningShutdownProvider).dispositions, isEmpty,
+          reason: 'the choices are made again, not carried over: a choice held '
+              'from the session that was reviewed could skip the Outcome on '
+              'the retry');
+      expect(held(), {'t1': 40},
+          reason: 'the minutes the user typed are still held, not lost');
+      expect(container.read(eveningShutdownProvider).reviewNotSaved, isTrue,
+          reason: 'the ritual is told the review was not written');
+
+      // The ritual asks again: the cards are the replacement session's, and
+      // the Outcome is offered once more.
+      await notifier.loadUnfinishedSnapshot();
+      expect(
+        container
+            .read(eveningShutdownProvider)
+            .unfinishedNav
+            .items
+            ?.map((t) => t.id),
+        ['t1'],
+        reason: 'the Outcome is offered again, so it is not skipped',
+      );
+
+      // The user chooses again, with the minutes they typed.
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+      final second = await notifier.closeDay();
+
+      expect(second.sessionChanged, isFalse);
+      expect(await db.timeLogDao.totalMinutesForTask('t1'), 40,
+          reason: 'the duration is written once the Outcome is chosen again');
+      expect(held(), isEmpty,
+          reason: 'the minutes are written, so none are held');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
+          reason: 'the day is recorded once the review is written');
+    });
   });
 
   group('EveningShutdownNotifier.recordVerdict', () {

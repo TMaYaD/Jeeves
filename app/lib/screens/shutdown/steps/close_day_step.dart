@@ -39,6 +39,13 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
   /// What Close Day could not save, shown until the user ends the day.
   String? _warning;
 
+  /// Whether the last close wrote no review at all.
+  ///
+  /// The session was closed elsewhere, or a different session is open: there
+  /// is nothing to end the day with, so the button offers to go back to
+  /// Review instead, where the choices are made again.
+  bool _reviewNotSaved = false;
+
   /// Decided once at mount: the flag is cleared mid-flight by [_onCloseDay],
   /// so it must not be watched.
   late bool _skipAnimation;
@@ -95,6 +102,13 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
 
   Future<void> _onCloseDay() async {
     if (_closing) return;
+    if (_reviewNotSaved) {
+      // The review was not written, so the ritual asks again: the user makes
+      // the choices afresh, and the duration they typed goes with the new
+      // choice.
+      ref.read(eveningShutdownProvider.notifier).goToStep(kShutdownReviewStep);
+      return;
+    }
     // Read the sequenced-entry intent before closeDay resets ceremony state.
     final thenPlan = ref.read(shutdownThenPlanProvider);
     if (_warning == null) {
@@ -135,6 +149,10 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
             _showButton = true;
           }
           _warning = warning;
+          // A review that was not written at all is not a day that can end:
+          // the button offers to go back to Review and make the choices
+          // again.
+          _reviewNotSaved = result.sessionAlreadyClosed || result.sessionChanged;
           _closing = false;
         });
         return;
@@ -267,10 +285,15 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
                       ignoring: !_showButton,
                       child: FilledButton.icon(
                         onPressed: _closing ? null : _onCloseDay,
-                        icon: const Icon(Icons.nightlight_round, size: 20),
-                        label: const Text(
-                          'Close Day',
-                          style: TextStyle(
+                        icon: Icon(
+                          _reviewNotSaved
+                              ? Icons.replay
+                              : Icons.nightlight_round,
+                          size: 20,
+                        ),
+                        label: Text(
+                          _reviewNotSaved ? 'Review again' : 'Close Day',
+                          style: const TextStyle(
                               fontSize: 16, fontWeight: FontWeight.w600),
                         ),
                         style: FilledButton.styleFrom(

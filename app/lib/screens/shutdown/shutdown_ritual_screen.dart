@@ -179,6 +179,20 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
         }
       });
     }
+    // A review that was not written sends the ritual back to Review: the
+    // Close Day screen is released once the step has moved off it, so the
+    // choices can be made again. The latch is what the failed close would
+    // otherwise leave standing, and the reason it stays standing after a
+    // successful close is the fade-out underneath it.
+    if (_showCloseDay &&
+        shutdownState.reviewNotSaved &&
+        step != kShutdownCloseDayStep) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _showCloseDay) {
+          setState(() => _showCloseDay = false);
+        }
+      });
+    }
     // Close Day is the terminal confirmation — footer Back is unavailable,
     // so system back exits to the execution home like other completion
     // screens (the ritual itself exits the app once Close Day is tapped).

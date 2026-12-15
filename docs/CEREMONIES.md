@@ -139,8 +139,10 @@ duplicated into each Trigger.
   one being closed. The Close Day step names the Outcomes whose time was not
   saved. A review that could not be written at all — the session was closed
   elsewhere, or it changed under the ritual — is not recorded as done: the
-  ritual asks again, and the Dispositions and the minutes the user chose stay
-  held.
+  Close Day step says so and offers to go back to Review, where the choices are
+  made again. The minutes the user typed stay held and come back with the card;
+  the Dispositions do not, because a choice is written with the session it was
+  made in, and never into another one.
 - A Time context brings a Someday/Maybe Outcome back to Next: a time gates
   Next and no other List, so one left on Someday/Maybe would never come back
   at the hour the user chose.
