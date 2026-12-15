@@ -111,6 +111,9 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
     }
     // Read the sequenced-entry intent before closeDay resets ceremony state.
     final thenPlan = ref.read(shutdownThenPlanProvider);
+    // A warning from an earlier close means the review was saved, but not
+    // whole: there is nothing left to write, so this tap ends the day
+    // instead of closing it again.
     if (_warning == null) {
       setState(() => _closing = true);
       CloseDayResult result;

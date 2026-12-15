@@ -143,27 +143,19 @@ typedef _ActionWithWindow = ({Action action, TimeWindow? window});
 class ManualTimeLogRefused implements Exception {
   /// Nothing can hold the stint: the Outcome is gone from the store, or it
   /// carries no Action and none can be minted for it.
-  const ManualTimeLogRefused.nothingToWrite({this.outcomeId})
-      : alreadyLogged = false;
+  const ManualTimeLogRefused.nothingToWrite() : alreadyLogged = false;
 
   /// The Outcome already carries a stint for this FocusSession, and a second
   /// one would double the recorded time.
-  const ManualTimeLogRefused.alreadyLogged() : alreadyLogged = true, outcomeId = null;
+  const ManualTimeLogRefused.alreadyLogged() : alreadyLogged = true;
 
   /// Whether the refusal is the replay: the Outcome already carries a stint
   /// for this FocusSession.
   final bool alreadyLogged;
 
-  /// The Outcome the refusal is about, when the caller knows which one.
-  ///
-  /// The minutes the user typed belong to that Outcome, so the caller that
-  /// keeps them needs to say which they were.
-  final String? outcomeId;
-
   @override
   String toString() => 'ManualTimeLogRefused('
-      '${alreadyLogged ? 'alreadyLogged' : 'nothingToWrite'}'
-      '${outcomeId == null ? '' : ', outcomeId: $outcomeId'})';
+      '${alreadyLogged ? 'alreadyLogged' : 'nothingToWrite'})';
 }
 
 @DriftAccessor(tables: [Actions, Todos, TimeLogs, Places, TimeWindows])
