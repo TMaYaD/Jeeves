@@ -1360,8 +1360,9 @@ void main() {
 
       expect(result.sessionAlreadyClosed, isTrue,
           reason: 'the review was not written, and the result says so');
-      expect(result.unsavedDurations.keys, contains('t1'),
-          reason: 'the minutes the user typed are named, not dropped');
+      expect(result.unsavedDurations, isEmpty,
+          reason: 'the minutes the user typed are still held, so they can go '
+              'with the choice the user makes again');
       expect(await db.select(db.timeLogs).get(), isEmpty);
       expect(held(), {'t1': 40},
           reason: 'the minutes the user typed are still held, not lost');
@@ -1371,6 +1372,46 @@ void main() {
               'written');
       expect(container.read(eveningShutdownProvider).unfinishedNav.items, isNull,
           reason: 'the cards are released, so the ritual asks again');
+    });
+
+    test('a retry with no session to write to ends the day and names the '
+        'minutes that had nowhere to go', () async {
+      await _insertTodo(db, id: 't1');
+      await _seedNextMove(db, 't1');
+      final sessionId = await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+
+      // Closed on another device while the ritual was open.
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      final first = await notifier.closeDay();
+
+      expect(first.sessionAlreadyClosed, isTrue,
+          reason: 'the review was not written, and the result says so');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNull,
+          reason: 'the day is not recorded as done when the review was not '
+              'written');
+
+      // The ritual asks again, and there is still no session to write to:
+      // there is nothing the minutes could go with, and a day that cannot be
+      // ended is worse than one that ends with its minutes named.
+      final second = await notifier.closeDay();
+
+      expect(second.sessionAlreadyClosed, isFalse,
+          reason: 'the day ends: there is nothing left that could be written');
+      expect(second.unsavedDurations.keys, contains('t1'),
+          reason: 'the minutes the user typed are named, not dropped');
+      expect(second.unsavedDurations['t1'], 'Task t1',
+          reason: 'the user knows the Outcome by its name');
+      expect(held(), isEmpty,
+          reason: 'the minutes were dropped with the review they went with');
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
+          reason: 'the day is recorded once there is nothing left to write');
     });
 
     test('the session closes between the read and the commit: the review is '
@@ -1419,7 +1460,9 @@ void main() {
 
       expect(await db.select(db.timeLogs).get(), isEmpty,
           reason: 'the duration belongs to the session it was typed in');
-      expect(result.unsavedDurations.keys, contains('t1'));
+      expect(result.unsavedDurations, isEmpty,
+          reason: 'the duration is still held, so it can go with the choice '
+              'the user makes again');
       expect(result.sessionAlreadyClosed, isFalse,
           reason: 'the session that was open was closed as asked');
       expect(result.sessionChanged, isTrue,
@@ -1486,6 +1529,53 @@ void main() {
           reason: 'the duration is written once the Outcome is chosen again');
       expect(held(), isEmpty,
           reason: 'the minutes are written, so none are held');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
+          reason: 'the day is recorded once the review is written');
+    });
+
+    test('a duration held for an Outcome that is not on the replacement '
+        'session is named as not saved', () async {
+      await _insertTodo(db, id: 't1');
+      await _insertTodo(db, id: 't2');
+      await _seedNextMove(db, 't1');
+      final first = await _openSessionWith(db, ['t1']);
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t1', loggedMinutes: 40);
+
+      // The session the ritual is about closes on another device, and a
+      // session with another Outcome is open in its place.
+      await db.focusSessionDao.closeSession(sessionId: first);
+      await db.focusSessionDao.openSession(userId: _uid, taskIds: ['t2']);
+
+      final refused = await notifier.closeDay();
+
+      expect(refused.sessionChanged, isTrue,
+          reason: 'the review was not written into the replacement session');
+      expect(held(), {'t1': 40},
+          reason: 'the minutes the user typed are still held, not lost');
+
+      // The ritual asks again: the cards are the replacement session's, and
+      // the Outcome the minutes were typed for is not among them.
+      await notifier.loadUnfinishedSnapshot();
+      notifier.rolloverTask('t2');
+      final second = await notifier.closeDay();
+
+      expect(second.sessionChanged, isFalse);
+      expect(second.unsavedDurations.keys, contains('t1'),
+          reason: 'the minutes had no stint to land in, and the user is told '
+              'which Outcome they were for');
+      expect(second.unsavedDurations['t1'], 'Task t1',
+          reason: 'the user knows the Outcome by its name, even though it is '
+              'not one of the cards the ritual asked about');
+      expect(await db.timeLogDao.totalMinutesForTask('t1'), 0,
+          reason: 'the duration was not written into the replacement session');
+      expect(await db.timeLogDao.totalMinutesForTask('t2'), 0,
+          reason: 'the duration belongs to the Outcome it was typed for');
+      expect(held(), isEmpty,
+          reason: 'the minutes were dropped with the review they went with');
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
           reason: 'the day is recorded once the review is written');

@@ -677,6 +677,14 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// Returns what the commit saved and what it did not. A Close Day that
   /// closes the session and leaves something out says so here, so the user is
   /// not left to find out later that their review did not land.
+  ///
+  /// A Close Day that cannot write the review at all — the session was closed
+  /// elsewhere, or a different session is open — leaves the day unrecorded and
+  /// asks again. The durations the user typed stay held, so they can go with
+  /// the choice made next. A Close Day that follows such a one, with still no
+  /// session to write to, has nothing the durations could go with: it names
+  /// them and ends the day, because a day that cannot be closed is worse than
+  /// one that closes with its minutes named.
   Future<CloseDayResult> closeDay({DateTime? now}) async {
     // Read before the first await: the shutdown's own shape — who launched it,
     // and when the day ends — has to be known before the reads that depend on
@@ -783,21 +791,24 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       // commit, so nothing was written: no Disposition, no duration.
       if (!result.sessionClosed) sessionAlreadyClosed = true;
     } else if (session == null &&
+        !state.reviewNotSaved &&
         (state.dispositions.isNotEmpty ||
             state.heldLoggedMinutesByOutcomeId.isNotEmpty)) {
       // The session the ritual reviewed is gone — it was closed on another
-      // device — so there is nothing to write the review to, and the minutes
-      // the user typed go with it.
+      // device — so there is nothing to write the review to. The ritual asks
+      // again: the choices are made afresh, and the durations the user typed
+      // stay held, so they can go with the choice made now.
       sessionAlreadyClosed = true;
-    }
-    if (sessionChanged || sessionAlreadyClosed) {
-      // The durations the user typed were not written, for one reason or
-      // another. They are reported, not dropped without a word.
+    } else if (session == null && state.reviewNotSaved) {
+      // The ritual asked already and there is still no session to write to:
+      // the durations have nowhere to go. They are named, and dropped with
+      // the state below, so the day can end.
       unsavedDurationOutcomeIds.addAll(state.heldLoggedMinutesByOutcomeId.keys);
     }
-    final unsavedDurations = {
-      for (final id in unsavedDurationOutcomeIds) id: _displayNameOf(id),
-    };
+    final unsavedDurations = <String, String>{};
+    for (final id in unsavedDurationOutcomeIds) {
+      unsavedDurations[id] = await _displayNameOf(id);
+    }
 
     if (sessionAlreadyClosed || sessionChanged) {
       // The review was not written, so the day is not recorded as done and
@@ -834,13 +845,18 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
 
   /// The name the user knows an Outcome by, for a message about it.
   ///
-  /// Empty when the Outcome is not one of the cards the ritual asked about,
-  /// or when it carries no name.
-  String _displayNameOf(String outcomeId) {
+  /// Empty when the Outcome is gone from the store, or when it carries no
+  /// name.
+  ///
+  /// The ritual's own cards come first. An Outcome can be missing from them
+  /// and still be in the store — it was not on the session that was closed —
+  /// and the user knows it by its name all the same.
+  Future<String> _displayNameOf(String outcomeId) async {
     for (final item in state.unfinishedNav.items ?? const <Todo>[]) {
       if (item.id == outcomeId) return item.title.trim();
     }
-    return '';
+    final todo = await _db.todoDao.getTodo(outcomeId);
+    return todo?.title.trim() ?? '';
   }
 }
 
@@ -859,8 +875,9 @@ class CloseDayResult {
   /// user knows them by.
   ///
   /// The minutes were typed with a Disposition and had nowhere to go: the
-  /// Outcome was gone, or had been completed on another device, or the
-  /// session they were typed in was not the one being closed.
+  /// Outcome was gone, or had been completed on another device, or it was not
+  /// on the Review surface of the session being closed, or it carried no
+  /// Disposition in the review being written.
   final Map<String, String> unsavedDurations;
 
   /// Whether the session was closed elsewhere, so the review was not written

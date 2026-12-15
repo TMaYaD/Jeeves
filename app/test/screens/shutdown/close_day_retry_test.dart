@@ -138,6 +138,26 @@ void main() {
         expect(container.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId,
             {'t1': 30},
             reason: 'the minutes the user typed are still held');
+
+        // The ritual asks again, and there is still no session to write to:
+        // the day ends, and the minutes that had nowhere to go are named.
+        notifier.goToStep(kShutdownCloseDayStep);
+        await _settle(tester);
+
+        await tester.tap(find.text('Close Day'));
+        await _settle(tester);
+
+        expect(find.textContaining('The time for'), findsOneWidget,
+            reason: 'the minutes that had nowhere to go are named');
+        expect(find.textContaining('Task t1'), findsOneWidget,
+            reason: 'the user knows the Outcome by its name');
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
+            reason: 'the day ends: there is nothing left that could be '
+                'written');
+        expect(container.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId,
+            isEmpty,
+            reason: 'the minutes were dropped with the review they went with');
       } finally {
         await _dispose(tester, container);
       }

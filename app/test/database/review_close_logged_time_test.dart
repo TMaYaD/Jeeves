@@ -254,7 +254,7 @@ void main() {
         now: _t0,
       );
 
-      await db.focusSessionDao.reviewAndCloseSession(
+      final result = await db.focusSessionDao.reviewAndCloseSession(
         sessionId: sessionId,
         dispositions: {'o1': 'rollover'},
         loggedMinutes: {'other': 40},
@@ -262,26 +262,34 @@ void main() {
       );
 
       expect(await logs(), isEmpty);
+      expect(result.unsavedDurationOutcomeIds, {'other'},
+          reason: 'the minutes the user typed are reported, not dropped '
+              'without a word');
     });
 
     test('an Outcome with no Disposition', () async {
       await seedOutcome('o1');
+      await seedOutcome('other');
       await seedCurrentAction(
-          db, outcomeId: 'o1', text: 'call the plumber', userId: _userId);
+          db, outcomeId: 'other', text: 'call the plumber', userId: _userId);
       final sessionId = await db.focusSessionDao.openSession(
         userId: _userId,
-        taskIds: ['o1'],
+        taskIds: ['o1', 'other'],
         now: _t0,
       );
 
-      await db.focusSessionDao.reviewAndCloseSession(
+      final result = await db.focusSessionDao.reviewAndCloseSession(
         sessionId: sessionId,
         dispositions: {'o1': 'rollover'},
-        loggedMinutes: {},
+        loggedMinutes: {'other': 40},
         now: _at(120),
       );
 
-      expect(await logs(), isEmpty);
+      expect(await logs(), isEmpty,
+          reason: 'the duration has no choice to go with');
+      expect(result.unsavedDurationOutcomeIds, {'other'},
+          reason: 'the minutes the user typed are reported, not dropped '
+              'without a word');
     });
 
     test('an Outcome that was completed elsewhere before Close Day',

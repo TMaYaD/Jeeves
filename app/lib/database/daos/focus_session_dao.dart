@@ -816,9 +816,11 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// [ReviewCloseResult.unsavedDurationOutcomeIds] holds the Outcomes whose
   /// typed duration had nowhere to go: the Outcome is gone, or it was
   /// completed on another device, or it carries no Action and none can be
-  /// minted for it (its name is blank). Those minutes are not written, and
-  /// the caller is told which Outcome they were for — the review is saved,
-  /// but it is not saved whole.
+  /// minted for it (its name is blank), or it is not on the Review surface of
+  /// the session being closed, or it carries no Disposition in the review
+  /// being written. Those minutes are not written, and the caller is told
+  /// which Outcome they were for — the review is saved, but it is not saved
+  /// whole.
   Future<ReviewCloseResult> reviewAndCloseSession({
     required String sessionId,
     required Map<String, String> dispositions,
@@ -851,7 +853,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     // closed is left alone: the review is not written and the caller is told.
     var sessionClosed = false;
     // The Outcomes whose typed duration had nowhere to go: the Outcome is
-    // gone or already done, so no Action is left to hold the stint.
+    // gone or already done, so no Action is left to hold the stint; or it is
+    // not on this session's Review surface, or carries no Disposition in the
+    // review being written, so the stint has no home and no choice to go
+    // with.
     final unsavedDurationOutcomeIds = <String>{};
 
     await attachedDatabase.capturing(() async {
@@ -1004,14 +1009,33 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       // and without the guard the title-as-action fallback would mint an
       // Action on a completed Outcome.
       //
+      // A duration that cannot be written is named, so the caller can tell
+      // the user which Outcome it was for: the review is saved, but not
+      // whole.
+      //
       // The log is attributed to [sessionId], the session under review, and
       // not to "whatever is active": two open sessions is a reachable state
       // (ADR-0020). It lands before the session's open TimeLog is closed, so
       // it ends at or before that log's start and never overlaps it.
       for (final entry in loggedMinutes.entries) {
-        if (!surfaceTaskIds.contains(entry.key)) continue;
-        if (dispositions[entry.key] == null) continue;
         if (entry.value <= 0) continue;
+        if (!surfaceTaskIds.contains(entry.key)) {
+          // The Outcome is not on the Review surface of the session being
+          // closed — the card the duration was typed on is not this
+          // session's — so there is no stint to land in. The minutes the
+          // user typed are not written, and the caller is told which Outcome
+          // they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        if (dispositions[entry.key] == null) {
+          // The Outcome carries no Disposition in the review being written:
+          // the duration was typed with a choice this review does not hold,
+          // so it has no choice to go with. The minutes the user typed are
+          // not written, and the caller is told which Outcome they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
         final outcome = await (select(todos)
               ..where((t) => t.id.equals(entry.key)))
             .getSingleOrNull();

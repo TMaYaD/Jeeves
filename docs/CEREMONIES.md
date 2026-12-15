@@ -135,14 +135,18 @@ duplicated into each Trigger.
   [CONTEXT.md § Engagement](../CONTEXT.md#engagement).
 - **A duration with nowhere to go is reported, not dropped.** The held minutes
   have no stint to land in when the Outcome was completed on another device, or
-  carries no Action to hold one, or the session they were typed in is not the
-  one being closed. The Close Day step names the Outcomes whose time was not
-  saved. A review that could not be written at all — the session was closed
-  elsewhere, or it changed under the ritual — is not recorded as done: the
-  Close Day step says so and offers to go back to Review, where the choices are
-  made again. The minutes the user typed stay held and come back with the card;
-  the Dispositions do not, because a choice is written with the session it was
-  made in, and never into another one.
+  carries no Action to hold one, or is not on the Review surface of the session
+  being closed, or carries no Disposition in the review being written. The Close
+  Day step names the Outcomes whose time was not saved. A review that could not
+  be written at all — the session was closed elsewhere, or it changed under the
+  ritual — is not recorded as done: the Close Day step says so and offers to go
+  back to Review, where the choices are made again. The minutes the user typed
+  stay held and come back with the card; the Dispositions do not, because a
+  choice is written with the session it was made in, and never into another one.
+- **The day can end when there is nowhere left to write.** A Close Day that
+  follows one that could not write the review, with still no session open, has
+  nothing the held minutes could go with: it names them and ends the day. A day
+  that cannot be closed is worse than one that closes with its minutes named.
 - A Time context brings a Someday/Maybe Outcome back to Next: a time gates
   Next and no other List, so one left on Someday/Maybe would never come back
   at the hour the user chose.
