@@ -11,6 +11,7 @@ import '../../../providers/evening_shutdown_provider.dart';
 import '../../../providers/place_hours_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../widgets/defer_chooser_sheet.dart';
+import '../../../widgets/logged_time_field.dart';
 import '../../../widgets/process_to_handlers.dart';
 import '../../../widgets/reclarify_prompt_sheet.dart';
 import '../../../widgets/time_context_sheet.dart';
@@ -107,14 +108,129 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   bool _isCurrentOutcome(Todo todo) =>
       ref.read(eveningShutdownProvider).unfinishedNav.current?.id == todo.id;
 
+  /// The minutes the user typed by hand for the Outcome on screen.
+  ///
+  /// The step owns the controller, so the field can be emptied when the
+  /// cursor moves on: a minute typed for one Outcome is never carried to the
+  /// next, and never written twice.
+  final TextEditingController _loggedTimeController = TextEditingController();
+
+  /// The card's words for a stint that could not be written.
+  static const _notSavedReason =
+      'The time could not be saved, so this Outcome was not marked done.';
+
+  /// The card's words for minutes that are already on the Outcome.
+  static const _alreadyLoggedReason =
+      'This Outcome already has time logged for this session, so no more '
+      'time was logged.';
+
+  /// Why the last Done refused the minutes, in the card's own words.
+  ///
+  /// The reason outlives the tap that produced it. A SnackBar would dismiss
+  /// itself, and the verdict sheet covers it, so a reason the user has to
+  /// read is said on the card, beside the minutes it is about. It goes when
+  /// the minutes change, when the Outcome changes, and when a Done goes
+  /// through.
+  String? _loggedTimeRefusal;
+
+  @override
+  void dispose() {
+    _loggedTimeController.dispose();
+    super.dispose();
+  }
+
+  /// Empties the hand-typed minutes.
+  ///
+  /// The field belongs to the Outcome on screen, so it is emptied when the
+  /// cursor moves to another one and when a Done has taken the minutes.
+  void _clearLoggedTime() {
+    if (_loggedTimeController.text.isEmpty) return;
+    _loggedTimeController.clear();
+  }
+
+  /// Whether the field holds a value over the ceiling.
+  ///
+  /// Such a value is not "no time": the field says the time is too long, and
+  /// the minutes would be lost without a word if Done took them for none.
+  /// Done refuses it while it stands, and the field keeps it and its reason.
+  bool get _loggedTimeTooLong =>
+      LoggedTimeField.isOverCeiling(_loggedTimeController);
+
+  /// Rebuilds when the field's value changes, so the Done button knows
+  /// whether the field holds a value it has to refuse.
+  ///
+  /// A new value is a new attempt, so the reason for the last refusal goes
+  /// with it: it was about the minutes as they were.
+  void _onLoggedTimeChanged() {
+    if (!mounted) return;
+    setState(() {
+      _loggedTimeRefusal = null;
+    });
+  }
+
+  /// Says why the last Done refused the minutes, or forgets the reason.
+  void _setRefusalReason(String? reason) {
+    if (!mounted) return;
+    if (_loggedTimeRefusal == reason) return;
+    setState(() => _loggedTimeRefusal = reason);
+  }
+
   /// Same two writes as the session screen's Done: complete the current Action,
   /// then float the verdict sheet. A dismissed sheet leaves the card as it was.
+  ///
+  /// The minutes the user typed ride the completion: they are written as one
+  /// closed stint on the Action the same transaction completes, so the two
+  /// cannot disagree. An empty field writes no stint at all.
+  ///
+  /// A value over the ceiling is refused, not dropped. The field says the
+  /// time is too long; taking it for "no time" would complete the Action and
+  /// lose the minutes without a word, and the card cannot undo a Done.
+  ///
+  /// Minutes that cannot be written are refused too, and the card says which
+  /// way it went. The Outcome may be gone from the store since the snapshot
+  /// was taken, and then there is no Action to hold the stint: the field keeps
+  /// the minutes, the card says the time was not saved, and no verdict sheet
+  /// floats. A repeated Done may find the minutes already on the Outcome,
+  /// written for this session by an earlier Done: the sheet floats as it does
+  /// for any other Done, the field starts empty again, and the card says why
+  /// no more time was logged.
   Future<void> _done(Todo todo) async {
     if (!_isCurrentOutcome(todo)) return;
+    if (_loggedTimeTooLong) return;
     if (!_beginResolution()) return;
     try {
-      await ref.read(clarificationServiceProvider).completeCurrentAction(todo.id);
+      final minutes = _loggedTimeController.minutesOf();
+      var alreadyLogged = false;
+      try {
+        await ref.read(clarificationServiceProvider).completeCurrentAction(
+              todo.id,
+              loggedMinutes: minutes,
+            );
+      } on ManualTimeLogRefused catch (refusal) {
+        if (!mounted) return;
+        if (!refusal.alreadyLogged) {
+          // Nothing was completed: the minutes stay in the field, so the user
+          // can see what was not saved, and the card says why beside them.
+          _setRefusalReason(_notSavedReason);
+          return;
+        }
+        // The Outcome was completed by an earlier Done and its verdict is
+        // still owed, so the sheet floats as it does for any other Done. The
+        // minutes are already on the Outcome, so the field starts empty.
+        alreadyLogged = true;
+      }
       if (!mounted) return;
+      // The minutes are written, or were already on the Outcome; either way
+      // the field starts empty for the next Outcome.
+      _clearLoggedTime();
+      if (alreadyLogged) {
+        // The card says why no more time was logged, and keeps saying it:
+        // the sheet covers the card while it is up.
+        _setRefusalReason(_alreadyLoggedReason);
+      } else {
+        // The minutes went through, so no reason is left over.
+        _setRefusalReason(null);
+      }
       // Ritual state follows the committed write, not the sheet's result: a
       // dismissal while the write is pending resolves the sheet to null yet
       // the verdict still lands.
@@ -233,6 +349,17 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     final nav = ref.watch(
       eveningShutdownProvider.select((s) => s.unfinishedNav),
     );
+    // The hand-typed minutes belong to the Outcome on screen: the cursor
+    // moves on, and they go with it.
+    ref.listen(
+      eveningShutdownProvider.select((s) => s.unfinishedNav),
+      (previous, next) {
+        if (previous?.current?.id == next.current?.id) return;
+        _clearLoggedTime();
+        // The reason was about the Outcome the cursor has left.
+        _setRefusalReason(null);
+      },
+    );
 
     if (!nav.isLoaded) {
       return const Center(child: CircularProgressIndicator());
@@ -316,13 +443,36 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       actions: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // The time the user worked by hand, for the Done below. It is the
+          // only disposition that records time, so it sits with that button.
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF9FAFB),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: LoggedTimeField(
+              controller: _loggedTimeController,
+              enabled: !_resolutionInFlight,
+              // The field's value decides whether Done can take it, so the
+              // card rebuilds when the value changes.
+              onChanged: (_) => _onLoggedTimeChanged(),
+              // Why the last Done refused: on the card, beside the minutes it
+              // is about, where it outlives the tap that produced it.
+              message: _loggedTimeRefusal,
+            ),
+          ),
+          const SizedBox(height: 10),
           _ResolutionButton(
             label: 'Done',
             subtitle: 'Finished this — say where it stands',
             icon: Icons.task_alt_outlined,
             color: const Color(0xFF16A34A),
             onTap: () => _done(current),
-            enabled: !_resolutionInFlight,
+            // A value over the ceiling is refused: the Done button does not
+            // take it, and the field keeps it and says why.
+            enabled: !_resolutionInFlight && !_loggedTimeTooLong,
           ),
           const SizedBox(height: 10),
           _ResolutionButton(

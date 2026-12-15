@@ -21,6 +21,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/screens/shutdown/steps/settled_review_step.dart';
 import 'package:jeeves/screens/shutdown/steps/unfinished_tasks_step.dart';
+import 'package:jeeves/widgets/meta_chip.dart';
 
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
@@ -158,7 +159,15 @@ void main() {
       expect(find.byType(OutcomeReviewCard), findsOneWidget);
       expect(find.text('1h 30m'), findsOneWidget,
           reason: 'derived from time_logs, formatted h/m');
-      expect(find.text('1h'), findsOneWidget);
+      // The estimate chip is the card's '1h': the time field's 60-minute
+      // quick pick carries the same label, so the chip is named here.
+      expect(
+        find.descendant(
+          of: find.byType(OutcomeMetaLine),
+          matching: find.text('1h'),
+        ),
+        findsOneWidget,
+      );
     } finally {
       await _dispose(tester, container);
     }

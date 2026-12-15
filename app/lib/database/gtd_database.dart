@@ -42,6 +42,10 @@ import 'store_refusal_error.dart';
 import 'tables.dart';
 
 export 'tables.dart';
+// The refusal a completion throws when it cannot write the minutes the user
+// typed by hand (issue #1347). Exported here so a caller of the database API
+// can catch it without reaching into the DAO.
+export 'daos/action_dao.dart' show ManualTimeLogRefused;
 
 part 'gtd_database.g.dart';
 

@@ -359,7 +359,17 @@ abstract class ClarificationService {
   /// "Done" flow completes the Action and then takes a verdict through
   /// [completeOutcome] / [clarifyToOutcome] / [stampClarified] on this same
   /// interface.
-  Future<void> completeCurrentAction(String id);
+  ///
+  /// [loggedMinutes] is time the user stated by hand (issue #1347): it is
+  /// written as one closed stint on the Action this call completes, in the
+  /// same transaction, so the two cannot disagree. Nothing is written when it
+  /// is absent or not positive.
+  ///
+  /// A positive [loggedMinutes] that cannot be written throws
+  /// [ManualTimeLogRefused]: the Outcome may be gone from the store, or it
+  /// may already carry a stint for this session. The caller keeps the minutes
+  /// the user typed and says why they were not written.
+  Future<void> completeCurrentAction(String id, {int? loggedMinutes});
 
   /// The "Keep" / "still relevant" verdict: stamps `last_clarified_at`
   /// only, leaving every other column untouched. Returns whether the stamp
@@ -824,8 +834,8 @@ class DaoClarificationService implements ClarificationService {
   Future<int> completeOutcome(String id) => _db.todoDao.markDone(id);
 
   @override
-  Future<void> completeCurrentAction(String id) =>
-      _db.actionDao.completeCurrentAction(id);
+  Future<void> completeCurrentAction(String id, {int? loggedMinutes}) =>
+      _db.actionDao.completeCurrentAction(id, loggedMinutes: loggedMinutes);
 
   @override
   Future<bool> stampClarified(String id) =>
