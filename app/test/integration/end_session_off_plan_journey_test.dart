@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/screens/focus_screen.dart';
+import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -54,7 +55,9 @@ Widget _nowScreen(GtdDatabase db) {
       ),
       GoRoute(
         path: '/shutdown',
-        builder: (_, _) => const Scaffold(body: Text('shutdown-route')),
+        builder: (_, state) => ShutdownRitualScreen(
+          allDone: state.uri.queryParameters['allDone'] == '1',
+        ),
       ),
       GoRoute(
         path: '/inbox',
@@ -121,7 +124,7 @@ void main() {
         await tester.ensureVisible(find.text('Begin Evening Shutdown'));
         await tester.tap(find.text('Begin Evening Shutdown'));
         await settleWithRealAsync(tester);
-        expect(find.text('shutdown-route'), findsOneWidget);
+        expect(find.text('Review Your Day'), findsOneWidget);
 
         final session = await tester
             .runAsync(() => db.focusSessionDao.getActiveSession());
@@ -143,15 +146,20 @@ void main() {
     });
     tearDown(() async => db.close());
 
-    testWidgets('End Session closes directly, writing no Disposition',
-        (tester) async {
+    testWidgets('End Session opens the ritual, and "no" closes the session '
+        'without writing a Disposition', (tester) async {
       await tester.pumpWidget(_nowScreen(db));
       await settleWithRealAsync(tester);
 
       expect(find.text('End Session'), findsOneWidget);
       await tester.ensureVisible(find.text('End Session'));
       await tester.tap(find.text('End Session'));
-      await settleWithRealAsync(tester);
+      await settleWithRealAsync(tester, rounds: 2);
+
+      // The question is asked even when everything is done (#1349).
+      expect(find.text('Did you work on anything else today?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('anything_else_step_no')));
+      await settleWithRealAsync(tester, rounds: 2);
       expect(find.text('inbox-route'), findsOneWidget);
 
       final active =

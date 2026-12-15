@@ -281,6 +281,15 @@ void main() {
     await _flush(tester);
   }
 
+  /// Answers "No" on the "Did you work on anything else today?" question.
+  /// Nothing else was worked on, so the ritual goes on to Close Day.
+  Future<void> answerNoOnTheQuestion(WidgetTester tester) async {
+    final no = find.byKey(const Key('anything_else_step_no'));
+    expect(no, findsOneWidget,
+        reason: 'the question stands between Resolve Unfinished and Close Day');
+    await tapInShutdown(tester, no);
+  }
+
   testWidgets(
     'Defer → Set a Time context: the next Action carries the time, the '
     'Outcome stays on Next but is hidden until the time opens, and the '
@@ -431,6 +440,10 @@ void main() {
         expect(find.text('Roll Over to Tomorrow'), findsOneWidget);
         await tapInShutdown(tester, find.text('Roll Over to Tomorrow'));
 
+        // The "anything else" question stands between Resolve Unfinished and
+        // Close Day: nothing else was worked on, so it is answered with "No".
+        await answerNoOnTheQuestion(tester);
+
         // Close Day: the button fades in after the moon-rise animation.
         await tester.pump(const Duration(seconds: 2));
         await tester.tap(find.text('Close Day'));
@@ -481,6 +494,9 @@ void main() {
 
         await tapInShutdown(tester, find.byKey(const Key('shutdown_next_step')));
         await tapInShutdown(tester, find.text('Roll Over to Tomorrow'));
+        // The "anything else" question stands between Resolve Unfinished and
+        // Close Day: nothing else was worked on, so it is answered with "No".
+        await answerNoOnTheQuestion(tester);
         await tester.pump(const Duration(seconds: 2));
         await tester.tap(find.text('Close Day'));
         await _flush(tester);
@@ -524,6 +540,9 @@ void main() {
 
         await tapInShutdown(tester, find.byKey(const Key('shutdown_next_step')));
         await tapInShutdown(tester, find.text('Roll Over to Tomorrow'));
+        // The "anything else" question stands between Resolve Unfinished and
+        // Close Day: nothing else was worked on, so it is answered with "No".
+        await answerNoOnTheQuestion(tester);
         await tester.pump(const Duration(seconds: 2));
         await tester.tap(find.text('Close Day'));
         await _flush(tester);
@@ -562,6 +581,9 @@ void main() {
 
         await tapInShutdown(tester, find.byKey(const Key('shutdown_next_step')));
         await tapInShutdown(tester, find.text('Roll Over to Tomorrow'));
+        // The "anything else" question stands between Resolve Unfinished and
+        // Close Day: nothing else was worked on, so it is answered with "No".
+        await answerNoOnTheQuestion(tester);
         await tester.pump(const Duration(seconds: 2));
         await tester.tap(find.text('Close Day'));
         await _flush(tester);

@@ -17,6 +17,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
 import 'package:jeeves/screens/focus_screen.dart';
+import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -46,12 +47,19 @@ void main() {
     await db.close();
   });
 
-  testWidgets('empty-Plan session: End Session closes it and lands on /inbox',
-      (tester) async {
+  testWidgets(
+      'empty-Plan session: End Session asks whether anything else was worked '
+      'on, and "no" closes it and lands on /inbox', (tester) async {
     router = GoRouter(
       initialLocation: '/focus',
       routes: [
         GoRoute(path: '/focus', builder: (_, _) => const FocusScreen()),
+        GoRoute(
+          path: '/shutdown',
+          builder: (_, state) => ShutdownRitualScreen(
+            allDone: state.uri.queryParameters['allDone'] == '1',
+          ),
+        ),
         GoRoute(
           path: '/inbox',
           builder: (_, _) => const Scaffold(body: Text('Inbox')),
@@ -68,6 +76,12 @@ void main() {
     expect(find.text('Plan the Day'), findsNothing);
 
     await tester.tap(find.text('End Session'));
+    await settleWithRealAsync(tester, rounds: 2);
+
+    // The question is asked on a day with nothing to resolve too (#1349).
+    expect(find.text('Did you work on anything else today?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('anything_else_step_no')));
+    await settleWithRealAsync(tester, rounds: 2);
     for (var i = 0; i < 4; i++) {
       await tester.runAsync(() => pumpEventQueue());
       await tester.pump();

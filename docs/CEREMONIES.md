@@ -133,6 +133,33 @@ duplicated into each Trigger.
   Next and no other List, so one left on Someday/Maybe would never come back
   at the hour the user chose.
 
+## The anything-else question in Evening Shutdown
+
+- **The question.** "Did you work on anything else today?" is asked after
+  Resolve Unfinished, before the habit step. Some work happens off the Plan —
+  the bike was fixed, the chapter was read — and nothing on the Plan says so.
+  The question is asked on every day the ritual runs, and on a day with
+  nothing left to resolve it is the first step of the ritual.
+- **Logging a stint.** "Yes, log time" opens the Outcome picker and then the
+  time sheet. The Outcomes already on the Review surface are left out: they
+  were reviewed in this ritual, and their time belongs to the card that asked
+  for it. The entry is **held**, not written — it joins the ritual's state and
+  waits for Close Day, like the Dispositions and the held Defer times, so
+  going back leaves nothing to undo.
+- **Answering.** "No" ends the question, and the ritual goes on to the habit
+  step or to Close Day. The question stays up while entries are held, and an
+  entry can be taken back from it.
+- **What Close Day writes.** Each held stint is written as one closed TimeLog
+  against the current Action of the Outcome the user named, attributed to the
+  open session. The Outcome keeps a `leave` Disposition and never joins the
+  Plan: work done off the Plan stays off the Plan.
+- **A day with nothing left to resolve.** When every Outcome on the Review
+  surface is done — or the Plan was empty and nothing was engaged off-Plan —
+  ending the session from Now opens the question alone: no Review, no Resolve
+  Unfinished, no Close Day screen. The habit step follows it when the closing
+  day has open Habits, and the session closes as soon as the last step is
+  answered.
+
 ## Habits in Evening Shutdown
 
 - **The day being closed** is the local day the open FocusSession started, so
@@ -141,9 +168,10 @@ duplicated into each Trigger.
   day with no Check-in yet (a measurable Habit below its target is still open). A
   Habit left alone gets no Check-in. With nothing open the step is not shown and
   the step count says so.
-- **Habits only.** When every Outcome is done but Habits are open, ending the
-  session from Now shows the habit step alone and closes the session after it.
-  Back leaves the session open.
+- **Habits only.** The habit step follows the anything-else question on a day
+  with nothing left to resolve: ending the session from Now shows the question
+  and then the habit step, and closes the session after it. Back from the habit
+  step goes to the question.
 
 ## Triggers
 

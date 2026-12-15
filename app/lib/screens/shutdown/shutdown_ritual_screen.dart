@@ -1,8 +1,8 @@
 /// Evening shutdown ritual — outer container screen (Issue #83).
 ///
 /// Steps 0–1 are composed against the shared [Wizard] widget, and so is the
-/// habit step, which takes the place of Close Day while the closing day has
-/// open Habits; Close Day
+/// "anything else" question and the habit step, which take the place of Close
+/// Day while the closing day has open Habits; Close Day
 /// is rendered standalone — full-screen moon-rise animation
 /// that commits dispositions, fades out, and exits the app. The wizard
 /// chrome is owned by [Wizard] per issue #322; each [WizardStep] owns its
@@ -12,6 +12,11 @@
 /// unfinished task; the screen latches onto [CloseDayStep] once reached so
 /// `closeDay()` resetting `currentStep` mid fade-out cannot expose the
 /// Review step underneath.
+///
+/// A day with nothing left to resolve takes the **all-done** ritual instead:
+/// the question and the habit step alone, with no Review, no Resolve
+/// Unfinished and no Close Day screen. The question is asked on that day too:
+/// a day can be worked off the Plan entirely.
 library;
 
 import 'package:flutter/material.dart';
@@ -34,12 +39,14 @@ import 'steps/settled_review_step.dart';
 import 'steps/unfinished_tasks_step.dart';
 
 class ShutdownRitualScreen extends ConsumerStatefulWidget {
-  const ShutdownRitualScreen({super.key, this.habitsOnly = false});
+  const ShutdownRitualScreen({super.key, this.allDone = false});
 
-  /// Every Outcome is done and only Habits are open: the ritual is the habit
-  /// step alone, then the session closes. It has no Review, no Resolve
-  /// Unfinished and no Close Day screen.
-  final bool habitsOnly;
+  /// Every Outcome on the Review surface is done: there is nothing left to
+  /// resolve and nothing to dispose of, so the ritual is the "anything else"
+  /// question and the habit step alone, and it closes the session when the
+  /// user is done. It has no Review, no Resolve Unfinished and no Close Day
+  /// screen.
+  final bool allDone;
 
   @override
   ConsumerState<ShutdownRitualScreen> createState() =>
@@ -84,6 +91,11 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
       _ceremonyNotifier.enter(RitualId.eveningShutdown);
       // Evening Shutdown has no intro: showing its first step is the start.
       ref.read(eveningShutdownProvider.notifier).markStarted();
+      if (widget.allDone) {
+        // The all-done ritual always asks the question: the flag belongs to
+        // the performance, and this performance asks it.
+        ref.read(eveningShutdownProvider.notifier).reopenAnythingElseStep();
+      }
     });
   }
 
@@ -117,9 +129,10 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     final habitsReady = histories.hasValue && closingDayAsync.hasValue;
     if (!habitsReady && (histories.hasError || closingDayAsync.hasError)) {
       return CeremonyPopScope(
-        // From Review (or habits-only) there is nowhere earlier to go back to,
-        // so Back must exit the ceremony rather than re-enter this screen.
-        onBack: widget.habitsOnly || step == kShutdownReviewStep
+        // From Review (or the all-done ritual) there is nowhere earlier to go
+        // back to, so Back must exit the ceremony rather than re-enter this
+        // screen.
+        onBack: widget.allDone || step == kShutdownReviewStep
             ? null
             : () => notifier.goToStep(kShutdownReviewStep),
         child: Scaffold(
@@ -147,8 +160,8 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     final closingDay = closingDayAsync.value;
     ref.watch(shutdownHabitCheckInsProvider);
 
-    if (widget.habitsOnly) {
-      return _buildHabitsOnly(
+    if (widget.allDone) {
+      return _buildAllDone(
         habitsReady: habitsReady,
         closingDay: closingDay,
         liveOpenHabits: liveOpenHabits,
@@ -203,19 +216,27 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     // Latch the initial unfinished count once so the resolve progress fills
     // correctly. Auto-advance off step 1 whenever the list is empty — covers
     // both "resolved the last task" and "nothing to resolve to begin with".
-    ref.listen<AsyncValue<List<Todo>>>(unfinishedSelectedTodayProvider,
-        (prev, next) {
-      final tasks = next.asData?.value;
-      if (tasks == null) return;
-      if (tasks.isNotEmpty && _resolveInitialTotal == null) {
-        setState(() => _resolveInitialTotal = tasks.length);
-      }
-      if (tasks.isEmpty &&
-          ref.read(eveningShutdownProvider).currentStep ==
-              kShutdownResolveStep) {
-        notifier.advanceStep();
-      }
-    });
+    //
+    // The listener belongs to the Resolve step and to nothing else: the
+    // unfinished list is the Resolve step's business, and a live watch left
+    // running past the step re-queries the Review surface on every write —
+    // including the write that closes the session. The ritual stops watching
+    // the surface once it has left the step.
+    if (step == kShutdownResolveStep) {
+      ref.listen<AsyncValue<List<Todo>>>(unfinishedSelectedTodayProvider,
+          (prev, next) {
+        final tasks = next.asData?.value;
+        if (tasks == null) return;
+        if (tasks.isNotEmpty && _resolveInitialTotal == null) {
+          setState(() => _resolveInitialTotal = tasks.length);
+        }
+        if (tasks.isEmpty &&
+            ref.read(eveningShutdownProvider).currentStep ==
+                kShutdownResolveStep) {
+          notifier.advanceStep();
+        }
+      });
+    }
 
     // If we render step 1 with no unfinished tasks (e.g. user landed here
     // directly with an empty list, so the listener above never observed a
@@ -331,9 +352,13 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     );
   }
 
-  /// The habits-only ritual: the habit step alone, whose forward button closes
-  /// the session. Back leaves the session open and returns to Now.
-  Widget _buildHabitsOnly({
+  /// The all-done ritual: the "anything else" question and, when the closing
+  /// day has open Habits, the habit step. Both end in the session closing.
+  ///
+  /// There is no Review and no Resolve Unfinished (nothing on the Review
+  /// surface is unfinished) and no Close Day screen (the session closes as
+  /// soon as the last step is answered).
+  Widget _buildAllDone({
     required bool habitsReady,
     required String? closingDay,
     required List<ShutdownOpenHabit> liveOpenHabits,
@@ -342,35 +367,70 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     if (habitsReady) _latchedHabits ??= liveOpenHabits;
     final habits = _latchedHabits;
     if (habits == null || closingDay == null) {
+      // Still finding out whether the day has open Habits: show nothing yet
+      // rather than a step that would change under the user.
       return CeremonyPopScope(
         onBack: null,
         child: const Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
+    final questionDone = ref.watch(
+        eveningShutdownProvider.select((s) => s.anythingElseStepDone));
+    // The habit step is asked only when the closing day has open Habits.
+    final showsHabitStep = habits.isNotEmpty;
+    // The question comes first; the habit step follows it.
+    final page = questionDone && showsHabitStep ? 1 : 0;
     final made = ref.watch(shutdownHabitCheckInsProvider);
+
+    final steps = <WizardStep>[
+      WizardStep(
+        title: _anythingElseTitle,
+        body: AnythingElseStep(onNo: notifier.finishAnythingElseStep),
+        subtitle: 'Step 1 of ${showsHabitStep ? 2 : 1}',
+        // The question has no forward affordance of its own: "No" answers it,
+        // and the entries it holds are added from the body.
+        footer: BackOnlyFooter(
+          ceremonyId: _ceremonyId,
+          onBack: () => context.go(kCeremonyExitRoute),
+        ),
+      ),
+      if (showsHabitStep)
+        WizardStep(
+          title: habitShutdownStepTitle,
+          body: HabitCheckInStep(closingDay: closingDay, habits: habits),
+          activeFraction: _habitProgress(habits, made),
+          subtitle: 'Step 2 of 2',
+          footer: ListItemFooter(
+            ceremonyId: _ceremonyId,
+            accentColor: _accent,
+            // Back goes to the question in front of it.
+            onBack: notifier.reopenAnythingElseStep,
+            onSkip: () => _closeAfterAllDone(notifier, closingDay),
+            onNext: () => _closeAfterAllDone(notifier, closingDay),
+            hasMoreItems: _anyHabitUntouched(habits, made),
+            nextLabel: habitShutdownForwardLabelHabitsOnly,
+          ),
+        ),
+    ];
+
+    // The question is answered and there is no habit step to ask: the session
+    // closes now.
+    if (questionDone && !showsHabitStep) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _closeAfterAllDone(notifier, closingDay);
+      });
+    }
+
     return CeremonyPopScope(
-      onBack: null,
+      // System back mirrors the footer's Back: on the habit step it goes back
+      // to the question; on the question it leaves the ceremony for Now.
+      onBack: page == 1 ? notifier.reopenAnythingElseStep : null,
       child: Wizard(
         ceremonyLabel: 'Evening Shutdown',
         ceremonyIcon: Icons.nightlight_outlined,
         accentColor: _accent,
-        currentStep: 0,
-        steps: [
-          WizardStep(
-            title: habitShutdownStepTitle,
-            body: HabitCheckInStep(closingDay: closingDay, habits: habits),
-            activeFraction: _habitProgress(habits, made),
-            footer: ListItemFooter(
-              ceremonyId: _ceremonyId,
-              accentColor: _accent,
-              onBack: () => context.go(kCeremonyExitRoute),
-              onSkip: () => _closeAfterAllDone(notifier, closingDay),
-              onNext: () => _closeAfterAllDone(notifier, closingDay),
-              hasMoreItems: _anyHabitUntouched(habits, made),
-              nextLabel: habitShutdownForwardLabelHabitsOnly,
-            ),
-          ),
-        ],
+        currentStep: page,
+        steps: steps,
       ),
     );
   }

@@ -188,8 +188,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
+  /// Answers "No" on the "Did you work on anything else today?" question.
+  /// Nothing else was worked on, so the ritual goes on to Close Day.
+  Future<void> answerNoOnTheQuestion(WidgetTester tester) async {
+    final no = find.byKey(const Key('anything_else_step_no'));
+    expect(no, findsOneWidget,
+        reason: 'the question stands between Resolve Unfinished and Close Day');
+    await tester.ensureVisible(no);
+    await tester.tap(no);
+    await settleWithRealAsync(tester, rounds: 2);
+  }
+
   Future<void> closeDay(WidgetTester tester) async {
     expect(container.read(eveningShutdownProvider).currentStep, 2);
+    await answerNoOnTheQuestion(tester);
     // The button fades in after the moon-rise animation.
     await tester.pump(const Duration(seconds: 2));
     await tester.tap(find.text('Close Day'));
