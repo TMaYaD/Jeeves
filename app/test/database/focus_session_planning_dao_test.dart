@@ -13,6 +13,9 @@ import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
+import 'package:jeeves/sync/collection_codecs.dart';
+import 'package:jeeves/sync/domain_op_capture.dart';
+import '../sync/harness/fault_injecting_store.dart';
 import '../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -2237,7 +2240,11 @@ void addOutcomesToPlanTests() {
     late GtdDatabase db;
     final at = DateTime.utc(2026, 11, 16, 10);
 
-    setUp(() => db = _openInMemory());
+    setUp(() {
+      // The rollback test opens a second store beside this one.
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      db = _openInMemory();
+    });
     tearDown(() async => db.close());
 
     test('adds every Outcome in the order given, each marked as added',
@@ -2307,6 +2314,73 @@ void addOutcomesToPlanTests() {
         throwsStateError,
       );
       expect(await db.select(db.focusSessionTasks).get(), isEmpty);
+    });
+
+    test('refuses a closed session even when no Outcome is asked for',
+        () async {
+      final sessionId =
+          await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      await expectLater(
+        db.focusSessionDao.addOutcomesToPlan(
+          sessionId: sessionId,
+          taskIds: [],
+          now: at,
+        ),
+        throwsStateError,
+      );
+      expect(await db.select(db.focusSessionTasks).get(), isEmpty);
+    });
+
+    test('adds nothing for an empty request on an open session', () async {
+      final sessionId =
+          await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
+
+      final added = await db.focusSessionDao.addOutcomesToPlan(
+        sessionId: sessionId,
+        taskIds: [],
+        now: at,
+      );
+
+      expect(added, 0);
+      expect(await db.select(db.focusSessionTasks).get(), isEmpty);
+    });
+
+    test('rolls the whole batch back when a later Outcome cannot be written',
+        () async {
+      // A storage fault on the second Plan row, as a full disk would give:
+      // the first Outcome's row lands, the second's raises, so the batch must
+      // leave neither behind.
+      final faults = FaultInjectingInterceptor();
+      final capture = RecordingDomainOpCapture();
+      final faultedDb = GtdDatabase(
+        NativeDatabase.memory().interceptWith(faults),
+        opCapture: capture,
+      );
+      addTearDown(faultedDb.close);
+      await _insertTodo(faultedDb, id: 'a', title: 'A');
+      await _insertTodo(faultedDb, id: 'b', title: 'B');
+      final sessionId = await faultedDb.focusSessionDao
+          .openSession(userId: _userId, taskIds: []);
+      capture.clear();
+
+      faults.failNthInsertInto('focus_session_tasks', 2);
+
+      await expectLater(
+        faultedDb.focusSessionDao.addOutcomesToPlan(
+          sessionId: sessionId,
+          taskIds: ['a', 'b'],
+          now: at,
+        ),
+        throwsA(isA<SqliteException>()),
+      );
+      expect(faults.firedCount, 1, reason: 'the fault was reached');
+
+      expect(await faultedDb.select(faultedDb.focusSessionTasks).get(), isEmpty,
+          reason: 'the first Outcome went back with the second\'s failure');
+      expect(capture.forCollection(focusSessionTasksCollection), isEmpty,
+          reason: 'a rolled-back batch authors no op');
     });
   });
 }

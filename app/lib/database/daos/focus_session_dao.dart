@@ -293,15 +293,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   }) async {
     final addedAt = (now ?? DateTime.now()).toUtc();
     return attachedDatabase.capturing(() async {
-      final session = await (select(focusSessions)
-            ..where((s) => s.id.equals(sessionId)))
-          .getSingleOrNull();
-      if (session == null || session.endedAt != null) {
-        throw StateError(
-          'FocusSession $sessionId is not open; an Outcome can only be added '
-          'to the Plan of an open session.',
-        );
-      }
+      final session = await _requireOpenSession(sessionId);
 
       final planEntityId = focusSessionTaskIdFor(sessionId, taskId);
       final existing = await (select(focusSessionTasks)
@@ -345,10 +337,29 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     });
   }
 
+  /// The open session [sessionId], or a [StateError] when it does not exist or
+  /// is closed.
+  ///
+  /// The one place the rule lives, so the single add and the batch cannot
+  /// disagree about it.
+  Future<FocusSession> _requireOpenSession(String sessionId) async {
+    final session = await (select(focusSessions)
+          ..where((s) => s.id.equals(sessionId)))
+        .getSingleOrNull();
+    if (session == null || session.endedAt != null) {
+      throw StateError(
+        'FocusSession $sessionId is not open; an Outcome can only be added '
+        'to the Plan of an open session.',
+      );
+    }
+    return session;
+  }
+
   /// Adds [taskIds] to the open session [sessionId]'s Plan in one transaction,
   /// in the order given, each marked as added during Execution at [now].
   /// Members are skipped, as in [addOutcomeToPlan]. Returns how many joined.
-  /// Throws [StateError], writing nothing, when the session is not open.
+  /// Throws [StateError], writing nothing, when the session is not open — for
+  /// an empty request too, because the session is checked before the loop.
   Future<int> addOutcomesToPlan({
     required String sessionId,
     required List<String> taskIds,
@@ -356,6 +367,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   }) async {
     final addedAt = now ?? DateTime.now();
     return attachedDatabase.capturing(() async {
+      await _requireOpenSession(sessionId);
       var added = 0;
       for (final taskId in taskIds) {
         if (await addOutcomeToPlan(
