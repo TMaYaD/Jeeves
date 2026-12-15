@@ -319,6 +319,52 @@ void main() {
     });
   });
 
+  group('A value over the ceiling', () {
+    testWidgets('is refused by every Disposition and stays in the field',
+        (tester) async {
+      try {
+        await mount(tester);
+
+        await typeMinutes(tester, '601');
+
+        // The same rule as Done: a value over the ceiling is not "no time",
+        // so no Disposition takes it while it stands.
+        await tapCard(tester, 'Roll Over to Tomorrow');
+        expect(
+          container.read(eveningShutdownProvider).dispositions[_first],
+          isNull,
+          reason: 'a value over the ceiling is not a Disposition',
+        );
+        expect(
+          container.read(eveningShutdownProvider).unfinishedNav.current?.id,
+          _first,
+          reason: 'the cursor stays on the card',
+        );
+
+        await tapCard(tester, 'Return to Next');
+        expect(
+          container.read(eveningShutdownProvider).dispositions[_first],
+          isNull,
+          reason: 'a value over the ceiling is not a Disposition',
+        );
+
+        await tapCard(tester, 'Defer');
+        expect(find.byKey(const Key('defer_chooser_someday')), findsNothing,
+            reason: 'the Defer chooser does not open for a refused value');
+
+        // The minutes stay in the field, with the field's own reason.
+        expect(fieldText(tester), '601',
+            reason: 'the minutes stay in the field');
+        expect(find.textContaining('more than'), findsOneWidget,
+            reason: 'the field still says why the value was refused');
+        expect(await logs(tester), isEmpty,
+            reason: 'a value over the ceiling is never written');
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
   group('Going back and choosing again', () {
     testWidgets('the duration comes back with the card', (tester) async {
       try {

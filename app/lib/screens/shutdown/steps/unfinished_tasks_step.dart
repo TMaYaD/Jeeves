@@ -49,7 +49,9 @@ import '../../../providers/task_detail_provider.dart';
 /// on the Action it completes. The other three hold them with the Disposition
 /// until Close Day, where they are written as one closed stint on the
 /// Outcome's current Action — so going back and choosing again leaves nothing
-/// behind.
+/// behind. A value over the ceiling is refused by every Disposition, as it is
+/// by Done: the field keeps it and says why, rather than the minutes being
+/// dropped for "no time".
 ///
 /// One resolution at a time: while one is under way the other buttons are
 /// disabled, so a second resolution cannot join it. A resolution also runs
@@ -158,8 +160,10 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// Whether the field holds a value over the ceiling.
   ///
   /// Such a value is not "no time": the field says the time is too long, and
-  /// the minutes would be lost without a word if Done took them for none.
-  /// Done refuses it while it stands, and the field keeps it and its reason.
+  /// the minutes would be lost without a word if a Disposition took them for
+  /// none. Every Disposition refuses it while it stands — Done writes its
+  /// minutes at once, the other three hold them until Close Day — and the
+  /// field keeps the value and its reason either way.
   bool get _loggedTimeTooLong =>
       LoggedTimeField.isOverCeiling(_loggedTimeController);
 
@@ -278,8 +282,14 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// changes nothing: the chooser writes nothing, and the time sheet writes
   /// nothing. Only the last step holds anything, and it holds it in memory
   /// until Close Day.
+  ///
+  /// A value over the ceiling is refused, not dropped. The field says the
+  /// time is too long; taking it for "no time" would hold the Disposition
+  /// without the minutes the user typed, and the minutes would be gone
+  /// without a word.
   Future<void> _defer(Todo todo) async {
     if (!_isCurrentOutcome(todo)) return;
+    if (_loggedTimeTooLong) return;
     if (!_beginResolution()) return;
     try {
       // The current Action is read fresh, not taken from the watched
@@ -532,13 +542,16 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
                 : null,
             onTap: () {
               if (_resolutionInFlight) return;
+              if (_loggedTimeTooLong) return;
               if (!_isCurrentOutcome(current)) return;
               notifier.rolloverTask(
                 current.id,
                 loggedMinutes: _loggedTimeController.minutesOf(),
               );
             },
-            enabled: !_resolutionInFlight,
+            // A value over the ceiling is refused: the button does not take
+            // it, and the field keeps it and says why.
+            enabled: !_resolutionInFlight && !_loggedTimeTooLong,
             isPreviouslySelected: dispositions[current.id] == 'rollover',
           ),
           const SizedBox(height: 10),
@@ -549,13 +562,16 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             color: const Color(0xFF6B7280),
             onTap: () {
               if (_resolutionInFlight) return;
+              if (_loggedTimeTooLong) return;
               if (!_isCurrentOutcome(current)) return;
               notifier.returnToNext(
                 current.id,
                 loggedMinutes: _loggedTimeController.minutesOf(),
               );
             },
-            enabled: !_resolutionInFlight,
+            // A value over the ceiling is refused: the button does not take
+            // it, and the field keeps it and says why.
+            enabled: !_resolutionInFlight && !_loggedTimeTooLong,
             isPreviouslySelected: dispositions[current.id] == 'leave' &&
                 !deferredTimes.containsKey(current.id),
           ),
@@ -566,7 +582,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             icon: Icons.star_border,
             color: const Color(0xFF6B7280),
             onTap: () => _defer(current),
-            enabled: !_resolutionInFlight,
+            // A value over the ceiling is refused: the button does not take
+            // it, and the field keeps it and says why.
+            enabled: !_resolutionInFlight && !_loggedTimeTooLong,
             isPreviouslySelected: dispositions[current.id] == 'maybe' ||
                 deferredTimes.containsKey(current.id),
           ),
