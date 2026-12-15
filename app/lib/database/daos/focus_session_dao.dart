@@ -68,6 +68,31 @@ class BypassedOutcome {
 /// Outcome's Lists are exactly what its verdict left them.
 enum SessionSettlement { done, next, waitingFor, someday }
 
+/// What a Close Day commit did to the session it was given.
+///
+/// A Close Day that closes the session and leaves something out says so here,
+/// so the user is not left to find out later that their review did not land.
+class ReviewCloseResult {
+  const ReviewCloseResult({
+    required this.sessionClosed,
+    this.unsavedDurationOutcomeIds = const {},
+  });
+
+  /// Whether the session was closed by the commit.
+  ///
+  /// False when the session was already closed: the commit wrote nothing at
+  /// all — no Disposition, no duration — and the caller must not treat it as
+  /// a review that was saved.
+  final bool sessionClosed;
+
+  /// The Outcome ids whose typed duration was not written.
+  ///
+  /// The Outcome is gone, or it was completed on another device before Close
+  /// Day, so no Action is left to hold the stint and the minutes the user
+  /// typed have nowhere to go.
+  final Set<String> unsavedDurationOutcomeIds;
+}
+
 @DriftAccessor(tables: [
   FocusSessions,
   FocusSessionTasks,
@@ -799,6 +824,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// current Action, held in memory until now (issue #1235). The time is
   /// written here, in the same transaction as the Disposition it belongs to.
   ///
+  /// [loggedMinutes] maps task IDs to a duration typed by hand with that
+  /// Disposition, held in memory until now (issue #1348). The duration is
+  /// written here too, in the same transaction as the Disposition it belongs
+  /// to: one closed TimeLog of that many minutes, on the Outcome's current
+  /// Action, attributed to [sessionId].
+  ///
   /// Side effects:
   /// - Each 'maybe' task has its intent updated to 'maybe' on [todos].
   /// - Disposition values are persisted by membership class: Plan members to
@@ -809,14 +840,29 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///   Someday/Maybe has its intent updated to 'next' on [todos].
   /// - A deferred time is written on the Outcome's current Action, when the
   ///   Disposition is a 'leave' and that Action is still the current one.
+  /// - A duration typed with the Disposition is written as one closed TimeLog
+  ///   on the Outcome's current Action, attributed to this session.
   /// - The session is closed (ended_at set, current_task_id cleared).
   /// - Any open time log for the session is closed.
   ///
   /// [now] is injectable for deterministic testing.
-  Future<void> reviewAndCloseSession({
+  ///
+  /// Returns what the commit did. [ReviewCloseResult.sessionClosed] is false
+  /// when the session was already closed — the call wrote nothing at all, and
+  /// the caller must not treat it as a review that was saved.
+  /// [ReviewCloseResult.unsavedDurationOutcomeIds] holds the Outcomes whose
+  /// typed duration had nowhere to go: the Outcome is gone, or it was
+  /// completed on another device, or it carries no Action and none can be
+  /// minted for it (its name is blank), or it is not on the Review surface of
+  /// the session being closed, or it carries no Disposition in the review
+  /// being written. Those minutes are not written, and the caller is told
+  /// which Outcome they were for — the review is saved, but it is not saved
+  /// whole.
+  Future<ReviewCloseResult> reviewAndCloseSession({
     required String sessionId,
     required Map<String, String> dispositions,
     Map<String, DeferredActionTime> deferredTimes = const {},
+    Map<String, int> loggedMinutes = const {},
     DateTime? now,
   }) async {
     final tsInstant = (now ?? DateTime.now()).toUtc();
@@ -831,9 +877,24 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     // Whether a deferred time was written, so the views that read the Actions
     // are notified once the transaction has committed.
     var wroteDeferredTime = false;
+    // Whether a duration typed by hand was written, so the views that read
+    // the time logs are notified once the transaction has committed.
+    var wroteLoggedTime = false;
+    // Whether the title-as-action fallback had to mint an Action to hold a
+    // duration.
+    var wroteAction = false;
     // Whether an Outcome deferred to a time moved back to Next, so the views
     // that read the Outcomes are notified too.
     var changedIntent = false;
+    // Whether the session was closed by this call. A session that was already
+    // closed is left alone: the review is not written and the caller is told.
+    var sessionClosed = false;
+    // The Outcomes whose typed duration had nowhere to go: the Outcome is
+    // gone or already done, so no Action is left to hold the stint; or it is
+    // not on this session's Review surface, or carries no Disposition in the
+    // review being written, so the stint has no home and no choice to go
+    // with.
+    final unsavedDurationOutcomeIds = <String>{};
 
     await attachedDatabase.capturing(() async {
       final session = await (select(focusSessions)
@@ -973,6 +1034,75 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         if (wrote) wroteDeferredTime = true;
       }
 
+      // A duration typed with the Disposition is written here, in the same
+      // transaction as the Disposition it belongs to (issue #1348): the
+      // Outcome leaves the session with the time the user gave it, or with
+      // none.
+      //
+      // It is written only when all three hold: the Outcome is on the Review
+      // surface, it carries a Disposition in the map being written, and it is
+      // not done. The last one covers an Outcome completed on another device
+      // before Close Day — the Disposition held in memory is stale by then,
+      // and without the guard the title-as-action fallback would mint an
+      // Action on a completed Outcome.
+      //
+      // A duration that cannot be written is named, so the caller can tell
+      // the user which Outcome it was for: the review is saved, but not
+      // whole.
+      //
+      // The log is attributed to [sessionId], the session under review, and
+      // not to "whatever is active": two open sessions is a reachable state
+      // (ADR-0020). It lands before the session's open TimeLog is closed, so
+      // it ends at or before that log's start and never overlaps it.
+      for (final entry in loggedMinutes.entries) {
+        if (entry.value <= 0) continue;
+        if (!surfaceTaskIds.contains(entry.key)) {
+          // The Outcome is not on the Review surface of the session being
+          // closed — the card the duration was typed on is not this
+          // session's — so there is no stint to land in. The minutes the
+          // user typed are not written, and the caller is told which Outcome
+          // they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        if (dispositions[entry.key] == null) {
+          // The Outcome carries no Disposition in the review being written:
+          // the duration was typed with a choice this review does not hold,
+          // so it has no choice to go with. The minutes the user typed are
+          // not written, and the caller is told which Outcome they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        final outcome = await (select(todos)
+              ..where((t) => t.id.equals(entry.key)))
+            .getSingleOrNull();
+        if (outcome == null || outcome.doneAt != null) {
+          // The Outcome is gone, or it was completed on another device before
+          // Close Day: the Disposition held in memory is stale by then, and
+          // there is no Action left to hold the stint. The minutes the user
+          // typed are not written, and the caller is told which Outcome they
+          // were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
+          outcomeId: entry.key,
+          minutes: entry.value,
+          ts: tsInstant,
+          focusSessionId: sessionId,
+        );
+        if (manual.logId == null) {
+          // Nothing can hold the stint: the Outcome carries no Action and none
+          // can be minted for it (its name is blank). The review is still
+          // saved — the rest of it is the user's — but these minutes are not,
+          // and the caller is told which Outcome they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        wroteLoggedTime = true;
+        if (manual.wroteAction) wroteAction = true;
+      }
+
       // Close any open time log for this session.
       await _closeSessionLogs(sessionId, ts);
 
@@ -987,12 +1117,22 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         entityId: sessionId,
         fields: {'ended_at': ts, 'current_task_id': null},
       );
+      sessionClosed = true;
     });
     if (wroteDeferredTime) {
       attachedDatabase.notifyActionsViewWrite();
       attachedDatabase.notifyTodosViewWrite();
     }
+    if (wroteLoggedTime) attachedDatabase.notifyTimeLogsViewWrite();
+    if (wroteAction) {
+      attachedDatabase.notifyActionsViewWrite();
+      attachedDatabase.notifyTodosViewWrite();
+    }
     if (changedIntent) attachedDatabase.notifyTodosViewWrite();
+    return ReviewCloseResult(
+      sessionClosed: sessionClosed,
+      unsavedDurationOutcomeIds: unsavedDurationOutcomeIds,
+    );
   }
 
   /// Puts the Outcome [todoId] on Next, and says whether it moved.
@@ -1161,6 +1301,18 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// signals by `recorded_at`. Timestamps are ISO-8601 UTC text, so they order
   /// lexicographically. The empty string is "no floor".
   ///
+  /// A TimeLog counts by the moment the engagement **ended** — its `ended_at`,
+  /// or its `started_at` while it is still open. That is the reading the other
+  /// two arms take (a completed Action counts by its `done_at`, a Bypassed
+  /// decision by its `decided_at`), and it is what "since the user last
+  /// engaged with it" means: a stint that ran from 17:00 to 17:50 was
+  /// engagement until 17:50, so a session that passed the Outcome over at
+  /// 17:40 did not pass it over. A stint typed by hand (issue #1347) ends when
+  /// it is written — or earlier, when an open stint had already started,
+  /// because a hand-written stint waits for an open stint rather than
+  /// overlapping it. Logging time by hand therefore moves the floor to that
+  /// moment at the latest.
+  ///
   /// Next's own membership rule is the PersonBlocker arm
   /// ([nextPersonArmSql]): a wait counts as Bypassed only once its
   /// **Follow-up** is due, and an Outcome that waits on no Person always
@@ -1170,7 +1322,7 @@ SELECT f.task_id AS id, COUNT(DISTINCT p.session_id) AS pass_count
 FROM (
   SELECT t.id AS task_id,
     MAX(
-      COALESCE((SELECT MAX(tl.started_at) FROM time_logs tl
+      COALESCE((SELECT MAX(COALESCE(tl.ended_at, tl.started_at)) FROM time_logs tl
                 WHERE tl.task_id = t.id), ''),
       COALESCE((SELECT MAX(a.done_at) FROM actions a
                 WHERE a.outcome_id = t.id AND a.role = 'done'

@@ -36,6 +36,16 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
   bool _fadingOut = false;
   bool _closing = false;
 
+  /// What Close Day could not save, shown until the user ends the day.
+  String? _warning;
+
+  /// Whether the last close wrote no review at all.
+  ///
+  /// The session was closed elsewhere, or a different session is open: there
+  /// is nothing to end the day with, so the button offers to go back to
+  /// Review instead, where the choices are made again.
+  bool _reviewNotSaved = false;
+
   /// Decided once at mount: the flag is cleared mid-flight by [_onCloseDay],
   /// so it must not be watched.
   late bool _skipAnimation;
@@ -92,27 +102,64 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
 
   Future<void> _onCloseDay() async {
     if (_closing) return;
-    setState(() => _closing = true);
+    if (_reviewNotSaved) {
+      // The review was not written, so the ritual asks again: the user makes
+      // the choices afresh, and the duration they typed goes with the new
+      // choice.
+      ref.read(eveningShutdownProvider.notifier).goToStep(kShutdownReviewStep);
+      return;
+    }
     // Read the sequenced-entry intent before closeDay resets ceremony state.
     final thenPlan = ref.read(shutdownThenPlanProvider);
-    try {
-      await ref.read(eveningShutdownProvider.notifier).closeDay();
-    } catch (_) {
-      if (!mounted) return;
-      if (!_enteredFromPlanning) {
-        setState(() => _closing = false);
-        rethrow;
+    // A warning from an earlier close means the review was saved, but not
+    // whole: there is nothing left to write, so this tap ends the day
+    // instead of closing it again.
+    if (_warning == null) {
+      setState(() => _closing = true);
+      CloseDayResult result;
+      try {
+        result = await ref.read(eveningShutdownProvider.notifier).closeDay();
+      } catch (_) {
+        if (!mounted) return;
+        if (!_enteredFromPlanning) {
+          setState(() => _closing = false);
+          rethrow;
+        }
+        // Sequenced path failed: show the ordinary step so there is a control
+        // to retry with, after every failure. The flag stays set, so a retry
+        // still ends in planning.
+        _controller.value = 1;
+        setState(() {
+          _skipAnimation = false;
+          _closing = false;
+          _showButton = true;
+        });
+        return;
       }
-      // Sequenced path failed: show the ordinary step so there is a control
-      // to retry with, after every failure. The flag stays set, so a retry
-      // still ends in planning.
-      _controller.value = 1;
-      setState(() {
-        _skipAnimation = false;
-        _closing = false;
-        _showButton = true;
-      });
-      return;
+      if (!mounted) return;
+      final warning = _warningFor(result);
+      if (warning != null) {
+        // The review is saved, but not whole: the day ends on the next tap,
+        // and until then the warning stands.
+        if (_enteredFromPlanning) {
+          // Sequenced path: the ordinary step appears, so there is a control
+          // to acknowledge the warning with.
+          _controller.value = 1;
+        }
+        setState(() {
+          if (_enteredFromPlanning) {
+            _skipAnimation = false;
+            _showButton = true;
+          }
+          _warning = warning;
+          // A review that was not written at all is not a day that can end:
+          // the button offers to go back to Review and make the choices
+          // again.
+          _reviewNotSaved = result.sessionAlreadyClosed || result.sessionChanged;
+          _closing = false;
+        });
+        return;
+      }
     }
     if (!mounted) return;
     if (thenPlan) {
@@ -133,6 +180,30 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
       return;
     }
     setState(() => _fadingOut = true);
+  }
+
+  /// What Close Day could not save, in the user's words.
+  ///
+  /// Null when the review landed whole: there is nothing to say.
+  String? _warningFor(CloseDayResult result) {
+    final lines = <String>{};
+    if (result.sessionAlreadyClosed) {
+      lines.add(
+        'This session was closed elsewhere, so the review was not saved.',
+      );
+    }
+    if (result.sessionChanged) {
+      lines.add(
+        'This session changed while you were reviewing, so the review was not '
+        'saved. Review it again.',
+      );
+    }
+    for (final name in result.unsavedDurations.values) {
+      final subject = name.isEmpty ? 'an Outcome' : "'$name'";
+      lines.add('The time for $subject was not saved.');
+    }
+    if (lines.isEmpty) return null;
+    return lines.join('\n');
   }
 
   @override
@@ -194,6 +265,30 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
                 ),
                 // Render the button continuously so the moon doesn't shift
                 // when it appears; fade in via opacity instead of swapping.
+                if (_warning != null) ...[
+                  // One line per Outcome whose time was not saved, so the
+                  // warning grows with the number of them. It is capped and
+                  // scrolls within the space above the button: the button
+                  // stays on screen, and the day can always be finished.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.25,
+                    ),
+                    child: SingleChildScrollView(
+                      child: Text(
+                        _warning!,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Color(0xFFE2C97E),
+                          fontWeight: FontWeight.w300,
+                          height: 1.5,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 SizedBox(
                   width: double.infinity,
                   child: AnimatedOpacity(
@@ -204,10 +299,15 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
                       ignoring: !_showButton,
                       child: FilledButton.icon(
                         onPressed: _closing ? null : _onCloseDay,
-                        icon: const Icon(Icons.nightlight_round, size: 20),
-                        label: const Text(
-                          'Close Day',
-                          style: TextStyle(
+                        icon: Icon(
+                          _reviewNotSaved
+                              ? Icons.replay
+                              : Icons.nightlight_round,
+                          size: 20,
+                        ),
+                        label: Text(
+                          _reviewNotSaved ? 'Review again' : 'Close Day',
+                          style: const TextStyle(
                               fontSize: 16, fontWeight: FontWeight.w600),
                         ),
                         style: FilledButton.styleFrom(
