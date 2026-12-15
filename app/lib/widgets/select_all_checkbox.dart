@@ -30,8 +30,7 @@ class SelectAllCheckbox extends StatelessWidget {
   final VoidCallback? onDeselectAll;
 
   /// How many of the rows on show are ticked.
-  int get visibleSelectedCount =>
-      visibleIds.where(selectedIds.contains).length;
+  int get visibleSelectedCount => visibleIds.where(selectedIds.contains).length;
 
   /// Whether every row on show is ticked.
   bool get allVisibleSelected =>

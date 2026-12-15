@@ -34,7 +34,10 @@ const _userId = 'local';
 final _sessionStart = DateTime.utc(2026, 11, 16, 8, 0);
 
 Future<void> _insertOutcome(GtdDatabase db, String id,
-    {int? estimate, String intent = 'next', int? priority, String? title}) async {
+    {int? estimate,
+    String intent = 'next',
+    int? priority,
+    String? title}) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),

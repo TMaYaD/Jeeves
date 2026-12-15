@@ -31,7 +31,8 @@ void main() {
 
   Finder box() => find.byType(Checkbox);
 
-  testWidgets('nothing ticked: an empty box offering to select', (tester) async {
+  testWidgets('nothing ticked: an empty box offering to select',
+      (tester) async {
     await pumpControl(tester,
         visibleIds: {'a', 'b', 'c'}, selectedIds: <String>{});
 
