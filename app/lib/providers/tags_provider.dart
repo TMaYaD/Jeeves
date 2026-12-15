@@ -227,6 +227,16 @@ class TagNotifier {
       _ref.read(tagFilterProvider.notifier).toggle(tagId);
     }
   }
+
+  /// Writes the order the user put the Sublists in.
+  ///
+  /// One synced preference, [kSublistOrderPrefKey]: a JSON list of Tag ids.
+  /// The nav draws the Sublists in it, and so does the Someday/Maybe chooser.
+  Future<void> setSublistOrder(List<String> sublistIds) async {
+    await _ref
+        .read(syncedPreferencesProvider.notifier)
+        .set(kSublistOrderPrefKey, sublistIds);
+  }
 }
 
 /// Folds the retired `'label'` Tag type into the one value Labels have, once per
