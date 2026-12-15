@@ -345,6 +345,31 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     });
   }
 
+  /// Adds [taskIds] to the open session [sessionId]'s Plan in one transaction,
+  /// in the order given, each marked as added during Execution at [now].
+  /// Members are skipped, as in [addOutcomeToPlan]. Returns how many joined.
+  /// Throws [StateError], writing nothing, when the session is not open.
+  Future<int> addOutcomesToPlan({
+    required String sessionId,
+    required List<String> taskIds,
+    DateTime? now,
+  }) async {
+    final addedAt = now ?? DateTime.now();
+    return attachedDatabase.capturing(() async {
+      var added = 0;
+      for (final taskId in taskIds) {
+        if (await addOutcomeToPlan(
+          sessionId: sessionId,
+          taskId: taskId,
+          now: addedAt,
+        )) {
+          added++;
+        }
+      }
+      return added;
+    });
+  }
+
   /// Ids of the Plan entries of the open session that were added during
   /// Execution rather than chosen in Planning. Empty when no session is open.
   Stream<Set<String>> watchActiveSessionAddedDuringExecutionTaskIds() {

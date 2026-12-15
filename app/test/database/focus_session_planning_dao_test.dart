@@ -35,6 +35,7 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   addOutcomeToPlanTests();
+  addOutcomesToPlanTests();
 
   // ---------------------------------------------------------------------------
   // openSession
@@ -2223,6 +2224,89 @@ void addOutcomeToPlanTests() {
             .addOutcomeToPlan(sessionId: sessionId, taskId: 'a', now: at),
         throwsStateError,
       );
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// addOutcomesToPlan (issue #1365)
+// ---------------------------------------------------------------------------
+
+void addOutcomesToPlanTests() {
+  group('FocusSessionDao — addOutcomesToPlan', () {
+    late GtdDatabase db;
+    final at = DateTime.utc(2026, 11, 16, 10);
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    test('adds every Outcome in the order given, each marked as added',
+        () async {
+      await _insertTodo(db, id: 'a', title: 'A');
+      await _insertTodo(db, id: 'b', title: 'B');
+      await _insertTodo(db, id: 'c', title: 'C');
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['a']);
+
+      final added = await db.focusSessionDao.addOutcomesToPlan(
+        sessionId: sessionId,
+        taskIds: ['b', 'c'],
+        now: at,
+      );
+
+      expect(added, 2);
+      final rows = await (db.select(db.focusSessionTasks)
+            ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+          .get();
+      expect(rows.map((r) => (r.taskId, r.position)),
+          [('a', 0), ('b', 1), ('c', 2)]);
+      expect(rows[0].addedDuringExecutionAt, isNull);
+      expect(rows[1].addedDuringExecutionAt!.isAtSameMomentAs(at), isTrue);
+      expect(rows[2].addedDuringExecutionAt!.isAtSameMomentAs(at), isTrue);
+      expect(
+          await db.focusSessionDao
+              .watchActiveSessionAddedDuringExecutionTaskIds()
+              .first,
+          {'b', 'c'});
+    });
+
+    test('skips a member and counts only those that joined', () async {
+      await _insertTodo(db, id: 'a', title: 'A');
+      await _insertTodo(db, id: 'b', title: 'B');
+      await _insertTodo(db, id: 'c', title: 'C');
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['a']);
+
+      final added = await db.focusSessionDao.addOutcomesToPlan(
+        sessionId: sessionId,
+        taskIds: ['a', 'b'],
+        now: at,
+      );
+
+      expect(added, 1);
+      final rows = await (db.select(db.focusSessionTasks)
+            ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+          .get();
+      expect(rows.map((r) => r.taskId), ['a', 'b']);
+      expect(rows[0].addedDuringExecutionAt, isNull);
+      expect(rows[1].addedDuringExecutionAt!.isAtSameMomentAs(at), isTrue);
+    });
+
+    test('refuses a closed session and writes nothing', () async {
+      await _insertTodo(db, id: 'a', title: 'A');
+      final sessionId =
+          await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      await expectLater(
+        db.focusSessionDao.addOutcomesToPlan(
+          sessionId: sessionId,
+          taskIds: ['a'],
+          now: at,
+        ),
+        throwsStateError,
+      );
+      expect(await db.select(db.focusSessionTasks).get(), isEmpty);
     });
   });
 }
