@@ -105,6 +105,7 @@ class ProjectPickerWidget extends ConsumerWidget {
     this.customChild,
     this.tagType = 'project',
     this.onCreateFailed,
+    this.showClearRow,
   });
 
   /// The assigned tag of [tagType], or null if none.
@@ -125,6 +126,13 @@ class ProjectPickerWidget extends ConsumerWidget {
   /// Called when creating a new tag throws, instead of the throw reaching the
   /// caller. Left null, creating a tag that fails throws as it always has.
   final VoidCallback? onCreateFailed;
+
+  /// Whether the chooser offers the row that clears the assignment.
+  ///
+  /// Null means "only when something is assigned". The bulk chooser passes
+  /// true: the selected Outcomes may sit in different Sublists, and the user
+  /// needs the way back to the default list whatever they hold.
+  final bool? showClearRow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -186,6 +194,7 @@ class ProjectPickerWidget extends ConsumerWidget {
       builder: (ctx) => _ProjectPickerDialog(
         tags: tags,
         currentId: currentTag?.id,
+        showClearRow: currentTag != null || showClearRow == true,
         copy: _copyFor(tagType),
       ),
     );
@@ -237,11 +246,15 @@ class _ProjectPickerDialog extends StatefulWidget {
     required this.tags,
     required this.copy,
     this.currentId,
+    this.showClearRow = false,
   });
 
   final List<Tag> tags;
   final _PickerCopy copy;
   final String? currentId;
+
+  /// Whether the row that clears the assignment is offered.
+  final bool showClearRow;
 
   @override
   State<_ProjectPickerDialog> createState() => _ProjectPickerDialogState();
@@ -276,7 +289,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (widget.currentId != null)
+                    if (widget.currentId != null || widget.showClearRow)
                       ListTile(
                         leading: const Icon(Icons.clear),
                         title: Text(widget.copy.removeLabel),

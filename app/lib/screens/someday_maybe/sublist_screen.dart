@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/gtd_lists_provider.dart';
+import '../../widgets/outcome_multi_select.dart';
 import '../common/gtd_list_screen.dart';
 
 /// A Sublist's page: the Someday/Maybe Outcomes filed under that Sublist.
@@ -22,6 +23,9 @@ class SublistScreen extends ConsumerWidget {
       emptyIcon: Icons.bookmark_outlined,
       emptyTitle: 'Nothing in this Sublist',
       emptySubtitle: 'File an Outcome under this Sublist to see it here.',
+      // The Outcomes here are already filed, so the action offers the way
+      // back to the default Someday/Maybe list as much as the way in.
+      selectionActions: (ids) => [SublistBulkAction(selectedIds: ids)],
     );
   }
 }
