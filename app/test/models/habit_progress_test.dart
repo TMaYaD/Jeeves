@@ -26,6 +26,7 @@ HabitCommitment commitment({
   int? intervalDays,
   String? unitLabel,
   double? dailyTargetAmount,
+  String? startsOn,
 }) {
   return HabitCommitment(
     id: id,
@@ -38,6 +39,7 @@ HabitCommitment commitment({
     intervalDays: intervalDays,
     unitLabel: unitLabel,
     dailyTargetAmount: dailyTargetAmount,
+    startsOn: startsOn,
   );
 }
 
@@ -326,6 +328,130 @@ void main() {
       // Sep was missed, so only October counts; November is still open.
       expect(progress.currentStreak, 1);
       // May, Jun, Jul; the paused August is passed over but Sep ends it.
+      expect(progress.bestStreak, 3);
+    });
+  });
+
+  group('a start date', () {
+    final today = day(11, 20); // a Friday
+
+    test('a Habit that starts in the future is not due today (AC 1)', () {
+      final habit = history([commitment(
+          chosenOn: '2026-11-20',
+          repeatKind: HabitRepeatKind.everyNDays,
+          intervalDays: 5,
+          startsOn: '2026-11-23')]);
+
+      final progress = computeHabitProgress(habit, today);
+      expect(progress.todayState, HabitTodayState.notDue);
+      expect(progress.currentStreak, 0);
+      expect(judgeUnits(habit, today), isEmpty);
+    });
+
+    test('a monthly Habit that starts on the 5th of next month is not due '
+        'this month (AC 2)', () {
+      final habit = history([commitment(
+          chosenOn: '2026-11-25',
+          repeatKind: HabitRepeatKind.timesPerMonth,
+          timesPerPeriod: 1,
+          startsOn: '2026-12-05')]);
+      final now = DateTime.utc(2026, 11, 25);
+
+      expect(computeHabitProgress(habit, now).todayState, HabitTodayState.notDue);
+      expect(judgeUnits(habit, now), isEmpty);
+
+      // From the 5th of December the period runs to the 4th of January.
+      final units = judgeUnits(habit, DateTime.utc(2026, 12, 6));
+      expect(units.single.firstDay, DateTime.utc(2026, 12, 5));
+      expect(units.single.lastDay, DateTime.utc(2026, 12, 6));
+    });
+
+    test('a weekly Habit with a Wednesday start date judges each week '
+        'Wednesday to Tuesday (AC 3)', () {
+      // 2026-10-14 is a Wednesday. The first week is missed, the four after
+      // it are met.
+      final habit = history([
+        commitment(
+            chosenOn: '2026-10-14',
+            repeatKind: HabitRepeatKind.timesPerWeek,
+            timesPerPeriod: 3,
+            startsOn: '2026-10-14')
+      ], checkIns: [
+        checkIn(key(10, 21)), checkIn(key(10, 23)), checkIn(key(10, 26)),
+        checkIn(key(10, 28)), checkIn(key(10, 30)), checkIn(key(11, 2)),
+        checkIn(key(11, 4)), checkIn(key(11, 6)), checkIn(key(11, 9)),
+        checkIn(key(11, 11)), checkIn(key(11, 13)), checkIn(key(11, 16)),
+      ]);
+
+      final units = judgeUnits(habit, today);
+      expect([for (final unit in units) unit.firstDay], [
+        DateTime.utc(2026, 10, 14),
+        DateTime.utc(2026, 10, 21),
+        DateTime.utc(2026, 10, 28),
+        DateTime.utc(2026, 11, 4),
+        DateTime.utc(2026, 11, 11),
+        DateTime.utc(2026, 11, 18),
+      ]);
+      expect([for (final unit in units) unit.lastDay], [
+        DateTime.utc(2026, 10, 20),
+        DateTime.utc(2026, 10, 27),
+        DateTime.utc(2026, 11, 3),
+        DateTime.utc(2026, 11, 10),
+        DateTime.utc(2026, 11, 17),
+        DateTime.utc(2026, 11, 20),
+      ]);
+
+      final progress = computeHabitProgress(habit, today);
+      expect(progress.currentStreak, 4);
+      expect(progress.bestStreak, 4);
+      // The four-week window opens on a Wednesday, so the missed week before
+      // it is outside the window.
+      expect(progress.rates[0].value, closeTo(1.0, 1e-9));
+    });
+
+    test('a new start date governs from its own day and leaves the earlier '
+        'units alone (AC 4)', () {
+      final habit = history([
+        commitment(
+            id: 'c1',
+            chosenOn: '2026-11-02',
+            repeatKind: HabitRepeatKind.timesPerWeek,
+            timesPerPeriod: 3),
+        commitment(
+            id: 'c2',
+            chosenOn: '2026-11-25',
+            createdAt: DateTime.utc(2026, 11, 25, 9),
+            repeatKind: HabitRepeatKind.timesPerWeek,
+            timesPerPeriod: 3,
+            startsOn: '2026-11-25'),
+      ], checkIns: [
+        checkIn(key(11, 2)), checkIn(key(11, 4)), checkIn(key(11, 6)),
+        checkIn(key(11, 9)), checkIn(key(11, 11)), checkIn(key(11, 13)),
+        checkIn(key(11, 16)), checkIn(key(11, 18)), checkIn(key(11, 20)),
+      ]);
+      final now = DateTime.utc(2026, 11, 25); // a Wednesday
+
+      final units = judgeUnits(habit, now);
+      expect([for (final unit in units) unit.firstDay], [
+        DateTime.utc(2026, 11, 2),
+        DateTime.utc(2026, 11, 9),
+        DateTime.utc(2026, 11, 16),
+        DateTime.utc(2026, 11, 23),
+        DateTime.utc(2026, 11, 25),
+      ]);
+      expect([for (final unit in units) unit.lastDay], [
+        DateTime.utc(2026, 11, 8),
+        DateTime.utc(2026, 11, 15),
+        DateTime.utc(2026, 11, 22),
+        DateTime.utc(2026, 11, 24),
+        DateTime.utc(2026, 11, 25),
+      ]);
+      // The week cut short by the new rule is neither met nor missed.
+      expect(units[3].isPartial, isTrue);
+      expect(units[3].result, HabitUnitResult.skipped);
+
+      final progress = computeHabitProgress(habit, now);
+      expect(progress.currentStreak, 3);
       expect(progress.bestStreak, 3);
     });
   });

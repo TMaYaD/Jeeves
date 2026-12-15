@@ -305,10 +305,23 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     // A new Habit has no anchors yet, so no loop is possible: every active
     // Habit may be followed or preceded.
     final rows = ref.watch(habitListProvider).value ?? const [];
+    final today = habitDateFromDayKey(_today)!;
     return _fields(
       context,
       title: _draft.title,
       commitment: _draft.commitment,
+      // A new Habit has no rule yet: there are no earlier days to keep, and
+      // nothing governs the days before the day it starts on.
+      apply: HabitApplyScope(
+        today: today,
+        hasRule: false,
+        ruleInForce: false,
+      ),
+      pendingNote: habitPendingStartNote(
+        startsOn: _draft.commitment.startsOn,
+        today: today,
+        ruleInForce: false,
+      ),
       anchor: _draft.anchor,
       area: _draft.area,
       labels: labels,
@@ -342,9 +355,13 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       _savedTitle = habit.title;
       _savedNotes = habit.notes ?? '';
     }
-    final inForce =
-        commitmentInForceOn(commitments, _today) ??
-        (commitments.isEmpty ? null : commitments.last);
+    // The rule the detail shows and edits: the one in force, unless a rule
+    // is still waiting for its start date. That one is the rule the user
+    // last chose, and editing it carries the start date forward.
+    final shown = commitmentToEditOn(commitments, _today);
+    final inForce = commitmentInForceOn(commitments, _today);
+    final draft =
+        shown == null ? defaultNewHabitCommitment : habitDraftOf(shown);
     final activeHabits = [
       for (final row in rows)
         if (row.state == HabitState.active) row.habit,
@@ -365,13 +382,27 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     final anchorStopped =
         anchorTarget != null && anchorTargetState != HabitState.active;
     final flash = _flash ?? _derivedFlash(habit, anchorStopped, anchorTarget);
+    final today = habitDateFromDayKey(_today)!;
     return _fields(
       context,
       habit: habit,
       title: habit.title,
-      commitment: inForce == null
-          ? defaultNewHabitCommitment
-          : habitDraftOf(inForce),
+      commitment: draft,
+      apply: HabitApplyScope(
+        today: today,
+        hasRule: commitments.isNotEmpty,
+        // A rule that governs today keeps governing until the rule that
+        // waits for its start date begins.
+        ruleInForce: inForce != null,
+      ),
+      // A rule that waits for its start date says so under the Repeat row:
+      // the change is saved, and the rule in force keeps governing until
+      // that day. When no rule governs today, nothing is due until then.
+      pendingNote: habitPendingStartNote(
+        startsOn: draft.startsOn,
+        today: today,
+        ruleInForce: inForce != null,
+      ),
       anchor: HabitAnchorChoice(
         HabitAnchorKind.tryParse(habit.anchorKind) ?? HabitAnchorKind.none,
         partOfDay: habit.anchorPartOfDay,
@@ -416,6 +447,8 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     Habit? habit,
     required String title,
     required HabitCommitmentDraft commitment,
+    required HabitApplyScope apply,
+    String? pendingNote,
     required HabitAnchorChoice anchor,
     required Tag? area,
     required List<Tag> labels,
@@ -492,7 +525,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             final next = await showCheckInKindSheet(
               context,
               commitment,
-              appliesNote: isDraft ? null : _appliesNote(commitment, false),
+              apply: apply,
             );
             if (next != null) await _setCommitment(habit, next);
           },
@@ -505,11 +538,20 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             final next = await showRepeatSheet(
               context,
               commitment,
-              appliesNote: isDraft ? null : _appliesNote(commitment, true),
+              apply: apply,
             );
             if (next != null) await _setCommitment(habit, next);
           },
         ),
+        if (pendingNote != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              pendingNote,
+              key: const Key('habit_row_repeat_note'),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
         _FieldRow(
           rowKey: const Key('habit_row_anchor'),
           label: 'Anchor',
@@ -611,17 +653,6 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       case HabitAnchorKind.beforeHabit:
         return 'Before ${target?.title ?? 'another Habit'}';
     }
-  }
-
-  /// "Applies from today / this week / this month; earlier days keep their
-  /// commitment", naming the period of the rule being edited.
-  String _appliesNote(HabitCommitmentDraft commitment, bool repeat) {
-    final period = switch (commitment.repeatKind) {
-      HabitRepeatKind.timesPerWeek => 'this week',
-      HabitRepeatKind.timesPerMonth => 'this month',
-      _ => 'today',
-    };
-    return 'Applies from $period; earlier days keep their commitment.';
   }
 
   Future<void> _setCommitment(Habit? habit, HabitCommitmentDraft next) async {

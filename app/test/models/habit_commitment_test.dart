@@ -15,6 +15,7 @@ HabitCommitment commitment({
   List<int>? preferredDays,
   String? unitLabel,
   double? dailyTargetAmount,
+  String? startsOn,
 }) {
   return HabitCommitment(
     id: id,
@@ -28,6 +29,7 @@ HabitCommitment commitment({
     preferredDays: preferredDays,
     unitLabel: unitLabel,
     dailyTargetAmount: dailyTargetAmount,
+    startsOn: startsOn,
   );
 }
 
@@ -289,6 +291,49 @@ void main() {
       expect(() => commitment(id: ''), throwsArgumentError);
       expect(() => commitment(id: 'c', habitId: ''), throwsArgumentError);
     });
+
+    test('a start date is a day key', () {
+      expect(
+        () => commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.everyNDays,
+            intervalDays: 5,
+            startsOn: '2026-11-21'),
+        returnsNormally,
+      );
+      expect(
+        () => commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.everyNDays,
+            intervalDays: 5,
+            startsOn: '21-11-2026'),
+        throwsArgumentError,
+      );
+      expect(
+        () => commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.everyNDays,
+            intervalDays: 5,
+            startsOn: '2026-02-30'),
+        throwsArgumentError,
+      );
+    });
+
+    test('only the rules with a spacing or a period have a start date', () {
+      expect(
+        () => commitment(
+            id: 'c', repeatKind: HabitRepeatKind.everyDay, startsOn: '2026-11-21'),
+        throwsArgumentError,
+      );
+      expect(
+        () => commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.chosenWeekdays,
+            chosenWeekdays: [1],
+            startsOn: '2026-11-21'),
+        throwsArgumentError,
+      );
+    });
   });
 
   group('the canonical day lists', () {
@@ -436,6 +481,44 @@ void main() {
         DateTime.utc(2026, 11, 1),
       );
     });
+
+    test('is the start date when it is after the chosen day', () {
+      expect(
+        effectiveStartOf(commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.everyNDays,
+            chosenOn: '2026-11-18',
+            intervalDays: 5,
+            startsOn: '2026-11-23')),
+        DateTime.utc(2026, 11, 23),
+      );
+    });
+
+    test('anchors the period of a weekly commitment', () {
+      // The rule was chosen on the Monday; the start date is the Wednesday
+      // before, so the week runs Wednesday to Tuesday.
+      expect(
+        effectiveStartOf(commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.timesPerWeek,
+            chosenOn: '2026-11-16',
+            timesPerPeriod: 3,
+            startsOn: '2026-11-11')),
+        DateTime.utc(2026, 11, 11),
+      );
+    });
+
+    test('anchors the period of a monthly commitment', () {
+      expect(
+        effectiveStartOf(commitment(
+            id: 'c',
+            repeatKind: HabitRepeatKind.timesPerMonth,
+            chosenOn: '2026-11-18',
+            timesPerPeriod: 2,
+            startsOn: '2026-11-05')),
+        DateTime.utc(2026, 11, 5),
+      );
+    });
   });
 
   group('the commitment in force on a day', () {
@@ -501,6 +584,97 @@ void main() {
 
       expect(commitmentInForceOn(commitments, '2026-11-16'), second);
       expect(commitmentInForceOn(commitments, '2026-11-22'), second);
+    });
+
+    test('a future start date leaves the old rule in force until that day',
+        () {
+      final old = commitment(
+        id: 'c1',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+        timesPerPeriod: 3,
+      );
+      final future = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        timesPerPeriod: 3,
+        startsOn: '2026-11-18',
+      );
+      final commitments = [old, future];
+
+      expect(commitmentInForceOn(commitments, '2026-11-16'), old);
+      expect(commitmentInForceOn(commitments, '2026-11-17'), old);
+      expect(commitmentInForceOn(commitments, '2026-11-18'), future);
+      expect(commitmentInForceOn(commitments, '2026-11-19'), future);
+    });
+
+    test('a rule the user replaced before it started never governs', () {
+      // The user set a start date, then chose every day the day before that
+      // date came. The rule that was waiting is replaced by the rule the
+      // user chose after it: it never governs a day.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final everyDay = commitment(
+        id: 'c3',
+        chosenOn: '2026-11-17',
+        createdAt: DateTime.utc(2026, 11, 17, 9),
+      );
+      final commitments = [old, waiting, everyDay];
+
+      expect(commitmentInForceOn(commitments, '2026-11-17'), everyDay);
+      // The day the replaced rule would have started is an every day too.
+      expect(commitmentInForceOn(commitments, '2026-11-20'), everyDay);
+      expect(commitmentInForceOn(commitments, '2026-11-25'), everyDay);
+    });
+
+    test('a rule moved to a later start date replaces the rule it replaces',
+        () {
+      // The user moved the start date of a rule that was waiting. The rule
+      // it replaces never governs; the rule in force keeps governing until
+      // the new start date.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final moved = commitment(
+        id: 'c3',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-17',
+        createdAt: DateTime.utc(2026, 11, 17, 9),
+        startsOn: '2026-11-25',
+      );
+      final commitments = [old, waiting, moved];
+
+      // Until the day the user chose, the rule in force keeps governing.
+      expect(commitmentInForceOn(commitments, '2026-11-17'), old);
+      expect(commitmentInForceOn(commitments, '2026-11-20'), old);
+      expect(commitmentInForceOn(commitments, '2026-11-22'), old);
+      // From its new start date the moved rule governs.
+      expect(commitmentInForceOn(commitments, '2026-11-25'), moved);
     });
 
     test('two commitments written at the same instant are separated by the id', () {
@@ -609,6 +783,141 @@ void main() {
       final only = commitment(id: 'c1');
 
       expect(commitmentInForceOn([only], 'not a day'), isNull);
+    });
+  });
+
+  group('the commitment a Habit shows and edits', () {
+    test('is the rule in force when no rule waits for a start date', () {
+      final everyDay = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final threeTimesAWeek = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-18',
+        createdAt: DateTime.utc(2026, 11, 18, 9),
+      );
+      final commitments = [everyDay, threeTimesAWeek];
+
+      expect(commitmentToEditOn(commitments, '2026-11-16'), threeTimesAWeek);
+      expect(commitmentToEditOn(commitments, '2026-11-18'), threeTimesAWeek);
+    });
+
+    test('is the rule waiting for its start date', () {
+      // The rule the user chose on Monday starts on Friday. It is not in
+      // force yet, but it is the rule to show and to edit, so an edit of it
+      // carries the start date forward.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final commitments = [old, waiting];
+
+      expect(commitmentToEditOn(commitments, '2026-11-16'), waiting);
+      expect(commitmentToEditOn(commitments, '2026-11-19'), waiting);
+      // From its start date it is in force, and it stays the rule shown.
+      expect(commitmentToEditOn(commitments, '2026-11-20'), waiting);
+    });
+
+    test('is the rule the user chose last, when it replaced a waiting rule',
+        () {
+      // The rule that was waiting was replaced by the rule the user chose
+      // after it. The replaced rule is gone, so the detail shows the rule
+      // the user chose last: a waiting rule can be cancelled.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final later = commitment(
+        id: 'c3',
+        chosenOn: '2026-11-17',
+        createdAt: DateTime.utc(2026, 11, 17, 9),
+      );
+      final commitments = [old, waiting, later];
+
+      expect(commitmentToEditOn(commitments, '2026-11-17'), later);
+    });
+
+    test('is the rule the user moved to a later start date', () {
+      // The user moved the start date of a rule that was waiting. The rule
+      // it replaces is gone; the detail shows the rule the user chose last.
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final waiting = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final moved = commitment(
+        id: 'c3',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-17',
+        createdAt: DateTime.utc(2026, 11, 17, 9),
+        startsOn: '2026-11-25',
+      );
+      final commitments = [old, waiting, moved];
+
+      expect(commitmentToEditOn(commitments, '2026-11-17'), moved);
+    });
+
+    test('is the waiting rule written last', () {
+      final old = commitment(
+        id: 'c1',
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 9),
+      );
+      final first = commitment(
+        id: 'c2',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 10),
+        startsOn: '2026-11-20',
+      );
+      final second = commitment(
+        id: 'c3',
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 5,
+        chosenOn: '2026-11-16',
+        createdAt: DateTime.utc(2026, 11, 16, 11),
+        startsOn: '2026-11-25',
+      );
+      final commitments = [old, first, second];
+
+      expect(commitmentToEditOn(commitments, '2026-11-16'), second);
+    });
+
+    test('is nothing without a rule', () {
+      expect(commitmentToEditOn(<HabitCommitment>[], '2026-11-16'), isNull);
+      expect(commitmentToEditOn([commitment(id: 'c1')], 'not a day'), isNull);
     });
   });
 }
