@@ -53,6 +53,10 @@ import '../../../providers/task_detail_provider.dart';
 /// by Done: the field keeps it and says why, rather than the minutes being
 /// dropped for "no time".
 ///
+/// The field follows the cursor: the card the cursor is on shows the minutes
+/// held for it, and the step is built again with the same minutes when the
+/// user comes back to it from Review.
+///
 /// One resolution at a time: while one is under way the other buttons are
 /// disabled, so a second resolution cannot join it. A resolution also runs
 /// only for the card the cursor is on: the buttons are rebuilt when the
@@ -200,6 +204,34 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     final text = held == null ? '' : '$held';
     if (_loggedTimeController.text == text) return;
     _loggedTimeController.text = text;
+  }
+
+  /// The Outcome whose held minutes the field shows.
+  ///
+  /// The field follows the cursor: the card the cursor is on shows the
+  /// minutes held for it. The step is built again when the user comes back to
+  /// it from Review, and the held minutes outlive the widget, so the field is
+  /// filled again when the step is built.
+  String? _heldTimeShownFor;
+
+  /// Shows the minutes held for [outcomeId], once the frame is done.
+  ///
+  /// The fill waits for the frame: the field's controller tells its listeners
+  /// when its text changes, and a listener that rebuilds cannot run while the
+  /// card is being built.
+  void _showHeldTimeFor(String? outcomeId) {
+    if (_heldTimeShownFor == outcomeId) return;
+    _heldTimeShownFor = outcomeId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // The cursor may have moved in the meantime: the card it lands on
+      // shows its own held minutes.
+      if (ref.read(eveningShutdownProvider).unfinishedNav.current?.id !=
+          outcomeId) {
+        return;
+      }
+      _showHeldLoggedTime(outcomeId);
+    });
   }
 
   /// Same two writes as the session screen's Done: complete the current Action,
@@ -408,6 +440,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         // The card the cursor lands on shows the minutes held for it, so a
         // duration typed with a Disposition comes back when the user goes back
         // to that card.
+        _heldTimeShownFor = next.current?.id;
         _showHeldLoggedTime(next.current?.id);
       },
     );
@@ -441,6 +474,10 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
 
     final current = nav.current!;
     final notifier = ref.read(eveningShutdownProvider.notifier);
+    // The card the cursor is on shows the minutes held for it. The step is
+    // built again when the user comes back to it from Review, and the field
+    // starts empty then, so the held minutes are shown again here.
+    _showHeldTimeFor(current.id);
     final dispositions = ref.watch(
       eveningShutdownProvider.select((s) => s.dispositions),
     );

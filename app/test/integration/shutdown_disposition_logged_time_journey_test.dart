@@ -394,6 +394,39 @@ void main() {
       }
     });
 
+    testWidgets('the duration comes back when the step is built again',
+        (tester) async {
+      try {
+        await mount(tester);
+
+        await typeMinutes(tester, '40');
+        await tapCard(tester, 'Roll Over to Tomorrow');
+
+        // Back returns to the card the duration was typed on.
+        await tester.tap(find.byKey(_back));
+        await settleWithRealAsync(tester);
+        expect(fieldText(tester), '40');
+
+        // Back again leaves the step for Review.
+        await tester.tap(find.byKey(_back));
+        await settleWithRealAsync(tester);
+        expect(container.read(eveningShutdownProvider).currentStep, 0,
+            reason: 'the ritual is back on Review');
+
+        // Forward to Resolve Unfinished: the step is built again, with the
+        // cursor on the card the duration was typed for.
+        await tester.tap(find.byKey(_nextStep));
+        await settleWithRealAsync(tester);
+        expect(container.read(eveningShutdownProvider).currentStep, 1,
+            reason: 'the ritual is back on Resolve Unfinished');
+
+        expect(fieldText(tester), '40',
+            reason: 'the duration held for the card comes back with it');
+      } finally {
+        await unmount(tester);
+      }
+    });
+
     testWidgets('a duration typed again replaces the held one',
         (tester) async {
       try {
