@@ -241,6 +241,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
   /// closed stint on the Action the same transaction completes, so the two
   /// cannot disagree. An empty field writes no stint at all.
   ///
+  /// The duration held for the same Outcome with a Disposition goes with the
+  /// write: the Done has logged the work, so Close Day must not log it again.
+  ///
   /// A value over the ceiling is refused, not dropped. The field says the
   /// time is too long; taking it for "no time" would complete the Action and
   /// lose the minutes without a word, and the card cannot undo a Done.
@@ -258,6 +261,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
     if (_loggedTimeTooLong) return;
     if (!_beginResolution()) return;
     try {
+      // Read before the first await: the notifier is the same one the
+      // verdict below lands on, and the write can outlive this step.
+      final notifier = ref.read(eveningShutdownProvider.notifier);
       final minutes = _loggedTimeController.minutesOf();
       var alreadyLogged = false;
       try {
@@ -282,6 +288,16 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         // minutes are already on the Outcome, so the field starts empty.
         alreadyLogged = true;
       }
+      // The held duration for this Outcome goes with the write: a Done writes
+      // its own minutes at once, so a duration held with a Disposition for the
+      // same Outcome would be a second stint for the same work — Close Day
+      // would log it again. It goes whether the minutes were written now or
+      // were already on the Outcome, and it goes even when the step was
+      // disposed while the write was under way: the hold is in the provider,
+      // not in the step. A refused write keeps the hold — nothing was
+      // written, so the minutes the user typed are still the ones Close Day
+      // would write.
+      notifier.discardHeldLoggedMinutes(todo.id);
       if (!mounted) return;
       // The field and the refusal reason belong to the card on screen, and
       // the user can move the cursor while the write is under way (Back
@@ -294,15 +310,6 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         // The minutes are written, or were already on the Outcome; either
         // way the field starts empty for the next Outcome.
         _clearLoggedTime();
-      }
-      // The held duration for this Outcome goes with them: a Done writes its
-      // own minutes at once, so a duration held with a Disposition for the
-      // same Outcome would be a second stint for the same work — Close Day
-      // would log it again. It goes whether the minutes were written now or
-      // were already on the Outcome.
-      final notifier = ref.read(eveningShutdownProvider.notifier);
-      notifier.discardHeldLoggedMinutes(todo.id);
-      if (stillOnThisOutcome) {
         if (alreadyLogged) {
           // The card says why no more time was logged, and keeps saying it:
           // the sheet covers the card while it is up.

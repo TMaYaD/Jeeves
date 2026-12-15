@@ -12,6 +12,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Action;
@@ -25,6 +27,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
+import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../helpers/settle.dart';
@@ -43,12 +46,32 @@ const _loggedTimeField = Key('logged_time_field');
 /// Monday 23 November 2026, 20:00 — the day the session starts and closes.
 final _monday = DateTime(2026, 11, 23, 20);
 
+/// The production clarification service with the Done write parked on a gate,
+/// so a test can leave the step while the write is under way.
+///
+/// A subclass rather than a fake: every other method on it is the production
+/// one, so this cannot drift out of step with the interface.
+class _GatedClarificationService extends DaoClarificationService {
+  _GatedClarificationService(super.db);
+
+  /// Completes when the test lets the write land. Null parks nothing.
+  Completer<void>? gate;
+
+  @override
+  Future<void> completeCurrentAction(String id, {int? loggedMinutes}) async {
+    final parked = gate;
+    if (parked != null) await parked.future;
+    await super.completeCurrentAction(id, loggedMinutes: loggedMinutes);
+  }
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
   late GtdDatabase db;
   late String sessionId;
   late ProviderContainer container;
+  late _GatedClarificationService clarification;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -71,10 +94,12 @@ void main() {
       taskIds: [_first, _second],
       now: _monday,
     );
+    clarification = _GatedClarificationService(db);
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWith((ref) => () => _monday),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
+      clarificationServiceProvider.overrideWithValue(clarification),
     ]);
   });
   tearDown(() async => db.close());
@@ -353,6 +378,53 @@ void main() {
         await tapChooser(tester, 'defer_chooser_someday');
         await closeDay(tester);
 
+        final rows = await logs(tester);
+        expect(rows, hasLength(1),
+            reason: 'the stint is written once, by the Done');
+        expect(rows.single.taskId, _first);
+      } finally {
+        await unmount(tester);
+      }
+    });
+
+    testWidgets('a Done that lands after the step is disposed does not leave '
+        'the duration held for the same Outcome', (tester) async {
+      try {
+        await mount(tester);
+
+        await typeMinutes(tester, '40');
+        await tapCard(tester, 'Roll Over to Tomorrow');
+
+        // Back returns to the card the duration was typed on.
+        await tester.tap(find.byKey(_back));
+        await settleWithRealAsync(tester);
+
+        // The Done write parks, so the user can leave the step while it is
+        // under way.
+        final gate = Completer<void>();
+        clarification.gate = gate;
+        await tester.ensureVisible(find.text('Done'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Done'));
+        await tester.pump();
+
+        // Back leaves the step for Review: there is no earlier card, so the
+        // ritual goes back a step and the step is disposed.
+        await tester.tap(find.byKey(_back));
+        await settleWithRealAsync(tester);
+        expect(container.read(eveningShutdownProvider).currentStep, 0,
+            reason: 'the ritual is back on Review');
+
+        // The write lands after the step is gone.
+        gate.complete();
+        await settleWithRealAsync(tester);
+
+        expect(
+          container.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId,
+          isEmpty,
+          reason: 'the Done wrote the minutes, so the duration held for the '
+              'same Outcome goes with them',
+        );
         final rows = await logs(tester);
         expect(rows, hasLength(1),
             reason: 'the stint is written once, by the Done');
