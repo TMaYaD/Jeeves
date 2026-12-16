@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/gtd_database.dart';
 import '../providers/tags_provider.dart';
 
@@ -50,6 +51,17 @@ const _kPickerCopyByType = <String, _PickerCopy>{
     icon: Icons.folder_outlined,
     rowIcon: Icons.folder,
   ),
+  // A Sublist is not a label: the picker reads where the Outcome is, and the
+  // row that clears it puts it back in the default Someday/Maybe list.
+  'sublist': _PickerCopy(
+    emptyLabel: 'Someday/Maybe',
+    selectTitle: 'Move to Sublist',
+    removeLabel: 'Back to Someday/Maybe',
+    newLabel: 'New Sublist',
+    nameHint: 'Sublist name',
+    icon: Icons.bookmark_outlined,
+    rowIcon: Icons.bookmark,
+  ),
   // The Area's mark is provisional: the design boards that fix it have not
   // reached engineering yet.
   'area': _PickerCopy(
@@ -93,6 +105,7 @@ class ProjectPickerWidget extends ConsumerWidget {
     this.customChild,
     this.tagType = 'project',
     this.onCreateFailed,
+    this.showClearRow,
   });
 
   /// The assigned tag of [tagType], or null if none.
@@ -114,17 +127,31 @@ class ProjectPickerWidget extends ConsumerWidget {
   /// caller. Left null, creating a tag that fails throws as it always has.
   final VoidCallback? onCreateFailed;
 
+  /// Whether the chooser offers the row that clears the assignment.
+  ///
+  /// Null means "only when something is assigned". The bulk chooser passes
+  /// true: the selected Outcomes may sit in different Sublists, and the user
+  /// needs the way back to the default list whatever they hold.
+  final bool? showClearRow;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final copy = _copyFor(tagType);
     // The project rows keep their own provider, so every Outcome surface
     // reads exactly the tags it read before the picker grew a tag type.
-    final tagsAsync = tagType == 'project'
-        ? ref.watch(projectTagsProvider)
-        : ref.watch(tagsByTypeProvider(tagType));
+    // The Sublists come in the order the user put them in, not in name
+    // order: the chooser offers them the way the nav lists them.
+    final List<Tag> tags;
+    if (tagType == 'project') {
+      tags = ref.watch(projectTagsProvider).asData?.value ?? const <Tag>[];
+    } else if (tagType == sublistTagType) {
+      tags = ref.watch(orderedSublistsProvider);
+    } else {
+      tags = ref.watch(tagsByTypeProvider(tagType)).asData?.value ?? const <Tag>[];
+    }
 
     return InkWell(
-      onTap: () => _showPicker(context, ref, tagsAsync.asData?.value ?? []),
+      onTap: () => _showPicker(context, ref, tags),
       borderRadius: BorderRadius.circular(8),
       child: customChild ??
           Container(
@@ -167,6 +194,7 @@ class ProjectPickerWidget extends ConsumerWidget {
       builder: (ctx) => _ProjectPickerDialog(
         tags: tags,
         currentId: currentTag?.id,
+        showClearRow: currentTag != null || showClearRow == true,
         copy: _copyFor(tagType),
       ),
     );
@@ -218,11 +246,15 @@ class _ProjectPickerDialog extends StatefulWidget {
     required this.tags,
     required this.copy,
     this.currentId,
+    this.showClearRow = false,
   });
 
   final List<Tag> tags;
   final _PickerCopy copy;
   final String? currentId;
+
+  /// Whether the row that clears the assignment is offered.
+  final bool showClearRow;
 
   @override
   State<_ProjectPickerDialog> createState() => _ProjectPickerDialogState();
@@ -232,10 +264,29 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
   final _newTagController = TextEditingController();
   bool _creatingNew = false;
 
+  /// Why the typed name cannot be created, shown under the name field.
+  String? _newTagError;
+
   @override
   void dispose() {
     _newTagController.dispose();
     super.dispose();
+  }
+
+  /// Whether the typed name may be created, and why not when it may not.
+  ///
+  /// The rule belongs to the tag writer (a name is 1–100 characters), but the
+  /// dialog is the last place the user can see their own name: refusing to
+  /// close keeps the field and the typed name on screen and says why, where
+  /// closing and failing afterwards would leave the user guessing what the
+  /// writer rejected.
+  bool _nameIsCreatable(String name) {
+    final String? error =
+        name.length > 100 ? 'A name can be at most 100 characters.' : null;
+    if (error != _newTagError && mounted) {
+      setState(() => _newTagError = error);
+    }
+    return error == null && name.isNotEmpty;
   }
 
   @override
@@ -257,7 +308,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (widget.currentId != null)
+                    if (widget.currentId != null || widget.showClearRow)
                       ListTile(
                         leading: const Icon(Icons.clear),
                         title: Text(widget.copy.removeLabel),
@@ -280,7 +331,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                 ),
               ),
             ),
-            if (_creatingNew)
+            if (_creatingNew) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: TextField(
@@ -292,16 +343,31 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
+                  onChanged: (_) {
+                    if (_newTagError != null) {
+                      setState(() => _newTagError = null);
+                    }
+                  },
                   onSubmitted: (value) {
                     final name = value.trim();
-                    if (name.isNotEmpty) {
+                    if (_nameIsCreatable(name)) {
                       Navigator.of(context)
                           .pop(_ProjectPickerResult.create(name));
                     }
                   },
                 ),
-              )
-            else
+              ),
+              if (_newTagError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    _newTagError!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                  ),
+                ),
+            ] else
               TextButton.icon(
                 icon: const Icon(Icons.add),
                 label: Text(widget.copy.newLabel),
@@ -319,7 +385,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
           FilledButton(
             onPressed: () {
               final name = _newTagController.text.trim();
-              if (name.isNotEmpty) {
+              if (_nameIsCreatable(name)) {
                 Navigator.of(context)
                     .pop(_ProjectPickerResult.create(name));
               }

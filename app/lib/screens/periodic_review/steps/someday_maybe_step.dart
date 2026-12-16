@@ -24,6 +24,8 @@ class SomedayMaybeStep extends ConsumerWidget {
         periodicReviewProvider.select((s) => s.somedayRoutings));
     final actionTexts = ref.watch(
         periodicReviewProvider.select((s) => s.actionTexts));
+    final sublistNames = ref.watch(
+        periodicReviewProvider.select((s) => s.somedaySublistNames));
     final notifier = ref.read(periodicReviewProvider.notifier);
 
     return ListReviewStep<Todo>(
@@ -59,10 +61,44 @@ class SomedayMaybeStep extends ConsumerWidget {
         subtitle: 'Tap Next to continue.',
       ),
       loadErrorTitle: "Couldn't load Someday/Maybe",
+      // Say which list the Outcome waits on: its Sublist, or the default
+      // Someday/Maybe list.
+      metaFor: (todo) => _listName(todo.id, sublistNames[todo.id]),
       onRetry: () => notifier.loadSomedaySnapshot(),
       onRecordRouting: notifier.recordSomedayRouting,
       onKept: (todo) => notifier.recordKept(todo.id),
       onAdvance: notifier.advanceSomeday,
+    );
+  }
+
+  /// The list the Outcome waits on, named under the notes.
+  ///
+  /// A Sublist names itself; an Outcome in no Sublist waits on the default
+  /// Someday/Maybe list.
+  Widget _listName(String todoId, String? sublistName) {
+    return Row(
+      key: Key('someday-list-name_$todoId'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2, right: 6),
+          child: Icon(
+            sublistName == null ? Icons.star_outline : Icons.bookmark_outline,
+            size: 14,
+            color: const Color(0xFF6B7280),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            sublistName ?? 'Someday/Maybe',
+            style: const TextStyle(
+              fontSize: 14,
+              color: Color(0xFF6B7280),
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

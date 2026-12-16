@@ -200,12 +200,13 @@ ReviewActionRecord? _toReviewActionRecord(ProcessAction action) =>
         const ReviewActionRecord(kind: ReviewActionKind.trash),
       // `completeCapture` is a Capture verdict; this surface reviews Outcomes
       // and never offers it. `deferUntilTime` is the re-clarify prompt's
-      // modifier; this surface does not offer it either.
+      // modifier; this surface does not offer it either. `chooseSublist` is
+      // the clarify card's modifier for the same reason.
       ProcessAction.nextActionDialog ||
       ProcessAction.reclarify ||
       ProcessAction.completeCapture ||
-      ProcessAction.deferUntilTime =>
-        null,
+      ProcessAction.deferUntilTime ||
+      ProcessAction.chooseSublist => null,
     };
 
 // ---------------------------------------------------------------------------

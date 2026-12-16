@@ -1030,6 +1030,11 @@ class _RoutingAndVerdict extends StatelessWidget {
         // not turn Discard into Done. The non-destructive verdict is the
         // default: it takes the slot unless the list is known to be empty.
         if (!outcomesKnownEmpty) ProcessAction.completeCapture,
+        // Someday opens the Sublist chooser here too, so an Outcome carved
+        // out of a Capture can be filed into a Sublist as it is routed. The
+        // modifier rides on the Someday button; it renders no button of its
+        // own.
+        ProcessAction.chooseSublist,
       },
       except: {
         // Trash is not a clarify-time destination for an Outcome: trashing

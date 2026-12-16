@@ -20,7 +20,7 @@ The first two are accessible via the claude_design MCP (`https://api.anthropic.c
 
 ### Epic-level design precedes stories
 
-Every epic carries a **Design** section in its GitHub issue: one epic-level UX design pass, produced with the design skill in claude.ai/design, covering all surfaces the epic's stories touch. Child stories do not begin UI implementation until that pass is published and reviewed. This keeps the experience coherent across stories instead of accreting per-story patches.
+Every epic carries a **Design** section in its GitHub issue: one epic-level UX design pass, produced with the design skill in claude.ai/design, covering all surfaces the epic's stories touch. Child stories do not begin UI implementation until that pass is published and reviewed. This keeps the experience coherent instead of accreting per-story patches.
 
 ## Brand
 
@@ -115,8 +115,8 @@ Web icons and the 32 px favicon are produced by `tools/generate_icons.py`.
 
 ### Color Palette
 Our color palette is designed for a **light** color mode, prioritizing clarity and user experience.
-*   **Primary Color**: `#2667B7` - This vibrant blue serves as our main accent, perfect for calls to action and primary interactive elements.
-*   **Secondary Color**: `#1E4F8F` - A deeper shade that supports the primary, used for less prominent UI components and secondary actions.
+*   **Primary Color**: `#2667B7` — the main accent, for calls to action and primary interactive elements.
+*   **Secondary Color**: `#1E4F8F` — a deeper shade supporting the primary, for less prominent components and secondary actions.
 *   **Tertiary Color**: `#4A5568` - A sophisticated gray-blue accent, providing depth for highlights or decorative elements.
 *   **Neutral Color**: `#4A5568` - This versatile neutral forms the foundation for backgrounds and general UI surfaces.
 
@@ -145,10 +145,10 @@ The canonical radii scale is the reference design system's tokens (`jeeves.css` 
 *   **4px** (`--radius-xs`) — chips, tags, small meta, inputs (the default small radius)
 *   **6px** (`--radius-sm`) — cards, rows, sheets, and most surfaces (the default surface radius)
 
-**Pill radii are out** — including on chips. Only genuine circles (status dots, the sprint ring) stay circular. The 8/12/16/20px values found across the shipped widgets are **migration-era legacy, deprecated for new work**; new surfaces use the 2/4/6 scale, and touched screens migrate toward it. Ruled 2026-07-16 during the epic #34/#35 design pass.
+**Pill radii are out** — including on chips. Only genuine circles (status dots, the sprint ring) stay circular. The 8/12/16/20px values in the shipped widgets are **migration-era legacy, deprecated for new work**; new surfaces use the 2/4/6 scale, and touched screens migrate toward it. Ruled 2026-07-16 during the epic #34/#35 design pass.
 
 ### Spacing
-We maintain a **normal (2)** level of spacing, balancing information density with visual comfort and ease of use.
+We maintain a **normal (2)** level of spacing, balancing information density with visual comfort.
 
 ### Icon vocabulary
 A handful of glyphs carry a fixed meaning across the app. They are reserved: a
@@ -386,12 +386,23 @@ any chip in the bar are 4px, never pills.
 
 ## Interaction Patterns
 
-### Managing tags, folders and people
+### Managing tags, folders, sublists and people
 Settings → Manage opens one list per kind (row: name, active-Outcome count);
 tapping a row opens a bottom sheet with Rename, Merge into…, Delete and — for
 tags only — Recolour. Merge targets are the same kind only. Merge and delete
 confirm in a dialog that says what happens to the Outcomes and that it cannot
-be undone.
+be undone. Sublists list in the user's own order, which a drag handle
+rewrites; a row offers Rename, Merge into… and Delete; deleting one leaves its
+Outcomes in the default list.
+
+### Someday/Maybe and Sublists
+
+| Element | Contract |
+|---|---|
+| Nav | The drawer lists the default Someday/Maybe list, then the user's Sublists in the order they set, each indented under it and carrying its Outcome count. |
+| Sublist page | A filtered list in the Folder idiom, with the sidebar funnel and the filter bar. |
+| Outcome detail | A Sublist row beside the Folder row, shown only while the Outcome waits in Someday/Maybe. |
+| Sublist assignment | Never stamps the Outcome's clarified time. |
 
 ### Named time windows
 Settings → Manage lists the user's named time windows beside the label, folder and people lists.
@@ -418,20 +429,20 @@ deep-link). Implemented by `CeremonyPopScope`
 ceremony screen.
 
 ### Filter sidebar
-A right-side end drawer headed Filter, with Clear all beside it. Energy: bolt heading, Low, Medium and High chips, purple when selected. Time estimate: timer heading, one single-select `≤` chip per option, blue. Labels: the cloud. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for a name no tag has. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
+A right-side end drawer headed Filter, with Clear all beside it. Energy: bolt heading, Low, Medium and High chips, purple when selected. Time estimate: timer heading, one single-select `≤` chip per option, blue. Labels: the cloud. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for an unknown name. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
 
 ### Long-press multi-select
 Batchable lists enter multi-select on **long-press**. A **contextual bar** shows above the list (not in the app bar, which the shared title bar owns): the selected count, a per-batch preview where relevant (total planned time), Select all, Clear (×) and a primary commit button. Cards swap trailing actions for a leading checkbox; a tap toggles. Deselecting the last item exits the mode. Each toggle fires a light haptic.
 
-Used on Build Today's Plan (commit "Add to Today") and the Next, Someday/Maybe, Waiting For and Folder lists, whose bar offers Folder, Tags and Status. Done, Trash and NOW never enter the mode.
+Used on Build Today's Plan (commit "Add to Today") and the Next, Someday/Maybe, Sublist, Waiting For and Folder lists, whose bar offers Folder, Tags and Status, plus Sublist on the Someday/Maybe and Sublist lists. Done, Trash and NOW never enter the mode.
 
 **Select all checkbox.** Tri-state: unchecked, dash or checked as no, some or all visible selectable rows are ticked. Labelled "Select all", or "Deselect all" when all are; acts on visible rows only. Heads Add to Today's Plan, Bulk add, the lists' bar, Build Today's Plan; the last two exit the mode.
 
 ### Capacity bar — two-tone fill
-The Plan Summary capacity bar fills in two segments. Minutes from Outcomes with a real time estimate render in the load-status tone — green (`#16A34A`) at or below 0.8 of available time, amber (`#F59E0B`) up to 1.0, red (`#DC2626`) over — keyed off the *combined* ratio so the warn/over thresholds are unchanged. Minutes contributed by selected Outcomes that carry **no** estimate (counted at the configurable default, see REQUIREMENTS Daily Planning Step 5) render immediately after them as a lighter-blue segment (`#93C5FD`, Tailwind blue-300 — same family as the Daily Planning accent `#2563EB`). The lighter blue marks that provenance; the estimate-less cards themselves look exactly like any other card (no chip). When nothing is counted at the default the bar is a single status-tone fill, unchanged. The bar keeps its 10px height, 4px corner radius, and `#E5E7EB` track.
+The Plan Summary capacity bar fills in two segments. Minutes from Outcomes with a real time estimate render in the load-status tone — green (`#16A34A`) at or below 0.8 of available time, amber (`#F59E0B`) up to 1.0, red (`#DC2626`) over — keyed off the *combined* ratio so the warn/over thresholds are unchanged. Minutes contributed by selected Outcomes that carry **no** estimate (counted at the configurable default, see REQUIREMENTS Daily Planning Step 5) render immediately after them as a lighter-blue segment (`#93C5FD`, Tailwind blue-300 — same family as the Daily Planning accent `#2563EB`). The lighter blue marks that provenance; the estimate-less cards look like any other card (no chip). When nothing is counted at the default the bar is a single status-tone fill, unchanged. The bar keeps its 10px height, 4px corner radius, and `#E5E7EB` track.
 
 ### Timeline tile
-A Plan entry's suggested time, drawn at the day's scale: 1.2 px a minute in the stacked layout, 1.5 in the two-pane one. The day is part of the page, not a box of its own. Calendar events stand in a column of their own; with none, the tiles take the whole column. A tile shows only what fits its height and text size.
+A Plan entry's suggested time, drawn at the day's scale: 1.2 px a minute in the stacked layout, 1.5 in the two-pane one. The day is part of the page, not a box of its own. Calendar events stand in their own column; with none, the tiles take the whole column. A tile shows only what fits its height and text size.
 
 | Element | Contract |
 |---|---|
@@ -447,33 +458,33 @@ A Plan entry's suggested time, drawn at the day's scale: 1.2 px a minute in the 
 | Sprint count | The meta line ends with the Outcome's Sprints and their time: "2 sprints · 46m". A running Sprint counts the time since it started. A tile too short for a meta line shows the count beside its title, and drops it when the tile is too narrow for the count and the title both; the title keeps its room at the text size in force, so the count gives way first. |
 
 ### Outcome peek sheet
-On the Daily Planning Plan Summary step, a plain **tap** on any card (Today's Plan, Up Next, or Skipped) opens the **Outcome peek** — a bottom sheet (`OutcomePeekSheet`, `app/lib/widgets/outcome_peek_sheet.dart`) that reads as a viewer and edits in place. Title and notes are borderless fields saved on focus loss and flushed on dismissal; energy, time estimate and due date are tappable chips; below them sit the context tags, the Waiting For people and the Plan. The sheet reuses the Task Detail editors (`outcome_attribute_editors.dart`, `outcome_plan_section.dart`) and writes through `TaskDetailNotifier`, so stamping and the deleted-Outcome guard behave as on the detail screen. The **Time context** chip (`time_context_sheet.dart`, also at the end of the Task Detail attribute strip) shows the current Action's time — a named window's name, or a quiet `Time context`; it opens a sheet offering the user's named windows beside the one-time From date, day chips and Between range, with a Save that is disabled while the value is invalid and `Clear time context`. Time logged stays read-only, summed from `time_logs`. Status changes and folder assignment are deliberately not offered, and Areas and Labels have no editor in the app yet.
+On the Daily Planning Plan Summary step, a plain **tap** on any card (Today's Plan, Up Next, or Skipped) opens the **Outcome peek** — a bottom sheet (`OutcomePeekSheet`, `app/lib/widgets/outcome_peek_sheet.dart`) that reads as a viewer and edits in place. Title and notes are borderless fields saved on focus loss and flushed on dismissal; energy, time estimate and due date are tappable chips; below them sit the context tags, the Waiting For people and the Plan. The sheet reuses the Task Detail editors (`outcome_attribute_editors.dart`, `outcome_plan_section.dart`) and writes through `TaskDetailNotifier`, so stamping and the deleted-Outcome guard behave as on the detail screen. The **Time context** chip (`time_context_sheet.dart`, also at the end of the Task Detail attribute strip) shows the current Action's time — a named window's name, or a quiet `Time context`; it opens a sheet offering the user's named windows beside the one-time From date, day chips and Between range, with a Save disabled while the value is invalid and `Clear time context`. Time logged stays read-only, summed from `time_logs`. Status changes and folder assignment are not offered, and Areas and Labels have no editor yet.
 
-Opening, editing or dismissing never selects, skips or otherwise touches the pick-up state, and an unedited open writes nothing. An edit can change what Up Next shows — a higher energy than the day's level, or a delegate on an Outcome with no current Action, drops it from the pool — without changing any selection. The modal sits over the never-unmounted list, so scroll and selection are preserved.
+Opening, editing or dismissing never selects, skips or touches the pick-up state, and an unedited open writes nothing. An edit can change what Up Next shows — a higher energy than the day's level, or a delegate on an Outcome with no current Action, drops it from the pool — without changing any selection. The modal sits over the never-unmounted list, so scroll and selection are preserved.
 
-Tap and long-press are split by mode: **tap peeks, hold selects**. Long-press enters multi-select (above); while multi-select is active, tap reverts to its selection meaning on Up Next cards and the peek is unavailable — tap is inert on Today's Plan / Skipped cards, whose action buttons stay fully functional. Exiting multi-select restores tap-to-peek. The sheet follows the 2/4/6 radii scale — 6px top corners (sheet surface), 4px meta chips.
+Tap and long-press are split by mode: **tap peeks, hold selects**. Long-press enters multi-select (above); while multi-select is active, tap reverts to its selection meaning on Up Next cards and the peek is unavailable — tap is inert on Today's Plan / Skipped cards, whose action buttons stay functional. Exiting multi-select restores tap-to-peek. The sheet follows the 2/4/6 radii scale — 6px top corners (sheet surface), 4px meta chips.
 
 ### Task-detail Plan section
 The task-detail screen (`/task/:id`) carries a **Plan** section (`OutcomePlanSection`, `app/lib/widgets/outcome_plan_section.dart`) above the Notes area — the Outcome's "what's next" outranks free-text notes. Its anatomy, top to bottom:
 
 *   **Section label** — a `PLAN` overline styled like the `NOTES` label (12px, `#9CA3AF`, tracked caps) with a checklist icon.
 *   **Current-action anchor row** — the current Action's text with a leading filled marker and two trailing controls: a down-arrow **"Move to plan"** demote button and an archive-glyph **"Abandon"** button. Both render only when a current Action exists. When the Outcome is **Actionless**, a quiet `No current action` placeholder holds the slot — the empty state that makes promotion meaningful.
-*   **Planned queue** — a `ReorderableListView` with per-row explicit drag handles (so taps stay free for the row's own tap target). Each row is two lines: the planned Action text, then its **effort meta line** — an energy chip (`#7C3AED`, bolt glyph) and a time-estimate chip (`#2563EB`, timer glyph), or, when the row carries neither, a quiet `Set` prompt in `#9CA3AF`. Trailing the row are an up-arrow **promote** affordance and a **remove** (×) affordance. Reordering writes the new dense order.
+*   **Planned queue** — a `ReorderableListView` with per-row explicit drag handles (so taps stay free for the row's own tap target). Each row is two lines: the planned Action text, then its **effort meta line** — an energy chip (`#7C3AED`, bolt glyph) and a time-estimate chip (`#2563EB`, timer glyph), or, when it carries neither, a quiet `Set` prompt in `#9CA3AF`. Trailing the row are an up-arrow **promote** affordance and a **remove** (×) affordance. Reordering writes the new dense order.
 *   **Planned-action sheet** — tapping anywhere on a planned row's body opens a bottom sheet carrying the Action's phrase and both effort pickers; `+ Add planned action` opens the same sheet empty. It reuses the clarify surfaces' `ClarifyEnergyPicker` and `ClarifyEstimatePicker` (seven estimate chips sharing one row), so effort means the same thing wherever it is set. The confirm button (`Add` / `Save`) is disabled while the phrase is blank; dismissal cancels silently, matching the Replace and Abandon sheets. **A blank phrase never deletes a row** — in edit mode it only parks the sheet un-confirmable, and dismissing leaves the row's text as it was. Removing a planned Action is the × and nothing else.
-*   **Add affordance** — an inline `+ Add planned action` row (primary blue) that opens the sheet. No SnackBars — every affordance is inline.
+*   **Add affordance** — an inline `+ Add planned action` row (primary blue) that opens the sheet. No SnackBars — affordances are inline.
 
 **The effort chips are read-only by construction**, the same structural guarantee the history rows carry: `MetaChip` contains no gesture, icon button or field, so the row's single tap target is the ancestor covering its whole body. There is exactly one way to change a planned Action's effort, and it is the sheet.
 
-**The current-action anchor row carries no chips and no sheet.** Its effort is edited by the Outcome-level energy and estimate editors in the header attribute row, above the Plan section, which write through `TodoDao.updateFields` — the one live writer of these fields on an existing Outcome (`docs/ARCHITECTURE.md`, D1). The split is a division of labour, not a correctness boundary: `ActionDao.applyEditAction` mirrors onto the Outcome columns itself whenever the row it edits is `current`, so effort set through the planned sheet cannot strand the columns even if a row is promoted mid-edit. Two alternatives were rejected: giving the anchor row the same sheet (two competing editors for one value, on one screen), and giving planned rows inline pickers instead of a sheet (three controls per row does not fit a 320dp row, and the effort attributes are set together far more often than separately).
+**The current-action anchor row carries no chips and no sheet.** Its effort is edited by the Outcome-level energy and estimate editors in the header attribute row, above the Plan section, which write through `TodoDao.updateFields` — the one live writer of these fields on an existing Outcome (`docs/ARCHITECTURE.md`, D1). The split is a division of labour, not a correctness boundary: `ActionDao.applyEditAction` mirrors onto the Outcome columns itself whenever the row it edits is `current`, so effort set through the planned sheet cannot strand the columns even if a row is promoted mid-edit. Two alternatives were rejected: giving the anchor row the same sheet (two competing editors for one value, on one screen), and giving planned rows inline pickers instead of a sheet (three controls per row does not fit a 320dp row, and the effort attributes are set together more often than separately).
 
-**Promotion copy is honest about supersession.** With no current Action the up-arrow promotes directly. With a current Action it opens a bottom sheet naming both Actions and a single **"Replace current action"** confirm (supersede-and-promote) — never a silent replace. **Empty states** use CONTEXT.md vocabulary verbatim: **Planless** (no current, no planned) shows the placeholder anchor plus `No plan yet — add the actions you're thinking of.`; a current Action with an empty queue shows just the add affordance under the anchor.
+**Promotion copy is honest about supersession.** With no current Action the up-arrow promotes directly. With a current Action it opens a bottom sheet naming both Actions and a single **"Replace current action"** confirm (supersede-and-promote) — never a silent replace. **Empty states** use CONTEXT.md vocabulary verbatim: **Planless** (no current, no planned) shows the placeholder anchor plus `No plan yet — add the actions you're thinking of.`; a current Action with an empty queue shows the add affordance under the anchor.
 
-**Abandon and Remove are different acts, and the copy says so.** **Abandon** takes the *current* Action out of play with no replacement and files it in the Outcome's history — an engaged Action leaves a record. **Remove** (the × on a planned row) hard-deletes an unengaged note that never earned one. Abandon therefore goes through a confirm sheet, the same idiom as "Replace current action": title `Abandon this action?`, the Action named under a `CURRENT` label, a line stating that it moves into the outcome's history and that nothing takes its place, and a single **Abandon** confirm button. Remove stays a bare tap. There is no un-abandon.
+**Abandon and Remove are different acts, and the copy says so.** **Abandon** takes the *current* Action out of play with no replacement and files it in the Outcome's history — an engaged Action leaves a record. **Remove** (the × on a planned row) hard-deletes an unengaged note that never earned one. Abandon therefore goes through a confirm sheet, the same idiom as "Replace current action": title `Abandon this action?`, the Action named under a `CURRENT` label, a line stating that it moves into the outcome's history and nothing takes its place, and a single **Abandon** confirm button. Remove stays a bare tap. There is no un-abandon.
 
 ### Task-detail Action history
-Directly under the Plan section, so the whole Action chain — what's next and what came before — reads in one place, the task-detail screen carries the Outcome's **History** (`_ActionHistorySection`, same file). It is an `ExpansionTile` styled like "Captured from…": flat (no dividers), a clock-arrow leading icon, a `History (n actions)` title in the 12px `#6B7280` section voice, **collapsed by default**, and **absent entirely** when the Outcome has terminated no Action — no empty shell.
+Directly under the Plan section, so the whole Action chain — what's next and what came before — reads in one place, the task-detail screen carries the Outcome's **History** (`_ActionHistorySection`, same file). It is an `ExpansionTile` styled like "Captured from…": flat (no dividers), a clock-arrow leading icon, a `History (n actions)` title in the 12px `#6B7280` section voice, **collapsed by default**, and **absent entirely** when the Outcome has terminated no Action.
 
-Each row is two lines: a 16px icon naming the ending, the Action's text (14px, `#374151`), then a meta line (12px, `#9CA3AF`) reading `Done YYYY-MM-DD`, `Abandoned YYYY-MM-DD` or `Stopped at the limit YYYY-MM-DD · limit 1h · logged 1h 22m`, with ` · 25m` appended when that Action logged time. Icons: `check_circle_outline`, `remove_circle_outline`, `timer_off_outlined`. Zero minutes are omitted, not rendered as `0m`. Rows are newest-first by terminal timestamp. **No successor link is drawn** between an abandoned Action and whatever replaced it — the model stores none, so the surface invents none.
+Each row is two lines: a 16px icon naming the ending, the Action's text (14px, `#374151`), then a meta line (12px, `#9CA3AF`) reading `Done YYYY-MM-DD`, `Abandoned YYYY-MM-DD` or `Stopped at the limit YYYY-MM-DD · limit 1h · logged 1h 22m`, with ` · 25m` appended when that Action logged time. Icons: `check_circle_outline`, `remove_circle_outline`, `timer_off_outlined`. Zero minutes are omitted, not rendered as `0m`. Rows are newest-first by terminal timestamp. **No successor link is drawn** between an abandoned Action and its replacement — the model stores none, so the surface invents none.
 
 **Read-only by construction.** History rows are text and an icon and nothing else: no icon buttons, no tap-to-edit, no drag handles, no remove. A terminated Action is a record, so the absence of affordances is structural — the only tap target in the section is the expander itself.
 
@@ -482,11 +493,11 @@ The System Trust surfaces (reference: [Jeeves — System Trust guardrails](https
 
 **Banner.** Every Banner's button is Bertie speak (§ Voice), and no Banner has a ✕: the Weekly Review and Daily Planning Banners close for the day with a horizontal swipe, and Inbox too full and the live Focus cannot be closed — the first clears at 50 Captures. The Ritual Banners keep their tints; Inbox too full is the untinted one, ink on white with no pulse and a filled-ink button. Because the button no longer names the ceremony, every Weekly Review first line names the Weekly Review and carries the days late ("The Weekly Review, sir. Three days late."), and the second line is the remedy, always saying a short session counts. A Ritual left unfinished brings its nudge back at once in continue wording ("Push on"). Copy is pooled per § Voice; the pools are on the canvas.
 
-**Now screen.** The Now screen carries no Banner. The surface head renders in the Today's Tasks empty state — glyph, the Jeeves pair, one full-width Bertie button in the ritual's accent (ink, `ACCENT_WEEKLY`, `ACCENT_DAILY`) — and nothing while a session with tasks is active, unless no row can resume a live Focus. While a nudge other than Daily Planning holds the empty state, the title bar's sun action (Re-plan's slot) opens Daily Planning.
+**Now screen.** It carries no Banner. The surface head renders in the Today's Tasks empty state — glyph, the Jeeves pair, one full-width Bertie button in the ritual's accent (ink, `ACCENT_WEEKLY`, `ACCENT_DAILY`) — and nothing while a session with tasks is active, unless no row can resume a live Focus. While a nudge other than Daily Planning holds the empty state, the title bar's sun action (Re-plan's slot) opens Daily Planning.
 
 **System Trust in Settings.** The first section, SYSTEM TRUST, with the combined state as a glyph at the far right of the header row: a filled green tick (`#16A34A`) when all is good, an empty ink ring when something needs attention. Shape carries it, not colour (the § Sync health rule), and amber stays spent. Below, one tappable row per signal states the fact — Captures in the Inbox; last Weekly Review N days ago, or not done yet, counted from the first Capture or Outcome; Outcomes bypassed 3 or more times — each with its own tick or ring, each opening the place to fix it. The bypass threshold setting sits in the same section. No number anywhere.
 
-**Bypassed step.** When at least one Bypassed Outcome is in the session, the Weekly Review gains **Decide Bypassed Outcomes** right after Process Inbox, in the `ReviewItemCard` idiom: the headline says why (bypassed N times in Daily Planning), the card shows title, current Action and notes, and the routing bar offers Someday/Maybe or Trash, with a line that Trash keeps the Outcome restorable. No Skip: the footer is `BackOnlyFooter` until every Outcome is decided. Short sessions rank Bypassed Outcomes with everything else (sort → cut off → group) and the step's completion line says how many wait for a longer session. Daily Planning shows Bypassed Outcomes unmarked.
+**Bypassed step.** When at least one Bypassed Outcome is in the session, the Weekly Review gains **Decide Bypassed Outcomes** right after Process Inbox, in the `ReviewItemCard` idiom: the headline says why (bypassed N times in Daily Planning), the card shows title, current Action and notes, and the routing bar offers Someday/Maybe or Trash, with a line that Trash keeps the Outcome restorable. No Skip: the footer is `BackOnlyFooter` until every Outcome is decided. Short sessions rank Bypassed Outcomes with everything else (sort → cut off → group), and the completion line says how many wait for a longer session. Daily Planning shows Bypassed Outcomes unmarked.
 
 ### Sync health — report, don't interrupt
 The drawer's sync indicator and the screen behind it (`/sync-health`,

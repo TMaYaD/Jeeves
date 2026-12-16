@@ -22,6 +22,7 @@ import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/hosted_capture.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import '../test_helpers.dart';
 
 /// Pumps the event loop until [predicate] holds or [timeout] elapses. Async
@@ -74,6 +75,7 @@ class _CaptureVanishesBeforeWriteService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -90,6 +92,7 @@ class _CaptureVanishesBeforeWriteService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );

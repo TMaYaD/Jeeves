@@ -1230,6 +1230,15 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           child: ProcessToHandlers(
             subject: subject,
             titleAsActionOnWaitingFor: true,
+            // The Sublist chooser rides on the Someday button (issue #1305):
+            // it opens only when there is a Sublist to choose from, so a user
+            // with none keeps the one-tap Someday. The defer modifier is
+            // never on this card, so the two never compete for that button.
+            //
+            // The modifier is on whether or not a Sublist exists: the chooser
+            // is offered at the tap, where the Sublists are read, so the card
+            // does not hold a Sublist stream open for the whole of its life.
+            include: const {ProcessAction.chooseSublist},
             // A saved draft has already clarified the Capture. Until the
             // host's exit finishes, every destination must stay closed so a
             // second act cannot land on the same Capture.

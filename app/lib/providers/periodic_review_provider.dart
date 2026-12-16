@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/focus_session_dao.dart' show BypassedOutcome;
+import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/gtd_database.dart';
 import '../models/ceremony_item_cost.dart';
 import '../models/ceremony_sitting_clock.dart';
@@ -37,6 +38,7 @@ import 'clock_provider.dart';
 import 'periodic_review_ranker.dart';
 import 'synced_preferences_provider.dart';
 import 'periodic_review_settings_provider.dart';
+import 'tags_provider.dart' show kSublistOrderPrefKey, orderSublists;
 import 'time_context_provider.dart';
 
 export '../database/gtd_database.dart' show Todo;
@@ -52,6 +54,7 @@ class PeriodicReviewState {
     this.waitingForNav = const SnapshotNav<Todo>(),
     this.nextNav = const SnapshotNav<Todo>(),
     this.somedayNav = const SnapshotNav<Todo>(),
+    this.somedaySublistNames = const {},
     this.bypassedPassCounts = const {},
     this.bypassedDeferredCount = 0,
     this.bypassedDecidedIds = const {},
@@ -112,6 +115,14 @@ class PeriodicReviewState {
   final SnapshotNav<Todo> waitingForNav;
   final SnapshotNav<Todo> nextNav;
   final SnapshotNav<Todo> somedayNav;
+
+  /// The Sublist each Outcome in [somedayNav] waits in, by name.
+  ///
+  /// The Weekly Review walks the Someday/Maybe Outcomes list by list: the
+  /// default list first, then each Sublist in the order the user put them in.
+  /// An Outcome in no Sublist has no entry here — it waits on the default
+  /// list.
+  final Map<String, String> somedaySublistNames;
 
   /// How many items this review holds: the Captures to clarify plus the
   /// Outcomes to review, Bypassed Outcomes included.
@@ -225,6 +236,7 @@ class PeriodicReviewState {
     SnapshotNav<Todo>? waitingForNav,
     SnapshotNav<Todo>? nextNav,
     SnapshotNav<Todo>? somedayNav,
+    Map<String, String>? somedaySublistNames,
     Map<String, int>? bypassedPassCounts,
     int? bypassedDeferredCount,
     Set<String>? bypassedDecidedIds,
@@ -263,6 +275,7 @@ class PeriodicReviewState {
         waitingForNav: waitingForNav ?? this.waitingForNav,
         nextNav: nextNav ?? this.nextNav,
         somedayNav: somedayNav ?? this.somedayNav,
+        somedaySublistNames: somedaySublistNames ?? this.somedaySublistNames,
         waitingForPersonTags:
             waitingForPersonTags ?? this.waitingForPersonTags,
         actionTexts: actionTexts ?? this.actionTexts,
@@ -515,10 +528,13 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     try {
       await ref.read(syncedPreferencesProvider.future);
       final todos = _uncovered(await _db.todoDao.watchSomedayMaybe().first);
-      final actionTexts = await _db.actionDao
-          .getCurrentActionTexts({for (final t in todos) t.id});
+      final (grouped, sublistNames) = await _groupedBySublist(todos);
+      final actionTexts = await _db.actionDao.getCurrentActionTexts({
+        for (final t in grouped) t.id,
+      });
       state = state.copyWith(
-        somedayNav: state.somedayNav.withItems(todos),
+        somedayNav: state.somedayNav.withItems(grouped),
+        somedaySublistNames: sublistNames,
         actionTexts: {...state.actionTexts, ...actionTexts},
       );
     } catch (e) {
@@ -526,6 +542,52 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     } finally {
       _loadingSomedaySnapshot = false;
     }
+  }
+
+  /// The Someday/Maybe Outcomes, grouped by the list they wait on: the
+  /// default list first, then each Sublist in the order the user put them in.
+  ///
+  /// Returns the Outcomes in that order, and the Sublist name for each of
+  /// them. An Outcome in no Sublist has no name: it waits on the default
+  /// list.
+  ///
+  /// The order within a list is the order the list had, so the grouping
+  /// rearranges the lists without rearranging anything inside one.
+  Future<(List<Todo>, Map<String, String>)> _groupedBySublist(
+    List<Todo> todos,
+  ) async {
+    if (todos.isEmpty) return (const <Todo>[], const <String, String>{});
+    final links = await _db.tagDao.sublistOfOutcomes({
+      for (final todo in todos) todo.id,
+    });
+    final sublists = await _db.tagDao.tagsByType(sublistTagType);
+    final storedOrder = ref
+        .read(syncedPreferencesProvider)
+        .value
+        ?.get<List<Object?>>(kSublistOrderPrefKey);
+    final ordered = orderSublists(sublists, storedOrder);
+    final namesById = {for (final sublist in ordered) sublist.id: sublist.name};
+    final groupIndex = <String, int>{
+      for (var i = 0; i < ordered.length; i++) ordered[i].id: i + 1,
+    };
+    final sublistNames = <String, String>{};
+    final groupOf = <String, int>{};
+    for (final todo in todos) {
+      final sublistId = links[todo.id];
+      if (sublistId == null) continue;
+      final name = namesById[sublistId];
+      if (name == null) continue;
+      sublistNames[todo.id] = name;
+      groupOf[todo.id] = groupIndex[sublistId]!;
+    }
+    final grouped = [...todos.indexed]
+      ..sort((a, b) {
+        final groupA = groupOf[a.$2.id] ?? 0;
+        final groupB = groupOf[b.$2.id] ?? 0;
+        if (groupA != groupB) return groupA.compareTo(groupB);
+        return a.$1.compareTo(b.$1);
+      });
+    return ([for (final entry in grouped) entry.$2], sublistNames);
   }
 
   /// Loads every list-driven step's snapshot up front. Called from the

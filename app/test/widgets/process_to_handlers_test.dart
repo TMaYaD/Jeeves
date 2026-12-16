@@ -18,6 +18,7 @@ import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/time_choice.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -87,6 +88,7 @@ class _FailingClarificationService extends DaoClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    SublistChoice? sublist,
     String? userId,
   }) =>
       Future<bool>.error(StateError('write failed'));
@@ -133,6 +135,7 @@ class _BlockingClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -149,6 +152,7 @@ class _BlockingClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );
@@ -637,10 +641,13 @@ void main() {
       // item stays in the Inbox with `clarified_at` NULL. `reclarify` throws
       // on a Capture, so it can never report one. `deferUntilTime` defers an
       // Outcome's current Action, and a Capture has no Outcome yet.
+      // `chooseSublist` is a modifier on the Someday/Maybe route, never a
+      // route of its own, so it is never reported either.
       for (final action in const [
         ProcessAction.keep,
         ProcessAction.reclarify,
         ProcessAction.deferUntilTime,
+        ProcessAction.chooseSublist,
       ]) {
         expect(action.endsCaptureClarification, isFalse, reason: '$action');
       }
@@ -650,7 +657,7 @@ void main() {
       // The switch is exhaustive, so a new action fails to compile rather than
       // defaulting into either answer — this pins that the enum and the two
       // lists above stay in step.
-      expect(ProcessAction.values.length, 10);
+      expect(ProcessAction.values.length, 11);
     });
   });
 

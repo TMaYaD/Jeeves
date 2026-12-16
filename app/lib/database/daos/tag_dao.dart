@@ -23,6 +23,18 @@ export '../../sync/ids.dart' show todoTagIdFor;
 
 part 'tag_dao.g.dart';
 
+/// The `tags.type` a Sublist carries.
+///
+/// A Sublist is a Someday/Maybe List ("Books to read", "Trips to take"), and it
+/// is stored the way a Folder is: a [Tag] of its own type, linked to an
+/// Outcome through `todo_tags`. So a Sublist needs no schema change, and it
+/// inherits the Tag machinery — the fold by `(name, type)`, the rehome of a
+/// dangling link, rename, merge, delete and the op log — as it is.
+///
+/// Its link is *exclusive*, like a Folder's: an Outcome is in at most one
+/// Sublist.
+const String sublistTagType = 'sublist';
+
 /// A [Tag] together with the count of active (not-done) tasks.
 class TagWithCount {
   const TagWithCount({required this.tag, required this.count});
@@ -37,6 +49,14 @@ class TagWithCount {
 class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   TagDao(super.db);
 
+  /// The rows [watchByType] streams and [tagsByType] reads.
+  static const _tagsOfTypeSql =
+      'SELECT tags.* FROM tags WHERE tags.type = ? AND ('
+      'tags.removed_at IS NULL OR EXISTS ('
+      'SELECT 1 FROM todo_tags tt JOIN todos t ON t.id = tt.todo_id '
+      "WHERE tt.tag_id = tags.id AND t.done_at IS NULL AND t.intent != 'trash'"
+      ')) ORDER BY tags.name';
+
   /// Stream of all tags of [type], ordered by name.
   ///
   /// A removed Person is not listed: they are hidden while they are removed
@@ -46,14 +66,24 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// they are still wanted.
   Stream<List<Tag>> watchByType(String type) {
     return customSelect(
-      'SELECT tags.* FROM tags WHERE tags.type = ? AND ('
-      'tags.removed_at IS NULL OR EXISTS ('
-      'SELECT 1 FROM todo_tags tt JOIN todos t ON t.id = tt.todo_id '
-      "WHERE tt.tag_id = tags.id AND t.done_at IS NULL AND t.intent != 'trash'"
-      ')) ORDER BY tags.name',
+      _tagsOfTypeSql,
       variables: [Variable(type)],
       readsFrom: {tags, todoTags, todos},
     ).watch().map((rows) => rows.map(_tagFromRow).toList());
+  }
+
+  /// The tags of [type], read once.
+  ///
+  /// The same rows [watchByType] streams, read without a query left running
+  /// behind it: a caller that needs them at one moment — the Sublist chooser,
+  /// opened by a tap — must not hold a query open for the rest of its life.
+  Future<List<Tag>> tagsByType(String type) async {
+    final rows = await customSelect(
+      _tagsOfTypeSql,
+      variables: [Variable(type)],
+      readsFrom: {tags, todoTags, todos},
+    ).get();
+    return rows.map(_tagFromRow).toList();
   }
 
   /// A [Tag] row as a raw query row carries.
@@ -339,6 +369,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// removal path in this DAO — [removeProjectFromTodo], [removeTagFromOutcomes]
   /// and the bulk Person set in `TodoDao.setPersonTagsForTodo` — tombstones
   /// only the links it found.
+  ///
   Future<void> unassignTag(String todoId, String tagId) async {
     final removed = await (delete(todoTags)
           ..where((jt) => jt.todoId.equals(todoId) & jt.tagId.equals(tagId)))
@@ -816,16 +847,29 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// Outcomes holding more than one link to a live `project`-typed Tag, as
   /// `{todo id: [project tag ids]}`. A link whose Tag has no row is not counted;
   /// the rehome pass owns it.
-  Future<Map<String, List<String>>> outcomesWithMultipleProjects() async {
+  Future<Map<String, List<String>>> outcomesWithMultipleProjects() =>
+      outcomesWithMultipleLinksOfType('project');
+
+  /// Outcomes holding more than one link to a live Tag of [type], as
+  /// `{todo id: [tag ids]}`. A link whose Tag has no row is not counted; the
+  /// rehome pass owns it.
+  ///
+  /// The exclusive types are `project` (a Folder) and `sublist` (a Sublist):
+  /// an Outcome holds at most one of each, and a peer can leave it holding two
+  /// while both devices are offline. The convergence pass asks this for the
+  /// type it is resolving.
+  Future<Map<String, List<String>>> outcomesWithMultipleLinksOfType(
+      String type) async {
     final rows = await customSelect(
       'SELECT tt.todo_id AS todo_id, tt.tag_id AS tag_id '
       'FROM todo_tags tt JOIN tags t ON t.id = tt.tag_id '
-      "WHERE t.type = 'project' AND tt.todo_id IN ("
+      'WHERE t.type = ? AND tt.todo_id IN ('
       '  SELECT tt2.todo_id FROM todo_tags tt2 '
       '  JOIN tags t2 ON t2.id = tt2.tag_id '
-      "  WHERE t2.type = 'project' "
+      '  WHERE t2.type = ? '
       '  GROUP BY tt2.todo_id HAVING COUNT(*) > 1) '
       'ORDER BY tt.todo_id, tt.tag_id',
+      variables: [Variable(type), Variable(type)],
       readsFrom: {todoTags, tags},
     ).get();
     final byOutcome = <String, List<String>>{};
@@ -835,6 +879,30 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
           .add(row.read<String>('tag_id'));
     }
     return byOutcome;
+  }
+
+  /// The ids of the live Tags of [type] linked to [todoId].
+  ///
+  /// The same join [outcomesWithMultipleLinksOfType] uses: a link whose Tag
+  /// has no row is not counted, because the rehome pass owns it.
+  ///
+  /// The convergence pass reads this inside the transaction that removes a
+  /// link, to see whether the Outcome still holds the links its ranking was
+  /// made of: a local assignment that landed since the ranking has changed
+  /// them, and a stale ranking must not remove them.
+  Future<List<String>> tagIdsOfTypeForOutcome(
+    String todoId,
+    String type,
+  ) async {
+    final rows = await customSelect(
+      'SELECT tt.tag_id AS tag_id '
+      'FROM todo_tags tt JOIN tags t ON t.id = tt.tag_id '
+      'WHERE tt.todo_id = ? AND t.type = ? '
+      'ORDER BY tt.tag_id',
+      variables: [Variable(todoId), Variable(type)],
+      readsFrom: {todoTags, tags},
+    ).get();
+    return [for (final row in rows) row.read<String>('tag_id')];
   }
 
   /// Move every reference to [from] onto [to], as its own capturing scope.
@@ -935,6 +1003,52 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     }
   }
 
+  /// The ids of every Tag of [type].
+  Future<List<String>> _tagIdsOfType(String type) =>
+      (select(tags)..where((t) => t.type.equals(type))).map((t) => t.id).get();
+
+  /// Replaces the Outcome's link of the exclusive type [type] with
+  /// [newTagId].
+  ///
+  /// The shared half of the exclusive writers — a Folder and a Sublist — so the
+  /// two rules cannot drift apart. An Outcome holds at most one link of an
+  /// exclusive type: the links it holds are dropped and tombstoned, so a peer
+  /// drops them too, and [newTagId] takes their place. A null [newTagId]
+  /// clears the link and leaves the Outcome in the default list.
+  ///
+  /// It never touches `todos`, so it never stamps `last_clarified_at`:
+  /// assigning a Folder or a Sublist is Organising.
+  ///
+  /// [typeTagIds] are the ids of every Tag of [type]. The caller reads them, so
+  /// a bulk write reads them once for the whole selection rather than once per
+  /// Outcome.
+  Future<void> _setExclusiveLink({
+    required String todoId,
+    required String userId,
+    required String type,
+    String? newTagId,
+    List<String>? typeTagIds,
+  }) async {
+    final ids = typeTagIds ?? await _tagIdsOfType(type);
+    if (ids.isNotEmpty) {
+      final displaced = await (select(todoTags)
+            ..where((jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(ids)))
+          .get();
+      await (delete(todoTags)
+            ..where((jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(ids)))
+          .go();
+      for (final row in displaced) {
+        // The link that is being kept is not a removal: it is re-asserted
+        // below, so it must not be tombstoned on the way.
+        if (row.tagId == newTagId) continue;
+        _tombstoneTodoTag(todoId, row.tagId);
+      }
+    }
+    if (newTagId != null) {
+      await assignTag(todoId, newTagId, userId);
+    }
+  }
+
   /// Remove any existing project tag from [todoId], then assign [newProjectTagId].
   ///
   /// Enforces the single-project-per-todo invariant on the client side.
@@ -947,31 +1061,12 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
           .getSingleOrNull();
       if (todo == null) return;
 
-      // Find IDs of all project-typed tags
-      final projectTagIds =
-          await (select(tags)..where((t) => t.type.equals('project')))
-              .map((t) => t.id)
-              .get();
-
-      if (projectTagIds.isNotEmpty) {
-        final displaced = await (select(todoTags)
-              ..where(
-                (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(projectTagIds),
-              ))
-            .get();
-        // Remove existing project associations for this todo
-        await (delete(todoTags)
-              ..where(
-                (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(projectTagIds),
-              ))
-            .go();
-        for (final row in displaced) {
-          if (row.tagId == newProjectTagId) continue;
-          _tombstoneTodoTag(todoId, row.tagId);
-        }
-      }
-
-      await assignTag(todoId, newProjectTagId, userId);
+      await _setExclusiveLink(
+        todoId: todoId,
+        userId: userId,
+        type: 'project',
+        newTagId: newProjectTagId,
+      );
     });
   }
 
@@ -987,28 +1082,198 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// clearing an Outcome that holds no Project authors nothing.
   Future<void> removeProjectFromTodo(String todoId) async {
     await attachedDatabase.capturing(() async {
-      final projectTagIds =
-          await (select(tags)..where((t) => t.type.equals('project')))
-              .map((t) => t.id)
-              .get();
-      if (projectTagIds.isEmpty) return;
+      await _setExclusiveLink(
+        todoId: todoId,
+        userId: '',
+        type: 'project',
+      );
+    });
+  }
 
-      final held = await (select(todoTags)
-            ..where(
-              (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(projectTagIds),
-            ))
-          .get();
-      if (held.isEmpty) return;
+  // ── Sublists ───────────────────────────────────────────────────────────────
+  //
+  // A Sublist is a Someday/Maybe List ("Books to read"), stored as a
+  // `Tag(type='sublist')` linked through `todo_tags` — the shape a Folder uses.
+  // The link is exclusive: an Outcome is in at most one Sublist. It is dormant
+  // while the Outcome is not `maybe`, because nothing removes it on an Intent
+  // change, and the lists filter on `intent = 'maybe'`.
 
-      await (delete(todoTags)
-            ..where(
-              (jt) => jt.todoId.equals(todoId) & jt.tagId.isIn(projectTagIds),
-            ))
-          .go();
-      for (final row in held) {
-        _tombstoneTodoTag(todoId, row.tagId);
+  /// Makes [sublistTagId] the Outcome's one Sublist, or clears it.
+  ///
+  /// A null [sublistTagId] moves the Outcome back to the default list — the
+  /// Someday/Maybe list of the `maybe` Outcomes in no Sublist.
+  ///
+  /// The exclusive rule: the Sublist link the Outcome holds is dropped and
+  /// tombstoned, so a peer drops it too.
+  ///
+  /// Never touches `todos`, so it never stamps `last_clarified_at`: assigning a
+  /// Sublist is Organising.
+  ///
+  /// Silently returns without changes if [todoId] does not exist, or if
+  /// [sublistTagId] names a Sublist that has gone. Throws [ArgumentError] if
+  /// [sublistTagId] names a Tag that exists but is not a Sublist.
+  Future<void> setSublistOfOutcome(
+      String todoId, String userId, String? sublistTagId) async {
+    await attachedDatabase.capturing(() async {
+      final todo = await (select(todos)..where((t) => t.id.equals(todoId)))
+          .getSingleOrNull();
+      if (todo == null) return;
+      if (!await isLiveSublistTag(sublistTagId)) return;
+      await _setExclusiveLink(
+        todoId: todoId,
+        userId: userId,
+        type: sublistTagType,
+        newTagId: sublistTagId,
+      );
+    });
+  }
+
+  /// Makes [sublistTagId] the one Sublist of every open Outcome in
+  /// [outcomeIds], or clears it. Returns the ids written; empty if the Sublist
+  /// is gone.
+  ///
+  /// The bulk counterpart of [setSublistOfOutcome], with the same exclusive
+  /// rule and the same refusal to stamp: one transaction, so a throw rolls the
+  /// whole batch back and authors no op.
+  ///
+  /// A null [sublistTagId] moves the Outcomes back to the default list. An
+  /// Outcome that holds no Sublist is already in the default list, so it is
+  /// left alone.
+  ///
+  /// Throws [ArgumentError] if [sublistTagId] names a Tag that exists but is
+  /// not a Sublist.
+  Future<Set<String>> setSublistForOutcomes(
+      Set<String> outcomeIds, String? sublistTagId, String userId) async {
+    final written = <String>{};
+    await attachedDatabase.capturing(() async {
+      if (!await isLiveSublistTag(sublistTagId)) return;
+      final open = await attachedDatabase.todoDao.openOutcomeIds(outcomeIds);
+      if (open.isEmpty) return;
+      final sublistIds = await _tagIdsOfType(sublistTagType);
+      if (sublistIds.isEmpty) {
+        // No Sublist exists, so no Outcome can be in one: the default list is
+        // where they all are already.
+        return;
+      }
+      final writable = sublistTagId == null
+          ? await _outcomeIdsHoldingLinksOfType(open, sublistIds)
+          : open.difference(await _outcomeIdsWhoseSoleSublistIs(
+              open, sublistTagId, sublistIds));
+      if (writable.isEmpty) return;
+
+      for (final id in writable) {
+        await _setExclusiveLink(
+          todoId: id,
+          userId: userId,
+          type: sublistTagType,
+          newTagId: sublistTagId,
+          typeTagIds: sublistIds,
+        );
+        written.add(id);
       }
     });
+    if (written.isNotEmpty) {
+      attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
+    }
+    return written;
+  }
+
+  /// The Sublist of each Outcome in [outcomeIds] that has one, as
+  /// `{todo id: sublist tag id}`.
+  ///
+  /// An Outcome with no Sublist is absent from the map: it is in the default
+  /// list, and "no Sublist" and "the default list" are the same thing.
+  Future<Map<String, String>> sublistOfOutcomes(Set<String> outcomeIds) async {
+    if (outcomeIds.isEmpty) return {};
+    final sublistIds = await _tagIdsOfType(sublistTagType);
+    if (sublistIds.isEmpty) return {};
+    final byOutcome = <String, String>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final rows = await (select(todoTags)
+            ..where((tt) => tt.todoId.isIn(chunk) & tt.tagId.isIn(sublistIds)))
+          .get();
+      for (final row in rows) {
+        byOutcome[row.todoId] = row.tagId;
+      }
+    }
+    return byOutcome;
+  }
+
+  /// The ids in [outcomeIds] holding a link to one of [tagIds].
+  Future<Set<String>> _outcomeIdsHoldingLinksOfType(
+      Set<String> outcomeIds, List<String> tagIds) async {
+    if (outcomeIds.isEmpty || tagIds.isEmpty) return <String>{};
+    final holding = <String>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final rows = await (select(todoTags)
+            ..where((tt) => tt.todoId.isIn(chunk) & tt.tagId.isIn(tagIds)))
+          .map((tt) => tt.todoId)
+          .get();
+      holding.addAll(rows);
+    }
+    return holding;
+  }
+
+  /// The ids in [outcomeIds] whose one Sublist is [tagId] and no other.
+  ///
+  /// An Outcome that holds the target alone is already where the user is
+  /// putting it, so a bulk write leaves it alone.
+  ///
+  /// An Outcome that holds the target *and* another Sublist is contested — a
+  /// peer can leave it that way — and it is not skipped: the write goes
+  /// ahead, so the exclusive link drops the other Sublist and the user's
+  /// choice is the one that survives the reconciler.
+  ///
+  /// Only live Sublists count: a link to a Tag that is gone is not a Sublist
+  /// the user can see, and the exclusive link does not touch it either.
+  Future<Set<String>> _outcomeIdsWhoseSoleSublistIs(
+      Set<String> outcomeIds, String tagId, List<String> sublistIds) async {
+    if (outcomeIds.isEmpty || sublistIds.isEmpty) return <String>{};
+    final sole = <String>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final rows = await (select(todoTags)
+            ..where((tt) => tt.todoId.isIn(chunk) & tt.tagId.isIn(sublistIds)))
+          .get();
+      final links = <String, List<String>>{};
+      for (final row in rows) {
+        (links[row.todoId] ??= <String>[]).add(row.tagId);
+      }
+      for (final entry in links.entries) {
+        if (entry.value.length == 1 && entry.value.first == tagId) {
+          sole.add(entry.key);
+        }
+      }
+    }
+    return sole;
+  }
+
+  /// Whether [tagId] names a live Sublist.
+  ///
+  /// A null [tagId] is the default list, and there is nothing to check: it is
+  /// a choice like any other.
+  ///
+  /// False means the Sublist is gone: another Device deleted it and its sync
+  /// landed, or a fold by (name, type) removed the loser. That is a race, not
+  /// a mistake.
+  ///
+  /// The two callers answer it differently, and that is the point of asking:
+  /// the assignment writers ([setSublistOfOutcome], [setSublistForOutcomes])
+  /// skip a write to a Sublist that has gone and leave the Outcome where it
+  /// is — the same as the Folder writer skips a Folder that has gone. The
+  /// routing path ([TodoDao.applyRouting]) instead falls back to the default
+  /// list: the user chose a Sublist that is not there, so the Outcome lands
+  /// in the default Someday/Maybe list and its stale membership is cleared.
+  ///
+  /// Throws [ArgumentError] for a Tag that exists but is not a Sublist: that
+  /// is the caller's mistake, not a race.
+  Future<bool> isLiveSublistTag(String? tagId) async {
+    if (tagId == null) return true;
+    final tag = await _tagOfTypeOrNull(tagId);
+    if (tag == null) return false;
+    if (tag.type != sublistTagType) {
+      throw ArgumentError.value(tagId, 'sublistTagId', 'is not a sublist tag');
+    }
+    return true;
   }
 
   // ── Bulk Organising (list multi-select) ────────────────────────────────────
@@ -1155,16 +1420,18 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       final writable = await _outcomeIdsWritableTo(outcomeIds, projectTagId);
       if (writable.isEmpty) return;
 
-      // The Folder links the selection holds, in one query for the whole
-      // selection: the Folder type comes from a join, so the Folder ids are
-      // not read per Outcome.
-      final held = await _folderLinksOfOutcomes(writable);
+      // The Folder ids are read once for the whole selection, so the
+      // exclusive write below does not read them per Outcome.
+      final projectTagIds = await _tagIdsOfType('project');
 
       for (final id in writable) {
-        for (final oldFolderId in held[id] ?? const <String>{}) {
-          await unassignTag(id, oldFolderId);
-        }
-        await assignTag(id, projectTagId, userId);
+        await _setExclusiveLink(
+          todoId: id,
+          userId: userId,
+          type: 'project',
+          newTagId: projectTagId,
+          typeTagIds: projectTagIds,
+        );
         written.add(id);
       }
     });
@@ -1174,31 +1441,10 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return written;
   }
 
-  /// The Folder links of the Outcomes in [outcomeIds], by Outcome id.
-  ///
-  /// One query for the whole selection: the Folder type comes from a join,
-  /// so the Folder id list is not read per Outcome. The ids go in chunks,
-  /// because SQLite binds one variable per id.
-  Future<Map<String, Set<String>>> _folderLinksOfOutcomes(
-      Set<String> outcomeIds) async {
-    final links = <String, Set<String>>{};
-    for (final chunk in idChunks(outcomeIds)) {
-      final rows = await (select(todoTags).join([
-            innerJoin(tags,
-                tags.id.equalsExp(todoTags.tagId) & tags.type.equals('project'))
-          ])
-            ..where(todoTags.todoId.isIn(chunk)))
-          .get();
-      for (final row in rows) {
-        final link = row.readTable(todoTags);
-        links.putIfAbsent(link.todoId, () => <String>{}).add(link.tagId);
-      }
-    }
-    return links;
-  }
-
   static void _requireBulkTagType(Tag tag) {
-    if (tag.type == 'person' || tag.type == 'project') {
+    if (tag.type == 'person' ||
+        tag.type == 'project' ||
+        tag.type == sublistTagType) {
       throw ArgumentError.value(tag.id, 'tagId',
           'bulk tag edits do not accept a ${tag.type} tag');
     }

@@ -6,10 +6,12 @@ import '../../database/gtd_database.dart' show Tag;
 import '../../providers/tags_provider.dart';
 
 /// The user-facing noun for a tag row of [type]: `context` rows are "labels",
-/// `project` rows "folders" and `person` rows "people" (singular "person").
+/// `project` rows "folders", `person` rows "people" (singular "person") and
+/// `sublist` rows "sublists".
 String tagKindNoun(String type) => switch (type) {
       'project' => 'folder',
       'person' => 'person',
+      'sublist' => 'sublist',
       _ => 'label',
     };
 
@@ -234,6 +236,7 @@ class TagManagementSheet extends ConsumerWidget {
     final noun = tagKindNoun(tag.type);
     final consequence = switch (tag.type) {
       'project' => 'Its outcomes stay, without a folder.',
+      'sublist' => 'Its Outcomes move back to Someday/Maybe.',
       _ => 'It is removed from every item that carries it; the items stay.',
     };
     showDialog<void>(

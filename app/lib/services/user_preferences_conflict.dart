@@ -50,6 +50,7 @@ import '../models/focus_settings.dart'
         kFocusLongBreakDurationMinutesPrefKey,
         kFocusSprintsBeforeLongBreakPrefKey;
 import '../models/search_query.dart' show kRecentSearchesPrefKey;
+import '../models/sublist_choice.dart' show kSublistOrderPrefKey;
 
 /// How two conflicting rows for the same `user_preferences` key are reconciled.
 enum ConflictStrategy {
@@ -124,6 +125,10 @@ const preferenceConflictRegistry = <String, ConflictStrategy>{
   // grow it past the cap and bring removed entries back. The latest whole list
   // wins; the cost is that two simultaneous searches on two devices keep one.
   kRecentSearchesPrefKey: ConflictStrategy.lww,
+  // The order of the Sublists (issue #1305): an ordered list of Tag ids. A
+  // union would interleave two devices' orders instead of keeping one of
+  // them, so the latest whole list wins.
+  kSublistOrderPrefKey: ConflictStrategy.lww,
 };
 
 /// Returns the [ConflictStrategy] for [key].

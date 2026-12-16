@@ -202,6 +202,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
   Widget build(BuildContext context) {
     final todoAsync = ref.watch(taskDetailTodoProvider(widget.todoId));
     final tagsAsync = ref.watch(taskTagsProvider(widget.todoId));
+    // Captured while the screen is mounted: the pickers can await a Sublist
+    // creation before they call back, and the screen may be gone by then.
+    // The notifier holds no ref of its own, so it still writes safely.
+    final notifier = _notifier;
     // The Timeboxed switch lives on the Action, not the Outcome (issue #923),
     // so the mark on the estimate tag is read from the current Action.
     final action = ref.watch(currentActionProvider(widget.todoId)).value;
@@ -246,6 +250,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
 
           final tags = tagsAsync.asData?.value ?? [];
           final projectTag = tags.where((t) => t.type == 'project').firstOrNull;
+          final sublistTag = tags.where((t) => t.type == 'sublist').firstOrNull;
           final contextTags = tags.where((t) => t.type == 'context').toList();
           final personTags = tags.where((t) => t.type == 'person').toList();
 
@@ -268,8 +273,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                       // Project Picker Custom UI
                       ProjectPickerWidget(
                         currentTag: projectTag,
-                        onAssign: (tag) => _notifier.assignProject(tag.id).ignore(),
-                        onClear: () => _notifier.clearProject().ignore(),
+                        onAssign: (tag) => notifier.assignProject(tag.id).ignore(),
+                        onClear: () => notifier.clearProject().ignore(),
                         customChild: Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Row(
@@ -291,6 +296,20 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
+                      // The Sublist row, after the Folder row. A Sublist only
+                      // means something while the Outcome is in Someday/Maybe,
+                      // so the row is there and nowhere else.
+                      if (todo.intent == 'maybe') ...[
+                        ProjectPickerWidget(
+                          key: const Key('task_detail_sublist_picker'),
+                          tagType: 'sublist',
+                          currentTag: sublistTag,
+                          onAssign: (tag) =>
+                              notifier.assignSublist(tag.id).ignore(),
+                          onClear: () => notifier.clearSublist().ignore(),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       if (tagsAsync.asData != null)
                         TaskStatusRow(todo: todo, tags: tags),
                       const SizedBox(height: 8),

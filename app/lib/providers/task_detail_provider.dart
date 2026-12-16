@@ -452,6 +452,23 @@ class TaskDetailNotifier {
   Future<bool> clearProject() =>
       _ifOutcomePresent(() => _db.tagDao.removeProjectFromTodo(_todoId));
 
+  /// Files this Outcome under the Sublist [tagId], leaving any other Sublist
+  /// behind.
+  ///
+  /// A Sublist is exclusive: an Outcome is in one Sublist or in the default
+  /// Someday/Maybe list, never in both. The write does not stamp
+  /// `last_clarified_at`: filing an Outcome under a Sublist is a filing, not
+  /// a clarification.
+  Future<bool> assignSublist(String tagId) => _ifOutcomePresent(
+      () => _db.tagDao.setSublistOfOutcome(_todoId, _userId, tagId));
+
+  /// Takes this Outcome out of its Sublist, back to the default Someday/Maybe
+  /// list.
+  ///
+  /// The Sublist Tag itself stays; only the link goes.
+  Future<bool> clearSublist() => _ifOutcomePresent(
+      () => _db.tagDao.setSublistOfOutcome(_todoId, _userId, null));
+
   Future<bool> assignContextTag(String tagId) =>
       _ifOutcomePresent(() async {
       await _db.tagDao.assignTag(_todoId, tagId, _userId);

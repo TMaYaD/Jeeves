@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/database/daos/tag_dao.dart' show sublistTagType;
 import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
@@ -27,6 +28,7 @@ import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/place_hours_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
+import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
 import 'package:jeeves/widgets/tag_list.dart' show TagList;
@@ -39,6 +41,14 @@ import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
+
+/// A synced-preferences stand-in: the Sublist row reads the order of the
+/// Sublists through it, and a live read leaves a pending timer behind on
+/// dispose.
+class _EmptyPreferences extends SyncedPreferencesNotifier {
+  @override
+  Future<SyncedPreferences> build() async => SyncedPreferences({});
+}
 
 /// Unmounts the tree and lets the dispose flush's real I/O finish.
 Future<void> unmountWhileFocused(WidgetTester tester) async {
@@ -130,6 +140,12 @@ void main() {
               .overrideWith((_) => Stream.value(const [])),
           projectTagsProvider.overrideWith((_) => Stream.value(seeded.projects)),
           contextTagsProvider.overrideWith((_) => Stream.value(seeded.contexts)),
+          // The Sublist row reads the Sublists the user has, one more live
+          // row stream. It is stubbed like the others above, for the same
+          // reason.
+          tagsByTypeProvider(sublistTagType)
+              .overrideWith((_) => Stream.value(const [])),
+          syncedPreferencesProvider.overrideWith(_EmptyPreferences.new),
           contextTagsWithCountProvider.overrideWith((_) => Stream.value([
                 for (final t in seeded.contexts)
                   TagWithCount(tag: t, count: 0),
