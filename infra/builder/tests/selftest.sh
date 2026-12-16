@@ -109,6 +109,9 @@ vm "$JB --no-sync --timeout-minutes 08 -- 'exit 3'" </dev/null >/dev/null 2>&1; 
 # A caller that stalls mid-upload is cut off by the time limit and frees the lock.
 ( echo -n x; sleep 30 ) | vm "$TJB -- true" >/dev/null 2>&1; check "stalled upload -> 124" 124 $?
 vm "$JB --no-sync --wait 5 -- true" </dev/null >/dev/null 2>&1; check "stalled upload releases the lock" 0 $?
+# A broken archive is not a time-limit stop: it must not exit 124.
+echo "not a tar archive" | vm "$TJB -- true" >/dev/null 2>&1; rc=$?
+if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then check "broken archive is not 124" 1 1; else check "broken archive is not 124" 1 0; fi
 # A build that ends on its own, whatever the watchdog is doing, returns its own code.
 vm "$JB --no-sync -- 'sleep 0; exit 5'" </dev/null >/dev/null 2>&1; check "quick build exit passthrough" 5 $?
 

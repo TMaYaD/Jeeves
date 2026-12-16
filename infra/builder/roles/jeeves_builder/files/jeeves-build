@@ -273,9 +273,12 @@ if [ "$SYNC" = 1 ]; then
   rm -rf "$STAGE"
   mkdir -p "$STAGE"
   # Bounded by the watchdog: a caller that stalls mid-upload must not hold the lock.
-  if ! tar -xf - -C "$STAGE"; then
-    echo "jeeves-build: the upload did not finish within the ${TIMEOUT_MINUTES}-minute time limit (or was broken); nothing ran" >&2
-    exit 124
+  # A failed extract keeps tar's own status; cleanup turns it into 124 only if the time limit fired.
+  extract_rc=0
+  tar -xf - -C "$STAGE" || extract_rc=$?
+  if [ "$extract_rc" -ne 0 ]; then
+    echo "jeeves-build: the upload did not finish (time limit of ${TIMEOUT_MINUTES} minutes, or a broken archive); nothing ran" >&2
+    exit "$extract_rc"
   fi
   if [ ! -d "$STAGE/app" ]; then
     echo "jeeves-build: stream has no app/ directory; send the repository root" >&2
