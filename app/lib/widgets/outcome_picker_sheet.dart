@@ -238,8 +238,11 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
       );
       // Whether the title is taken is asked of every open Outcome, not only
       // of the ones on offer: an Outcome the caller leaves out still carries
-      // its title.
-      titleTaken = await db.todoDao.openOutcomeTitled(query) != null;
+      // its title. Only the callers that offer to make a new Outcome need to
+      // know, and the others keep their one query.
+      titleTaken = widget.offerNewOutcome
+          ? await db.todoDao.openOutcomeTitled(query) != null
+          : false;
     } catch (_) {
       if (!mounted || token != _searchToken) return;
       setState(() {
