@@ -180,6 +180,38 @@ void main() {
       expect(container.read(eveningShutdownProvider).heldNewOutcomeTimes, isEmpty);
     });
 
+    test('a successful close names no typed title as unsaved', () async {
+      await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdNewOutcomeTime('Call the plumber', 45);
+
+      final result = await notifier.closeDay();
+
+      expect(
+        result.unsavedDurations,
+        isEmpty,
+        reason: 'the minutes the user stated were written, so nothing is '
+            'named as not saved',
+      );
+    });
+
+    test('a title the close did not write is named as unsaved', () async {
+      // The entry belongs to the session it was stated in. Another session
+      // is closed, so the close never made its Outcome and never wrote its
+      // stint: the minutes are named as not saved.
+      final stated = await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdNewOutcomeTime('Call the plumber', 45);
+      await db.focusSessionDao.closeSession(sessionId: stated);
+      await _openSessionWith(db, []);
+
+      final result = await notifier.closeDay();
+
+      expect(result.unsavedDurations.values, ['Call the plumber']);
+      expect(await db.select(db.timeLogs).get(), isEmpty,
+          reason: 'the stint belonged to the session that was closed before');
+    });
+
     test('a retried closeDay makes no second Outcome', () async {
       // An Outcome with no Action and no title: there is nothing to put the
       // minutes on, and none can be minted for it. Its stint refuses the

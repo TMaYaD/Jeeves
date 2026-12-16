@@ -208,6 +208,14 @@ void main() {
       await tester.tap(find.text('Close Day'));
       await settleWithRealAsync(tester);
 
+      // The minutes were written, so nothing is named as not saved.
+      expect(
+        find.textContaining('was not saved'),
+        findsNothing,
+        reason: 'the time the user stated was written, so the close names '
+            'nothing',
+      );
+
       // The typed title is an Outcome now: on Next, with the time the user
       // stated written on it.
       final outcomes = await tester.runAsync(() => db.select(db.todos).get());

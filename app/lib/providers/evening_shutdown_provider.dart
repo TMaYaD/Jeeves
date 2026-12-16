@@ -1104,6 +1104,11 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     // The Outcomes whose typed duration was not written, and whether the
     // session the ritual was for is gone — the review was not saved at all.
     final unsavedDurationOutcomeIds = <String>{};
+    // The typed-in titles whose minutes were not written, keyed by the id
+    // the Outcome they name carries. A title the user typed has no Outcome
+    // in the store to take a name from, so the title itself is the name the
+    // user knows it by.
+    final unsavedNewOutcomeEntries = <String, HeldNewOutcomeTime>{};
     var sessionMissing = false;
     if (session != null && !sessionChanged && session.endedAt == null) {
       // Derived fresh from the live store at commit time and never stored, so
@@ -1231,6 +1236,15 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       // gone, or it was completed on another device, or it carries no Action
       // to hold the stint. The review is saved, but not whole.
       unsavedDurationOutcomeIds.addAll(result.unsavedDurationOutcomeIds);
+      // The minutes the close wrote are not named. The minutes it did not
+      // write are: an entry the close skipped, because it belongs to
+      // another session, so this close never made its Outcome and never
+      // wrote its stint. An id the DAO names is named already, through
+      // _displayNameOf.
+      for (final entry in state.heldNewOutcomeTimes.values) {
+        if (newOutcomeMinutes.containsKey(entry.outcomeId)) continue;
+        unsavedNewOutcomeEntries[entry.outcomeId] = entry;
+      }
     } else if (session != null && !sessionChanged) {
       // The session this performance is for is closed: it was closed on
       // another device, or a sync brought its close in, while the ritual was
@@ -1260,6 +1274,11 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       unsavedDurationOutcomeIds
         ..addAll(state.heldLoggedMinutesByOutcomeId.keys)
         ..addAll(state.heldOffPlanTimes.keys);
+      // A typed-in title has no Outcome in the store to take a name from,
+      // so the title itself is the name the user knows it by.
+      for (final entry in state.heldNewOutcomeTimes.values) {
+        unsavedNewOutcomeEntries[entry.outcomeId] = entry;
+      }
     }
     final unsavedDurations = <String, String>{};
     for (final id in unsavedDurationOutcomeIds) {
@@ -1267,7 +1286,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     }
     // A title the user typed has no Outcome yet, so the store knows no name
     // for it: the title itself is the name the user knows it by.
-    for (final entry in state.heldNewOutcomeTimes.values) {
+    for (final entry in unsavedNewOutcomeEntries.values) {
       unsavedDurations[entry.outcomeId] = entry.title;
     }
 
