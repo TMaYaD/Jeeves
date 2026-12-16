@@ -1334,6 +1334,24 @@ void main() {
       expect(state.reviewNav.index, 1);
     });
 
+    test('recordNextActionReviewAndAdvance records the saved phrase and '
+        'advances', () async {
+      final id = await insertStaleTask();
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.advanceStep(); // intro (0) → Clarify Inbox (1)
+      await notifier.advanceStep(); // Clarify Inbox (1) → Review Tasks (2)
+
+      // The route has landed: the user saved a new phrase.
+      await db.todoDao.setCurrentActionText(id, 'Write the report');
+
+      await notifier.recordNextActionReviewAndAdvance(id);
+
+      final state = container.read(focusSessionPlanningProvider);
+      expect(state.reviewNav.index, 1);
+      expect(state.reviewActions[0]?.kind, ReviewActionKind.updateNextAction);
+      expect(state.reviewActions[0]?.actionText, 'Write the report');
+    });
+
     test('advancing into Review Tasks records which snapshot items are Stale',
         () async {
       final staleId = await insertStaleTask();

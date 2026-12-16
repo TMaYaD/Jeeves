@@ -1643,6 +1643,21 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
   void recordReviewActionAndAdvance(ReviewActionRecord record) =>
       _recordAndAdvance(record);
 
+  /// Records the next-action review and advances, reading the Outcome's
+  /// current Action for the phrase.
+  ///
+  /// The route has landed by the time this runs - a blank save falls back to
+  /// the Outcome's title rather than skipping the write - so the phrase the
+  /// user saved is on the Outcome and can be read back for the in-session
+  /// record.
+  Future<void> recordNextActionReviewAndAdvance(String outcomeId) async {
+    final current = await _db.actionDao.getCurrentAction(outcomeId);
+    recordReviewActionAndAdvance(ReviewActionRecord(
+      kind: ReviewActionKind.updateNextAction,
+      actionText: current?.actionText.trim(),
+    ));
+  }
+
   // ---- Ritual lifecycle ------------------------------------------------------
 
   /// Opens a new [FocusSession] with the pending task list.
