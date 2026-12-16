@@ -41,6 +41,7 @@ import 'package:jeeves/widgets/project_picker.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/tag_text.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -165,6 +166,9 @@ Future<void> _tapNextAction(WidgetTester tester) async {
 /// synchronously and hangs the isolate hard enough that even the per-test
 /// timeout can't fire. Bounded pumping is the same tactic the tag-editing
 /// group's controlled streams use for the Outcome path.
+///
+/// It only pumps frames, so a row the widget writes is read after
+/// `drainRealAsync`, not after this.
 Future<void> _pumpFrames(WidgetTester tester, {int frames = 40}) async {
   for (var i = 0; i < frames; i++) {
     await tester.pump(const Duration(milliseconds: 50));
@@ -678,6 +682,7 @@ void main() {
       await held.up();
       await _pumpFrames(tester, frames: 5);
 
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull,
           reason: 'no verdict may start beside the Habit save');
       expect(await db.captureDao.outcomeIdsForCapture('x'), isEmpty,
@@ -693,6 +698,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester, frames: 10);
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNotNull);
     }
 
@@ -1057,6 +1063,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       final outcomeIds = await db.captureDao.outcomeIdsForCapture('x');
       expect(outcomeIds, hasLength(1));
       final outcomeId = outcomeIds.single;
@@ -1084,6 +1091,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       // Clarifying a Capture *creates* an Outcome rather than flipping a
       // column (ADR-0006): exactly one, linked back and routed.
       final outcomeIds = await db.captureDao.outcomeIdsForCapture('x');
@@ -1115,6 +1123,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       // Cancel is not a blank save: nothing is minted, nothing is stamped and
       // the host is never told to advance.
       expect(await db.captureDao.outcomeIdsForCapture('x'), isEmpty);
@@ -1140,6 +1149,7 @@ void main() {
       await _pumpFrames(tester, frames: 10);
 
       expect(find.byType(NextActionDialog), findsNothing);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('x'), isEmpty);
       expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull);
     });
@@ -1168,6 +1178,7 @@ void main() {
       await _pumpFrames(tester);
 
       expect(fired, [ProcessAction.nextActionDialog]);
+      await drainRealAsync(tester);
       expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
       expect((await db.actionDao.getCurrentAction('o1'))?.actionText,
           'Plan party');
@@ -1190,6 +1201,7 @@ void main() {
       await _scrollAndTap(tester, 'Discard Capture');
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       // Discarding a Capture is a stamp-only verdict, not a created-then-
       // trashed Outcome. Nothing lands on the Trash List, which stays a
       // record of Outcomes.
@@ -1215,6 +1227,7 @@ void main() {
       await _scrollAndTap(tester, 'Already done');
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       // A Capture that is already finished becomes a completed Outcome: one
       // Outcome, its Completion recorded, and no Action — there is no next
       // step left to take.
@@ -1293,6 +1306,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId =
           (await db.captureDao.outcomeIdsForCapture('racy')).single;
       expect(await _joinedTagIds(db, outcomeId), contains('c1'));
@@ -1314,6 +1328,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId =
           (await db.captureDao.outcomeIdsForCapture('hinted')).single;
       expect(await _joinedTagIds(db, outcomeId), contains('c1'),
@@ -1454,6 +1469,7 @@ void main() {
       ));
       await _pumpFrames(tester, frames: 5);
 
+      await drainRealAsync(tester);
       // The Outcome has a current Action, so the Place and the time are here.
       actions.add(await db.actionDao.getCurrentAction('o1'));
       await _pumpFrames(tester, frames: 5);
@@ -1476,6 +1492,7 @@ void main() {
 
       // The verdict the dialog asked for still lands.
       expect(fired, [ProcessAction.nextActionDialog]);
+      await drainRealAsync(tester);
       expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
     });
   });
@@ -1995,6 +2012,7 @@ void main() {
       // something this card can know, or needs to.
       await db.captureDao
           .updateFields('x', title: 'Buy oat milk', notes: 'Barista');
+      await drainRealAsync(tester);
       feed.add(await db.captureDao.getCapture('x'));
       await _pumpFrames(tester, frames: 5);
 
@@ -2020,6 +2038,7 @@ void main() {
 
       await db.captureDao
           .updateFields('x', title: 'Buy oat milk', notes: 'Barista');
+      await drainRealAsync(tester);
       feed.add(await db.captureDao.getCapture('x'));
       await _pumpFrames(tester, frames: 5);
 
@@ -2063,6 +2082,7 @@ void main() {
 
       await db.todoDao
           .updateFields('t', title: 'Buy oat milk', energyLevel: 'low');
+      await drainRealAsync(tester);
       feed.add(await db.todoDao.getTodo('t'));
       await _pumpFrames(tester, frames: 5);
 
@@ -2176,6 +2196,7 @@ void main() {
       );
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect((await _rawTodoRow(db, 't')).energyLevel, isNull);
 
       // Second order: the write also has to move `_lastSavedEnergy`, or the
@@ -2221,6 +2242,7 @@ void main() {
         'High',
       );
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect((await _rawTodoRow(db, 't')).priority, 1);
 
       // Tapping the selected level again takes it away.
@@ -2230,6 +2252,7 @@ void main() {
         'High',
       );
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect((await _rawTodoRow(db, 't')).priority, isNull);
 
       // A Priority arriving from sync shows, because the field is clean —
@@ -2354,6 +2377,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('x')).single;
       expect((await _rawTodoRow(db, outcomeId)).title, 'Buy oat milk');
       expect((await _rawCaptureRow(db, 'x')).title, 'Buy milk',
@@ -2569,6 +2593,7 @@ void main() {
 
       expect(titleText(tester), 'Buy oat milk');
       expect(notesText(tester), 'Barista recommends it');
+      await drainRealAsync(tester);
       // …and still nothing was written to the row on the way through.
       expect((await _rawCaptureRow(db, 'x')).title, 'Buy milk');
     });
@@ -2691,6 +2716,7 @@ void main() {
       // only where the baseline itself is observable, in
       // clarify_retention_test.dart.
       await db.captureDao.updateFields('x', title: 'Buy soy milk');
+      await drainRealAsync(tester);
       feed.add(await db.captureDao.getCapture('x'));
       await _pumpFrames(tester, frames: 5);
 
@@ -3200,6 +3226,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('wf709');
       expect(row?.lastClarifiedAt, todo.lastClarifiedAt,
           reason: 'the route and the Action commit together or not at all');
@@ -3251,6 +3278,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('ph')).single;
       expect(await db.todoDao.getPersonTagIdsForTodo(outcomeId), {'alice'});
     });
