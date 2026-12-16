@@ -719,6 +719,69 @@ class SyncClient {
     return opId;
   }
 
+  /// Author a removal that is re-asserted at the clock of the link it removes.
+  ///
+  /// A repair that drops a link must not stamp the removal with *now*. The
+  /// removal says "this link is gone", and the link's own clock is when it was
+  /// last asserted — so a removal stamped with the repairer's fresh clock would
+  /// also say "and nothing after this ever happened", burying a later
+  /// assignment made on another device while the repair was in flight.
+  ///
+  /// So the removal carries two clocks: the op's own fresh clock (when this
+  /// repair happened) and the removed link's clock (what the removal is
+  /// about). A class-4 op is what can carry both — `tombstone_hlc` is the field
+  /// a class-1 op has no room for, and [guardOpClassShape] fences it to class 4
+  /// so the format stays unambiguous.
+  ///
+  /// **The tombstone clock must be strictly older than the op's own.** A
+  /// removal re-asserted at its own clock or later claims no history at all, so
+  /// it is refused rather than authored. The receivers' guards check only the
+  /// op-level clock, so the author is the one place that stops a re-asserted
+  /// clock from being newer than the op that carries it.
+  ///
+  /// [capture]'s discipline to the letter — round-trip the payload through the
+  /// receive path's own codec, run the receive path's own guards, *then* sign —
+  /// with one guard more: [guardOpClassShape] at class 4, so a removal no peer
+  /// would apply is a thrown [SyncRejection] here rather than an op every peer
+  /// quarantines. It does not reconcile, the same as [capture]: a removal
+  /// removes a link, and no domain row is left to duplicate.
+  Future<String> captureReassertedTombstone({
+    required String collection,
+    required String entityId,
+    required Hlc tombstoneClock,
+    Hlc? clock,
+  }) async {
+    final opClock = clock ?? _clock.send();
+    if (!(tombstoneClock < opClock)) {
+      throw ArgumentError.value(
+        tombstoneClock,
+        'tombstoneClock',
+        'a removal re-asserted at a clock that is not older than the op\'s own '
+            '($opClock) is not a removal of that link',
+      );
+    }
+    final payload = OpPayload(
+      collection: collection,
+      entityId: entityId,
+      hlc: opClock,
+      tombstone: true,
+      tombstoneHlc: tombstoneClock,
+    );
+    final wireBytes = payload.encode();
+    final decoded = OpPayload.decode(parseBody(frameBody(wireBytes)));
+    guardOpClassShape(decoded, opClass: opClassCompaction);
+    _reducer.guardPayload(decoded, authorMemberIdHex: identity.memberIdHex);
+    final opId = await _authorAndQueue(
+      opClass: opClassCompaction,
+      payload: wireBytes,
+      keyEpoch: await epochFloor(),
+    );
+    final affected =
+        await _reducer.apply(decoded, authorMemberIdHex: identity.memberIdHex);
+    await projector?.project(affected);
+    return opId;
+  }
+
   /// Author this Workspace's former-key writes again under this device's key.
   ///
   /// A device that enrolled again under a new key holds two authors' rows in
