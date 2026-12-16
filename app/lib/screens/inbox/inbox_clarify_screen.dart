@@ -21,11 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../models/habit_commitment.dart' show habitDayKey;
-import '../../providers/auth_provider.dart';
-import '../../providers/clock_provider.dart';
-import '../../providers/database_provider.dart';
-import '../../services/habit_from_capture.dart';
+import '../../providers/habit_actions_provider.dart';
 import '../habits/habit_routes.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
@@ -72,16 +68,11 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
   /// The exit is a separate hook ([_afterHabitMade]) because the card has to
   /// drop this Capture's retained draft before the host leaves.
   Future<String?> _makeHabit({required String title, String? notes}) async {
-    final now = ref.read(clockProvider)();
-    return makeHabitFromCapture(
-      ref.read(databaseProvider),
-      captureId: widget.captureId,
-      title: title,
-      notes: notes,
-      userId: ref.read(currentUserIdProvider),
-      today: habitDayKey(now),
-      now: now,
-    );
+    return ref.read(habitActionsProvider).makeFromCapture(
+          captureId: widget.captureId,
+          title: title,
+          notes: notes,
+        );
   }
 
   /// Replaces this screen with the new Habit's detail, so one Back from the

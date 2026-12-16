@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/daos/habit_dao.dart';
 import '../models/habit_commitment.dart';
 import '../models/place_area.dart';
+import '../services/habit_from_capture.dart';
 import '../widgets/place_pin_sheet.dart' show PinChoice;
 import 'auth_provider.dart';
 import 'clock_provider.dart';
@@ -117,6 +118,42 @@ class HabitActions {
       }
       return id;
     });
+  }
+
+  /// Makes a Habit from the Inbox Capture [captureId], in one transaction.
+  ///
+  /// The Habit carries the Capture's Area and Labels and the Capture is
+  /// stamped clarified, so it leaves the Inbox. The clock is read once and
+  /// the Habit's day is derived from that reading.
+  ///
+  /// Throws [CaptureNotFoundError] when the Capture is gone or already
+  /// clarified, and an [ArgumentError] for a blank or too long [title].
+  /// Either way nothing is written.
+  Future<String> makeFromCapture({
+    required String captureId,
+    required String title,
+    String? notes,
+    HabitCommitmentDraft commitment = defaultNewHabitCommitment,
+    HabitAnchorKind anchorKind = HabitAnchorKind.none,
+    String? anchorPartOfDay,
+    String? anchorClockTime,
+    String? anchorHabitId,
+  }) {
+    final now = _now;
+    return makeHabitFromCapture(
+      _ref.read(databaseProvider),
+      captureId: captureId,
+      title: title,
+      notes: notes,
+      userId: _userId,
+      today: habitDayKey(now),
+      now: now,
+      commitment: commitment,
+      anchorKind: anchorKind,
+      anchorPartOfDay: anchorPartOfDay,
+      anchorClockTime: anchorClockTime,
+      anchorHabitId: anchorHabitId,
+    );
   }
 
   /// Changes only the fields passed, keeping the rest as the store holds them
