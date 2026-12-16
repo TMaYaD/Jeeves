@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/new_outcome_draft.dart';
 import '../../models/plan_capacity.dart';
 import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
@@ -17,6 +18,7 @@ import '../../widgets/outcome_row.dart';
 import '../../widgets/select_all_checkbox.dart';
 import '../common/filter_sidebar.dart';
 import '../common/tag_cloud.dart';
+import '../task_detail/new_outcome_screen.dart';
 
 /// "Add to Today's Plan": the deliberate way to put one or more Outcomes on the
 /// open session's Plan (issue #700). The capacity note is advisory; adding is
@@ -81,6 +83,42 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     }
   }
 
+  /// Opens the create state of the Outcome detail page on the term the user
+  /// searched for, and puts the Outcome it holds on the open session's Plan.
+  ///
+  /// The user's ticks go on the Plan too, in the same write and before the
+  /// new Outcome: the search hid nothing of their selection, so their
+  /// selection is not silently dropped.
+  ///
+  /// Backing out of the create state writes nothing, so the screen stays as
+  /// it was — the search and the ticks where they were.
+  Future<void> _create(FocusSession session, List<String> tickedIds) async {
+    if (_adding) return;
+    // The term as the user typed it: trimmed, and with its case kept.
+    final term = _searchController.text.trim();
+    final draft = await context.push<NewOutcomeDraft>(
+      NewOutcomeScreen.location(term),
+    );
+    if (draft == null || !mounted) return;
+    setState(() => _adding = true);
+    try {
+      await ref.read(databaseProvider).focusSessionDao.createOutcomeOnPlan(
+            sessionId: session.id,
+            draft: draft,
+            alsoAddTaskIds: tickedIds,
+            now: ref.read(clockProvider)(),
+          );
+      if (mounted) context.pop();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _adding = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't add that to today's plan.")),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(activeSessionProvider).value;
@@ -101,6 +139,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final filteredOffNextPool =
         ref.watch(addToPlanFilteredOffNextPoolProvider).value ?? const <Todo>[];
     final searching = _query.isNotEmpty;
+    // The term as the user typed it: trimmed, and with its case kept. The
+    // search query is lowercased, so it cannot carry the label.
+    final searchTerm = _searchController.text.trim();
     final nextRows = filteredNextPool
         .where((t) =>
             !planIds.contains(t.id) &&
@@ -207,6 +248,21 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
       );
     }
 
+    /// The row that creates the Outcome the search found nothing for. It is
+    /// not an Outcome, so it carries no tick: Select all ignores it.
+    Widget createRow(FocusSession session) {
+      return OutcomeRow(
+        key: const Key('add_to_plan_create_row'),
+        title: 'Create "$searchTerm"',
+        priority: null,
+        framed: true,
+        borderColor: const Color(0xFF2563EB),
+        leading: const Icon(Icons.add, color: Color(0xFF2563EB)),
+        onTap: () =>
+            _create(session, selectedOutcomes.map((t) => t.id).toList()),
+      );
+    }
+
     final selectionCount = selectedOutcomes.length;
     final confirmLabel = selectionCount == 0
         ? 'Add'
@@ -275,7 +331,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      if (nextRows.isEmpty && offNext.isEmpty)
+                      if (nextRows.isEmpty && offNext.isEmpty && !searching)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 24),
                           child: Text('Nothing else to add.'),
@@ -292,6 +348,11 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                         ...offNext
                             .map((c) => row(c.todo, reasonLabel: c.reason.label)),
                       ],
+                      // The create row comes last, so the Outcomes the user
+                      // can add today come before the one they would have to
+                      // create. While there is a search, it replaces the
+                      // empty list rather than sitting under it.
+                      if (searching) createRow(session),
                     ],
                   ),
                 ),
