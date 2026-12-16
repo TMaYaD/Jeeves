@@ -374,6 +374,44 @@ void main() {
       expect(rows.single.disposition, 'rollover',
           reason: 'the Disposition the ritual decided stands');
     });
+
+    test('an Outcome that joined the surface after the review was taken gets '
+        'a leave Disposition', () async {
+      final actionId = await seedOutcome('X');
+      final sessionId = await openSession([_plan]);
+      final engagedEnd = _t0.add(const Duration(minutes: 10));
+      // The Outcome was engaged off-Plan during the session — a stint that
+      // arrived through sync while the ritual was open — so it is on the
+      // Review surface, and the review decided nothing about it.
+      await db.into(db.timeLogs).insert(TimeLogsCompanion(
+            id: const Value('engaged-1'),
+            userId: const Value(_userId),
+            taskId: const Value('X'),
+            actionId: Value(actionId),
+            startedAt: Value(_t0.toIso8601String()),
+            endedAt: Value(engagedEnd.toIso8601String()),
+            focusSessionId: Value(sessionId),
+          ));
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {},
+        offPlanLoggedMinutes: const {'X': 30},
+        now: _close,
+      );
+
+      // Every Outcome on the Review surface leaves the session with a
+      // Disposition, and surface membership is not proof of one: the review
+      // never offered this Outcome, so it is 'leave'.
+      final rows = await dispositions();
+      expect(rows, hasLength(1));
+      expect(rows.single.taskId, 'X');
+      expect(rows.single.disposition, 'leave');
+
+      final planRows = await db.select(db.focusSessionTasks).get();
+      expect(planRows.map((r) => r.taskId), isNot(contains('X')),
+          reason: 'the Outcome does not join the Plan');
+    });
   });
 
   group('an open stint in the session', () {

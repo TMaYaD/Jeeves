@@ -1176,11 +1176,9 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       // (issue #1349). Each entry becomes one closed stint on that Outcome's
       // current Action, attributed to this session.
       //
-      // An Outcome already on the Review surface — engaged during the session,
-      // or on the Plan — keeps the Disposition the ritual decided for it, and
-      // the Plan is never grown from an off-Plan stint (ADR-0002). An Outcome
-      // that was on neither is 'leave': it was never planned and stays off the
-      // Plan.
+      // Every non-completed Outcome on the Review surface leaves the session
+      // with a Disposition (CONTEXT.md § Disposition), and the Plan is never
+      // grown from an off-Plan stint (ADR-0002).
       for (final entry in offPlanLoggedMinutes.entries) {
         if (entry.value <= 0) continue;
         if (planTaskIds.contains(entry.key)) {
@@ -1209,7 +1207,6 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
           unsavedDurationOutcomeIds.add(entry.key);
           continue;
         }
-        final wasOnSurface = surfaceTaskIds.contains(entry.key);
         final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
           outcomeId: entry.key,
           minutes: entry.value,
@@ -1227,12 +1224,27 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         }
         wroteOffPlanTime = true;
         if (manual.wroteAction) wroteOffPlanAction = true;
-        if (!wasOnSurface) {
+        // The Disposition this Outcome leaves the session with.
+        //
+        // The review's own Disposition for it stands — a choice the user
+        // made, or one the rule implied for a Settled Outcome — and was
+        // written above when the Outcome was already on the surface. An
+        // Outcome the review said nothing about is 'leave': it was never
+        // planned, and a stint is not a Plan.
+        //
+        // Surface membership is not proof of a Disposition. An Outcome can
+        // join the surface after the review was taken — a stint that arrived
+        // through sync while the ritual was open — and carry none, and the
+        // stint written above has just put it on the surface.
+        final decided = dispositions[entry.key];
+        final decidedAbove =
+            decided != null && surfaceTaskIds.contains(entry.key);
+        if (!decidedAbove) {
           await _writeOffPlanDisposition(
             session: session,
             sessionId: sessionId,
             taskId: entry.key,
-            disposition: 'leave',
+            disposition: decided ?? 'leave',
           );
         }
       }
