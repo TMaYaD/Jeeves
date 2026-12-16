@@ -575,23 +575,37 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
           .closeSessionIfNothingToDispose(sessionId: session.id);
       return AllDoneCloseResult(closed: closed);
     }
-    final surface = await _db.focusSessionDao.getReviewSurface(session.id);
-    if (surface.any((todo) => todo.doneAt == null)) {
-      return const AllDoneCloseResult();
-    }
     // A refused close closed nothing: the session is still open and the
     // entries are still held, so the user can fix the Outcome and close the
     // day again. The refusal is raised, so the screen can say why.
+    //
+    // The Review surface is checked inside the close's transaction, not here:
+    // an Outcome that joins the surface between this read and the close — a
+    // stint that arrived through sync — would otherwise be left behind
+    // without its Disposition (CONTEXT.md § Disposition). The close refuses
+    // with [UnfinishedSurfaceRefused] and nothing is written, so the full
+    // ritual is the way on.
     //
     // A session that is no longer open refuses the close with
     // [SessionAlreadyClosed], and a session that changed under the ritual
     // refuses it in the result: nothing was written to either, so the full
     // ritual is the way on.
-    final result = await closeDay(sessionId: session.id);
-    return AllDoneCloseResult(
-      closed: !result.sessionChanged,
-      unsavedDurations: result.unsavedDurations,
-    );
+    try {
+      final result = await closeDay(
+        sessionId: session.id,
+        requireCompletedSurface: true,
+      );
+      return AllDoneCloseResult(
+        closed: !result.sessionChanged,
+        unsavedDurations: result.unsavedDurations,
+      );
+    } on UnfinishedSurfaceRefused {
+      // The Review surface holds an Outcome that is not completed: it needs
+      // a Disposition, and this close has no review to give it one. Nothing
+      // was written, the session is still open and the entries are still
+      // held. The full ritual is the way on.
+      return const AllDoneCloseResult();
+    }
   }
 
   /// The Outcome ids on the Review surface of the session this performance is
@@ -951,6 +965,13 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// back, the session stays open, and the entries stay held, so the user
   /// can fix the Outcome and try again.
   ///
+  /// [requireCompletedSurface] asks for a close that has no review to give:
+  /// the close refuses while the session's Review surface holds an Outcome
+  /// that is not completed, because such an Outcome needs a Disposition and
+  /// only the full ritual gives it one. The refusal is raised as
+  /// [UnfinishedSurfaceRefused], the close rolls back with it, and nothing is
+  /// written.
+  ///
   /// A duration is written only with a choice made in the review being
   /// written. A duration whose Outcome the user did not choose again — the
   /// choice belonged to a session that has been replaced — is named as not
@@ -963,7 +984,11 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// Day hands it over, and the next attempt names those Outcomes again —
   /// writing nothing, because they were written already or never had
   /// anywhere to go.
-  Future<CloseDayResult> closeDay({DateTime? now, String? sessionId}) async {
+  Future<CloseDayResult> closeDay({
+    DateTime? now,
+    String? sessionId,
+    bool requireCompletedSurface = false,
+  }) async {
     // Read before the first await: the shutdown's own shape — who launched it,
     // and when the day ends — has to be known before the reads that depend on
     // it, and the live provider this rule also drives is auto-disposed and
@@ -1095,6 +1120,10 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         // as the Disposition it carries — and only the stints held against
         // this session, so one day's work never lands on another's session.
         offPlanLoggedMinutes: _offPlanMinutesFor(session.id),
+        // A close that has no review to give can only close a session whose
+        // Review surface holds nothing unfinished, and the check belongs
+        // inside the transaction that closes the session.
+        requireCompletedSurface: requireCompletedSurface,
         now: now,
       );
       // A duration that had nowhere to go was not written: the Outcome is

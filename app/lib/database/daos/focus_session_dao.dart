@@ -90,6 +90,30 @@ class SessionAlreadyClosed implements Exception {
   String toString() => 'SessionAlreadyClosed($sessionId)';
 }
 
+/// The session's Review surface holds an Outcome that is not completed, and
+/// the close has no Disposition to give it.
+///
+/// Every non-completed Outcome on the Review surface leaves the session with
+/// a Disposition (CONTEXT.md § Disposition). A close that has no review to
+/// give — the all-done close, where every Outcome was already done — can
+/// therefore only close a session whose surface holds nothing unfinished.
+///
+/// The check runs inside the transaction that closes the session, so an
+/// Outcome that joins the surface between the caller's check and the close
+/// (a stint that arrived through sync) cannot be left behind without its
+/// Disposition. The refusal rolls the close back: the session stays open,
+/// nothing is committed, and the caller sends the user to the full ritual,
+/// which can dispose of that Outcome.
+class UnfinishedSurfaceRefused implements Exception {
+  const UnfinishedSurfaceRefused(this.outcomeIds);
+
+  /// The Outcomes on the Review surface that are not completed.
+  final Set<String> outcomeIds;
+
+  @override
+  String toString() => 'UnfinishedSurfaceRefused($outcomeIds)';
+}
+
 /// What a Close Day commit did to the session it was given.
 ///
 /// A Close Day that closes the session and leaves something out says so here,
@@ -892,6 +916,14 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// session stays open and nothing is committed — so the caller can say so
   /// and the user can fix the Outcome.
   ///
+  /// [requireCompletedSurface] asks for a close that has no review to give:
+  /// it refuses with [UnfinishedSurfaceRefused] while the session's Review
+  /// surface holds an Outcome that is not completed, because such an Outcome
+  /// needs a Disposition and only the full ritual gives it one. The check
+  /// runs inside this transaction, so an Outcome that joins the surface while
+  /// the close is being made is caught too. The refusal rolls the close back
+  /// with it: the session stays open and nothing is committed.
+  ///
   /// A session that is no longer open throws [SessionAlreadyClosed]: the
   /// Dispositions and the stints belong to that session, and nothing may be
   /// written onto a session that has already ended. The refusal rolls the
@@ -933,6 +965,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     Map<String, DeferredActionTime> deferredTimes = const {},
     Map<String, int> loggedMinutes = const {},
     Map<String, int> offPlanLoggedMinutes = const {},
+    bool requireCompletedSurface = false,
     DateTime? now,
   }) async {
     final tsInstant = (now ?? DateTime.now()).toUtc();
@@ -1005,6 +1038,29 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       final engagedTaskIds =
           engagedRows.map((r) => r.read<String>('task_id')).toSet();
       final surfaceTaskIds = {...planTaskIds, ...engagedTaskIds};
+
+      // A close that has no review to give can only close a session whose
+      // Review surface holds nothing unfinished: an unfinished Outcome needs
+      // a Disposition, and only the full ritual gives it one (CONTEXT.md
+      // § Disposition).
+      //
+      // The check is here, inside the transaction that closes the session,
+      // and not in the caller: an Outcome that joins the surface between the
+      // caller's check and this close — a stint that arrived through sync —
+      // would otherwise leave the session closed over an Outcome that never
+      // got its Disposition. The refusal rolls the close back, so the session
+      // stays open, nothing is committed, and the caller sends the user to
+      // the full ritual.
+      if (requireCompletedSurface) {
+        final surface = await getReviewSurface(sessionId);
+        final unfinished = surface
+            .where((outcome) => outcome.doneAt == null)
+            .map((outcome) => outcome.id)
+            .toSet();
+        if (unfinished.isNotEmpty) {
+          throw UnfinishedSurfaceRefused(unfinished);
+        }
+      }
 
       // Persist dispositions to the correct home (Review-surface members only).
       for (final entry in dispositions.entries) {
