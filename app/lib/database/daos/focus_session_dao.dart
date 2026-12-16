@@ -8,6 +8,8 @@ import 'package:uuid/enums.dart' show Namespace;
 
 import '../../sync/collection_codecs.dart';
 import '../../sync/ids.dart' show focusSessionTaskIdFor;
+import '../../models/new_outcome_draft.dart';
+import '../../models/routing_kind.dart';
 import '../../models/time_choice.dart';
 import '../../models/time_context.dart';
 import '../gtd_database.dart';
@@ -446,6 +448,76 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         }
       }
       return added;
+    });
+  }
+
+  /// Creates a new Outcome from [draft] and puts it on the open session
+  /// [sessionId]'s Plan, in one transaction (issue #1358).
+  ///
+  /// The write path behind the `Create "<term>"` row on "Add to Today's Plan":
+  /// the
+  /// Outcome is created on Next, with no Capture and no provenance link, and
+  /// joins the Plan marked as added during the day at [now]. The write is
+  /// offline-first like any other: it authors ops, so it syncs normally.
+  ///
+  /// [alsoAddTaskIds] are the Outcomes the user had ticked. They join the
+  /// Plan first, in the order given, so the new Outcome lands last and the
+  /// ticks are not silently dropped.
+  ///
+  /// Throws [ArgumentError] for a blank title and [StateError] for a session
+  /// that is not open, writing nothing in either case.
+  ///
+  /// Returns the new Outcome's id.
+  Future<String> createOutcomeOnPlan({
+    required String sessionId,
+    required NewOutcomeDraft draft,
+    List<String> alsoAddTaskIds = const [],
+    String? outcomeId,
+    DateTime? now,
+  }) async {
+    final title = draft.title.trim();
+    if (title.isEmpty) {
+      throw ArgumentError.value(
+        draft.title,
+        'title',
+        'An Outcome needs a title before it can be created',
+      );
+    }
+    final notes = draft.notes?.trim();
+    final addedAt = (now ?? DateTime.now()).toUtc();
+    final id = outcomeId ?? uuid.v4();
+    return attachedDatabase.capturing(() async {
+      final session = await _requireOpenSession(sessionId);
+      // The effort values land on the Outcome columns first, so the Action
+      // the routing mints reads them from the Outcome.
+      await attachedDatabase.todoDao.insertOutcome(
+        id: id,
+        title: title,
+        userId: session.userId,
+        notes: notes == null || notes.isEmpty ? null : notes,
+        energyLevel: draft.energyLevel,
+        timeEstimate: draft.timeEstimateMinutes,
+        dueDate: draft.dueDate,
+        priority: draft.priority,
+        now: addedAt,
+      );
+      // The Outcome lands on Next, and its current Action mirrors the title
+      // (the title-as-action fallback), so Now has a next move to show.
+      await attachedDatabase.todoDao.applyRouting(
+        id,
+        to: RoutingKind.nextAction,
+        actionTextIfActionless: title,
+        now: addedAt,
+      );
+      for (final taskId in alsoAddTaskIds) {
+        await addOutcomeToPlan(
+          sessionId: sessionId,
+          taskId: taskId,
+          now: addedAt,
+        );
+      }
+      await addOutcomeToPlan(sessionId: sessionId, taskId: id, now: addedAt);
+      return id;
     });
   }
 
