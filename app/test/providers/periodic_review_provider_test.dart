@@ -509,4 +509,98 @@ void main() {
       expect(sublistLastReviewedAtUtc(prefs, 's1'), isNotNull);
     });
   });
+
+  group('the review completion', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+    late _RecordingSyncedPreferences preferences;
+    var now = DateTime.utc(2026, 12, 14, 12);
+
+    setUp(() async {
+      db = GtdDatabase(NativeDatabase.memory());
+      preferences = _RecordingSyncedPreferences();
+      container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+        syncedPreferencesProvider.overrideWith(() => preferences),
+      ]);
+      await container.read(syncedPreferencesProvider.future);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    /// A Sublist the user made, with one Outcome waiting in it.
+    Future<void> sublistWithOutcome() async {
+      await db.tagDao.upsertTag(
+        TagsCompanion(
+          id: Value('s1'),
+          name: Value('Movies'),
+          type: const Value('sublist'),
+          userId: const Value('local'),
+        ),
+      );
+      await db.into(db.todos).insert(TodosCompanion(
+            id: Value('movie1'),
+            title: Value('movie1'),
+            userId: const Value('local'),
+            intent: const Value('maybe'),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+      await db.tagDao.setSublistOfOutcome('movie1', 'local', 's1');
+    }
+
+    test('is written with the Sublist stamps, in one write', () async {
+      await sublistWithOutcome();
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.loadSomedaySnapshot();
+      await notifier.completeReview();
+
+      expect(preferences.setCalls, isEmpty,
+          reason: 'the review is written in one go, not key by key');
+      expect(preferences.setManyCalls, hasLength(1));
+      final written = preferences.setManyCalls.single;
+      expect(
+        written.keys,
+        containsAll([
+          'periodic_review_last_completed_at',
+          'periodic_review_last_session_finished_at',
+          sublistLastReviewedAtKey('s1'),
+        ]),
+        reason: 'the Sublist the review held is stamped with the completion',
+      );
+      expect(written[sublistLastReviewedAtKey('s1')],
+          written['periodic_review_last_completed_at'],
+          reason: 'the Sublist stamp and the review completion share an instant');
+    });
+  });
+}
+
+/// Synced preferences that remember how they were written, so a test can see
+/// that a set of keys went in together.
+class _RecordingSyncedPreferences extends SyncedPreferencesNotifier {
+  final List<String> setCalls = [];
+  final List<Map<String, dynamic>> setManyCalls = [];
+  final Map<String, dynamic> values = <String, dynamic>{};
+
+  @override
+  Future<SyncedPreferences> build() async => SyncedPreferences(Map.of(values));
+
+  @override
+  Future<void> set(String key, dynamic value) async {
+    setCalls.add(key);
+    values[key] = value;
+    state = AsyncData(SyncedPreferences(Map.of(values)));
+  }
+
+  @override
+  Future<void> setMany(Map<String, dynamic> entries) async {
+    setManyCalls.add(Map.of(entries));
+    values.addAll(entries);
+    state = AsyncData(SyncedPreferences(Map.of(values)));
+  }
 }

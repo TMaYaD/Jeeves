@@ -91,10 +91,8 @@ void main() {
     await appA.read(syncedPreferencesProvider.future);
     await appB.read(syncedPreferencesProvider.future);
 
-    await stampSublistsReviewed(
-        appA.read(syncedPreferencesProvider.notifier),
-        ['books'],
-        DateTime.utc(2026, 12, 16, 9));
+    await appA.read(syncedPreferencesProvider.notifier).setMany(
+        sublistReviewStamps(['books'], DateTime.utc(2026, 12, 16, 9)));
     await workspace.syncAll();
     await pumpEventQueue();
 

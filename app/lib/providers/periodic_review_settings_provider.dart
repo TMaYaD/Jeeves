@@ -188,13 +188,28 @@ class PeriodicReviewSettingsNotifier
     );
   }
 
-  /// Stamps the current UTC timestamp as the last completion. The cross-
-  /// device LWW + tombstone semantics from synced-prefs ensure all devices
-  /// suppress the banner on their next sync.
-  Future<void> completeReview() async {
-    final stamp = ref.read(clockProvider)().toUtc().toIso8601String();
-    await syncedPrefs(ref).set(_kLastCompletedAtKey, stamp);
-    await syncedPrefs(ref).set(_kLastSessionFinishedAtKey, stamp);
+  /// Stamps [at] as the last completion, and writes [alsoStamps] with it.
+  ///
+  /// The completion and the Sublists the review held go in one write: a
+  /// Sublist stamped as reviewed without the review being recorded as
+  /// complete would stay out of the next reviews, with no completed review to
+  /// explain it. Every key in the write carries the same instant, so the
+  /// stamps cannot disagree about when the review happened. The cross-device
+  /// LWW + tombstone semantics from synced-prefs ensure all devices suppress
+  /// the banner on their next sync.
+  ///
+  /// [at] is the instant the review completed; it defaults to now.
+  Future<void> completeReview({
+    DateTime? at,
+    Map<String, String> alsoStamps = const {},
+  }) async {
+    final stamp =
+        (at ?? ref.read(clockProvider)()).toUtc().toIso8601String();
+    await syncedPrefs(ref).setMany({
+      _kLastCompletedAtKey: stamp,
+      _kLastSessionFinishedAtKey: stamp,
+      ...alsoStamps,
+    });
   }
 
   /// Stamps the current UTC timestamp as the last finished session. A partial

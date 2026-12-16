@@ -1165,12 +1165,17 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     // an interval from today. The set is the one the snapshot loaded, so a
     // Sublist that fell due later in the sitting is not stamped without
     // having been shown.
-    await stampSublistsReviewed(
-      ref.read(syncedPreferencesProvider.notifier),
-      state.somedayHeldSublistIds,
-      ref.read(clockProvider)().toUtc(),
+    //
+    // The stamps go in with the review's own completion, in one write: a
+    // Sublist stamped as reviewed without the review being recorded as
+    // complete would stay out of the next reviews, with no completed review
+    // to explain it. One instant for the whole write, so the stamps and the
+    // completion cannot disagree about when the review happened.
+    final now = ref.read(clockProvider)().toUtc();
+    await settings.completeReview(
+      at: now,
+      alsoStamps: sublistReviewStamps(state.somedayHeldSublistIds, now),
     );
-    await settings.completeReview();
     await finishSession();
   }
 

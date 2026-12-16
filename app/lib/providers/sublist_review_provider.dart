@@ -150,19 +150,17 @@ Future<void> setSublistReviewEveryWeeks(
   await preferences.set(sublistReviewEveryWeeksKey(tagId), everyWeeks);
 }
 
-/// Stamps the Sublists a completed Weekly Review held as reviewed.
+/// The last-review stamps for [tagIds], every one of them at [nowUtc].
 ///
-/// One write for the whole sitting, so a review that held several Sublists
-/// does not write several times over.
-Future<void> stampSublistsReviewed(
-  SyncedPreferencesNotifier preferences,
+/// The stamps are values, not a write: the review's completion and the
+/// stamps of the Sublists it held belong in one write, so a Sublist is never
+/// stamped as reviewed without the review being recorded as complete.
+Map<String, String> sublistReviewStamps(
   Iterable<String> tagIds,
   DateTime nowUtc,
-) async {
-  final ids = tagIds.toSet();
-  if (ids.isEmpty) return;
+) {
   final stamp = nowUtc.toUtc().toIso8601String();
-  await preferences.setMany({
-    for (final id in ids) sublistLastReviewedAtKey(id): stamp,
-  });
+  return {
+    for (final id in tagIds.toSet()) sublistLastReviewedAtKey(id): stamp,
+  };
 }

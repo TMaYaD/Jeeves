@@ -185,8 +185,8 @@ void main() {
     test('a completed review stamps the Sublists it held', () async {
       final notifier = _FakeSyncedPreferences();
 
-      await stampSublistsReviewed(
-          notifier, ['s1', 's2'], DateTime.utc(2026, 12, 16, 9));
+      await notifier.setMany(
+          sublistReviewStamps(['s1', 's2'], DateTime.utc(2026, 12, 16, 9)));
 
       expect(notifier.values[sublistLastReviewedAtKey('s1')],
           '2026-12-16T09:00:00.000Z');
@@ -199,7 +199,8 @@ void main() {
     test('a review that held no Sublist writes nothing', () async {
       final notifier = _FakeSyncedPreferences();
 
-      await stampSublistsReviewed(notifier, const [], DateTime.utc(2026, 12, 16));
+      await notifier.setMany(
+          sublistReviewStamps(const [], DateTime.utc(2026, 12, 16)));
 
       expect(notifier.values, isEmpty);
     });
