@@ -81,7 +81,11 @@ DateTime? sublistLastReviewedAtUtc(SyncedPreferences prefs, String tagId) {
 ///   falls on or after the local day of the last review plus 7×N days.
 ///
 /// The days are calendar days, not instants: a review done on Sunday evening
-/// and the next one four Sundays later in the morning is four weeks.
+/// and the next one four Sundays later in the morning is four weeks. So the
+/// due day is counted with the calendar, and not by adding hours — across a
+/// daylight-saving change a day is not always 24 hours long, and adding
+/// hours would move the due day by an hour, so a Sublist could miss the
+/// review it is due for, or come back an hour early.
 bool isSublistReviewDue({
   required int everyWeeks,
   required DateTime? lastReviewedAtUtc,
@@ -91,7 +95,8 @@ bool isSublistReviewDue({
   if (everyWeeks == kSublistReviewWeekly) return true;
   if (lastReviewedAtUtc == null) return true;
   final lastDay = localDayOf(lastReviewedAtUtc.toLocal());
-  final dueDay = lastDay.add(Duration(days: 7 * everyWeeks));
+  final dueDay =
+      DateTime(lastDay.year, lastDay.month, lastDay.day + 7 * everyWeeks);
   return !reviewDayLocal.isBefore(dueDay);
 }
 
