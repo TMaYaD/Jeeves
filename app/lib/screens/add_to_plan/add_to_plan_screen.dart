@@ -94,13 +94,21 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
   /// it was — the search and the ticks where they were.
   Future<void> _create(FocusSession session, List<String> tickedIds) async {
     if (_adding) return;
+    // The guard goes up before the push: a second tap on the Create row
+    // must not open a second create screen.
+    setState(() => _adding = true);
     // The term as the user typed it: trimmed, and with its case kept.
     final term = _searchController.text.trim();
     final draft = await context.push<NewOutcomeDraft>(
       NewOutcomeScreen.location(term),
     );
-    if (draft == null || !mounted) return;
-    setState(() => _adding = true);
+    if (draft == null) {
+      // The user backed out: nothing was written, so the row can be tapped
+      // again.
+      if (mounted) setState(() => _adding = false);
+      return;
+    }
+    if (!mounted) return;
     try {
       await ref.read(databaseProvider).focusSessionDao.createOutcomeOnPlan(
             sessionId: session.id,

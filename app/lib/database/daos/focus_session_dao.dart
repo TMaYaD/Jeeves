@@ -455,9 +455,8 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// [sessionId]'s Plan, in one transaction (issue #1358).
   ///
   /// The write path behind the `Create "<term>"` row on "Add to Today's Plan":
-  /// the
-  /// Outcome is created on Next, with no Capture and no provenance link, and
-  /// joins the Plan marked as added during the day at [now]. The write is
+  /// the Outcome is created on Next, with no Capture and no provenance link,
+  /// and joins the Plan marked as added during the day at [now]. The write is
   /// offline-first like any other: it authors ops, so it syncs normally.
   ///
   /// [alsoAddTaskIds] are the Outcomes the user had ticked. They join the

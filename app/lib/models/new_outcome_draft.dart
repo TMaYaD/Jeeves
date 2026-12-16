@@ -42,23 +42,4 @@ class NewOutcomeDraft {
 
   /// The due date, or null when the user picked none.
   final DateTime? dueDate;
-
-  /// A copy of this draft with [title] replaced.
-  NewOutcomeDraft copyWith({
-    String? title,
-    String? notes,
-    OutcomePriority? priority,
-    String? energyLevel,
-    int? timeEstimateMinutes,
-    DateTime? dueDate,
-  }) {
-    return NewOutcomeDraft(
-      title: title ?? this.title,
-      notes: notes ?? this.notes,
-      priority: priority ?? this.priority,
-      energyLevel: energyLevel ?? this.energyLevel,
-      timeEstimateMinutes: timeEstimateMinutes ?? this.timeEstimateMinutes,
-      dueDate: dueDate ?? this.dueDate,
-    );
-  }
 }
