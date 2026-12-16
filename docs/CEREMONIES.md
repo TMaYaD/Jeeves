@@ -125,78 +125,77 @@ duplicated into each Trigger.
   the re-clarify prompt: a **Time context** on the Outcome's current Action, or
   **Someday/Maybe**. With no current Action there is nothing to time, so only
   Someday/Maybe is offered.
-- A Time context leaves the Outcome on Next with the `leave` Disposition;
-  Someday/Maybe gives it `maybe`. Both are held until Close Day, so going back
-  and choosing again replaces them and leaves nothing behind. A **Time spent**
-  typed on the card is held with the choice the same way, and Close Day writes
-  it as one closed stint on the Outcome's Action. A Done writes its own minutes
-  at once, so minutes held with an earlier choice go with it, not written a
-  second time. For what the values mean,
+- A Time context leaves the Outcome on Next with the `leave` Disposition: a time
+  gates Next and no other List, so one left on Someday/Maybe would never come
+  back at the hour the user chose. Someday/Maybe gives it `maybe`. Both are held
+  until Close Day, so going back and choosing again replaces them and leaves
+  nothing behind. A **Time spent** typed on the card is held with the choice the
+  same way, and Close Day writes it as one closed stint on the Outcome's Action.
+  A Done writes its own minutes at once, so minutes held with an earlier choice
+  go with it, not a second stint. For what the values mean,
   [CONTEXT.md § Engagement](../CONTEXT.md#engagement).
 - **A duration with nowhere to go is reported, not dropped.** A duration is
   written only with a choice the user made in the review being written: the
   held minutes have no stint to land in when the Outcome was completed on
-  another device, or carries no Action and no name to mint one from, or is not
-  on the Review surface of the session being closed, or was not chosen in that
-  review. The Close Day step names the Outcomes whose time was not saved. A
-  review that could not be written, because the session changed under the
-  ritual, is not recorded as done: the Close Day step says so and offers to
-  go back to Review, where the choices are made again. The minutes the user
-  typed stay held and come back with the card; the Dispositions do not come
-  back ([CONTEXT.md § Disposition](../CONTEXT.md#engagement)).
+  another device, carries no Action and no name to mint one from, is not on the
+  Review surface of the session being closed, or was not chosen in that review.
+  The Close Day step names the Outcomes whose time was not saved. A review that
+  could not be written, because the session changed under the ritual, is not
+  recorded as done: the Close Day step says so and offers to go back to Review.
+  The minutes the user typed stay held and come back with the card; the
+  Dispositions do not come back
+  ([CONTEXT.md § Disposition](../CONTEXT.md#engagement)).
 - **A closed session cannot be written to.** Closed elsewhere, or by a sync
   while the ritual was open here, the review has nowhere to go: the close
-  refuses, the entries stay held, and Close Day offers the way out, not
-  another attempt.
+  refuses, the entries stay held, and the step offers the way out, not another
+  close.
 - **The day can end when there is nowhere left to write.** A Close Day that
   follows one that could not write the review, with still no session open,
-  names the held minutes it cannot place and ends the day. A day that could not
-  be recorded keeps the naming: the report is kept until the next Close Day,
-  which names those Outcomes again and writes nothing a second time.
-- A Time context brings a Someday/Maybe Outcome back to Next: a time gates
-  Next and no other List, so one left on Someday/Maybe would never come back
-  at the hour the user chose.
+  names the held minutes it cannot place and ends the day, and keeps the
+  naming until the next Close Day, which names those Outcomes again and writes
+  nothing a second time.
 
 ## The anything-else question in Evening Shutdown
 
 - **The question.** "Did you work on anything else today?" is asked after
-  Resolve Unfinished, before the habit step. The question is asked on every
-  day the ritual runs, and on a day with nothing left to resolve it is the
-  first step of the ritual.
+  Resolve Unfinished, before the habit step — on every day the ritual runs,
+  and on a day with nothing left to resolve as its first step.
 - **Logging a stint.** "Yes, log time" opens the Outcome picker and then the
   time sheet. The picker leaves out the Outcomes already on the Review surface
-  ([CONTEXT.md § Engagement](../CONTEXT.md#engagement)). The entry is
-  **held**, not written: it joins the ritual's state and waits for Close
-  Day, like the Dispositions and the held Defer times.
+  ([CONTEXT.md § Engagement](../CONTEXT.md#engagement)). The entry is **held**,
+  not written: it waits for Close Day, like the Dispositions and held Defer
+  times.
 - **Answering.** "No" ends the question, and the ritual goes on to the habit
-  step or to Close Day. The question stays up while entries are held, and an
-  entry can be taken back from it.
+  step or Close Day. The question stays up while entries are held, and an
+  entry can be taken back.
 - **What Close Day writes.** Each held stint is written as one closed TimeLog
   against the current Action of the Outcome the user named, attributed to the
   session being closed. The Outcome takes a `leave` Disposition, and the Plan
   is never grown from it
-  ([ADR-0002](adr/0002-plan-as-commitment-not-auto-growing.md)). A stint with
-  no Action to hold it refuses the close: nothing is written, the session
-  stays open, and the Outcome can be fixed and the day closed again.
+  ([ADR-0002](adr/0002-plan-as-commitment-not-auto-growing.md)). An Outcome
+  with no current Action gets one minted from its name, so only a stint with no
+  Action and no name to mint one from refuses the close: nothing is written,
+  the session stays open, and the Outcome can be fixed and the day closed again.
 - **A day with nothing left to resolve.** When every Outcome on the Review
   surface is done — or the Plan was empty and nothing was engaged off-Plan —
   ending the session from Now opens the question alone: no Review, no Resolve
   Unfinished, no Close Day screen. The habit step follows it when the closing
-  day has open Habits, and the session closes as soon as the last step is
-  answered.
+  day has open Habits, and the session closes as soon as it is answered.
+- **The close on that path** runs on the answer and locks the entries while it
+  saves. It has no Close Day screen to report on: the minutes it could not write
+  are named in the step, and a refusal offers the way out.
 
 ## Habits in Evening Shutdown
 
 - **The day being closed** is the local day the open FocusSession started, so
-  after midnight it is yesterday. Check-ins made in the ritual count for that day.
+  after midnight it is yesterday. Check-ins made in the ritual count for it.
 - **The habit step** comes after Resolve Unfinished and lists the Habits for that
   day with no Check-in yet (a measurable Habit below its target is still open). A
   Habit left alone gets no Check-in. With nothing open the step is not shown and
   the step count says so.
 - **Habits only.** The habit step follows the anything-else question on a day
-  with nothing left to resolve: ending the session from Now shows the question
-  and then the habit step, and closes the session after it. Back from the habit
-  step goes to the question.
+  with nothing left to resolve, and closes the session after it. Back from the
+  habit step goes to the question.
 
 ## Triggers
 
