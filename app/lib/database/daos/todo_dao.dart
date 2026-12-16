@@ -1368,6 +1368,35 @@ AND ${nextPersonArmSql('todos')}''';
     ).get().then((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
+  /// The open Outcome whose title is exactly [title] — ignoring case and outer
+  /// spaces — or null when there is none.
+  ///
+  /// The check behind "the user typed a title that names no Outcome": a title
+  /// that already belongs to a live Outcome is that Outcome's title, not a new
+  /// one's. Case and outer spaces are ignored because they are how the same
+  /// title gets typed twice.
+  ///
+  /// Only live Outcomes count: trashed ones (`intent = 'trash'`) and achieved
+  /// ones (`done_at IS NOT NULL`) are not open, so a title the user threw away
+  /// or already finished does not stand in the way of a new Outcome.
+  ///
+  /// The exclusions a caller passes to [searchOutcomesByTitle] do not apply
+  /// here: this answers "does this title name an Outcome at all", and an
+  /// Outcome the caller will not offer still carries its title.
+  Future<Todo?> openOutcomeTitled(String title) {
+    final term = title.trim();
+    if (term.isEmpty) return Future.value(null);
+    return customSelect(
+      'SELECT ${todoProjectionSql('todos')} FROM todos '
+      'WHERE lower(trim(todos.title)) = lower(trim(?)) '
+      'AND todos.done_at IS NULL '
+      "AND (todos.intent IS NULL OR todos.intent != 'trash') "
+      'LIMIT 1',
+      variables: [Variable(term)],
+      readsFrom: {todos, actions},
+    ).getSingleOrNull().then((r) => r == null ? null : todos.map(r.data));
+  }
+
   /// One-shot snapshot of tasks needing re-clarification: Stale or Actionless
   /// per spec.
   ///
