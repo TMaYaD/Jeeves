@@ -130,28 +130,25 @@ duplicated into each Trigger.
 
 - **Defer** on Resolve Unfinished offers the same two ways to put work aside as
   the re-clarify prompt: a **Time context** on the Outcome's current Action, or
-  **Someday/Maybe**. With no current Action there is nothing to time, so only
-  Someday/Maybe is offered.
+  **Someday/Maybe**. With no current Action, only Someday/Maybe is offered.
 - A Time context leaves the Outcome on Next with the `leave` Disposition: a time
   gates Next and no other List, so one on Someday/Maybe would never come back at
   the hour the user chose. Someday/Maybe gives it `maybe`. Both are held
   until Close Day, so going back and choosing again replaces them and leaves
-  nothing behind. A **Time spent** typed on the card is held with the choice the
-  same way, and Close Day writes it as one closed stint on the Outcome's Action.
-  A Done writes its own minutes at once, so minutes held with an earlier choice
-  go with it, not a second stint. For what the values mean,
+  nothing behind. A **Time spent** typed on the card is held with the choice,
+  and Close Day writes it as one closed stint on the Action. A Done writes its
+  own minutes at once, so minutes held with an earlier choice go with it, not a
+  second stint. For what the values mean,
   [CONTEXT.md § Engagement](../CONTEXT.md#engagement).
 - **A duration with nowhere to go is reported, not dropped.** A duration is
-  written only with a choice the user made in the review being written: the
-  held minutes have no stint to land in when the Outcome was completed on
-  another device, carries no Action and no name to mint one from, is not on the
-  Review surface of the session being closed, or was not chosen in that review.
-  The Close Day step names the Outcomes whose time was not saved. A review that
-  could not be written, because the session changed under the ritual, is not
-  recorded as done: the Close Day step says so and offers to go back to Review.
-  The minutes the user typed stay held and come back with the card; the
-  Dispositions do not come back
-  ([CONTEXT.md § Disposition](../CONTEXT.md#engagement)).
+  written only with a choice made in the review being written: the held
+  minutes have no stint to land in when the Outcome was completed on another
+  device, carries no Action to hold one, or is not on the Review surface of
+  the session being closed. The Close Day step names the Outcomes whose time
+  was not saved. A review the session changed under is not recorded as done:
+  the Close Day step says so and offers to go back to Review. The minutes the
+  user typed stay held and come back with the card; the Dispositions do not
+  come back ([CONTEXT.md § Disposition](../CONTEXT.md#engagement)).
 - **A closed session cannot be written to.** Closed elsewhere, or by a sync while
   the ritual was open, the review has nowhere to go: the close refuses, the
   entries stay held, and the step offers the way out.
@@ -164,35 +161,29 @@ duplicated into each Trigger.
 ## The anything-else question in Evening Shutdown
 
 - **The question.** "Did you work on anything else today?" is asked after Resolve
-  Unfinished, before the habit step, and is the first step on a day with
-  nothing left to resolve.
+  Unfinished, and is the first step on a day with nothing left to resolve.
 - **Logging a stint.** "Yes, log time" opens the Outcome picker, then the time
   sheet. The picker leaves out the Outcomes on the Review surface
   ([CONTEXT.md § Engagement](../CONTEXT.md#engagement)). The entry is **held**
-  until Close Day, like Dispositions and Defer times.
-- **A title that names no Outcome.** The picker offers to make one: a title no
-  open Outcome carries is offered as **New Outcome "‹title›"** below the
-  matches, and an Outcome that already exists is always offered first. The
-  entry is held like any other. At Close Day the title becomes a real
-  Outcome — a Capture carrying it, clarified at once into an Outcome on Next
-  whose current Action is the title — and the minutes are written on it the
-  way the others are. It never joins the Plan.
-- **Answering.** "No" ends the question, and the ritual goes on to the habit step
-  or Close Day. The question stays up while entries are held, and an entry can be
-  taken back.
+  until Close Day.
+- **A title that names no Outcome.** The picker offers it as **New Outcome
+  "‹title›"** below the matches, when no open Outcome carries it. At Close Day
+  it becomes an Outcome: a Capture clarified at once into an Outcome on Next,
+  its current Action the title. Its minutes are written like the others'.
+- **Answering.** "No" ends the question; the ritual goes on to the habit step
+  or Close Day. The question stays up while entries are held, and an entry can
+  be taken back.
 - **What Close Day writes.** Each held stint is written as one closed TimeLog
-  against the named Outcome's current Action, in the session closed. The Outcome
+  on the named Outcome's current Action, in the session closed. The Outcome
   takes a `leave` Disposition, and the Plan never grows from it
   ([ADR-0002](adr/0002-plan-as-commitment-not-auto-growing.md)). An Outcome with
   no Action gets one minted from its name; with neither, the close refuses.
-- **A day with nothing left to resolve.** When every Outcome on the Review surface
-  is done, or the Plan was empty, ending the session from Now opens it alone: no
-  Review, no Resolve Unfinished, no Close Day screen. The habit step follows when
-  Habits are open.
-- **The close on that path** runs on the answer, locking the entries while it
-  saves. It has no Close Day screen: it names the minutes it could not write,
-  and a refusal offers the way out. If an unfinished Outcome joined the
-  Review surface since, the close refuses and the full ritual opens.
+- **A day with nothing left to resolve.** When every Outcome on the Review
+  surface is done, or the Plan was empty, ending the session from Now opens it
+  alone: no Review, no Resolve Unfinished, no Close Day screen. That close runs
+  on the answer, locking the entries while it saves. It names the minutes it
+  could not write, and a refusal offers the way out; if an unfinished Outcome
+  joined the Review surface since, it refuses and the full ritual opens.
 
 ## Habits in Evening Shutdown
 
