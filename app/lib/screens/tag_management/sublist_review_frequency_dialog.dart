@@ -56,6 +56,12 @@ class _SublistReviewFrequencyDialogState
   /// Whether the stored frequency has been read yet.
   bool _readStored = false;
 
+  /// Whether the user has chosen in this dialog.
+  ///
+  /// A choice the user made is theirs: the stored frequency arriving late
+  /// must not overwrite it.
+  bool _userChose = false;
+
   @override
   void initState() {
     super.initState();
@@ -101,7 +107,10 @@ class _SublistReviewFrequencyDialogState
     final preferences = ref.watch(syncedPreferencesProvider).value;
     if (preferences != null && !_readStored) {
       _readStored = true;
-      _selectStored(preferences);
+      // The stored frequency only opens the dialog on the Sublist's own
+      // choice. A choice the user made while the preferences were still
+      // loading is kept.
+      if (!_userChose) _selectStored(preferences);
     }
 
     return AlertDialog(
@@ -114,12 +123,18 @@ class _SublistReviewFrequencyDialogState
             _ChoiceTile(
               label: 'Every week',
               selected: _choice == _ReviewChoice.weekly,
-              onTap: () => setState(() => _choice = _ReviewChoice.weekly),
+              onTap: () => setState(() {
+                _userChose = true;
+                _choice = _ReviewChoice.weekly;
+              }),
             ),
             _ChoiceTile(
               label: 'Every N weeks',
               selected: _choice == _ReviewChoice.everyNWeeks,
-              onTap: () => setState(() => _choice = _ReviewChoice.everyNWeeks),
+              onTap: () => setState(() {
+                _userChose = true;
+                _choice = _ReviewChoice.everyNWeeks;
+              }),
             ),
             Padding(
               padding: const EdgeInsets.only(left: 16, right: 8, bottom: 8),
@@ -139,7 +154,10 @@ class _SublistReviewFrequencyDialogState
             _ChoiceTile(
               label: 'Never',
               selected: _choice == _ReviewChoice.never,
-              onTap: () => setState(() => _choice = _ReviewChoice.never),
+              onTap: () => setState(() {
+                _userChose = true;
+                _choice = _ReviewChoice.never;
+              }),
             ),
           ],
         ),
