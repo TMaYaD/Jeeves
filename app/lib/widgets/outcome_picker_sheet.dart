@@ -3,6 +3,10 @@
 ///
 /// The sheet writes nothing: it answers with the Outcome the user picked, and
 /// the surface that opened it decides what happens next.
+///
+/// Offered the new-Outcome row as well (#1350), the sheet still writes
+/// nothing: a title that names no Outcome leaves it as [PickedNewOutcome], and
+/// the surface that opened it decides what becomes of it.
 library;
 
 import 'package:flutter/material.dart';
@@ -14,6 +18,30 @@ import '../providers/database_provider.dart';
 const _labelGray = Color(0xFF9CA3AF);
 const _textGray = Color(0xFF6B7280);
 
+/// What the picker answered.
+///
+/// Either an Outcome that already exists, or a title the user typed that
+/// names none — the two things the sheet can offer.
+sealed class OutcomePick {
+  const OutcomePick();
+}
+
+/// The user picked an Outcome that already exists.
+class PickedExistingOutcome extends OutcomePick {
+  const PickedExistingOutcome(this.outcome);
+
+  /// The Outcome the user picked.
+  final Todo outcome;
+}
+
+/// The user typed a title that names no Outcome, and offered to make one.
+class PickedNewOutcome extends OutcomePick {
+  const PickedNewOutcome(this.title);
+
+  /// The title the user typed, trimmed.
+  final String title;
+}
+
 /// Opens the picker and answers the Outcome the user picked; null when they
 /// backed out.
 ///
@@ -23,18 +51,50 @@ const _textGray = Color(0xFF6B7280);
 /// [title] is the heading the sheet opens with. The default asks about
 /// adding to an Outcome; a surface that asks a different question names
 /// itself.
+///
+/// The sheet never offers to create an Outcome here — a caller that wants
+/// that offer asks for it with [showOutcomeOrNewPickerSheet].
 Future<Todo?> showOutcomePickerSheet(
   BuildContext context, {
   Set<String> excludedOutcomeIds = const {},
   String title = 'Add to an existing Outcome',
-}) {
-  return showModalBottomSheet<Todo>(
+}) async {
+  final pick = await showModalBottomSheet<OutcomePick>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.white,
     builder: (_) => OutcomePickerSheet(
       excludedOutcomeIds: excludedOutcomeIds,
       title: title,
+    ),
+  );
+  // Only the existing pick can come back: this sheet offers no new Outcome.
+  // The other arm is there for the type, not for a case that can happen.
+  return switch (pick) {
+    PickedExistingOutcome(:final outcome) => outcome,
+    _ => null,
+  };
+}
+
+/// Opens the picker and answers what the user chose: an Outcome that already
+/// exists, or a title that names none and will become one (#1350).
+///
+/// The sheet writes nothing either way: the title leaves here as
+/// [PickedNewOutcome], and the surface that opened it decides what becomes of
+/// it.
+Future<OutcomePick?> showOutcomeOrNewPickerSheet(
+  BuildContext context, {
+  Set<String> excludedOutcomeIds = const {},
+  String title = 'Add to an existing Outcome',
+}) {
+  return showModalBottomSheet<OutcomePick>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    builder: (_) => OutcomePickerSheet(
+      excludedOutcomeIds: excludedOutcomeIds,
+      title: title,
+      offerNewOutcome: true,
     ),
   );
 }
@@ -68,18 +128,50 @@ class OutcomeMatchTile extends StatelessWidget {
   }
 }
 
+/// The row that offers to make an Outcome out of the typed title (#1350).
+///
+/// Shaped like [OutcomeMatchTile] — a leading icon where a match has its
+/// link — so the two read as the same kind of answer.
+class OutcomeNewTile extends StatelessWidget {
+  const OutcomeNewTile({super.key, required this.title, required this.onTap});
+
+  /// The title the user typed, trimmed.
+  final String title;
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      key: const Key('outcome_picker_new'),
+      dense: true,
+      leading: const Icon(Icons.add, size: 18, color: _textGray),
+      title: Text('New Outcome "$title"', style: const TextStyle(fontSize: 14)),
+      onTap: onTap,
+    );
+  }
+}
+
 /// The picker sheet: type, see the Outcomes whose title matches, tap one.
 class OutcomePickerSheet extends ConsumerStatefulWidget {
   const OutcomePickerSheet({
     super.key,
     this.excludedOutcomeIds = const {},
     this.title = 'Add to an existing Outcome',
+    this.offerNewOutcome = false,
   });
 
   final Set<String> excludedOutcomeIds;
 
   /// The heading the sheet opens with.
   final String title;
+
+  /// Whether a title that names no Outcome is offered as a new Outcome
+  /// (#1350).
+  ///
+  /// Off by default: a caller that only wants an existing Outcome should not
+  /// be offered one it did not ask for.
+  final bool offerNewOutcome;
 
   @override
   ConsumerState<OutcomePickerSheet> createState() => _OutcomePickerSheetState();
@@ -90,6 +182,17 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
 
   /// Matches for the current query. Empty until something is typed.
   List<Todo> _matches = const [];
+
+  /// The trimmed query the results belong to.
+  String _query = '';
+
+  /// Whether an open Outcome already carries the query's exact title.
+  ///
+  /// The create row is hidden then: the title is that Outcome's title, not a
+  /// new one's. The check ignores the picker's exclusions — an Outcome the
+  /// caller will not offer still carries its title, and a second Outcome with
+  /// that title is the duplicate the row must not offer.
+  bool _titleTaken = false;
 
   /// Monotonic token for the in-flight search, so a slow query for an earlier
   /// keystroke cannot overwrite the results of a later one.
@@ -115,27 +218,33 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
       if (!mounted) return;
       setState(() {
         _matches = const [];
+        _query = '';
+        _titleTaken = false;
         _failed = false;
         _searched = false;
       });
       return;
     }
     final List<Todo> found;
+    final bool titleTaken;
     try {
-      found = await ref
-          .read(databaseProvider)
-          .todoDao
-          .searchOutcomesByTitle(
-            query,
-            // Excluded in the query, not after it: the search caps its
-            // results, so filtering afterwards could hide every eligible
-            // match behind the excluded ones.
-            excludedIds: widget.excludedOutcomeIds,
-          );
+      final db = ref.read(databaseProvider);
+      found = await db.todoDao.searchOutcomesByTitle(
+        query,
+        // Excluded in the query, not after it: the search caps its
+        // results, so filtering afterwards could hide every eligible
+        // match behind the excluded ones.
+        excludedIds: widget.excludedOutcomeIds,
+      );
+      // Whether the title is taken is asked of every open Outcome, not only
+      // of the ones on offer: an Outcome the caller leaves out still carries
+      // its title.
+      titleTaken = await db.todoDao.openOutcomeTitled(query) != null;
     } catch (_) {
       if (!mounted || token != _searchToken) return;
       setState(() {
         _matches = const [];
+        _titleTaken = false;
         _failed = true;
         _searched = true;
       });
@@ -144,10 +253,20 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
     if (!mounted || token != _searchToken) return;
     setState(() {
       _matches = found;
+      _query = query;
+      _titleTaken = titleTaken;
       _failed = false;
       _searched = true;
     });
   }
+
+  /// Whether the create row is offered: a title was typed, and no open
+  /// Outcome carries it.
+  bool get _canCreateNew =>
+      widget.offerNewOutcome &&
+      _searched &&
+      !_titleTaken &&
+      _query.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -190,23 +309,34 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
                   style: TextStyle(color: _labelGray),
                 ),
               )
-            else if (_searched && _matches.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  'No matching Outcomes',
-                  style: TextStyle(color: _labelGray),
-                ),
-              )
             else
               Flexible(
                 child: SingleChildScrollView(
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // "No matching Outcomes" is an answer only when
+                      // there is nothing else to offer: a title that will
+                      // become an Outcome is an answer too.
+                      if (_searched && _matches.isEmpty && !_canCreateNew)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            'No matching Outcomes',
+                            style: TextStyle(color: _labelGray),
+                          ),
+                        ),
                       for (final match in _matches)
                         OutcomeMatchTile(
                           outcome: match,
-                          onTap: () => Navigator.of(context).pop(match),
+                          onTap: () => Navigator.of(context)
+                              .pop(PickedExistingOutcome(match)),
+                        ),
+                      if (_canCreateNew)
+                        OutcomeNewTile(
+                          title: _query,
+                          onTap: () => Navigator.of(context)
+                              .pop(PickedNewOutcome(_query)),
                         ),
                     ],
                   ),
