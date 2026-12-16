@@ -170,6 +170,13 @@ duplicated into each Trigger.
   sheet. The picker leaves out the Outcomes on the Review surface
   ([CONTEXT.md § Engagement](../CONTEXT.md#engagement)). The entry is **held**
   until Close Day, like Dispositions and Defer times.
+- **A title that names no Outcome.** The picker offers to make one: a title no
+  open Outcome carries is offered as **New Outcome "‹title›"** below the
+  matches, and an Outcome that already exists is always offered first. The
+  entry is held like any other. At Close Day the title becomes a real
+  Outcome — a Capture carrying it, clarified at once into an Outcome on Next
+  whose current Action is the title — and the minutes are written on it the
+  way the others are. It never joins the Plan.
 - **Answering.** "No" ends the question, and the ritual goes on to the habit step
   or Close Day. The question stays up while entries are held, and an entry can be
   taken back.
