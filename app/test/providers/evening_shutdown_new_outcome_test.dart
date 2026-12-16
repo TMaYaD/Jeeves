@@ -229,7 +229,8 @@ void main() {
           .single
           .outcomeId;
 
-      expect(await notifier.closeAfterAllDone(closingDayNow()), isTrue);
+      final close = await notifier.closeAfterAllDone(closingDayNow());
+      expect(close.closed, isTrue);
       expect(await db.focusSessionDao.getActiveSession(), isNull);
 
       final logs = await db.select(db.timeLogs).get();
