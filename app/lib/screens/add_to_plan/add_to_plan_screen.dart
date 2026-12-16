@@ -3,35 +3,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/plan_capacity.dart';
+import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
+import '../../providers/outcome_filter_provider.dart';
 import '../../providers/time_context_provider.dart';
+import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_row.dart';
 import '../../widgets/select_all_checkbox.dart';
-
-/// Next Outcomes (everything in the Next list, whatever its time context).
-final _addToPlanNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
-    (ref) {
-  final followUpDay = ref.watch(followUpDayProvider);
-  return ref
-      .watch(databaseProvider)
-      .todoDao
-      .watchNext(followUpDay: followUpDay);
-});
-
-/// Someday/Maybe and Waiting For Outcomes, offered only through search.
-final _addToPlanOffNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
-    (ref) {
-  final followUpDay = ref.watch(followUpDayProvider);
-  return ref
-      .watch(databaseProvider)
-      .todoDao
-      .watchOffUpNextPlanningCandidates(followUpDay: followUpDay);
-});
+import '../common/filter_sidebar.dart';
+import '../common/tag_cloud.dart';
 
 /// "Add to Today's Plan": the deliberate way to put one or more Outcomes on the
 /// open session's Plan (issue #700). The capacity note is advisory; adding is
@@ -105,13 +90,20 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final planIds = plan.map((t) => t.id).toSet();
     final outsideTimeContext = ref.watch(outsideTimeContextOutcomeIdsProvider);
     final nextPool =
-        ref.watch(_addToPlanNextPoolProvider).value ?? const <Todo>[];
+        ref.watch(addToPlanNextPoolProvider).value ?? const <Todo>[];
     // Watched whatever the search says, so a ticked Someday or Waiting For
     // Outcome keeps its estimate after the search that found it is cleared.
     final offNextPool =
-        ref.watch(_addToPlanOffNextPoolProvider).value ?? const <Todo>[];
+        ref.watch(addToPlanOffNextPoolProvider).value ?? const <Todo>[];
+    // The pools the filter sidebar narrows: the rows on show come from
+    // these, so a filter set here narrows the rows and the search results
+    // alike, the off-Next group included.
+    final filteredNextPool =
+        ref.watch(addToPlanFilteredNextPoolProvider).value ?? const <Todo>[];
+    final filteredOffNextPool =
+        ref.watch(addToPlanFilteredOffNextPoolProvider).value ?? const <Todo>[];
     final searching = _query.isNotEmpty;
-    final nextRows = nextPool
+    final nextRows = filteredNextPool
         .where((t) =>
             !planIds.contains(t.id) &&
             t.doneAt == null &&
@@ -121,7 +113,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final offNext = !searching
         ? const <OffUpNextCandidate>[]
         : [
-            for (final t in offNextPool)
+            for (final t in filteredOffNextPool)
               if (!planIds.contains(t.id) && t.doneAt == null && _matches(t))
                 (
                   todo: t,
@@ -129,7 +121,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                       ? OffUpNextReason.someday
                       : OffUpNextReason.waitingFor,
                 ),
-            for (final t in nextPool)
+            for (final t in filteredNextPool)
               if (!planIds.contains(t.id) &&
                   t.doneAt == null &&
                   outsideTimeContext.contains(t.id) &&
@@ -144,8 +136,10 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
       for (final c in offNext) c.todo.id,
     };
 
-    // Every Outcome that may be ticked, by id, whatever the search says: the
-    // Next pool and the off-Next pool, each minus the Plan and the done.
+    // Every Outcome that may be ticked, by id, whatever the search and the
+    // filter say: the Next pool and the off-Next pool, each minus the Plan
+    // and the done. The pools are the unfiltered ones, so a tick the filter
+    // hides stays, and counts.
     final candidatesById = <String, Todo>{
       for (final t in [...nextPool, ...offNextPool])
         if (!planIds.contains(t.id) && t.doneAt == null) t.id: t,
@@ -223,14 +217,22 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
             : 'Add $selectionCount anyway';
 
     return Scaffold(
-      appBar: AppBar(
-        leading: TextButton(
-          key: const Key('add_to_plan_cancel'),
-          onPressed: () => context.pop(),
-          child: const Text('Cancel'),
+      // The sidebar's filters narrow the rows below, so the sidebar belongs
+      // on this screen.
+      endDrawer: const FilterSidebar(),
+      onEndDrawerChanged: (isOpen) {
+        if (!isOpen) {
+          ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
+        }
+      },
+      appBar: AppTitleBar(
+        title: "Add to Today's Plan",
+        // The way out says what it does: it leaves the screen for Now.
+        leadingTooltip: 'Cancel',
+        onLeadingPressed: () => context.pop(),
+        filter: AppTitleBarFilter(
+          active: ref.watch(outcomeFilterActiveProvider),
         ),
-        leadingWidth: 88,
-        title: const Text("Add to Today's Plan"),
       ),
       body: session == null
           ? const Center(child: Text('No session is open.'))

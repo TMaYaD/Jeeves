@@ -8,6 +8,7 @@ library;
 
 import 'package:jeeves/widgets/outcome_row.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
+import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -33,11 +34,16 @@ import '../test_helpers.dart';
 const _userId = 'local';
 final _sessionStart = DateTime.utc(2026, 11, 16, 8, 0);
 
+/// Seeds the Outcome [id] with its current Action.
+///
+/// [labelId] is the id of the Label the Outcome carries, so a test that
+/// filters on a Label seeds it here.
 Future<void> _insertOutcome(GtdDatabase db, String id,
     {int? estimate,
     String intent = 'next',
     int? priority,
-    String? title}) async {
+    String? title,
+    String? labelId}) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),
@@ -56,6 +62,9 @@ Future<void> _insertOutcome(GtdDatabase db, String id,
     await db.customStatement(
         'UPDATE actions SET time_estimate = ? WHERE outcome_id = ?',
         [estimate, id]);
+  }
+  if (labelId != null) {
+    await db.tagDao.assignTag(id, labelId, _userId);
   }
 }
 
@@ -475,6 +484,53 @@ void main() {
           .onPressed,
       isNull,
     );
+
+    await _dispose(tester);
+  });
+
+  testWidgets('a Label filter narrows the list, and the matching Outcome '
+      'joins the Plan', (tester) async {
+    _useTallSurface(tester);
+    await db.tagDao.upsertTag(TagsCompanion(
+      id: const Value('home'),
+      name: const Value('Home'),
+      type: const Value('context'),
+      userId: const Value(_userId),
+    ));
+    await _insertOutcome(db, 'third', estimate: 25, labelId: 'home');
+    await _openAddScreen(tester, db, now: _sessionStart);
+
+    // Both listed Outcomes are on show, and nothing is filtered.
+    expect(find.byKey(const ValueKey('add_to_plan_row_later')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add_to_plan_row_third')), findsOneWidget);
+
+    // The funnel opens the sidebar, and the Label chip is in it.
+    await tester.tap(find.byKey(appTitleBarFilterKey));
+    await settleWithRealAsync(tester);
+    expect(find.byKey(const Key('filter_sidebar')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tag_chip_home')));
+    await settleWithRealAsync(tester);
+
+    // Close the sidebar, so the rows are reachable.
+    await tester.tapAt(const Offset(20, 300));
+    await settleWithRealAsync(tester);
+
+    // Only the Outcome carrying the Label is listed.
+    expect(find.byKey(const ValueKey('add_to_plan_row_third')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add_to_plan_row_later')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_third')));
+    await tester.pump();
+    expect(find.text('Add 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('add_to_plan_confirm')));
+    await settleWithRealAsync(tester);
+
+    // Back on Now: the Outcome that carried the Label joined the Plan, and
+    // the one that did not did not.
+    expect(_nowRowTitle('Outcome third'), findsOneWidget);
+    expect(find.byType(AddedDuringTheDayTag), findsOneWidget);
+    expect(_nowRowTitle('Outcome later'), findsNothing);
 
     await _dispose(tester);
   });
