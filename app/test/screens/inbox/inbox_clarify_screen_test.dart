@@ -25,6 +25,7 @@ import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/sync/domain_op_capture.dart'
     show RecordingDomainOpCapture;
+import 'package:jeeves/models/sublist_choice.dart';
 import '../../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -273,6 +274,7 @@ class _FailingClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) =>
@@ -300,6 +302,7 @@ class _BlockingClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -316,6 +319,7 @@ class _BlockingClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );
@@ -347,6 +351,7 @@ class _BlockingNmClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -363,6 +368,7 @@ class _BlockingNmClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );

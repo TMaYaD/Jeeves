@@ -197,6 +197,18 @@ void main() {
     expect(await workspace.b.preferences.get('theme'), '"light"');
   });
 
+  test('two devices converge a Sublist\'s review frequency', () async {
+    await workspace.a.preferences
+        .set('someday_sublist_review_every_weeks.s1', '4');
+    await workspace.syncAll();
+    expect(
+      await workspace.b.preferences
+          .get('someday_sublist_review_every_weeks.s1'),
+      '4',
+      reason: 'the frequency one device set is the frequency the peer reads',
+    );
+  });
+
   test('a deletion converges as a tombstone, not as row absence', () async {
     await workspace.a.preferences.set('theme', '"dark"');
     await workspace.a.preferences.set('font', '"serif"');

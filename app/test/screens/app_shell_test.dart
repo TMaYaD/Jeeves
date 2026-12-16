@@ -79,6 +79,8 @@ Widget _buildShellOnly({
       waitingForProvider.overrideWith((_) => Stream.value([])),
       somedayMaybeProvider.overrideWith((_) => Stream.value([])),
       projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+      // The Sublists the drawer lists under Someday/Maybe — none here.
+      orderedSublistsProvider.overrideWithValue(const []),
       contextTagsProvider.overrideWith((_) => Stream.value([])),
       // The filter sidebar mounts on every filtered route, and it reads the
       // tags-with-count stream — stub it so the shell test never opens a

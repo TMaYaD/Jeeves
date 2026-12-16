@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/focus_session_dao.dart' show BypassedOutcome;
+import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/gtd_database.dart';
 import '../models/ceremony_item_cost.dart';
 import '../models/ceremony_sitting_clock.dart';
@@ -35,8 +36,10 @@ import 'database_provider.dart';
 import 'ceremony_item_costs_provider.dart';
 import 'clock_provider.dart';
 import 'periodic_review_ranker.dart';
+import 'sublist_review_provider.dart';
 import 'synced_preferences_provider.dart';
 import 'periodic_review_settings_provider.dart';
+import 'tags_provider.dart' show kSublistOrderPrefKey, orderSublists;
 import 'time_context_provider.dart';
 
 export '../database/gtd_database.dart' show Todo;
@@ -52,6 +55,8 @@ class PeriodicReviewState {
     this.waitingForNav = const SnapshotNav<Todo>(),
     this.nextNav = const SnapshotNav<Todo>(),
     this.somedayNav = const SnapshotNav<Todo>(),
+    this.somedaySublistNames = const {},
+    this.somedayHeldSublistIds = const {},
     this.bypassedPassCounts = const {},
     this.bypassedDeferredCount = 0,
     this.bypassedDecidedIds = const {},
@@ -112,6 +117,23 @@ class PeriodicReviewState {
   final SnapshotNav<Todo> waitingForNav;
   final SnapshotNav<Todo> nextNav;
   final SnapshotNav<Todo> somedayNav;
+
+  /// The Sublist each Outcome in [somedayNav] waits in, by name.
+  ///
+  /// The Weekly Review walks the Someday/Maybe Outcomes list by list: the
+  /// default list first, then each Sublist in the order the user put them in.
+  /// An Outcome in no Sublist has no entry here — it waits on the default
+  /// list.
+  final Map<String, String> somedaySublistNames;
+
+  /// The Sublists this sitting holds: the ones that were due when the
+  /// Someday/Maybe snapshot loaded.
+  ///
+  /// Fixed when the snapshot loads, so a Sublist that becomes due later in
+  /// the sitting is not stamped as reviewed by a review that never showed it.
+  /// A Sublist holding no Outcome is held too: it was due, so its interval
+  /// counts from this review.
+  final Set<String> somedayHeldSublistIds;
 
   /// How many items this review holds: the Captures to clarify plus the
   /// Outcomes to review, Bypassed Outcomes included.
@@ -225,6 +247,8 @@ class PeriodicReviewState {
     SnapshotNav<Todo>? waitingForNav,
     SnapshotNav<Todo>? nextNav,
     SnapshotNav<Todo>? somedayNav,
+    Map<String, String>? somedaySublistNames,
+    Set<String>? somedayHeldSublistIds,
     Map<String, int>? bypassedPassCounts,
     int? bypassedDeferredCount,
     Set<String>? bypassedDecidedIds,
@@ -263,6 +287,9 @@ class PeriodicReviewState {
         waitingForNav: waitingForNav ?? this.waitingForNav,
         nextNav: nextNav ?? this.nextNav,
         somedayNav: somedayNav ?? this.somedayNav,
+        somedaySublistNames: somedaySublistNames ?? this.somedaySublistNames,
+        somedayHeldSublistIds:
+            somedayHeldSublistIds ?? this.somedayHeldSublistIds,
         waitingForPersonTags:
             waitingForPersonTags ?? this.waitingForPersonTags,
         actionTexts: actionTexts ?? this.actionTexts,
@@ -513,12 +540,15 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     _loadingSomedaySnapshot = true;
     state = state.copyWith(clearSomedayLoadError: true);
     try {
-      await ref.read(syncedPreferencesProvider.future);
-      final todos = _uncovered(await _db.todoDao.watchSomedayMaybe().first);
-      final actionTexts = await _db.actionDao
-          .getCurrentActionTexts({for (final t in todos) t.id});
+      final (grouped, sublistNames, heldSublistIds) =
+          await _somedayItemsForReview();
+      final actionTexts = await _db.actionDao.getCurrentActionTexts({
+        for (final t in grouped) t.id,
+      });
       state = state.copyWith(
-        somedayNav: state.somedayNav.withItems(todos),
+        somedayNav: state.somedayNav.withItems(grouped),
+        somedaySublistNames: sublistNames,
+        somedayHeldSublistIds: heldSublistIds,
         actionTexts: {...state.actionTexts, ...actionTexts},
       );
     } catch (e) {
@@ -526,6 +556,84 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     } finally {
       _loadingSomedaySnapshot = false;
     }
+  }
+
+  /// The Someday/Maybe Outcomes this sitting holds, the Sublist each of them
+  /// waits in, and the Sublists the sitting holds.
+  ///
+  /// Every `maybe` Outcome, minus those in a Sublist that is not due on the
+  /// sitting's day. A Sublist that is not due is left out of the review
+  /// altogether: it is in no step, in no estimate, and in no count.
+  ///
+  /// The default list is always in: it has no frequency of its own, so it is
+  /// reviewed in every Weekly Review.
+  ///
+  /// The Sublists the sitting holds are the due ones, empty ones included: a
+  /// Sublist that was due was held, so its interval counts from this review.
+  Future<(List<Todo>, Map<String, String>, Set<String>)>
+      _somedayItemsForReview() async {
+    final preferences = await ref.read(syncedPreferencesProvider.future);
+    final todos = _uncovered(await _db.todoDao.watchSomedayMaybe().first);
+    final links = await _db.tagDao.sublistOfOutcomes({
+      for (final todo in todos) todo.id,
+    });
+    final sublists = await _db.tagDao.tagsByType(sublistTagType);
+    final heldSublistIds = dueSublistIds(
+      sublistIds: sublists.map((sublist) => sublist.id),
+      prefs: preferences,
+      reviewDayLocal: _reviewFollowUpDay,
+    );
+    final due = todos.where((todo) {
+      final sublistId = links[todo.id];
+      return sublistId == null || heldSublistIds.contains(sublistId);
+    }).toList();
+    final (grouped, sublistNames) =
+        _groupedBySublist(due, links: links, sublists: sublists);
+    return (grouped, sublistNames, heldSublistIds);
+  }
+
+  /// The Someday/Maybe Outcomes, grouped by the list they wait on: the
+  /// default list first, then each Sublist in the order the user put them in.
+  ///
+  /// Returns the Outcomes in that order, and the Sublist name for each of
+  /// them. An Outcome in no Sublist has no name: it waits on the default
+  /// list.
+  ///
+  /// The order within a list is the order the list had, so the grouping
+  /// rearranges the lists without rearranging anything inside one.
+  (List<Todo>, Map<String, String>) _groupedBySublist(
+    List<Todo> todos, {
+    required Map<String, String> links,
+    required List<Tag> sublists,
+  }) {
+    if (todos.isEmpty) return (const <Todo>[], const <String, String>{});
+    final storedOrder = ref
+        .read(syncedPreferencesProvider)
+        .value
+        ?.get<List<Object?>>(kSublistOrderPrefKey);
+    final ordered = orderSublists(sublists, storedOrder);
+    final namesById = {for (final sublist in ordered) sublist.id: sublist.name};
+    final groupIndex = <String, int>{
+      for (var i = 0; i < ordered.length; i++) ordered[i].id: i + 1,
+    };
+    final sublistNames = <String, String>{};
+    final groupOf = <String, int>{};
+    for (final todo in todos) {
+      final sublistId = links[todo.id];
+      if (sublistId == null) continue;
+      final name = namesById[sublistId];
+      if (name == null) continue;
+      sublistNames[todo.id] = name;
+      groupOf[todo.id] = groupIndex[sublistId]!;
+    }
+    final grouped = [...todos.indexed]
+      ..sort((a, b) {
+        final groupA = groupOf[a.$2.id] ?? 0;
+        final groupB = groupOf[b.$2.id] ?? 0;
+        if (groupA != groupB) return groupA.compareTo(groupB);
+        return a.$1.compareTo(b.$1);
+      });
+    return ([for (final entry in grouped) entry.$2], sublistNames);
   }
 
   /// Loads every list-driven step's snapshot up front. Called from the
@@ -666,12 +774,16 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// What the open review still holds, read from storage: the Inbox's
   /// unclarified Captures plus the Outcomes not covered since the period
   /// opened.
+  ///
+  /// The Someday/Maybe count leaves out the Sublists that are not due, the
+  /// same ones the review itself leaves out: a count that promised items the
+  /// review will never show would be a lie.
   Future<int> remainingItemCount() async {
     await ref.read(syncedPreferencesProvider.future);
     final captures = await _db.captureDao.watchInbox().first;
     final waiting = _uncovered(await _db.todoDao.watchPersonTagged().first);
     final next = _uncovered(await _db.todoDao.getNextExcludingPersonTagged());
-    final someday = _uncovered(await _db.todoDao.watchSomedayMaybe().first);
+    final (someday, _, _) = await _somedayItemsForReview();
     return captures.length + waiting.length + next.length + someday.length;
   }
 
@@ -1049,7 +1161,21 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// with stale snapshots. Caller is responsible for navigating away.
   Future<void> completeReview() async {
     final settings = ref.read(periodicReviewSettingsProvider.notifier);
-    await settings.completeReview();
+    // The Sublists this sitting held are reviewed now: the next one is due
+    // an interval from today. The set is the one the snapshot loaded, so a
+    // Sublist that fell due later in the sitting is not stamped without
+    // having been shown.
+    //
+    // The stamps go in with the review's own completion, in one write: a
+    // Sublist stamped as reviewed without the review being recorded as
+    // complete would stay out of the next reviews, with no completed review
+    // to explain it. One instant for the whole write, so the stamps and the
+    // completion cannot disagree about when the review happened.
+    final now = ref.read(clockProvider)().toUtc();
+    await settings.completeReview(
+      at: now,
+      alsoStamps: sublistReviewStamps(state.somedayHeldSublistIds, now),
+    );
     await finishSession();
   }
 

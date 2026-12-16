@@ -144,10 +144,14 @@ final waitingListGroupedProvider = StreamProvider<Map<Tag, List<Todo>>>((ref) {
   });
 });
 
-/// Stream of maybe-intent todos (intent = 'maybe', done_at IS NULL).
+/// Stream of the Someday/Maybe Outcomes in the **default list**: the `maybe`
+/// Outcomes in no Sublist.
 ///
 /// Automatically filtered by the sidebar's Labels ([tagFilterProvider]) and by
 /// the sidebar's energy and time-estimate filters.
+///
+/// Someday/Maybe is the default list, so an Outcome in a Sublist is not on it:
+/// that Outcome is on its Sublist's own list ([sublistOutcomesProvider]).
 ///
 /// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
 final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
@@ -155,7 +159,24 @@ final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
   final tagIds = ref.watch(tagFilterProvider);
   final narrow = watchOutcomeFilter(ref);
   return db.todoDao
-      .watchSomedayMaybe(tagIds: tagIds)
+      .watchSomedayDefaultList(tagIds: tagIds)
+      .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
+});
+
+/// Stream of the Outcomes in the Sublist [sublistTagId].
+///
+/// Automatically filtered by the sidebar's Labels ([tagFilterProvider]) and by
+/// the sidebar's energy and time-estimate filters, exactly as Someday/Maybe
+/// is.
+///
+/// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
+final sublistOutcomesProvider =
+    StreamProvider.family<List<Todo>, String>((ref, sublistTagId) {
+  final db = ref.watch(databaseProvider);
+  final tagIds = ref.watch(tagFilterProvider);
+  final narrow = watchOutcomeFilter(ref);
+  return db.todoDao
+      .watchSublistOutcomes(sublistTagId, tagIds: tagIds)
       .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
 });
 

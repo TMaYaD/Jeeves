@@ -28,6 +28,7 @@ kill_caller_during() {
   wait "$client" 2>/dev/null
 }
 JB='env JEEVES_BUILD_TREE=$HOME/jb-selftest/tree JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage $HOME/jb-selftest/jeeves-build'
+SCRATCH_OTHER=$(mktemp -d)
 cd "$REPO"
 pass=0; fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1 (want $2, got $3)"; fail=$((fail+1)); fi; }
@@ -70,5 +71,71 @@ vm "$JB --no-sync --wait 15 -- true" </dev/null >/dev/null 2>&1; check "killed c
 
 # A real exit status still comes back through the job wait.
 vm "$JB --no-sync -- 'exit 7'" </dev/null >/dev/null 2>&1; check "exit code passthrough via job" 7 $?
+
+# Time limit: a build past the limit is stopped with its children, the lock
+# is free afterwards, and the exit code is 124.
+TJB='env JEEVES_BUILD_TIMEOUT_SECONDS=4 JEEVES_BUILD_TREE=$HOME/jb-selftest/tree JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage $HOME/jb-selftest/jeeves-build'
+vm "$TJB --no-sync -- 'sleep 41 & sleep 42; true'" </dev/null >/dev/null 2>&1; check "time limit -> 124" 124 $?
+sleep 1
+vm "$JB --no-sync --wait 5 -- true" </dev/null >/dev/null 2>&1; check "time limit releases the lock" 0 $?
+check "time limit stops the build's children" 0 "$(vm 'pgrep -u "$USER" -f "^sleep 4[12]$" | wc -l' </dev/null | tr -d ' ')"
+vm "$JB --no-sync --timeout-minutes 0 -- true" </dev/null >/dev/null 2>&1; check "--timeout-minutes 0 -> 64" 64 $?
+vm "$JB --no-sync --timeout-minutes 121 -- true" </dev/null >/dev/null 2>&1; check "--timeout-minutes 121 -> 64" 64 $?
+vm "$JB --no-sync --timeout-minutes 5 -- 'exit 3'" </dev/null >/dev/null 2>&1; check "--timeout-minutes accepted, exit passthrough" 3 $?
+
+# Warm-tree pool: a source goes to the copy it differs least from, a source
+# unlike every copy gets a new one, and the least recently used copy goes first.
+POOLJB='env JEEVES_BUILD_POOL=$HOME/jb-selftest/pool JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage JEEVES_BUILD_MAX_TREES=2 JEEVES_BUILD_MIN_FREE_KB=0 JEEVES_BUILD_NEW_TREE_MIN_CHANGES=5 $HOME/jb-selftest/jeeves-build'
+vm 'rm -rf ~/jb-selftest/pool' </dev/null
+git archive --format=tar HEAD | vm "$POOLJB -- 'mkdir -p build && touch build/marker_a'" >/dev/null 2>&1
+git archive --format=tar HEAD | vm "$POOLJB -- 'test -f build/marker_a'" >/dev/null 2>&1; check "pool: same source returns to its copy" 0 $?
+# A different source: HEAD plus enough extra files to pass the new-copy threshold.
+mkdir -p "$SCRATCH_OTHER" && git archive --format=tar HEAD | tar -xf - -C "$SCRATCH_OTHER" && for i in 1 2 3 4 5 6 7 8; do echo "$i" > "$SCRATCH_OTHER/app/selftest_extra_$i.txt"; done
+tar -cf - -C "$SCRATCH_OTHER" . | vm "$POOLJB -- 'test -f selftest_extra_1.txt'" >/dev/null 2>&1; check "pool: unlike source gets its own copy" 0 $?
+check "pool: two copies on disk" 2 "$(vm 'ls -d ~/jb-selftest/pool/*/ | wc -l' </dev/null | tr -d ' ')"
+git archive --format=tar HEAD | vm "$POOLJB -- 'test -f build/marker_a && test ! -f selftest_extra_1.txt'" >/dev/null 2>&1; check "pool: first source finds its copy again" 0 $?
+# A third unlike source evicts the least recently used copy (the extra-files one).
+rm -f "$SCRATCH_OTHER"/app/selftest_extra_*.txt; for i in 1 2 3 4 5 6 7 8; do echo "$i" > "$SCRATCH_OTHER/app/selftest_third_$i.txt"; done
+tar -cf - -C "$SCRATCH_OTHER" . | vm "$POOLJB -- 'test -f selftest_third_1.txt'" >/dev/null 2>&1; check "pool: third unlike source runs" 0 $?
+check "pool: pool stays at its cap" 2 "$(vm 'ls -d ~/jb-selftest/pool/*/ | wc -l' </dev/null | tr -d ' ')"
+git archive --format=tar HEAD | vm "$POOLJB -- 'test -f build/marker_a && test ! -f selftest_third_1.txt'" >/dev/null 2>&1; check "pool: recently used copy survived eviction" 0 $?
+rm -rf "$SCRATCH_OTHER"
+
+# --no-sync with no usage directory yet is "no tree" (65), not a silent crash.
+vm 'rm -rf ~/jb-selftest/pool-empty' </dev/null
+vm "env JEEVES_BUILD_POOL=\$HOME/jb-selftest/pool-empty JEEVES_BUILD_LOCK=\$HOME/jb-selftest/lock \$HOME/jb-selftest/jeeves-build --no-sync -- true" </dev/null >/dev/null 2>&1; check "no usage dir: --no-sync -> 65" 65 $?
+# A zero-padded limit is decimal.
+vm "$JB --no-sync --timeout-minutes 08 -- 'exit 3'" </dev/null >/dev/null 2>&1; check "--timeout-minutes 08 is decimal" 3 $?
+# A caller that stalls mid-upload is cut off by the time limit and frees the lock.
+( echo -n x; sleep 30 ) | vm "$TJB -- true" >/dev/null 2>&1; check "stalled upload -> 124" 124 $?
+vm "$JB --no-sync --wait 5 -- true" </dev/null >/dev/null 2>&1; check "stalled upload releases the lock" 0 $?
+# A broken archive is not a time-limit stop: it must not exit 124.
+echo "not a tar archive" | vm "$TJB -- true" >/dev/null 2>&1; rc=$?
+if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then check "broken archive is not 124" 1 1; else check "broken archive is not 124" 1 0; fi
+# A build that ends on its own, whatever the watchdog is doing, returns its own code.
+vm "$JB --no-sync -- 'sleep 0; exit 5'" </dev/null >/dev/null 2>&1; check "quick build exit passthrough" 5 $?
+
+# Stalled preparation: a copy or sync that hangs is cut off by the time limit
+# too, the lock is free afterwards, and a half-made tree does not stay behind.
+# The shims stand in for a slow disk; they sit first on PATH for this call only.
+vm 'rm -rf ~/jb-selftest/shim ~/jb-selftest/pool-stall && mkdir -p ~/jb-selftest/shim && printf "#!/bin/sh\nexec sleep 61\n" > ~/jb-selftest/shim/rsync && chmod +x ~/jb-selftest/shim/rsync' </dev/null
+STALLJB='env PATH=$HOME/jb-selftest/shim:$PATH JEEVES_BUILD_TIMEOUT_SECONDS=4 JEEVES_BUILD_POOL=$HOME/jb-selftest/pool-stall JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage JEEVES_BUILD_MIN_FREE_KB=0 $HOME/jb-selftest/jeeves-build'
+git archive --format=tar HEAD | vm "$STALLJB -- true" >/dev/null 2>&1; check "stalled sync -> 124" 124 $?
+vm "$JB --no-sync --wait 5 -- true" </dev/null >/dev/null 2>&1; check "stalled sync releases the lock" 0 $?
+check "stalled sync is stopped" 0 "$(vm 'pgrep -u "$USER" -f "^sleep 61$" | wc -l' </dev/null | tr -d ' ')"
+# A copy that fails (disk full) must not leave its half-made tree in the pool.
+vm 'rm -rf ~/jb-selftest/shim ~/jb-selftest/pool-cp && mkdir -p ~/jb-selftest/shim && printf "#!/bin/sh\nmkdir -p \"\$3\"; touch \"\$3/partial\"; exit 1\n" > ~/jb-selftest/shim/cp && chmod +x ~/jb-selftest/shim/cp' </dev/null
+CPJB='env PATH=$HOME/jb-selftest/shim:$PATH JEEVES_BUILD_POOL=$HOME/jb-selftest/pool-cp JEEVES_BUILD_LOCK=$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=$HOME/jb-selftest/stage JEEVES_BUILD_MIN_FREE_KB=0 JEEVES_BUILD_NEW_TREE_MIN_CHANGES=1 $HOME/jb-selftest/jeeves-build'
+git archive --format=tar HEAD | vm "env JEEVES_BUILD_POOL=\$HOME/jb-selftest/pool-cp JEEVES_BUILD_LOCK=\$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=\$HOME/jb-selftest/stage JEEVES_BUILD_MIN_FREE_KB=0 \$HOME/jb-selftest/jeeves-build -- true" >/dev/null 2>&1
+trees_before=$(vm 'ls -d ~/jb-selftest/pool-cp/*/ | wc -l' </dev/null | tr -d ' ')
+SCRATCH_CP=$(mktemp -d); git archive --format=tar HEAD | tar -xf - -C "$SCRATCH_CP"; echo x > "$SCRATCH_CP/app/selftest_cp_extra.txt"
+tar -cf - -C "$SCRATCH_CP" . | vm "$CPJB -- true" >/dev/null 2>&1; check "failed copy -> nonzero" 1 $?
+check "failed copy leaves no half-made tree" "$trees_before" "$(vm 'ls -d ~/jb-selftest/pool-cp/*/ | wc -l' </dev/null | tr -d ' ')"
+rm -rf "$SCRATCH_CP"
+# A caller that leaves while a TERM-resistant helper has escaped the build's
+# process group: the helper is gone before the next build gets the lock.
+vm 'printf "#!/bin/bash\nsetsid bash -c \"trap '"''"' TERM; exec sleep 51\" &\nsleep 30\n" > ~/jb-selftest/escape.sh; printf "#!/bin/bash\n! pgrep -u \"\$USER\" -f \"^sleep 51\\$\"\n" > ~/jb-selftest/escaped_gone.sh' </dev/null
+kill_caller_during "$JB --no-sync -- 'bash \$HOME/jb-selftest/escape.sh'"
+vm "$JB --no-sync --wait 30 -- 'bash \$HOME/jb-selftest/escaped_gone.sh'" </dev/null >/dev/null 2>&1; check "escaped TERM-resistant helper is gone before the next build" 0 $?
 
 echo "passed=$pass failed=$fail"

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/daos/todo_dao.dart' show StalePersonSelectionException;
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
@@ -161,6 +162,41 @@ class OutcomeSelectionBar extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The bulk action that files the selected Outcomes under a Sublist.
+///
+/// Only the lists where a Sublist means something offer it: Someday/Maybe and
+/// the Sublist lists. The chooser clears back to the default list, so the way
+/// back is on offer whatever the selected Outcomes hold between them.
+///
+/// Filing is Organising, not clarifying: it stamps no clarification time.
+class SublistBulkAction extends ConsumerWidget {
+  const SublistBulkAction({super.key, required this.selectedIds});
+
+  /// The Outcomes the action files.
+  final Set<String> selectedIds;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final database = ref.read(databaseProvider);
+    final userId = ref.read(currentUserIdProvider);
+    return ProjectPickerWidget(
+      tagType: sublistTagType,
+      // The Outcomes may sit in different Sublists, so no one of them is
+      // "current"; the chooser offers the way back regardless.
+      currentTag: null,
+      showClearRow: true,
+      onAssign: (tag) => database.tagDao
+          .setSublistForOutcomes(selectedIds, tag.id, userId)
+          .ignore(),
+      onClear: () => database.tagDao
+          .setSublistForOutcomes(selectedIds, null, userId)
+          .ignore(),
+      customChild: const _BarButton(
+          icon: Icons.bookmark_outlined, label: 'Sublist'),
     );
   }
 }

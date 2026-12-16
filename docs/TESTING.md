@@ -32,8 +32,8 @@ Two tiers, different jobs: the hook catches the obvious break as you make it; CI
 | **Fast** | `build_runner` (skipped when no codegen input changed), `flutter analyze`, and only the Flutter tests covering the staged changes. Backend keeps its whole `pytest` — it costs seconds. | `.githooks/pre-commit`, every commit |
 | **Full** | Both suites, entire | CI, every PR — `flutter-ci.yml`, `backend-ci.yml` |
 
-The Outcome due-date widget and peek journey tests, and the System Trust provider test, also run with
-`TZ=America/Los_Angeles` in CI; the suite keeps UTC.
+The Outcome due-date widget, peek journey and System Trust provider tests also run with
+`TZ=America/Los_Angeles` in CI; the Sublist due-day test runs with `TZ=Europe/London`; the suite keeps UTC.
 See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
 
 **CI is the enforcement point.** Nothing reaches `main` without a full pass.

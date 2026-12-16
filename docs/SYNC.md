@@ -10,7 +10,7 @@ For where this sits in the system see [ARCHITECTURE.md § The sync spine](./ARCH
 
 ## What "conflict" means here
 
-There is no upload/download asymmetry to reason about. An authored op is durable in the outbox from the moment it is signed, and reduced state is a join semilattice ([ADR-0030](./adr/0030-merge-strategies-must-be-join-semilattices.md)) — so a write is never lost to a race with a pull, and a row is never wiped because a server snapshot omitted it. Every device reduces every op it receives, in whatever order it receives them, and lands on the same state.
+There is no upload/download asymmetry to reason about. An authored op is durable in the outbox from the moment it is signed, and reduced state is a join semilattice ([ADR-0030](./adr/0030-merge-strategies-must-be-join-semilattices.md)) — so a write is never lost to a race with a pull, and a row is never wiped because a server snapshot omitted it. Every device reduces every op it receives, in any order, and lands on the same state.
 
 What remains is one question per field: **two writes to the same field of the same entity, neither aware of the other — which value stands?**
 
@@ -41,7 +41,7 @@ ResolvedPreference resolveWithStrategy(...);          // strategy-explicit varia
 
 ### Strategies
 
-- **`lww` (default, non-destructive).** The later write wins, ordered by **HLC** — not by `updated_at`, which is an ordinary replicated field a device could write out of order. Correct for scalars where the latest intent on any device should win. Ties break on member id, deterministically, so two devices never disagree about a tie.
+- **`lww` (default, non-destructive).** The later write wins, ordered by **HLC** — not by `updated_at`, which is an ordinary replicated field a device could write out of order. Correct for scalars where the latest intent on any device wins. Ties break on member id, deterministically, so two devices never disagree.
 - **`maxTimestampValue`.** For snooze "until" floors. Among two live writes the later *value* (parsed as a timestamp) wins, so a stale write can never regress an active snooze and re-fire a notification the user silenced. A **tombstone (clear/un-snooze) is arbitrated against a live value by LWW** — a clear silences the snooze, but a later re-snooze survives a stale clear. Any key ending in `snoozed_until` is classified here automatically.
 - **`minTimestampValue`.** For the Sprint end (`sprints.ended_at`), the mirror of `maxTimestampValue`: any end beats a still-open Sprint, and of two ends the **earlier** wins, whichever device wrote last. An end can only move earlier and is never cleared. Chosen from the change's collection and field, never from stored state.
 - **`setMerge`.** Union of the two JSON-list values so concurrent additions on two devices both survive. **No production key uses this today**; it is provisioned so a new list/set-shaped key (filter selections, pinned items) cannot ship under naive LWW that would drop concurrent additions. New set keys **must** be registered as `setMerge` before use; an ordered, capped list (recent searches) is the explicit `lww` case, because a union would sort it, grow it past the cap and resurrect removed entries.
@@ -85,6 +85,7 @@ Every current key, grouped by family:
 | `clarify_mode` | string enum (`oneToOne` / `nToM`) | `lww` *(registered explicitly)* | Scalar mode selection; both modes read the same many-to-many storage, so either winner leaves every Capture and link valid |
 | `shutdown_settings_time_hour`, `shutdown_settings_time_minute`, `shutdown_settings_notification_enabled`, `shutdown_settings_banner_enabled` | int / bool | `lww` | Scalar Evening Shutdown settings |
 | `jeeves_recent_searches` | JSON list of strings | `lww` *(registered explicitly)* | Ordered, capped list with removals; the latest whole list wins |
+| `someday_sublist_order` | JSON list of Tag ids | `lww` *(registered explicitly)* | The user's own order for the Sublists; a union would interleave two devices' orders, so the latest whole list wins |
 | `onboarding_seen` | bool | `lww` | Only ever written as `true`; also kept on the device for the cold-start read |
 | `bypass_threshold` | int | `lww` *(registered explicitly)* | Scalar setting; the latest choice on any device wins |
 | `device_name.<device id>` | string | `lww` | A Device's name; two renames resolve to the later one |
@@ -106,7 +107,7 @@ A Sprint (`sprints`: Action, start, end, set length) is recorded locally first a
 
 A stored end later than the next Sprint's start (closed late on an offline device) stays as recorded. A Sprint ends in the same transaction as the TimeLog it ran under.
 
-Bypassed Outcomes add three collections, `focus_session_planning_bypasses`, `focus_session_reschedules` (one row per session and Outcome, replaced by a later edit) and `outcome_bypass_decisions` (append-only), each registered in `collection_codecs.dart` and carried by the initial upload. Jeeves works without them leaving the device: they are ordinary local rows first.
+Bypassed Outcomes add three collections, `focus_session_planning_bypasses`, `focus_session_reschedules` (one row per session and Outcome, replaced by a later edit) and `outcome_bypass_decisions` (append-only), each registered in `collection_codecs.dart` and carried by the initial upload. Jeeves works without them leaving the device: they are local rows first.
 
 `focus_session_tasks.pinned_start_at` is the start time the user set on a Plan entry; it merges last-write-wins per field like `disposition`, and clearing it writes a null. So do `batch_id` and `batch_suggestion_declined_at`.
 
@@ -154,25 +155,25 @@ The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plu
 
 **It is a carrier, like any plugin.** It turns a page into changes and writes the host's merged state back as a page. It never chooses between two values and never writes a value the host did not give it; the one thing it authors is a clock for a hand edit, minted with `SyncHost.mintClock()`.
 
-**What is on a page.** One page per Outcome (`Outcomes/`), one sheet per FocusSession (`Sessions/`), one per Capture (`Inbox/`). A sheet's name carries the session's UTC date and its id, so sittings never collide. A page's identity is the `id` in its frontmatter, never its path. **What a person can edit is what a page shows**: an Outcome's title, intent, due date and notes, its Actions as a checklist, a Capture's clarification stamp, and the Labels and Area the page shows. The rest of a page is the app's to write.
+**What is on a page.** One page per Outcome (`Outcomes/`), one sheet per FocusSession (`Sessions/`), one per Capture (`Inbox/`). A sheet's name carries the session's UTC date and id, so sittings never collide. A page's identity is the `id` in its frontmatter, never its path. **What a person can edit is what a page shows**: an Outcome's title, intent, due date and notes, its Actions as a checklist, a Capture's clarification stamp, and the Labels and Area the page shows. The rest of a page is the app's to write.
 
 **A page is a pure function of merged state**: the same state always renders the same bytes, in the same order and in UTC, so two devices in the same state write the same file and a file syncer never sees a conflict between them. The readable part is frontmatter, notes, and a final `## Actions` heading that is always written; everything between the frontmatter and that heading is the notes, byte for byte.
 
-**The clocks live in one machine-written block at the end of the page**, inside an HTML comment ([ADR-0051](./adr/0051-vault-pages-keep-field-clocks-in-one-end-block.md)). It carries each field's clock and a digest of the value it stamped; a carried value that no longer matches its digest is not taken. A person who deletes or mangles it loses nothing the device has already seen: the plugin falls back to the base copy's block, so the hand edit is still seen. A device with no base copy of that page (a fresh install) keeps the file but cannot import the edit.
+**The clocks live in one machine-written block at the end of the page**, inside an HTML comment ([ADR-0051](./adr/0051-vault-pages-keep-field-clocks-in-one-end-block.md)). It carries each field's clock and a digest of the value it stamped; a carried value that no longer matches its digest is not taken. A person who deletes or mangles it loses nothing the device has already seen: the plugin falls back to the base copy's block, so the hand edit survives. A device with no base copy of that page (a fresh install) keeps the file but cannot import the edit.
 
 **Reading a page** compares it with this device's **base copy** — the last version of that page it saw, private to the device and never synced (`app/lib/sync/vault/vault_plugin.dart`). A value that matches its digest is what some device wrote at that clock and passes through with it; a value that does not match is a hand edit and gets a fresh clock. A stale copy carries old clocks, so the host ignores it. A page is read in two batches — the values that carry a clock reach the host first, so a hand edit's clock is later than every clock the page carries.
 
 **Deletion is a tombstone in the page, never a missing file** — a missing file may simply not have arrived. A deleted Outcome keeps its page and gains a `deleted` date in its frontmatter; a deleted Action's line disappears and its tombstone stays in the block. A deleted page is frozen: removing the `deleted` line does not bring the Outcome back.
 
-**Hand edits bypass the app's own write rules.** A hand edit writes the fields the page shows and no more; it does not run the DAOs, so it stamps no `last_clarified_at` and the app's re-clarification offers still apply. An entity a hand edit creates gets an id derived from what was typed, so two devices that read the same edit create one entity (`app/lib/sync/ids.dart`).
+**Hand edits bypass the app's own write rules.** A hand edit writes the fields the page shows and no more; it does not run the DAOs, so it stamps no `last_clarified_at` and the app's re-clarification offers still apply. An entity a hand edit creates gets an id derived from what was typed, so two devices reading the same edit create one entity (`app/lib/sync/ids.dart`).
 
-**What the vault does not carry:** preferences, places and time windows, and Tags no page names — an Area with no Outcomes has no page. They stay on the device.
+**What the vault does not carry:** preferences, places, time windows, and Tags no page names — an Area with no Outcomes has no page. They stay on the device.
 
-**Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back that the next pass makes, and the pages that owe one are counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
+**Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back the next pass makes, and those pages are counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
 
-**How the folder is reached.** One port (`VaultFolder`, `app/lib/sync/vault/vault_folder.dart`): a plain directory over `dart:io`, Android over the shared `jeeves/folder` document-tree channel, which carries the three operations the vault needs (`readAll`, `writeAtomically`, `remove`). The document tree has no atomic replace, so a page is written through a temporary document and a rename, with the old page moved aside until the new one is in place. Over a plain directory a page that would leave the folder — through a symbolic link — is refused.
+**How the folder is reached.** One port (`VaultFolder`, `app/lib/sync/vault/vault_folder.dart`): a plain directory over `dart:io`, Android over the shared `jeeves/folder` document-tree channel, which carries the three operations the vault needs (`readAll`, `writeAtomically`, `remove`). The document tree has no atomic replace, so a page is written through a temporary document and a rename, the old page moved aside until the new one lands. Over a plain directory a page that would leave the folder — through a symbolic link — is refused.
 
-**Session sheets are read only.** A hand edit to a sheet is not applied, and the next write restores it: what editing a Plan, a TimeLog or a Disposition by hand should mean is not settled.
+**Session sheets are read only.** A hand edit to a sheet is not applied, and the next write restores it: what editing a Plan, a TimeLog or a Disposition by hand should mean is unsettled.
 
 ## Protocol surface
 
@@ -197,11 +198,13 @@ representable and folded, not prevented
 **One stored value for Label.** Label is `type='context'`; the reconciler
 retypes any `'label'` Tag to it before folding.
 
-**One Folder per Outcome.** Each Outcome–Folder link is its own entity, so two
-Devices assigning different Folders while apart leave two live links that
-last-write-wins never compares. The one-Folder pass keeps the link with
-the greatest clock (ties: smaller tag id) and unassigns the rest by tombstone;
-the winner is not re-asserted, so a later assignment elsewhere still beats it.
+**One Folder and one Sublist per Outcome.** A Sublist is a Tag of type
+`'sublist'`. Each Outcome–Folder or Outcome–Sublist link is its own entity, so
+two Devices assigning different Folders or Sublists while apart leave two live
+links that last-write-wins never compares. The exclusive pass keeps the link
+with the greatest clock (ties: smaller tag id) and unassigns the rest by
+tombstone; the winner is not re-asserted, so a later assignment elsewhere
+still beats it.
 
 **No implicit cascades.** The log has no foreign keys, so nothing downstream
 infers that deleting a parent removes its children. Every deletion enumerates its

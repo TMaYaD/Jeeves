@@ -10,6 +10,7 @@ import '../../models/outcome_priority.dart';
 import '../../models/time_choice.dart';
 import '../../models/time_context.dart';
 import '../../models/routing_kind.dart';
+import '../../models/sublist_choice.dart';
 import '../../sync/collection_codecs.dart';
 import '../gtd_database.dart';
 import 'action_dao.dart' show ActionDao;
@@ -719,6 +720,75 @@ EXISTS (
   /// (AND semantics).
   Stream<List<Todo>> watchSomedayMaybe({Set<String> tagIds = const {}}) {
     return _watchByIntentAndTags(intent: Intent.maybe, tagIds: tagIds);
+  }
+
+  /// Stream of the Someday/Maybe Outcomes in the **default list**: the
+  /// `maybe` Outcomes in no Sublist.
+  ///
+  /// Someday/Maybe is the default list, so this is the list the Someday/Maybe
+  /// screen and the nav count read. An Outcome in a Sublist is on that
+  /// Sublist's own list instead.
+  ///
+  /// A link to a Tag that is not a live Sublist does not hold an Outcome out
+  /// of this list: a Sublist that was deleted leaves its Outcomes here rather
+  /// than in no list at all.
+  ///
+  /// When [tagIds] is non-empty only Outcomes carrying **all** of those Labels
+  /// are returned (AND semantics), the same rule every other filtered list
+  /// follows.
+  Stream<List<Todo>> watchSomedayDefaultList({Set<String> tagIds = const {}}) {
+    return _watchSomedayBySublist(sublistTagId: null, tagIds: tagIds);
+  }
+
+  /// Stream of the `maybe` Outcomes in the Sublist [sublistTagId].
+  ///
+  /// An Outcome is in a Sublist while it is `maybe`. The link itself is
+  /// dormant: an Outcome moved to Next keeps it and comes back to this Sublist
+  /// when it returns to Someday/Maybe.
+  ///
+  /// When [tagIds] is non-empty only Outcomes carrying **all** of those Labels
+  /// are returned (AND semantics).
+  Stream<List<Todo>> watchSublistOutcomes(
+      String sublistTagId, {Set<String> tagIds = const {}}) {
+    return _watchSomedayBySublist(sublistTagId: sublistTagId, tagIds: tagIds);
+  }
+
+  /// The Someday/Maybe list, split by Sublist.
+  ///
+  /// A null [sublistTagId] is the default list: the `maybe` Outcomes in no
+  /// Sublist. A Sublist id is that Sublist's own list.
+  ///
+  /// The join to `tags` matters twice: a link to a Tag that is not a Sublist
+  /// does not count, and neither does a link to a Tag whose row is gone.
+  ///
+  /// The variables bind in the order the SQL reads them: the intent, then the
+  /// Sublist id (only for a Sublist list), then the Label filter.
+  Stream<List<Todo>> _watchSomedayBySublist({
+    String? sublistTagId,
+    Set<String> tagIds = const {},
+  }) {
+    final sublistArm = sublistTagId == null
+        ? 'AND NOT EXISTS (SELECT 1 FROM todo_tags '
+            'JOIN tags ON tags.id = todo_tags.tag_id '
+            "WHERE todo_tags.todo_id = todos.id AND tags.type = 'sublist')"
+        : 'AND EXISTS (SELECT 1 FROM todo_tags '
+            'JOIN tags ON tags.id = todo_tags.tag_id '
+            'WHERE todo_tags.todo_id = todos.id AND tags.id = ? '
+            "AND tags.type = 'sublist')";
+    return customSelect(
+      'SELECT ${todoProjectionSql('todos')} FROM todos '
+      'WHERE todos.done_at IS NULL '
+      'AND todos.intent = ? '
+      '$sublistArm '
+      '${_carriesAllTagsSql(tagIds)}'
+      'ORDER BY todos.created_at',
+      variables: [
+        Variable(Intent.maybe.value),
+        if (sublistTagId != null) Variable(sublistTagId),
+        ...tagIds.map(Variable.new),
+      ],
+      readsFrom: {todos, todoTags, tags, actions},
+    ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
   // ---------------------------------------------------------------------------
@@ -1566,6 +1636,19 @@ AND ${nextPersonArmSql('todos')}''';
   /// [promotePlannedActionId] — and a `nextAction` destination; anything else
   /// throws [ArgumentError].
   ///
+  /// [sublist] files the Outcome under a Sublist in the same transaction
+  /// as the route (issue #1305): a null [SublistChoice] leaves the Outcome's
+  /// membership alone, a [SublistChoice.defaultList] clears the link and
+  /// leaves the Outcome in the default Someday/Maybe list, and an id names
+  /// the Sublist it waits in. The link is exclusive, so the Sublist the
+  /// Outcome held is dropped and tombstoned here too. It is written after
+  /// the route lands, so a route that does not land writes no link.
+  ///
+  /// A Sublist that has gone — deleted on another Device, or folded away by
+  /// (name, type) — cannot hold the Outcome: the route falls back to the
+  /// default Someday/Maybe list and the stale membership is cleared, so the
+  /// Outcome does not stay in the Sublist it was filed under before.
+  ///
   /// Returns `true` iff the routing landed. The Outcome's presence is checked
   /// inside that transaction; an absent row (hard-deleted since the caller
   /// looked) writes nothing — no Action, no person tags, no notifies — and
@@ -1581,6 +1664,7 @@ AND ${nextPersonArmSql('todos')}''';
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    SublistChoice? sublist,
     String? userId,
     DateTime? now,
   }) async {
@@ -1637,6 +1721,11 @@ AND ${nextPersonArmSql('todos')}''';
         throw ArgumentError('time requires a next Action to carry it');
       }
     }
+    if (sublist != null && userId == null) {
+      // The link is authored like every other tag link, so it needs the user
+      // id that authors it.
+      throw ArgumentError('a Sublist write needs the user id');
+    }
     final ts = (now ?? DateTime.now()).toUtc();
     final effects = _RoutingEffects(
       // Only the Next / Waiting For arms carry a next-action phrase, and only
@@ -1646,8 +1735,8 @@ AND ${nextPersonArmSql('todos')}''';
               to == RoutingKind.waitingFor) &&
           actionText != null,
     );
-    final landed = await attachedDatabase.capturing(
-      () => _routeWithinTransaction(
+    final landed = await attachedDatabase.capturing(() async {
+      final landed = await _routeWithinTransaction(
         todoId,
         to: to,
         ts: ts,
@@ -1661,8 +1750,28 @@ AND ${nextPersonArmSql('todos')}''';
         personTagIds: personTagIds,
         followUp: followUp,
         userId: userId,
-      ),
     );
+      if (!landed) return false;
+      // The Sublist rides on the route's own transaction, so the Outcome is
+      // never routed without the Sublist it was filed under. The default
+      // list is a choice like any other: picking it drops the Sublist link
+      // the Outcome held. An absent choice leaves the membership alone, so
+      // an Outcome returns to the Sublist it was in.
+      if (sublist != null) {
+        // A Sublist that has gone cannot hold the Outcome: the route falls
+        // back to the default list and the stale membership is cleared, so
+        // the Outcome lands in the default Someday/Maybe list rather than
+        // staying in the Sublist it was filed under before.
+        final chosen = sublist.sublistTagId;
+        final live = await attachedDatabase.tagDao.isLiveSublistTag(chosen);
+        await attachedDatabase.tagDao.setSublistOfOutcome(
+          todoId,
+          userId!,
+          live ? chosen : null,
+        );
+      }
+      return true;
+    });
     if (!landed) return false;
     _notifyRoutingLanded(effects, personTagsTouched: personTagIds != null);
     return true;

@@ -76,6 +76,13 @@ on Done, even with skips, preserving the full-review behaviour. An unfinished
 review expires seven days after opening and starts fresh. Nudge cadence and
 in-progress suppression continue to apply.
 
+A Sublist is reviewed weekly, every N weeks or never. One that is not due is
+left out of the Someday/Maybe step, the intro's estimate, the ranker's pool and
+the Summary's counts, and stays browsable from the nav. A Sublist with an
+interval falls due N weeks after the last completed review that held it, counted
+in local calendar days; a weekly Sublist falls due every review, and the
+default Someday/Maybe list is in every review.
+
 The summary counts what the sitting did. An Outcome was **kept** when its last
 verdict left it on the List under review, **moved** when that verdict named
 another destination (Done and Trash included), and **skipped** when the step
