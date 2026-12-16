@@ -32,12 +32,20 @@ class _FailTwiceShutdown extends EveningShutdownNotifier {
   int _failures = 0;
 
   @override
-  Future<CloseDayResult> closeDay({DateTime? now, String? sessionId}) async {
+  Future<CloseDayResult> closeDay({
+    DateTime? now,
+    String? sessionId,
+    bool requireCompletedSurface = false,
+  }) async {
     if (_failures < 2) {
       _failures++;
       throw StateError('write failed');
     }
-    return super.closeDay(now: now, sessionId: sessionId);
+    return super.closeDay(
+      now: now,
+      sessionId: sessionId,
+      requireCompletedSurface: requireCompletedSurface,
+    );
   }
 }
 
@@ -45,9 +53,17 @@ class _CountingShutdown extends EveningShutdownNotifier {
   int closeDayCallCount = 0;
 
   @override
-  Future<CloseDayResult> closeDay({DateTime? now, String? sessionId}) {
+  Future<CloseDayResult> closeDay({
+    DateTime? now,
+    String? sessionId,
+    bool requireCompletedSurface = false,
+  }) {
     closeDayCallCount++;
-    return super.closeDay(now: now, sessionId: sessionId);
+    return super.closeDay(
+      now: now,
+      sessionId: sessionId,
+      requireCompletedSurface: requireCompletedSurface,
+    );
   }
 }
 
@@ -59,7 +75,11 @@ class _RefusingShutdown extends EveningShutdownNotifier {
   final Object refusal;
 
   @override
-  Future<CloseDayResult> closeDay({DateTime? now, String? sessionId}) async {
+  Future<CloseDayResult> closeDay({
+    DateTime? now,
+    String? sessionId,
+    bool requireCompletedSurface = false,
+  }) async {
     throw refusal;
   }
 }
