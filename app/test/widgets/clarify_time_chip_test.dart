@@ -34,6 +34,7 @@ import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -343,6 +344,7 @@ void main() {
     await _pumpFrames(tester);
 
     expect(find.text('Work hours'), findsOneWidget);
+    await drainRealAsync(tester);
     final written = await db.actionDao.getCurrentAction('o1');
     expect(written!.timeWindowId, window.id,
         reason: 'the window lands on the current Action');
@@ -355,6 +357,7 @@ void main() {
 
     expect(find.text('Time context'), findsOneWidget);
     expect(find.text('Work hours'), findsNothing);
+    await drainRealAsync(tester);
     expect((await db.actionDao.getCurrentAction('o1'))!.timeWindowId, isNull);
 
     await _closeCard(tester);
@@ -511,6 +514,7 @@ void main() {
     // The choice is dropped, and a drop is not a failure: nothing is said.
     expect(find.text("Couldn't save the Time context. Try again."),
         findsNothing);
+    await drainRealAsync(tester);
     final written = await db.actionDao.getCurrentAction('o1');
     expect(written!.id, isNot(seeded.actionId));
     expect(written.timeWindowId, isNull,

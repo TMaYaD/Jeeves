@@ -37,6 +37,7 @@ import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:jeeves/widgets/project_picker.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -261,6 +262,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('x')).single;
       expect(await _joinedTagIds(db, outcomeId), contains('c1'));
     });
@@ -283,6 +285,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('x')).single;
       final joined = await _joinedTagIds(db, outcomeId);
       expect(joined, contains('c1'));
@@ -335,6 +338,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('x')).single;
       expect(await _joinedTagIds(db, outcomeId), contains('c1'));
     });

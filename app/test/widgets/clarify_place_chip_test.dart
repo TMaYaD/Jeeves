@@ -37,6 +37,7 @@ import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -362,6 +363,7 @@ void main() {
     await _pumpFrames(tester);
 
     expect(find.text('Hardware store'), findsOneWidget);
+    await drainRealAsync(tester);
     final written = await db.actionDao.getCurrentAction('o1');
     expect(written!.placeId, placeId,
         reason: 'the Place lands on the current Action');
@@ -374,6 +376,7 @@ void main() {
 
     expect(find.text('Place'), findsOneWidget);
     expect(find.text('Hardware store'), findsNothing);
+    await drainRealAsync(tester);
     expect((await db.actionDao.getCurrentAction('o1'))!.placeId, isNull);
 
     await _closeCard(tester);
@@ -511,6 +514,7 @@ void main() {
 
     // The choice is dropped, and a drop is not a failure: nothing is said.
     expect(find.text("Couldn't save the Place. Try again."), findsNothing);
+    await drainRealAsync(tester);
     final written = await db.actionDao.getCurrentAction('o1');
     expect(written!.id, isNot(seeded.actionId));
     expect(written.placeId, isNull,

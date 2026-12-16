@@ -29,6 +29,7 @@ import 'package:jeeves/widgets/ceremony/clarify_step.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 
+import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
 
 /// Minimal provider scope so the widget tree can build without crashing
@@ -429,6 +430,7 @@ void main() {
       await pumpFrames(tester);
 
       expect(titleText(tester), 'Buy oat milk');
+      await drainRealAsync(tester);
       // …and the Capture itself is still untouched (ADR-0023).
       expect((await db.captureDao.getCapture('c1'))!.title, 'Buy milk');
     });
@@ -506,6 +508,7 @@ void main() {
         // onto `nextAction`, the destination that actually landed.
         expect(fired, [ProcessAction.nextActionDialog]);
         expect(fired.single.toRoutingKind(), RoutingKind.nextAction);
+        await drainRealAsync(tester);
         // …and the row the record describes exists.
         final outcomeIds = await db.captureDao.outcomeIdsForCapture('c1');
         expect(outcomeIds, hasLength(1));
@@ -527,6 +530,7 @@ void main() {
         expect(fired, isEmpty,
             reason: 'cancel leaves the item unresolved, so the '
                 'ceremony must stay on it');
+        await drainRealAsync(tester);
         expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
         expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
       });
