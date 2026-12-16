@@ -137,6 +137,14 @@ class DomainReconciler {
   /// from a device still offline. An Outcome with a link that has no clock on
   /// record is left alone — a local write not yet in merge state — and retried on
   /// the next reconcile.
+  ///
+  /// **The ranking is re-read before each removal.** The clocks are read
+  /// outside the transaction that removes the links, so a local assignment can
+  /// land in between; a link whose clock has moved since the ranking is not
+  /// the link the ranking spoke about, and removing it would throw away a
+  /// newer assignment. The Outcome's links are read again in the same
+  /// transaction: a local assignment changes them, and a ranking made of links
+  /// the Outcome no longer holds must not remove anything.
   Future<void> resolveMultipleExclusiveLinksOfType(String type) async {
     final contested =
         await domain.tagDao.outcomesWithMultipleLinksOfType(type);
@@ -169,8 +177,26 @@ class DomainReconciler {
       final ranked = [...entry.value]..sort(compare);
       final winner = ranked.last;
       await domain.capturing(() async {
+        // The links are read again here, in the transaction that removes them:
+        // a local assignment that landed since the ranking has changed them,
+        // and this ranking is no longer about the Outcome's links.
+        final held = (await domain.tagDao.tagIdsOfTypeForOutcome(todoId, type))
+            .toSet();
+        final rankedLinks = entry.value.toSet();
+        if (held.length != rankedLinks.length ||
+            !held.containsAll(rankedLinks)) {
+          return;
+        }
         for (final tagId in entry.value) {
           if (tagId == winner) continue;
+          // The clock is read again here, in the transaction that removes the
+          // link: a link whose clock has moved since the ranking is not the
+          // link the ranking spoke about, and removing it would throw away a
+          // newer assignment.
+          final observed = clocks[tagId]!;
+          final current =
+              await linksView.readLatestClock(todoTagIdFor(todoId, tagId));
+          if (current == null || current != observed) continue;
           await domain.tagDao.unassignTag(todoId, tagId);
         }
         domain.notifyTodosViewWrite(includeTodoTags: true);

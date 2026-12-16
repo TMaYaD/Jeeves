@@ -1134,6 +1134,66 @@ void main() {
     });
   });
 
+  group('Someday and the Sublist', () {
+    testWidgets('Someday opens the Sublist chooser when there is a Sublist',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('books'),
+        name: const Value('Books'),
+        type: const Value('sublist'),
+        userId: const Value(_userId),
+      ));
+      await pumpSection(tester, capture);
+      // The form is open while the list is empty, so there is nothing to
+      // open first.
+      await tester.enterText(
+        find.byKey(const Key('outcome_title')),
+        'Read a book',
+      );
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Someday'));
+      // The chooser reads the Sublists from the database for real, so the
+      // real event queue has to turn before the sheet is up.
+      await settle(tester);
+
+      // The chooser opens over the form.
+      expect(find.text('Move to Sublist'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('sublist_chooser_books')));
+      await settle(tester);
+
+      final todos = await db.select(db.todos).get();
+      expect(todos, hasLength(1));
+      expect(todos.single.intent, 'maybe');
+      final links = await db.tagDao.sublistOfOutcomes({todos.single.id});
+      expect(links[todos.single.id], 'books',
+          reason: 'the Outcome carved out of the Capture is filed under the '
+              'Sublist the user chose');
+    });
+
+    testWidgets('Someday routes straight when there is no Sublist',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await pumpSection(tester, capture);
+      await tester.enterText(
+        find.byKey(const Key('outcome_title')),
+        'Read a book',
+      );
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Someday'));
+      await settle(tester);
+
+      expect(find.text('Move to Sublist'), findsNothing,
+          reason: 'there is no Sublist to choose from');
+      final todos = await db.select(db.todos).get();
+      expect(todos, hasLength(1));
+      expect(todos.single.intent, 'maybe');
+    });
+  });
+
   group('the verdict', () {
     testWidgets('reads Discard Capture at zero Outcomes and stamps',
         (tester) async {

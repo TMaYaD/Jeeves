@@ -175,4 +175,52 @@ void main() {
 
     expect(await sublistOf('o1'), 'sub-books');
   });
+
+  test('routing into a Sublist that has gone clears the one it held',
+      () async {
+    await sublist('sub-books', 'Books to read');
+    await insertOutcome('o1');
+    await db.tagDao.setSublistOfOutcome('o1', _userId, 'sub-books');
+
+    await service.clarifyToOutcome(
+      'o1',
+      to: RoutingKind.maybe,
+      sublist: const SublistChoice.sublist('sub-gone'),
+      userId: _userId,
+    );
+
+    expect(await sublistOf('o1'), isNull,
+        reason: 'the Outcome is in the default list, not in the Sublist it '
+            'was filed under before');
+  });
+
+  test('an Outcome carved out of a Capture is filed under the Sublist it names',
+      () async {
+    await sublist('sub-books', 'Books to read');
+    await insertCapture('c1');
+
+    final id = await service.carveOutcome(
+      'c1',
+      userId: _userId,
+      title: 'Read a book',
+      to: RoutingKind.maybe,
+      sublist: const SublistChoice.sublist('sub-books'),
+    );
+
+    expect(await sublistOf(id), 'sub-books');
+  });
+
+  test('an Outcome carved into the default list holds no Sublist', () async {
+    await insertCapture('c1');
+
+    final id = await service.carveOutcome(
+      'c1',
+      userId: _userId,
+      title: 'Read a book',
+      to: RoutingKind.maybe,
+      sublist: const SublistChoice.defaultList(),
+    );
+
+    expect(await sublistOf(id), isNull);
+  });
 }

@@ -24,6 +24,7 @@ import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/tag_management/tag_management_screen.dart';
@@ -68,6 +69,26 @@ class _FakeSyncedPreferences extends SyncedPreferencesNotifier {
   }
 }
 
+/// The sidebar's Label filter, held at a value the test chooses.
+class _MockTagFilterNotifier extends TagFilterNotifier {
+  _MockTagFilterNotifier(this.tagIds);
+
+  final Set<String> tagIds;
+
+  @override
+  Set<String> build() => tagIds;
+}
+
+/// A Tag writer whose order write fails, so the screen has to say so.
+class _FailingOrderNotifier extends TagNotifier {
+  _FailingOrderNotifier(super.ref);
+
+  @override
+  Future<void> setSublistOrder(List<String> sublistIds) async {
+    throw StateError('the preference store is not reachable');
+  }
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -107,7 +128,11 @@ void main() {
           );
 
   /// The app with the management list and the shell that draws the nav.
-  Widget buildApp({String initialLocation = '/manage/sublists'}) {
+  Widget buildApp({
+    String initialLocation = '/manage/sublists',
+    Set<String> tagIds = const {},
+    bool failOrderSave = false,
+  }) {
     final router = GoRouter(
       initialLocation: initialLocation,
       routes: [
@@ -155,6 +180,9 @@ void main() {
         nudgeQueueProvider.overrideWith((ref) => const <RitualId>[]),
         // The Nudge head would otherwise reach for a real store.
         nudgeSurfaceHeadProvider.overrideWith((ref) => null),
+        tagFilterProvider.overrideWith(() => _MockTagFilterNotifier(tagIds)),
+        if (failOrderSave)
+          tagNotifierProvider.overrideWith((ref) => _FailingOrderNotifier(ref)),
       ],
       child: MaterialApp.router(routerConfig: router),
     );
@@ -256,6 +284,62 @@ void main() {
               )
               .dy,
         ),
+      );
+      await dispose(tester);
+    });
+
+    testWidgets('a save that fails says the order was not saved', (
+      tester,
+    ) async {
+      await sublist('s1', 'Books');
+      await sublist('s2', 'Trips');
+
+      await tester.pumpWidget(buildApp(failOrderSave: true));
+      await tester.pumpAndSettle();
+
+      final handle = find.byKey(const Key('sublist_drag_s1'));
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, 24));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('The Sublist order was not saved.'), findsOneWidget,
+          reason: 'the drag is not lost without a word');
+      await dispose(tester);
+    });
+
+    testWidgets('the count is not narrowed by the sidebar filters', (
+      tester,
+    ) async {
+      await sublist('s1', 'Books');
+      await outcome('o1');
+      await outcome('o2');
+      await db.tagDao.setSublistOfOutcome('o1', 'test-user', 's1');
+      await db.tagDao.setSublistOfOutcome('o2', 'test-user', 's1');
+      // A Label the sidebar filters on: it narrows the lists, not the number
+      // of Outcomes a Sublist holds.
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('home'),
+        name: const Value('Home'),
+        type: const Value('context'),
+        userId: const Value('test-user'),
+      ));
+      await db.tagDao.assignTag('o1', 'home', 'test-user');
+
+      await tester.pumpWidget(buildApp(tagIds: {'home'}));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tag_management_row_s1')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+        reason: 'the Sublist holds two Outcomes, filter or no filter',
       );
       await dispose(tester);
     });

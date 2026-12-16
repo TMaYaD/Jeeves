@@ -15,6 +15,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 
 import '../test_helpers.dart';
 
@@ -179,6 +181,44 @@ void main() {
 
       expect(await idsOf(db.todoDao.watchSomedayMaybe()), ['o1', 'o2'],
           reason: 'the review and the trigger still cover every Outcome');
+    });
+  });
+
+  group('routing to a Sublist', () {
+    test('a Sublist that has gone lands the Outcome in the default list',
+        () async {
+      await outcome('o1');
+      await sublist('books', 'Books to read');
+      await db.tagDao.setSublistOfOutcome('o1', _userId, 'books');
+
+      final landed = await db.todoDao.applyRouting(
+        'o1',
+        to: RoutingKind.maybe,
+        sublist: SublistChoice.sublist('gone'),
+        userId: _userId,
+      );
+
+      expect(landed, isTrue);
+      expect(await idsOf(db.todoDao.watchSomedayDefaultList()), ['o1'],
+          reason: 'the Outcome is in the default list, not in a Sublist that '
+              'has gone');
+      expect(await idsOf(db.todoDao.watchSublistOutcomes('books')), isEmpty,
+          reason: 'the membership it held is cleared with the route');
+    });
+
+    test('a Sublist that is there holds the Outcome', () async {
+      await outcome('o1');
+      await sublist('books', 'Books to read');
+
+      await db.todoDao.applyRouting(
+        'o1',
+        to: RoutingKind.maybe,
+        sublist: SublistChoice.sublist('books'),
+        userId: _userId,
+      );
+
+      expect(await idsOf(db.todoDao.watchSublistOutcomes('books')), ['o1']);
+      expect(await idsOf(db.todoDao.watchSomedayDefaultList()), isEmpty);
     });
   });
 }

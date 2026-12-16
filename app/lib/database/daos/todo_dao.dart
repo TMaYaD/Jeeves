@@ -1636,12 +1636,18 @@ AND ${nextPersonArmSql('todos')}''';
   /// [promotePlannedActionId] — and a `nextAction` destination; anything else
   /// throws [ArgumentError].
   ///
-  /// [sublistTagId] files the Outcome under a Sublist in the same transaction
-  /// as the route (issue #1305): a null id leaves it in the default
-  /// Someday/Maybe list, and an id names the Sublist it waits in. The link is
-  /// exclusive, so the Sublist the Outcome held is dropped and tombstoned
-  /// here too. It is written after the route lands, so a route that does not
-  /// land writes no link.
+  /// [sublist] files the Outcome under a Sublist in the same transaction
+  /// as the route (issue #1305): a null [SublistChoice] leaves the Outcome's
+  /// membership alone, a [SublistChoice.defaultList] clears the link and
+  /// leaves the Outcome in the default Someday/Maybe list, and an id names
+  /// the Sublist it waits in. The link is exclusive, so the Sublist the
+  /// Outcome held is dropped and tombstoned here too. It is written after
+  /// the route lands, so a route that does not land writes no link.
+  ///
+  /// A Sublist that has gone — deleted on another Device, or folded away by
+  /// (name, type) — cannot hold the Outcome: the route falls back to the
+  /// default Someday/Maybe list and the stale membership is cleared, so the
+  /// Outcome does not stay in the Sublist it was filed under before.
   ///
   /// Returns `true` iff the routing landed. The Outcome's presence is checked
   /// inside that transaction; an absent row (hard-deleted since the caller
@@ -1752,10 +1758,16 @@ AND ${nextPersonArmSql('todos')}''';
       // the Outcome held. An absent choice leaves the membership alone, so
       // an Outcome returns to the Sublist it was in.
       if (sublist != null) {
+        // A Sublist that has gone cannot hold the Outcome: the route falls
+        // back to the default list and the stale membership is cleared, so
+        // the Outcome lands in the default Someday/Maybe list rather than
+        // staying in the Sublist it was filed under before.
+        final chosen = sublist.sublistTagId;
+        final live = await attachedDatabase.tagDao.isLiveSublistTag(chosen);
         await attachedDatabase.tagDao.setSublistOfOutcome(
           todoId,
           userId!,
-          sublist.sublistTagId,
+          live ? chosen : null,
         );
       }
       return true;

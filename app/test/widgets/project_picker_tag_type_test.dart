@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -16,6 +17,16 @@ import 'package:jeeves/widgets/project_picker.dart';
 final _areaTag = Tag(id: 'area-1', name: 'Health', type: 'area', userId: 'local');
 final _projectTag =
     Tag(id: 'proj-1', name: 'Garage', type: 'project', userId: 'local');
+
+/// A tag writer that mints a row without touching a database, so the
+/// dialog's own rule is what the test sees.
+class _FakeTagNotifier extends TagNotifier {
+  _FakeTagNotifier(super.ref);
+
+  @override
+  Future<Tag> createTag(String name, String type) async =>
+      Tag(id: 'new', name: name, type: type, userId: 'local');
+}
 
 void main() {
   testWidgets('a picker set to area lists only area rows and assigns one',
@@ -91,5 +102,79 @@ void main() {
     await tester.tap(find.text('Remove Area'));
     await tester.pumpAndSettle();
     expect(cleared, isTrue);
+  });
+
+  group('a name that cannot be created', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    /// The Sublist picker with its dialog open on the create row.
+    Future<void> openCreateDialog(WidgetTester tester) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          orderedSublistsProvider.overrideWithValue(const []),
+          tagNotifierProvider.overrideWith((ref) => _FakeTagNotifier(ref)),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ProjectPickerWidget(
+              tagType: 'sublist',
+              currentTag: null,
+              onAssign: (_) {},
+              onClear: () {},
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Someday/Maybe'));
+      await tester.pumpAndSettle();
+      expect(find.text('Move to Sublist'), findsOneWidget);
+
+      await tester.tap(find.text('New Sublist'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a name over the limit is refused before the dialog closes',
+        (tester) async {
+      await openCreateDialog(tester);
+
+      await tester.enterText(find.byType(TextField), 'x' * 101);
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('A name can be at most 100 characters.'),
+          findsOneWidget);
+      expect(find.text('Move to Sublist'), findsOneWidget,
+          reason: 'the dialog stays open, so the typed name is still there');
+      expect(find.text('x' * 101), findsOneWidget);
+    });
+
+    testWidgets('the error clears as the user edits the name', (tester) async {
+      await openCreateDialog(tester);
+
+      await tester.enterText(find.byType(TextField), 'x' * 101);
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+      expect(find.text('A name can be at most 100 characters.'),
+          findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Books');
+      await tester.pumpAndSettle();
+
+      expect(find.text('A name can be at most 100 characters.'), findsNothing);
+    });
+
+    testWidgets('a name of exactly the limit is allowed', (tester) async {
+      await openCreateDialog(tester);
+
+      await tester.enterText(find.byType(TextField), 'x' * 100);
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Move to Sublist'), findsNothing,
+          reason: 'the dialog closes on a name the writer accepts');
+      expect(find.text('A name can be at most 100 characters.'), findsNothing);
+    });
   });
 }

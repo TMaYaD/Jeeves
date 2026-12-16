@@ -20,6 +20,7 @@ import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/domain_projector.dart';
 import 'package:jeeves/sync/domain_reconciler.dart';
+import 'package:jeeves/sync/host/merge_state.dart';
 import 'package:jeeves/sync/reducer.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
@@ -674,6 +675,55 @@ void main() {
 
       expect(capture.recorded, isEmpty);
     });
+
+    test('a link whose clock moved since the ranking is left alone', () async {
+      await projectTagRow(_small, name: 'P1', type: 'project');
+      await projectTagRow(_large, name: 'P2', type: 'project');
+      await seedOutcome('o1');
+      await link('o1', _small, wallMs: 2000);
+      await link('o1', _large, wallMs: 1000);
+      final shifting = _ShiftingClockRegistry(
+        sync,
+        shiftEntityId: todoTagIdFor('o1', _large),
+      );
+      capture.clear();
+
+      await DomainReconciler(registry: shifting, domain: db)
+          .reconcile({todoTagsCollection});
+
+      expect(await linkedTags('o1'), {_small, _large},
+          reason: 'the loser was re-asserted between the ranking and the '
+              'removal, so it is not the link the ranking spoke about');
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('a local assignment that lands before the removal is left alone',
+        () async {
+      await projectTagRow(_small, name: 'P1', type: 'project');
+      await projectTagRow(_large, name: 'P2', type: 'project');
+      await seedOutcome('o1');
+      await link('o1', _small, wallMs: 2000);
+      await link('o1', _large, wallMs: 1000);
+      // The user assigns the losing Project while the ranking is being made:
+      // the exclusive writer takes the other link away and re-asserts the
+      // loser, so the Outcome no longer holds the links the ranking was made
+      // of.
+      final assigning = _AssigningClockRegistry(
+        sync,
+        assign: () async {
+          await db.tagDao.enforceSingleProject('o1', _userId, _large);
+          capture.clear();
+        },
+      );
+
+      await DomainReconciler(registry: assigning, domain: db)
+          .reconcile({todoTagsCollection});
+
+      expect(await linkedTags('o1'), {_large},
+          reason: 'the assignment that landed during the ranking stands');
+      expect(capture.recorded, isEmpty,
+          reason: 'the stale ranking removed nothing');
+    });
   });
 
   group('DomainProjector.project reports what it touched', () {
@@ -710,4 +760,91 @@ void main() {
       );
     });
   });
+}
+
+/// A registry whose link clock moves between the ranking and the removal.
+///
+/// The reconciler ranks the links, then reads each loser's clock again before
+/// removing it. This stands in for what the second read is there for: a local
+/// assignment landing in between, which makes the link the ranking spoke about
+/// no longer the link on record.
+class _ShiftingClockRegistry extends CollectionRegistry {
+  _ShiftingClockRegistry(super.db, {required this.shiftEntityId})
+      : _syncDb = db;
+
+  final SyncDatabase _syncDb;
+
+  /// The link whose clock moves on the second read.
+  final String shiftEntityId;
+
+  final Map<String, int> _reads = <String, int>{};
+
+  @override
+  CollectionView register(String collection) =>
+      _ShiftingClockView(_syncDb, collection, this);
+}
+
+class _ShiftingClockView extends CollectionView {
+  _ShiftingClockView(super.db, super.collection, this._registry);
+
+  final _ShiftingClockRegistry _registry;
+
+  @override
+  Future<({int wallMs, int counter, String memberIdHex})?> readLatestClock(
+    String entityId,
+  ) async {
+    final clock = await super.readLatestClock(entityId);
+    if (clock == null) return null;
+    final reads = _registry._reads.update(
+      entityId,
+      (count) => count + 1,
+      ifAbsent: () => 1,
+    );
+    if (entityId != _registry.shiftEntityId || reads < 2) return clock;
+    return (
+      wallMs: clock.wallMs + 1000,
+      counter: clock.counter,
+      memberIdHex: clock.memberIdHex,
+    );
+  }
+}
+
+/// A registry that runs a write between the ranking and the removal.
+///
+/// The reconciler ranks the links, then reads them again inside the
+/// transaction that removes them. This stands in for the write that lands in
+/// between: a local assignment, which changes the links the Outcome holds.
+class _AssigningClockRegistry extends CollectionRegistry {
+  _AssigningClockRegistry(super.db, {required this.assign}) : _syncDb = db;
+
+  final SyncDatabase _syncDb;
+
+  /// The write that lands while the ranking is being made.
+  final Future<void> Function() assign;
+
+  final Map<String, int> _reads = <String, int>{};
+
+  @override
+  CollectionView register(String collection) =>
+      _AssigningClockView(_syncDb, collection, this);
+}
+
+class _AssigningClockView extends CollectionView {
+  _AssigningClockView(super.db, super.collection, this._registry);
+
+  final _AssigningClockRegistry _registry;
+
+  @override
+  Future<({int wallMs, int counter, String memberIdHex})?> readLatestClock(
+    String entityId,
+  ) async {
+    final clock = await super.readLatestClock(entityId);
+    final reads = _registry._reads.update(
+      entityId,
+      (count) => count + 1,
+      ifAbsent: () => 1,
+    );
+    if (reads == 1) await _registry.assign();
+    return clock;
+  }
 }

@@ -175,6 +175,40 @@ void main() {
     });
   });
 
+  group('is a Sublist there', () {
+    test('a Sublist that is there is live', () async {
+      await sublist('books', 'Books to read');
+
+      expect(await db.tagDao.isLiveSublistTag('books'), isTrue);
+    });
+
+    test('a Sublist that has gone is not live', () async {
+      await sublist('books', 'Books to read');
+      await db.tagDao.deleteTag('books');
+
+      expect(await db.tagDao.isLiveSublistTag('books'), isFalse);
+    });
+
+    test('a Tag that is not a Sublist is refused', () async {
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('home'),
+        name: const Value('Home'),
+        type: const Value('context'),
+        userId: const Value(_userId),
+      ));
+
+      expect(
+        () => db.tagDao.isLiveSublistTag('home'),
+        throwsArgumentError,
+      );
+    });
+
+    test('the default list is always there', () async {
+      expect(await db.tagDao.isLiveSublistTag(null), isTrue,
+          reason: 'the default list is not a Sublist, so it cannot have gone');
+    });
+  });
+
   group('a Sublist is Organising, not clarifying', () {
     test('assigning one does not stamp last_clarified_at', () async {
       await outcome('o1', lastClarifiedAt: _now);

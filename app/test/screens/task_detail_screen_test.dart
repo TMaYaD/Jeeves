@@ -30,6 +30,7 @@ import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
 import 'package:jeeves/sync/domain_op_capture.dart'
     show RecordingDomainOpCapture;
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
+import 'package:jeeves/widgets/project_picker.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -2446,6 +2447,46 @@ void main() {
 
       expect((await rawRow('t'))['title'], 'Buy oat milk');
       expect(tester.takeException(), isNull);
+    });
+
+    // The Sublist picker can await a Sublist creation before it calls back,
+    // and the user can leave the page while it waits. The write must not need
+    // the screen to still be there.
+    testWidgets('a Sublist chosen after the page closed is still filed', (
+      tester,
+    ) async {
+      final todo = await _insertAt(
+        db,
+        id: 'sub1',
+        title: 'Read a book',
+        intent: 'maybe',
+      );
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('books'),
+        name: const Value('Books'),
+        type: const Value('sublist'),
+        userId: const Value(_userId),
+      ));
+      final (widget, router) = _buildScreen(db, 'sub1', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'sub1');
+
+      final picker = tester.widget<ProjectPickerWidget>(
+        find.byKey(const Key('task_detail_sublist_picker')),
+      );
+
+      // The user leaves the page while the picker's Sublist creation is
+      // still open: the callback comes back to a screen that is gone.
+      router.pop();
+      await tester.pumpAndSettle();
+
+      picker.onAssign(
+        Tag(id: 'books', name: 'Books', type: 'sublist', userId: _userId),
+      );
+      await tester.pump();
+
+      final links = await db.tagDao.sublistOfOutcomes({'sub1'});
+      expect(links['sub1'], 'books',
+          reason: 'the write does not need the screen to be there');
     });
   });
 }

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../database/gtd_database.dart' show Tag;
-import '../../providers/gtd_lists_provider.dart';
 import '../../providers/tags_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
@@ -131,6 +130,11 @@ class _SublistManagementScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sublists = ref.watch(tagsByTypeProvider(kind.type));
+    // The count of each Sublist's active Outcomes, counted off the links and
+    // not off a list: a Sublist's row says how many Outcomes hold it, so an
+    // Outcome promoted to Next still counts, and the sidebar's filters cannot
+    // hide one from the number.
+    final counts = ref.watch(tagsWithCountByTypeProvider(kind.type));
     return Scaffold(
       appBar: AppTitleBar(
         title: kind.title,
@@ -143,6 +147,10 @@ class _SublistManagementScreen extends ConsumerWidget {
             Center(child: Text('Could not load ${kind.title.toLowerCase()}')),
         data: (_) {
           final ordered = ref.watch(orderedSublistsProvider);
+          final countById = {
+            for (final row in counts.value ?? const <TagWithCount>[])
+              row.tag.id: row.count,
+          };
           if (ordered.isEmpty) {
             return Center(
               child: Text(
@@ -165,6 +173,7 @@ class _SublistManagementScreen extends ConsumerWidget {
               return _SublistManagementRow(
                 key: ValueKey('sublist_management_${sublist.id}'),
                 sublist: sublist,
+                count: countById[sublist.id] ?? 0,
                 index: index,
                 onTap: () => showModalBottomSheet<void>(
                   context: context,
@@ -185,6 +194,9 @@ class _SublistManagementScreen extends ConsumerWidget {
   }
 
   /// Writes the order the user dragged into the synced preference.
+  ///
+  /// A save that fails leaves the order as it was, and says so: the drag is
+  /// not lost without a word.
   Future<void> _reorder(
     BuildContext context,
     WidgetRef ref,
@@ -195,31 +207,42 @@ class _SublistManagementScreen extends ConsumerWidget {
     final reordered = [...ordered];
     final moved = reordered.removeAt(oldIndex);
     reordered.insert(newIndex, moved);
-    await ref
-        .read(tagNotifierProvider)
-        .setSublistOrder(reordered.map((sublist) => sublist.id).toList());
+    try {
+      await ref
+          .read(tagNotifierProvider)
+          .setSublistOrder(reordered.map((sublist) => sublist.id).toList());
+    } catch (error) {
+      debugPrint(
+          'TagManagementScreen: the Sublist order was not saved: $error');
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('The Sublist order was not saved.')),
+      );
+    }
   }
 }
 
-/// One Sublist row: its name, how many Outcomes wait in it, and the handle
+/// One Sublist row: its name, how many Outcomes hold it, and the handle
 /// that drags it into another place in the order.
-class _SublistManagementRow extends ConsumerWidget {
+class _SublistManagementRow extends StatelessWidget {
   const _SublistManagementRow({
     super.key,
     required this.sublist,
+    required this.count,
     required this.index,
     required this.onTap,
   });
 
   final Tag sublist;
+
+  /// The Outcomes holding this Sublist, counted off the links.
+  final int count;
+
   final int index;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // The same list the Sublist's own page shows, so the number here is the
-    // number the nav's badge shows.
-    final outcomes = ref.watch(sublistOutcomesProvider(sublist.id));
+  Widget build(BuildContext context) {
     return ListTile(
       key: Key('tag_management_row_${sublist.id}'),
       title: Text(
@@ -233,7 +256,7 @@ class _SublistManagementRow extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            '${outcomes.value?.length ?? 0}',
+            '$count',
             style: const TextStyle(color: Color(0xFF9CA3AF)),
           ),
           ReorderableDragStartListener(

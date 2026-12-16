@@ -88,6 +88,9 @@ Widget _buildShell({
       nudgeSurfaceHeadProvider.overrideWith((ref) => null),
       // The Sublists the user made, in their order.
       orderedSublistsProvider.overrideWithValue(sublists),
+      // The same Sublists, as the Sublist page reads them: a Sublist that is
+      // not among them has gone, and the page leaves for the default list.
+      tagsByTypeProvider.overrideWith((ref, type) => Stream.value(sublists)),
       // Each Sublist's own list — the same list its page shows.
       sublistOutcomesProvider.overrideWith((ref, sublistTagId) =>
           Stream.value(outcomesBySublist[sublistTagId] ?? const [])),

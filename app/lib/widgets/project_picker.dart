@@ -264,10 +264,29 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
   final _newTagController = TextEditingController();
   bool _creatingNew = false;
 
+  /// Why the typed name cannot be created, shown under the name field.
+  String? _newTagError;
+
   @override
   void dispose() {
     _newTagController.dispose();
     super.dispose();
+  }
+
+  /// Whether the typed name may be created, and why not when it may not.
+  ///
+  /// The rule belongs to the tag writer (a name is 1–100 characters), but the
+  /// dialog is the last place the user can see their own name: refusing to
+  /// close keeps the field and the typed name on screen and says why, where
+  /// closing and failing afterwards would leave the user guessing what the
+  /// writer rejected.
+  bool _nameIsCreatable(String name) {
+    final String? error =
+        name.length > 100 ? 'A name can be at most 100 characters.' : null;
+    if (error != _newTagError && mounted) {
+      setState(() => _newTagError = error);
+    }
+    return error == null && name.isNotEmpty;
   }
 
   @override
@@ -312,7 +331,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                 ),
               ),
             ),
-            if (_creatingNew)
+            if (_creatingNew) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: TextField(
@@ -324,16 +343,31 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
+                  onChanged: (_) {
+                    if (_newTagError != null) {
+                      setState(() => _newTagError = null);
+                    }
+                  },
                   onSubmitted: (value) {
                     final name = value.trim();
-                    if (name.isNotEmpty) {
+                    if (_nameIsCreatable(name)) {
                       Navigator.of(context)
                           .pop(_ProjectPickerResult.create(name));
                     }
                   },
                 ),
-              )
-            else
+              ),
+              if (_newTagError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    _newTagError!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                  ),
+                ),
+            ] else
               TextButton.icon(
                 icon: const Icon(Icons.add),
                 label: Text(widget.copy.newLabel),
@@ -351,7 +385,7 @@ class _ProjectPickerDialogState extends State<_ProjectPickerDialog> {
           FilledButton(
             onPressed: () {
               final name = _newTagController.text.trim();
-              if (name.isNotEmpty) {
+              if (_nameIsCreatable(name)) {
                 Navigator.of(context)
                     .pop(_ProjectPickerResult.create(name));
               }

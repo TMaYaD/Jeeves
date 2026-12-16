@@ -95,6 +95,19 @@ class _SublistChooserSheetState extends ConsumerState<SublistChooserSheet> {
       final tag =
           await ref.read(tagNotifierProvider).createTag(name, sublistTagType);
       if (!mounted) return;
+      // The sheet may have been dismissed while the Sublist was being
+      // written: the sheet is still mounted through the dismiss animation, so
+      // a pop then lands on the route beneath — the clarify route, whose
+      // answer is a different type — and the Sublist looks like it failed to
+      // be made. Only pop when this sheet's route is still the current one
+      // and is not on its way out.
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isCurrent) return;
+      final status = route.animation?.status;
+      if (status == AnimationStatus.reverse ||
+          status == AnimationStatus.dismissed) {
+        return;
+      }
       Navigator.of(context).pop(SublistChoice.sublist(tag.id));
     } catch (_) {
       if (!mounted) return;
@@ -110,7 +123,14 @@ class _SublistChooserSheetState extends ConsumerState<SublistChooserSheet> {
     return SafeArea(
       child: SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          // The keyboard inset is part of the bottom padding, so the name
+          // field and the Create button stay above it.
+          padding: EdgeInsets.fromLTRB(
+            20,
+            8,
+            20,
+            20 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

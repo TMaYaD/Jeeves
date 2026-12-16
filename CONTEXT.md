@@ -167,7 +167,7 @@ The implicit List of Outcomes the user has deferred: the **default list** — th
 _Avoid_: Maybe, Later, Backlog
 
 **Sublist**:
-One of several Lists inside **Someday/Maybe**: the default list plus the Sublists the user names. An Outcome is in at most one Sublist, and the link is dormant while it waits elsewhere. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views.
+One of the Lists the user names inside **Someday/Maybe**: the default list is not one. An Outcome is in at most one Sublist, and the link is dormant while it waits elsewhere. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views.
 _Avoid_: Folder, Category, Tag
 
 **Done**:

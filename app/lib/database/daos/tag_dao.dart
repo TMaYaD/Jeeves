@@ -369,6 +369,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// removal path in this DAO — [removeProjectFromTodo], [removeTagFromOutcomes]
   /// and the bulk Person set in `TodoDao.setPersonTagsForTodo` — tombstones
   /// only the links it found.
+  ///
   Future<void> unassignTag(String todoId, String tagId) async {
     final removed = await (delete(todoTags)
           ..where((jt) => jt.todoId.equals(todoId) & jt.tagId.equals(tagId)))
@@ -880,6 +881,30 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return byOutcome;
   }
 
+  /// The ids of the live Tags of [type] linked to [todoId].
+  ///
+  /// The same join [outcomesWithMultipleLinksOfType] uses: a link whose Tag
+  /// has no row is not counted, because the rehome pass owns it.
+  ///
+  /// The convergence pass reads this inside the transaction that removes a
+  /// link, to see whether the Outcome still holds the links its ranking was
+  /// made of: a local assignment that landed since the ranking has changed
+  /// them, and a stale ranking must not remove them.
+  Future<List<String>> tagIdsOfTypeForOutcome(
+    String todoId,
+    String type,
+  ) async {
+    final rows = await customSelect(
+      'SELECT tt.tag_id AS tag_id '
+      'FROM todo_tags tt JOIN tags t ON t.id = tt.tag_id '
+      'WHERE tt.todo_id = ? AND t.type = ? '
+      'ORDER BY tt.tag_id',
+      variables: [Variable(todoId), Variable(type)],
+      readsFrom: {todoTags, tags},
+    ).get();
+    return [for (final row in rows) row.read<String>('tag_id')];
+  }
+
   /// Move every reference to [from] onto [to], as its own capturing scope.
   ///
   /// The repair half of both `DomainReconciler` passes: the fold calls the private
@@ -1093,7 +1118,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       final todo = await (select(todos)..where((t) => t.id.equals(todoId)))
           .getSingleOrNull();
       if (todo == null) return;
-      if (!await _isLiveSublistTag(sublistTagId)) return;
+      if (!await isLiveSublistTag(sublistTagId)) return;
       await _setExclusiveLink(
         todoId: todoId,
         userId: userId,
@@ -1121,7 +1146,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       Set<String> outcomeIds, String? sublistTagId, String userId) async {
     final written = <String>{};
     await attachedDatabase.capturing(() async {
-      if (!await _isLiveSublistTag(sublistTagId)) return;
+      if (!await isLiveSublistTag(sublistTagId)) return;
       final open = await attachedDatabase.todoDao.openOutcomeIds(outcomeIds);
       if (open.isEmpty) return;
       final sublistIds = await _tagIdsOfType(sublistTagType);
@@ -1195,12 +1220,19 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   ///
   /// False means the Sublist is gone: another Device deleted it and its sync
   /// landed, or a fold by (name, type) removed the loser. That is a race, not
-  /// a mistake, so the write is skipped and the Outcome is left where it is —
-  /// the same as the Folder writer skips a Folder that has gone.
+  /// a mistake.
+  ///
+  /// The two callers answer it differently, and that is the point of asking:
+  /// the assignment writers ([setSublistOfOutcome], [setSublistForOutcomes])
+  /// skip a write to a Sublist that has gone and leave the Outcome where it
+  /// is — the same as the Folder writer skips a Folder that has gone. The
+  /// routing path ([TodoDao.applyRouting]) instead falls back to the default
+  /// list: the user chose a Sublist that is not there, so the Outcome lands
+  /// in the default Someday/Maybe list and its stale membership is cleared.
   ///
   /// Throws [ArgumentError] for a Tag that exists but is not a Sublist: that
   /// is the caller's mistake, not a race.
-  Future<bool> _isLiveSublistTag(String? tagId) async {
+  Future<bool> isLiveSublistTag(String? tagId) async {
     if (tagId == null) return true;
     final tag = await _tagOfTypeOrNull(tagId);
     if (tag == null) return false;

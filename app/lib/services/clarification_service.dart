@@ -121,8 +121,9 @@ abstract class ClarificationService {
   ///
   /// [sublist] files the new Outcome under a Sublist (issue #1305): the link
   /// is created on the Outcome this call mints, in the same transaction as
-  /// the routing. A null [sublist], or the default list, leaves the Outcome in
-  /// the default Someday/Maybe list.
+  /// the routing. A null [sublist] leaves the new Outcome in the default
+  /// Someday/Maybe list — which is what [SublistChoice.defaultList] says
+  /// too, and a minted Outcome holds no Sublist to clear.
   Future<String> clarifyCaptureToOutcome(
     String captureId, {
     required RoutingKind to,
@@ -346,8 +347,11 @@ abstract class ClarificationService {
   ///
   /// [sublist] files the Outcome under a Sublist (issue #1305): the link is
   /// written in the routing's own capturing scope, so the Outcome is never
-  /// routed without the Sublist it was filed under. A null [sublist], or the
-  /// default list, leaves the Outcome in the default Someday/Maybe list.
+  /// routed without the Sublist it was filed under. A null [sublist] is not a
+  /// choice — it leaves the Outcome's membership alone, so an Outcome in the
+  /// Books Sublist stays in the Books Sublist. [SublistChoice.defaultList] is
+  /// the choice: it clears the link and leaves the Outcome in the default
+  /// Someday/Maybe list.
   Future<bool> clarifyToOutcome(
     String id, {
     required RoutingKind to,

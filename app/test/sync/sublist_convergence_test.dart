@@ -218,6 +218,62 @@ void main() {
     });
   });
 
+  group('one Sublist per Outcome across three devices', () {
+    test('the later assignment stands when the older one arrives last',
+        () async {
+      final workspace = await SimWorkspace.create(deviceCount: 3);
+      addTearDown(workspace.close);
+      final a = workspace.a;
+      final b = workspace.b;
+      final c = workspace.devices[2];
+      await workspace.syncAll();
+
+      final outcome = await outcomeOn(a, 'sublist-order');
+      final books = _id('sublist-order-books');
+      final trips = _id('sublist-order-trips');
+      await a.domain.tagDao.upsertTag(TagsCompanion(
+        id: Value(books),
+        name: const Value('Books to read'),
+        type: const Value('sublist'),
+        userId: const Value(_userId),
+      ));
+      await a.domain.tagDao.upsertTag(TagsCompanion(
+        id: Value(trips),
+        name: const Value('Trips to take'),
+        type: const Value('sublist'),
+        userId: const Value(_userId),
+      ));
+      await workspace.syncAll();
+      await settle([a, b, c]);
+
+      // Two devices assign the same Outcome while offline: the older one
+      // first, the later one after. The later assignment syncs first, so the
+      // repair only runs once the older one has arrived.
+      b.goOffline();
+      c.goOffline();
+      await b.domain.tagDao.setSublistOfOutcome(outcome, _userId, books);
+      workspace.clock.advance(60000);
+      await c.domain.tagDao.setSublistOfOutcome(outcome, _userId, trips);
+
+      c.goOnline();
+      await settle([a, c]);
+      b.goOnline();
+      await settle([a, b, c]);
+
+      final links = await expectConverged([a, b, c], 'todo_tags');
+      final held = links
+          .where((row) =>
+              row['todo_id'] == outcome &&
+              (row['tag_id'] == books || row['tag_id'] == trips))
+          .toList();
+      expect(held, hasLength(1), reason: 'an Outcome holds one Sublist');
+      expect(held.single['tag_id'], trips,
+          reason: 'the later assignment stands, whatever order the ops '
+              'arrived in');
+      await expectReducedStateAgrees([a, b, c]);
+    });
+  });
+
   group('a deleted Sublist', () {
     test('its Outcomes are in the default list on the peer', () async {
       final workspace = await SimWorkspace.create();
