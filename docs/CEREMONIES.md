@@ -147,9 +147,8 @@ duplicated into each Trigger.
   another device, carries no Action and no name to mint one from, is not on the
   Review surface of the session being closed, or was not chosen in that review.
   The Close Day step names the Outcomes whose time was not saved. A review that
-  could not be written, because the session changed under the ritual or an
-  Outcome joined the surface later, is not recorded as done: the Close Day
-  step says so and offers to go back to Review.
+  could not be written, because the session changed under the ritual, is not
+  recorded as done: the Close Day step says so and offers to go back to Review.
   The minutes the user typed stay held and come back with the card; the
   Dispositions do not come back
   ([CONTEXT.md § Disposition](../CONTEXT.md#engagement)).
@@ -165,27 +164,28 @@ duplicated into each Trigger.
 ## The anything-else question in Evening Shutdown
 
 - **The question.** "Did you work on anything else today?" is asked after Resolve
-  Unfinished, before the habit step, and is the ritual's first step on a day with
+  Unfinished, before the habit step, and is the first step on a day with
   nothing left to resolve.
 - **Logging a stint.** "Yes, log time" opens the Outcome picker, then the time
   sheet. The picker leaves out the Outcomes on the Review surface
-  ([CONTEXT.md § Engagement](../CONTEXT.md#engagement)). The entry is **held**,
-  not written: it waits for Close Day, like the Dispositions and Defer times.
+  ([CONTEXT.md § Engagement](../CONTEXT.md#engagement)). The entry is **held**
+  until Close Day, like Dispositions and Defer times.
 - **Answering.** "No" ends the question, and the ritual goes on to the habit step
   or Close Day. The question stays up while entries are held, and an entry can be
   taken back.
 - **What Close Day writes.** Each held stint is written as one closed TimeLog
-  against the current Action of the Outcome the user named, in the session
-  closed. The Outcome takes a `leave` Disposition, and the Plan never grows from
-  it ([ADR-0002](adr/0002-plan-as-commitment-not-auto-growing.md)). An Outcome with
-  no Action gets one minted from its name.
+  against the named Outcome's current Action, in the session closed. The Outcome
+  takes a `leave` Disposition, and the Plan never grows from it
+  ([ADR-0002](adr/0002-plan-as-commitment-not-auto-growing.md)). An Outcome with
+  no Action gets one minted from its name; with neither, the close refuses.
 - **A day with nothing left to resolve.** When every Outcome on the Review surface
   is done, or the Plan was empty, ending the session from Now opens it alone: no
   Review, no Resolve Unfinished, no Close Day screen. The habit step follows when
-  the day has open Habits.
+  Habits are open.
 - **The close on that path** runs on the answer, locking the entries while it
-  saves. It has no Close Day screen: the minutes it could not write are named in
-  the step, and a refusal offers the way out.
+  saves. It has no Close Day screen: it names the minutes it could not write,
+  and a refusal offers the way out. If an unfinished Outcome joined the
+  Review surface since, the close refuses and the full ritual opens.
 
 ## Habits in Evening Shutdown
 
