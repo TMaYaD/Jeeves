@@ -57,6 +57,7 @@ class LoggedTimeField extends StatefulWidget {
     this.onChanged,
     this.enabled = true,
     this.message,
+    this.labelText = 'Time spent (optional)',
   });
 
   /// The controller the field writes into.
@@ -79,6 +80,14 @@ class LoggedTimeField extends StatefulWidget {
   /// tap that produced it, and the card is the only place that outlives
   /// everything.
   final String? message;
+
+  /// The field's label.
+  ///
+  /// "Time spent (optional)" on an Outcome card, where the field is one
+  /// choice among several and the time may be left out. A surface that asks
+  /// for the time — the sheet behind "Did you work on anything else today?"
+  /// — names it "Time spent", because there the time is the answer.
+  final String labelText;
 
   /// The number a field holds, whatever it is: 0 for empty, the number
   /// itself when it is over the ceiling, and the ceiling plus one when the
@@ -175,7 +184,7 @@ class _LoggedTimeFieldState extends State<LoggedTimeField> {
           style: const TextStyle(fontSize: 14, height: 1.3),
           decoration: InputDecoration(
             isDense: true,
-            labelText: 'Time spent (optional)',
+            labelText: widget.labelText,
             hintText: 'minutes',
             suffixText: 'min',
             errorText: overCeiling ? 'That is more than $ceilingLabel.' : null,

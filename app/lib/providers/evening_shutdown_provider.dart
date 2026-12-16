@@ -8,7 +8,7 @@
 ///
 /// Public surface:
 /// - [sessionSettlementGroupsProvider], [unfinishedSelectedTodayProvider] —
-///   stream providers driven by the active focus session's members.
+///   stream providers driven by the session the ritual is for.
 /// - [loggedMinutesByOutcomeProvider] — the derived time-spent total the Review
 ///   steps render beside those Outcomes.
 /// - [eveningShutdownProvider] — step / disposition state for the ritual.
@@ -34,7 +34,6 @@ import 'current_action_provider.dart';
 import 'database_provider.dart';
 import 'focus_session_planning_provider.dart'
     show
-        activeSessionSettlementsProvider,
         planningToday,
         plannedDayTimesFor,
         shutdownThenPlanProvider;
@@ -104,8 +103,71 @@ String shutdownClosingDayOf(FocusSession? session, DateTime now) {
 }
 
 // ---------------------------------------------------------------------------
-// Stream providers — backed by the active focus session
+// Stream providers — bound to the session the ritual is for
 // ---------------------------------------------------------------------------
+
+/// The FocusSession this Evening Shutdown performance is for.
+///
+/// The ritual is performed for one session: the one that was open when the
+/// performance started, and the one Close Day closes. A newer session can
+/// arrive through sync while the ritual is open (ADR-0020) — it was never
+/// reviewed here, and closing it would close work nobody saw.
+///
+/// Null until the performance has named its session, and null when no session
+/// is open. Before it has named one, the open session is the only candidate
+/// there is, so the reads below fall back to it.
+final performanceSessionIdProvider = Provider<String?>((ref) {
+  return ref.watch(eveningShutdownProvider.select((s) => s.startedSessionId));
+});
+
+/// The Review surface of the session the ritual is for: its Plan members and
+/// the Outcomes engaged with during it.
+///
+/// Pinned to [performanceSessionIdProvider] rather than to "whatever session
+/// is open now". Two open sessions is a reachable sync state (see
+/// [FocusSessionDao.openSessionWinnerFirstSql]) and the winner can change
+/// while the ritual is open, so an unbound read would show one session's
+/// Outcomes under another's identity — and the Outcome the user dispositions
+/// would not be the one Close Day closes.
+final performanceReviewSurfaceProvider = StreamProvider<List<Todo>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final sessionId = ref.watch(performanceSessionIdProvider);
+  if (sessionId == null) {
+    // No session named yet: the open session is the only candidate.
+    return db.focusSessionDao.watchActiveSessionReviewSurface();
+  }
+  return db.focusSessionDao.watchReviewSurface(sessionId);
+});
+
+/// The Settlements of the session the ritual is for.
+///
+/// The ritual's own signal, pinned like [performanceReviewSurfaceProvider]:
+/// the Ritual's Review and Resolve steps must read the session Close Day
+/// closes, so the Summary cannot describe another session's day.
+final performanceSettlementsProvider =
+    StreamProvider<Map<String, SessionSettlement>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final sessionId = ref.watch(performanceSessionIdProvider);
+  if (sessionId == null) {
+    return db.focusSessionDao.watchActiveSessionSettlements();
+  }
+  return db.focusSessionDao.watchSettlementsForSession(sessionId);
+});
+
+/// The Plan entries of the session the ritual is for that were added during
+/// Execution rather than chosen in Planning.
+///
+/// Pinned like [performanceReviewSurfaceProvider]: the tag marks work added
+/// to *that* session's Plan, so it follows the session the ritual reviews.
+final performanceAddedDuringExecutionTaskIdsProvider =
+    StreamProvider<Set<String>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final sessionId = ref.watch(performanceSessionIdProvider);
+  if (sessionId == null) {
+    return db.focusSessionDao.watchActiveSessionAddedDuringExecutionTaskIds();
+  }
+  return db.focusSessionDao.watchAddedDuringExecutionTaskIdsForSession(sessionId);
+});
 
 /// A stream that never emits and never closes, so a [StreamProvider] returning
 /// it stays in its loading state instead of publishing a value it does not
@@ -143,26 +205,26 @@ const sessionSettlementRenderOrder = <SessionSettlement>[
 /// state, which is the right reading (ADR-0048).
 final sessionSettlementGroupsProvider =
     StreamProvider<Map<SessionSettlement, List<Todo>>>((ref) {
-  final db = ref.watch(databaseProvider);
-  final surfaceStream = db.focusSessionDao.watchActiveSessionReviewSurface();
-  final settlementsAsync = ref.watch(activeSessionSettlementsProvider);
+  final surfaceAsync = ref.watch(performanceReviewSurfaceProvider);
+  final settlementsAsync = ref.watch(performanceSettlementsProvider);
+  if (surfaceAsync.hasError) {
+    return Stream.error(surfaceAsync.error!, surfaceAsync.stackTrace);
+  }
   if (settlementsAsync.hasError) {
     return Stream.error(settlementsAsync.error!, settlementsAsync.stackTrace);
   }
   // The two streams emit independently, so defaulting a not-yet-emitted map to
   // empty publishes a first AsyncData claiming the day resolved nothing —
   // which the summary step renders as its empty state.
+  final surface = surfaceAsync.value;
   final settlements = settlementsAsync.value;
-  if (settlements == null) return _holdInLoading();
-  return surfaceStream.map((surface) {
-    final groups = <SessionSettlement, List<Todo>>{};
-    for (final bucket in sessionSettlementRenderOrder) {
-      final members =
-          surface.where((t) => settlements[t.id] == bucket).toList();
-      if (members.isNotEmpty) groups[bucket] = members;
-    }
-    return groups;
-  });
+  if (surface == null || settlements == null) return _holdInLoading();
+  final groups = <SessionSettlement, List<Todo>>{};
+  for (final bucket in sessionSettlementRenderOrder) {
+    final members = surface.where((t) => settlements[t.id] == bucket).toList();
+    if (members.isNotEmpty) groups[bucket] = members;
+  }
+  return Stream.value(groups);
 });
 
 /// Minutes logged per Outcome, keyed by Outcome id — the derived time-spent
@@ -195,12 +257,14 @@ final loggedMinutesByOutcomeProvider = StreamProvider<Map<String, int>>((ref) {
 /// now implied by it (a completed Outcome settles as `done`) and stays only as
 /// the cheap guard.
 final unfinishedSelectedTodayProvider = StreamProvider<List<Todo>>((ref) {
-  final db = ref.watch(databaseProvider);
   final dispositions = ref.watch(
     eveningShutdownProvider.select((s) => s.dispositions),
   );
-  final surfaceStream = db.focusSessionDao.watchActiveSessionReviewSurface();
-  final settlementsAsync = ref.watch(activeSessionSettlementsProvider);
+  final surfaceAsync = ref.watch(performanceReviewSurfaceProvider);
+  final settlementsAsync = ref.watch(performanceSettlementsProvider);
+  if (surfaceAsync.hasError) {
+    return Stream.error(surfaceAsync.error!, surfaceAsync.stackTrace);
+  }
   if (settlementsAsync.hasError) {
     return Stream.error(settlementsAsync.error!, settlementsAsync.stackTrace);
   }
@@ -208,16 +272,17 @@ final unfinishedSelectedTodayProvider = StreamProvider<List<Todo>>((ref) {
   // defaulted to empty would count every Settled Outcome as unfinished work on
   // the first emission — the banner's count and the ritual header's
   // "remaining" figure.
+  final surface = surfaceAsync.value;
   final settlements = settlementsAsync.value;
-  if (settlements == null) return _holdInLoading();
-  return surfaceStream.map(
-        (tasks) => tasks
-            .where((t) =>
-                t.doneAt == null &&
-                !settlements.containsKey(t.id) &&
-                !dispositions.containsKey(t.id))
-            .toList(),
-      );
+  if (surface == null || settlements == null) return _holdInLoading();
+  return Stream.value(
+    surface
+        .where((t) =>
+            t.doneAt == null &&
+            !settlements.containsKey(t.id) &&
+            !dispositions.containsKey(t.id))
+        .toList(),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -229,6 +294,14 @@ final unfinishedSelectedTodayProvider = StreamProvider<List<Todo>>((ref) {
 const _kDispRollover = 'rollover';
 const _kDispLeave = 'leave';
 const _kDispMaybe = 'maybe';
+
+/// Time the user spent on an Outcome that is not on the Plan, held until
+/// Close Day writes it (issue #1349).
+///
+/// The Outcome and the minutes the user stated for it. Held in memory like
+/// the Dispositions: nothing is written before Close Day, so a user who goes
+/// back and changes their mind has nothing to undo.
+typedef HeldOffPlanTime = ({Todo outcome, int minutes});
 
 /// Immutable state for the evening shutdown UI.
 class EveningShutdownState {
@@ -242,6 +315,9 @@ class EveningShutdownState {
     this.startedSessionId,
     this.snapshotSessionId,
     this.habitsStepDone = false,
+    this.anythingElseStepDone = false,
+    this.heldOffPlanTimes = const {},
+    this.heldOffPlanSessionId,
     this.reviewNotSaved = false,
   });
 
@@ -251,6 +327,29 @@ class EveningShutdownState {
   /// then, reaching [kShutdownCloseDayStep] shows the habit step first when
   /// the closing day has open Habits.
   final bool habitsStepDone;
+
+  /// Whether the user has answered "Did you work on anything else today?".
+  ///
+  /// Until they have, reaching [kShutdownCloseDayStep] shows the question
+  /// first — the same way the habit step is shown in place of Close Day.
+  final bool anythingElseStepDone;
+
+  /// The time the user stated they spent on Outcomes that are not on the Plan,
+  /// keyed by Outcome id.
+  ///
+  /// Held in memory: [EveningShutdownNotifier.closeDay] writes them, in the
+  /// same transaction as the Disposition each one carries. An Outcome picked
+  /// twice holds one entry with the minutes added up.
+  final Map<String, HeldOffPlanTime> heldOffPlanTimes;
+
+  /// The id of the FocusSession the held off-Plan times were stated in.
+  ///
+  /// A stint is one session's work. The entries are held against the
+  /// session this performance was started on, and Close Day writes them
+  /// against that session and no other: a newer session can arrive through
+  /// sync while the ritual is open (ADR-0020), and one day's work must
+  /// never land on another's session.
+  final String? heldOffPlanSessionId;
 
   /// The id of the FocusSession that was open when the user started this
   /// performance, or null before it is started. Evening Shutdown has no intro,
@@ -329,14 +428,22 @@ class EveningShutdownState {
     String? snapshotSessionId,
     bool clearSnapshotSessionId = false,
     bool? habitsStepDone,
+    bool? anythingElseStepDone,
+    Map<String, HeldOffPlanTime>? heldOffPlanTimes,
+    String? heldOffPlanSessionId,
+    bool clearHeldOffPlanSession = false,
     bool? reviewNotSaved,
   }) =>
       EveningShutdownState(
         startedSessionId: startedSessionId ?? this.startedSessionId,
+        heldOffPlanSessionId: clearHeldOffPlanSession
+            ? null
+            : (heldOffPlanSessionId ?? this.heldOffPlanSessionId),
         snapshotSessionId: clearSnapshotSessionId
             ? null
             : (snapshotSessionId ?? this.snapshotSessionId),
         habitsStepDone: habitsStepDone ?? this.habitsStepDone,
+        anythingElseStepDone: anythingElseStepDone ?? this.anythingElseStepDone,
         currentStep: currentStep ?? this.currentStep,
         dispositions: dispositions ?? this.dispositions,
         deferredTimes: deferredTimes ?? this.deferredTimes,
@@ -345,6 +452,7 @@ class EveningShutdownState {
         moreWorkVerdictOutcomeIds:
             moreWorkVerdictOutcomeIds ?? this.moreWorkVerdictOutcomeIds,
         unfinishedNav: unfinishedNav ?? this.unfinishedNav,
+        heldOffPlanTimes: heldOffPlanTimes ?? this.heldOffPlanTimes,
         reviewNotSaved: reviewNotSaved ?? this.reviewNotSaved,
       );
 }
@@ -383,8 +491,19 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final session = await _db.focusSessionDao.getActiveSession();
     if (!ref.mounted || session == null) return;
     if (state.startedSessionId == session.id) return;
-    // A different session is a new performance, so its Habits step is owed.
-    state = state.copyWith(startedSessionId: session.id, habitsStepDone: false);
+    // A different session is a new performance, so its Habits step and its
+    // "anything else" question are both owed.
+    //
+    // The held off-Plan times go with it. They were stated for the session
+    // that closed without this device's Close Day, so writing them later
+    // would put yesterday's work on today's session.
+    state = state.copyWith(
+      startedSessionId: session.id,
+      habitsStepDone: false,
+      anythingElseStepDone: false,
+      heldOffPlanTimes: const {},
+      clearHeldOffPlanSession: true,
+    );
   }
 
   // ---- Step navigation -------------------------------------------------------
@@ -398,23 +517,161 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     state = state.copyWith(currentStep: step.clamp(0, _kShutdownMaxStep));
   }
 
-  /// Closes the session after the habits-only ritual, when every Outcome is
-  /// done. Returns whether it closed: false when something on the Review
-  /// surface is unfinished after all, in which case nothing was written and the
-  /// full ritual is the way on (the same refusal the all-done shortcut has).
+  /// The session this performance is for.
+  ///
+  /// The ritual is performed for the session that was open when the
+  /// performance started, and the ritual's Close Day closes that session. A
+  /// newer session can arrive through sync while the ritual is open
+  /// (ADR-0020): it was never reviewed here, and closing it would close work
+  /// nobody saw. The performance therefore stays with its own session, and
+  /// falls back to the open one when it has none.
+  Future<FocusSession?> _performanceSession() async {
+    final boundId = state.startedSessionId;
+    if (boundId != null) {
+      final bound = await _db.focusSessionDao.getSessionById(boundId);
+      if (bound != null) return bound;
+    }
+    return _db.focusSessionDao.getActiveSession();
+  }
+
+  /// Closes the session after the all-done ritual, when every Outcome is
+  /// done. Returns what the close did: whether it closed, and what it could
+  /// not save.
+  ///
+  /// False when something on the Review surface is unfinished after all, in
+  /// which case nothing was written and the full ritual is the way on (the
+  /// same refusal the all-done shortcut has).
   ///
   /// [displayedClosingDay] is the day the ritual showed. When the open session
   /// now closes a different day, the session changed under the screen: nothing
-  /// is closed and false is returned, so the user is not shown one day's Habits
-  /// and closed out of another's.
-  Future<bool> closeAfterHabitsOnly(String displayedClosingDay) async {
-    final session = await _db.focusSessionDao.getActiveSession();
-    if (session == null) return true;
+  /// is closed and the close is not made, so the user is not shown one day's
+  /// Habits and closed out of another's.
+  ///
+  /// With no held off-Plan time the session closes as it always has, with
+  /// nothing to dispose. With held entries there are stints to write, so the
+  /// close is Close Day's — and it needs the Review surface to hold nothing
+  /// unfinished, because an unfinished Outcome needs a Disposition, which only
+  /// the full ritual gives it.
+  ///
+  /// The session closed is the one this performance is for — the session the
+  /// surface was read from — and not whichever session is open when the close
+  /// runs. A session can arrive through sync in between (ADR-0020); closing
+  /// that one would close work this ritual never reviewed.
+  ///
+  /// The all-done ritual has no Close Day screen, so the close's report goes
+  /// to the screen that asked the question: the Outcomes whose stated minutes
+  /// were not written are named there, before the user leaves.
+  Future<AllDoneCloseResult> closeAfterAllDone(
+      String displayedClosingDay) async {
+    final session = await _performanceSession();
+    if (session == null) return const AllDoneCloseResult(closed: true);
     final activeClosingDay =
         shutdownClosingDayOf(session, ref.read(clockProvider)());
-    if (activeClosingDay != displayedClosingDay) return false;
-    return _db.focusSessionDao
-        .closeSessionIfNothingToDispose(sessionId: session.id);
+    if (activeClosingDay != displayedClosingDay) {
+      return const AllDoneCloseResult();
+    }
+    if (state.heldOffPlanTimes.isEmpty) {
+      final closed = await _db.focusSessionDao
+          .closeSessionIfNothingToDispose(sessionId: session.id);
+      return AllDoneCloseResult(closed: closed);
+    }
+    // A refused close closed nothing: the session is still open and the
+    // entries are still held, so the user can fix the Outcome and close the
+    // day again. The refusal is raised, so the screen can say why.
+    //
+    // The Review surface is checked inside the close's transaction, not here:
+    // an Outcome that joins the surface between this read and the close — a
+    // stint that arrived through sync — would otherwise be left behind
+    // without its Disposition (CONTEXT.md § Disposition). The close refuses
+    // with [UnfinishedSurfaceRefused] and nothing is written, so the full
+    // ritual is the way on.
+    //
+    // A session that is no longer open refuses the close with
+    // [SessionAlreadyClosed], and a session that changed under the ritual
+    // refuses it in the result: nothing was written to either, so the full
+    // ritual is the way on.
+    try {
+      final result = await closeDay(
+        sessionId: session.id,
+        requireCompletedSurface: true,
+      );
+      return AllDoneCloseResult(
+        closed: !result.sessionChanged,
+        unsavedDurations: result.unsavedDurations,
+      );
+    } on UnfinishedSurfaceRefused {
+      // The Review surface holds an Outcome that is not completed: it needs
+      // a Disposition, and this close has no review to give it one. Nothing
+      // was written, the session is still open and the entries are still
+      // held. The full ritual is the way on.
+      return const AllDoneCloseResult();
+    }
+  }
+
+  /// The Outcome ids on the Review surface of the session this performance is
+  /// for — the Plan members and the Outcomes already engaged off-Plan.
+  ///
+  /// One-shot reads, never a live Drift `watch().first`: awaiting one from a
+  /// widget-driven path never returns (docs/TESTING.md § Frontend). The picker
+  /// leaves these Outcomes out — they were already reviewed in this ritual.
+  ///
+  /// The session is the one the performance is for, not whichever session is
+  /// open when the query runs: a newer session can arrive through sync while
+  /// the ritual is open (ADR-0020), and excluding *its* Outcomes would leave
+  /// this ritual's own Plan on offer, to be logged against a session the
+  /// ritual never reviewed.
+  Future<Set<String>> reviewSurfaceOutcomeIds() async {
+    final session = await _performanceSession();
+    if (session == null) return const {};
+    final surface = await _db.focusSessionDao.getReviewSurface(session.id);
+    return {for (final outcome in surface) outcome.id};
+  }
+
+  /// Holds the time the user spent on an Outcome that is not on the Plan.
+  ///
+  /// Nothing is written: the entry is held until Close Day, like the
+  /// Dispositions. Picking the same Outcome again adds the minutes to the
+  /// entry it already holds.
+  ///
+  /// The entry is bound to the session this performance is for: the minutes
+  /// are that session's work, and Close Day writes them against that session
+  /// only. A performance that has no session of its own falls back to the
+  /// open one, which is the session the work belongs to.
+  Future<void> holdOffPlanTime(Todo outcome, int minutes) async {
+    if (minutes <= 0) return;
+    final session = await _performanceSession();
+    final sessionId = session?.id;
+    if (!ref.mounted) return;
+    final held = {...state.heldOffPlanTimes};
+    final existing = held[outcome.id];
+    held[outcome.id] = (
+      outcome: outcome,
+      minutes: (existing?.minutes ?? 0) + minutes,
+    );
+    state = state.copyWith(
+      heldOffPlanTimes: held,
+      heldOffPlanSessionId: sessionId,
+    );
+  }
+
+  /// Drops the held entry for [outcomeId], if there is one.
+  void removeOffPlanTime(String outcomeId) {
+    if (!state.heldOffPlanTimes.containsKey(outcomeId)) return;
+    final held = {...state.heldOffPlanTimes}..remove(outcomeId);
+    state = state.copyWith(
+      heldOffPlanTimes: held,
+      clearHeldOffPlanSession: held.isEmpty,
+    );
+  }
+
+  /// Leaves the "anything else" question for the rest of the ritual.
+  void finishAnythingElseStep() {
+    state = state.copyWith(anythingElseStepDone: true);
+  }
+
+  /// Puts the "anything else" question back in front of the user.
+  void reopenAnythingElseStep() {
+    state = state.copyWith(anythingElseStepDone: false);
   }
 
   /// Leaves the habit step for Close Day.
@@ -430,8 +687,9 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   ///
   /// The step iterates this frozen snapshot, not the stream, so this is the
   /// exclusion that decides what the user is actually asked about (#694 AC4).
-  /// Settlements come from the one-shot read: awaiting a live Drift
-  /// `watch().first` from a widget-driven path never returns
+  /// The snapshot is read for the session this performance is for, the same
+  /// session Close Day closes: one-shot reads, never a live Drift
+  /// `watch().first` — awaiting one from a widget-driven path never returns
   /// (docs/TESTING.md § Frontend).
   ///
   /// The session is read first and the surface pinned to it, so the cards and
@@ -443,7 +701,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     if (state.unfinishedNav.isLoaded || _loadingUnfinishedSnapshot) return;
     _loadingUnfinishedSnapshot = true;
     try {
-      final session = await _db.focusSessionDao.getActiveSession();
+      final session = await _performanceSession();
       final allTasks = session == null
           ? const <Todo>[]
           : await _db.focusSessionDao.getReviewSurface(session.id);
@@ -661,13 +919,19 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
 
   // ---- Shutdown lifecycle ----------------------------------------------------
 
-  /// Atomically commits accumulated dispositions and closes the active focus
-  /// session. The Nudge module's ES Cadence Trigger predicate is gated on
-  /// "active session exists" — closing the session makes the ES Nudge stand
-  /// down without any explicit completion flag.
+  /// Atomically commits accumulated dispositions and closes the focus session
+  /// this performance is for. The Nudge module's ES Cadence Trigger predicate
+  /// is gated on "active session exists" — closing the session makes the ES
+  /// Nudge stand down without any explicit completion flag.
   ///
   /// Tasks not present in [state.dispositions] are left as-is on
   /// [focus_session_tasks] (their disposition column stays at its default).
+  ///
+  /// [sessionId] names the session to close. Without it the session is the one
+  /// this performance is for: the session that was open when the performance
+  /// started, which is the session the ritual reviewed. A newer session can
+  /// arrive through sync while the ritual is open (ADR-0020), and closing that
+  /// one would close work this ritual never saw.
   ///
   /// **Settled Outcomes take an implicit Disposition here.** They never reach
   /// the disposition step (they were resolved in-session), so without this they
@@ -688,13 +952,25 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// closes the session and leaves something out says so here, so the user is
   /// not left to find out later that their review did not land.
   ///
-  /// A Close Day that cannot write the review at all — the session was closed
-  /// elsewhere, or a different session is open — leaves the day unrecorded and
-  /// asks again. The durations the user typed stay held, so they can go with
-  /// the choice made next. A Close Day that follows such a one, with still no
-  /// session to write to, has nothing the durations could go with: it names
-  /// them and ends the day, because a day that cannot be closed is worse than
-  /// one that closes with its minutes named.
+  /// A Close Day that cannot write the review at all leaves the day
+  /// unrecorded and says so. The session this performance is for is closed —
+  /// closed on another device, or closed by a sync that arrived while the
+  /// ritual was open here — so the close raises [SessionAlreadyClosed]: the
+  /// answers the user gave and the minutes they stated stay held, and the
+  /// screen offers the way out, because a close that cannot be written
+  /// cannot be retried into being written.
+  ///
+  /// A stint the user stated for an Outcome that has no Action to hold it
+  /// refuses the close too: it raises [ManualTimeLogRefused], the close rolls
+  /// back, the session stays open, and the entries stay held, so the user
+  /// can fix the Outcome and try again.
+  ///
+  /// [requireCompletedSurface] asks for a close that has no review to give:
+  /// the close refuses while the session's Review surface holds an Outcome
+  /// that is not completed, because such an Outcome needs a Disposition and
+  /// only the full ritual gives it one. The refusal is raised as
+  /// [UnfinishedSurfaceRefused], the close rolls back with it, and nothing is
+  /// written.
   ///
   /// A duration is written only with a choice made in the review being
   /// written. A duration whose Outcome the user did not choose again — the
@@ -708,7 +984,11 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// Day hands it over, and the next attempt names those Outcomes again —
   /// writing nothing, because they were written already or never had
   /// anywhere to go.
-  Future<CloseDayResult> closeDay({DateTime? now}) async {
+  Future<CloseDayResult> closeDay({
+    DateTime? now,
+    String? sessionId,
+    bool requireCompletedSurface = false,
+  }) async {
     // Read before the first await: the shutdown's own shape — who launched it,
     // and when the day ends — has to be known before the reads that depend on
     // it, and the live provider this rule also drives is auto-disposed and
@@ -718,7 +998,11 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final shutdownTime = ref.read(shutdownSettingsProvider).shutdownTime;
     final instant = now ?? ref.read(clockProvider)();
 
-    final session = await _db.focusSessionDao.getActiveSession();
+    // The session this performance is for: the one that was open when the
+    // performance started, which is the session the ritual reviewed.
+    final session = sessionId != null
+        ? await _db.focusSessionDao.getSessionById(sessionId)
+        : await _performanceSession();
     // The cards the user is asked about belong to one session, and a duration
     // typed with a Disposition belongs to the session it was typed in. Two
     // open sessions is a reachable sync state (ADR-0020) and the open one can
@@ -729,10 +1013,10 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         state.snapshotSessionId != null &&
         state.snapshotSessionId != session.id;
     // The Outcomes whose typed duration was not written, and whether the
-    // session was closed elsewhere — the review was not saved at all.
+    // session the ritual was for is gone — the review was not saved at all.
     final unsavedDurationOutcomeIds = <String>{};
-    var sessionAlreadyClosed = false;
-    if (session != null && !sessionChanged) {
+    var sessionMissing = false;
+    if (session != null && !sessionChanged && session.endedAt == null) {
       // Derived fresh from the live store at commit time and never stored, so
       // re-entering an abandoned ritual accumulates nothing and an item that
       // settled while ES was backgrounded is still caught.
@@ -808,6 +1092,19 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
           unsavedDurationOutcomeIds.add(entry.key);
         }
       }
+      // A refusal from the close is not caught here: it is raised, so the
+      // screen can say what went wrong and offer the way on. The close
+      // rolled back with it, so nothing was written, the session is still
+      // open and the entries are still held.
+      //
+      // [ManualTimeLogRefused] — the minutes the user stated have nowhere
+      // to go: the Outcome has no Action to hold them. The user can fix the
+      // Outcome and close the day again.
+      //
+      // [SessionAlreadyClosed] — the session this performance is for is
+      // closed: it was closed on another device, or a sync brought its close
+      // in, while the ritual was open here. No retry can write to it, so the
+      // screen offers the way out instead of another attempt.
       final result = await _db.focusSessionDao.reviewAndCloseSession(
         sessionId: session.id,
         // Explicit last: a Disposition the user actually tapped always wins
@@ -818,29 +1115,49 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         deferredTimes: state.deferredTimes,
         // The durations typed with those Dispositions, written the same way.
         loggedMinutes: chosenLoggedMinutes,
+        // The time the user stated they spent on Outcomes that are not on
+        // the Plan: one closed stint each, written in the same transaction
+        // as the Disposition it carries — and only the stints held against
+        // this session, so one day's work never lands on another's session.
+        offPlanLoggedMinutes: _offPlanMinutesFor(session.id),
+        // A close that has no review to give can only close a session whose
+        // Review surface holds nothing unfinished, and the check belongs
+        // inside the transaction that closes the session.
+        requireCompletedSurface: requireCompletedSurface,
         now: now,
       );
       // A duration that had nowhere to go was not written: the Outcome is
       // gone, or it was completed on another device, or it carries no Action
       // to hold the stint. The review is saved, but not whole.
       unsavedDurationOutcomeIds.addAll(result.unsavedDurationOutcomeIds);
-      // The session was closed by someone else between the read and the
-      // commit, so nothing was written: no Disposition, no duration.
-      if (!result.sessionClosed) sessionAlreadyClosed = true;
+    } else if (session != null && !sessionChanged) {
+      // The session this performance is for is closed: it was closed on
+      // another device, or a sync brought its close in, while the ritual was
+      // open here. Nothing can be written to it, and no retry can write to
+      // it: the session the ritual reviewed is not the one a retry would
+      // close.
+      //
+      // The close refuses. The answers the user gave and the minutes they
+      // stated stay held, and the screen offers the way out instead of
+      // another attempt that cannot succeed.
+      throw SessionAlreadyClosed(session.id);
     } else if (session == null &&
         !state.reviewNotSaved &&
         (state.dispositions.isNotEmpty ||
-            state.heldLoggedMinutesByOutcomeId.isNotEmpty)) {
-      // The session the ritual reviewed is gone — it was closed on another
-      // device — so there is nothing to write the review to. The ritual asks
-      // again: the choices are made afresh, and the durations the user typed
-      // stay held, so they can go with the choice made now.
-      sessionAlreadyClosed = true;
+            state.heldLoggedMinutesByOutcomeId.isNotEmpty ||
+            state.heldOffPlanTimes.isNotEmpty)) {
+      // The session the ritual reviewed is not there to write the review
+      // to. The ritual asks again: the choices are made afresh, and the
+      // durations the user typed and the stints they stated stay held, so
+      // they can go with the choice made now.
+      sessionMissing = true;
     } else if (session == null && state.reviewNotSaved) {
       // The ritual asked already and there is still no session to write to:
-      // the durations have nowhere to go. They are named, and dropped with
-      // the state below, so the day can end.
-      unsavedDurationOutcomeIds.addAll(state.heldLoggedMinutesByOutcomeId.keys);
+      // the durations and the stints have nowhere to go. They are named, and
+      // dropped with the state below, so the day can end.
+      unsavedDurationOutcomeIds
+        ..addAll(state.heldLoggedMinutesByOutcomeId.keys)
+        ..addAll(state.heldOffPlanTimes.keys);
     }
     final unsavedDurations = <String, String>{};
     for (final id in unsavedDurationOutcomeIds) {
@@ -855,11 +1172,11 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         ...?_pendingCloseDayResult?.unsavedDurations,
         ...unsavedDurations,
       },
-      sessionAlreadyClosed: sessionAlreadyClosed,
+      sessionMissing: sessionMissing,
       sessionChanged: sessionChanged,
     );
 
-    if (sessionAlreadyClosed || sessionChanged) {
+    if (sessionMissing || sessionChanged) {
       // The review was not written, so the day is not recorded as done and
       // the ritual is not cleared: the minutes the user typed stay held, and
       // the ritual asks again. The Dispositions go with the review that was
@@ -902,6 +1219,20 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     return result;
   }
 
+  /// The held off-Plan minutes that belong to [sessionId].
+  ///
+  /// A stint is the work of the session it was stated in. Close Day writes
+  /// only the minutes held against the session it closes, so a session that
+  /// arrived through sync while the ritual was open (ADR-0020) never carries
+  /// another's work.
+  Map<String, int> _offPlanMinutesFor(String sessionId) {
+    if (state.heldOffPlanSessionId != sessionId) return const {};
+    return {
+      for (final entry in state.heldOffPlanTimes.entries)
+        entry.key: entry.value.minutes,
+    };
+  }
+
   /// The name the user knows an Outcome by, for a message about it.
   ///
   /// Empty when the Outcome is gone from the store, or when it carries no
@@ -919,6 +1250,33 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   }
 }
 
+/// What the all-done close did, and what it could not save.
+///
+/// The all-done ritual has no Close Day screen: the close's report has to
+/// reach the screen that asked the question, or the Outcomes whose stated
+/// minutes were not written are never named.
+class AllDoneCloseResult {
+  const AllDoneCloseResult({
+    this.closed = false,
+    this.unsavedDurations = const {},
+  });
+
+  /// Whether the session closed.
+  ///
+  /// False when the close wrote nothing: something on the Review surface
+  /// turned out to be unfinished, or the session changed under the ritual. The
+  /// full ritual is the way on.
+  final bool closed;
+
+  /// The Outcomes whose stated minutes were not written, with the name the
+  /// user knows them by.
+  ///
+  /// The day closed and the minutes did not all land: the Outcome was gone,
+  /// or it was thrown away, or it was completed on another device before the
+  /// close.
+  final Map<String, String> unsavedDurations;
+}
+
 /// What Close Day saved, and what it did not.
 ///
 /// A Close Day that closes the session and leaves something out says so here,
@@ -926,7 +1284,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
 class CloseDayResult {
   const CloseDayResult({
     this.unsavedDurations = const {},
-    this.sessionAlreadyClosed = false,
+    this.sessionMissing = false,
     this.sessionChanged = false,
   });
 
@@ -939,9 +1297,13 @@ class CloseDayResult {
   /// Disposition in the review being written.
   final Map<String, String> unsavedDurations;
 
-  /// Whether the session was closed elsewhere, so the review was not written
-  /// at all.
-  final bool sessionAlreadyClosed;
+  /// Whether the session the ritual was for is gone, so the review was not
+  /// written at all.
+  ///
+  /// Nothing was closed and nothing was written. The ritual asks again: the
+  /// choices are made afresh, and the durations and the stints the user
+  /// stated stay held, so they can go with the choice made now.
+  final bool sessionMissing;
 
   /// Whether the session changed under the ritual, so the review was not
   /// written to it: the cards the user was asked about belong to another

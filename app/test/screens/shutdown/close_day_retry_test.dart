@@ -1,11 +1,12 @@
 /// Widget tests for the Close Day step's answer to a review that could not be
 /// written.
 ///
-/// The session was closed elsewhere, or a different session is open: the
-/// Dispositions and the durations had nowhere to go, so the day is not
-/// recorded and the ritual asks again. The Close Day screen offers to go back
-/// to Review — the ritual must not be latched to Close Day, or the user is
-/// stuck with a day that cannot be ended and choices that cannot be made.
+/// The session the ritual is for was closed elsewhere: nothing can be written
+/// to it and no retry can write it, so the Close Day screen offers the way
+/// out instead of another close. A different session is open under the ritual:
+/// the review was not written into it, so the screen offers to go back to
+/// Review — the ritual must not be latched to Close Day, or the user is stuck
+/// with a day that cannot be ended and choices that cannot be made.
 library;
 
 import 'package:drift/drift.dart' show Value;
@@ -20,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/evening_shutdown_provider.dart';
+import 'package:jeeves/screens/shutdown/shutdown_copy.dart';
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -96,7 +98,7 @@ void main() {
     tearDown(() async => db.close());
 
     testWidgets(
-        'a session closed elsewhere sends the ritual back to Review',
+        'a session closed elsewhere offers the way out and writes nothing',
         (tester) async {
       await _insertTodo(db, 't1');
       final sessionId = await db.focusSessionDao
@@ -111,6 +113,7 @@ void main() {
         // its last step.
         final notifier = container.read(eveningShutdownProvider.notifier);
         notifier.rolloverTask('t1', loggedMinutes: 30);
+        notifier.finishAnythingElseStep();
         notifier.goToStep(kShutdownCloseDayStep);
         await _settle(tester);
 
@@ -123,41 +126,25 @@ void main() {
         await tester.tap(find.text('Close Day'));
         await _settle(tester);
 
-        expect(find.textContaining('closed elsewhere'), findsOneWidget,
-            reason: 'the user is told the review was not saved');
-        expect(find.text('Review again'), findsOneWidget,
-            reason: 'the button offers to make the choices again');
+        expect(find.text(shutdownSessionAlreadyClosedText), findsOneWidget,
+            reason: 'the user is told the session had already closed');
+        expect(find.text('Go to Now'), findsOneWidget,
+            reason: 'the button offers the way out, not another close');
+        expect(find.text('Close Day'), findsNothing,
+            reason: 'no close is offered: none of them could be written');
+        expect(await db.select(db.timeLogs).get(), isEmpty,
+            reason: 'nothing was written into a session that was closed');
+        expect(
+          container.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId,
+          {'t1': 30},
+          reason: 'the minutes the user typed are still held, not lost',
+        );
 
-        await tester.tap(find.text('Review again'));
+        await tester.tap(find.text('Go to Now'));
         await _settle(tester);
 
-        expect(find.text('Review Your Day'), findsOneWidget,
-            reason: 'the ritual is back on the Review step');
-        expect(container.read(eveningShutdownProvider).currentStep,
-            kShutdownReviewStep);
-        expect(container.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId,
-            {'t1': 30},
-            reason: 'the minutes the user typed are still held');
-
-        // The ritual asks again, and there is still no session to write to:
-        // the day ends, and the minutes that had nowhere to go are named.
-        notifier.goToStep(kShutdownCloseDayStep);
-        await _settle(tester);
-
-        await tester.tap(find.text('Close Day'));
-        await _settle(tester);
-
-        expect(find.textContaining('The time for'), findsOneWidget,
-            reason: 'the minutes that had nowhere to go are named');
-        expect(find.textContaining('Task t1'), findsOneWidget,
-            reason: 'the user knows the Outcome by its name');
-        final prefs = await SharedPreferences.getInstance();
-        expect(prefs.getString('shutdown_ritual_completed_date'), isNotNull,
-            reason: 'the day ends: there is nothing left that could be '
-                'written');
-        expect(container.read(eveningShutdownProvider).heldLoggedMinutesByOutcomeId,
-            isEmpty,
-            reason: 'the minutes were dropped with the review they went with');
+        expect(find.text('execution home'), findsOneWidget,
+            reason: 'the ceremony is left for Now');
       } finally {
         await _dispose(tester, container);
       }
@@ -180,12 +167,19 @@ void main() {
         // close can tell that a different session is open by the time it runs.
         await notifier.loadUnfinishedSnapshot();
         notifier.rolloverTask('t1', loggedMinutes: 30);
+        notifier.finishAnythingElseStep();
         notifier.goToStep(kShutdownCloseDayStep);
         await _settle(tester);
 
-        // Another session is open in place of the one the ritual reviewed.
+        // Another session is open in place of the one the ritual reviewed,
+        // and the performance follows it — a new session is a new
+        // performance, so the ritual is for that one now.
         await db.focusSessionDao.closeSession(sessionId: first);
         await db.focusSessionDao.openSession(userId: _userId, taskIds: ['t1']);
+        await notifier.markStarted();
+        notifier.finishAnythingElseStep();
+        notifier.goToStep(kShutdownCloseDayStep);
+        await _settle(tester);
 
         await tester.tap(find.text('Close Day'));
         await _settle(tester);

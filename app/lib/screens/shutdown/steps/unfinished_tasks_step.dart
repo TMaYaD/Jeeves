@@ -520,7 +520,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
         ref.watch(loggedMinutesByOutcomeProvider).value?[current.id] ?? 0;
 
     final addedDuringTheDay = ref
-            .watch(activeSessionAddedDuringExecutionTaskIdsProvider)
+            .watch(performanceAddedDuringExecutionTaskIdsProvider)
             .value
             ?.contains(current.id) ??
         false;

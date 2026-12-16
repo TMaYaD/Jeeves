@@ -19,9 +19,14 @@ const _textGray = Color(0xFF6B7280);
 ///
 /// [excludedOutcomeIds] are Outcomes the caller will not accept — the ones the
 /// Capture already claims, which would be a no-op row.
+///
+/// [title] is the heading the sheet opens with. The default asks about
+/// adding to an Outcome; a surface that asks a different question names
+/// itself.
 Future<Todo?> showOutcomePickerSheet(
   BuildContext context, {
   Set<String> excludedOutcomeIds = const {},
+  String title = 'Add to an existing Outcome',
 }) {
   return showModalBottomSheet<Todo>(
     context: context,
@@ -29,6 +34,7 @@ Future<Todo?> showOutcomePickerSheet(
     backgroundColor: Colors.white,
     builder: (_) => OutcomePickerSheet(
       excludedOutcomeIds: excludedOutcomeIds,
+      title: title,
     ),
   );
 }
@@ -67,9 +73,13 @@ class OutcomePickerSheet extends ConsumerStatefulWidget {
   const OutcomePickerSheet({
     super.key,
     this.excludedOutcomeIds = const {},
+    this.title = 'Add to an existing Outcome',
   });
 
   final Set<String> excludedOutcomeIds;
+
+  /// The heading the sheet opens with.
+  final String title;
 
   @override
   ConsumerState<OutcomePickerSheet> createState() => _OutcomePickerSheetState();
@@ -153,9 +163,9 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Add to an existing Outcome',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            Text(
+              widget.title,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 16),
             TextField(

@@ -112,9 +112,28 @@ void main() {
     await settleWithRealAsync(tester);
   }
 
+  /// Answers "No" on the "Did you work on anything else today?" question.
+  /// Nothing else was worked on, so the ritual goes on to Close Day.
+  ///
+  /// The frames are pumped with the clock moving instead of settling the
+  /// tree: a shutdown launched by Daily Planning lands on the planning
+  /// wizard, which never settles under fake-async.
+  Future<void> answerNoOnTheQuestion(WidgetTester tester) async {
+    final no = find.byKey(const Key('anything_else_step_no'));
+    expect(no, findsOneWidget,
+        reason: 'the question stands between Resolve Unfinished and Close Day');
+    await tester.ensureVisible(no);
+    await tester.tap(no);
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   /// Taps the real Close Day button once its entrance animation has revealed
   /// it, then lets the handler's awaits (closeDay, optional re-entry) finish.
   Future<void> tapCloseDay(WidgetTester tester) async {
+    await answerNoOnTheQuestion(tester);
     await tester.pump(const Duration(milliseconds: 1700));
     await tester.pump();
     await tester.tap(find.text('Close Day'));
@@ -156,10 +175,12 @@ void main() {
     expect(find.textContaining('tomorrow', findRichText: true), findsNothing);
     expect(find.textContaining('Tomorrow', findRichText: true), findsNothing);
 
-    // Resolving the last Outcome advances to Close Day on its own.
+    // Resolving the last Outcome advances to the "anything else" question.
+    // Nothing else was worked on, so answering it advances to Close Day.
     // A shutdown launched by Daily Planning commits without a Close Day
     // step: flush the commit and the re-entry on the real event loop.
     await tapText(tester, 'Roll Over');
+    await answerNoOnTheQuestion(tester);
     for (var i = 0; i < 4; i++) {
       await tester.runAsync(() => pumpEventQueue());
       await tester.pump();

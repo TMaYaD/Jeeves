@@ -211,8 +211,14 @@ void main() {
   }
 
   /// Closes the day.
+  ///
+  /// The ritual asks "Did you work on anything else today?" before Close Day
+  /// (#1349). This journey has nothing else to report, so the question is
+  /// answered with No and the day is closed after it.
   Future<void> closeDay(WidgetTester tester) async {
     expect(container.read(eveningShutdownProvider).currentStep, 2);
+    await tester.tap(find.byKey(const Key('anything_else_step_no')));
+    await settleWithRealAsync(tester);
     // The button fades in after the moon-rise animation.
     await tester.pump(const Duration(seconds: 2));
     await tester.tap(find.text('Close Day'));

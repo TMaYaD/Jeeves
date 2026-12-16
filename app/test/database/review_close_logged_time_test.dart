@@ -338,7 +338,10 @@ void main() {
       expect(await logs(), isEmpty,
           reason: 'there is no Action to hold the stint');
       expect(result.unsavedDurationOutcomeIds, {'o1'});
-      expect(result.sessionClosed, isTrue,
+      final session = await (db.select(db.focusSessions)
+            ..where((s) => s.id.equals(sessionId)))
+          .getSingle();
+      expect(session.endedAt, isNotNull,
           reason: 'the rest of the review is still saved');
       expect(await planDisposition(sessionId, 'o1'), 'rollover',
           reason: 'the Disposition the user chose is written as it is');
@@ -378,15 +381,18 @@ void main() {
       // Closed on another device while this one was still open.
       await db.focusSessionDao.closeSession(sessionId: sessionId, now: _at(60));
 
-      final result = await db.focusSessionDao.reviewAndCloseSession(
-        sessionId: sessionId,
-        dispositions: {'o1': 'rollover'},
-        loggedMinutes: {'o1': 40},
-        now: _at(120),
+      // The session is gone: the close refuses and rolls back, so the caller
+      // must not treat it as a review that was saved.
+      await expectLater(
+        db.focusSessionDao.reviewAndCloseSession(
+          sessionId: sessionId,
+          dispositions: {'o1': 'rollover'},
+          loggedMinutes: {'o1': 40},
+          now: _at(120),
+        ),
+        throwsA(isA<SessionAlreadyClosed>()),
+        reason: 'the session was already closed, so nothing was written',
       );
-
-      expect(result.sessionClosed, isFalse,
-          reason: 'the session was already closed, so nothing was written');
       expect(await logs(), isEmpty);
       expect(await planDisposition(sessionId, 'o1'), isNull,
           reason: 'no Disposition was written either');

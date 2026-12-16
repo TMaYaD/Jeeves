@@ -204,9 +204,10 @@ final activeSessionReviewSurfaceProvider =
 /// valued by how each settled (issue #693). Absent from the map means *not
 /// Settled*; the map is empty when no session is open.
 ///
-/// The single definition of the signal — Evening Shutdown imports this rather
-/// than re-deriving it, so the Now screen and the summary can never disagree
-/// about what the user has already answered for.
+/// The single definition of the signal — the Now screen and the summary read
+/// it, so they can never disagree about what the user has already answered
+/// for. Evening Shutdown reads the same DAO stream, scoped to the session its
+/// ritual is for (see `performanceSettlementsProvider`).
 final activeSessionSettlementsProvider =
     StreamProvider<Map<String, SessionSettlement>>((ref) {
   final db = ref.watch(databaseProvider);

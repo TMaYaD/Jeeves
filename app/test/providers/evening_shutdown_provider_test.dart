@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/habit_commitment.dart' show habitDayKey;
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
@@ -24,7 +25,7 @@ import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/providers/place_hours_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart'
-    show shutdownThenPlanProvider, activeSessionSettlementsProvider;
+    show shutdownThenPlanProvider;
 import 'package:jeeves/services/notification_service.dart';
 import '../test_helpers.dart';
 
@@ -50,7 +51,7 @@ ProviderContainer _containerWithSettlements(
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
             .overrideWithValue(StubNotificationService()),
-        activeSessionSettlementsProvider.overrideWith((_) => settlements),
+        performanceSettlementsProvider.overrideWith((_) => settlements),
       ],
     );
 
@@ -739,6 +740,474 @@ void main() {
   });
 
   // ---------------------------------------------------------------------------
+  // Held off-Plan time
+  // ---------------------------------------------------------------------------
+
+  group('Held off-Plan time', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+
+    setUp(() {
+      db = GtdDatabase(NativeDatabase.memory());
+      container = _container(db);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    /// An Outcome off the Plan, with a current Action to hold the time.
+    Future<Todo> offPlanOutcome(String id) async {
+      await _insertTodo(db, id: id);
+      await _seedNextMove(db, id);
+      return (await db.todoDao.getTodo(id))!;
+    }
+
+    /// The local calendar day the session started on — the day
+    /// [EveningShutdownNotifier.closeAfterAllDone] is given.
+    ///
+    /// The closing day is the session's own day, not the wall clock's: a
+    /// session that opened at 23:59 and a close that runs at 00:01 are the
+    /// same day's work, and the wall clock would call them two.
+    Future<String> closingDayOfSession(String sessionId) async {
+      final session = await db.focusSessionDao.getSessionById(sessionId);
+      return habitDayKey(DateTime.parse(session!.startedAt).toLocal());
+    }
+
+    test('holding time on an Outcome sums the minutes', () async {
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      final outcome = await offPlanOutcome('X');
+
+      await notifier.holdOffPlanTime(outcome, 30);
+      await notifier.holdOffPlanTime(outcome, 15);
+
+      final held = container.read(eveningShutdownProvider).heldOffPlanTimes;
+      expect(held['X']!.minutes, 45);
+      expect(held['X']!.outcome.id, 'X');
+    });
+
+    test('holding time of no minutes is ignored', () async {
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      final outcome = await offPlanOutcome('X');
+
+      await notifier.holdOffPlanTime(outcome, 0);
+
+      expect(container.read(eveningShutdownProvider).heldOffPlanTimes, isEmpty);
+    });
+
+    test('removing an entry drops it', () async {
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      final outcome = await offPlanOutcome('X');
+      await notifier.holdOffPlanTime(outcome, 30);
+
+      notifier.removeOffPlanTime('X');
+
+      expect(container.read(eveningShutdownProvider).heldOffPlanTimes, isEmpty);
+    });
+
+    test('a new session resets the question', () async {
+      await _insertTodo(db, id: 'X');
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await _openSessionWith(db, []);
+      await notifier.markStarted();
+      notifier.finishAnythingElseStep();
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+      expect(container.read(eveningShutdownProvider).anythingElseStepDone, isTrue);
+      expect(container.read(eveningShutdownProvider).heldOffPlanTimes,
+          hasLength(1));
+
+      // A different session is a new performance: the question is owed again.
+      // The session that was open closed without this device's Close Day, so
+      // the time the user stated belongs to that day and must not be written
+      // on the next one.
+      await db.focusSessionDao.closeSession(
+          sessionId: (await db.focusSessionDao.getActiveSession())!.id);
+      await _openSessionWith(db, []);
+      await notifier.markStarted();
+
+      expect(container.read(eveningShutdownProvider).anythingElseStepDone, isFalse);
+      expect(container.read(eveningShutdownProvider).heldOffPlanTimes, isEmpty);
+    });
+
+    test('closeDay writes the held entries as closed stints, and resets the '
+        'state', () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      final sessionId = await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      await notifier.closeDay();
+
+      final logs = await db.select(db.timeLogs).get();
+      expect(logs, hasLength(1));
+      expect(logs.single.taskId, 'X');
+      expect(logs.single.focusSessionId, sessionId);
+      final started = DateTime.parse(logs.single.startedAt);
+      final ended = DateTime.parse(logs.single.endedAt!);
+      expect(ended.difference(started), const Duration(minutes: 30));
+
+      final state = container.read(eveningShutdownProvider);
+      expect(state.heldOffPlanTimes, isEmpty);
+      expect(state.anythingElseStepDone, isFalse);
+    });
+
+    test('closeAfterAllDone with no held entries closes the session', () async {
+      final sessionId = await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+
+      final closingDay = await closingDayOfSession(sessionId);
+      final result = await notifier.closeAfterAllDone(closingDay);
+      expect(result.closed, isTrue);
+      expect(result.unsavedDurations, isEmpty);
+      expect(await db.focusSessionDao.getActiveSession(), isNull);
+    });
+
+    test('closeAfterAllDone with held entries and an all-done surface closes '
+        'and writes', () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      await _insertTodo(db, id: 'A', doneAt: DateTime.now().toIso8601String());
+      final sessionId = await _openSessionWith(db, ['A']);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      final closingDay = await closingDayOfSession(sessionId);
+      final result = await notifier.closeAfterAllDone(closingDay);
+      expect(result.closed, isTrue);
+      expect(result.unsavedDurations, isEmpty);
+      expect(await db.focusSessionDao.getActiveSession(), isNull);
+
+      final logs = await db.select(db.timeLogs).get();
+      expect(logs, hasLength(1));
+      expect(logs.single.taskId, 'X');
+      expect(logs.single.focusSessionId, sessionId);
+    });
+
+    test('closeAfterAllDone names the Outcomes whose stated minutes were not '
+        'written', () async {
+      // The Outcome was thrown away before the close, so the minutes the
+      // user stated have nowhere to go: the day closes, and the Outcome is
+      // named so the user learns it.
+      await _insertTodo(db, id: 'X', intent: 'trash');
+      await _seedNextMove(db, 'X');
+      final sessionId = await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      final closingDay = await closingDayOfSession(sessionId);
+      final result = await notifier.closeAfterAllDone(closingDay);
+
+      expect(result.closed, isTrue);
+      expect(result.unsavedDurations.keys, ['X']);
+      expect(result.unsavedDurations['X'], 'Task X');
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+    });
+
+    test('closeAfterAllDone with held entries and an unfinished surface '
+        'refuses, writes nothing and keeps the entries', () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      await _insertTodo(db, id: 'A');
+      final sessionId = await _openSessionWith(db, ['A']);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      final closingDay = await closingDayOfSession(sessionId);
+      final result = await notifier.closeAfterAllDone(closingDay);
+      expect(result.closed, isFalse);
+      expect(await db.focusSessionDao.getActiveSession(), isNotNull);
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(
+          container.read(eveningShutdownProvider).heldOffPlanTimes['X']!.minutes,
+          30);
+    });
+
+    test('the held time is written against the session it was stated in, not a '
+        'newer one', () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _uid,
+        taskIds: [],
+        now: DateTime.utc(2026, 5, 1, 9),
+      );
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.markStarted();
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      // A newer session lands through sync while the ritual is open: from
+      // here on it wins every active-session read.
+      await _projectOpenSession(
+        db,
+        id: _rivalSessionId,
+        startedAt: _rivalStartedAt,
+      );
+
+      await notifier.closeDay();
+
+      final logs = await db.select(db.timeLogs).get();
+      expect(logs, hasLength(1));
+      expect(logs.single.focusSessionId, sessionId,
+          reason: 'the stint is the work of the session it was stated in');
+      expect((await db.focusSessionDao.getSessionById(sessionId))!.endedAt,
+          isNotNull,
+          reason: 'the session the ritual reviewed is the one that closed');
+      expect((await db.focusSessionDao.getSessionById(_rivalSessionId))!.endedAt,
+          isNull,
+          reason: 'a session this ritual never reviewed is left open');
+    });
+
+    test('a stint with nowhere to go keeps the entries and the session open',
+        () async {
+      // An Outcome with no Action and no title: there is nothing to put the
+      // minutes on, and none can be minted for it.
+      final now = DateTime.now();
+      await db.into(db.todos).insert(TodosCompanion(
+            id: const Value('X'),
+            title: const Value(''),
+            intent: const Value('next'),
+            userId: const Value(_uid),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+      final sessionId = await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      await expectLater(
+        notifier.closeDay(),
+        throwsA(isA<ManualTimeLogRefused>()),
+      );
+
+      final session = await db.focusSessionDao.getSessionById(sessionId);
+      expect(session!.endedAt, isNull,
+          reason: 'the close rolled back: the session is still open');
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(
+          container.read(eveningShutdownProvider).heldOffPlanTimes['X']!.minutes,
+          30,
+          reason: 'the minutes the user stated stay held');
+    });
+
+    test('closeAfterAllDone closes the session whose surface it checked, not a '
+        'newer one', () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      await _insertTodo(db, id: 'A', doneAt: DateTime.now().toIso8601String());
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _uid,
+        taskIds: ['A'],
+        now: DateTime.utc(2026, 5, 1, 9),
+      );
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.markStarted();
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      // A newer session lands through sync while the ritual is open.
+      await _projectOpenSession(
+        db,
+        id: _rivalSessionId,
+        startedAt: _rivalStartedAt,
+      );
+
+      final closingDay = habitDayKey(DateTime.utc(2026, 5, 1, 9).toLocal());
+      final result = await notifier.closeAfterAllDone(closingDay);
+      expect(result.closed, isTrue);
+
+      final logs = await db.select(db.timeLogs).get();
+      expect(logs, hasLength(1));
+      expect(logs.single.focusSessionId, sessionId,
+          reason: 'the stint belongs to the session it was stated in');
+      expect((await db.focusSessionDao.getSessionById(sessionId))!.endedAt,
+          isNotNull,
+          reason:
+              'the session whose surface was checked is the one that closed');
+      expect((await db.focusSessionDao.getSessionById(_rivalSessionId))!.endedAt,
+          isNull,
+          reason: 'the newer session was never reviewed here');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // The ritual reads its own session
+  // ---------------------------------------------------------------------------
+
+  group('The ritual reads its own session', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+
+    setUp(() {
+      db = GtdDatabase(NativeDatabase.memory());
+      container = _container(db);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    /// Opens the ritual's own session, [startedAt] in the past so it is
+    /// always older than the rival a pull lands later.
+    Future<String> openRitualSession(List<String> taskIds) =>
+        db.focusSessionDao.openSession(
+          userId: _uid,
+          taskIds: taskIds,
+          now: DateTime.utc(2026, 5, 1, 9),
+        );
+
+    /// Lands a newer open session with [planTaskId] on its Plan, the way a
+    /// pull lands one: straight into the tables, past `openSession`'s guard.
+    /// From here on it wins every active-session read.
+    Future<void> projectRivalSession(String planTaskId) async {
+      await _projectOpenSession(
+        db,
+        id: _rivalSessionId,
+        startedAt: _rivalStartedAt,
+      );
+      await db.into(db.focusSessionTasks).insert(FocusSessionTasksCompanion(
+            focusSessionId: const Value(_rivalSessionId),
+            taskId: Value(planTaskId),
+            position: const Value(0),
+            userId: const Value(_uid),
+          ));
+    }
+
+    test('the picker leaves out the ritual\'s own Outcomes, not a newer '
+        'session\'s', () async {
+      await _insertTodo(db, id: 'P');
+      await _insertTodo(db, id: 'R');
+      await openRitualSession(['P']);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.markStarted();
+
+      // A newer session lands through sync while the ritual is open.
+      await projectRivalSession('R');
+
+      final excluded = await notifier.reviewSurfaceOutcomeIds();
+      expect(excluded, contains('P'),
+          reason: 'the Outcome this ritual already reviewed is not offered '
+              'again');
+      expect(excluded, isNot(contains('R')),
+          reason: 'the newer session was never reviewed here');
+    });
+
+    test('the unfinished snapshot is the ritual\'s own session\'s', () async {
+      await _insertTodo(db, id: 'P');
+      await _insertTodo(db, id: 'R');
+      await openRitualSession(['P']);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.markStarted();
+      await projectRivalSession('R');
+
+      await notifier.loadUnfinishedSnapshot();
+
+      final items = container.read(eveningShutdownProvider).unfinishedNav.items;
+      expect(items?.map((t) => t.id), ['P'],
+          reason: 'the ritual asks about its own session\'s open work');
+    });
+
+    test('the summary groups the ritual\'s own Settlements', () async {
+      await _insertTodo(db, id: 'P');
+      await _insertTodo(db, id: 'R');
+      final sessionId = await openRitualSession(['P']);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.markStarted();
+      await _settleInSession(db, sessionId: sessionId, taskId: 'P');
+      await projectRivalSession('R');
+
+      final sub = container.listen(sessionSettlementGroupsProvider, (_, _) {});
+      final groups = await container
+          .read(sessionSettlementGroupsProvider.future)
+          .timeout(const Duration(seconds: 5));
+      sub.close();
+
+      expect(groups[SessionSettlement.next]!.map((t) => t.id), ['P'],
+          reason: 'the summary describes the session the ritual reviewed');
+      expect(groups.values.expand((g) => g).map((t) => t.id),
+          isNot(contains('R')),
+          reason: 'the newer session was never reviewed here');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // The session closes under the ritual
+  // ---------------------------------------------------------------------------
+
+  group('The session closes under the ritual', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+
+    setUp(() {
+      db = GtdDatabase(NativeDatabase.memory());
+      container = _container(db);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    test('closeDay refuses, and the minutes the user stated stay held',
+        () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      final sessionId = await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.markStarted();
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      // The session was closed on another device, or by a sync that brought
+      // its close in, while the ritual was open here.
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      await expectLater(
+        notifier.closeDay(),
+        throwsA(isA<SessionAlreadyClosed>()),
+      );
+
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(
+        container.read(eveningShutdownProvider).heldOffPlanTimes['X']!.minutes,
+        30,
+        reason: 'the minutes the user stated stay held',
+      );
+    });
+
+    test('closeAfterAllDone does not report a close that never happened',
+        () async {
+      await _insertTodo(db, id: 'X');
+      await _seedNextMove(db, 'X');
+      await _insertTodo(db, id: 'A', doneAt: DateTime.now().toIso8601String());
+      final sessionId = await db.focusSessionDao.openSession(
+        userId: _uid,
+        taskIds: ['A'],
+        now: DateTime.utc(2026, 5, 1, 9),
+      );
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.markStarted();
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      // The session ended while the ritual was open here.
+      await db.focusSessionDao.closeSession(sessionId: sessionId);
+
+      final closingDay = habitDayKey(DateTime.utc(2026, 5, 1, 9).toLocal());
+      await expectLater(
+        notifier.closeAfterAllDone(closingDay),
+        throwsA(isA<SessionAlreadyClosed>()),
+        reason: 'a close that never happened is not a success',
+      );
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(
+        container.read(eveningShutdownProvider).heldOffPlanTimes['X']!.minutes,
+        30,
+        reason: 'the minutes the user stated stay held',
+      );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // closeDay commits against the session it selected
   // ---------------------------------------------------------------------------
 
@@ -1364,26 +1833,30 @@ void main() {
       expect(held(), isEmpty, reason: 'the state is reset at Close Day');
     });
 
-    test('a session closed elsewhere: the review says it was not saved',
-        () async {
+    test('a session closed elsewhere: the close refuses and the day is not '
+        'recorded', () async {
       await _insertTodo(db, id: 't1');
       await _seedNextMove(db, 't1');
       final sessionId = await _openSessionWith(db, ['t1']);
 
       final notifier = container.read(eveningShutdownProvider.notifier);
+      // The ritual is performed for the session that was open when it
+      // started, so the close is aimed at that one and not at whatever is
+      // open when the close runs.
+      await notifier.markStarted();
       await notifier.loadUnfinishedSnapshot();
       notifier.rolloverTask('t1', loggedMinutes: 40);
 
       // Closed on another device while the ritual was open.
       await db.focusSessionDao.closeSession(sessionId: sessionId);
 
-      final result = await notifier.closeDay();
+      await expectLater(
+        notifier.closeDay(),
+        throwsA(isA<SessionAlreadyClosed>()),
+        reason: 'the session the ritual is for is closed, and no retry can '
+            'write to it',
+      );
 
-      expect(result.sessionAlreadyClosed, isTrue,
-          reason: 'the review was not written, and the result says so');
-      expect(result.unsavedDurations, isEmpty,
-          reason: 'the minutes the user typed are still held, so they can go '
-              'with the choice the user makes again');
       expect(await db.select(db.timeLogs).get(), isEmpty);
       expect(held(), {'t1': 40},
           reason: 'the minutes the user typed are still held, not lost');
@@ -1391,8 +1864,9 @@ void main() {
       expect(prefs.getString('shutdown_ritual_completed_date'), isNull,
           reason: 'the day is not recorded as done when the review was not '
               'written');
-      expect(container.read(eveningShutdownProvider).unfinishedNav.items, isNull,
-          reason: 'the cards are released, so the ritual asks again');
+      expect(container.read(eveningShutdownProvider).dispositions, contains('t1'),
+          reason: 'the choices the user made are still held: the ritual '
+              'offers the way out, not another round of questions');
     });
 
     test('a retry with no session to write to ends the day and names the '
@@ -1410,8 +1884,9 @@ void main() {
 
       final first = await notifier.closeDay();
 
-      expect(first.sessionAlreadyClosed, isTrue,
-          reason: 'the review was not written, and the result says so');
+      expect(first.sessionMissing, isTrue,
+          reason: 'there was no session to write the review to, and the '
+              'result says so');
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('shutdown_ritual_completed_date'), isNull,
           reason: 'the day is not recorded as done when the review was not '
@@ -1422,7 +1897,7 @@ void main() {
       // ended is worse than one that ends with its minutes named.
       final second = await notifier.closeDay();
 
-      expect(second.sessionAlreadyClosed, isFalse,
+      expect(second.sessionMissing, isFalse,
           reason: 'the day ends: there is nothing left that could be written');
       expect(second.unsavedDurations.keys, contains('t1'),
           reason: 'the minutes the user typed are named, not dropped');
@@ -1435,8 +1910,8 @@ void main() {
           reason: 'the day is recorded once there is nothing left to write');
     });
 
-    test('the session closes between the read and the commit: the review is '
-        'not written and the day is not recorded', () async {
+    test('the session closes between the read and the commit: the close '
+        'refuses and the day is not recorded', () async {
       await _insertTodo(db, id: 't1');
       await _seedNextMove(db, 't1');
       final sessionId = await _openSessionWith(db, ['t1']);
@@ -1449,10 +1924,12 @@ void main() {
       // the open session, before the review is written.
       final closing = notifier.closeDay();
       await db.focusSessionDao.closeSession(sessionId: sessionId);
-      final result = await closing;
 
-      expect(result.sessionAlreadyClosed, isTrue,
-          reason: 'nothing was written into a session that was closed');
+      await expectLater(
+        closing,
+        throwsA(isA<SessionAlreadyClosed>()),
+        reason: 'nothing was written into a session that was closed',
+      );
       expect(await db.select(db.timeLogs).get(), isEmpty);
       expect(held(), {'t1': 40},
           reason: 'the minutes the user typed are still held, not lost');
@@ -1484,8 +1961,9 @@ void main() {
       expect(result.unsavedDurations, isEmpty,
           reason: 'the duration is still held, so it can go with the choice '
               'the user makes again');
-      expect(result.sessionAlreadyClosed, isFalse,
-          reason: 'the session that was open was closed as asked');
+      expect(result.sessionMissing, isFalse,
+          reason: 'a session was there to write to: the one that was open was '
+              'closed as asked');
       expect(result.sessionChanged, isTrue,
           reason: 'the review was not written into the replacement session');
       expect(await db.focusSessionDao.getActiveSession(), isNotNull,
@@ -1683,9 +2161,8 @@ void main() {
       // reported as one that was not saved, and the minutes are not named.
       final result = await notifier.closeDay();
 
-      expect(result.sessionAlreadyClosed, isFalse,
-          reason: 'the review was written here, so it was not closed '
-              'elsewhere');
+      expect(result.sessionMissing, isFalse,
+          reason: 'the review was written here, so no session was missing');
       expect(result.sessionChanged, isFalse);
       expect(result.unsavedDurations, isEmpty,
           reason: 'the minutes were written, so none are unsaved');
@@ -1723,8 +2200,9 @@ void main() {
       // The ritual asks again: there is nothing to write the review to, and
       // the minutes stay held for the choice made next.
       final first = await notifier.closeDay();
-      expect(first.sessionAlreadyClosed, isTrue,
-          reason: 'the review was not written, and the result says so');
+      expect(first.sessionMissing, isTrue,
+          reason: 'there was no session to write the review to, and the '
+              'result says so');
 
       // There is still no session to write to: the minutes are named, and the
       // completion preference is refused on the way out.

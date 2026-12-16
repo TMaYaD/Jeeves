@@ -13,8 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/providers/evening_shutdown_provider.dart';
-import 'package:jeeves/providers/focus_session_planning_provider.dart'
-    show activeSessionAddedDuringExecutionTaskIdsProvider;
 import 'package:jeeves/screens/shutdown/steps/settled_review_step.dart';
 import 'package:jeeves/widgets/priority_label.dart';
 
@@ -50,7 +48,7 @@ Widget _step(
         loggedMinutesByOutcomeProvider.overrideWith(
           (_) => Stream.value(const <String, int>{}),
         ),
-        activeSessionAddedDuringExecutionTaskIdsProvider.overrideWith(
+        performanceAddedDuringExecutionTaskIdsProvider.overrideWith(
           (_) => Stream.value(const <String>{}),
         ),
         rolloverTimeNotOpenOutcomeIdsProvider.overrideWith(

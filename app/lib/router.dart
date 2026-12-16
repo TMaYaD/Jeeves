@@ -123,7 +123,7 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/shutdown',
       builder: (context, state) => ShutdownRitualScreen(
-        habitsOnly: state.uri.queryParameters['habitsOnly'] == '1',
+        allDone: state.uri.queryParameters['allDone'] == '1',
       ),
     ),
     GoRoute(

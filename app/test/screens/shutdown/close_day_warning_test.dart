@@ -25,7 +25,11 @@ import '../../test_helpers.dart';
 /// A Close Day that reports many Outcomes whose time was not saved.
 class _ManyUnsavedDurations extends EveningShutdownNotifier {
   @override
-  Future<CloseDayResult> closeDay({DateTime? now}) async {
+  Future<CloseDayResult> closeDay({
+    DateTime? now,
+    String? sessionId,
+    bool requireCompletedSurface = false,
+  }) async {
     return CloseDayResult(
       unsavedDurations: {
         for (var i = 0; i < 30; i++) 't$i': 'Outcome $i',
