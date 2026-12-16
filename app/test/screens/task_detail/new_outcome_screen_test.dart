@@ -21,10 +21,14 @@ import 'package:jeeves/widgets/time_context_sheet.dart';
 /// state hands back, so a test can see the result of confirming — or of
 /// backing out.
 class _Host extends StatefulWidget {
-  const _Host({required this.title, required this.onDraft});
+  const _Host({required this.title, required this.onDraft, this.draft});
 
   final String title;
   final ValueChanged<NewOutcomeDraft?> onDraft;
+
+  /// The draft the route is opened with, when there is one: the draft a
+  /// failed create handed back, which must fill the form in again.
+  final NewOutcomeDraft? draft;
 
   @override
   State<_Host> createState() => _HostState();
@@ -38,8 +42,10 @@ class _HostState extends State<_Host> {
         child: TextButton(
           key: const Key('host_open'),
           onPressed: () async {
-            final draft = await context
-                .push<NewOutcomeDraft>(NewOutcomeScreen.location(widget.title));
+            final draft = await context.push<NewOutcomeDraft>(
+              NewOutcomeScreen.location(widget.title),
+              extra: widget.draft,
+            );
             widget.onDraft(draft);
           },
           child: const Text('open'),
@@ -57,14 +63,17 @@ void main() {
 
   /// Mounts the app and walks to the create state.
   Future<void> open(WidgetTester tester,
-      {String title = 'Call the bank'}) async {
+      {String title = 'Call the bank', NewOutcomeDraft? initialDraft}) async {
     draft = null;
     router = GoRouter(
       initialLocation: '/',
       routes: [
         GoRoute(
           path: '/',
-          builder: (_, _) => _Host(title: title, onDraft: (d) => draft = d),
+          builder: (_, _) => _Host(
+              title: title,
+              onDraft: (d) => draft = d,
+              draft: initialDraft),
         ),
         // The screen's own route, so the test drives the same definition the
         // app router uses.
@@ -129,6 +138,38 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(draft!.title, 'Call The Bank');
+  });
+
+  testWidgets('a handed-back draft fills the form in', (tester) async {
+    final handed = NewOutcomeDraft(
+      title: 'Call the bank about the mortgage',
+      notes: 'Ring them at nine',
+      priority: OutcomePriority.high,
+      energyLevel: 'medium',
+      timeEstimateMinutes: 45,
+      dueDate: DateTime.utc(2026, 11, 20),
+    );
+    await open(tester, initialDraft: handed);
+
+    // Every field the draft carries is filled in, not only the title.
+    expect(titleText(tester), 'Call the bank about the mortgage');
+    final notes = tester.widget<TextField>(
+        find.byKey(const Key('new_outcome_notes')));
+    expect(notes.controller!.text, 'Ring them at nine');
+    expect(find.text('High'), findsOneWidget, reason: 'the Priority chip');
+    expect(find.text('Medium'), findsOneWidget, reason: 'the Energy chip');
+    expect(find.text('45m'), findsOneWidget, reason: 'the estimate chip');
+
+    // And confirming hands the very same draft back.
+    await tester.tap(find.byKey(const Key('new_outcome_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(draft!.title, handed.title);
+    expect(draft!.notes, handed.notes);
+    expect(draft!.priority, handed.priority);
+    expect(draft!.energyLevel, handed.energyLevel);
+    expect(draft!.timeEstimateMinutes, handed.timeEstimateMinutes);
+    expect(draft!.dueDate, handed.dueDate);
   });
 
   testWidgets('backing out hands back nothing', (tester) async {

@@ -62,7 +62,7 @@ void main() {
       final sessionId =
           await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
 
-      final id = await db.focusSessionDao.createOutcomeOnPlan(
+      final id = (await db.focusSessionDao.createOutcomeOnPlan(
         sessionId: sessionId,
         draft: const NewOutcomeDraft(
           title: '  Book the dentist  ',
@@ -72,7 +72,7 @@ void main() {
           timeEstimateMinutes: 45,
         ),
         now: at,
-      );
+      )).outcomeId;
 
       final todo = await rawTodo(id);
       expect(todo.title, 'Book the dentist', reason: 'the title is trimmed');
@@ -90,14 +90,14 @@ void main() {
           await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
       final due = DateTime.utc(2026, 11, 20, 12);
 
-      final id = await db.focusSessionDao.createOutcomeOnPlan(
+      final id = (await db.focusSessionDao.createOutcomeOnPlan(
         sessionId: sessionId,
         draft: NewOutcomeDraft(
           title: 'Book the dentist',
           dueDate: due,
         ),
         now: at,
-      );
+      )).outcomeId;
 
       final todo = await rawTodo(id);
       expect(todo.dueDate!.toUtc(), due);
@@ -107,11 +107,11 @@ void main() {
       final sessionId =
           await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
 
-      final id = await db.focusSessionDao.createOutcomeOnPlan(
+      final id = (await db.focusSessionDao.createOutcomeOnPlan(
         sessionId: sessionId,
         draft: const NewOutcomeDraft(title: 'Book the dentist'),
         now: at,
-      );
+      )).outcomeId;
 
       final todo = await rawTodo(id);
       expect(todo.captureSource, isNull,
@@ -124,11 +124,11 @@ void main() {
       final sessionId =
           await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
 
-      final id = await db.focusSessionDao.createOutcomeOnPlan(
+      final id = (await db.focusSessionDao.createOutcomeOnPlan(
         sessionId: sessionId,
         draft: const NewOutcomeDraft(title: 'Book the dentist'),
         now: at,
-      );
+      )).outcomeId;
 
       final actions = await (db.select(db.actions)
             ..where((a) => a.outcomeId.equals(id)))
@@ -145,11 +145,11 @@ void main() {
       final sessionId = await db.focusSessionDao
           .openSession(userId: _userId, taskIds: ['a']);
 
-      final id = await db.focusSessionDao.createOutcomeOnPlan(
+      final id = (await db.focusSessionDao.createOutcomeOnPlan(
         sessionId: sessionId,
         draft: const NewOutcomeDraft(title: 'Book the dentist'),
         now: at,
-      );
+      )).outcomeId;
 
       final rows = await (db.select(db.focusSessionTasks)
             ..orderBy([(t) => OrderingTerm(expression: t.position)]))
@@ -173,12 +173,12 @@ void main() {
       final sessionId = await db.focusSessionDao
           .openSession(userId: _userId, taskIds: ['a']);
 
-      final id = await db.focusSessionDao.createOutcomeOnPlan(
+      final id = (await db.focusSessionDao.createOutcomeOnPlan(
         sessionId: sessionId,
         draft: const NewOutcomeDraft(title: 'Book the dentist'),
         alsoAddTaskIds: ['b', 'c'],
         now: at,
-      );
+      )).outcomeId;
 
       final rows = await (db.select(db.focusSessionTasks)
             ..orderBy([(t) => OrderingTerm(expression: t.position)]))
@@ -198,12 +198,12 @@ void main() {
       final sessionId = await db.focusSessionDao
           .openSession(userId: _userId, taskIds: ['a']);
 
-      final id = await db.focusSessionDao.createOutcomeOnPlan(
+      final id = (await db.focusSessionDao.createOutcomeOnPlan(
         sessionId: sessionId,
         draft: const NewOutcomeDraft(title: 'Book the dentist'),
         alsoAddTaskIds: ['a'],
         now: at,
-      );
+      )).outcomeId;
 
       final rows = await (db.select(db.focusSessionTasks)
             ..orderBy([(t) => OrderingTerm(expression: t.position)]))
@@ -211,6 +211,45 @@ void main() {
       expect(rows.map((r) => r.taskId), ['a', id]);
       expect(rows.first.addedDuringExecutionAt, isNull,
           reason: 'a morning entry keeps its own mark');
+    });
+
+    test('leaves off a ticked Outcome that is done by the time it runs',
+        () async {
+      await _insertTodo(db, id: 'a', title: 'A');
+      await _insertTodo(db, id: 'b', title: 'B');
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['a']);
+      // The Outcome is done while the user is away in the create state.
+      await db.todoDao.markDone('b', now: at);
+
+      final created = await db.focusSessionDao.createOutcomeOnPlan(
+        sessionId: sessionId,
+        draft: const NewOutcomeDraft(title: 'Book the dentist'),
+        alsoAddTaskIds: ['b'],
+        now: at,
+      );
+
+      expect(created.omittedTaskIds, ['b'],
+          reason: 'the stale tick is named, not lost quietly');
+      final rows = await (db.select(db.focusSessionTasks)
+            ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+          .get();
+      expect(rows.map((r) => r.taskId), ['a', created.outcomeId],
+          reason: 'the Plan does not take a finished Outcome');
+    });
+
+    test('names a ticked Outcome that has gone', () async {
+      final sessionId =
+          await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
+
+      final created = await db.focusSessionDao.createOutcomeOnPlan(
+        sessionId: sessionId,
+        draft: const NewOutcomeDraft(title: 'Book the dentist'),
+        alsoAddTaskIds: ['gone'],
+        now: at,
+      );
+
+      expect(created.omittedTaskIds, ['gone']);
     });
   });
 
@@ -220,11 +259,11 @@ void main() {
           await db.focusSessionDao.openSession(userId: _userId, taskIds: []);
       capture.clear();
 
-      final id = await db.focusSessionDao.createOutcomeOnPlan(
+      final id = (await db.focusSessionDao.createOutcomeOnPlan(
         sessionId: sessionId,
         draft: const NewOutcomeDraft(title: 'Book the dentist'),
         now: at,
-      );
+      )).outcomeId;
 
       expect(capture.forCollection(todosCollection), isNotEmpty,
           reason: 'the Outcome is an op');

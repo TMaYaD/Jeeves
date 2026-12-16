@@ -461,13 +461,17 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///
   /// [alsoAddTaskIds] are the Outcomes the user had ticked. They join the
   /// Plan first, in the order given, so the new Outcome lands last and the
-  /// ticks are not silently dropped.
+  /// ticks are not silently dropped. Each tick is re-read here, inside the
+  /// transaction: the user ticked it before the create screen was open, and
+  /// an Outcome that is done by now does not belong on the Plan. Such a tick
+  /// is named in [omittedTaskIds], so the caller can say what did not join
+  /// rather than lose it quietly.
   ///
   /// Throws [ArgumentError] for a blank title and [StateError] for a session
   /// that is not open, writing nothing in either case.
   ///
-  /// Returns the new Outcome's id.
-  Future<String> createOutcomeOnPlan({
+  /// Returns the new Outcome's id and the ticked ids left off the Plan.
+  Future<({String outcomeId, List<String> omittedTaskIds})> createOutcomeOnPlan({
     required String sessionId,
     required NewOutcomeDraft draft,
     List<String> alsoAddTaskIds = const [],
@@ -508,7 +512,17 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         actionTextIfActionless: title,
         now: addedAt,
       );
+      final omittedTaskIds = <String>[];
       for (final taskId in alsoAddTaskIds) {
+        final ticked = await (select(todos)
+              ..where((t) => t.id.equals(taskId)))
+            .getSingleOrNull();
+        if (ticked == null || ticked.doneAt != null) {
+          // The tick has gone stale: the Outcome is done, or gone. The Plan
+          // does not take a finished Outcome, so it is left off and named.
+          omittedTaskIds.add(taskId);
+          continue;
+        }
         await addOutcomeToPlan(
           sessionId: sessionId,
           taskId: taskId,
@@ -516,7 +530,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         );
       }
       await addOutcomeToPlan(sessionId: sessionId, taskId: id, now: addedAt);
-      return id;
+      return (outcomeId: id, omittedTaskIds: omittedTaskIds);
     });
   }
 

@@ -6,7 +6,6 @@ import '../../models/new_outcome_draft.dart';
 import '../../models/plan_capacity.dart';
 import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
-import '../../providers/focus_session_actions_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
@@ -39,6 +38,13 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
   final Set<String> _selectedIds = <String>{};
   bool _adding = false;
 
+  /// The draft of a create that failed, and the term it was made from.
+  ///
+  /// A create that fails writes nothing, but the user's typing would be lost
+  /// with it. The draft stays here until a create succeeds, and the next
+  /// create opens the form with it filled in again.
+  ({String term, NewOutcomeDraft draft})? _failedDraft;
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -68,11 +74,18 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
   Future<void> _add(FocusSession session, List<String> taskIds) async {
     if (_adding) return;
     setState(() => _adding = true);
+    // The selection is read again, so the write is what stands now rather
+    // than what stood when the screen was drawn.
+    final selection = _selectionNow(taskIds);
     try {
-      await ref
-          .read(focusSessionActionsProvider)
-          .addOutcomesToPlan(session.id, taskIds);
-      if (mounted) context.pop();
+      await ref.read(addToPlanCommandProvider).addOutcomesToPlan(
+            sessionId: session.id,
+            taskIds: selection.taskIds,
+          );
+      if (mounted) {
+        _sayNotAdded(selection.dropped.toSet());
+        context.pop();
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _adding = false);
@@ -99,8 +112,13 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     setState(() => _adding = true);
     // The term as the user typed it: trimmed, and with its case kept.
     final term = _searchController.text.trim();
+    // The draft of a create that failed comes back with the form, so the
+    // typing is not lost with the failure. It is reused for the term it was
+    // made from, and for no other.
+    final failed = _failedDraft;
     final draft = await context.push<NewOutcomeDraft>(
       NewOutcomeScreen.location(term),
+      extra: failed != null && failed.term == term ? failed.draft : null,
     );
     if (draft == null) {
       // The user backed out: nothing was written, so the row can be tapped
@@ -109,15 +127,27 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
       return;
     }
     if (!mounted) return;
+    // The ticks are read again: the user was away in the create state, and
+    // an Outcome that was done, put on the Plan, or taken out of the pool
+    // meanwhile does not join the Plan now.
+    final selection = _selectionNow(tickedIds);
     try {
-      await ref.read(databaseProvider).focusSessionDao.createOutcomeOnPlan(
-            sessionId: session.id,
-            draft: draft,
-            alsoAddTaskIds: tickedIds,
-            now: ref.read(clockProvider)(),
-          );
-      if (mounted) context.pop();
+      final created =
+          await ref.read(addToPlanCommandProvider).createOutcomeOnPlan(
+                sessionId: session.id,
+                draft: draft,
+                tickedTaskIds: selection.taskIds,
+              );
+      // The Outcome is created: the draft is spent.
+      _failedDraft = null;
+      if (mounted) {
+        _sayNotAdded({...selection.dropped, ...created.omittedTaskIds});
+        context.pop();
+      }
     } catch (_) {
+      // The create failed: nothing was written, and the draft is kept, so
+      // the next create opens with it filled in.
+      _failedDraft = (term: term, draft: draft);
       if (mounted) {
         setState(() => _adding = false);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -125,6 +155,69 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
         );
       }
     }
+  }
+
+  /// The Outcomes that may be ticked, by id, whatever the search and the
+  /// filter say: the Next pool and the off-Next pool, each minus the Plan
+  /// and the done. The pools are the unfiltered ones, so a tick the filter
+  /// hides stays, and counts.
+  static Map<String, Todo> _candidatesById({
+    required List<Todo> nextPool,
+    required List<Todo> offNextPool,
+    required Set<String> planIds,
+  }) =>
+      {
+        for (final t in [...nextPool, ...offNextPool])
+          if (!planIds.contains(t.id) && t.doneAt == null) t.id: t,
+      };
+
+  /// The selection as it stands now, and the ticks that no longer stand.
+  ///
+  /// The pools are read again here, so a tick whose Outcome has since been
+  /// done, put on the Plan, or taken out of the pool drops out of the write:
+  /// what stands at the time of the write is what is written, not what stood
+  /// when the screen was drawn. The unfiltered pools are read, so a tick the
+  /// search or the filter hides stays, and keeps its place in the order.
+  ///
+  /// [intendedIds] are the ticks the write is for, in tick order. The ones
+  /// that no longer stand come back as [dropped].
+  ({List<String> taskIds, List<String> dropped}) _selectionNow(
+    List<String> intendedIds,
+  ) {
+    final planIds =
+        (ref.read(activeSessionTasksProvider).value ?? const <Todo>[])
+            .map((t) => t.id)
+            .toSet();
+    final candidatesById = _candidatesById(
+      nextPool: ref.read(addToPlanNextPoolProvider).value ?? const <Todo>[],
+      offNextPool:
+          ref.read(addToPlanOffNextPoolProvider).value ?? const <Todo>[],
+      planIds: planIds,
+    );
+    final standing = <String>[
+      for (final id in intendedIds)
+        if (candidatesById[id] != null) id,
+    ];
+    final standingIds = standing.toSet();
+    return (
+      taskIds: standing,
+      dropped: intendedIds.where((id) => !standingIds.contains(id)).toList(),
+    );
+  }
+
+  /// Says what the Plan did not take, so a tick that did not join is not
+  /// lost quietly.
+  void _sayNotAdded(Set<String> notAddedIds) {
+    if (notAddedIds.isEmpty) return;
+    final count = notAddedIds.length;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(count == 1
+            ? '1 ticked Outcome was no longer on offer and was not added.'
+            : '$count ticked Outcomes were no longer on offer and were not '
+                'added.'),
+      ),
+    );
   }
 
   @override
@@ -187,10 +280,11 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     // filter say: the Next pool and the off-Next pool, each minus the Plan
     // and the done. The pools are the unfiltered ones, so a tick the filter
     // hides stays, and counts.
-    final candidatesById = <String, Todo>{
-      for (final t in [...nextPool, ...offNextPool])
-        if (!planIds.contains(t.id) && t.doneAt == null) t.id: t,
-    };
+    final candidatesById = _candidatesById(
+      nextPool: nextPool,
+      offNextPool: offNextPool,
+      planIds: planIds,
+    );
     // The ticked Outcomes still on offer, in tick order. One that left the
     // pool meanwhile drops out of the count, the note and the write.
     final selectedOutcomes = <Todo>[

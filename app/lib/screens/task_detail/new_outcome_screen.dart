@@ -22,7 +22,11 @@ import '../../widgets/outcome_attribute_strip.dart';
 
 /// The Outcome detail page in its create state.
 class NewOutcomeScreen extends StatefulWidget {
-  const NewOutcomeScreen({super.key, this.initialTitle = ''});
+  const NewOutcomeScreen({
+    super.key,
+    this.initialTitle = '',
+    this.initialDraft,
+  });
 
   /// The route the create state lives at.
   static const String routePath = '/add-to-plan/new';
@@ -40,13 +44,24 @@ class NewOutcomeScreen extends StatefulWidget {
   /// use this, so the three cannot drift apart.
   static final GoRoute route = GoRoute(
     path: routePath,
-    builder: (context, state) => NewOutcomeScreen(
-      initialTitle: state.uri.queryParameters['title'] ?? '',
-    ),
+    builder: (context, state) {
+      final extra = state.extra;
+      return NewOutcomeScreen(
+        initialTitle: state.uri.queryParameters['title'] ?? '',
+        // A draft handed back with the route is a draft the user already
+        // typed and a failed create lost; it fills the form in again.
+        initialDraft: extra is NewOutcomeDraft ? extra : null,
+      );
+    },
   );
 
   /// The title the search term gave the page.
   final String initialTitle;
+
+  /// The draft the form opens with, when there is one. It is a draft the
+  /// user already typed: a create that failed writes nothing, and the
+  /// details must not be lost with it.
+  final NewOutcomeDraft? initialDraft;
 
   @override
   State<NewOutcomeScreen> createState() => _NewOutcomeScreenState();
@@ -63,8 +78,16 @@ class _NewOutcomeScreenState extends State<NewOutcomeScreen> {
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: widget.initialTitle);
-    _notesController = TextEditingController();
+    final draft = widget.initialDraft;
+    // A handed-back draft fills every field in; without one, only the title
+    // the search term gave is filled in.
+    _titleController =
+        TextEditingController(text: draft?.title ?? widget.initialTitle);
+    _notesController = TextEditingController(text: draft?.notes ?? '');
+    _priority = draft?.priority;
+    _energyLevel = draft?.energyLevel;
+    _timeEstimateMinutes = draft?.timeEstimateMinutes;
+    _dueDate = draft?.dueDate;
   }
 
   @override

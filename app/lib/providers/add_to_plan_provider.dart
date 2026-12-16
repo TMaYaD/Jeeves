@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../database/gtd_database.dart' show Todo;
+import '../database/gtd_database.dart' show GtdDatabase, Todo;
+import '../models/new_outcome_draft.dart';
+import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'outcome_filter_provider.dart';
 import 'tag_filter_provider.dart';
@@ -61,4 +63,59 @@ final addToPlanFilteredOffNextPoolProvider =
       .todoDao
       .watchOffUpNextPlanningCandidates(tagIds: tagIds, followUpDay: followUpDay)
       .map(narrow);
+});
+
+/// The writes "Add to Today's Plan" runs.
+///
+/// A screen never touches a DAO, so the writes live here as well as the
+/// queries: the screen calls the command, the DAO keeps the transaction, and
+/// the tests drive the command through the provider.
+class AddToPlanCommand {
+  const AddToPlanCommand({required this.database, required this.now});
+
+  /// The store the command writes to.
+  final GtdDatabase database;
+
+  /// The wall-clock source, so the mark that says when an Outcome joined the
+  /// Plan is the same instant everywhere.
+  final DateTime Function() now;
+
+  /// Puts [taskIds] on the open session [sessionId]'s Plan, each marked as
+  /// added during the day.
+  Future<void> addOutcomesToPlan({
+    required String sessionId,
+    required List<String> taskIds,
+  }) async {
+    await database.focusSessionDao.addOutcomesToPlan(
+      sessionId: sessionId,
+      taskIds: taskIds,
+      now: now(),
+    );
+  }
+
+  /// Creates [draft] on Next and puts it on the open session [sessionId]'s
+  /// Plan, with [tickedTaskIds] joining the Plan first.
+  ///
+  /// Returns the new Outcome's id and the ticked ids that were left off the
+  /// Plan because they were done by the time the write ran.
+  Future<({String outcomeId, List<String> omittedTaskIds})> createOutcomeOnPlan({
+    required String sessionId,
+    required NewOutcomeDraft draft,
+    required List<String> tickedTaskIds,
+  }) async {
+    return database.focusSessionDao.createOutcomeOnPlan(
+      sessionId: sessionId,
+      draft: draft,
+      alsoAddTaskIds: tickedTaskIds,
+      now: now(),
+    );
+  }
+}
+
+/// The command "Add to Today's Plan" runs.
+final addToPlanCommandProvider = Provider<AddToPlanCommand>((ref) {
+  return AddToPlanCommand(
+    database: ref.watch(databaseProvider),
+    now: ref.watch(clockProvider),
+  );
 });

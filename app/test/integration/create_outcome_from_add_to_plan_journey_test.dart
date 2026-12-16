@@ -259,4 +259,91 @@ void main() {
       await app.release(tester);
     }
   });
+
+  testWidgets('a ticked Outcome done while the form is open stays off the Plan',
+      (tester) async {
+    _useTallSurface(tester);
+    try {
+      await insertAddToPlanOutcome(db, id: 'bank', title: 'Call the bank');
+      await app.open(tester);
+
+      await tester.tap(_row('bank'));
+      await tester.pump();
+      await tester.enterText(
+          find.byKey(const Key('add_to_plan_search')), 'Call Sam back');
+      await tester.pump();
+      await tester.tap(_createRow());
+      await pumpUntilFound(tester, find.byType(NewOutcomeScreen));
+      await drainRealAsync(tester);
+
+      // The Outcome is done while the user is away in the create state.
+      await db.todoDao.markDone('bank');
+      await drainRealAsync(tester);
+
+      await tester.tap(find.byKey(const Key('new_outcome_confirm')));
+      await drainRealAsync(tester);
+
+      // The new Outcome is on the Plan; the finished one is not, and the
+      // user is told it did not join.
+      final created = (await db.select(db.todos).get())
+          .singleWhere((t) => t.title == 'Call Sam back');
+      final plan = await (db.select(db.focusSessionTasks)
+            ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+          .get();
+      expect(plan.map((r) => r.taskId), ['planned', created.id]);
+      expect(find.textContaining('no longer on offer'), findsOneWidget);
+    } finally {
+      await app.release(tester);
+    }
+  });
+
+  testWidgets('a failed create keeps the draft for the next create',
+      (tester) async {
+    _useTallSurface(tester);
+    try {
+      await app.open(tester);
+
+      await tester.enterText(
+          find.byKey(const Key('add_to_plan_search')), 'Call Sam back');
+      await tester.pump();
+      await tester.tap(_createRow());
+      await pumpUntilFound(tester, find.byType(NewOutcomeScreen));
+      await drainRealAsync(tester);
+
+      // The user fills the form in.
+      await tester.enterText(
+          find.byKey(const Key('new_outcome_notes')), 'Ring him at nine');
+      await tester.pump();
+
+      // The session closes while the form is open, so the write is refused.
+      final session = (await db.select(db.focusSessions).get()).single;
+      await db.focusSessionDao.closeSession(sessionId: session.id);
+      await drainRealAsync(tester);
+
+      await tester.tap(find.byKey(const Key('new_outcome_confirm')));
+      await drainRealAsync(tester);
+
+      // The write failed and nothing was written.
+      expect(find.text("Couldn't add that to today's plan."), findsOneWidget);
+      expect(await db.select(db.todos).get(), hasLength(1),
+          reason: 'only the Outcome of the morning is in the store');
+
+      // A session opens again, and the create row comes back with it.
+      await db.focusSessionDao.openSession(
+          userId: addToPlanUserId, taskIds: [], now: addToPlanSessionStart);
+      await drainRealAsync(tester);
+      expect(_createRow(), findsOneWidget);
+
+      // The next create opens with what the user typed, not the bare term.
+      await tester.tap(_createRow());
+      await pumpUntilFound(tester, find.byType(NewOutcomeScreen));
+      await drainRealAsync(tester);
+      expect(_createTitle(tester), 'Call Sam back');
+      final notes = tester.widget<TextField>(
+          find.byKey(const Key('new_outcome_notes')));
+      expect(notes.controller!.text, 'Ring him at nine');
+    } finally {
+      await app.release(tester);
+    }
+  });
 }
