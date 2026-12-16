@@ -43,6 +43,25 @@ void main() {
     expect((await db.todoDao.openOutcomeTitled('  FIX THE BIKE  '))?.id, 'o1');
   });
 
+  test('a title with a letter outside ASCII is folded the same way', () async {
+    await outcome('o1', 'Café');
+
+    expect((await db.todoDao.openOutcomeTitled('café'))?.id, 'o1');
+    expect((await db.todoDao.openOutcomeTitled('CAFÉ'))?.id, 'o1');
+    expect((await db.todoDao.openOutcomeTitled('Café'))?.id, 'o1');
+    expect(await db.todoDao.openOutcomeTitled('Cafés'), isNull,
+        reason: 'a title that carries more is not the title');
+  });
+
+  test('a title that carries a wildcard is matched as itself', () async {
+    await outcome('o1', '50% off');
+    await outcome('o2', 'Fix_the_bike');
+
+    expect((await db.todoDao.openOutcomeTitled('50% off'))?.id, 'o1');
+    expect((await db.todoDao.openOutcomeTitled('Fix_the_bike'))?.id, 'o2');
+    expect(await db.todoDao.openOutcomeTitled('50X off'), isNull);
+  });
+
   test('a title that names no Outcome is null', () async {
     await outcome('o1', 'Fix the bike');
 

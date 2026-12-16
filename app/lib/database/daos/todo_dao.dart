@@ -1383,18 +1383,57 @@ AND ${nextPersonArmSql('todos')}''';
   /// The exclusions a caller passes to [searchOutcomesByTitle] do not apply
   /// here: this answers "does this title name an Outcome at all", and an
   /// Outcome the caller will not offer still carries its title.
+  ///
+  /// The case is folded the way the app folds it everywhere else, so a title
+  /// typed in another case is the same title — "Café" and "CAFÉ" are one
+  /// title. SQLite folds the case of ASCII letters only, so the candidates
+  /// are fetched with a pattern that stands a wildcard in for every
+  /// non-ASCII character, and the exact comparison is made here.
   Future<Todo?> openOutcomeTitled(String title) {
     final term = title.trim();
     if (term.isEmpty) return Future.value(null);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
-      'WHERE lower(trim(todos.title)) = lower(trim(?)) '
+      "WHERE trim(todos.title) LIKE ? ESCAPE '\\' "
       'AND todos.done_at IS NULL '
-      "AND (todos.intent IS NULL OR todos.intent != 'trash') "
-      'LIMIT 1',
-      variables: [Variable(term)],
+      "AND (todos.intent IS NULL OR todos.intent != 'trash')",
+      variables: [Variable(_titleLikePattern(term))],
       readsFrom: {todos, actions},
-    ).getSingleOrNull().then((r) => r == null ? null : todos.map(r.data));
+    ).get().then((rows) {
+      final folded = term.toLowerCase();
+      for (final row in rows) {
+        final todo = todos.map(row.data);
+        if (todo.title.trim().toLowerCase() == folded) return todo;
+      }
+      return null;
+    });
+  }
+
+  /// The LIKE pattern that finds the titles [term] can be the same title as.
+  ///
+  /// SQLite's LIKE folds the case of ASCII letters and matches `%` and `_`
+  /// as wildcards, so the pattern keeps the ASCII letters as they are, stands
+  /// a wildcard in for every other character — the ones SQLite cannot fold
+  /// the case of — and escapes the wildcards the term itself carries.
+  ///
+  /// The pattern is a superset of the titles that match: it also finds the
+  /// titles whose non-ASCII characters differ from the term's. The exact
+  /// comparison is made by the caller.
+  String _titleLikePattern(String term) {
+    final pattern = StringBuffer();
+    for (final rune in term.runes) {
+      final character = String.fromCharCode(rune);
+      if (character == '%' || character == '_' || character == r'\') {
+        pattern
+          ..write(r'\')
+          ..write(character);
+      } else if (rune > 127) {
+        pattern.write('_');
+      } else {
+        pattern.write(character);
+      }
+    }
+    return pattern.toString();
   }
 
   /// One-shot snapshot of tasks needing re-clarification: Stale or Actionless
