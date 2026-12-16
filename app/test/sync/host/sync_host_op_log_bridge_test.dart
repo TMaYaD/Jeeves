@@ -8,11 +8,23 @@ library;
 
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show Variable;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jeeves/sync/envelope.dart' show opClassContent;
+import 'package:jeeves/database/gtd_database.dart' show TagsCompanion;
+import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
+import 'package:jeeves/sync/envelope.dart'
+    show
+        OpHeader,
+        opClassCompaction,
+        opClassContent,
+        openBody,
+        parseBody,
+        splitEnvelope,
+        suiteAeadV1;
+import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/ids.dart'
-    show preferenceEntityId, userPreferencesWorkspaceId;
+    show preferenceEntityId, todoTagIdFor, userPreferencesWorkspaceId;
+import 'package:jeeves/sync/op_payload.dart' show OpPayload;
 import 'package:jeeves/sync/sync_lifecycle.dart';
 
 import '../../test_helpers.dart';
@@ -25,6 +37,7 @@ import 'pre_host_rows.dart';
 const String _userId = 'bridge-user';
 const String _outcomeBeforeEnrolment = '33333333-3333-4333-8333-333333333333';
 const String _outcomeAfterEnrolment = '44444444-4444-4444-8444-444444444444';
+const String _tagId = '55555555-5555-4555-8555-555555555555';
 
 int _contentOpCount(FakeSyncServer server) => server.storedOps
     .where((op) => op.header?.opClass == opClassContent)
@@ -73,6 +86,54 @@ void main() {
       row.read<int>('wall_ms'),
       row.read<int>('counter'),
       row.read<String>('member_id_hex'),
+    ];
+  }
+
+  /// The clock merge state holds for one link.
+  Future<Hlc> linkClock(StackPhone phone, String junctionId) async {
+    final row = await phone.syncStore.customSelect(
+      'SELECT wall_ms, counter, member_id_hex FROM field_clocks '
+      "WHERE entity_id = ? AND field = 'todo_id' LIMIT 1",
+      variables: [Variable<String>(junctionId)],
+    ).getSingle();
+    return Hlc(
+      row.read<int>('wall_ms'),
+      row.read<int>('counter'),
+      row.read<String>('member_id_hex'),
+    );
+  }
+
+  /// The payload of an op the server holds, opened with the phone's own key.
+  Future<OpPayload> payloadOf(StackPhone phone, StoredOp op) async {
+    final parts = splitEnvelope(op.envelope);
+    final header = OpHeader.parse(parts.header);
+    final key = await phone.workspaceKeys
+        .keyFor(phone.stack.defaultClient.workspaceId, header.keyEpoch);
+    final body = header.suite == suiteAeadV1
+        ? await openBody(
+            headerBytes: parts.header,
+            body: parts.body,
+            workspaceKey: key!,
+          )
+        : parts.body;
+    return OpPayload.decode(parseBody(body));
+  }
+
+  /// The records the sync store still holds of changes that need an op.
+  Future<List<Map<String, Object?>>> unauthoredRecords(StackPhone phone) async {
+    final rows = await phone.syncStore
+        .customSelect('SELECT collection, entity_id, wall_ms, counter, '
+            'member_id_hex FROM unauthored_changes')
+        .get();
+    return [
+      for (final row in rows)
+        {
+          'collection': row.read<String>('collection'),
+          'entity_id': row.read<String>('entity_id'),
+          'wall_ms': row.read<int>('wall_ms'),
+          'counter': row.read<int>('counter'),
+          'member_id_hex': row.read<String>('member_id_hex'),
+        }
     ];
   }
 
@@ -132,6 +193,78 @@ void main() {
     expect((await titleClock(phone, _outcomeAfterEnrolment))[2],
         phone.stack.identity.memberIdHex);
     expect(_contentOpCount(server), greaterThan(authoredBefore));
+  });
+
+  group('a removal re-asserted at the clock of the link it removes', () {
+    Future<StackPhone> enrolledPhone() async {
+      final phone = await hostedPhone();
+      await phone.enrolAsFirstDevice();
+      expect(await phone.activate(), SyncActivation.active);
+      return phone;
+    }
+
+    Future<String> linkedPhone(StackPhone phone) async {
+      await writeOutcome(phone, _outcomeAfterEnrolment);
+      await phone.domain.tagDao.upsertTag(TagsCompanion(
+        id: const Value(_tagId),
+        name: const Value('Folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await phone.domain.tagDao
+          .assignTag(_outcomeAfterEnrolment, _tagId, _userId);
+      await phone.stack.defaultClient.flushOutbox();
+      return todoTagIdFor(_outcomeAfterEnrolment, _tagId);
+    }
+
+    test('is authored as a class-4 op carrying the link\'s own clock',
+        () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+
+      final compaction = server.storedOps
+          .where((op) => op.header?.opClass == opClassCompaction)
+          .toList();
+      expect(compaction, isNotEmpty,
+          reason: 'only a class-4 op can carry a tombstone clock beside the '
+              'op\'s own');
+      final payload = await payloadOf(phone, compaction.last);
+      expect(payload.collection, todoTagsCollection);
+      expect(payload.entityId, junctionId);
+      expect(payload.tombstone, isTrue);
+      expect(payload.tombstoneHlc, link,
+          reason: 'the removal carries the clock of the link it removes');
+      expect(payload.hlc > link, isTrue,
+          reason: 'the op\'s own clock is when the removal happened');
+    });
+
+    test('leaves no record behind once it has been authored', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+
+      final records = await unauthoredRecords(phone);
+      expect(
+        records.where((r) => r['entity_id'] == junctionId),
+        isEmpty,
+        reason: 'the change has an op, so it needs no record',
+      );
+    });
   });
 
   test('a rebuild from the log keeps what the log never held', () async {

@@ -41,11 +41,13 @@ class Change {
     required this.entityId,
     this.fields = const {},
     this.tombstone,
+    this.stampedAt,
   });
 
   factory Change.fromJson(Map<String, Object?> json) {
     final rawFields = (json['fields'] as Map<String, Object?>?) ?? const {};
     final rawTombstone = json['tombstone'];
+    final rawStampedAt = json['stamped_at'];
     return Change(
       collection: json['collection']! as String,
       entityId: json['entity_id']! as String,
@@ -55,6 +57,7 @@ class Change {
               ClockedValue.fromJson((entry.value! as Map).cast<String, Object?>()),
       },
       tombstone: rawTombstone == null ? null : Hlc.fromJson(rawTombstone),
+      stampedAt: rawStampedAt == null ? null : Hlc.fromJson(rawStampedAt),
     );
   }
 
@@ -67,6 +70,20 @@ class Change {
   /// The clock the entity was deleted at, or null.
   final Hlc? tombstone;
 
+  /// The clock this Device stamped the change with, when the change carries an
+  /// older clock.
+  ///
+  /// A removal re-asserted at the clock of the link it removes is two things at
+  /// once: the link's own clock (what the removal is about) and the stamp of
+  /// the Device that made the removal (when it happened). Only the second names
+  /// the author, so it is kept apart from the tombstone rather than merged
+  /// into it.
+  ///
+  /// Null for every other change: one that carries its own clocks needs no
+  /// separate stamp, and one written by a build that predates this key reads
+  /// as null too.
+  final Hlc? stampedAt;
+
   Map<String, Object?> toJson() => {
         'collection': collection,
         'entity_id': entityId,
@@ -74,6 +91,7 @@ class Change {
           for (final entry in fields.entries) entry.key: entry.value.toJson(),
         },
         'tombstone': tombstone?.toJson(),
+        'stamped_at': stampedAt?.toJson(),
       };
 
   /// The highest clock this change carries, or null for an empty change.
@@ -84,6 +102,14 @@ class Change {
     }
     return highest;
   }
+
+  /// The clock that names this change's author.
+  ///
+  /// The stamp, when the change carries one: the tombstone of a re-asserted
+  /// removal names the Device that made the *link*, not the one making the
+  /// removal. Otherwise the highest clock the change carries, which is the
+  /// clock every change of its kind is identified by.
+  Hlc? get authorClock => stampedAt ?? highestClock;
 
   @override
   String toString() => tombstone != null

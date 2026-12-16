@@ -18,11 +18,16 @@ library;
 
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
+import 'package:jeeves/database/gtd_database.dart' show TagsCompanion;
+import 'package:jeeves/sync/collection_codecs.dart'
+    show todoTagsCollection, todosCollection;
+import 'package:jeeves/sync/domain_op_capture.dart' show WorkspaceRoutingOpCapture;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/host/sync_host_service.dart';
+import 'package:jeeves/sync/ids.dart' show todoTagIdFor;
 
 import 'host_harness.dart';
 
@@ -30,6 +35,7 @@ const String _userId = 'unauthored-user';
 const String _outcomeA = '8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const String _outcomeB = '9b2c3d4e-5f60-4b7c-8d9e-0f1a2b3c4d5e';
 const String _outcomeC = 'ac3d4e5f-6f71-4c8d-9e0f-1a2b3c4d5e6f';
+const String _tagId = 'bd4e5f60-7082-4d9e-9f1a-2b3c4d5e6f70';
 
 /// A member id no op on this device ever carries — the one a session that is
 /// never restored leaves behind.
@@ -108,6 +114,69 @@ List<Change> collectMerged(SyncHostService host) {
   return merged;
 }
 
+/// The clock merge state holds for one field.
+Future<Hlc?> fieldClockOf(
+  HostDevice device,
+  String collection,
+  String entityId,
+  String field,
+) async {
+  final row = await device.sync
+      .customSelect(
+        'SELECT wall_ms, counter, member_id_hex FROM field_clocks '
+        'WHERE collection = ? AND entity_id = ? AND field = ?',
+        variables: [
+          Variable<String>(collection),
+          Variable<String>(entityId),
+          Variable<String>(field),
+        ],
+      )
+      .getSingleOrNull();
+  if (row == null) return null;
+  return Hlc(
+    row.read<int>('wall_ms'),
+    row.read<int>('counter'),
+    row.read<String>('member_id_hex'),
+  );
+}
+
+/// The clock merge state holds for one entity's deletion.
+Future<Hlc?> tombstoneClockOf(
+  HostDevice device,
+  String collection,
+  String entityId,
+) async {
+  final row = await device.sync
+      .customSelect(
+        'SELECT wall_ms, counter, member_id_hex FROM row_tombstones '
+        'WHERE collection = ? AND entity_id = ?',
+        variables: [Variable<String>(collection), Variable<String>(entityId)],
+      )
+      .getSingleOrNull();
+  if (row == null) return null;
+  return Hlc(
+    row.read<int>('wall_ms'),
+    row.read<int>('counter'),
+    row.read<String>('member_id_hex'),
+  );
+}
+
+/// A link the device holds, and the clock it was asserted at.
+Future<Hlc> seedLinkedTag(HostDevice device) async {
+  await device.domain.todoDao
+      .insertOutcome(id: _outcomeA, title: 'First', userId: _userId);
+  await device.domain.tagDao.upsertTag(TagsCompanion(
+    id: const Value(_tagId),
+    name: const Value('Folder'),
+    type: const Value('project'),
+    userId: const Value(_userId),
+  ));
+  await device.domain.tagDao.assignTag(_outcomeA, _tagId, _userId);
+  final clock = await fieldClockOf(
+      device, todoTagsCollection, todoTagIdFor(_outcomeA, _tagId), 'todo_id');
+  return clock!;
+}
+
 void main() {
   test('a member-stamped local write leaves one record holding its clock and '
       'its change', () async {
@@ -143,6 +212,110 @@ void main() {
     expect(await recordsOf(device), isEmpty,
         reason: 'no op will ever carry a change this device made, so it never '
             'needed one');
+  });
+
+  test('a removal re-asserted at a clock is recorded under the stamp that '
+      'made it, not under the clock of the link it removes', () async {
+    final device = await openDeviceSignedInAs(_memberIdHex);
+    final merged = collectMerged(device.host!);
+
+    final linkClock = await seedLinkedTag(device);
+
+    device.wall.advance();
+    await device.domain.capturing(() async {
+      await device.domain.tagDao
+          .unassignTag(_outcomeA, _tagId, reassertAt: linkClock);
+    });
+
+    final change = merged.last;
+    expect(change.tombstone, linkClock,
+        reason: 'the removal is about the link, so it carries the link\'s clock');
+    final stamp = change.stampedAt;
+    expect(stamp, isNotNull,
+        reason: 'the change carries a stamp of its own, beside the tombstone');
+    expect(stamp!.wallMs, greaterThan(linkClock.wallMs));
+
+    final record = (await recordsOf(device))
+        .lastWhere((r) => r.change.tombstone != null);
+    expect(record.collection, todoTagsCollection);
+    expect(record.entityId, todoTagIdFor(_outcomeA, _tagId));
+    expect(record.memberIdHex, _memberIdHex);
+    expect(record.wallMs, stamp.wallMs,
+        reason: 'the record is keyed on the stamp that made the removal');
+    expect(record.counter, stamp.counter);
+    expect(record.change.tombstone, linkClock);
+
+    expect(
+      await tombstoneClockOf(
+          device, todoTagsCollection, todoTagIdFor(_outcomeA, _tagId)),
+      linkClock,
+      reason: 'merge state holds the removal at the link\'s own clock',
+    );
+  });
+
+  test('a pending change written before the stamp existed still drains',
+      () async {
+    final device = await openDeviceSignedInAs(_memberIdHex);
+    final merged = collectMerged(device.host!);
+
+    // A row written by a build that had no `stamped_at`.
+    await device.domain.customStatement(
+      'INSERT INTO pending_changes (change_id, change_json) VALUES (?, ?)',
+      [
+        'legacy-change',
+        jsonEncode({
+          'collection': todosCollection,
+          'entity_id': _outcomeA,
+          'fields': {
+            'title': {
+              'value': 'Legacy',
+              'hlc': [1700000000000, 0, _memberIdHex],
+            }
+          },
+          'tombstone': null,
+        })
+      ],
+    );
+
+    await device.host!.drain();
+
+    expect(merged.single.entityId, _outcomeA);
+    expect(merged.single.stampedAt, isNull,
+        reason: 'a change that carries no stamp of its own has none');
+    expect(merged.single.fields['title']!.value, 'Legacy');
+    expect((await recordsOf(device)).length, 1,
+        reason: 'the change still needs an op');
+  });
+
+  test('a bridge that cannot author drops the record, and merge state keeps '
+      'the tombstone at the link\'s clock', () async {
+    final device = await openDeviceSignedInAs(_memberIdHex);
+    final host = device.host!;
+
+    // The bridge is signed out: it will never author, so it hands the change
+    // back to the host rather than keeping it.
+    final bridge = WorkspaceRoutingOpCapture()
+      ..onChangesLeftUnauthored = host.restampUnauthoredClocksAsDevice
+      ..onChangeAuthoredOrRefused = host.forgetUnauthored;
+    bridge.unbind();
+    host.localChangeListener = bridge.onLocalChanges;
+
+    final linkClock = await seedLinkedTag(device);
+    device.wall.advance();
+    await device.domain.capturing(() async {
+      await device.domain.tagDao
+          .unassignTag(_outcomeA, _tagId, reassertAt: linkClock);
+    });
+
+    expect(await recordsOf(device), isEmpty,
+        reason: 'the change will never be authored, so it needs no record');
+    expect(
+      await tombstoneClockOf(
+          device, todoTagsCollection, todoTagIdFor(_outcomeA, _tagId)),
+      linkClock,
+      reason: 'merge state keeps the removal at the link\'s own clock: the '
+          're-stamp matched on the stamp, which no row carries',
+    );
   });
 
   test('a change from applyRemote leaves no record', () async {

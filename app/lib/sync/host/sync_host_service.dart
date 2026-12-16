@@ -277,13 +277,20 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// A change this device made under its own node id is left out: no op will
   /// ever carry it, and every path that reads such a change looks for the
   /// device node id.
+  ///
+  /// The record is keyed on the change's **author clock**, not on its highest
+  /// clock. A removal re-asserted at the clock of the link it removes carries
+  /// the link's clock as its tombstone, and that clock names the device that
+  /// made the *link* — so keying on it would record the change under another
+  /// author's member id, and a link made before this device enrolled would be
+  /// skipped as "node-stamped" and never authored at all.
   Future<void> _recordUnauthored(
     Change change,
     String changeId,
     String source,
   ) async {
     if (source != 'local') return;
-    final clock = change.highestClock;
+    final clock = change.authorClock;
     if (clock == null) return;
     final node = _deviceNodeId ?? (await readClockIdentity(_domain)).deviceNodeId;
     if (clock.memberIdHex == node) return;

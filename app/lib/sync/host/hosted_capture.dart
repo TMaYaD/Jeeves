@@ -50,20 +50,35 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
     final stampWith = identity.enrolledMemberIdHex ?? identity.deviceNodeId;
     for (final effect in effects) {
       final hlc = _clock.send(nodeIdHex: stampWith);
-      final change = effect.tombstone
-          ? Change(
-              collection: effect.collection,
-              entityId: effect.entityId,
-              tombstone: hlc,
-            )
-          : Change(
-              collection: effect.collection,
-              entityId: effect.entityId,
-              fields: {
-                for (final field in effect.fields.entries)
-                  field.key: ClockedValue(field.value, hlc),
-              },
-            );
+      // A removal re-asserted at the clock of the link it removes carries two
+      // clocks: the link's own (what the removal is about) and this stamp
+      // (when this device made the removal). The stamp names the author, so
+      // it is kept apart from the tombstone.
+      final reassertAt = effect.reassertedTombstoneClock;
+      final Change change;
+      if (effect.tombstone && reassertAt != null) {
+        change = Change(
+          collection: effect.collection,
+          entityId: effect.entityId,
+          tombstone: reassertAt,
+          stampedAt: hlc,
+        );
+      } else if (effect.tombstone) {
+        change = Change(
+          collection: effect.collection,
+          entityId: effect.entityId,
+          tombstone: hlc,
+        );
+      } else {
+        change = Change(
+          collection: effect.collection,
+          entityId: effect.entityId,
+          fields: {
+            for (final field in effect.fields.entries)
+              field.key: ClockedValue(field.value, hlc),
+          },
+        );
+      }
       await db.customStatement(
         'INSERT INTO pending_changes (change_id, change_json) VALUES (?, ?)',
         [uuid.v4(), jsonEncode(change.toJson())],

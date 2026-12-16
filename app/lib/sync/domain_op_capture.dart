@@ -727,7 +727,14 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
     for (final change in changes) {
       final op = CapturedOp._(change.collection, change.entityId)
         ..tombstone = change.tombstone != null
-        ..clock = change.highestClock;
+        ..clock = change.stampedAt ?? change.highestClock;
+      if (change.stampedAt != null) {
+        // The change carries a stamp of its own, so it carries a clock older
+        // than that stamp: a removal re-asserted at the clock of the link it
+        // removes. The tombstone is that clock, and the stamp is when this
+        // device made the removal.
+        op.reassertedTombstoneClock = change.tombstone;
+      }
       if (!op.tombstone) {
         for (final entry in change.fields.entries) {
           op.fields[entry.key] = entry.value.value;
