@@ -275,10 +275,7 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
         'saved. Review it again.',
       );
     }
-    for (final name in result.unsavedDurations.values) {
-      final subject = name.isEmpty ? 'an Outcome' : "'$name'";
-      lines.add('The time for $subject was not saved.');
-    }
+    lines.addAll(shutdownUnsavedDurationLines(result.unsavedDurations));
     if (lines.isEmpty) return null;
     return lines.join('\n');
   }

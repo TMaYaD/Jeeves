@@ -402,7 +402,10 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     final steps = <WizardStep>[
       WizardStep(
         title: _anythingElseTitle,
-        body: AnythingElseStep(onNo: notifier.finishAnythingElseStep),
+        body: _withCloseReport(AnythingElseStep(
+          onNo: () => _answerAnythingElse(notifier),
+          busy: _closingAfterAllDone,
+        )),
         subtitle: 'Step 1 of ${showsHabitStep ? 2 : 1}',
         // The question has no forward affordance of its own: "No" answers it,
         // and the entries it holds are added from the body.
@@ -414,7 +417,9 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
       if (showsHabitStep)
         WizardStep(
           title: habitShutdownStepTitle,
-          body: HabitCheckInStep(closingDay: closingDay, habits: habits),
+          body: _withCloseReport(
+            HabitCheckInStep(closingDay: closingDay, habits: habits),
+          ),
           activeFraction: _habitProgress(habits, made),
           subtitle: 'Step 2 of 2',
           footer: ListItemFooter(
@@ -432,7 +437,7 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
 
     // The question is answered and there is no habit step to ask: the session
     // closes now.
-    if (questionDone && !showsHabitStep) {
+    if (questionDone && !showsHabitStep && _closePending) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _closeAfterAllDone(notifier, closingDay);
       });
@@ -454,24 +459,104 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
 
   bool _closingAfterAllDone = false;
 
+  /// Whether the close still has to run for the answer the user gave.
+  ///
+  /// The close runs once per answer: a refusal leaves the ritual where it is,
+  /// and the user answers again to try again. The answer the last performance
+  /// gave is not an answer here — the all-done ritual always asks the
+  /// question.
+  bool _closePending = false;
+
+  /// The line the close has to say, and the control that answers it.
+  ///
+  /// The close can refuse — the minutes the user stated have nowhere to go,
+  /// or the session has closed elsewhere — and it can close the day without
+  /// saving all of it. The line stays on the screen until the user acts on
+  /// it: a SnackBar disappears on a timer, and the control that answers the
+  /// refusal cannot go with it.
+  String? _allDoneMessage;
+  String? _allDoneActionLabel;
+  VoidCallback? _allDoneAction;
+
+  /// The user answered the question: nothing else was worked on, so the day
+  /// closes — unless the day has open Habits to ask about first.
+  void _answerAnythingElse(EveningShutdownNotifier notifier) {
+    // This answer is the one the close belongs to.
+    _closePending = true;
+    notifier.finishAnythingElseStep();
+  }
+
+  /// The step body with the close's line above it.
+  ///
+  /// The line is part of the step, not a SnackBar: it stays until the user
+  /// acts on it, and the control that answers it stays with it.
+  Widget _withCloseReport(Widget body) {
+    final message = _allDoneMessage;
+    if (message == null) return body;
+    return Column(
+      children: [
+        _CloseReport(
+          text: message,
+          actionLabel: _allDoneActionLabel,
+          onAction: _allDoneAction,
+        ),
+        Expanded(child: body),
+      ],
+    );
+  }
+
   /// Closes the session and leaves for the inbox; when something turns out to
   /// be unfinished, the full ritual starts instead.
+  ///
+  /// The close can refuse: the minutes the user stated have nowhere to go, or
+  /// the session has closed elsewhere. The refusal is shown in the step, with
+  /// the way on, and the entries stay held, so the user can fix them and
+  /// close the day again.
   Future<void> _closeAfterAllDone(
       EveningShutdownNotifier notifier, String closingDay) async {
     if (_closingAfterAllDone) return;
     _closingAfterAllDone = true;
+    _closePending = false;
+    if (mounted) {
+      setState(() {
+        _allDoneMessage = null;
+        _allDoneActionLabel = null;
+        _allDoneAction = null;
+      });
+    }
     try {
-      final closed = await notifier.closeAfterAllDone(closingDay);
+      final result = await notifier.closeAfterAllDone(closingDay);
       if (!mounted) return;
-      context.go(closed ? '/inbox' : '/shutdown');
+      if (!result.closed) {
+        // Something on the Review surface turned out to be unfinished, or the
+        // session changed under the ritual: the full ritual is the way on.
+        context.go('/shutdown');
+        return;
+      }
+      final lines = shutdownUnsavedDurationLines(result.unsavedDurations);
+      if (lines.isEmpty) {
+        // The day is closed and nothing was left out of it.
+        context.go('/inbox');
+        return;
+      }
+      // The day closed, but the minutes the user stated did not all land: the
+      // Outcomes are named before the ritual lets go of the screen.
+      setState(() {
+        _allDoneMessage = lines.join('\n');
+        _allDoneActionLabel = 'Go to Inbox';
+        _allDoneAction = () => context.go('/inbox');
+      });
     } on ManualTimeLogRefused {
       // The minutes the user stated have nowhere to go, so the close rolled
       // back: the session is still open and the entries are still held. The
-      // ritual stays where it is, and the user is told why.
+      // ritual stays where it is, the user is told why, and the entry can be
+      // taken back and the day closed again.
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(shutdownOffPlanTimeRefusedText)),
-      );
+      setState(() {
+        _allDoneMessage = shutdownOffPlanTimeRefusedText;
+        _allDoneActionLabel = 'Try again';
+        _allDoneAction = () => _closeAfterAllDone(notifier, closingDay);
+      });
     } on SessionAlreadyClosed {
       // The session this ritual is for has ended, so the close rolled back
       // with it: the answers and the stated minutes are still held, and no
@@ -480,19 +565,13 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
       // The line carries the way out, so the user is not left on a screen
       // whose button cannot succeed.
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(shutdownSessionAlreadyClosedText),
-          action: SnackBarAction(
-            label: 'Go to Now',
-            onPressed: () {
-              if (!mounted) return;
-              context.go(kCeremonyExitRoute);
-            },
-          ),
-        ),
-      );
+      setState(() {
+        _allDoneMessage = shutdownSessionAlreadyClosedText;
+        _allDoneActionLabel = 'Go to Now';
+        _allDoneAction = () => context.go(kCeremonyExitRoute);
+      });
     } finally {
+      // The close has settled: the entries can be edited again.
       _closingAfterAllDone = false;
     }
   }
@@ -531,5 +610,62 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
     final touched =
         habits.where((o) => (made[o.habit.id] ?? const []).isNotEmpty).length;
     return touched / habits.length;
+  }
+}
+
+/// The line the all-done close has to say, with the control that answers it.
+///
+/// The close can refuse — the minutes the user stated have nowhere to go, or
+/// the session has closed elsewhere — and it can close the day without saving
+/// all of it. The line stays on the screen until the user acts on it: a
+/// SnackBar disappears on a timer, and the control that answers the refusal
+/// cannot go with it.
+class _CloseReport extends StatelessWidget {
+  const _CloseReport({
+    required this.text,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  /// What the close has to say, in the user's words.
+  final String text;
+
+  /// The label of the control that answers the line. Null when there is
+  /// nothing to answer.
+  final String? actionLabel;
+
+  /// What the control does. Null when there is nothing to answer.
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = actionLabel;
+    final action = onAction;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            text,
+            key: const Key('shutdown_all_done_report'),
+            style: const TextStyle(
+              color: Color(0xFFB91C1C),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+            ),
+          ),
+          if (label != null && action != null) ...[
+            const SizedBox(height: 8),
+            FilledButton(
+              key: const Key('shutdown_all_done_report_action'),
+              onPressed: action,
+              child: Text(label),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

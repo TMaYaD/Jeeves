@@ -535,14 +535,17 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   }
 
   /// Closes the session after the all-done ritual, when every Outcome is
-  /// done. Returns whether it closed: false when something on the Review
-  /// surface is unfinished after all, in which case nothing was written and the
-  /// full ritual is the way on (the same refusal the all-done shortcut has).
+  /// done. Returns what the close did: whether it closed, and what it could
+  /// not save.
+  ///
+  /// False when something on the Review surface is unfinished after all, in
+  /// which case nothing was written and the full ritual is the way on (the
+  /// same refusal the all-done shortcut has).
   ///
   /// [displayedClosingDay] is the day the ritual showed. When the open session
   /// now closes a different day, the session changed under the screen: nothing
-  /// is closed and false is returned, so the user is not shown one day's Habits
-  /// and closed out of another's.
+  /// is closed and the close is not made, so the user is not shown one day's
+  /// Habits and closed out of another's.
   ///
   /// With no held off-Plan time the session closes as it always has, with
   /// nothing to dispose. With held entries there are stints to write, so the
@@ -554,18 +557,28 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// surface was read from — and not whichever session is open when the close
   /// runs. A session can arrive through sync in between (ADR-0020); closing
   /// that one would close work this ritual never reviewed.
-  Future<bool> closeAfterAllDone(String displayedClosingDay) async {
+  ///
+  /// The all-done ritual has no Close Day screen, so the close's report goes
+  /// to the screen that asked the question: the Outcomes whose stated minutes
+  /// were not written are named there, before the user leaves.
+  Future<AllDoneCloseResult> closeAfterAllDone(
+      String displayedClosingDay) async {
     final session = await _performanceSession();
-    if (session == null) return true;
+    if (session == null) return const AllDoneCloseResult(closed: true);
     final activeClosingDay =
         shutdownClosingDayOf(session, ref.read(clockProvider)());
-    if (activeClosingDay != displayedClosingDay) return false;
+    if (activeClosingDay != displayedClosingDay) {
+      return const AllDoneCloseResult();
+    }
     if (state.heldOffPlanTimes.isEmpty) {
-      return _db.focusSessionDao
+      final closed = await _db.focusSessionDao
           .closeSessionIfNothingToDispose(sessionId: session.id);
+      return AllDoneCloseResult(closed: closed);
     }
     final surface = await _db.focusSessionDao.getReviewSurface(session.id);
-    if (surface.any((todo) => todo.doneAt == null)) return false;
+    if (surface.any((todo) => todo.doneAt == null)) {
+      return const AllDoneCloseResult();
+    }
     // A refused close closed nothing: the session is still open and the
     // entries are still held, so the user can fix the Outcome and close the
     // day again. The refusal is raised, so the screen can say why.
@@ -575,7 +588,10 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     // refuses it in the result: nothing was written to either, so the full
     // ritual is the way on.
     final result = await closeDay(sessionId: session.id);
-    return !result.sessionChanged;
+    return AllDoneCloseResult(
+      closed: !result.sessionChanged,
+      unsavedDurations: result.unsavedDurations,
+    );
   }
 
   /// The Outcome ids on the Review surface of the session this performance is
@@ -1203,6 +1219,33 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final todo = await _db.todoDao.getTodo(outcomeId);
     return todo?.title.trim() ?? '';
   }
+}
+
+/// What the all-done close did, and what it could not save.
+///
+/// The all-done ritual has no Close Day screen: the close's report has to
+/// reach the screen that asked the question, or the Outcomes whose stated
+/// minutes were not written are never named.
+class AllDoneCloseResult {
+  const AllDoneCloseResult({
+    this.closed = false,
+    this.unsavedDurations = const {},
+  });
+
+  /// Whether the session closed.
+  ///
+  /// False when the close wrote nothing: something on the Review surface
+  /// turned out to be unfinished, or the session changed under the ritual. The
+  /// full ritual is the way on.
+  final bool closed;
+
+  /// The Outcomes whose stated minutes were not written, with the name the
+  /// user knows them by.
+  ///
+  /// The day closed and the minutes did not all land: the Outcome was gone,
+  /// or it was thrown away, or it was completed on another device before the
+  /// close.
+  final Map<String, String> unsavedDurations;
 }
 
 /// What Close Day saved, and what it did not.

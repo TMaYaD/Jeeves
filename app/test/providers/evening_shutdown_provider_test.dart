@@ -764,10 +764,16 @@ void main() {
       return (await db.todoDao.getTodo(id))!;
     }
 
-    /// The local calendar day the open session started on — the day
+    /// The local calendar day the session started on — the day
     /// [EveningShutdownNotifier.closeAfterAllDone] is given.
-    String closingDayNow() =>
-        habitDayKey(DateTime.now().toLocal());
+    ///
+    /// The closing day is the session's own day, not the wall clock's: a
+    /// session that opened at 23:59 and a close that runs at 00:01 are the
+    /// same day's work, and the wall clock would call them two.
+    Future<String> closingDayOfSession(String sessionId) async {
+      final session = await db.focusSessionDao.getSessionById(sessionId);
+      return habitDayKey(DateTime.parse(session!.startedAt).toLocal());
+    }
 
     test('holding time on an Outcome sums the minutes', () async {
       final notifier = container.read(eveningShutdownProvider.notifier);
@@ -848,10 +854,13 @@ void main() {
     });
 
     test('closeAfterAllDone with no held entries closes the session', () async {
-      await _openSessionWith(db, []);
+      final sessionId = await _openSessionWith(db, []);
       final notifier = container.read(eveningShutdownProvider.notifier);
 
-      expect(await notifier.closeAfterAllDone(closingDayNow()), isTrue);
+      final closingDay = await closingDayOfSession(sessionId);
+      final result = await notifier.closeAfterAllDone(closingDay);
+      expect(result.closed, isTrue);
+      expect(result.unsavedDurations, isEmpty);
       expect(await db.focusSessionDao.getActiveSession(), isNull);
     });
 
@@ -864,7 +873,10 @@ void main() {
       final notifier = container.read(eveningShutdownProvider.notifier);
       await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
 
-      expect(await notifier.closeAfterAllDone(closingDayNow()), isTrue);
+      final closingDay = await closingDayOfSession(sessionId);
+      final result = await notifier.closeAfterAllDone(closingDay);
+      expect(result.closed, isTrue);
+      expect(result.unsavedDurations, isEmpty);
       expect(await db.focusSessionDao.getActiveSession(), isNull);
 
       final logs = await db.select(db.timeLogs).get();
@@ -873,16 +885,38 @@ void main() {
       expect(logs.single.focusSessionId, sessionId);
     });
 
+    test('closeAfterAllDone names the Outcomes whose stated minutes were not '
+        'written', () async {
+      // The Outcome was thrown away before the close, so the minutes the
+      // user stated have nowhere to go: the day closes, and the Outcome is
+      // named so the user learns it.
+      await _insertTodo(db, id: 'X', intent: 'trash');
+      await _seedNextMove(db, 'X');
+      final sessionId = await _openSessionWith(db, []);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
+
+      final closingDay = await closingDayOfSession(sessionId);
+      final result = await notifier.closeAfterAllDone(closingDay);
+
+      expect(result.closed, isTrue);
+      expect(result.unsavedDurations.keys, ['X']);
+      expect(result.unsavedDurations['X'], 'Task X');
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+    });
+
     test('closeAfterAllDone with held entries and an unfinished surface '
         'refuses, writes nothing and keeps the entries', () async {
       await _insertTodo(db, id: 'X');
       await _seedNextMove(db, 'X');
       await _insertTodo(db, id: 'A');
-      await _openSessionWith(db, ['A']);
+      final sessionId = await _openSessionWith(db, ['A']);
       final notifier = container.read(eveningShutdownProvider.notifier);
       await notifier.holdOffPlanTime((await db.todoDao.getTodo('X'))!, 30);
 
-      expect(await notifier.closeAfterAllDone(closingDayNow()), isFalse);
+      final closingDay = await closingDayOfSession(sessionId);
+      final result = await notifier.closeAfterAllDone(closingDay);
+      expect(result.closed, isFalse);
       expect(await db.focusSessionDao.getActiveSession(), isNotNull);
       expect(await db.select(db.timeLogs).get(), isEmpty);
       expect(
@@ -979,7 +1013,8 @@ void main() {
       );
 
       final closingDay = habitDayKey(DateTime.utc(2026, 5, 1, 9).toLocal());
-      expect(await notifier.closeAfterAllDone(closingDay), isTrue);
+      final result = await notifier.closeAfterAllDone(closingDay);
+      expect(result.closed, isTrue);
 
       final logs = await db.select(db.timeLogs).get();
       expect(logs, hasLength(1));

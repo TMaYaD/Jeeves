@@ -22,3 +22,15 @@ const shutdownOffPlanTimeRefusedText =
 const shutdownSessionAlreadyClosedText =
     'This session has already closed, so your answers and the time you '
     'stated could not be saved.';
+
+/// The lines that name what a close could not save.
+///
+/// One line per Outcome whose time was not written, so the naming grows
+/// with the number of them. The name the user knows the Outcome by is in
+/// the line; an Outcome with no name is named as one.
+List<String> shutdownUnsavedDurationLines(
+    Map<String, String> unsavedDurations) =>
+    [
+      for (final name in unsavedDurations.values)
+        'The time for ${name.isEmpty ? 'an Outcome' : "'$name'"} was not saved.',
+    ];

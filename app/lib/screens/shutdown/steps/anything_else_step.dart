@@ -32,11 +32,18 @@ const _kAnythingElseQuestion = 'Did you work on anything else today?';
 const _kAnythingElsePickerTitle = 'What did you work on?';
 
 class AnythingElseStep extends ConsumerStatefulWidget {
-  const AnythingElseStep({super.key, required this.onNo});
+  const AnythingElseStep({super.key, required this.onNo, this.busy = false});
 
   /// The user answered "no": nothing else was worked on, so the ritual goes
   /// on to the next step.
   final VoidCallback onNo;
+
+  /// A close is saving: the entries cannot be edited under it.
+  ///
+  /// The close reads the held entries and writes them in one transaction, so
+  /// an entry added or taken back while it runs would be written, or dropped,
+  /// without the user knowing.
+  final bool busy;
 
   @override
   ConsumerState<AnythingElseStep> createState() => _AnythingElseStepState();
@@ -101,20 +108,22 @@ class _AnythingElseStepState extends ConsumerState<AnythingElseStep> {
             outcomeId: entry.key,
             title: entry.value.outcome.title,
             minutes: entry.value.minutes,
-            onRemove: () => notifier.removeOffPlanTime(entry.key),
+            onRemove: widget.busy
+                ? null
+                : () => notifier.removeOffPlanTime(entry.key),
           ),
           const SizedBox(height: 8),
         ],
         const SizedBox(height: 16),
         FilledButton(
           key: const Key('anything_else_step_log_time'),
-          onPressed: _picking ? null : _logTime,
+          onPressed: _picking || widget.busy ? null : _logTime,
           child: const Text('Yes, log time'),
         ),
         const SizedBox(height: 8),
         OutlinedButton(
           key: const Key('anything_else_step_no'),
-          onPressed: _picking ? null : widget.onNo,
+          onPressed: _picking || widget.busy ? null : widget.onNo,
           child: const Text('No'),
         ),
       ],
@@ -136,7 +145,10 @@ class _HeldEntryRow extends StatelessWidget {
   final String outcomeId;
   final String title;
   final int minutes;
-  final VoidCallback onRemove;
+
+  /// Takes the entry back. Null while a close is saving: the entry cannot
+  /// be taken back under it.
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
