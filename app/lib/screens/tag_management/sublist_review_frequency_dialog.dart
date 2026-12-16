@@ -102,6 +102,14 @@ class _SublistReviewFrequencyDialogState
     return weeks;
   }
 
+  /// Whether the dialog can write the frequency down.
+  ///
+  /// It cannot until it has read the stored frequency, unless the user has
+  /// chosen in this dialog: the dialog starts on a weekly one, and saving
+  /// that before the stored one arrives would overwrite it with a default
+  /// the user never chose. A choice the user made is theirs to save.
+  bool get _canSave => (_readStored || _userChose) && _everyWeeks != null;
+
   @override
   Widget build(BuildContext context) {
     final preferences = ref.watch(syncedPreferencesProvider).value;
@@ -168,7 +176,7 @@ class _SublistReviewFrequencyDialogState
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _everyWeeks == null ? null : _save,
+          onPressed: _canSave ? _save : null,
           child: const Text('Save'),
         ),
       ],
@@ -195,14 +203,27 @@ class _SublistReviewFrequencyDialogState
   }
 
   /// Writes the choice down, and closes the dialog.
+  ///
+  /// The dialog closes only once the write has landed: a failed write leaves
+  /// it open, with the choice still in it, so the user can try again.
   Future<void> _save() async {
     final everyWeeks = _everyWeeks;
     if (everyWeeks == null) return;
-    await setSublistReviewEveryWeeks(
-      ref.read(syncedPreferencesProvider.notifier),
-      widget.tag.id,
-      everyWeeks,
-    );
+    try {
+      await setSublistReviewEveryWeeks(
+        ref.read(syncedPreferencesProvider.notifier),
+        widget.tag.id,
+        everyWeeks,
+      );
+    } catch (error) {
+      debugPrint(
+          'SublistReviewFrequencyDialog: the frequency was not saved: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save the review frequency.')),
+      );
+      return;
+    }
     if (!mounted) return;
     Navigator.pop(context);
   }

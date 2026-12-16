@@ -75,6 +75,18 @@ class _LateSyncedPreferences extends SyncedPreferencesNotifier {
       _arrival.complete(SyncedPreferences(Map.of(stored)));
 }
 
+/// Synced preferences whose writes fail, so the test can see what the dialog
+/// does when the frequency does not land.
+class _FailingSyncedPreferences extends SyncedPreferencesNotifier {
+  @override
+  Future<SyncedPreferences> build() async => const SyncedPreferences({});
+
+  @override
+  Future<void> set(String key, dynamic value) async {
+    throw StateError('the preference write failed');
+  }
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -326,6 +338,104 @@ void main() {
 
       expect(arriving.values[sublistReviewEveryWeeksKey('s1')],
           kSublistReviewNever);
+      await dispose(tester);
+    });
+
+    testWidgets('the stored frequency is not overwritten before it is read', (
+      tester,
+    ) async {
+      await sublist('s1', 'Books');
+      final sublistTag = (await db.tagDao.getTagsByIds({'s1'})).first;
+      final arriving = _LateSyncedPreferences();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            syncedPreferencesProvider.overrideWith(() => arriving),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) =>
+                        SublistReviewFrequencyDialog(tag: sublistTag),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      final save = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Save'),
+      );
+      expect(save.onPressed, isNull,
+          reason: 'the dialog has not read the stored frequency yet, so it '
+              'cannot say what it would overwrite');
+
+      // The preferences arrive now, holding "never".
+      arriving.arrive({sublistReviewEveryWeeksKey('s1'): kSublistReviewNever});
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(arriving.values[sublistReviewEveryWeeksKey('s1')],
+          kSublistReviewNever,
+          reason: 'the stored frequency is the one the dialog writes back');
+      await dispose(tester);
+    });
+
+    testWidgets('a failed save is reported, and the dialog stays open', (
+      tester,
+    ) async {
+      await sublist('s1', 'Books');
+      final sublistTag = (await db.tagDao.getTagsByIds({'s1'})).first;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            syncedPreferencesProvider
+                .overrideWith(() => _FailingSyncedPreferences()),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) =>
+                        SublistReviewFrequencyDialog(tag: sublistTag),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not save the review frequency.'),
+          findsOneWidget);
+      expect(find.byType(SublistReviewFrequencyDialog), findsOneWidget,
+          reason: 'the choice is still in the dialog, so it can be saved '
+              'again');
       await dispose(tester);
     });
 
