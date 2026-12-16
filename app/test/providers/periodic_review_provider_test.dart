@@ -12,6 +12,7 @@ import 'package:jeeves/providers/periodic_review_provider.dart';
 import 'package:jeeves/providers/periodic_review_settings_provider.dart';
 import 'package:jeeves/providers/sublist_review_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/time_context_provider.dart' show localDayOf;
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -484,8 +485,17 @@ void main() {
       final before = sublistLastReviewedAtUtc(
           container.read(syncedPreferencesProvider).value!, 's1');
 
-      // Two days later the Sublist is due, but this review never held it.
-      now = now.add(const Duration(days: 2));
+      // A week later the Sublist is due, but this review never held it.
+      now = now.add(const Duration(days: 7));
+      expect(
+        dueSublistIds(
+          sublistIds: const ['s1'],
+          prefs: container.read(syncedPreferencesProvider).value!,
+          reviewDayLocal: localDayOf(now),
+        ),
+        contains('s1'),
+        reason: 'four weeks after the last review, the Sublist is due',
+      );
       await notifier.completeReview();
 
       final prefs = container.read(syncedPreferencesProvider).value!;
