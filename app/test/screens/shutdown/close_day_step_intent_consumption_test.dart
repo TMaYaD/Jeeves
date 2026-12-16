@@ -32,7 +32,7 @@ class _FailTwiceShutdown extends EveningShutdownNotifier {
   int _failures = 0;
 
   @override
-  Future<void> closeDay({DateTime? now, String? sessionId}) async {
+  Future<CloseDayResult> closeDay({DateTime? now, String? sessionId}) async {
     if (_failures < 2) {
       _failures++;
       throw StateError('write failed');
@@ -45,7 +45,7 @@ class _CountingShutdown extends EveningShutdownNotifier {
   int closeDayCallCount = 0;
 
   @override
-  Future<void> closeDay({DateTime? now, String? sessionId}) {
+  Future<CloseDayResult> closeDay({DateTime? now, String? sessionId}) {
     closeDayCallCount++;
     return super.closeDay(now: now, sessionId: sessionId);
   }
@@ -59,7 +59,7 @@ class _RefusingShutdown extends EveningShutdownNotifier {
   final Object refusal;
 
   @override
-  Future<void> closeDay({DateTime? now, String? sessionId}) async {
+  Future<CloseDayResult> closeDay({DateTime? now, String? sessionId}) async {
     throw refusal;
   }
 }
@@ -96,13 +96,18 @@ class _FailingReEnterPlanningNotifier extends FocusSessionPlanningNotifier {
     routes: [
       GoRoute(
         path: '/shutdown-close-day',
-        // The Scaffold is what a SnackBar needs to be seen: the refusal
-        // messages are shown in one.
-        builder: (_, _) => const Scaffold(body: CloseDayStep()),
+        // The step stands outside the wizard, so it carries no Scaffold of
+        // its own: a refusal is told in the screen, above the control that
+        // answers it.
+        builder: (_, _) => const CloseDayStep(),
       ),
       GoRoute(
         path: '/focus-session-planning',
         builder: (_, _) => const Scaffold(body: Text('focus-session-planning')),
+      ),
+      GoRoute(
+        path: '/focus',
+        builder: (_, _) => const Scaffold(body: Text('focus')),
       ),
     ],
   );
@@ -260,7 +265,7 @@ void main() {
 
   testWidgets(
       'and-then-plan intent set, the session has ended: the ordinary step '
-      'with an enabled button comes back, and the user is told why',
+      'comes back with the way out, and the user is told why',
       (tester) async {
     final db = GtdDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -276,20 +281,54 @@ void main() {
       await tester.runAsync(() => pumpEventQueue());
     }
 
-    expect(find.byIcon(Icons.nightlight_round), findsWidgets,
-        reason: 'the ordinary Close Day step is back');
+    expect(find.byIcon(Icons.logout), findsWidgets,
+        reason: 'the button offers the way out, not another close');
+    expect(find.text('Close Day'), findsNothing,
+        reason: 'no close is offered: none of them could be written');
     final ignore = tester.widget<IgnorePointer>(find
         .ancestor(
-          of: find.text('Close Day'),
+          of: find.text('Go to Now'),
           matching: find.byType(IgnorePointer),
         )
         .first);
     expect(ignore.ignoring, isFalse,
-        reason: 'the Close Day button is usable again');
+        reason: 'the way out is usable');
     expect(find.text(shutdownSessionAlreadyClosedText), findsOneWidget,
         reason: 'the user is told the session had already closed');
     expect(container.read(shutdownThenPlanProvider), isTrue,
-        reason: 'the intent stays set, so a retry still ends in planning');
+        reason: 'the intent stays set until the user takes the way out');
+  });
+
+  testWidgets(
+      'the session has ended: the way out leaves the ceremony for Now, and '
+      'nothing is written', (tester) async {
+    final db = GtdDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final (widget, container) = _app(db,
+        refusal: const SessionAlreadyClosed('session-1'));
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(widget);
+    await _revealButton(tester);
+
+    // The close is refused: the session this ritual is for has ended.
+    await tester.tap(find.text('Close Day'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(find.text('Go to Now'), findsOneWidget,
+        reason: 'the button offers the way out instead of another close');
+
+    await tester.tap(find.text('Go to Now'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+
+    expect(find.text('focus'), findsOneWidget,
+        reason: 'the ceremony is left for Now');
+    expect(find.text('focus-session-planning'), findsNothing,
+        reason: 'no intent means no route into planning');
   });
 
   testWidgets(

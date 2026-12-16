@@ -11,6 +11,7 @@ import 'context_tag_picker.dart';
 import 'outcome_row.dart';
 import 'person_tag_picker.dart';
 import 'project_picker.dart';
+import 'select_all_checkbox.dart';
 
 /// An [OutcomeRow] that follows the list multi-select convention: out of
 /// selection mode a tap opens the Outcome and a long-press enters the mode with
@@ -53,9 +54,10 @@ Widget selectableOutcomeRow({
   );
 }
 
-/// Bar above a list while Outcomes are selected: count, select-all, and the
-/// three bulk actions (Project, Tags, Status). Each action is one DAO call that
-/// writes in a single transaction and skips any Outcome deleted meanwhile.
+/// Bar above a list while Outcomes are selected: count, the Select all /
+/// Deselect all checkbox, and the three bulk actions (Project, Tags, Status).
+/// Each action is one DAO call that writes in a single transaction and skips
+/// any Outcome deleted meanwhile.
 class OutcomeSelectionBar extends ConsumerWidget {
   const OutcomeSelectionBar({
     super.key,
@@ -67,6 +69,9 @@ class OutcomeSelectionBar extends ConsumerWidget {
   });
 
   final Set<String> selectedIds;
+
+  /// The ids of the rows the list shows. The screen keeps [selectedIds] inside
+  /// them.
   final Set<String> allIds;
   final VoidCallback onClear;
   final VoidCallback onSelectAll;
@@ -78,7 +83,6 @@ class OutcomeSelectionBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final count = selectedIds.length;
-    final allSelected = count >= allIds.length;
     // Resolved while this bar is alive: the pickers below finish later, and
     // sync can drop the last selected Outcome (unmounting the bar) meanwhile.
     final database = ref.read(databaseProvider);
@@ -111,11 +115,16 @@ class OutcomeSelectionBar extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  if (!allSelected)
-                    TextButton(
-                      onPressed: onSelectAll,
-                      child: const Text('Select all'),
-                    ),
+                  SelectAllCheckbox(
+                    key: const Key('selection_bar_select_all'),
+                    visibleIds: allIds,
+                    selectedIds: selectedIds,
+                    onSelectAll: onSelectAll,
+                    // The screen keeps the selection inside the listed rows, so
+                    // unticking every listed row is clearing the selection,
+                    // which ends the mode.
+                    onDeselectAll: onClear,
+                  ),
                 ],
               ),
               // Wrap, not Row: the three actions flow onto a second line rather

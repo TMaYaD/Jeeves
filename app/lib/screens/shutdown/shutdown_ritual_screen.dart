@@ -209,6 +209,20 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
         }
       });
     }
+    // A review that was not written sends the ritual back to Review: the
+    // Close Day screen is released once the step has moved off it, so the
+    // choices can be made again. The latch is what the failed close would
+    // otherwise leave standing, and the reason it stays standing after a
+    // successful close is the fade-out underneath it.
+    if (_showCloseDay &&
+        shutdownState.reviewNotSaved &&
+        step != kShutdownCloseDayStep) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _showCloseDay) {
+          setState(() => _showCloseDay = false);
+        }
+      });
+    }
     // Close Day is the terminal confirmation — footer Back is unavailable,
     // so system back exits to the execution home like other completion
     // screens (the ritual itself exits the app once Close Day is tapped).
@@ -460,11 +474,23 @@ class _ShutdownRitualScreenState extends ConsumerState<ShutdownRitualScreen> {
       );
     } on SessionAlreadyClosed {
       // The session this ritual is for has ended, so the close rolled back
-      // with it: the answers and the stated minutes are still held. The
-      // ritual stays where it is, and the user is told why.
+      // with it: the answers and the stated minutes are still held, and no
+      // retry can write them — the session stays closed.
+      //
+      // The line carries the way out, so the user is not left on a screen
+      // whose button cannot succeed.
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(shutdownSessionAlreadyClosedText)),
+        SnackBar(
+          content: const Text(shutdownSessionAlreadyClosedText),
+          action: SnackBarAction(
+            label: 'Go to Now',
+            onPressed: () {
+              if (!mounted) return;
+              context.go(kCeremonyExitRoute);
+            },
+          ),
+        ),
       );
     } finally {
       _closingAfterAllDone = false;

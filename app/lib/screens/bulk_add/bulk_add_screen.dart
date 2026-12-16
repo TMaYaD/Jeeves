@@ -9,6 +9,7 @@ import '../../providers/auth_provider.dart';
 import '../../services/bulk_add_service.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/outcome_multi_select.dart';
+import '../../widgets/select_all_checkbox.dart';
 import '../common/filter_sidebar.dart';
 import '../common/tag_cloud.dart';
 
@@ -126,6 +127,18 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
 
   void _clear() {
     setState(() => _selectedIds = {});
+  }
+
+  /// Ticks every Outcome on show. The ticks on the rows the search or the
+  /// filters hide stay where they are.
+  void _selectAll(Set<String> selectableIds) {
+    setState(() => _selectedIds = {..._selectedIds, ...selectableIds});
+  }
+
+  /// Unticks every Outcome on show. The ticks on the rows the search or the
+  /// filters hide stay where they are.
+  void _deselectAll(Set<String> selectableIds) {
+    setState(() => _selectedIds = _selectedIds.difference(selectableIds));
   }
 
   /// Puts every ticked Outcome into the target, in one action.
@@ -380,14 +393,19 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
               ),
               _BulkAddBar(
                 count: _selectedIds.length,
-                allSelected: selectableIds.isNotEmpty &&
-                    _selectedIds.containsAll(selectableIds),
+                // The rows on show that can be ticked. A row already in the
+                // target is on show but cannot be ticked, so it neither
+                // counts towards the box nor does a tap touch it.
+                selectAll: SelectAllCheckbox(
+                  key: const Key('bulk_add_select_all'),
+                  visibleIds: selectableIds,
+                  selectedIds: _selectedIds,
+                  onSelectAll:
+                      listLoading ? null : () => _selectAll(selectableIds),
+                  onDeselectAll:
+                      listLoading ? null : () => _deselectAll(selectableIds),
+                ),
                 onClear: _clear,
-                onSelectAll: listLoading
-                    ? null
-                    : () => setState(() {
-                          _selectedIds = {..._selectedIds, ...selectableIds};
-                        }),
                 onConfirm: (_selectedIds.isEmpty || _confirming) ? null : _confirm,
               ),
               Expanded(
@@ -428,24 +446,23 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   }
 }
 
-/// The bar over the list: how many Outcomes are ticked, and the one action
-/// that puts them in the target.
+/// The bar over the list: how many Outcomes are ticked, the Select all /
+/// Deselect all box, and the one action that puts them in the target.
 class _BulkAddBar extends StatelessWidget {
   const _BulkAddBar({
     required this.count,
-    required this.allSelected,
+    required this.selectAll,
     required this.onClear,
-    required this.onSelectAll,
     required this.onConfirm,
   });
 
   final int count;
-  final bool allSelected;
-  final VoidCallback onClear;
 
-  /// Null while the list is loading: the rows on screen are then the rows of
-  /// the old filter, so nothing new can be ticked.
-  final VoidCallback? onSelectAll;
+  /// The Select all / Deselect all box: it ticks or unticks the rows on
+  /// show.
+  final Widget selectAll;
+
+  final VoidCallback onClear;
 
   /// Null while the page cannot confirm yet — the button is then disabled.
   final VoidCallback? onConfirm;
@@ -474,8 +491,7 @@ class _BulkAddBar extends StatelessWidget {
                 ),
               ),
             ),
-            if (!allSelected)
-              TextButton(onPressed: onSelectAll, child: const Text('Select all')),
+            selectAll,
             const SizedBox(width: 8),
             FilledButton(
               key: const Key('bulk_add_confirm'),

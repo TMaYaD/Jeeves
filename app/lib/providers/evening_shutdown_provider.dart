@@ -309,13 +309,16 @@ class EveningShutdownState {
     this.currentStep = 0,
     this.dispositions = const {},
     this.deferredTimes = const {},
+    this.heldLoggedMinutesByOutcomeId = const {},
     this.moreWorkVerdictOutcomeIds = const {},
     this.unfinishedNav = const SnapshotNav<Todo>(),
     this.startedSessionId,
+    this.snapshotSessionId,
     this.habitsStepDone = false,
     this.anythingElseStepDone = false,
     this.heldOffPlanTimes = const {},
     this.heldOffPlanSessionId,
+    this.reviewNotSaved = false,
   });
 
   final int currentStep;
@@ -355,6 +358,18 @@ class EveningShutdownState {
   /// without the Ceremony — the id never matches an open session again.
   final String? startedSessionId;
 
+  /// The id of the FocusSession the unfinished-tasks snapshot was read from.
+  ///
+  /// The cards the user is asked about belong to one session, and a duration
+  /// typed with a Disposition belongs to the session it was typed in. Two open
+  /// sessions is a reachable sync state (ADR-0020) and the open one can change
+  /// while the ritual runs, so Close Day compares the session it is about to
+  /// close with this one: a duration is not written into a session it was
+  /// never typed in.
+  ///
+  /// Null before the snapshot is loaded, and null when no session was open.
+  final String? snapshotSessionId;
+
   /// Maps task ID → disposition string ('rollover' | 'leave' | 'maybe').
   /// Held in memory until [EveningShutdownNotifier.closeDay] commits via
   /// [FocusSessionDao.reviewAndCloseSession].
@@ -369,6 +384,16 @@ class EveningShutdownState {
   /// was never written.
   final Map<String, DeferredActionTime> deferredTimes;
 
+  /// The durations typed with a Disposition, keyed by Outcome id.
+  ///
+  /// Held in memory: [EveningShutdownNotifier.closeDay] writes them, in the
+  /// same transaction as the Disposition they belong to — one closed TimeLog
+  /// of that many minutes, on the Outcome's current Action. An id is present
+  /// only while its Disposition carries a duration: a choice the user replaces
+  /// takes the duration with it, and there is nothing to undo, because the
+  /// duration was never written.
+  final Map<String, int> heldLoggedMinutesByOutcomeId;
+
   /// The Outcome ids whose Disposition is a held "more work later" verdict.
   ///
   /// A verdict given during the day holds a `rollover`, but whether that
@@ -382,33 +407,53 @@ class EveningShutdownState {
   /// items == null until loaded.
   final SnapshotNav<Todo> unfinishedNav;
 
+  /// Whether the last Close Day wrote no review at all.
+  ///
+  /// The session was closed elsewhere, or a different session is open: the
+  /// Dispositions and the durations the user chose had nowhere to go, so the
+  /// day is not recorded and the ritual asks again. The ritual's Close Day
+  /// screen offers to go back to Review, where the choices are made afresh —
+  /// a duration is written only with the choice it belongs to, so a retry
+  /// never carries an old choice into a session the user never chose for.
+  final bool reviewNotSaved;
+
   EveningShutdownState copyWith({
     int? currentStep,
     Map<String, String>? dispositions,
     Map<String, DeferredActionTime>? deferredTimes,
+    Map<String, int>? heldLoggedMinutesByOutcomeId,
     Set<String>? moreWorkVerdictOutcomeIds,
     SnapshotNav<Todo>? unfinishedNav,
     String? startedSessionId,
+    String? snapshotSessionId,
+    bool clearSnapshotSessionId = false,
     bool? habitsStepDone,
     bool? anythingElseStepDone,
     Map<String, HeldOffPlanTime>? heldOffPlanTimes,
     String? heldOffPlanSessionId,
     bool clearHeldOffPlanSession = false,
+    bool? reviewNotSaved,
   }) =>
       EveningShutdownState(
         startedSessionId: startedSessionId ?? this.startedSessionId,
         heldOffPlanSessionId: clearHeldOffPlanSession
             ? null
             : (heldOffPlanSessionId ?? this.heldOffPlanSessionId),
+        snapshotSessionId: clearSnapshotSessionId
+            ? null
+            : (snapshotSessionId ?? this.snapshotSessionId),
         habitsStepDone: habitsStepDone ?? this.habitsStepDone,
         anythingElseStepDone: anythingElseStepDone ?? this.anythingElseStepDone,
         currentStep: currentStep ?? this.currentStep,
         dispositions: dispositions ?? this.dispositions,
         deferredTimes: deferredTimes ?? this.deferredTimes,
+        heldLoggedMinutesByOutcomeId:
+            heldLoggedMinutesByOutcomeId ?? this.heldLoggedMinutesByOutcomeId,
         moreWorkVerdictOutcomeIds:
             moreWorkVerdictOutcomeIds ?? this.moreWorkVerdictOutcomeIds,
         unfinishedNav: unfinishedNav ?? this.unfinishedNav,
         heldOffPlanTimes: heldOffPlanTimes ?? this.heldOffPlanTimes,
+        reviewNotSaved: reviewNotSaved ?? this.reviewNotSaved,
       );
 }
 
@@ -419,6 +464,16 @@ final eveningShutdownProvider =
 
 class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   bool _loadingUnfinishedSnapshot = false;
+
+  /// The report of a Close Day the screen never received.
+  ///
+  /// A Close Day that writes the review and then fails to record the day
+  /// throws, so the screen never gets the report: the durations it names
+  /// would be lost with the state. The report stays pending until a Close
+  /// Day hands it over, so the next attempt names those Outcomes again — and
+  /// writes nothing, because they were written already or never had anywhere
+  /// to go.
+  CloseDayResult? _pendingCloseDayResult;
 
   @override
   EveningShutdownState build() {
@@ -511,8 +566,16 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     }
     final surface = await _db.focusSessionDao.getReviewSurface(session.id);
     if (surface.any((todo) => todo.doneAt == null)) return false;
-    await closeDay(sessionId: session.id);
-    return true;
+    // A refused close closed nothing: the session is still open and the
+    // entries are still held, so the user can fix the Outcome and close the
+    // day again. The refusal is raised, so the screen can say why.
+    //
+    // A session that is no longer open refuses the close with
+    // [SessionAlreadyClosed], and a session that changed under the ritual
+    // refuses it in the result: nothing was written to either, so the full
+    // ritual is the way on.
+    final result = await closeDay(sessionId: session.id);
+    return !result.sessionChanged;
   }
 
   /// The Outcome ids on the Review surface of the session this performance is
@@ -598,6 +661,12 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// session Close Day closes: one-shot reads, never a live Drift
   /// `watch().first` — awaiting one from a widget-driven path never returns
   /// (docs/TESTING.md § Frontend).
+  ///
+  /// The session is read first and the surface pinned to it, so the cards and
+  /// the Settlements come from one session: two open sessions is a reachable
+  /// sync state (ADR-0020), and the open one can change between two reads.
+  /// The session id is kept, because a duration typed with a Disposition
+  /// belongs to the session it was typed in.
   Future<void> loadUnfinishedSnapshot() async {
     if (state.unfinishedNav.isLoaded || _loadingUnfinishedSnapshot) return;
     _loadingUnfinishedSnapshot = true;
@@ -613,6 +682,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
           .where((t) => t.doneAt == null && !settlements.containsKey(t.id))
           .toList();
       state = state.copyWith(
+        snapshotSessionId: session?.id,
         unfinishedNav: state.unfinishedNav.withItems(unfinished),
       );
     } finally {
@@ -645,20 +715,29 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   // ---- Task disposition (in-memory) ------------------------------------------
 
   /// Marks [id] for rollover into tomorrow's session and advances the index.
-  void rolloverTask(String id) {
-    _setDisposition(id, _kDispRollover);
+  ///
+  /// [loggedMinutes] is the time the user typed with this choice; it is held
+  /// with the Disposition and written at Close Day.
+  void rolloverTask(String id, {int? loggedMinutes}) {
+    _setDisposition(id, _kDispRollover, loggedMinutes: loggedMinutes);
     nextUnfinishedTask();
   }
 
   /// Marks [id] to remain in Next and advances the index.
-  void returnToNext(String id) {
-    _setDisposition(id, _kDispLeave);
+  ///
+  /// [loggedMinutes] is the time the user typed with this choice; it is held
+  /// with the Disposition and written at Close Day.
+  void returnToNext(String id, {int? loggedMinutes}) {
+    _setDisposition(id, _kDispLeave, loggedMinutes: loggedMinutes);
     nextUnfinishedTask();
   }
 
   /// Marks [id] to defer to Someday/Maybe and advances the index.
-  void deferTask(String id) {
-    _setDisposition(id, _kDispMaybe);
+  ///
+  /// [loggedMinutes] is the time the user typed with this choice; it is held
+  /// with the Disposition and written at Close Day.
+  void deferTask(String id, {int? loggedMinutes}) {
+    _setDisposition(id, _kDispMaybe, loggedMinutes: loggedMinutes);
     nextUnfinishedTask();
   }
 
@@ -666,16 +745,19 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// time opens, and the time is written at Close Day.
   ///
   /// The time is held with the Disposition, not written now — so a user who
-  /// goes back and chooses differently has nothing to undo.
+  /// goes back and chooses differently has nothing to undo. A duration typed
+  /// with it ([loggedMinutes]) is held the same way.
   void deferUntilTime(
     String id, {
     required String actionId,
     required ActionTimeDraft time,
+    int? loggedMinutes,
   }) {
     _setDisposition(
       id,
       _kDispLeave,
       deferredTime: (actionId: actionId, time: time),
+      loggedMinutes: loggedMinutes,
     );
     nextUnfinishedTask();
   }
@@ -704,6 +786,9 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     if (disposition != null) dispositions[id] = disposition;
     // The verdict answers for the Outcome, so a time held for it goes with it.
     final deferredTimes = {...state.deferredTimes}..remove(id);
+    // A duration typed with a held Disposition goes with it too: Done logs
+    // its own time at once, so it holds none.
+    final loggedMinutes = {...state.heldLoggedMinutesByOutcomeId}..remove(id);
 
     final moreWork = {...state.moreWorkVerdictOutcomeIds};
     if (verdict == RoutingKind.nextAction) {
@@ -722,6 +807,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     state = state.copyWith(
       dispositions: dispositions,
       deferredTimes: deferredTimes,
+      heldLoggedMinutesByOutcomeId: loggedMinutes,
       moreWorkVerdictOutcomeIds: moreWork,
       unfinishedNav: nav.copyWith(items: items, index: index),
     );
@@ -732,6 +818,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     String id,
     String disposition, {
     DeferredActionTime? deferredTime,
+    int? loggedMinutes,
   }) {
     // A Disposition the user tapped is theirs: it leaves the set of held
     // "more work later" verdicts, so Close Day never changes it.
@@ -741,11 +828,28 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     // Nothing has to be undone — the time was never written.
     final deferred = {...state.deferredTimes}..remove(id);
     if (deferredTime != null) deferred[id] = deferredTime;
+    // The duration typed with this choice is held the same way, so going back
+    // and choosing again leaves nothing behind.
+    final held = {...state.heldLoggedMinutesByOutcomeId}..remove(id);
+    if ((loggedMinutes ?? 0) > 0) held[id] = loggedMinutes!;
     state = state.copyWith(
       dispositions: {...state.dispositions, id: disposition},
       deferredTimes: deferred,
+      heldLoggedMinutesByOutcomeId: held,
       moreWorkVerdictOutcomeIds: moreWork,
     );
+  }
+
+  /// Drops the duration held for [outcomeId], because it has been written.
+  ///
+  /// A Done writes its own minutes at once, so a duration held with a
+  /// Disposition for the same Outcome would be a second stint for the same
+  /// work: Close Day would log it again. The Done says so, and the held
+  /// duration goes with it.
+  void discardHeldLoggedMinutes(String outcomeId) {
+    if (!state.heldLoggedMinutesByOutcomeId.containsKey(outcomeId)) return;
+    final held = {...state.heldLoggedMinutesByOutcomeId}..remove(outcomeId);
+    state = state.copyWith(heldLoggedMinutesByOutcomeId: held);
   }
 
   /// The Dispositions implied by [settlements] — for the Outcomes the user
@@ -785,10 +889,10 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
 
   // ---- Shutdown lifecycle ----------------------------------------------------
 
-  /// Atomically commits accumulated dispositions and closes the active focus
-  /// session. The Nudge module's ES Cadence Trigger predicate is gated on
-  /// "active session exists" — closing the session makes the ES Nudge stand
-  /// down without any explicit completion flag.
+  /// Atomically commits accumulated dispositions and closes the focus session
+  /// this performance is for. The Nudge module's ES Cadence Trigger predicate
+  /// is gated on "active session exists" — closing the session makes the ES
+  /// Nudge stand down without any explicit completion flag.
   ///
   /// Tasks not present in [state.dispositions] are left as-is on
   /// [focus_session_tasks] (their disposition column stays at its default).
@@ -814,13 +918,36 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// loader never runs on a day where *everything* settled, because the wizard
   /// auto-advances past an empty step 1.
   ///
-  /// A session that is no longer open refuses the close with
-  /// `SessionAlreadyClosed`: it can be closed on another device, or by a sync
-  /// that brought its close in, while the ritual is open here. The refusal
-  /// leaves the ritual's state alone — the Dispositions and the stated minutes
-  /// stay held — and the caller says so, rather than the close reporting a
-  /// success that never happened.
-  Future<void> closeDay({DateTime? now, String? sessionId}) async {
+  /// Returns what the commit saved and what it did not. A Close Day that
+  /// closes the session and leaves something out says so here, so the user is
+  /// not left to find out later that their review did not land.
+  ///
+  /// A Close Day that cannot write the review at all leaves the day
+  /// unrecorded and says so. The session this performance is for is closed —
+  /// closed on another device, or closed by a sync that arrived while the
+  /// ritual was open here — so the close raises [SessionAlreadyClosed]: the
+  /// answers the user gave and the minutes they stated stay held, and the
+  /// screen offers the way out, because a close that cannot be written
+  /// cannot be retried into being written.
+  ///
+  /// A stint the user stated for an Outcome that has no Action to hold it
+  /// refuses the close too: it raises [ManualTimeLogRefused], the close rolls
+  /// back, the session stays open, and the entries stay held, so the user
+  /// can fix the Outcome and try again.
+  ///
+  /// A duration is written only with a choice made in the review being
+  /// written. A duration whose Outcome the user did not choose again — the
+  /// choice belonged to a session that has been replaced — is named as not
+  /// saved, because a duration written without its choice would put minutes
+  /// into a session the user never chose them for.
+  ///
+  /// A Close Day that writes the review and then fails to record the day
+  /// throws, so the screen never receives the report: the durations it names
+  /// would be lost with the state. The report stays pending until a Close
+  /// Day hands it over, and the next attempt names those Outcomes again —
+  /// writing nothing, because they were written already or never had
+  /// anywhere to go.
+  Future<CloseDayResult> closeDay({DateTime? now, String? sessionId}) async {
     // Read before the first await: the shutdown's own shape — who launched it,
     // and when the day ends — has to be known before the reads that depend on
     // it, and the live provider this rule also drives is auto-disposed and
@@ -830,10 +957,25 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final shutdownTime = ref.read(shutdownSettingsProvider).shutdownTime;
     final instant = now ?? ref.read(clockProvider)();
 
+    // The session this performance is for: the one that was open when the
+    // performance started, which is the session the ritual reviewed.
     final session = sessionId != null
         ? await _db.focusSessionDao.getSessionById(sessionId)
         : await _performanceSession();
-    if (session != null) {
+    // The cards the user is asked about belong to one session, and a duration
+    // typed with a Disposition belongs to the session it was typed in. Two
+    // open sessions is a reachable sync state (ADR-0020) and the open one can
+    // change while the ritual runs, so the session about to be closed may not
+    // be the one the cards came from. The review is not written into another
+    // session's review: the close is refused, and the ritual asks again.
+    final sessionChanged = session != null &&
+        state.snapshotSessionId != null &&
+        state.snapshotSessionId != session.id;
+    // The Outcomes whose typed duration was not written, and whether the
+    // session the ritual was for is gone — the review was not saved at all.
+    final unsavedDurationOutcomeIds = <String>{};
+    var sessionMissing = false;
+    if (session != null && !sessionChanged && session.endedAt == null) {
       // Derived fresh from the live store at commit time and never stored, so
       // re-entering an abandoned ritual accumulates nothing and an item that
       // settled while ES was backgrounded is still caught.
@@ -895,7 +1037,34 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
             implied: implied[id] ?? _kDispLeave,
           ),
       };
-      await _db.focusSessionDao.reviewAndCloseSession(
+      // A duration is written only with a choice the user made in this
+      // review. An implied Disposition is not such a choice: the Outcome
+      // settled in this session, so it was never offered a card, and the
+      // choice the user made for it belonged to the session that has been
+      // replaced. Such a duration is named as not saved, not written into a
+      // session the user never chose for.
+      final chosenLoggedMinutes = <String, int>{};
+      for (final entry in state.heldLoggedMinutesByOutcomeId.entries) {
+        if (state.dispositions.containsKey(entry.key)) {
+          chosenLoggedMinutes[entry.key] = entry.value;
+        } else {
+          unsavedDurationOutcomeIds.add(entry.key);
+        }
+      }
+      // A refusal from the close is not caught here: it is raised, so the
+      // screen can say what went wrong and offer the way on. The close
+      // rolled back with it, so nothing was written, the session is still
+      // open and the entries are still held.
+      //
+      // [ManualTimeLogRefused] — the minutes the user stated have nowhere
+      // to go: the Outcome has no Action to hold them. The user can fix the
+      // Outcome and close the day again.
+      //
+      // [SessionAlreadyClosed] — the session this performance is for is
+      // closed: it was closed on another device, or a sync brought its close
+      // in, while the ritual was open here. No retry can write to it, so the
+      // screen offers the way out instead of another attempt.
+      final result = await _db.focusSessionDao.reviewAndCloseSession(
         sessionId: session.id,
         // Explicit last: a Disposition the user actually tapped always wins
         // over a derived one, never the reverse.
@@ -903,25 +1072,106 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         // The times chosen with those Dispositions, written in the same
         // transaction as the Dispositions themselves.
         deferredTimes: state.deferredTimes,
-        // The time the user stated they spent on Outcomes that are not on the
-        // Plan: one closed stint each, written in the same transaction as the
-        // Disposition it carries — and only the stints held against this
-        // session, so one day's work never lands on another's session.
+        // The durations typed with those Dispositions, written the same way.
+        loggedMinutes: chosenLoggedMinutes,
+        // The time the user stated they spent on Outcomes that are not on
+        // the Plan: one closed stint each, written in the same transaction
+        // as the Disposition it carries — and only the stints held against
+        // this session, so one day's work never lands on another's session.
         offPlanLoggedMinutes: _offPlanMinutesFor(session.id),
         now: now,
       );
+      // A duration that had nowhere to go was not written: the Outcome is
+      // gone, or it was completed on another device, or it carries no Action
+      // to hold the stint. The review is saved, but not whole.
+      unsavedDurationOutcomeIds.addAll(result.unsavedDurationOutcomeIds);
+    } else if (session != null && !sessionChanged) {
+      // The session this performance is for is closed: it was closed on
+      // another device, or a sync brought its close in, while the ritual was
+      // open here. Nothing can be written to it, and no retry can write to
+      // it: the session the ritual reviewed is not the one a retry would
+      // close.
+      //
+      // The close refuses. The answers the user gave and the minutes they
+      // stated stay held, and the screen offers the way out instead of
+      // another attempt that cannot succeed.
+      throw SessionAlreadyClosed(session.id);
+    } else if (session == null &&
+        !state.reviewNotSaved &&
+        (state.dispositions.isNotEmpty ||
+            state.heldLoggedMinutesByOutcomeId.isNotEmpty ||
+            state.heldOffPlanTimes.isNotEmpty)) {
+      // The session the ritual reviewed is not there to write the review
+      // to. The ritual asks again: the choices are made afresh, and the
+      // durations the user typed and the stints they stated stay held, so
+      // they can go with the choice made now.
+      sessionMissing = true;
+    } else if (session == null && state.reviewNotSaved) {
+      // The ritual asked already and there is still no session to write to:
+      // the durations and the stints have nowhere to go. They are named, and
+      // dropped with the state below, so the day can end.
+      unsavedDurationOutcomeIds
+        ..addAll(state.heldLoggedMinutesByOutcomeId.keys)
+        ..addAll(state.heldOffPlanTimes.keys);
+    }
+    final unsavedDurations = <String, String>{};
+    for (final id in unsavedDurationOutcomeIds) {
+      unsavedDurations[id] = await _displayNameOf(id);
+    }
+
+    // A report the screen never received is reported again: the durations it
+    // names were dropped with the state, so nothing else would say which
+    // Outcomes they were for.
+    final result = CloseDayResult(
+      unsavedDurations: {
+        ...?_pendingCloseDayResult?.unsavedDurations,
+        ...unsavedDurations,
+      },
+      sessionMissing: sessionMissing,
+      sessionChanged: sessionChanged,
+    );
+
+    if (sessionMissing || sessionChanged) {
+      // The review was not written, so the day is not recorded as done and
+      // the ritual is not cleared: the minutes the user typed stay held, and
+      // the ritual asks again. The Dispositions go with the review that was
+      // not written — the cards are offered again, and a duration is written
+      // only with the choice it belongs to, so a retry cannot carry an old
+      // choice into a session the user never chose for.
+      state = state.copyWith(
+        reviewNotSaved: true,
+        clearSnapshotSessionId: true,
+        dispositions: const {},
+        deferredTimes: const {},
+        unfinishedNav: state.unfinishedNav.copyWith(clearItems: true),
+      );
+      // The screen has the report now.
+      _pendingCloseDayResult = null;
+      return result;
     }
 
     final today = planningToday();
     final prefs = await SharedPreferences.getInstance();
+    // The review is written and the session is closed, so the ceremony's
+    // own state goes with them: a failure in the completion preference
+    // cannot leave the day looking like a review that was not written. The
+    // next Close Day finds nothing to write and records the day.
+    state = const EveningShutdownState();
     try {
       await prefs.setString(_kShutdownCompletedDateKey, today);
       await syncedPrefs(ref).set(_kShutdownCompletedDateKey, today);
-      state = const EveningShutdownState();
     } catch (e) {
       await prefs.remove(_kShutdownCompletedDateKey);
+      // The screen never received the report, so it stays pending: the
+      // durations it names must not be lost with the state. The next attempt
+      // names them again and writes nothing — they were written already, or
+      // never had anywhere to go.
+      _pendingCloseDayResult = result;
       rethrow;
     }
+    // The screen has the report now.
+    _pendingCloseDayResult = null;
+    return result;
   }
 
   /// The held off-Plan minutes that belong to [sessionId].
@@ -937,6 +1187,58 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         entry.key: entry.value.minutes,
     };
   }
+
+  /// The name the user knows an Outcome by, for a message about it.
+  ///
+  /// Empty when the Outcome is gone from the store, or when it carries no
+  /// name.
+  ///
+  /// The ritual's own cards come first. An Outcome can be missing from them
+  /// and still be in the store — it was not on the session that was closed —
+  /// and the user knows it by its name all the same.
+  Future<String> _displayNameOf(String outcomeId) async {
+    for (final item in state.unfinishedNav.items ?? const <Todo>[]) {
+      if (item.id == outcomeId) return item.title.trim();
+    }
+    final todo = await _db.todoDao.getTodo(outcomeId);
+    return todo?.title.trim() ?? '';
+  }
+}
+
+/// What Close Day saved, and what it did not.
+///
+/// A Close Day that closes the session and leaves something out says so here,
+/// so the user is not left to find out later that their review did not land.
+class CloseDayResult {
+  const CloseDayResult({
+    this.unsavedDurations = const {},
+    this.sessionMissing = false,
+    this.sessionChanged = false,
+  });
+
+  /// The Outcomes whose typed duration was not written, with the name the
+  /// user knows them by.
+  ///
+  /// The minutes were typed with a Disposition and had nowhere to go: the
+  /// Outcome was gone, or had been completed on another device, or it was not
+  /// on the Review surface of the session being closed, or it carried no
+  /// Disposition in the review being written.
+  final Map<String, String> unsavedDurations;
+
+  /// Whether the session the ritual was for is gone, so the review was not
+  /// written at all.
+  ///
+  /// Nothing was closed and nothing was written. The ritual asks again: the
+  /// choices are made afresh, and the durations and the stints the user
+  /// stated stay held, so they can go with the choice made now.
+  final bool sessionMissing;
+
+  /// Whether the session changed under the ritual, so the review was not
+  /// written to it: the cards the user was asked about belong to another
+  /// session, and a review is not written into another session's review.
+  ///
+  /// Nothing was closed and nothing was written. The ritual asks again.
+  final bool sessionChanged;
 }
 
 /// The Disposition [id] ends up with: the one Close Day writes, and the one

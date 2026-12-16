@@ -127,8 +127,32 @@ duplicated into each Trigger.
   Someday/Maybe is offered.
 - A Time context leaves the Outcome on Next with the `leave` Disposition;
   Someday/Maybe gives it `maybe`. Both are held until Close Day, so going back
-  and choosing again replaces them and leaves nothing behind. For what the
-  values mean, [CONTEXT.md § Engagement](../CONTEXT.md#engagement).
+  and choosing again replaces them and leaves nothing behind. A **Time spent**
+  typed on the card is held with the choice the same way, and Close Day writes
+  it as one closed stint on the Outcome's Action. A Done writes its own minutes
+  at once, so minutes held with an earlier choice go with it, not written a
+  second time. For what the values mean,
+  [CONTEXT.md § Engagement](../CONTEXT.md#engagement).
+- **A duration with nowhere to go is reported, not dropped.** A duration is
+  written only with a choice the user made in the review being written: the
+  held minutes have no stint to land in when the Outcome was completed on
+  another device, or carries no Action and no name to mint one from, or is not
+  on the Review surface of the session being closed, or was not chosen in that
+  review. The Close Day step names the Outcomes whose time was not saved. A
+  review that could not be written, because the session changed under the
+  ritual, is not recorded as done: the Close Day step says so and offers to
+  go back to Review, where the choices are made again. The minutes the user
+  typed stay held and come back with the card; the Dispositions do not come
+  back ([CONTEXT.md § Disposition](../CONTEXT.md#engagement)).
+- **A closed session cannot be written to.** Closed elsewhere, or by a sync
+  while the ritual was open here, the review has nowhere to go: the close
+  refuses, the entries stay held, and Close Day offers the way out, not
+  another attempt.
+- **The day can end when there is nowhere left to write.** A Close Day that
+  follows one that could not write the review, with still no session open,
+  names the held minutes it cannot place and ends the day. A day that could not
+  be recorded keeps the naming: the report is kept until the next Close Day,
+  which names those Outcomes again and writes nothing a second time.
 - A Time context brings a Someday/Maybe Outcome back to Next: a time gates
   Next and no other List, so one left on Someday/Maybe would never come back
   at the hour the user chose.
@@ -142,7 +166,7 @@ duplicated into each Trigger.
 - **Logging a stint.** "Yes, log time" opens the Outcome picker and then the
   time sheet. The picker leaves out the Outcomes already on the Review surface
   ([CONTEXT.md § Engagement](../CONTEXT.md#engagement)). The entry is
-  **held**, not written — it joins the ritual's state and waits for Close
+  **held**, not written: it joins the ritual's state and waits for Close
   Day, like the Dispositions and the held Defer times.
 - **Answering.** "No" ends the question, and the ritual goes on to the habit
   step or to Close Day. The question stays up while entries are held, and an
@@ -151,7 +175,9 @@ duplicated into each Trigger.
   against the current Action of the Outcome the user named, attributed to the
   session being closed. The Outcome takes a `leave` Disposition, and the Plan
   is never grown from it
-  ([ADR-0002](adr/0002-plan-as-commitment-not-auto-growing.md)).
+  ([ADR-0002](adr/0002-plan-as-commitment-not-auto-growing.md)). A stint with
+  no Action to hold it refuses the close: nothing is written, the session
+  stays open, and the Outcome can be fixed and the day closed again.
 - **A day with nothing left to resolve.** When every Outcome on the Review
   surface is done — or the Plan was empty and nothing was engaged off-Plan —
   ending the session from Now opens the question alone: no Review, no Resolve
