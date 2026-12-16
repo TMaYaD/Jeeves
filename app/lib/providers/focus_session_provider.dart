@@ -245,6 +245,21 @@ class FocusModeNotifier extends Notifier<FocusModeState> {
     return true;
   }
 
+  /// Resumes the engagement the open stint left behind, when the stint is
+  /// [todoId]'s.
+  ///
+  /// The in-memory Focus is gone after a restart, so the open TimeLog says
+  /// whether an engagement is still live, and which Outcome it belongs to.
+  /// Returns false when no stint is open, or when the open stint is another
+  /// Outcome's, so the caller keeps its normal path.
+  Future<bool> resumeFromActiveLogOn(String todoId) async {
+    final db = ref.read(databaseProvider);
+    final log = await db.timeLogDao.getActiveLog();
+    if (log == null || log.taskId != todoId) return false;
+    resumeFrom(todoId, DateTime.parse(log.startedAt));
+    return true;
+  }
+
   /// Clears the in-memory engagement only. The store was already settled by
   /// another writer (a Habit Focus start), so nothing is written here: a later
   /// Outcome engagement that committed in the meantime must not be closed.
