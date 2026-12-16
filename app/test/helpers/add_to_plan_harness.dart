@@ -56,7 +56,6 @@ Future<Todo> insertAddToPlanOutcome(
   String? title,
   String intent = 'next',
   String? label,
-  String? labelId,
   List<String>? labels,
   String? energyLevel,
   int? timeEstimate,
@@ -76,7 +75,7 @@ Future<Todo> insertAddToPlanOutcome(
   await seedCurrentAction(db,
       outcomeId: id, text: 'work on $id', userId: addToPlanUserId);
   if (label != null) {
-    final tagId = labelId ?? await addToPlanLabel(db, label);
+    final tagId = await addToPlanLabel(db, label);
     await db.tagDao.assignTag(id, tagId, addToPlanUserId);
   }
   for (final name in labels ?? const <String>[]) {

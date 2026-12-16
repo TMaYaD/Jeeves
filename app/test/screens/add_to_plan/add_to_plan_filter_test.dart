@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
@@ -154,6 +155,43 @@ void main() {
 
       await selectLabel(tester, home);
 
+      expect(_row('invoice'), findsOneWidget);
+      expect(_row('quote'), findsNothing);
+    } finally {
+      await app.release(tester);
+    }
+  });
+
+  testWidgets('a Next Outcome outside its time context is narrowed by a Label '
+      'too', (tester) async {
+    try {
+      final home = await addToPlanLabel(db, 'home');
+      // Both are on Next, but their current Action's time does not open
+      // before the session's day, so the search offers them under
+      // "Not in Up Next" instead of on the Next rows.
+      await insertAddToPlanOutcome(db, id: 'invoice',
+          title: 'Chase the invoice', label: 'home');
+      await insertAddToPlanOutcome(db, id: 'quote',
+          title: 'Chase the quote', label: 'shop');
+      for (final id in ['invoice', 'quote']) {
+        final actionId = (await db.actionDao.getCurrentAction(id))!.id;
+        await db.actionDao.setTimeContext(
+            actionId, TimeContext.create(fromDate: DateTime(2026, 11, 20)));
+      }
+      await app.open(tester);
+
+      // The search finds both, and they are in the off-Next group.
+      await tester.enterText(find.byKey(const Key('add_to_plan_search')),
+          'chase');
+      await tester.pump();
+      expect(find.text('Not in Up Next'), findsOneWidget);
+      expect(_row('invoice'), findsOneWidget);
+      expect(_row('quote'), findsOneWidget);
+
+      await selectLabel(tester, home);
+
+      // The Label narrows these rows too: they come from the same filtered
+      // pool as the Next rows.
       expect(_row('invoice'), findsOneWidget);
       expect(_row('quote'), findsNothing);
     } finally {

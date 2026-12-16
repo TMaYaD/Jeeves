@@ -34,12 +34,16 @@ import '../test_helpers.dart';
 const _userId = 'local';
 final _sessionStart = DateTime.utc(2026, 11, 16, 8, 0);
 
+/// Seeds the Outcome [id] with its current Action.
+///
+/// [labelId] is the id of the Label the Outcome carries, so a test that
+/// filters on a Label seeds it here.
 Future<void> _insertOutcome(GtdDatabase db, String id,
     {int? estimate,
     String intent = 'next',
     int? priority,
     String? title,
-    String? label}) async {
+    String? labelId}) async {
   final now = DateTime.now();
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),
@@ -59,8 +63,8 @@ Future<void> _insertOutcome(GtdDatabase db, String id,
         'UPDATE actions SET time_estimate = ? WHERE outcome_id = ?',
         [estimate, id]);
   }
-  if (label != null) {
-    await db.tagDao.assignTag(id, label, _userId);
+  if (labelId != null) {
+    await db.tagDao.assignTag(id, labelId, _userId);
   }
 }
 
@@ -493,8 +497,7 @@ void main() {
       type: const Value('context'),
       userId: const Value(_userId),
     ));
-    await _insertOutcome(db, 'third', estimate: 25);
-    await db.tagDao.assignTag('later', 'home', _userId);
+    await _insertOutcome(db, 'third', estimate: 25, labelId: 'home');
     await _openAddScreen(tester, db, now: _sessionStart);
 
     // Both listed Outcomes are on show, and nothing is filtered.
@@ -513,10 +516,10 @@ void main() {
     await settleWithRealAsync(tester);
 
     // Only the Outcome carrying the Label is listed.
-    expect(find.byKey(const ValueKey('add_to_plan_row_later')), findsOneWidget);
-    expect(find.byKey(const ValueKey('add_to_plan_row_third')), findsNothing);
+    expect(find.byKey(const ValueKey('add_to_plan_row_third')), findsOneWidget);
+    expect(find.byKey(const ValueKey('add_to_plan_row_later')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_later')));
+    await tester.tap(find.byKey(const ValueKey('add_to_plan_row_third')));
     await tester.pump();
     expect(find.text('Add 1'), findsOneWidget);
 
@@ -525,9 +528,9 @@ void main() {
 
     // Back on Now: the Outcome that carried the Label joined the Plan, and
     // the one that did not did not.
-    expect(_nowRowTitle('Outcome later'), findsOneWidget);
+    expect(_nowRowTitle('Outcome third'), findsOneWidget);
     expect(find.byType(AddedDuringTheDayTag), findsOneWidget);
-    expect(_nowRowTitle('Outcome third'), findsNothing);
+    expect(_nowRowTitle('Outcome later'), findsNothing);
 
     await _dispose(tester);
   });
