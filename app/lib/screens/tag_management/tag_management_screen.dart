@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../database/gtd_database.dart' show Tag;
+import '../../providers/sublist_review_provider.dart';
+import '../../providers/synced_preferences_provider.dart';
 import '../../providers/tags_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
@@ -135,6 +137,10 @@ class _SublistManagementScreen extends ConsumerWidget {
     // Outcome promoted to Next still counts, and the sidebar's filters cannot
     // hide one from the number.
     final counts = ref.watch(tagsWithCountByTypeProvider(kind.type));
+    // How often each Sublist is reviewed in the Weekly Review. A Sublist
+    // nobody has said otherwise is reviewed in every review.
+    final preferences =
+        ref.watch(syncedPreferencesProvider).value ?? const SyncedPreferences({});
     return Scaffold(
       appBar: AppTitleBar(
         title: kind.title,
@@ -174,6 +180,9 @@ class _SublistManagementScreen extends ConsumerWidget {
                 key: ValueKey('sublist_management_${sublist.id}'),
                 sublist: sublist,
                 count: countById[sublist.id] ?? 0,
+                frequencyLabel: sublistReviewFrequencyLabel(
+                  sublistReviewEveryWeeks(preferences, sublist.id),
+                ),
                 index: index,
                 onTap: () => showModalBottomSheet<void>(
                   context: context,
@@ -222,13 +231,14 @@ class _SublistManagementScreen extends ConsumerWidget {
   }
 }
 
-/// One Sublist row: its name, how many Outcomes hold it, and the handle
-/// that drags it into another place in the order.
+/// One Sublist row: its name, how often it is reviewed, how many Outcomes
+/// hold it, and the handle that drags it into another place in the order.
 class _SublistManagementRow extends StatelessWidget {
   const _SublistManagementRow({
     super.key,
     required this.sublist,
     required this.count,
+    required this.frequencyLabel,
     required this.index,
     required this.onTap,
   });
@@ -237,6 +247,9 @@ class _SublistManagementRow extends StatelessWidget {
 
   /// The Outcomes holding this Sublist, counted off the links.
   final int count;
+
+  /// How often the Sublist is reviewed, in the words the app uses.
+  final String frequencyLabel;
 
   final int index;
   final VoidCallback onTap;
@@ -251,6 +264,10 @@ class _SublistManagementRow extends StatelessWidget {
           fontWeight: FontWeight.w500,
           color: Color(0xFF374151),
         ),
+      ),
+      subtitle: Text(
+        frequencyLabel,
+        style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

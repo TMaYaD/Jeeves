@@ -5,11 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/clarify_retention_provider.dart';
+import 'package:jeeves/providers/ceremony_item_costs_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
 import 'package:jeeves/providers/periodic_review_settings_provider.dart';
+import 'package:jeeves/providers/sublist_review_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/time_context_provider.dart' show localDayOf;
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -282,4 +285,332 @@ void main() {
       expect(container.read(periodicReviewProvider).inboxNav.isComplete, isFalse);
     });
   });
+
+  group('a Sublist that is not due', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+    var now = DateTime.utc(2026, 12, 14, 12);
+
+    setUp(() async {
+      db = GtdDatabase(NativeDatabase.memory());
+      container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+      ]);
+      await container.read(syncedPreferencesProvider.future);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    /// A Sublist the user made.
+    Future<void> sublist(String id, String name) => db.tagDao.upsertTag(
+          TagsCompanion(
+            id: Value(id),
+            name: Value(name),
+            type: const Value('sublist'),
+            userId: const Value('local'),
+          ),
+        );
+
+    /// An Outcome waiting in Someday/Maybe, [age] old.
+    Future<void> maybe(String id, {Duration age = Duration.zero}) =>
+        db.into(db.todos).insert(TodosCompanion(
+          id: Value(id),
+          title: Value(id),
+          userId: const Value('local'),
+          intent: const Value('maybe'),
+          createdAt: Value(now.subtract(age)),
+          updatedAt: Value(now),
+        ));
+
+    /// Files [outcomeId] under [sublistId].
+    Future<void> fileUnder(String outcomeId, String sublistId) =>
+        db.tagDao.setSublistOfOutcome(outcomeId, 'local', sublistId);
+
+    /// How often the Sublist is reviewed.
+    Future<void> everyWeeks(String sublistId, int weeks) =>
+        setSublistReviewEveryWeeks(
+          container.read(syncedPreferencesProvider.notifier),
+          sublistId,
+          weeks,
+        );
+
+    /// When the Sublist was last reviewed.
+    Future<void> reviewedAt(String sublistId, DateTime at) =>
+        container.read(syncedPreferencesProvider.notifier).set(
+              sublistLastReviewedAtKey(sublistId),
+              at.toUtc().toIso8601String(),
+            );
+
+    /// The Outcome ids the Someday/Maybe step holds.
+    List<String> somedayIds() => container
+        .read(periodicReviewProvider)
+        .somedayNav
+        .items!
+        .map((todo) => todo.id)
+        .toList();
+
+    /// A Sublist reviewed every four weeks, last reviewed three weeks ago:
+    /// its next review is a week away.
+    Future<void> notDueSublist(String id, String name) async {
+      await sublist(id, name);
+      await everyWeeks(id, 4);
+      await reviewedAt(id, now.subtract(const Duration(days: 21)));
+    }
+
+    test('is left out of the Someday/Maybe step', () async {
+      await notDueSublist('s1', 'Movies');
+      await maybe('movie1');
+      await maybe('movie2');
+      await maybe('loose');
+      await fileUnder('movie1', 's1');
+      await fileUnder('movie2', 's1');
+
+      await container
+          .read(periodicReviewProvider.notifier)
+          .loadSomedaySnapshot();
+
+      expect(somedayIds(), ['loose'],
+          reason: 'the default list is reviewed in every Weekly Review');
+      expect(container.read(periodicReviewProvider).somedayHeldSublistIds,
+          isEmpty);
+    });
+
+    test('is left out of the estimate and the item count', () async {
+      await notDueSublist('s1', 'Movies');
+      await maybe('movie1');
+      await fileUnder('movie1', 's1');
+
+      await container
+          .read(periodicReviewProvider.notifier)
+          .loadSomedaySnapshot();
+
+      final state = container.read(periodicReviewProvider);
+      final costs = container.read(ceremonyItemCostsProvider);
+      expect(state.itemsCostAt(costs), Duration.zero);
+      expect(state.itemCount, 0);
+      expect(
+          await container
+              .read(periodicReviewProvider.notifier)
+              .remainingItemCount(),
+          0);
+    });
+
+    test('is counted as neither skipped nor kept', () async {
+      await notDueSublist('s1', 'Movies');
+      await maybe('movie1');
+      await fileUnder('movie1', 's1');
+
+      await container
+          .read(periodicReviewProvider.notifier)
+          .loadSomedaySnapshot();
+
+      final tally = container.read(periodicReviewProvider).somedayTally;
+      expect(tally.totalCount, 0);
+      expect(tally.skippedCount, 0);
+    });
+
+    test('is not in a short session\'s pool', () async {
+      await notDueSublist('s1', 'Movies');
+      // The oldest Outcome of all: were it in the pool, it would be first.
+      await maybe('movie1', age: const Duration(minutes: 100));
+      await fileUnder('movie1', 's1');
+      for (var index = 0; index < 5; index++) {
+        await maybe('kept$index',
+            age: Duration(minutes: 50 - index * 10));
+      }
+
+      await container
+          .read(periodicReviewProvider.notifier)
+          .startSession(budgetMinutes: 2);
+
+      final state = container.read(periodicReviewProvider);
+      expect(state.isFinalSession, isFalse);
+      expect(state.somedayNav.items!.map((todo) => todo.id),
+          isNot(contains('movie1')));
+      expect(state.somedayNav.length, 4,
+          reason: 'two minutes holds four Outcomes, not the movie');
+    });
+
+    test('is stamped as reviewed when a completed review held it', () async {
+      await sublist('s1', 'Movies');
+      await maybe('movie1');
+      await fileUnder('movie1', 's1');
+      await notDueSublist('s2', 'Books');
+      final notHeldBefore = sublistLastReviewedAtUtc(
+          container.read(syncedPreferencesProvider).value!, 's2');
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.loadSomedaySnapshot();
+      await notifier.completeReview();
+
+      final prefs = container.read(syncedPreferencesProvider).value!;
+      expect(sublistLastReviewedAtUtc(prefs, 's1'), isNotNull,
+          reason: 'the Sublist the review held is due again in a week');
+      expect(sublistLastReviewedAtUtc(prefs, 's2'), notHeldBefore,
+          reason: 'the review never held the Sublist that was not due');
+    });
+
+    test('is not stamped when a partial session ends', () async {
+      await sublist('s1', 'Movies');
+      await maybe('movie1');
+      await fileUnder('movie1', 's1');
+      for (var index = 0; index < 5; index++) {
+        await maybe('kept$index', age: Duration(minutes: 50 - index * 10));
+      }
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.startSession(budgetMinutes: 2);
+      await notifier.completeSession();
+
+      final prefs = container.read(syncedPreferencesProvider).value!;
+      expect(sublistLastReviewedAtUtc(prefs, 's1'), isNull,
+          reason: 'a partial session is not a review of the Sublist');
+    });
+
+    test('is not stamped when it falls due after the snapshot loaded',
+        () async {
+      await sublist('s1', 'Movies');
+      await everyWeeks('s1', 4);
+      // Three weeks ago: due in a week.
+      await reviewedAt('s1', now.subtract(const Duration(days: 21)));
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.loadSomedaySnapshot();
+      expect(container.read(periodicReviewProvider).somedayHeldSublistIds,
+          isEmpty);
+      final before = sublistLastReviewedAtUtc(
+          container.read(syncedPreferencesProvider).value!, 's1');
+
+      // A week later the Sublist is due, but this review never held it.
+      now = now.add(const Duration(days: 7));
+      expect(
+        dueSublistIds(
+          sublistIds: const ['s1'],
+          prefs: container.read(syncedPreferencesProvider).value!,
+          reviewDayLocal: localDayOf(now),
+        ),
+        contains('s1'),
+        reason: 'four weeks after the last review, the Sublist is due',
+      );
+      await notifier.completeReview();
+
+      final prefs = container.read(syncedPreferencesProvider).value!;
+      expect(sublistLastReviewedAtUtc(prefs, 's1'), before,
+          reason: 'the review never held the Sublist, so it stamps nothing');
+    });
+
+    test('is held and stamped when it holds no Outcome of its own', () async {
+      await sublist('s1', 'Movies');
+      await maybe('loose');
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.loadSomedaySnapshot();
+
+      expect(container.read(periodicReviewProvider).somedayHeldSublistIds,
+          {'s1'},
+          reason: 'a Sublist that was due was held, empty or not');
+
+      await notifier.completeReview();
+      final prefs = container.read(syncedPreferencesProvider).value!;
+      expect(sublistLastReviewedAtUtc(prefs, 's1'), isNotNull);
+    });
+  });
+
+  group('the review completion', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+    late _RecordingSyncedPreferences preferences;
+    var now = DateTime.utc(2026, 12, 14, 12);
+
+    setUp(() async {
+      db = GtdDatabase(NativeDatabase.memory());
+      preferences = _RecordingSyncedPreferences();
+      container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+        syncedPreferencesProvider.overrideWith(() => preferences),
+      ]);
+      await container.read(syncedPreferencesProvider.future);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    /// A Sublist the user made, with one Outcome waiting in it.
+    Future<void> sublistWithOutcome() async {
+      await db.tagDao.upsertTag(
+        TagsCompanion(
+          id: Value('s1'),
+          name: Value('Movies'),
+          type: const Value('sublist'),
+          userId: const Value('local'),
+        ),
+      );
+      await db.into(db.todos).insert(TodosCompanion(
+            id: Value('movie1'),
+            title: Value('movie1'),
+            userId: const Value('local'),
+            intent: const Value('maybe'),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+      await db.tagDao.setSublistOfOutcome('movie1', 'local', 's1');
+    }
+
+    test('is written with the Sublist stamps, in one write', () async {
+      await sublistWithOutcome();
+
+      final notifier = container.read(periodicReviewProvider.notifier);
+      await notifier.loadSomedaySnapshot();
+      await notifier.completeReview();
+
+      expect(preferences.setCalls, isEmpty,
+          reason: 'the review is written in one go, not key by key');
+      expect(preferences.setManyCalls, hasLength(1));
+      final written = preferences.setManyCalls.single;
+      expect(
+        written.keys,
+        containsAll([
+          'periodic_review_last_completed_at',
+          'periodic_review_last_session_finished_at',
+          sublistLastReviewedAtKey('s1'),
+        ]),
+        reason: 'the Sublist the review held is stamped with the completion',
+      );
+      expect(written[sublistLastReviewedAtKey('s1')],
+          written['periodic_review_last_completed_at'],
+          reason: 'the Sublist stamp and the review completion share an instant');
+    });
+  });
+}
+
+/// Synced preferences that remember how they were written, so a test can see
+/// that a set of keys went in together.
+class _RecordingSyncedPreferences extends SyncedPreferencesNotifier {
+  final List<String> setCalls = [];
+  final List<Map<String, dynamic>> setManyCalls = [];
+  final Map<String, dynamic> values = <String, dynamic>{};
+
+  @override
+  Future<SyncedPreferences> build() async => SyncedPreferences(Map.of(values));
+
+  @override
+  Future<void> set(String key, dynamic value) async {
+    setCalls.add(key);
+    values[key] = value;
+    state = AsyncData(SyncedPreferences(Map.of(values)));
+  }
+
+  @override
+  Future<void> setMany(Map<String, dynamic> entries) async {
+    setManyCalls.add(Map.of(entries));
+    values.addAll(entries);
+    state = AsyncData(SyncedPreferences(Map.of(values)));
+  }
 }
