@@ -270,6 +270,38 @@ void main() {
       expect(await sublistLinksOf('o2'), ['books']);
     });
 
+    test('a bulk assignment to a contested Outcome keeps the chosen Sublist',
+        () async {
+      await outcome('o1');
+      await sublist('books', 'Books to read');
+      await sublist('trips', 'Trips to take');
+      // Two links at once: the state a peer can leave behind.
+      await db.tagDao.assignTag('o1', 'books', _userId);
+      await db.tagDao.assignTag('o1', 'trips', _userId);
+
+      final written =
+          await db.tagDao.setSublistForOutcomes({'o1'}, 'books', _userId);
+
+      expect(written, {'o1'},
+          reason: 'the Outcome the user chose a Sublist for is written');
+      expect(await sublistLinksOf('o1'), ['books'],
+          reason: 'the contested Outcome ends up in the chosen Sublist only');
+    });
+
+    test('a bulk assignment leaves an Outcome already in the target alone',
+        () async {
+      await outcome('o1');
+      await sublist('books', 'Books to read');
+      await db.tagDao.setSublistOfOutcome('o1', _userId, 'books');
+
+      final written =
+          await db.tagDao.setSublistForOutcomes({'o1'}, 'books', _userId);
+
+      expect(written, isEmpty,
+          reason: 'an Outcome already in the target is not written again');
+      expect(await sublistLinksOf('o1'), ['books']);
+    });
+
     test('a bulk assignment to a Sublist that has gone writes nothing',
         () async {
       await outcome('o1');

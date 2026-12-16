@@ -1157,7 +1157,8 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       }
       final writable = sublistTagId == null
           ? await _outcomeIdsHoldingLinksOfType(open, sublistIds)
-          : open.difference(await outcomeIdsCarryingTag(open, sublistTagId));
+          : open.difference(await _outcomeIdsWhoseSoleSublistIs(
+              open, sublistTagId, sublistIds));
       if (writable.isEmpty) return;
 
       for (final id in writable) {
@@ -1211,6 +1212,39 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       holding.addAll(rows);
     }
     return holding;
+  }
+
+  /// The ids in [outcomeIds] whose one Sublist is [tagId] and no other.
+  ///
+  /// An Outcome that holds the target alone is already where the user is
+  /// putting it, so a bulk write leaves it alone.
+  ///
+  /// An Outcome that holds the target *and* another Sublist is contested — a
+  /// peer can leave it that way — and it is not skipped: the write goes
+  /// ahead, so the exclusive link drops the other Sublist and the user's
+  /// choice is the one that survives the reconciler.
+  ///
+  /// Only live Sublists count: a link to a Tag that is gone is not a Sublist
+  /// the user can see, and the exclusive link does not touch it either.
+  Future<Set<String>> _outcomeIdsWhoseSoleSublistIs(
+      Set<String> outcomeIds, String tagId, List<String> sublistIds) async {
+    if (outcomeIds.isEmpty || sublistIds.isEmpty) return <String>{};
+    final sole = <String>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final rows = await (select(todoTags)
+            ..where((tt) => tt.todoId.isIn(chunk) & tt.tagId.isIn(sublistIds)))
+          .get();
+      final links = <String, List<String>>{};
+      for (final row in rows) {
+        (links[row.todoId] ??= <String>[]).add(row.tagId);
+      }
+      for (final entry in links.entries) {
+        if (entry.value.length == 1 && entry.value.first == tagId) {
+          sole.add(entry.key);
+        }
+      }
+    }
+    return sole;
   }
 
   /// Whether [tagId] names a live Sublist.

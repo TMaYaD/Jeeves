@@ -152,18 +152,11 @@ void main() {
           screenHeight - 300 / tester.view.devicePixelRatio;
       expect(tester.getBottomLeft(create).dy, lessThan(keyboardTop));
 
-      // The sheet's own bottom padding carries the inset, so the content
-      // sits above it rather than under it.
-      final padding = tester.widget<Padding>(
-        find
-            .descendant(
-              of: find.byType(SingleChildScrollView),
-              matching: find.byType(Padding),
-            )
-            .first,
-      );
-      final insets = padding.padding as EdgeInsets;
-      expect(insets.bottom, 20 + 300 / tester.view.devicePixelRatio);
+      // The name field is above it too: it is where the Sublist's name is
+      // typed, so it must not be under the keyboard.
+      final name = find.byKey(const Key('sublist_chooser_name_field'));
+      expect(name, findsOneWidget);
+      expect(tester.getBottomLeft(name).dy, lessThan(keyboardTop));
     });
   });
 }
