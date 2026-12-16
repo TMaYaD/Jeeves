@@ -3,13 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/plan_capacity.dart';
+import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
 import '../../providers/outcome_filter_provider.dart';
-import '../../providers/tag_filter_provider.dart';
 import '../../providers/time_context_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/meta_chip.dart';
@@ -17,57 +17,6 @@ import '../../widgets/outcome_row.dart';
 import '../../widgets/select_all_checkbox.dart';
 import '../common/filter_sidebar.dart';
 import '../common/tag_cloud.dart';
-
-/// Next Outcomes (everything in the Next list, whatever its time context).
-final _addToPlanNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
-    (ref) {
-  final followUpDay = ref.watch(followUpDayProvider);
-  return ref
-      .watch(databaseProvider)
-      .todoDao
-      .watchNext(followUpDay: followUpDay);
-});
-
-/// Someday/Maybe and Waiting For Outcomes, offered only through search.
-final _addToPlanOffNextPoolProvider = StreamProvider.autoDispose<List<Todo>>(
-    (ref) {
-  final followUpDay = ref.watch(followUpDayProvider);
-  return ref
-      .watch(databaseProvider)
-      .todoDao
-      .watchOffUpNextPlanningCandidates(followUpDay: followUpDay);
-});
-
-/// The Next pool, narrowed by the filter sidebar: an Outcome shows when it
-/// carries **all** the selected Labels, and passes the energy levels and the
-/// time-estimate ceiling.
-///
-/// The narrow is taken in the provider body, so the filters are read once per
-/// change and the stream re-subscribes when they change.
-final _addToPlanFilteredNextProvider = StreamProvider.autoDispose<List<Todo>>(
-    (ref) {
-  final followUpDay = ref.watch(followUpDayProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
-  return ref
-      .watch(databaseProvider)
-      .todoDao
-      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
-      .map(narrow);
-});
-
-/// The off-Next pool, narrowed by the same filters as the Next pool.
-final _addToPlanFilteredOffNextProvider =
-    StreamProvider.autoDispose<List<Todo>>((ref) {
-  final followUpDay = ref.watch(followUpDayProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
-  return ref
-      .watch(databaseProvider)
-      .todoDao
-      .watchOffUpNextPlanningCandidates(tagIds: tagIds, followUpDay: followUpDay)
-      .map(narrow);
-});
 
 /// "Add to Today's Plan": the deliberate way to put one or more Outcomes on the
 /// open session's Plan (issue #700). The capacity note is advisory; adding is
@@ -141,18 +90,18 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final planIds = plan.map((t) => t.id).toSet();
     final outsideTimeContext = ref.watch(outsideTimeContextOutcomeIdsProvider);
     final nextPool =
-        ref.watch(_addToPlanNextPoolProvider).value ?? const <Todo>[];
+        ref.watch(addToPlanNextPoolProvider).value ?? const <Todo>[];
     // Watched whatever the search says, so a ticked Someday or Waiting For
     // Outcome keeps its estimate after the search that found it is cleared.
     final offNextPool =
-        ref.watch(_addToPlanOffNextPoolProvider).value ?? const <Todo>[];
+        ref.watch(addToPlanOffNextPoolProvider).value ?? const <Todo>[];
     // The pools the filter sidebar narrows: the rows on show come from
     // these, so a filter set here narrows the rows and the search results
     // alike, the off-Next group included.
     final filteredNextPool =
-        ref.watch(_addToPlanFilteredNextProvider).value ?? const <Todo>[];
+        ref.watch(addToPlanFilteredNextPoolProvider).value ?? const <Todo>[];
     final filteredOffNextPool =
-        ref.watch(_addToPlanFilteredOffNextProvider).value ?? const <Todo>[];
+        ref.watch(addToPlanFilteredOffNextPoolProvider).value ?? const <Todo>[];
     final searching = _query.isNotEmpty;
     final nextRows = filteredNextPool
         .where((t) =>
