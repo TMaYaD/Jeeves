@@ -116,10 +116,10 @@ Set<String> dueSublistIds({
 
 /// How a Sublist's frequency reads in the app.
 ///
-/// The same words in the Settings list and in the dialog that sets it, so the
-/// user sees one thing named one way.
+/// The words the Settings list puts under a Sublist's name, so the user can
+/// see how often a Sublist is reviewed without opening it.
 String sublistReviewFrequencyLabel(int everyWeeks) {
-  if (everyWeeks == kSublistReviewNever) return 'Never reviewed';
+  if (everyWeeks == kSublistReviewNever) return 'Never reviewed. Browse only.';
   if (everyWeeks == kSublistReviewWeekly) return 'Reviewed weekly';
   return 'Reviewed every $everyWeeks weeks';
 }

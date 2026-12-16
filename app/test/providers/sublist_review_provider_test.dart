@@ -86,7 +86,7 @@ void main() {
           'Reviewed weekly');
       expect(sublistReviewFrequencyLabel(4), 'Reviewed every 4 weeks');
       expect(sublistReviewFrequencyLabel(kSublistReviewNever),
-          'Never reviewed');
+          'Never reviewed. Browse only.');
     });
   });
 

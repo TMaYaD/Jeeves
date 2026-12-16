@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../database/daos/tag_dao.dart' show sublistTagType;
 import '../../database/gtd_database.dart' show Tag;
 import '../../providers/tags_provider.dart';
+import '../tag_management/sublist_review_frequency_dialog.dart';
 
 /// The user-facing noun for a tag row of [type]: `context` rows are "labels",
 /// `project` rows "folders", `person` rows "people" (singular "person") and
@@ -92,6 +94,22 @@ class TagManagementSheet extends ConsumerWidget {
                     final router = GoRouter.of(context);
                     Navigator.pop(context);
                     router.push('/bulk-add/${tag.id}');
+                  },
+                ),
+              // A Sublist can be reviewed less often than every week, or never.
+              // No other kind of tag is reviewed, so no other sheet has this.
+              if (tag.type == sublistTagType)
+                _ActionTile(
+                  key: const Key('tag_review_frequency'),
+                  icon: Icons.schedule_outlined,
+                  label: 'Review',
+                  onTap: () {
+                    Navigator.pop(context);
+                    showDialog<void>(
+                      context: context,
+                      builder: (ctx) =>
+                          SublistReviewFrequencyDialog(tag: tag),
+                    );
                   },
                 ),
               _ActionTile(
