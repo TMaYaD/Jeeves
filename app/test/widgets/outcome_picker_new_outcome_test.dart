@@ -6,6 +6,8 @@
 /// and a new one only for a title no open Outcome carries.
 library;
 
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +23,27 @@ const _userId = 'local';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
 
+/// Records the statements the store was asked, so a test can see whether the
+/// picker asked whether the title is taken.
+class _RecordStatements extends QueryInterceptor {
+  final statements = <String>[];
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    statements.add(statement);
+    return super.runSelect(executor, statement, args);
+  }
+
+  /// Whether the store was asked whether an open Outcome carries the query's
+  /// exact title.
+  bool get askedForTakenTitle =>
+      statements.any((statement) => statement.contains('trim(todos.title)'));
+}
+
 /// The sheet reads the store on the real event loop, so a plain pump never
 /// sees the results; drain it, then draw a frame.
 Future<void> settle(WidgetTester tester, {int rounds = 6}) async {
@@ -35,6 +58,7 @@ void main() {
 
   late GtdDatabase db;
   late OutcomePick? picked;
+  Todo? plainPicked;
 
   setUp(() => db = _openInMemory());
   tearDown(() => db.close());
@@ -75,6 +99,32 @@ void main() {
   Future<void> search(WidgetTester tester, String query) async {
     await tester.enterText(
         find.byKey(const Key('outcome_picker_search')), query);
+    await settle(tester);
+  }
+
+  Future<void> openPlainSheet(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: ElevatedButton(
+                key: const Key('open_picker'),
+                onPressed: () async {
+                  plainPicked = await showOutcomePickerSheet(context);
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open_picker')));
     await settle(tester);
   }
 
@@ -196,30 +246,7 @@ void main() {
       userId: _userId,
     );
 
-    Todo? plainPicked;
-    tester.view.physicalSize = const Size(1200, 2000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [databaseProvider.overrideWithValue(db)],
-      child: MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => Center(
-              child: ElevatedButton(
-                key: const Key('open_picker'),
-                onPressed: () async {
-                  plainPicked = await showOutcomePickerSheet(context);
-                },
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.byKey(const Key('open_picker')));
-    await settle(tester);
+    await openPlainSheet(tester);
     await search(tester, 'bike');
 
     expect(find.byKey(const Key('outcome_picker_new')), findsNothing,
@@ -228,5 +255,42 @@ void main() {
     await settle(tester);
 
     expect(plainPicked?.id, 'o1');
+  });
+
+  testWidgets('the picker that offers a new Outcome asks whether the title is '
+      'taken', (tester) async {
+    final recorded = _RecordStatements();
+    await db.close();
+    db = GtdDatabase(NativeDatabase.memory().interceptWith(recorded));
+    await db.todoDao.insertOutcome(
+      id: 'o1',
+      title: 'Fix the bike',
+      userId: _userId,
+    );
+
+    await openSheet(tester);
+    await search(tester, 'bike');
+
+    expect(recorded.askedForTakenTitle, isTrue,
+        reason: 'the create row is offered only when the title is free');
+  });
+
+  testWidgets('the picker that does not offer a new Outcome does not ask '
+      'whether the title is taken', (tester) async {
+    final recorded = _RecordStatements();
+    await db.close();
+    db = GtdDatabase(NativeDatabase.memory().interceptWith(recorded));
+    await db.todoDao.insertOutcome(
+      id: 'o1',
+      title: 'Fix the bike',
+      userId: _userId,
+    );
+
+    await openPlainSheet(tester);
+    await search(tester, 'bike');
+
+    expect(recorded.askedForTakenTitle, isFalse,
+        reason: 'a caller that does not offer a new Outcome has no use for '
+            'the answer, and must not pay for it');
   });
 }
