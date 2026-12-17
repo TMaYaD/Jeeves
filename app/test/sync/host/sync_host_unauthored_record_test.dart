@@ -312,10 +312,40 @@ void main() {
     expect(
       await tombstoneClockOf(
           device, todoTagsCollection, todoTagIdFor(_outcomeA, _tagId)),
-      linkClock,
-      reason: 'merge state keeps the removal at the link\'s own clock: the '
-          're-stamp matched on the stamp, which no row carries',
+      Hlc(linkClock.wallMs, linkClock.counter, host.deviceNodeId),
+      reason: 'the removal becomes the device\'s own, but it keeps the clock '
+          'it is about: a later assignment has to beat that clock',
     );
+  });
+
+  test('a removal handed back is the device\'s own state, at the clock it is '
+      'about', () async {
+    final device = await openDeviceSignedInAs(_memberIdHex);
+    final host = device.host!;
+
+    final bridge = WorkspaceRoutingOpCapture()
+      ..onChangesLeftUnauthored = host.restampUnauthoredClocksAsDevice
+      ..onChangeAuthoredOrRefused = host.forgetUnauthored;
+    bridge.unbind();
+    host.localChangeListener = bridge.onLocalChanges;
+
+    final linkClock = await seedLinkedTag(device);
+    device.wall.advance();
+    await device.domain.capturing(() async {
+      await device.domain.tagDao
+          .unassignTag(_outcomeA, _tagId, reassertAt: linkClock);
+    });
+
+    final changes = await host.changesStampedByDevice();
+    final removals =
+        changes.where((change) => change.tombstone != null).toList();
+    expect(removals, hasLength(1),
+        reason: 'the removal is the device\'s own state now: the rebuild from '
+            'the op log and the upload both look for the device node id');
+    final tombstone = removals.single.tombstone!;
+    expect(tombstone.wallMs, linkClock.wallMs);
+    expect(tombstone.counter, linkClock.counter);
+    expect(tombstone.memberIdHex, host.deviceNodeId);
   });
 
   test('a change from applyRemote leaves no record', () async {
@@ -386,8 +416,12 @@ void main() {
     final a = merged.firstWhere((c) => c.entityId == _outcomeA).fields['title']!.hlc;
     final b = merged.firstWhere((c) => c.entityId == _outcomeB).fields['title']!.hlc;
 
-    await device.host!
-        .forgetUnauthored((collection: todosCollection, entityId: _outcomeA, clock: a));
+    await device.host!.forgetUnauthored((
+      collection: todosCollection,
+      entityId: _outcomeA,
+      clock: a,
+      tombstoneClock: null,
+    ));
 
     final left = await recordsOf(device);
     expect(left.length, 1, reason: 'the other change still needs its op');
@@ -413,8 +447,18 @@ void main() {
     final b = merged.firstWhere((c) => c.entityId == _outcomeB).fields['title']!.hlc;
 
     await device.host!.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeA, clock: a),
-      (collection: todosCollection, entityId: _outcomeB, clock: b),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: a,
+        tombstoneClock: null,
+      ),
+      (
+        collection: todosCollection,
+        entityId: _outcomeB,
+        clock: b,
+        tombstoneClock: null,
+      ),
     ]);
 
     expect(await recordsOf(device), isEmpty,

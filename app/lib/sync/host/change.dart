@@ -11,7 +11,17 @@ import '../hlc.dart';
 ///
 /// The op-log bridge hands these back to the sync host when it will never
 /// author them, so the host can re-stamp them under the device node id.
-typedef UnauthoredClock = ({String collection, String entityId, Hlc clock});
+///
+/// [clock] names the author: the stamp the change was made with, or the
+/// highest clock the change carries. [tombstoneClock] is the clock a removal
+/// was re-asserted at, which is not the author's clock — such a removal is
+/// about the link that clock names. Null for a change that removes nothing.
+typedef UnauthoredClock = ({
+  String collection,
+  String entityId,
+  Hlc clock,
+  Hlc? tombstoneClock,
+});
 
 /// A field's value together with the clock that orders it.
 class ClockedValue {

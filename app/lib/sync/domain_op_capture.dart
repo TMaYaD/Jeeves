@@ -556,7 +556,17 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
     final clocks = <UnauthoredClock>[
       for (final op in ops)
         if (op.clock != null)
-          (collection: op.collection, entityId: op.entityId, clock: op.clock!),
+          (
+            collection: op.collection,
+            entityId: op.entityId,
+            clock: op.clock!,
+            // A removal re-asserted at an earlier clock is about the link that
+            // clock names, so the removal's own clock travels with it: the
+            // host re-stamps the removal under the device id, and the clock it
+            // keeps is the one the removal is about.
+            tombstoneClock: op.reassertedTombstoneClock ??
+                (op.tombstone ? op.clock! : null),
+          ),
     ];
     if (sink == null || clocks.isEmpty) return _handBackTail;
     return _handBackTail = _handBackTail.then((_) async {
@@ -713,7 +723,13 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
     final sink = onChangeAuthoredOrRefused;
     if (sink == null) return;
     try {
-      await sink((collection: op.collection, entityId: op.entityId, clock: clock));
+      await sink((
+        collection: op.collection,
+        entityId: op.entityId,
+        clock: clock,
+        // The report forgets the record, which is keyed on the author's clock.
+        tombstoneClock: null,
+      ));
     } on Object catch (error) {
       debugPrint('op-log bridge: reporting a settled change failed — $error');
     }
@@ -727,7 +743,7 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
     for (final change in changes) {
       final op = CapturedOp._(change.collection, change.entityId)
         ..tombstone = change.tombstone != null
-        ..clock = change.stampedAt ?? change.highestClock;
+        ..clock = change.authorClock;
       if (change.stampedAt != null) {
         // The change carries a stamp of its own, so it carries a clock older
         // than that stamp: a removal re-asserted at the clock of the link it

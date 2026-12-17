@@ -575,6 +575,13 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// is left alone. The value, the wall time and the counter do not change, so
   /// nothing is projected.
   ///
+  /// A removal re-asserted at an earlier clock is re-stamped at that clock,
+  /// not at the stamp that made it: the removal is about the link that clock
+  /// names, and the clock it keeps is the one a later assignment has to beat.
+  /// Only the member id changes, so the removal becomes the device's own
+  /// state — for the rebuild from the op log and for the upload — while it
+  /// stays about the link it removes.
+  ///
   /// Called from inside a drain: it opens its own sync-store transaction and
   /// never goes through [drain].
   Future<void> restampUnauthoredClocksAsDevice(
@@ -587,12 +594,19 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     if (foreign.isEmpty) return;
     await _sync.transaction(() async {
       for (final entry in foreign) {
-        for (final table in const ['field_clocks', 'row_tombstones']) {
+        await _sync.customStatement(
+          'UPDATE field_clocks SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
+          'AND wall_ms = ? AND counter = ? AND member_id_hex = ?',
+          [node, entry.collection, entry.entityId, entry.clock.wallMs,
+              entry.clock.counter, entry.clock.memberIdHex],
+        );
+        final tombstone = entry.tombstoneClock;
+        if (tombstone != null) {
           await _sync.customStatement(
-            'UPDATE $table SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
+            'UPDATE row_tombstones SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
             'AND wall_ms = ? AND counter = ? AND member_id_hex = ?',
-            [node, entry.collection, entry.entityId, entry.clock.wallMs,
-                entry.clock.counter, entry.clock.memberIdHex],
+            [node, entry.collection, entry.entityId, tombstone.wallMs,
+                tombstone.counter, tombstone.memberIdHex],
           );
         }
         // The change is the device's own now, so it no longer needs an op to be

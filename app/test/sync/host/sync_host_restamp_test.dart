@@ -121,11 +121,17 @@ void main() {
     expect(tombstoneClock.memberIdHex, _memberIdHex);
 
     await host.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeA, clock: fieldClock),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: fieldClock,
+        tombstoneClock: null,
+      ),
       (
         collection: todosCollection,
         entityId: _outcomeB,
-        clock: tombstoneClock
+        clock: tombstoneClock,
+        tombstoneClock: tombstoneClock,
       ),
     ]);
 
@@ -155,7 +161,12 @@ void main() {
         reason: 'the second write carries a newer clock');
 
     await host.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeA, clock: older),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: older,
+        tombstoneClock: null,
+      ),
     ]);
 
     expect(await fieldClockOf(device, todosCollection, _outcomeA, 'title'),
@@ -194,8 +205,18 @@ void main() {
         reason: 'a write with no member id on the row is the device\'s own');
 
     await host.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeC, clock: c),
-      (collection: todosCollection, entityId: _outcomeA, clock: a),
+      (
+        collection: todosCollection,
+        entityId: _outcomeC,
+        clock: c,
+        tombstoneClock: null,
+      ),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: a,
+        tombstoneClock: null,
+      ),
     ]);
 
     expect(await fieldClockOf(device, todosCollection, _outcomeC, 'title'), c,
@@ -223,7 +244,12 @@ void main() {
         reason: 'nothing the device made is under the device node id yet');
 
     await host.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeA, clock: clock),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: clock,
+        tombstoneClock: null,
+      ),
     ]);
 
     final changes = await host.changesStampedByDevice();
