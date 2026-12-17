@@ -1389,6 +1389,11 @@ AND ${nextPersonArmSql('todos')}''';
   /// title. SQLite folds the case of ASCII letters only, so the candidates
   /// are fetched with a pattern that stands a wildcard in for every
   /// non-ASCII character, and the exact comparison is made here.
+  ///
+  /// The candidates are fetched with a pattern that is a superset of the
+  /// titles that match: the exact comparison below decides which candidate is
+  /// the title, so a title the pattern leaves out is a title this lookup
+  /// cannot find.
   Future<Todo?> openOutcomeTitled(String title) {
     final term = title.trim();
     if (term.isEmpty) return Future.value(null);
@@ -1422,11 +1427,19 @@ AND ${nextPersonArmSql('todos')}''';
   /// that carries one of them is a candidate, and the exact comparison
   /// decides.
   ///
+  /// The pattern reaches past both ends of the term (`%` at each end),
+  /// because the title it looks for may carry whitespace that SQLite's
+  /// `trim()` does not strip: Dart's `trim()` strips every whitespace
+  /// character and SQLite's strips spaces only, so a title padded with a tab
+  /// or a no-break space is the same title as its bare form. A pattern that
+  /// stops at the ends of the term would leave that title out.
+  ///
   /// The pattern is a superset of the titles that match: it also finds the
-  /// titles whose non-ASCII characters differ from the term's. The exact
-  /// comparison is made by the caller.
+  /// titles whose non-ASCII characters differ from the term's, and the
+  /// titles that carry it inside a longer one. The exact comparison is made
+  /// by the caller.
   String _titleLikePattern(String term) {
-    final pattern = StringBuffer();
+    final pattern = StringBuffer('%');
     for (final rune in term.runes) {
       final character = String.fromCharCode(rune);
       if (character == '%' || character == '_' || character == r'\') {
@@ -1440,6 +1453,7 @@ AND ${nextPersonArmSql('todos')}''';
         pattern.write(character);
       }
     }
+    pattern.write('%');
     return pattern.toString();
   }
 

@@ -76,6 +76,26 @@ void main() {
         reason: 'a different title is not this one');
   });
 
+  test('a title typed with the Kelvin sign names the plain one', () async {
+    await outcome('o1', 'k');
+    await outcome('o2', 'kelvin');
+
+    expect((await db.todoDao.openOutcomeTitled('\u{212A}'))?.id, 'o1');
+    expect((await db.todoDao.openOutcomeTitled('\u{212A}elvin'))?.id, 'o2');
+  });
+
+  test('a title with whitespace SQLite does not trim is the same title',
+      () async {
+    // Dart's trim() strips every whitespace character; SQLite's trim()
+    // strips spaces only. A title padded with a tab or a no-break space is
+    // the same title as its bare form, so the lookup has to find it.
+    await outcome('o1', '\tFix the bike\t');
+    await outcome('o2', '\u00a0Fix the shed\u00a0');
+
+    expect((await db.todoDao.openOutcomeTitled('Fix the bike'))?.id, 'o1');
+    expect((await db.todoDao.openOutcomeTitled('Fix the shed'))?.id, 'o2');
+  });
+
   test('a title that carries a wildcard is matched as itself', () async {
     await outcome('o1', '50% off');
     await outcome('o2', 'Fix_the_bike');
