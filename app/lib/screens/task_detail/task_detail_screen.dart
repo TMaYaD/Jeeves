@@ -13,12 +13,14 @@ import '../../database/daos/action_dao.dart' show ActionDao, TerminatedAction;
 import '../../database/gtd_database.dart';
 import '../../models/outcome_priority.dart';
 import '../../models/timeboxed.dart';
+import '../../providers/database_provider.dart';
 import '../../providers/focus_session_provider.dart';
 import '../../providers/sprint_timer_provider.dart' show sprintTimerProvider;
 import '../../providers/task_detail_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
 import '../../widgets/capture/capture_source_link.dart';
+import '../../widgets/filing_report.dart';
 import '../../widgets/async_subject.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_attribute_editors.dart';
@@ -202,6 +204,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
   Widget build(BuildContext context) {
     final todoAsync = ref.watch(taskDetailTodoProvider(widget.todoId));
     final tagsAsync = ref.watch(taskTagsProvider(widget.todoId));
+    // Read now: the filing reports after the picker closes and the write runs,
+    // when this screen may be gone.
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final tagDao = ref.read(databaseProvider).tagDao;
     // Captured while the screen is mounted: the pickers can await a Sublist
     // creation before they call back, and the screen may be gone by then.
     // The notifier holds no ref of its own, so it still writes safely.
@@ -273,8 +279,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                       // Project Picker Custom UI
                       ProjectPickerWidget(
                         currentTag: projectTag,
-                        onAssign: (tag) => notifier.assignProject(tag.id).ignore(),
-                        onClear: () => notifier.clearProject().ignore(),
+                        onAssign: (tag) => unawaited(fileAndReport(
+                          messenger: messenger,
+                          destinationNoun: 'Folder',
+                          write: () => notifier.assignProject(tag.id),
+                          destinationIsLive: () =>
+                              filingDestinationIsLive(tagDao, tag.id),
+                        )),
+                        onClear: () => unawaited(fileAndReport(
+                          messenger: messenger,
+                          destinationNoun: 'Folder',
+                          write: notifier.clearProject,
+                        )),
                         customChild: Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Row(
@@ -304,9 +320,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                           key: const Key('task_detail_sublist_picker'),
                           tagType: 'sublist',
                           currentTag: sublistTag,
-                          onAssign: (tag) =>
-                              notifier.assignSublist(tag.id).ignore(),
-                          onClear: () => notifier.clearSublist().ignore(),
+                          onAssign: (tag) => unawaited(fileAndReport(
+                            messenger: messenger,
+                            destinationNoun: 'Sublist',
+                            write: () => notifier.assignSublist(tag.id),
+                            destinationIsLive: () =>
+                                filingDestinationIsLive(tagDao, tag.id),
+                          )),
+                          onClear: () => unawaited(fileAndReport(
+                            messenger: messenger,
+                            destinationNoun: 'Sublist',
+                            write: notifier.clearSublist,
+                          )),
                         ),
                         const SizedBox(height: 8),
                       ],
