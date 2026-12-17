@@ -6,6 +6,7 @@ import '../../models/new_outcome_draft.dart';
 import '../../models/plan_capacity.dart';
 import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
+import '../../providers/focus_session_actions_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
@@ -78,10 +79,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     // than what stood when the screen was drawn.
     final selection = _selectionNow(taskIds);
     try {
-      await ref.read(addToPlanCommandProvider).addOutcomesToPlan(
-            sessionId: session.id,
-            taskIds: selection.taskIds,
-          );
+      await ref
+          .read(focusSessionActionsProvider)
+          .addOutcomesToPlan(session.id, selection.taskIds);
       if (mounted) {
         _sayNotAdded(selection.dropped.toSet());
         context.pop();
@@ -133,10 +133,10 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final selection = _selectionNow(tickedIds);
     try {
       final created =
-          await ref.read(addToPlanCommandProvider).createOutcomeOnPlan(
-                sessionId: session.id,
-                draft: draft,
-                tickedTaskIds: selection.taskIds,
+          await ref.read(focusSessionActionsProvider).createOutcomeOnPlan(
+                session.id,
+                draft,
+                selection.taskIds,
               );
       // The Outcome is created: the draft is spent.
       _failedDraft = null;

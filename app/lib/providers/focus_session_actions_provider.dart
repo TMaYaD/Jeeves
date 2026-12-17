@@ -5,6 +5,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/focus_session_dao.dart';
+import '../models/new_outcome_draft.dart';
 import '../utils/uuid.dart';
 import 'clock_provider.dart';
 import 'database_provider.dart';
@@ -61,6 +62,25 @@ class FocusSessionActions {
       _dao.addOutcomesToPlan(
         sessionId: sessionId,
         taskIds: outcomeIds,
+        now: _now,
+      );
+
+  /// Creates [draft] on Next and puts it on the open session [sessionId]'s
+  /// Plan, with [tickedOutcomeIds] joining the Plan first.
+  ///
+  /// Returns the new Outcome's id and the ticked ids that were left off the
+  /// Plan because they were done, thrown away or gone by the time the write
+  /// ran.
+  Future<({String outcomeId, List<String> omittedTaskIds})>
+      createOutcomeOnPlan(
+    String sessionId,
+    NewOutcomeDraft draft,
+    List<String> tickedOutcomeIds,
+  ) =>
+      _dao.createOutcomeOnPlan(
+        sessionId: sessionId,
+        draft: draft,
+        alsoAddTaskIds: tickedOutcomeIds,
         now: _now,
       );
 }
