@@ -26,6 +26,7 @@ import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/sync/domain_op_capture.dart'
     show RecordingDomainOpCapture;
 import 'package:jeeves/models/sublist_choice.dart';
+import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -600,6 +601,7 @@ void main() {
 
       // Clarifying creates an Outcome rather than flipping a column, and the
       // link back to the Capture is the provenance record (ADR-0006).
+      await drainRealAsync(tester);
       final outcome = await _outcomeOf(db, 'x');
       expect(outcome, isNotNull);
       expect(outcome!.lastClarifiedAt, isNotNull);
@@ -643,6 +645,7 @@ void main() {
       // The whole chain: the picker returns the selection, the routing write
       // carves the Outcome with the delegate attached, and only then does the
       // screen pop — so the Inbox is what the user lands on.
+      await drainRealAsync(tester);
       final outcome = await _outcomeOf(db, 'x');
       expect(outcome, isNotNull);
       expect(
@@ -669,6 +672,7 @@ void main() {
       // Discard stays enabled with a blank title so an unnamed fragment can be
       // thrown away — but the Capture is the provenance record of *what* was
       // discarded, so the blank must not be written over it.
+      await drainRealAsync(tester);
       final capture = (await db.captureDao.getCapture('x'))!;
       expect(capture.clarifiedAt, isNotNull);
       expect(capture.title, 'Half a thought');
@@ -856,6 +860,7 @@ void main() {
             // that the guard stops the *user's* back and not the screen's own
             // exit.
             expect(find.byType(InboxClarifyScreen), findsNothing);
+            await drainRealAsync(tester);
             expect((await db.captureDao.getCapture('x'))!.clarifiedAt,
                 isNotNull);
             return;
@@ -870,6 +875,7 @@ void main() {
               reason: 'the escapes reopen once the write has settled');
 
           expect(find.byType(InboxClarifyScreen), findsOneWidget);
+          await drainRealAsync(tester);
           expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull,
               reason: 'only a verdict ends the clarify act');
           if (succeeds) {
@@ -927,6 +933,7 @@ void main() {
 
         expect(find.byType(InboxClarifyScreen), findsOneWidget,
             reason: 'the write is still in flight, so the screen must stay');
+        await drainRealAsync(tester);
         expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull);
 
         gate.complete();
@@ -961,6 +968,7 @@ void main() {
         // The screen is gone, and the Capture is untouched: no verdict, no
         // Outcome, and it is still in the Inbox.
         expect(find.byType(InboxClarifyScreen), findsNothing);
+        await drainRealAsync(tester);
         expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull);
         expect(await _outcomeOf(db, 'x'), isNull);
         expect(await _inboxIds(db), ['x']);
@@ -999,6 +1007,7 @@ void main() {
 
       gate.complete();
       await tester.pumpAndSettle();
+      await drainRealAsync(tester);
       expect(await _outcomeOf(db, 'x'), isNotNull);
     });
 
@@ -1063,6 +1072,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The edit lands on the Outcome — that is what clarification produces.
+      await drainRealAsync(tester);
       expect((await _outcomeOf(db, 'x'))!.title, 'New title');
       // …and not on the Capture, which keeps the raw fragment (ADR-0023).
       expect((await db.captureDao.getCapture('x'))!.title, 'Buy milk');
@@ -1088,6 +1098,7 @@ void main() {
       // left stalling in `_nextWithDialog` is unreachable from this surface,
       // so a second runtime check would be dead code.
       expect(find.byType(NextActionDialog), findsNothing);
+      await drainRealAsync(tester);
       expect(await _outcomeOf(db, 'x'), isNull);
       expect((await db.captureDao.getCapture('x'))!.clarifiedAt, isNull);
       // The error is on the title field, at the top of the card.
@@ -1112,6 +1123,7 @@ void main() {
       await _acceptNextActionDialog(tester);
 
       // Nothing was entered, so nothing may be fabricated into the Outcome.
+      await drainRealAsync(tester);
       final outcome = (await _outcomeOf(db, 'x'))!;
       expect(outcome.notes, isNull);
       expect(outcome.dueDate, isNull);
@@ -1163,6 +1175,7 @@ void main() {
       // The raw columns (D1/D3 draft store) — read raw, because a current
       // Action exists on this route and the projection's COALESCE would
       // resolve on *its* values no matter what the columns hold.
+      await drainRealAsync(tester);
       final outcome = (await _outcomeOf(db, 'x'))!;
       expect(await _rawEffortColumns(db, outcome.id), (energy: 'high', time: 30));
       // … and the birth Action seeded from them, which only holds because
@@ -1201,6 +1214,7 @@ void main() {
       // field is at the top of the card, which the routing bar is far below.
       await _scrollToTop(tester);
       expect(find.byKey(const Key('clarify_title')), findsOneWidget);
+      await drainRealAsync(tester);
       expect(await _outcomeOf(db, 'x'), isNull);
     });
   });
@@ -1280,6 +1294,7 @@ void main() {
 
       // The save on the way out must carry the row's current title, not the
       // one this screen happened to load with.
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('x'))!.title, 'Buy oat milk');
       expect((await _outcomeOf(db, 'x'))!.title, 'Buy oat milk');
     });
@@ -1320,6 +1335,7 @@ void main() {
       await _acceptNextActionDialog(tester);
 
       // The user's clear is an interpretation, so it lands on the Outcome…
+      await drainRealAsync(tester);
       expect((await _outcomeOf(db, 'x'))!.notes, isNull);
       // …while the Capture keeps the fragment as it was (ADR-0023).
       expect((await db.captureDao.getCapture('x'))!.notes, 'Full fat');
