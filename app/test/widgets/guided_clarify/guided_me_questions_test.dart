@@ -154,7 +154,7 @@ void main() {
     expect(state.answers.someday, isTrue);
   });
 
-  testWidgets('SCAFFOLD(#1384) S6 offers no Later today', (tester) async {
+  testWidgets('scaffold #1384: S6 offers no Later today', (tester) async {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_later')));
     await tester.pump();
@@ -256,7 +256,7 @@ void main() {
   });
 
   testWidgets(
-      'SCAFFOLD(#1383) S9 Continue goes straight to Anything to add',
+      'scaffold #1383: S9 Continue goes straight to Anything to add',
       (tester) async {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));

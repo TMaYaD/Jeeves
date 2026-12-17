@@ -237,7 +237,7 @@ void main() {
     expect((await db.captureDao.getCapture('c1'))!.title, 'buy insurance');
   });
 
-  testWidgets('SCAFFOLD(#1385) S2 offers no Add another outcome link',
+  testWidgets('scaffold #1385: S2 offers no Add another outcome link',
       (tester) async {
     await insertCapture();
     await mount(tester);
