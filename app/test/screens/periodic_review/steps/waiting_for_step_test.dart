@@ -25,6 +25,7 @@ import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/periodic_review/steps/waiting_for_step.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 
+import '../../../helpers/settle.dart';
 import '../../../test_helpers.dart';
 
 const _userId = 'local';
@@ -156,6 +157,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('wf1');
       expect((await db.actionDao.getCurrentAction('wf1'))?.actionText,
           'Call Trixy for an update');
@@ -195,6 +197,7 @@ void main() {
       expect(state.waitingForNav.isComplete, isTrue,
           reason: 'a blank promotion advances the cursor');
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('wf1'))?.actionText,
           'Chase the invoice');
 
@@ -223,6 +226,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.actionDao.getCurrentAction('wf1'), isNull);
       final state = container.read(periodicReviewProvider);
       expect(state.waitingForRoutings, isEmpty);

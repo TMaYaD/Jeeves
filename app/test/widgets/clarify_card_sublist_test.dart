@@ -23,6 +23,7 @@ import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 
 import '../helpers/clarify_card.dart';
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -192,6 +193,7 @@ void main() {
     await tester.tap(find.text('Books to read'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final outcomeIds = await db.captureDao.outcomeIdsCreatedFrom(capture.id);
     expect(outcomeIds, hasLength(1));
     final outcome = await db.todoDao.getTodo(outcomeIds.single);
@@ -228,6 +230,7 @@ void main() {
     await tester.tap(find.text('Someday/Maybe'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final outcome = await db.todoDao.getTodo(todo.id);
     expect(outcome!.intent, 'maybe');
     expect(await _sublistOf(db, todo.id), isNull);
@@ -258,6 +261,7 @@ void main() {
     await tester.tap(find.text('Trips to take'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final outcome = await db.todoDao.getTodo(todo.id);
     expect(outcome!.intent, 'maybe');
     expect(await _sublistOf(db, todo.id), 'sub-trips');
@@ -285,6 +289,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Move to Sublist'), findsNothing);
+    await drainRealAsync(tester);
     expect(await db.select(db.todos).get(), isEmpty);
     expect(await db.select(db.todoTags).get(), isEmpty);
   });
@@ -302,6 +307,7 @@ void main() {
 
     // No chooser: the route landed on the tap.
     expect(find.text('Move to Sublist'), findsNothing);
+    await drainRealAsync(tester);
     final outcomeIds = await db.captureDao.outcomeIdsCreatedFrom(capture.id);
     expect(outcomeIds, hasLength(1));
     final outcome = await db.todoDao.getTodo(outcomeIds.single);
@@ -331,6 +337,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Nothing was written: no Outcome, no link.
+    await drainRealAsync(tester);
     expect(await db.select(db.todos).get(), isEmpty);
     expect(await db.select(db.todoTags).get(), isEmpty);
   });

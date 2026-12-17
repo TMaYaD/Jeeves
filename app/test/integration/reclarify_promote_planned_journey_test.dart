@@ -28,6 +28,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/reclarify_prompt_sheet.dart';
 
 import '../helpers/active_focus_harness.dart' show openFocusInMemory, focusUserId;
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 void main() {
@@ -113,6 +114,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The chosen row is now current; the other remains planned.
+      await drainRealAsync(tester);
       final current = await db.actionDao.getCurrentAction('o1');
       expect(current?.actionText, 'Draft the outline');
       final planned = await db.actionDao.getPlannedActions('o1');

@@ -9,6 +9,7 @@ import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/onboarding_provider.dart';
 import 'package:jeeves/screens/inbox/inbox_screen.dart';
 import 'package:jeeves/screens/inbox/widgets/inbox_list.dart';
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 // ---------------------------------------------------------------------------
@@ -117,6 +118,7 @@ void main() {
 
       // Plain select, not a watch — a live drift watch hangs widget tests
       // (docs/TESTING.md). Rendering from the stream is covered above.
+      await drainRealAsync(tester);
       final rows = await db.select(db.captures).get();
       expect(rows, hasLength(1));
       expect(rows.first.title, 'Integration test task');
