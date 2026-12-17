@@ -13,7 +13,6 @@ import '../../database/daos/action_dao.dart' show ActionDao, TerminatedAction;
 import '../../database/gtd_database.dart';
 import '../../models/outcome_priority.dart';
 import '../../models/timeboxed.dart';
-import '../../providers/database_provider.dart';
 import '../../providers/focus_session_provider.dart';
 import '../../providers/sprint_timer_provider.dart' show sprintTimerProvider;
 import '../../providers/task_detail_provider.dart';
@@ -207,7 +206,6 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     // Read now: the filing reports after the picker closes and the write runs,
     // when this screen may be gone.
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final tagDao = ref.read(databaseProvider).tagDao;
     // Captured while the screen is mounted: the pickers can await a Sublist
     // creation before they call back, and the screen may be gone by then.
     // The notifier holds no ref of its own, so it still writes safely.
@@ -283,8 +281,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                           messenger: messenger,
                           destinationNoun: 'Folder',
                           write: () => notifier.assignProject(tag.id),
-                          destinationIsLive: () =>
-                              filingDestinationIsLive(tagDao, tag.id),
+                          destinationIsLive: () => notifier.destinationIsLive(tag.id),
                         )),
                         onClear: () => unawaited(fileAndReport(
                           messenger: messenger,
@@ -324,8 +321,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                             messenger: messenger,
                             destinationNoun: 'Sublist',
                             write: () => notifier.assignSublist(tag.id),
-                            destinationIsLive: () =>
-                                filingDestinationIsLive(tagDao, tag.id),
+                            destinationIsLive: () => notifier.destinationIsLive(tag.id),
                           )),
                           onClear: () => unawaited(fileAndReport(
                             messenger: messenger,

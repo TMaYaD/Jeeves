@@ -440,6 +440,12 @@ class TaskDetailNotifier {
         clearDueDate: true,
       ));
 
+  /// Whether the Folder or Sublist [tagId] still exists. Deleting one is
+  /// terminal, so asking after a filing write answers the same as asking
+  /// inside it.
+  Future<bool> destinationIsLive(String tagId) async =>
+      (await _db.tagDao.getTagsByIds({tagId})).isNotEmpty;
+
   Future<bool> assignProject(String tagId) =>
       _ifOutcomePresent(
           () => _db.tagDao.enforceSingleProject(_todoId, _userId, tagId));
