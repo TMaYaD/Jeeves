@@ -191,8 +191,7 @@ extension RoutingKindToProcessAction on RoutingKind {
 extension ProcessActionToRoutingKind on ProcessAction {
   RoutingKind? toRoutingKind() => switch (this) {
     ProcessAction.next ||
-    ProcessAction.nextActionDialog =>
-      RoutingKind.nextAction,
+    ProcessAction.nextActionDialog => RoutingKind.nextAction,
     // Deferring until a time leaves the Outcome on Next — only its Action
     // carries a gate — so the route it recorded is the Next route.
     ProcessAction.deferUntilTime => RoutingKind.nextAction,
@@ -310,6 +309,19 @@ class ClarifyDraft {
               time: time,
             ),
     );
+  }
+
+  /// The Action to write, reconciling this draft with a phrase the next-action
+  /// dialog (or the guided flow's next-action question) collected.
+  ///
+  /// The phrase wins over the card's title mirror, but only the *phrase*: the
+  /// effort attributes the draft collected ride through, which a bare
+  /// `actionText ?? action?.text` would drop. The Place and time ride too —
+  /// `copyWith` keeps them, so the Action the clarify writes carries what the
+  /// draft collected. A null or empty [actionText] leaves [action] as it is.
+  ActionDraft? withActionPhrase(String? actionText) {
+    if (actionText == null || actionText.isEmpty) return action;
+    return action?.copyWith(text: actionText) ?? ActionDraft(text: actionText);
   }
 
   final String title;
@@ -896,7 +908,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
         );
       case CaptureSubject(:final capture, :final draft):
         if (to == RoutingKind.trash) {
-          return _captureLanded(() => _clarification.discardCapture(capture.id));
+          return _captureLanded(
+            () => _clarification.discardCapture(capture.id),
+          );
         }
         final d = draft();
         if (!(widget.subject as CaptureSubject).completesClarification) {
@@ -912,7 +926,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
               notes: d.notes,
               dueDate: d.dueDate,
               priority: d.priority,
-              action: _mergedAction(d, actionText),
+              action: d.withActionPhrase(actionText),
               personTagIds: personTagIds,
               followUp: followUp,
               tagIds: d.tagIds,
@@ -929,7 +943,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
             notes: d.notes,
             dueDate: d.dueDate,
             priority: d.priority,
-            action: _mergedAction(d, actionText),
+            action: d.withActionPhrase(actionText),
             personTagIds: personTagIds,
             followUp: followUp,
             tagIds: d.tagIds,
@@ -951,20 +965,6 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     } on CaptureNotFoundError {
       return false;
     }
-  }
-
-  /// The Action to write, reconciling the card's draft with a phrase the
-  /// [ProcessAction.nextActionDialog] modifier collected.
-  ///
-  /// The dialog's phrase wins over the card's title mirror, but only the
-  /// *phrase*: the effort attributes the card collected ride through, which a
-  /// bare `actionText ?? d.action?.text` would drop. The Place rides too —
-  /// `copyWith` keeps it, so the Action the clarify writes carries the Place
-  /// the card collected.
-  ActionDraft? _mergedAction(ClarifyDraft d, String? actionText) {
-    if (actionText == null || actionText.isEmpty) return d.action;
-    return d.action?.copyWith(text: actionText) ??
-        ActionDraft(text: actionText);
   }
 
   Future<void> _keep() async {
@@ -1139,7 +1139,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     if (!await _commit(RoutingKind.nextAction, actionTextIfActionless: title)) {
       return;
     }
-    // The Capture arm needs nothing here: `_mergedAction(d, null)` returns the
+    // The Capture arm needs nothing here: `d.withActionPhrase(null)` returns the
     // draft's own Action, which already carries the title mirror, written as
     // the Outcome is minted.
     await _notifyAfterRoute(ProcessAction.nextActionDialog);
@@ -1184,8 +1184,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       outcomeId,
       to: RoutingKind.nextAction,
       promotePlannedActionId: actionId,
-      replacingCurrentActionId:
-          decision is _ReplaceConfirmed ? decision.currentActionId : null,
+      replacingCurrentActionId: decision is _ReplaceConfirmed
+          ? decision.currentActionId
+          : null,
       stopAtLimitActionId: stopsAtLimitId,
     );
     if (!landed) return;
@@ -1444,10 +1445,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // travels in the routing transaction so the two cannot diverge (#709). A
     // Capture carries its mirror in the draft instead.
     String? fallbackTitle;
-    if (widget.titleAsActionOnWaitingFor &&
-        widget.subject is OutcomeSubject) {
-      final title = ((await widget.liveTitle?.call()) ??
-              widget.subject.title)
+    if (widget.titleAsActionOnWaitingFor && widget.subject is OutcomeSubject) {
+      final title = ((await widget.liveTitle?.call()) ?? widget.subject.title)
           .trim();
       if (title.isNotEmpty) fallbackTitle = title;
       if (!mounted) return;
