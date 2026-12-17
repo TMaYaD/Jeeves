@@ -31,6 +31,7 @@ import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../helpers/app_title_bar_test_helpers.dart';
+import '../helpers/settle.dart';
 
 import '../test_helpers.dart';
 
@@ -410,6 +411,7 @@ void main() {
 
       await tester.tap(find.text('Trash'));
       await tester.pumpAndSettle();
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('t5');
       expect(row?.intent, 'trash');
     });
@@ -680,6 +682,7 @@ void main() {
       await tester.tap(find.text('Keep'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('k1');
       expect(row?.lastClarifiedAt, isNotNull);
       expect(row?.intent, 'next');
@@ -711,6 +714,7 @@ void main() {
       await tester.tap(find.text('Next Action'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('d1');
       expect(row?.doneAt, isNull);
       expect(row?.intent, 'next');
@@ -741,6 +745,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('wf1');
       // Routing did not happen — clarified flag was already true on insert
       // but lastClarifiedAt should NOT have been bumped.
@@ -771,6 +776,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final tagIds = await db.todoDao.getPersonTagIdsForTodo('wf2');
       expect(tagIds, contains('alice'));
       final row = await db.todoDao.getTodo('wf2');
@@ -805,6 +811,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.todoDao.getPersonTagIdsForTodo('wf3'), isEmpty);
       expect(await db.select(db.actions).get(), isEmpty);
       expect(find.byType(SnackBar), findsNothing);
@@ -835,6 +842,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.select(db.todos).get(), isEmpty);
       expect(await db.select(db.todoTags).get(), isEmpty);
       expect(await db.select(db.captureOutcomes).get(), isEmpty);
@@ -860,6 +868,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.select(db.todos).get(), isEmpty,
           reason: 'no Outcome may be carved for a cancelled pick');
       expect((await db.captureDao.getCapture('wfc1'))!.clarifiedAt, isNull);
@@ -887,6 +896,7 @@ void main() {
 
       // The Outcome does not exist until this commit, so the delegate can only
       // have arrived via clarifyCaptureToOutcome's personTagIds.
+      await drainRealAsync(tester);
       final outcomes = await db.select(db.todos).get();
       expect(outcomes, hasLength(1));
       expect(outcomes.single.title, 'Ask Bob');
@@ -938,6 +948,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.actionDao.getCurrentAction('f2'), isNull,
           reason: 'untouched row: today\'s intent-only routing');
     });
@@ -958,6 +969,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final action = (await db.actionDao.getCurrentAction('f3'))!;
       expect(action.actionText, 'Contract');
       final today = DateTime.now();
@@ -982,6 +994,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Cancel')); // the sheet's
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.actionDao.getCurrentAction('f4'), isNull);
     });
 
@@ -1004,6 +1017,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('f5'))!.timeContext, isNull);
     });
   });
@@ -1039,6 +1053,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(afterCount, 0);
+      await drainRealAsync(tester);
       expect(await db.select(db.actions).get(), isEmpty,
           reason: 'no Action may be minted for an Outcome that is gone');
       expect(find.byType(SnackBar), findsNothing);
@@ -1059,6 +1074,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(afterCount, 0);
+      await drainRealAsync(tester);
       expect(await db.select(db.todos).get(), isEmpty);
       expect(await db.select(db.captureOutcomes).get(), isEmpty);
       expect(find.byType(SnackBar), findsNothing,
@@ -1107,6 +1123,7 @@ void main() {
 
       // Dialog absent — except reverts Next to a plain one-tap route.
       expect(find.byType(NextActionDialog), findsNothing);
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('nd1');
       expect(row?.intent, 'next');
     });
@@ -1153,6 +1170,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // No DAO write happened — lastClarifiedAt remains null.
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('nd2');
       expect(row?.lastClarifiedAt, isNull);
     });
@@ -1176,6 +1194,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('nd3');
       expect(row?.intent, 'next');
       expect((await db.actionDao.getCurrentAction('nd3'))?.actionText,
@@ -1226,6 +1245,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final outcomeIds = await db.captureDao.outcomeIdsForCapture('md1');
       final outcomeId = outcomeIds.single;
       final action = await db.actionDao.getCurrentAction(outcomeId);
@@ -1448,6 +1468,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('bs1');
       expect(row?.intent, 'next');
       expect(row?.lastClarifiedAt, isNotNull);
@@ -1478,6 +1499,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('bs709');
       expect(row?.intent, todo.intent,
           reason: 'the route and the Action commit together or not at all');
@@ -1523,6 +1545,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('bs2');
       expect(row?.intent, 'next');
       expect(row?.lastClarifiedAt, isNotNull,
@@ -1558,6 +1581,7 @@ void main() {
       expect(tester.takeException(), isNull,
           reason: 'the fallback throws on blank text — the '
               'caller must guard rather than let an ArgumentError escape');
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('bs3');
       expect(row?.lastClarifiedAt, isNull, reason: 'no route landed');
       expect(await db.actionDao.getCurrentAction('bs3'), isNull);
@@ -1579,6 +1603,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('bs4');
       expect(row?.lastClarifiedAt, isNull);
       expect(await db.actionDao.getCurrentAction('bs4'), isNull);
@@ -1603,6 +1628,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(NextActionDialog), findsNothing);
+      await drainRealAsync(tester);
       expect((await db.todoDao.getTodo('bs5'))?.lastClarifiedAt, isNull);
       expect(await db.actionDao.getCurrentAction('bs5'), isNull);
       expect(fired, isEmpty);
@@ -1624,6 +1650,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(NextActionDialog), findsNothing);
+      await drainRealAsync(tester);
       expect((await db.todoDao.getTodo('bs6'))?.lastClarifiedAt, isNull);
       expect(await db.actionDao.getCurrentAction('bs6'), isNull);
       expect(fired, isEmpty);
@@ -1665,6 +1692,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final outcomeId =
           (await db.captureDao.outcomeIdsForCapture('bs7')).single;
       expect((await db.actionDao.getCurrentAction(outcomeId))?.actionText,
@@ -1733,6 +1761,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final outcomeId =
           (await db.captureDao.outcomeIdsForCapture('ph1')).single;
       expect(await db.todoDao.getPersonTagIdsForTodo(outcomeId), {'alice'});
@@ -1808,6 +1837,7 @@ void main() {
       await tester.tap(find.text('Trash'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final tagIds = await db.todoDao.getPersonTagIdsForTodo('wt1');
       expect(tagIds, contains('alice'),
           reason: 'intent change must not silently drop the delegate');
@@ -1844,6 +1874,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final tagIds = await db.todoDao.getPersonTagIdsForTodo('wt2');
       expect(tagIds, contains('trixy'),
           reason: 'next-action route preserves delegate-axis state');
@@ -1861,6 +1892,7 @@ void main() {
       await tester.tap(find.text('Trash'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('wt3');
       expect(row?.intent, 'trash');
     });
@@ -1894,6 +1926,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.actionDao.getCurrentAction('na1'), isNull,
           reason: 'waitingFor route must not synthesise a phrase');
     });
@@ -1920,6 +1953,7 @@ void main() {
       await tester.tap(find.text('Next Action'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('na2'))?.actionText,
           'pre-existing phrase',
           reason: 'plain next-action route is intent-only');
@@ -2019,6 +2053,7 @@ void main() {
           reason: 'the write did not land, so nothing may be recorded');
       // The verdict never committed, so the Capture is still in the Inbox for
       // the user to retry rather than silently gone.
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('boom3'))!.clarifiedAt, isNull);
     });
 
@@ -2035,6 +2070,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The write landed — only the callsite's post-route bookkeeping blew up.
+      await drainRealAsync(tester);
       expect((await db.todoDao.getTodo('boom2'))!.intent, 'trash');
       // So "please try again" would be wrong advice: it invites the user to
       // redo a route that already succeeded.
@@ -2133,6 +2169,7 @@ void main() {
       expect(fired, isEmpty,
           reason: 'the write did not land, so nothing may be recorded');
       // Nothing was written either: the Outcome has no Action and no stamp.
+      await drainRealAsync(tester);
       expect(await db.actionDao.getCurrentAction('d1'), isNull);
       expect((await db.todoDao.getTodo('d1'))?.lastClarifiedAt, isNull);
 
@@ -2209,6 +2246,7 @@ void main() {
       // Sub-flow is gone, outer received the routed action.
       expect(find.byType(ClarifyCard), findsNothing);
       expect(fired, [ProcessAction.trash]);
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('rc2');
       expect(row?.intent, 'trash',
           reason: 'inner ProcessToHandlers owns the routing write');
@@ -2237,6 +2275,7 @@ void main() {
       expect(find.byType(ClarifyCard), findsNothing);
       expect(fired, [ProcessAction.keep],
           reason: 'back-out of the sub-flow maps to keep');
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('rc3');
       // No routing happened: intent unchanged from the seed.
       expect(row?.intent, 'next');
@@ -2302,6 +2341,7 @@ void main() {
       await tester.tap(find.text('Step one'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('q1'))?.actionText,
           'Step one');
       expect((await db.actionDao.getPlannedActions('q1')).map((a) => a.actionText),
@@ -2333,6 +2373,7 @@ void main() {
 
       // The promote no-oped, so no current Action exists — the guard must stop
       // `_commit` from stranding a still-Actionless Outcome on Next.
+      await drainRealAsync(tester);
       expect(await db.actionDao.getCurrentAction('q2'), isNull);
       expect((await db.todoDao.getTodo('q2'))?.intent, 'maybe',
           reason: 'no route committed, so the Outcome stays on Someday');
@@ -2365,6 +2406,7 @@ void main() {
       await tester.tap(find.byKey(const Key('plan_replace_confirm')));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('q3'))?.actionText,
           'Step one');
       expect((await db.actionDao.getPlannedActions('q3')).map((a) => a.actionText),
@@ -2395,6 +2437,7 @@ void main() {
       await tester.tap(find.text('Step one'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.actionDao.getCurrentAction('q788a'), isNull,
           reason: 'the promote and the route commit together or not at all');
       expect((await db.actionDao.getPlannedActions('q788a')).map((a) => a.id),
@@ -2435,6 +2478,7 @@ void main() {
       await tester.tap(find.byKey(const Key('plan_replace_confirm')));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('q788b'))?.actionText,
           'do it',
           reason: 'the incumbent must not be superseded by a half-write');
@@ -2478,6 +2522,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('q4'))?.actionText, 'do it',
           reason: 'the incumbent Action survives a declined replace');
       expect((await db.actionDao.getPlannedActions('q4')).map((a) => a.actionText),
@@ -2533,6 +2578,7 @@ void main() {
       // chosen planned row is NOT promoted. Without expectedCurrentActionId,
       // 'do it differently' — an Action the user never saw — would be silently
       // superseded.
+      await drainRealAsync(tester);
       final current = await db.actionDao.getCurrentAction('q6');
       expect(current?.id, 'cur-new');
       expect(current?.actionText, 'do it differently');
@@ -2580,6 +2626,7 @@ void main() {
       // Nothing was promoted, so the guard must suppress the route/notify that
       // would otherwise strand the Outcome on Next with the Action the user
       // meant to replace still current.
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('q7'))?.actionText, 'do it',
           reason: 'the incumbent survives a no-op supersede');
       expect(await db.actionDao.getTerminatedActions('q7'), isEmpty,
@@ -2606,6 +2653,7 @@ void main() {
       // The fallback still fires — the user saw the queue and declined it — but
       // it is no longer the *only* thing standing between them: the queue is
       // intact (#723 keeps the fallback rather than auto-promoting the head).
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('q5'))?.actionText, 'Ship it');
       expect((await db.actionDao.getPlannedActions('q5')).map((a) => a.actionText),
           ['Step one', 'Step two']);
