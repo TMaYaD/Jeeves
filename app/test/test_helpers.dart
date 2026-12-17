@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:timezone/timezone.dart' as tz;
@@ -17,6 +19,69 @@ import 'package:jeeves/services/notification_service.dart';
 /// sqlite3 >=3.0 loads the native library via build hooks rather than
 /// runtime [DynamicLibrary] overrides, so no manual path fixup is needed.
 void configureSqliteForTests() {}
+
+/// The host machine's time zone, as a `timezone` package location.
+///
+/// A test that reads wall-clock times runs in the host's zone, so the code
+/// the phone runs in that zone is what the suite exercises. `TZ` names the
+/// zone when the runner sets one; otherwise the machine's own zone is read
+/// from the `/etc/localtime` symlink, which points into the zoneinfo
+/// database on macOS and Linux.
+///
+/// The timezone database must be loaded before this is called
+/// (`tz_data.initializeTimeZones()`), or there is no location to name.
+tz.Location hostTimeZoneLocation() {
+  if (!tz.timeZoneDatabase.isInitialized) {
+    throw StateError(
+      'The timezone database is not loaded: call '
+      "tz_data.initializeTimeZones() before hostTimeZoneLocation().",
+    );
+  }
+  final fromEnvironment = Platform.environment['TZ'];
+  if (fromEnvironment != null && fromEnvironment.isNotEmpty) {
+    final location = _knownLocation(fromEnvironment);
+    if (location == null) {
+      throw StateError(
+        'TZ names the time zone "$fromEnvironment", which the timezone '
+        'database does not know.',
+      );
+    }
+    return location;
+  }
+  final fromSystem = _systemTimeZoneName();
+  if (fromSystem != null) {
+    final location = _knownLocation(fromSystem);
+    if (location != null) return location;
+  }
+  throw StateError(
+    'The host time zone is not known: set TZ to a time zone name (for '
+    'example TZ=UTC) when running the tests.',
+  );
+}
+
+/// The location [name] names in the loaded database, or null when it names
+/// none.
+tz.Location? _knownLocation(String name) => tz.timeZoneDatabase.locations
+        .containsKey(name)
+    ? tz.getLocation(name)
+    : null;
+
+/// The zone the machine itself is set to, read from the `/etc/localtime`
+/// symlink: the path it points at, after `zoneinfo/`.
+String? _systemTimeZoneName() {
+  String target;
+  try {
+    target = Link('/etc/localtime').targetSync();
+  } on FileSystemException {
+    // Not a symlink, or not there at all: the machine's zone is not readable
+    // this way.
+    return null;
+  }
+  const marker = 'zoneinfo/';
+  final at = target.indexOf(marker);
+  if (at < 0) return null;
+  return target.substring(at + marker.length);
+}
 
 /// Seeds the `current` Action row carrying [text] for [outcomeId] — the only
 /// grain the app reads or writes for "what is this Outcome's next move?"
