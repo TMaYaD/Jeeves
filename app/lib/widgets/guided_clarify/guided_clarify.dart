@@ -21,10 +21,14 @@ import '../../services/clarification_service.dart';
 import '../clarify_retention.dart';
 import '../capture_note_draft_screen.dart';
 import '../clarify_shared_widgets.dart';
+import '../../providers/clock_provider.dart';
+import '../../providers/focus_session_planning_settings_provider.dart';
 import '../process_to_handlers.dart' show ProcessAction;
 import 'guided_clarify_flow.dart';
 import 'guided_clarify_verdict.dart';
 import 'guided_filed_screen.dart';
+import 'guided_clarify_dates.dart';
+import 'guided_me_questions.dart';
 import 'guided_outcome_questions.dart';
 import 'guided_question_back.dart';
 
@@ -358,17 +362,97 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
                 : GuidedQuestion.people,
           ),
         );
-      // The questions after S4 arrive with the later steps.
       case GuidedQuestion.rightNow:
+        return GuidedRightNowQuestion(
+          quote: _quote,
+          onAnswer: _answerRightNow,
+        );
       case GuidedQuestion.deferUntil:
+        return GuidedDeferQuestion(
+          planningDay: planningDayOf(
+            ref.read(clockProvider)(),
+            ref.read(focusSessionPlanningSettingsProvider).planningTime,
+          ),
+          onDate: (date) => advance(
+            _state.answers.copyWith(deferDate: date, someday: false),
+            GuidedQuestion.estimates,
+          ),
+          onSomeday: () => advance(
+            _state.answers.copyWith(deferDate: null, someday: true),
+            GuidedQuestion.anythingToAdd,
+          ),
+        );
       case GuidedQuestion.time:
+        return GuidedTimeQuestion(
+          answers: _state.answers,
+          onAlsoNeedsPlaceChanged: (on) =>
+              _updateAnswers(_state.answers.copyWith(alsoNeedsPlace: on)),
+          onPicked: (time) =>
+              _advanceFromTimeOrPlace(_state.answers.copyWith(time: time)),
+        );
       case GuidedQuestion.place:
+        return GuidedPlaceQuestion(
+          answers: _state.answers,
+          onAlsoNeedsTimeChanged: (on) =>
+              _updateAnswers(_state.answers.copyWith(alsoNeedsTime: on)),
+          onPicked: (place) =>
+              _advanceFromTimeOrPlace(_state.answers.copyWith(place: place)),
+        );
       case GuidedQuestion.estimates:
+        return GuidedEstimatesQuestion(
+          quote: _quote,
+          answers: _state.answers,
+          onContinue: (answers) =>
+              advance(answers, GuidedQuestion.anythingToAdd),
+        );
+      // The questions after S9 arrive with the later steps.
       case GuidedQuestion.people:
       case GuidedQuestion.followUp:
       case GuidedQuestion.anythingToAdd:
         return const SizedBox.shrink();
     }
+  }
+
+  /// What the step is: the next action, else the outcome.
+  String get _quote => _state.answers.nextAction.isNotEmpty
+      ? _state.answers.nextAction
+      : _state.answers.outcome;
+
+  /// Replaces the answers without leaving the question.
+  void _updateAnswers(GuidedClarifyAnswers answers) {
+    setState(
+      () => _state = GuidedClarifyState(
+        answers: answers,
+        visited: _state.visited,
+      ),
+    );
+  }
+
+  /// S5: a different choice clears what the old branch collected.
+  void _answerRightNow(GuidedWhen when) {
+    var answers = _state.answers;
+    if (answers.when != when) {
+      answers = answers.copyWith(
+        when: when,
+        deferDate: null,
+        someday: false,
+        time: null,
+        place: null,
+        alsoNeedsPlace: false,
+        alsoNeedsTime: false,
+      );
+    }
+    advance(answers, GuidedClarifyState.afterRightNow(when));
+  }
+
+  /// S7/S8: after a pick, the other question when its link was used and it is
+  /// still open, else S9.
+  void _advanceFromTimeOrPlace(GuidedClarifyAnswers answers) {
+    final next = GuidedClarifyState(
+      answers: answers,
+      visited: _state.visited,
+    ).afterTimeOrPlace;
+    advance(answers, next);
   }
 }
 
