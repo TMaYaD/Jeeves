@@ -147,7 +147,7 @@ vm "$RAMJB --no-sync -- 'case \$TMPDIR in \$HOME/jb-selftest/ram/jeeves-build.*)
 check "its TMPDIR is removed afterwards" 0 "$(ram_dirs)"
 vm "env JEEVES_BUILD_TIMEOUT_SECONDS=4 ${RAMJB#env } --no-sync -- 'sleep 43'" </dev/null >/dev/null 2>&1; check "stopped build -> 124" 124 $?
 check "a stopped build's TMPDIR is removed" 0 "$(ram_dirs)"
-vm "env JEEVES_BUILD_TMP_MIN_FREE_KB=999999999999 JEEVES_BUILD_TMP_BASE=\$HOME/jb-selftest/ram ${JB#env } --no-sync -- 'test -z \"\${TMPDIR:-}\"'" </dev/null >/dev/null 2>&1; check "too little room: TMPDIR left alone" 0 $?
-vm "env JEEVES_BUILD_TMP_BASE= ${JB#env } --no-sync -- 'test -z \"\${TMPDIR:-}\"'" </dev/null >/dev/null 2>&1; check "empty base: TMPDIR left alone" 0 $?
+vm "env TMPDIR=/var/tmp JEEVES_BUILD_TMP_MIN_FREE_KB=999999999999 JEEVES_BUILD_TMP_BASE=\$HOME/jb-selftest/ram ${JB#env } --no-sync -- 'test \"\$TMPDIR\" = /var/tmp'" </dev/null >/dev/null 2>&1; check "too little room: TMPDIR left alone" 0 $?
+vm "env TMPDIR=/var/tmp JEEVES_BUILD_TMP_BASE= ${JB#env } --no-sync -- 'test \"\$TMPDIR\" = /var/tmp'" </dev/null >/dev/null 2>&1; check "empty base: TMPDIR left alone" 0 $?
 
 echo "passed=$pass failed=$fail"
