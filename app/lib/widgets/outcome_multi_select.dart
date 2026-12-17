@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +11,7 @@ import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'context_tag_picker.dart';
+import 'filing_report.dart';
 import 'outcome_row.dart';
 import 'person_tag_picker.dart';
 import 'project_picker.dart';
@@ -88,6 +91,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
     // sync can drop the last selected Outcome (unmounting the bar) meanwhile.
     final database = ref.read(databaseProvider);
     final userId = ref.read(currentUserIdProvider);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     return Semantics(
       label: '$count selected',
       container: true,
@@ -136,9 +140,14 @@ class OutcomeSelectionBar extends ConsumerWidget {
                   ProjectPickerWidget(
                     currentTag: null,
                     onClear: () {},
-                    onAssign: (tag) => database.tagDao
-                        .setProjectForOutcomes(selectedIds, tag.id, userId)
-                        .ignore(),
+                    onAssign: (tag) => unawaited(fileAndReport(
+                      messenger: messenger,
+                      destinationNoun: 'Folder',
+                      write: () => database.tagDao
+                          .setProjectForOutcomes(selectedIds, tag.id, userId),
+                      destinationIsLive: () =>
+                          filingDestinationIsLive(database.tagDao, tag.id),
+                    )),
                     customChild: const _BarButton(
                         icon: Icons.folder_outlined, label: 'Folder'),
                   ),
@@ -183,18 +192,27 @@ class SublistBulkAction extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final database = ref.read(databaseProvider);
     final userId = ref.read(currentUserIdProvider);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     return ProjectPickerWidget(
       tagType: sublistTagType,
       // The Outcomes may sit in different Sublists, so no one of them is
       // "current"; the chooser offers the way back regardless.
       currentTag: null,
       showClearRow: true,
-      onAssign: (tag) => database.tagDao
-          .setSublistForOutcomes(selectedIds, tag.id, userId)
-          .ignore(),
-      onClear: () => database.tagDao
-          .setSublistForOutcomes(selectedIds, null, userId)
-          .ignore(),
+      onAssign: (tag) => unawaited(fileAndReport(
+        messenger: messenger,
+        destinationNoun: 'Sublist',
+        write: () =>
+            database.tagDao.setSublistForOutcomes(selectedIds, tag.id, userId),
+        destinationIsLive: () =>
+            filingDestinationIsLive(database.tagDao, tag.id),
+      )),
+      onClear: () => unawaited(fileAndReport(
+        messenger: messenger,
+        destinationNoun: 'Sublist',
+        write: () =>
+            database.tagDao.setSublistForOutcomes(selectedIds, null, userId),
+      )),
       customChild: const _BarButton(
           icon: Icons.bookmark_outlined, label: 'Sublist'),
     );

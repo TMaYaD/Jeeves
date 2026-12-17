@@ -35,6 +35,11 @@ class FaultInjectingInterceptor extends QueryInterceptor {
   /// its predecessor's own write into the same table in one pull.
   int _skipMatchingInserts = 0;
 
+  /// Whether `INSERT OR REPLACE INTO "table"` counts as a matching insert too.
+  /// Off by default, so existing users see no change. A link written through
+  /// `InsertMode.insertOrReplace` (`todo_tags`) never matches the plain form.
+  bool _matchInsertOrReplace = false;
+
   /// How many faults this injector has thrown, so a test can assert the write it
   /// meant to interrupt was actually reached.
   int firedCount = 0;
@@ -42,15 +47,18 @@ class FaultInjectingInterceptor extends QueryInterceptor {
   /// Arm the injector: the next insert into [table] throws a [SqliteException]
   /// once, then disarms. Names a table rather than a statement so a test says
   /// *which durable effect* it is interrupting, not how drift spells the SQL.
-  void failNextInsertInto(String table) => failNthInsertInto(table, 1);
+  void failNextInsertInto(String table, {bool includeInsertOrReplace = false}) =>
+      failNthInsertInto(table, 1, includeInsertOrReplace: includeInsertOrReplace);
 
   /// Arm the injector on the [n]th (1-based) insert into [table]: the first
   /// `n - 1` matching inserts pass through, the nth throws once, then it disarms.
   /// The op-agnostic way to interrupt a write that shares its table with an
   /// earlier write in the same unit of work.
-  void failNthInsertInto(String table, int n) {
+  void failNthInsertInto(String table, int n,
+      {bool includeInsertOrReplace = false}) {
     assert(n >= 1, 'the target insert is 1-based');
     _failNextInsertIntoTable = table;
+    _matchInsertOrReplace = includeInsertOrReplace;
     _skipMatchingInserts = n - 1;
   }
 
@@ -58,6 +66,7 @@ class FaultInjectingInterceptor extends QueryInterceptor {
   void disarm() {
     _failNextInsertIntoTable = null;
     _skipMatchingInserts = 0;
+    _matchInsertOrReplace = false;
   }
 
   @override
@@ -70,7 +79,10 @@ class FaultInjectingInterceptor extends QueryInterceptor {
     // Anchored to `INSERT INTO "table"` rather than a bare `"table"` substring,
     // so a column or literal that happens to share the target's name elsewhere
     // in the statement can never mistakenly arm the fault on the wrong insert.
-    if (target != null && statement.contains('INSERT INTO "$target"')) {
+    if (target != null &&
+        (statement.contains('INSERT INTO "$target"') ||
+            (_matchInsertOrReplace &&
+                statement.contains('INSERT OR REPLACE INTO "$target"')))) {
       if (_skipMatchingInserts > 0) {
         _skipMatchingInserts--;
         return super.runInsert(executor, statement, args);
