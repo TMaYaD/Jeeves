@@ -62,6 +62,7 @@ class _FixedClarifyMode extends ClarifyModeNotifier {
 (Widget, ProviderContainer) _app(GtdDatabase db, ClarifyMode mode) {
   final container = ProviderContainer(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clarifyModeProvider.overrideWith(() => _FixedClarifyMode(mode)),
       // The n-m body subscribes to the carved Outcomes. The real provider is

@@ -34,6 +34,7 @@ import '../helpers/app_title_bar_test_helpers.dart';
 import '../helpers/settle.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -175,6 +176,7 @@ Widget _harness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       if (clarificationService != null)
         clarificationServiceProvider.overrideWithValue(clarificationService),
@@ -231,6 +233,7 @@ Widget _captureHarness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       if (clarificationService != null)
         clarificationServiceProvider.overrideWithValue(clarificationService),
@@ -1209,7 +1212,8 @@ void main() {
       // the energy and estimate the user had already set on the card.
       final capture = await _insertCapture(db, id: 'md1', title: 'Fragment');
       await tester.pumpWidget(ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: MaterialApp(
           home: Scaffold(
             body: ListView(
@@ -1267,7 +1271,8 @@ void main() {
       // assertion could not tell the draft from the subject.
       final capture = await _insertCapture(db, id: 'sd1', title: 'stale row');
       await tester.pumpWidget(ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: MaterialApp(
           home: Scaffold(
             body: ListView(
@@ -1311,7 +1316,8 @@ void main() {
       final capture = await _insertCapture(db, id: 'sd2', title: 'Fragment');
       var draftText = 'before typing';
       await tester.pumpWidget(ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: MaterialApp(
           home: Scaffold(
             body: ListView(
@@ -1352,7 +1358,8 @@ void main() {
       // blank-title gate, but the seed must not throw on it.
       final capture = await _insertCapture(db, id: 'sd3', title: 'Fragment');
       await tester.pumpWidget(ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: MaterialApp(
           home: Scaffold(
             body: ListView(
@@ -1390,7 +1397,8 @@ void main() {
       // something the user has never written.
       final capture = await _insertCapture(db, id: 'hd1', title: 'Fragment');
       await tester.pumpWidget(ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: MaterialApp(
           home: Scaffold(
             body: ListView(
@@ -1666,7 +1674,8 @@ void main() {
       final capture = await _insertCapture(db, id: 'bs7', title: 'Fragment');
       final fired = <ProcessAction>[];
       await tester.pumpWidget(ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: MaterialApp(
           home: Scaffold(
             body: ListView(
@@ -1711,6 +1720,7 @@ void main() {
     Widget harness(Capture capture, Set<String> personTagHintIds) =>
         ProviderScope(
           overrides: [
+            ...pinAllOnOneScreen,
             databaseProvider.overrideWithValue(db),
             personTagsProvider.overrideWith((ref) => Stream.value([
                   _personTag('alice', 'Alice'),
@@ -2663,7 +2673,8 @@ void main() {
     testWidgets('a Capture never loads or offers a queue', (tester) async {
       final capture = await _insertCapture(db, id: 'qc', title: 'Fragment');
       await tester.pumpWidget(ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: MaterialApp(
           home: Scaffold(
             body: ListView(

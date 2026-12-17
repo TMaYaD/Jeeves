@@ -31,6 +31,7 @@ import 'package:jeeves/widgets/capacity_bar.dart';
 import '../helpers/fake_location_source.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -106,6 +107,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => now),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),

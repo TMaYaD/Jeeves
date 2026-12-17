@@ -24,6 +24,7 @@ import 'package:jeeves/services/notification_service.dart';
 import '../../helpers/periodic_review_test_helpers.dart';
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// Seeds [count] sittings that each handled 5 Outcomes in 5 seconds, as a
 /// device that has already learned the user's pace would have.
@@ -73,6 +74,7 @@ Future<void> _insertInbox(GtdDatabase db, String id) async {
 
 Widget _screen(GtdDatabase db) => ProviderScope(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
             .overrideWithValue(StubPeriodicReviewNotificationService()),

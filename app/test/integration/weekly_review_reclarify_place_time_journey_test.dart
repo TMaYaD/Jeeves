@@ -48,6 +48,7 @@ import '../helpers/fake_location_source.dart';
 import '../helpers/periodic_review_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -89,6 +90,7 @@ Future<_Scenario> _stage(
     final db = GtdDatabase(NativeDatabase.memory());
     await seed(db);
     final container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       locationSourceProvider.overrideWithValue(FakeLocationSource()),
       notificationServiceProvider

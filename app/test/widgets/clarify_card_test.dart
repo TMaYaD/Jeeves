@@ -43,6 +43,7 @@ import 'package:jeeves/widgets/tag_text.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -343,6 +344,7 @@ Widget _harness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       // Static streams so drift's StreamQueryStore doesn't leave a pending
       // timer behind on dispose.
@@ -413,6 +415,7 @@ Widget _captureHarness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       captureProvider(capture.id).overrideWith(
         (_) => captureStream ?? Stream.value(capture),

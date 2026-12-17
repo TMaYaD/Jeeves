@@ -19,6 +19,7 @@ import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
@@ -79,7 +80,8 @@ void main() {
       (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: const MaterialApp(home: ReclarifyRoute(todoId: 'report')),
       ),
     );

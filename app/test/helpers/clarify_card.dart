@@ -6,9 +6,30 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/models/clarify_layout.dart';
+import 'package:jeeves/providers/clarify_layout_provider.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
+
+/// A [ClarifyLayoutNotifier] that always answers [layout].
+class FixedClarifyLayout extends ClarifyLayoutNotifier {
+  FixedClarifyLayout(this.layout);
+
+  final ClarifyLayout layout;
+
+  @override
+  ClarifyLayout build() => layout;
+}
+
+/// Pins the clarify hosts to today's single-screen card, for tests of that
+/// card. Spread it into a `ProviderScope` or `ProviderContainer`'s overrides.
+final List<Override> pinAllOnOneScreen = [
+  clarifyLayoutProvider.overrideWith(
+    () => FixedClarifyLayout(ClarifyLayout.allOnOneScreen),
+  ),
+];
 
 /// The clarify card's own list — the one that scrolls.
 ///

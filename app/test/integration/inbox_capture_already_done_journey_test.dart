@@ -28,7 +28,7 @@ import 'package:jeeves/router.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 
-import '../helpers/clarify_card.dart' show tapClarifyCardButton;
+import '../helpers/clarify_card.dart' show tapClarifyCardButton, pinAllOnOneScreen;
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -76,7 +76,8 @@ void main() {
     await db.captureDao.assignTagHint('c1', area, _userId);
     await db.captureDao.assignTagHint('c1', label, _userId);
     container = ProviderContainer(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
     );
     await container.read(syncedPreferencesProvider.future);
   });

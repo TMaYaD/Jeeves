@@ -97,6 +97,7 @@ Widget _captureHarness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       // Static streams so drift's StreamQueryStore doesn't leave a pending
       // timer behind on dispose.
@@ -129,6 +130,7 @@ Widget _outcomeHarness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       taskDetailTodoProvider(todo.id).overrideWith((_) => Stream.value(todo)),
       ...clarifyHostOverrides(db, todo.id),

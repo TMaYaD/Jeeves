@@ -37,6 +37,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/app_title_bar_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -146,6 +147,7 @@ Future<void> _seedOpenStint(
 
   final widget = ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       inboxItemsProvider.overrideWith((_) => Stream.value([])),
       databaseProvider.overrideWithValue(db),
       focusSettingsProvider.overrideWith(_FixedFocusSettings.new),

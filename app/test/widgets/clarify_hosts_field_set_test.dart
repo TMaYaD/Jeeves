@@ -54,6 +54,7 @@ import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:jeeves/widgets/reclarify_prompt_sheet.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -377,6 +378,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          ...pinAllOnOneScreen,
           ..._hostOverrides(db, capture: capture),
           clarifyModeProvider.overrideWith(() => _FixedClarifyMode(
                 ClarifyMode.nToM,

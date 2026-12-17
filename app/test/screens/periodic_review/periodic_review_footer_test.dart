@@ -24,6 +24,7 @@ import 'package:jeeves/services/notification_service.dart';
 import '../../helpers/periodic_review_test_helpers.dart';
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _skipKey = Key('periodic_review_skip');
 const _nextKey = Key('periodic_review_next_step');
@@ -67,6 +68,7 @@ Future<void> _insertWaitingFor(
 
 Widget _screen(GtdDatabase db) => ProviderScope(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
             .overrideWithValue(StubPeriodicReviewNotificationService()),

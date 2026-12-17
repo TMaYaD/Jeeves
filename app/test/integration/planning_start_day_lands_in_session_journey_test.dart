@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/periodic_review_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// Row 19: with no session left open from an earlier day, tapping Start Day lands in the
 /// session just planned. The "Close your current session first" page must never
@@ -113,6 +114,7 @@ void main() {
       });
     });
     final container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider
           .overrideWithValue(StubPeriodicReviewNotificationService()),

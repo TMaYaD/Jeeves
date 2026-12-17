@@ -23,6 +23,7 @@ import 'package:jeeves/screens/periodic_review/steps/summary_step.dart';
 
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -43,6 +44,7 @@ void main() {
     now = DateTime.utc(2026, 6, 29, 9);
     container = ProviderContainer(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ],

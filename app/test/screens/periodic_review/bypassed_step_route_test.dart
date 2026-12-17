@@ -17,6 +17,7 @@ import 'package:jeeves/screens/periodic_review/periodic_review_screen.dart';
 
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -69,6 +70,7 @@ void main() {
     await tester.runAsync(() => _stage(db, bypassed));
     container = ProviderContainer(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         if (flakyTrash)
           bypassActionsProvider

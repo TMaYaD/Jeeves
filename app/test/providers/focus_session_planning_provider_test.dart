@@ -24,6 +24,7 @@ import 'package:jeeves/sync/host/hosted_capture.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/models/sublist_choice.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// Pumps the event loop until [predicate] holds or [timeout] elapses. Async
 /// preloads scheduled from a notifier's build() (the rollover pre-selection DAO
@@ -45,6 +46,7 @@ ProviderContainer _container(
 }) =>
     ProviderContainer(
       overrides: [
+        ...pinAllOnOneScreen,
         ...extraOverrides,
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
@@ -1749,6 +1751,7 @@ void main() {
     /// reads is the day the test means.
     ProviderContainer containerAt(DateTime now) {
       final c = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ]);
@@ -2240,6 +2243,7 @@ void main() {
 
     ProviderContainer containerAt(DateTime now) {
       final container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ]);
@@ -2280,6 +2284,7 @@ void main() {
         'follows the clock across the Evening Shutdown boundary', () {
       var now = DateTime(2026, 7, 15, 17, 59);
       final container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ]);

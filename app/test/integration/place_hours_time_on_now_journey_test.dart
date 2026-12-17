@@ -32,6 +32,7 @@ import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -93,6 +94,7 @@ void main() {
   testWidgets('Daily Planning and the Now page suggest the same time',
       (tester) async {
     final container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
       calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),
@@ -166,6 +168,7 @@ void main() {
     final placeHours = StreamController<Map<String, ActionPlaceHours>>();
     final realPlaceHours = await db.actionDao.getCurrentPlaceHours();
     final held = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
       calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),
@@ -223,6 +226,7 @@ void main() {
     final attempts = <StreamController<Map<String, ActionPlaceHours>>>[];
     final realPlaceHours = await db.actionDao.getCurrentPlaceHours();
     final held = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
       calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),
