@@ -173,6 +173,16 @@ Widget _app(
 bool _overlaps(Rect a, Rect b) =>
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
+/// The hour labels in the gutter, top to bottom: the hours the window draws.
+List<String> _hourLabels(WidgetTester tester) => [
+      for (final text in tester.widgetList<Text>(find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            RegExp(r'^\d{1,2}:\d{2} (AM|PM)$').hasMatch(widget.data ?? ''),
+      )))
+        text.data!,
+    ];
+
 void main() {
   testWidgets('a short and a long estimate each draw one tile, no sub-blocks',
       (tester) async {
@@ -460,6 +470,22 @@ void main() {
     ]));
 
     expect(find.textContaining('1 sprint · 30m'), findsOneWidget);
+  });
+
+  testWidgets('a Sprint recorded in UTC is framed on the phone\'s clock',
+      (tester) async {
+    // The Sprint ran 90 minutes before the day started, and it was recorded
+    // in UTC: the same instant, spelled on a different clock.
+    final startedAt = _origin.toUtc().subtract(const Duration(minutes: 90));
+    await tester.pumpWidget(_app([
+      _entry('a', 60),
+    ], availableMinutes: 60, sprints: [
+      _sprint('s1', 'a', startedAt: startedAt),
+    ]));
+
+    // The hour lines are the phone's hours, so the first is the hour the
+    // Sprint started in, read on the local clock.
+    expect(_hourLabels(tester).first, '7:00 AM');
   });
 
   testWidgets('a Sprint of another day is not part of this day',
