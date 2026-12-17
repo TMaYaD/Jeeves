@@ -45,13 +45,17 @@
 /// would destroy data to tidy a read model.
 library;
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../database/daos/tag_dao.dart' show todoTagIdFor;
 import '../database/gtd_database.dart';
 import 'collection_codecs.dart';
 import 'domain_projector.dart';
+import 'host/change.dart';
 import 'host/merge_state.dart';
+import 'hlc.dart';
 
 class DomainReconciler {
   DomainReconciler({required this.registry, required this.domain});
@@ -134,9 +138,26 @@ class DomainReconciler {
   /// author entities last-write-wins never compares; the writer's single-Project
   /// rule can only remove links its own device can see. The winner is not
   /// re-asserted: that would stamp it "now" and beat a genuinely later assignment
-  /// from a device still offline. An Outcome with a link that has no clock on
-  /// record is left alone — a local write not yet in merge state — and retried on
-  /// the next reconcile.
+  /// from a device still offline. An Outcome with a link that has no clock at all
+  /// — neither on record nor in the outbox — is left alone and retried on the
+  /// next reconcile.
+  ///
+  /// **A removal is re-asserted at the clock of the link it removes.** A
+  /// removal stamped with the repairing device's own clock would say "nothing
+  /// happened after this" as well as "this link is gone", and would bury an
+  /// assignment another device made later but had not delivered yet. Re-asserted
+  /// at the removed link's own clock, it says only "this link is gone": an
+  /// assignment made after that link beats it, so the Devices converge on the
+  /// link assigned last.
+  ///
+  /// **A link's clock is its newest assignment, wherever that assignment
+  /// is.** A local assignment is staged in the outbox and reaches merge state
+  /// only when the host drains it, so the reduced state cannot see it. The
+  /// repair reads the outbox as well: ranking a link by an older clock than the
+  /// assignment still in the outbox would remove it at that older clock, and
+  /// the assignment would then overtake the removal and bring the link back —
+  /// two links on one Outcome, with an empty outbox and nothing left to
+  /// repair it.
   ///
   /// **The ranking is re-read before each removal.** The clocks are read
   /// outside the transaction that removes the links, so a local assignment can
@@ -151,25 +172,18 @@ class DomainReconciler {
     if (contested.isEmpty) return;
 
     final linksView = registry.register(todoTagsCollection);
+    final outbox = await _outboxLinkClocks();
     for (final entry in contested.entries) {
       final todoId = entry.key;
-      final clocks = <String,
-          ({int wallMs, int counter, String memberIdHex})>{};
+      final clocks = <String, Hlc>{};
       for (final tagId in entry.value) {
-        final clock =
-            await linksView.readLatestClock(todoTagIdFor(todoId, tagId));
+        final clock = await _linkClock(linksView, todoId, tagId, outbox);
         if (clock != null) clocks[tagId] = clock;
       }
       if (clocks.length != entry.value.length) continue;
 
       int compare(String x, String y) {
-        final cx = clocks[x]!;
-        final cy = clocks[y]!;
-        final byClock = cx.wallMs != cy.wallMs
-            ? cx.wallMs.compareTo(cy.wallMs)
-            : cx.counter != cy.counter
-                ? cx.counter.compareTo(cy.counter)
-                : cx.memberIdHex.compareTo(cy.memberIdHex);
+        final byClock = clocks[x]!.compareTo(clocks[y]!);
         // Greater clock wins; on an exact tie the smaller tag id does.
         return byClock != 0 ? byClock : y.compareTo(x);
       }
@@ -187,6 +201,10 @@ class DomainReconciler {
             !held.containsAll(rankedLinks)) {
           return;
         }
+        // The outbox is read again here, in the transaction that removes the
+        // links: a local assignment can land between the ranking and the
+        // removal, and it is the newest clock of the link it names.
+        final currentOutbox = await _outboxLinkClocks();
         for (final tagId in entry.value) {
           if (tagId == winner) continue;
           // The clock is read again here, in the transaction that removes the
@@ -195,13 +213,77 @@ class DomainReconciler {
           // newer assignment.
           final observed = clocks[tagId]!;
           final current =
-              await linksView.readLatestClock(todoTagIdFor(todoId, tagId));
+              await _linkClock(linksView, todoId, tagId, currentOutbox);
           if (current == null || current != observed) continue;
-          await domain.tagDao.unassignTag(todoId, tagId);
+          // The removal names the clock of the link it removes, so a later
+          // assignment of that link — made elsewhere, while this repair was in
+          // flight — beats the removal rather than being buried by it.
+          await domain.tagDao.unassignTag(todoId, tagId, reassertAt: current);
         }
         domain.notifyTodosViewWrite(includeTodoTags: true);
       });
     }
+  }
+
+  /// The clock of a link's newest assignment.
+  ///
+  /// The greatest clock on record for it, and the clock of an assignment of it
+  /// that is still in the outbox — a local write the drain has not merged yet,
+  /// which the reduced state cannot see. The link's own clock is the newer of
+  /// the two: it is the assignment the removal has to speak about.
+  Future<Hlc?> _linkClock(
+    CollectionView linksView,
+    String todoId,
+    String tagId,
+    Map<String, Hlc> outbox,
+  ) async {
+    final entityId = todoTagIdFor(todoId, tagId);
+    final recorded = await linksView.readLatestClock(entityId);
+    final pending = outbox[entityId];
+    if (recorded == null) return pending;
+    final clock = Hlc(recorded.wallMs, recorded.counter, recorded.memberIdHex);
+    if (pending != null && pending > clock) return pending;
+    return clock;
+  }
+
+  /// The clock of the newest assignment of each link that is still in the
+  /// outbox, keyed by the link's sync entity id.
+  ///
+  /// A local assignment is staged in `pending_changes` and reaches merge state
+  /// only when the host drains it. Until then the reduced state cannot see it,
+  /// so the repair reads it here: a link ranked by an older clock than the
+  /// assignment still in the outbox would be removed at that older clock, and
+  /// the assignment would then overtake the removal and bring the link back.
+  ///
+  /// Only an assignment counts. A change that removes a link says the link is
+  /// gone, not that it was filed then, and its clock is the clock of the
+  /// removal.
+  Future<Map<String, Hlc>> _outboxLinkClocks() async {
+    final rows = await domain
+        .customSelect('SELECT change_json FROM pending_changes')
+        .get();
+    final clocks = <String, Hlc>{};
+    for (final row in rows) {
+      final Change change;
+      try {
+        change = Change.fromJson(
+          (jsonDecode(row.read<String>('change_json')) as Map)
+              .cast<String, Object?>(),
+        );
+      } on Object {
+        // An unreadable row names no clock. The drain drops it.
+        continue;
+      }
+      if (change.collection != todoTagsCollection) continue;
+      Hlc? newest;
+      for (final field in change.fields.values) {
+        if (newest == null || field.hlc > newest) newest = field.hlc;
+      }
+      if (newest == null) continue;
+      final known = clocks[change.entityId];
+      if (known == null || newest > known) clocks[change.entityId] = newest;
+    }
+    return clocks;
   }
 
   /// Repoint every junction row whose `tag_id` has no row in `tags`.

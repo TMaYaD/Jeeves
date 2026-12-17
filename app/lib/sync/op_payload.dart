@@ -153,8 +153,13 @@ class OpPayload {
   final Map<String, FieldWrite> fields;
   final bool tombstone;
 
-  /// The clock a *compacted* tombstone is re-asserted at — the original one, not
-  /// the compactor's. Class 4 only; see [guardOpClassShape].
+  /// The clock a tombstone is re-asserted at — the original one, not the
+  /// author's. Class 4 only; see [guardOpClassShape].
+  ///
+  /// Compaction carries it, and so does the carry-over of a former key's
+  /// writes. The exclusive-link repair carries it too: a removal that drops a
+  /// link names the clock of the link it drops, so an assignment made after
+  /// that link beats the removal instead of being buried by it.
   final Hlc? tombstoneHlc;
 
   /// The HLC that decides this field: its own if it carries one, else the op's.
