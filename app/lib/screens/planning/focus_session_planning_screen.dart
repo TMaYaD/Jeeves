@@ -26,6 +26,7 @@ import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/outcome_filter_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
+import '../../widgets/guided_clarify/guided_question_back.dart';
 import '../../widgets/ceremony/intro_step.dart';
 import '../../widgets/ceremony/wizard.dart';
 import '../common/filter_sidebar.dart';
@@ -293,9 +294,11 @@ class _FocusSessionPlanningScreenState
         0 => null,
         // Clarify Inbox (step 1): retreat the item cursor first; from the
         // first item Back crosses to the intro (via _backToPrevStep).
-        1 => state.inboxNav.canGoBack
-            ? notifier.previousInboxItem
-            : _backToPrevStep(state, notifier),
+        1 => _guidedQuestionFirst(
+          state.inboxNav.canGoBack
+              ? notifier.previousInboxItem
+              : _backToPrevStep(state, notifier),
+        ),
         // Review Tasks (step 2): at item 0 of the review snapshot Back
         // crosses to Clarify Inbox.
         2 => state.reviewNav.canGoBack
@@ -303,6 +306,17 @@ class _FocusSessionPlanningScreenState
             : _backToPrevStep(state, notifier),
         _ => _backToPrevStep(state, notifier),
       };
+
+  /// Back on Clarify Inbox: with the guided flow mounted it means the
+  /// previous question; only from the first question does it mean the
+  /// previous Capture.
+  VoidCallback? _guidedQuestionFirst(VoidCallback? back) {
+    if (back == null) return null;
+    return () {
+      if (ref.read(guidedQuestionBackProvider).tryGoBack()) return;
+      back();
+    };
+  }
 
   /// Header subtitle for a working step: "Step N of M[ · suffix]". The
   /// intro is excluded from the progress count, so a working step's

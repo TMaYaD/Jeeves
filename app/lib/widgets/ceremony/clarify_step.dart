@@ -41,12 +41,16 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/clarify_tally.dart';
 import '../../screens/habits/make_habit_from_capture_sheet.dart';
 import '../../utils/snapshot_nav.dart';
 import '../../widgets/clarify_card.dart';
+import '../../models/clarify_layout.dart';
+import '../../providers/clarify_layout_provider.dart';
 import '../../widgets/clarify_retention.dart';
+import '../../widgets/guided_clarify/guided_clarify.dart';
 import '../../widgets/process_to_handlers.dart';
 
 /// Copy pools for the Clarify Inbox last page — Jeeves speak (DESIGN.md
@@ -330,40 +334,69 @@ class _ClarifyStepState extends State<ClarifyStep> {
     // The ceremony inbox snapshots hold Capture ids since the split (ADR-0006):
     // the step clarifies Captures into Outcomes, it never edits an Outcome.
     final captureId = nav.current!;
-    return ClarifyCard.forCapture(
-      key: ValueKey(captureId),
-      captureId: captureId,
-      // The ceremony surfaces let the user categorise as they clarify: the
-      // pickers write tag hints, which seed the Outcome the item becomes.
-      tagSection: ClarifyTagSection.editablePickers,
-      // The RoutingKindToProcessAction extension lives in
-      // process_to_handlers.dart and is imported transitively via
-      // clarify_card.dart → process_to_handlers.dart.
-      lastAction: widget.routings[index]?.toProcessAction(),
-      onAfterRoute: widget.onAfterRoute,
-      onCaptureCompleted: widget.onAdvance,
-      // Every wizard that clarifies Captures offers **Make it a Habit**: the
-      // button opens the sheet over the wizard, so the wizard stays where it
-      // is. The Capture is clarified by the write, so the host's exit is the
-      // step's own "one Capture forward, record no routing" advance.
-      onMakeHabit: ({required title, notes}) =>
-          showMakeHabitFromCaptureSheet(
-            context,
+    Future<String?> makeHabit({required String title, String? notes}) =>
+        showMakeHabitFromCaptureSheet(
+          context,
+          captureId: captureId,
+          title: title,
+          notes: notes,
+        );
+    final missingCta = TextButton(
+      key: const Key('clarify_missing_continue'),
+      onPressed: () => unawaited(widget.onAdvance()),
+      child: const Text('Continue'),
+    );
+    return Consumer(
+      builder: (context, ref, _) {
+        if (ref.watch(clarifyLayoutProvider) == ClarifyLayout.guided) {
+          return GuidedClarify(
+            key: ValueKey(captureId),
             captureId: captureId,
-            title: title,
-            notes: notes,
-          ),
-      onHabitMade: (_) => widget.onAdvance(),
-      // The Capture on screen can be deleted while the user has it open. The
-      // step offers the way out itself, so all three hosts show the same one:
-      // Continue moves on to the next Capture, and the walk carries on.
-      missingCta: TextButton(
-        key: const Key('clarify_missing_continue'),
-        onPressed: () => unawaited(widget.onAdvance()),
-        child: const Text('Continue'),
-      ),
-      retention: widget.retention,
-      onProcessingChanged: widget.onProcessingChanged,
+            onAfterRoute: widget.onAfterRoute,
+            onCaptureCompleted: widget.onAdvance,
+            onMakeHabit: makeHabit,
+            onHabitMade: (_) => widget.onAdvance(),
+            missingCta: missingCta,
+            retention: widget.retention,
+            onProcessingChanged: widget.onProcessingChanged,
+          );
+        }
+        return ClarifyCard.forCapture(
+              key: ValueKey(captureId),
+              captureId: captureId,
+              // The ceremony surfaces let the user categorise as they clarify: the
+              // pickers write tag hints, which seed the Outcome the item becomes.
+              tagSection: ClarifyTagSection.editablePickers,
+              // The RoutingKindToProcessAction extension lives in
+              // process_to_handlers.dart and is imported transitively via
+              // clarify_card.dart → process_to_handlers.dart.
+              lastAction: widget.routings[index]?.toProcessAction(),
+              onAfterRoute: widget.onAfterRoute,
+              onCaptureCompleted: widget.onAdvance,
+              // Every wizard that clarifies Captures offers **Make it a Habit**: the
+              // button opens the sheet over the wizard, so the wizard stays where it
+              // is. The Capture is clarified by the write, so the host's exit is the
+              // step's own "one Capture forward, record no routing" advance.
+              onMakeHabit: ({required title, notes}) =>
+                  showMakeHabitFromCaptureSheet(
+                    context,
+                    captureId: captureId,
+                    title: title,
+                    notes: notes,
+                  ),
+              onHabitMade: (_) => widget.onAdvance(),
+              // The Capture on screen can be deleted while the user has it open. The
+              // step offers the way out itself, so all three hosts show the same one:
+              // Continue moves on to the next Capture, and the walk carries on.
+              missingCta: TextButton(
+                key: const Key('clarify_missing_continue'),
+                onPressed: () => unawaited(widget.onAdvance()),
+                child: const Text('Continue'),
+              ),
+              retention: widget.retention,
+              onProcessingChanged: widget.onProcessingChanged,
+            );
+      },
     );
   }
 }

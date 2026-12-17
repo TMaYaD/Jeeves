@@ -123,13 +123,14 @@ class _GuidedOutcomeQuestionState extends State<GuidedOutcomeQuestion> {
           const SizedBox(height: 12),
         ],
         const SizedBox(height: 8),
-        Row(
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
               "What's the next physical action?",
               style: theme.textTheme.titleSmall,
             ),
-            const SizedBox(width: 8),
             Text('Optional', style: theme.textTheme.labelSmall),
           ],
         ),
