@@ -205,6 +205,14 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
   /// once there is a question.
   bool _searched = false;
 
+  /// Whether the search for the current query is still running.
+  ///
+  /// While it runs, the sheet does not know yet whether an open Outcome
+  /// carries the title the user typed, so it does not offer to make a new
+  /// one: an offer made on the answer of an earlier search would create a
+  /// second Outcome with a title that is already taken.
+  bool _searching = false;
+
   @override
   void dispose() {
     _search.dispose();
@@ -222,11 +230,15 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
         _titleTaken = false;
         _failed = false;
         _searched = false;
+        _searching = false;
       });
       return;
     }
     final List<Todo> found;
     final bool titleTaken;
+    setState(() {
+      _searching = true;
+    });
     try {
       final db = ref.read(databaseProvider);
       found = await db.todoDao.searchOutcomesByTitle(
@@ -250,6 +262,7 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
         _titleTaken = false;
         _failed = true;
         _searched = true;
+        _searching = false;
       });
       return;
     }
@@ -260,14 +273,16 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
       _titleTaken = titleTaken;
       _failed = false;
       _searched = true;
+      _searching = false;
     });
   }
 
-  /// Whether the create row is offered: a title was typed, and no open
-  /// Outcome carries it.
+  /// Whether the create row is offered: a title was typed, the search for it
+  /// has answered, and no open Outcome carries it.
   bool get _canCreateNew =>
       widget.offerNewOutcome &&
       _searched &&
+      !_searching &&
       !_titleTaken &&
       _query.isNotEmpty;
 
@@ -320,8 +335,12 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
                     children: [
                       // "No matching Outcomes" is an answer only when
                       // there is nothing else to offer: a title that will
-                      // become an Outcome is an answer too.
-                      if (_searched && _matches.isEmpty && !_canCreateNew)
+                      // become an Outcome is an answer too. It is no answer
+                      // at all while the search for the query is running.
+                      if (_searched &&
+                          !_searching &&
+                          _matches.isEmpty &&
+                          !_canCreateNew)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 12),
                           child: Text(

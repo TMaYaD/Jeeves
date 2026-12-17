@@ -6,6 +6,8 @@
 /// and a new one only for a title no open Outcome carries.
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
@@ -42,6 +44,26 @@ class _RecordStatements extends QueryInterceptor {
   /// exact title.
   bool get askedForTakenTitle =>
       statements.any((statement) => statement.contains('trim(todos.title)'));
+}
+
+/// Holds the sheet's search at a gate until the test lets it through, so
+/// the window in which the answer is not known yet can be seen.
+class _GatedSearch extends QueryInterceptor {
+  /// Whether the searches wait at the gate.
+  bool hold = false;
+
+  /// The gate the held searches wait at.
+  final gate = Completer<void>();
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (hold) await gate.future;
+    return super.runSelect(executor, statement, args);
+  }
 }
 
 /// The sheet reads the store on the real event loop, so a plain pump never
@@ -163,6 +185,44 @@ void main() {
       lessThan(tester.getTopLeft(find.byKey(const Key('outcome_picker_new'))).dy),
       reason: 'an Outcome that already exists is offered first',
     );
+  });
+
+  testWidgets('the create row is not offered while the search is pending',
+      (tester) async {
+    final gated = _GatedSearch();
+    await db.close();
+    db = GtdDatabase(NativeDatabase.memory().interceptWith(gated));
+    await db.todoDao.insertOutcome(
+      id: 'o1',
+      title: 'Fix the bike',
+      userId: _userId,
+    );
+
+    await openSheet(tester);
+    await search(tester, 'Call');
+
+    expect(find.byKey(const Key('outcome_picker_new')), findsOneWidget,
+        reason: 'the title typed so far is free');
+
+    // The search for the title now typed is held at the gate: the sheet does
+    // not know yet whether an open Outcome carries it, so it does not offer
+    // to make a new one. An offer made on the answer of an earlier search
+    // would create a second Outcome with a title that is already taken.
+    gated.hold = true;
+    await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')), 'Call the plumber');
+    await tester.pump();
+
+    expect(find.byKey(const Key('outcome_picker_new')), findsNothing);
+    expect(find.text('New Outcome "Call the plumber"'), findsNothing);
+    expect(find.text('No matching Outcomes'), findsNothing,
+        reason: 'the sheet does not know yet whether the title is free');
+
+    gated.gate.complete();
+    await settle(tester);
+
+    expect(find.byKey(const Key('outcome_picker_new')), findsOneWidget);
+    expect(find.text('New Outcome "Call the plumber"'), findsOneWidget);
   });
 
   testWidgets('a title an open Outcome already carries is not offered again',
