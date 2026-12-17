@@ -46,10 +46,7 @@ List<GuidedDateOption> deferOptions(DateTime planningDay) {
             ? _addDays(day, 1)
             : _addDays(day, DateTime.saturday - weekday),
       ),
-    GuidedDateOption(
-      label: 'Next week',
-      date: _addDays(day, 8 - weekday),
-    ),
+    GuidedDateOption(label: 'Next week', date: _addDays(day, 8 - weekday)),
   ];
 }
 

@@ -89,21 +89,25 @@ void main() {
   group('followUpOptions', () {
     test('Tomorrow, In three days and Next week', () {
       final options = followUpOptions(DateTime(2026, 12, 17)); // Thursday
-      expect([for (final o in options) o.label], [
-        'Tomorrow',
-        'In three days',
-        'Next week',
-      ]);
-      expect([for (final o in options) o.date], [
-        DateTime(2026, 12, 18),
-        DateTime(2026, 12, 20),
-        DateTime(2026, 12, 21),
-      ]);
+      expect(
+        [for (final o in options) o.label],
+        ['Tomorrow', 'In three days', 'Next week'],
+      );
+      expect(
+        [for (final o in options) o.date],
+        [
+          DateTime(2026, 12, 18),
+          DateTime(2026, 12, 20),
+          DateTime(2026, 12, 21),
+        ],
+      );
     });
 
     test('Next week from a Monday is the following Monday', () {
-      expect(followUpOptions(DateTime(2026, 12, 14)).last.date,
-          DateTime(2026, 12, 21));
+      expect(
+        followUpOptions(DateTime(2026, 12, 14)).last.date,
+        DateTime(2026, 12, 21),
+      );
     });
   });
 }

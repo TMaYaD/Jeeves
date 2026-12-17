@@ -20,8 +20,11 @@ void main() {
 
   test('Back pops one question and keeps every answer', () {
     var s = const GuidedClarifyState();
-    s = _go(s, GuidedQuestion.outcome,
-        (a) => a.copyWith(outcome: 'Insurance renewed'));
+    s = _go(
+      s,
+      GuidedQuestion.outcome,
+      (a) => a.copyWith(outcome: 'Insurance renewed'),
+    );
     s = _go(s, GuidedQuestion.who, (a) => a.copyWith(nextAction: 'Call'));
     s = _go(s, GuidedQuestion.rightNow, (a) => a.copyWith(who: GuidedWho.me));
     final back = s.back();
@@ -33,14 +36,22 @@ void main() {
   });
 
   test('S5 choices lead to S9, S6, S7 and S8', () {
-    expect(GuidedClarifyState.afterRightNow(GuidedWhen.now),
-        GuidedQuestion.estimates);
-    expect(GuidedClarifyState.afterRightNow(GuidedWhen.later),
-        GuidedQuestion.deferUntil);
-    expect(GuidedClarifyState.afterRightNow(GuidedWhen.certainTime),
-        GuidedQuestion.time);
-    expect(GuidedClarifyState.afterRightNow(GuidedWhen.elsewhere),
-        GuidedQuestion.place);
+    expect(
+      GuidedClarifyState.afterRightNow(GuidedWhen.now),
+      GuidedQuestion.estimates,
+    );
+    expect(
+      GuidedClarifyState.afterRightNow(GuidedWhen.later),
+      GuidedQuestion.deferUntil,
+    );
+    expect(
+      GuidedClarifyState.afterRightNow(GuidedWhen.certainTime),
+      GuidedQuestion.time,
+    );
+    expect(
+      GuidedClarifyState.afterRightNow(GuidedWhen.elsewhere),
+      GuidedQuestion.place,
+    );
   });
 
   test('S6 with a date goes to S9; Someday skips it to S14', () {
@@ -76,8 +87,11 @@ void main() {
       visited: [GuidedQuestion.time],
     );
     expect(s.afterTimeOrPlace, GuidedQuestion.place);
-    s = _go(s, GuidedQuestion.place,
-        (a) => a.copyWith(place: const NamedPlaceDraft('p1', 'Home')));
+    s = _go(
+      s,
+      GuidedQuestion.place,
+      (a) => a.copyWith(place: const NamedPlaceDraft('p1', 'Home')),
+    );
     expect(s.afterTimeOrPlace, GuidedQuestion.estimates);
   });
 
@@ -90,8 +104,11 @@ void main() {
       visited: [GuidedQuestion.place],
     );
     expect(s.afterTimeOrPlace, GuidedQuestion.time);
-    s = _go(s, GuidedQuestion.time,
-        (a) => a.copyWith(time: const TimeWindowDraft('w1')));
+    s = _go(
+      s,
+      GuidedQuestion.time,
+      (a) => a.copyWith(time: const TimeWindowDraft('w1')),
+    );
     expect(s.afterTimeOrPlace, GuidedQuestion.estimates);
   });
 
@@ -121,10 +138,7 @@ void main() {
     );
     expect(me.destination, ProcessAction.next);
     const both = GuidedClarifyState(
-      answers: GuidedClarifyAnswers(
-        who: GuidedWho.someoneElse,
-        someday: true,
-      ),
+      answers: GuidedClarifyAnswers(who: GuidedWho.someoneElse, someday: true),
     );
     expect(both.destination, ProcessAction.someday);
   });
