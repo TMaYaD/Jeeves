@@ -6,8 +6,16 @@
 /// so it has to survive the seam's coalescing: a write after it, a plain
 /// tombstone after it, or a nested scope it merges out of must each say what
 /// the net effect really is.
+///
+/// The stamp the host puts on the removal has to sort *after* the clock the
+/// removal is about: the op carries both, and an op whose own clock is not
+/// newer than its tombstone's is refused. A link's clock can be ahead of the
+/// device's own — a peer made it, or it was made before a restart that left
+/// this device's clock behind — so the stamp has to be minted past that floor.
 @TestOn('!browser')
 library;
+
+import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -18,6 +26,8 @@ import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/envelope.dart' show OpHeader, opClassCompaction;
 import 'package:jeeves/sync/hlc.dart';
+import 'package:jeeves/sync/host/change.dart' show Change;
+import 'package:jeeves/sync/host/hosted_capture.dart' show HostedDomainOpCapture;
 import 'package:jeeves/sync/ids.dart' show jeevesWorkspaceNamespace;
 import 'package:uuid/uuid.dart';
 
@@ -201,6 +211,67 @@ void main() {
       expect(ops, hasLength(1));
       expect(ops.single.tombstone, isTrue);
       expect(ops.single.reassertedTombstoneClock, isNull);
+    });
+  });
+
+  group('the hosted capture', () {
+    late HostedDomainOpCapture capture;
+    late GtdDatabase db;
+    late int wallMs;
+
+    setUp(() {
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      wallMs = 1700000000000;
+      capture = HostedDomainOpCapture(
+        clock: HlcClock(
+          memberIdHex: '0123456789abcdef0123456789abcdef',
+          nowMs: () => wallMs,
+        ),
+      );
+      db = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
+    });
+    tearDown(() async => db.close());
+
+    test('a removal re-asserted at a clock ahead of this device\'s own clock '
+        'is stamped after it', () async {
+      await db.todoDao.insertOutcome(
+        id: 'o1',
+        title: 'Ship it',
+        userId: _userId,
+        now: _ts,
+      );
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('t1'),
+        name: const Value('Folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await db.tagDao.assignTag('o1', 't1', _userId);
+
+      // The link's clock is ahead of this device's clock: a peer made it, or it
+      // was made before a restart that left this device's wall clock behind.
+      final linkClock =
+          Hlc(wallMs + 60000, 0, '0123456789abcdef0123456789abcdef');
+      await db.capturing(() async {
+        await db.tagDao.unassignTag('o1', 't1', reassertAt: linkClock);
+      });
+
+      final removals = <Change>[];
+      for (final row
+          in await db.customSelect('SELECT change_json FROM pending_changes').get()) {
+        final change = Change.fromJson(
+            (jsonDecode(row.read<String>('change_json')) as Map)
+                .cast<String, Object?>());
+        if (change.tombstone != null) removals.add(change);
+      }
+      expect(removals, hasLength(1));
+      final removal = removals.single;
+      expect(removal.tombstone, linkClock,
+          reason: 'the removal is about the link, so it keeps the link\'s clock');
+      final stamp = removal.stampedAt!;
+      expect(stamp > linkClock, isTrue,
+          reason: 'the stamp has to sort after the clock the removal is about, '
+              'or the op carries a stamp older than its own removal');
     });
   });
 

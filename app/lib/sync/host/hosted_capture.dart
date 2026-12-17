@@ -49,12 +49,20 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
     final identity = await readClockIdentity(db);
     final stampWith = identity.enrolledMemberIdHex ?? identity.deviceNodeId;
     for (final effect in effects) {
-      final hlc = _clock.send(nodeIdHex: stampWith);
       // A removal re-asserted at the clock of the link it removes carries two
       // clocks: the link's own (what the removal is about) and this stamp
       // (when this device made the removal). The stamp names the author, so
       // it is kept apart from the tombstone.
       final reassertAt = effect.reassertedTombstoneClock;
+      if (reassertAt != null) {
+        // The stamp has to sort after the removal's own clock, or the op would
+        // carry a stamp older than the link it removes. A link's clock can be
+        // ahead of this device's clock — it was made by a peer, or before a
+        // restart that left this device's wall clock behind — so the clock is
+        // advanced past that floor before the stamp is minted.
+        _clock.advancePast(reassertAt);
+      }
+      final hlc = _clock.send(nodeIdHex: stampWith);
       final Change change;
       if (effect.tombstone && reassertAt != null) {
         change = Change(

@@ -139,18 +139,26 @@ class HlcClock {
   }
 
   /// Merge a remote clock in, so the next local write sorts after it.
-  void receive(Hlc remote) {
+  void receive(Hlc remote) => advancePast(remote);
+
+  /// Advances the clock past [floor], so the next [send] sorts after it.
+  ///
+  /// The floor is a clock this device has to stay behind: a remote clock it
+  /// has taken in, or one of its own stored clocks that its wall clock has
+  /// fallen behind. Either way the next stamp must sort after it — a stamp
+  /// older than the clock it is about would be dropped as stale.
+  void advancePast(Hlc floor) {
     final now = _nowMs();
     final merged =
-        [_state.lastWallMs, remote.wallMs, now].reduce((a, b) => a > b ? a : b);
-    if (merged == _state.lastWallMs && merged == remote.wallMs) {
+        [_state.lastWallMs, floor.wallMs, now].reduce((a, b) => a > b ? a : b);
+    if (merged == _state.lastWallMs && merged == floor.wallMs) {
       _state.counter =
-          (_state.counter > remote.counter ? _state.counter : remote.counter) +
+          (_state.counter > floor.counter ? _state.counter : floor.counter) +
               1;
     } else if (merged == _state.lastWallMs) {
       _state.counter += 1;
-    } else if (merged == remote.wallMs) {
-      _state.counter = remote.counter + 1;
+    } else if (merged == floor.wallMs) {
+      _state.counter = floor.counter + 1;
     } else {
       _state.counter = 0;
     }
