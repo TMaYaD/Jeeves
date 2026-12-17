@@ -1416,6 +1416,12 @@ AND ${nextPersonArmSql('todos')}''';
   /// a wildcard in for every other character — the ones SQLite cannot fold
   /// the case of — and escapes the wildcards the term itself carries.
   ///
+  /// Two characters outside ASCII fold onto ASCII letters in Dart: the
+  /// dotted capital I (U+0130) and the Kelvin sign (U+212A). SQLite folds
+  /// neither, so the letters they fold onto are wildcards as well — a title
+  /// that carries one of them is a candidate, and the exact comparison
+  /// decides.
+  ///
   /// The pattern is a superset of the titles that match: it also finds the
   /// titles whose non-ASCII characters differ from the term's. The exact
   /// comparison is made by the caller.
@@ -1427,7 +1433,8 @@ AND ${nextPersonArmSql('todos')}''';
         pattern
           ..write(r'\')
           ..write(character);
-      } else if (rune > 127) {
+      } else if (rune > 127 ||
+          _asciiLettersFoldedFromOutsideAscii.contains(character.toLowerCase())) {
         pattern.write('_');
       } else {
         pattern.write(character);
@@ -1435,6 +1442,13 @@ AND ${nextPersonArmSql('todos')}''';
     }
     return pattern.toString();
   }
+
+  /// The ASCII letters that a character outside ASCII folds onto in Dart.
+  ///
+  /// A title that carries the dotted capital I (U+0130) or the Kelvin sign
+  /// (U+212A) is the same title as the one typed in plain ASCII — and
+  /// SQLite's LIKE would not fold the case of either of them.
+  static const Set<String> _asciiLettersFoldedFromOutsideAscii = {'i', 'k'};
 
   /// One-shot snapshot of tasks needing re-clarification: Stale or Actionless
   /// per spec.

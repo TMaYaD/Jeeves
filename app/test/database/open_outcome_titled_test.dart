@@ -53,6 +53,29 @@ void main() {
         reason: 'a title that carries more is not the title');
   });
 
+  test('a title that carries a letter folding onto an ASCII letter is the '
+      'same title', () async {
+    // Two characters outside ASCII are letters in Dart's eyes: the Kelvin
+    // sign is a K and the dotted capital I is an I. SQLite's LIKE folds
+    // neither, so the lookup has to find these titles itself.
+    await outcome('o1', '\u{212A}elvin');
+    await outcome('o2', 'F\u{0130}x the b\u{0130}ke');
+
+    expect((await db.todoDao.openOutcomeTitled('kelvin'))?.id, 'o1');
+    expect((await db.todoDao.openOutcomeTitled('KELVIN'))?.id, 'o1');
+    expect((await db.todoDao.openOutcomeTitled('fix the bike'))?.id, 'o2');
+    expect((await db.todoDao.openOutcomeTitled('FIX THE BIKE'))?.id, 'o2');
+  });
+
+  test('a title typed with such a character names the plain one', () async {
+    await outcome('o1', 'Fix the bike');
+
+    expect((await db.todoDao.openOutcomeTitled('F\u{0130}x the bike'))?.id,
+        'o1');
+    expect(await db.todoDao.openOutcomeTitled('F\u{0130}x the shed'), isNull,
+        reason: 'a different title is not this one');
+  });
+
   test('a title that carries a wildcard is matched as itself', () async {
     await outcome('o1', '50% off');
     await outcome('o2', 'Fix_the_bike');
