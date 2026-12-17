@@ -19,6 +19,7 @@ import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -227,6 +228,7 @@ void main() {
       await _tapDone(tester);
 
       expect(observed.result, {'alice'});
+      await drainRealAsync(tester);
       expect(await db.todoDao.getPersonTagIdsForTodo('t1'), contains('alice'));
       // Attaching a delegate is a clarifying act, so it stamps.
       expect((await db.todoDao.getTodo('t1'))!.lastClarifiedAt, isNotNull);
@@ -264,6 +266,7 @@ void main() {
       expect(popCounter.pops, 2);
       expect(observed.result, {'alice'});
       expect(find.text('Open caller'), findsOneWidget);
+      await drainRealAsync(tester);
       expect(await db.todoDao.getPersonTagIdsForTodo('t5'), {'alice'});
     });
 
@@ -287,6 +290,7 @@ void main() {
       await _tapDone(tester);
 
       expect(observed.result, isEmpty);
+      await drainRealAsync(tester);
       expect(await db.todoDao.getPersonTagIdsForTodo('t2'), isEmpty);
     });
 
@@ -343,6 +347,7 @@ void main() {
 
       expect(observed.called, isTrue);
       expect(observed.result, isNull);
+      await drainRealAsync(tester);
       expect(await db.todoDao.getPersonTagIdsForTodo('t3'), isEmpty);
     });
   });
@@ -366,6 +371,7 @@ void main() {
 
       expect(observed.result, {'alice'});
       // No todoId was given, so nothing may have been attached to anything.
+      await drainRealAsync(tester);
       expect(await db.select(db.todoTags).get(), isEmpty);
     });
 
@@ -399,6 +405,7 @@ void main() {
 
       expect(observed.called, isTrue);
       expect(observed.result, isNull);
+      await drainRealAsync(tester);
       expect(await db.select(db.todoTags).get(), isEmpty);
     });
   });
@@ -468,6 +475,7 @@ void main() {
       expect(observed.called, isTrue);
       expect(observed.result, isNull,
           reason: 'a dismissed sheet is a cancel — nothing was confirmed');
+      await drainRealAsync(tester);
       expect(await db.select(db.todoTags).get(), isEmpty);
     });
 
@@ -541,6 +549,7 @@ void main() {
       final bob = await findPerson(tester, 'Bob');
       expect(bob, isNotNull);
       expect(observed.result, {bob!.id});
+      await drainRealAsync(tester);
       expect(await db.todoDao.getPersonTagIdsForTodo('t1'), {bob.id});
     });
 
@@ -589,6 +598,7 @@ void main() {
       final bob = await findPerson(tester, 'Bob');
       expect(bob, isNotNull);
       expect(observed.result, {bob!.id});
+      await drainRealAsync(tester);
       expect(await db.select(db.todoTags).get(), isEmpty);
     });
 

@@ -1385,6 +1385,7 @@ void main() {
 
       // The Action grain is what the mirror guard consults and what every read
       // surface renders, so it is the assertion that pins the behaviour.
+      await drainRealAsync(tester);
       final action = await db.actionDao.getCurrentAction('rc-mirror-1');
       expect(action?.actionText, 'Email guest list',
           reason: 're-clarify must not overwrite a deliberate phrase with the '
@@ -1421,6 +1422,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('rc-mirror-2'))?.actionText,
           'Decide on venue',
           reason: 'an Actionless Outcome on re-clarify has its Action filled '
@@ -1521,6 +1523,7 @@ void main() {
     // pumpAndSettle so the StreamController event is delivered to the provider
     // (async) before the assertion inspects the rebuilt widget tree.
     Future<void> refreshTags(WidgetTester tester, String todoId) async {
+      await drainRealAsync(tester);
       tagsCtrl.add(await _tagsOf(db, todoId));
       await tester.pumpAndSettle();
     }
@@ -2996,6 +2999,7 @@ void main() {
       // Opening and closing the picker without a tap keeps the value.
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
+      await drainRealAsync(tester);
       expect((await _rawTodoRow(db, 't')).timeEstimate, 45);
     });
 
