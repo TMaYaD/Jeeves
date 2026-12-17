@@ -199,24 +199,25 @@ representable and folded, not prevented
 retypes any `'label'` Tag to it before folding.
 
 **One Folder and one Sublist per Outcome.** A Sublist is a Tag of type
-`'sublist'`. Each Outcome–Folder or Outcome–Sublist link is its own entity, so
+`'sublist'`. Each Outcome–Folder or Outcome–Sublist link is its own entity:
 two Devices filing different ones leave two live links last-write-wins never
-compares. The exclusive pass keeps the link with the greatest clock (ties:
+compares. The reconciler keeps the link with the greatest clock (ties:
 smaller tag id) and tombstones the rest, never re-asserting the winner. Each
-removal carries the clock of the link it removes, so a later assignment of that
-link beats the removal and Devices converge on the link filed last. The removal
-is a class-4 op; the owner's Grant admits it.
+removal it authors carries the clock of the link it removes, so a later
+assignment beats it and Devices converge on the link filed last. The removal is
+a class-4 op; the owner's Grant admits it.
 
 **No implicit cascades.** The log has no foreign keys, so nothing downstream
 infers that deleting a parent removes its children. Every deletion enumerates its
 own cascade set at capture time. A new child table means every delete path that
 should reach it has to be updated by hand; nothing will fail loudly if it is not.
 
-**A removal is a tombstone.** The log has no row-level delete either, so an
-absent junction row is one only this device dropped: the peer keeps it; the
-next pull puts it back. Every path that removes a link authors its tombstone
-in the deletion's transaction. A removal of a link this device never had
-authors nothing: its tombstone would drop an assignment a peer had just made.
+**A removal is a tombstone.** The log has no row-level delete, so an absent
+junction row is one only this device dropped: the peer keeps it; the next pull
+puts it back. A removal this device makes authors its tombstone in the
+deletion's transaction; a peer's tombstone drops the projected row, authoring
+nothing. A removal of a link this device never had authors nothing:
+it would drop an assignment a peer just made.
 
 `SyncHealth.clean` is a derived getter over queue depth, unresolved alarms and
 quarantine count — never a stored status, so a wedged device cannot report itself
