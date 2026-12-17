@@ -1368,6 +1368,102 @@ AND ${nextPersonArmSql('todos')}''';
     ).get().then((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
+  /// The open Outcome whose title is exactly [title] — ignoring case and outer
+  /// spaces — or null when there is none.
+  ///
+  /// The check behind "the user typed a title that names no Outcome": a title
+  /// that already belongs to a live Outcome is that Outcome's title, not a new
+  /// one's. Case and outer spaces are ignored because they are how the same
+  /// title gets typed twice.
+  ///
+  /// Only live Outcomes count: trashed ones (`intent = 'trash'`) and achieved
+  /// ones (`done_at IS NOT NULL`) are not open, so a title the user threw away
+  /// or already finished does not stand in the way of a new Outcome.
+  ///
+  /// The exclusions a caller passes to [searchOutcomesByTitle] do not apply
+  /// here: this answers "does this title name an Outcome at all", and an
+  /// Outcome the caller will not offer still carries its title.
+  ///
+  /// The case is folded the way the app folds it everywhere else, so a title
+  /// typed in another case is the same title — "Café" and "CAFÉ" are one
+  /// title. SQLite folds the case of ASCII letters only, so the candidates
+  /// are fetched with a pattern that stands a wildcard in for every
+  /// non-ASCII character, and the exact comparison is made here.
+  ///
+  /// The candidates are fetched with a pattern that is a superset of the
+  /// titles that match: the exact comparison below decides which candidate is
+  /// the title, so a title the pattern leaves out is a title this lookup
+  /// cannot find.
+  Future<Todo?> openOutcomeTitled(String title) {
+    final term = title.trim();
+    if (term.isEmpty) return Future.value(null);
+    return customSelect(
+      'SELECT ${todoProjectionSql('todos')} FROM todos '
+      "WHERE trim(todos.title) LIKE ? ESCAPE '\\' "
+      'AND todos.done_at IS NULL '
+      "AND (todos.intent IS NULL OR todos.intent != 'trash')",
+      variables: [Variable(_titleLikePattern(term))],
+      readsFrom: {todos, actions},
+    ).get().then((rows) {
+      final folded = term.toLowerCase();
+      for (final row in rows) {
+        final todo = todos.map(row.data);
+        if (todo.title.trim().toLowerCase() == folded) return todo;
+      }
+      return null;
+    });
+  }
+
+  /// The LIKE pattern that finds the titles [term] can be the same title as.
+  ///
+  /// SQLite's LIKE folds the case of ASCII letters and matches `%` and `_`
+  /// as wildcards, so the pattern keeps the ASCII letters as they are, stands
+  /// a wildcard in for every other character — the ones SQLite cannot fold
+  /// the case of — and escapes the wildcards the term itself carries.
+  ///
+  /// Two characters outside ASCII fold onto ASCII letters in Dart: the
+  /// dotted capital I (U+0130) and the Kelvin sign (U+212A). SQLite folds
+  /// neither, so the letters they fold onto are wildcards as well — a title
+  /// that carries one of them is a candidate, and the exact comparison
+  /// decides.
+  ///
+  /// The pattern reaches past both ends of the term (`%` at each end),
+  /// because the title it looks for may carry whitespace that SQLite's
+  /// `trim()` does not strip: Dart's `trim()` strips every whitespace
+  /// character and SQLite's strips spaces only, so a title padded with a tab
+  /// or a no-break space is the same title as its bare form. A pattern that
+  /// stops at the ends of the term would leave that title out.
+  ///
+  /// The pattern is a superset of the titles that match: it also finds the
+  /// titles whose non-ASCII characters differ from the term's, and the
+  /// titles that carry it inside a longer one. The exact comparison is made
+  /// by the caller.
+  String _titleLikePattern(String term) {
+    final pattern = StringBuffer('%');
+    for (final rune in term.runes) {
+      final character = String.fromCharCode(rune);
+      if (character == '%' || character == '_' || character == r'\') {
+        pattern
+          ..write(r'\')
+          ..write(character);
+      } else if (rune > 127 ||
+          _asciiLettersFoldedFromOutsideAscii.contains(character.toLowerCase())) {
+        pattern.write('_');
+      } else {
+        pattern.write(character);
+      }
+    }
+    pattern.write('%');
+    return pattern.toString();
+  }
+
+  /// The ASCII letters that a character outside ASCII folds onto in Dart.
+  ///
+  /// A title that carries the dotted capital I (U+0130) or the Kelvin sign
+  /// (U+212A) is the same title as the one typed in plain ASCII — and
+  /// SQLite's LIKE would not fold the case of either of them.
+  static const Set<String> _asciiLettersFoldedFromOutsideAscii = {'i', 'k'};
+
   /// One-shot snapshot of tasks needing re-clarification: Stale or Actionless
   /// per spec.
   ///

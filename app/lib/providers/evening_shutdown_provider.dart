@@ -28,7 +28,10 @@ import '../models/routing_kind.dart';
 import '../models/time_choice.dart';
 import '../models/time_context.dart';
 import '../models/time_opens_on_day.dart';
+import '../services/clarification_service.dart' show clarificationServiceProvider;
 import '../utils/snapshot_nav.dart';
+import '../utils/uuid.dart';
+import 'auth_provider.dart' show currentUserIdProvider;
 import 'clock_provider.dart';
 import 'current_action_provider.dart';
 import 'database_provider.dart';
@@ -303,6 +306,27 @@ const _kDispMaybe = 'maybe';
 /// back and changes their mind has nothing to undo.
 typedef HeldOffPlanTime = ({Todo outcome, int minutes});
 
+/// Time the user spent on work that has no Outcome yet, held until Close Day
+/// makes one (issue #1350).
+///
+/// The title the user typed, the minutes they stated for it, and the ids the
+/// Outcome and the Capture behind it will carry. The ids are minted when the
+/// entry is held, so a Close Day that is retried writes the same rows and not
+/// a second pair.
+typedef HeldNewOutcomeTime = ({
+  String title,
+  int minutes,
+  String captureId,
+  String outcomeId,
+});
+
+/// The key a held new-Outcome entry is held under: its title, trimmed and
+/// lowercased.
+///
+/// The same normalisation the exact-title rule uses, so a title typed twice
+/// lands on one entry instead of two Outcomes with the same name.
+String normalisedOutcomeTitle(String title) => title.trim().toLowerCase();
+
 /// Immutable state for the evening shutdown UI.
 class EveningShutdownState {
   const EveningShutdownState({
@@ -317,6 +341,7 @@ class EveningShutdownState {
     this.habitsStepDone = false,
     this.anythingElseStepDone = false,
     this.heldOffPlanTimes = const {},
+    this.heldNewOutcomeTimes = const {},
     this.heldOffPlanSessionId,
     this.reviewNotSaved = false,
   });
@@ -342,6 +367,18 @@ class EveningShutdownState {
   /// twice holds one entry with the minutes added up.
   final Map<String, HeldOffPlanTime> heldOffPlanTimes;
 
+  /// The work the user typed a title for, with the time they spent on it,
+  /// keyed by the normalised title (issue #1350).
+  ///
+  /// Held in memory like the rest of the ritual's answers: nothing is written
+  /// before Close Day, so a user who goes back and changes their mind has
+  /// nothing to undo. Close Day makes the Outcome and logs the time.
+  ///
+  /// The key is the normalised title, so the same title typed twice is one
+  /// entry with the minutes added up — the way picking the same Outcome twice
+  /// is.
+  final Map<String, HeldNewOutcomeTime> heldNewOutcomeTimes;
+
   /// The id of the FocusSession the held off-Plan times were stated in.
   ///
   /// A stint is one session's work. The entries are held against the
@@ -349,6 +386,9 @@ class EveningShutdownState {
   /// against that session and no other: a newer session can arrive through
   /// sync while the ritual is open (ADR-0020), and one day's work must
   /// never land on another's session.
+  ///
+  /// It binds the typed-in titles as well as the picked Outcomes: both are
+  /// off-Plan work, and both belong to the session they were stated in.
   final String? heldOffPlanSessionId;
 
   /// The id of the FocusSession that was open when the user started this
@@ -430,6 +470,7 @@ class EveningShutdownState {
     bool? habitsStepDone,
     bool? anythingElseStepDone,
     Map<String, HeldOffPlanTime>? heldOffPlanTimes,
+    Map<String, HeldNewOutcomeTime>? heldNewOutcomeTimes,
     String? heldOffPlanSessionId,
     bool clearHeldOffPlanSession = false,
     bool? reviewNotSaved,
@@ -454,6 +495,7 @@ class EveningShutdownState {
         unfinishedNav: unfinishedNav ?? this.unfinishedNav,
         heldOffPlanTimes: heldOffPlanTimes ?? this.heldOffPlanTimes,
         reviewNotSaved: reviewNotSaved ?? this.reviewNotSaved,
+        heldNewOutcomeTimes: heldNewOutcomeTimes ?? this.heldNewOutcomeTimes,
       );
 }
 
@@ -496,12 +538,14 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     //
     // The held off-Plan times go with it. They were stated for the session
     // that closed without this device's Close Day, so writing them later
-    // would put yesterday's work on today's session.
+    // would put yesterday's work on today's session. The titles the user
+    // typed go with them: they are the same day's work.
     state = state.copyWith(
       startedSessionId: session.id,
       habitsStepDone: false,
       anythingElseStepDone: false,
       heldOffPlanTimes: const {},
+      heldNewOutcomeTimes: const {},
       clearHeldOffPlanSession: true,
     );
   }
@@ -570,7 +614,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     if (activeClosingDay != displayedClosingDay) {
       return const AllDoneCloseResult();
     }
-    if (state.heldOffPlanTimes.isEmpty) {
+    if (state.heldOffPlanTimes.isEmpty && state.heldNewOutcomeTimes.isEmpty) {
       final closed = await _db.focusSessionDao
           .closeSessionIfNothingToDispose(sessionId: session.id);
       return AllDoneCloseResult(closed: closed);
@@ -660,7 +704,52 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final held = {...state.heldOffPlanTimes}..remove(outcomeId);
     state = state.copyWith(
       heldOffPlanTimes: held,
-      clearHeldOffPlanSession: held.isEmpty,
+      clearHeldOffPlanSession:
+          held.isEmpty && state.heldNewOutcomeTimes.isEmpty,
+    );
+  }
+
+  /// Holds the time the user spent on work they typed a title for.
+  ///
+  /// Nothing is written: the title and the minutes are held until Close Day,
+  /// like the rest of the ritual's answers. The same title held twice is one
+  /// entry with the minutes added up — the way picking the same Outcome twice
+  /// is — and it keeps the ids minted the first time, so a Close Day that is
+  /// retried writes the same rows and not a second pair.
+  ///
+  /// The entry is bound to the session this performance is for: the minutes
+  /// are that session's work, and Close Day writes them against that session
+  /// only.
+  Future<void> holdNewOutcomeTime(String title, int minutes) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty || minutes <= 0) return;
+    final key = normalisedOutcomeTitle(trimmed);
+    final session = await _performanceSession();
+    final sessionId = session?.id;
+    if (!ref.mounted) return;
+    final held = {...state.heldNewOutcomeTimes};
+    final existing = held[key];
+    held[key] = (
+      title: trimmed,
+      minutes: (existing?.minutes ?? 0) + minutes,
+      captureId: existing?.captureId ?? uuid.v4(),
+      outcomeId: existing?.outcomeId ?? uuid.v4(),
+    );
+    state = state.copyWith(
+      heldNewOutcomeTimes: held,
+      heldOffPlanSessionId: sessionId,
+    );
+  }
+
+  /// Drops the held entry for [key] — the normalised title it is held under —
+  /// if there is one.
+  void removeNewOutcomeTime(String key) {
+    if (!state.heldNewOutcomeTimes.containsKey(key)) return;
+    final held = {...state.heldNewOutcomeTimes}..remove(key);
+    state = state.copyWith(
+      heldNewOutcomeTimes: held,
+      clearHeldOffPlanSession:
+          held.isEmpty && state.heldOffPlanTimes.isEmpty,
     );
   }
 
@@ -1015,6 +1104,11 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     // The Outcomes whose typed duration was not written, and whether the
     // session the ritual was for is gone — the review was not saved at all.
     final unsavedDurationOutcomeIds = <String>{};
+    // The typed-in titles whose minutes were not written, keyed by the id
+    // the Outcome they name carries. A title the user typed has no Outcome
+    // in the store to take a name from, so the title itself is the name the
+    // user knows it by.
+    final unsavedNewOutcomeEntries = <String, HeldNewOutcomeTime>{};
     var sessionMissing = false;
     if (session != null && !sessionChanged && session.endedAt == null) {
       // Derived fresh from the live store at commit time and never stored, so
@@ -1105,31 +1199,63 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       // closed: it was closed on another device, or a sync brought its close
       // in, while the ritual was open here. No retry can write to it, so the
       // screen offers the way out instead of another attempt.
-      final result = await _db.focusSessionDao.reviewAndCloseSession(
-        sessionId: session.id,
-        // Explicit last: a Disposition the user actually tapped always wins
-        // over a derived one, never the reverse.
-        dispositions: dispositions,
-        // The times chosen with those Dispositions, written in the same
-        // transaction as the Dispositions themselves.
-        deferredTimes: state.deferredTimes,
-        // The durations typed with those Dispositions, written the same way.
-        loggedMinutes: chosenLoggedMinutes,
-        // The time the user stated they spent on Outcomes that are not on
-        // the Plan: one closed stint each, written in the same transaction
-        // as the Disposition it carries — and only the stints held against
-        // this session, so one day's work never lands on another's session.
-        offPlanLoggedMinutes: _offPlanMinutesFor(session.id),
-        // A close that has no review to give can only close a session whose
-        // Review surface holds nothing unfinished, and the check belongs
-        // inside the transaction that closes the session.
-        requireCompletedSurface: requireCompletedSurface,
-        now: now,
-      );
+      //
+      // The Outcomes the user typed at the "anything else" question become
+      // real ones first: the close then logs their time against them, the
+      // way it logs time against an Outcome that already existed.
+      //
+      // The creation and the close are one transaction. A close that
+      // refuses — the Review surface holds an Outcome that is not finished,
+      // so it has no review to give — rolls the creation back with it: the
+      // user is not left with an Outcome they asked for and then took back,
+      // and the held entry stays held for a close that can finish.
+      final (newOutcomeMinutes, result) = await _db.capturing(() async {
+        final newOutcomeMinutes =
+            await _createHeldNewOutcomes(session.id, now: now);
+
+        final result = await _db.focusSessionDao.reviewAndCloseSession(
+          sessionId: session.id,
+          // Explicit last: a Disposition the user actually tapped always
+          // wins over a derived one, never the reverse.
+          dispositions: dispositions,
+          // The times chosen with those Dispositions, written in the same
+          // transaction as the Dispositions themselves.
+          deferredTimes: state.deferredTimes,
+          // The durations typed with those Dispositions, written the same
+          // way.
+          loggedMinutes: chosenLoggedMinutes,
+          // The time the user stated they spent on Outcomes that are not on
+          // the Plan: one closed stint each, written in the same transaction
+          // as the Disposition it carries — and only the stints held against
+          // this session, so one day's work never lands on another's
+          // session. The Outcomes the user typed a title for are among
+          // them: they were made just above, so their stints are written the
+          // same way.
+          offPlanLoggedMinutes: {
+            ..._offPlanMinutesFor(session.id),
+            ...newOutcomeMinutes,
+          },
+          // A close that has no review to give can only close a session
+          // whose Review surface holds nothing unfinished, and the check
+          // belongs inside the transaction that closes the session.
+          requireCompletedSurface: requireCompletedSurface,
+          now: now,
+        );
+        return (newOutcomeMinutes, result);
+      });
       // A duration that had nowhere to go was not written: the Outcome is
       // gone, or it was completed on another device, or it carries no Action
       // to hold the stint. The review is saved, but not whole.
       unsavedDurationOutcomeIds.addAll(result.unsavedDurationOutcomeIds);
+      // The minutes the close wrote are not named. The minutes it did not
+      // write are: an entry the close skipped, because it belongs to
+      // another session, so this close never made its Outcome and never
+      // wrote its stint. An id the DAO names is named already, through
+      // _displayNameOf.
+      for (final entry in state.heldNewOutcomeTimes.values) {
+        if (newOutcomeMinutes.containsKey(entry.outcomeId)) continue;
+        unsavedNewOutcomeEntries[entry.outcomeId] = entry;
+      }
     } else if (session != null && !sessionChanged) {
       // The session this performance is for is closed: it was closed on
       // another device, or a sync brought its close in, while the ritual was
@@ -1145,7 +1271,8 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         !state.reviewNotSaved &&
         (state.dispositions.isNotEmpty ||
             state.heldLoggedMinutesByOutcomeId.isNotEmpty ||
-            state.heldOffPlanTimes.isNotEmpty)) {
+            state.heldOffPlanTimes.isNotEmpty ||
+            state.heldNewOutcomeTimes.isNotEmpty)) {
       // The session the ritual reviewed is not there to write the review
       // to. The ritual asks again: the choices are made afresh, and the
       // durations the user typed and the stints they stated stay held, so
@@ -1158,10 +1285,20 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       unsavedDurationOutcomeIds
         ..addAll(state.heldLoggedMinutesByOutcomeId.keys)
         ..addAll(state.heldOffPlanTimes.keys);
+      // A typed-in title has no Outcome in the store to take a name from,
+      // so the title itself is the name the user knows it by.
+      for (final entry in state.heldNewOutcomeTimes.values) {
+        unsavedNewOutcomeEntries[entry.outcomeId] = entry;
+      }
     }
     final unsavedDurations = <String, String>{};
     for (final id in unsavedDurationOutcomeIds) {
       unsavedDurations[id] = await _displayNameOf(id);
+    }
+    // A title the user typed has no Outcome yet, so the store knows no name
+    // for it: the title itself is the name the user knows it by.
+    for (final entry in unsavedNewOutcomeEntries.values) {
+      unsavedDurations[entry.outcomeId] = entry.title;
     }
 
     // A report the screen never received is reported again: the durations it
@@ -1247,6 +1384,49 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     }
     final todo = await _db.todoDao.getTodo(outcomeId);
     return todo?.title.trim() ?? '';
+  }
+
+  /// The held titles that belong to [sessionId].
+  ///
+  /// Bound like the rest of the held work: a title typed for one session's
+  /// day is that day's work and no other's.
+  Map<String, HeldNewOutcomeTime> _newOutcomeEntriesFor(String sessionId) {
+    if (state.heldOffPlanSessionId != sessionId) return const {};
+    return state.heldNewOutcomeTimes;
+  }
+
+  /// Makes the Outcomes the user typed at the "anything else" question.
+  ///
+  /// Each entry becomes one Outcome, through the usual capture path: a
+  /// Capture carrying the title, clarified at once into an Outcome on Next
+  /// whose current Action is the title — what the Inbox's quick "Next" route
+  /// does. The ids were minted when the entry was held, so a Close Day that
+  /// is retried writes the same rows and not a second pair.
+  ///
+  /// The creation is one transaction and the close is another: the DAO
+  /// cannot call the service. The close follows, and logs the time against
+  /// the Outcome, the way it logs time against an Outcome that already
+  /// existed.
+  ///
+  /// Returns the minutes each new Outcome carries, keyed by its id.
+  Future<Map<String, int>> _createHeldNewOutcomes(
+    String sessionId, {
+    DateTime? now,
+  }) async {
+    final held = _newOutcomeEntriesFor(sessionId);
+    if (held.isEmpty) return const {};
+    final service = ref.read(clarificationServiceProvider);
+    final userId = ref.read(currentUserIdProvider);
+    for (final entry in held.values) {
+      await service.captureIntoNewOutcome(
+        captureId: entry.captureId,
+        outcomeId: entry.outcomeId,
+        title: entry.title,
+        userId: userId,
+        now: now,
+      );
+    }
+    return {for (final entry in held.values) entry.outcomeId: entry.minutes};
   }
 }
 

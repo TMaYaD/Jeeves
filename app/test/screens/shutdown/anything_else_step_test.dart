@@ -4,6 +4,9 @@
 /// and holds the time they say they spent until Close Day writes it. The
 /// store here is real: the picker offers what the production search returns,
 /// and the Review surface decides which Outcomes are left out.
+///
+/// A title that names no Outcome is offered as well (#1350): the entry it
+/// holds is marked, so the user can tell it will become an Outcome.
 library;
 
 import 'package:drift/native.dart';
@@ -69,6 +72,15 @@ void main() {
     await tester.ensureVisible(button);
     await tester.pump();
     await tester.tap(button);
+    await settle(tester);
+  }
+
+  /// Types [query] into the open picker and taps the create row.
+  Future<void> createNewOutcome(WidgetTester tester, String query) async {
+    await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')), query);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('outcome_picker_new')));
     await settle(tester);
   }
 
@@ -175,5 +187,73 @@ void main() {
 
     expect(find.byKey(const Key('outcome_match_P')), findsNothing);
     expect(find.byKey(const Key('outcome_match_X')), findsOneWidget);
+  });
+
+  testWidgets('a title that names no Outcome is held, and marked as new',
+      (tester) async {
+    await tester.pumpWidget(step());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('anything_else_step_log_time')));
+    await settle(tester);
+
+    await createNewOutcome(tester, 'Call the plumber');
+    expect(find.byKey(const Key('logged_time_sheet_outcome_title')),
+        findsOneWidget,
+        reason: 'the time sheet names the work the time belongs to');
+    expect(find.text('Call the plumber'), findsWidgets);
+
+    await logMinutes(tester, '45');
+    await tester.pumpAndSettle();
+
+    // The entry is listed under the question, with its minutes and the mark
+    // that says it will become an Outcome.
+    expect(find.byKey(const Key('anything_else_new_entry_call the plumber')),
+        findsOneWidget);
+    expect(find.text('New'), findsOneWidget);
+    expect(find.text('45m'), findsOneWidget);
+
+    // The question stays up, so the user can add more.
+    expect(find.text('Did you work on anything else today?'), findsOneWidget);
+  });
+
+  testWidgets('a typed entry can be taken back', (tester) async {
+    await tester.pumpWidget(step());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('anything_else_step_log_time')));
+    await settle(tester);
+    await createNewOutcome(tester, 'Call the plumber');
+    await logMinutes(tester, '45');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('anything_else_new_entry_call the plumber')),
+        findsOneWidget);
+
+    await tester.tap(
+        find.byKey(const Key('anything_else_new_remove_call the plumber')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('anything_else_new_entry_call the plumber')),
+        findsNothing);
+  });
+
+  testWidgets('a title an open Outcome already carries is not offered again',
+      (tester) async {
+    await db.todoDao
+        .insertOutcome(id: 'X', title: 'Fix the bike', userId: _userId);
+
+    await tester.pumpWidget(step());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('anything_else_step_log_time')));
+    await settle(tester);
+
+    await tester.enterText(
+        find.byKey(const Key('outcome_picker_search')), 'Fix the bike');
+    await settle(tester);
+
+    expect(find.byKey(const Key('outcome_match_X')), findsOneWidget);
+    expect(find.byKey(const Key('outcome_picker_new')), findsNothing);
   });
 }

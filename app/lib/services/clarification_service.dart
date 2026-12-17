@@ -22,6 +22,7 @@
 ///   tests ahead of their callsites.
 library;
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../utils/uuid.dart';
 
@@ -138,6 +139,30 @@ abstract class ClarificationService {
     Set<String> tagIds = const {},
     SublistChoice? sublist,
     String? outcomeId,
+    DateTime? now,
+  });
+
+  /// Creates an Outcome out of a title the user typed, through a Capture
+  /// (issue #1350).
+  ///
+  /// The user typed a title that names no Outcome; this turns it into one. The
+  /// Capture is the record of what was written — a manual Capture carrying the
+  /// title — and clarifying it produces the Outcome, so the new Outcome carries
+  /// the same provenance as any other clarified Capture.
+  ///
+  /// The Outcome lands on Next with the title as its current Action: it is
+  /// work the user just did, and the Action it rides is the thing they did.
+  ///
+  /// The ids are the caller's: the Capture and the Outcome are minted before
+  /// the work is stated, so a second attempt after a failure writes the same
+  /// rows rather than a second pair. **Idempotent** — an Outcome already
+  /// carrying [outcomeId] means an earlier attempt created it, and nothing is
+  /// written again.
+  Future<void> captureIntoNewOutcome({
+    required String captureId,
+    required String outcomeId,
+    required String title,
+    required String userId,
     DateTime? now,
   });
 
@@ -591,6 +616,46 @@ class DaoClarificationService implements ClarificationService {
     }
     if (placesChanged) _db.notifyPlacesViewWrite();
     return id;
+  }
+
+  @override
+  Future<void> captureIntoNewOutcome({
+    required String captureId,
+    required String outcomeId,
+    required String title,
+    required String userId,
+    DateTime? now,
+  }) async {
+    final ts = (now ?? DateTime.now()).toUtc();
+    await _db.capturing(() async {
+      // The Outcome is already there: an earlier attempt created it, and
+      // creating it again would be a second Outcome for one piece of work.
+      if (await _db.todoDao.getTodo(outcomeId) != null) return;
+      // The Capture is the record of what the user wrote. It is written only
+      // when it is not there yet, so a retry after a failure reuses the row
+      // the first attempt wrote.
+      if (await _db.captureDao.getCapture(captureId) == null) {
+        await _db.captureDao.insertCapture(CapturesCompanion(
+          id: Value(captureId),
+          title: Value(title),
+          captureSource: const Value('manual'),
+          userId: Value(userId),
+          createdAt: Value(ts),
+          updatedAt: Value(ts),
+        ));
+      }
+      // The clarification itself: the Capture becomes the Outcome, on Next,
+      // with the title as its current Action.
+      await clarifyCaptureToOutcome(
+        captureId,
+        to: RoutingKind.nextAction,
+        userId: userId,
+        title: title,
+        action: ActionDraft(text: title),
+        outcomeId: outcomeId,
+        now: ts,
+      );
+    });
   }
 
   @override
