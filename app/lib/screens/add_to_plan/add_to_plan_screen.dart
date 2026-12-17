@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../models/plan_capacity.dart';
 import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
-import '../../providers/database_provider.dart';
+import '../../providers/focus_session_actions_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
@@ -67,11 +67,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     if (_adding) return;
     setState(() => _adding = true);
     try {
-      await ref.read(databaseProvider).focusSessionDao.addOutcomesToPlan(
-            sessionId: session.id,
-            taskIds: taskIds,
-            now: ref.read(clockProvider)(),
-          );
+      await ref
+          .read(focusSessionActionsProvider)
+          .addOutcomesToPlan(session.id, taskIds);
       if (mounted) context.pop();
     } catch (_) {
       if (mounted) {

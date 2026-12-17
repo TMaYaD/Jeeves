@@ -75,6 +75,65 @@ void main() {
     });
   });
 
+  group('FocusModeNotifier — resumeFromActiveLogOn', () {
+    late GtdDatabase db;
+    late ProviderContainer container;
+
+    setUp(() {
+      db = GtdDatabase(NativeDatabase.memory());
+      container = _makeContainer(db);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    test('resumes the open stint when the stint is the Outcome\'s', () async {
+      final todo = await _insertTask(db);
+      final startedAt = DateTime.utc(2026, 12, 17, 9, 30);
+      await db.timeLogDao.openLog(
+        taskId: todo.id,
+        userId: _userId,
+        now: startedAt,
+      );
+
+      final resumed = await container
+          .read(focusModeProvider.notifier)
+          .resumeFromActiveLogOn(todo.id);
+
+      expect(resumed, isTrue);
+      final state = container.read(focusModeProvider);
+      expect(state.activeTodoId, todo.id);
+      expect(state.sessionStart, startedAt);
+    });
+
+    test('leaves the Focus alone when the open stint is another Outcome\'s',
+        () async {
+      final todo = await _insertTask(db);
+      final other = await _insertTask(db);
+      await db.timeLogDao.openLog(taskId: other.id, userId: _userId);
+
+      final resumed = await container
+          .read(focusModeProvider.notifier)
+          .resumeFromActiveLogOn(todo.id);
+
+      expect(resumed, isFalse);
+      expect(container.read(focusModeProvider).activeTodoId, isNull);
+    });
+
+    test('answers false when no stint is open', () async {
+      final todo = await _insertTask(db);
+
+      final resumed = await container
+          .read(focusModeProvider.notifier)
+          .resumeFromActiveLogOn(todo.id);
+
+      expect(resumed, isFalse);
+      expect(container.read(focusModeProvider).activeTodoId, isNull);
+    });
+  });
+
   group('FocusModeNotifier — startFocus / endFocus (integration)', () {
     late GtdDatabase db;
     late ProviderContainer container;

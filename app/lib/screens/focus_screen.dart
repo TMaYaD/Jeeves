@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/ritual.dart';
-import '../providers/database_provider.dart';
+import '../providers/focus_session_actions_provider.dart';
 import '../providers/focus_session_planning_provider.dart';
 import '../providers/focus_session_provider.dart';
 import '../providers/focus_settings_provider.dart';
@@ -11,7 +11,6 @@ import '../providers/timeboxed_limit_provider.dart';
 import '../providers/sprint_timer_provider.dart'
     show sprintTimerProvider;
 import '../models/day_timeline.dart';
-import '../utils/uuid.dart';
 import '../providers/clock_provider.dart';
 import '../providers/day_timeline_provider.dart';
 import '../providers/place_hours_provider.dart';
@@ -415,12 +414,10 @@ class _StartButton extends ConsumerWidget {
           // After a restart the in-memory focus state is cleared, but the DB
           // session still has current_task_id set. Re-attach to the open time
           // log rather than opening a new one.
-          final db = ref.read(databaseProvider);
-          final log = await db.timeLogDao.watchActiveLog().first;
-          if (log != null && log.taskId == todoId) {
-            ref
-                .read(focusModeProvider.notifier)
-                .resumeFrom(todoId, DateTime.parse(log.startedAt));
+          final resumed = await ref
+              .read(focusModeProvider.notifier)
+              .resumeFromActiveLogOn(todoId);
+          if (resumed) {
             if (context.mounted) context.push('/focus/active');
             return;
           }
@@ -675,29 +672,14 @@ class _NowTimeline extends ConsumerWidget {
       sprintMarks: extras.sprintMarks,
       carriedOnSprints: ref.watch(carriedOnSprintsProvider),
       onAcceptBatch: (startByOutcomeId) => ref
-          .read(databaseProvider)
-          .focusSessionDao
-          .acceptBatch(
-            sessionId: session.id,
-            batchId: uuid.v4(),
-            startByTaskId: startByOutcomeId,
-          ),
+          .read(focusSessionActionsProvider)
+          .acceptBatch(session.id, startByOutcomeId),
       onDeclineBatch: (outcomeIds) => ref
-          .read(databaseProvider)
-          .focusSessionDao
-          .declineBatchSuggestion(
-            sessionId: session.id,
-            taskIds: outcomeIds,
-            declinedAt: ref.read(clockProvider)(),
-          ),
+          .read(focusSessionActionsProvider)
+          .declineBatch(session.id, outcomeIds),
       onSetPinnedStart: (outcomeId, startAt) => ref
-          .read(databaseProvider)
-          .focusSessionDao
-          .setPinnedStart(
-            sessionId: session.id,
-            taskId: outcomeId,
-            pinnedStartAt: startAt,
-          ),
+          .read(focusSessionActionsProvider)
+          .setPinnedStart(session.id, outcomeId, startAt),
       pixelsPerMinute: pixelsPerMinute,
     );
   }

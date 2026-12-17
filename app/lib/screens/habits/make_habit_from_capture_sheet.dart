@@ -17,12 +17,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../database/daos/habit_dao.dart';
 import '../../database/gtd_database.dart' show Habit;
 import '../../models/habit_commitment.dart' show habitDateFromDayKey, habitDayKey;
-import '../../providers/auth_provider.dart';
 import '../../providers/clock_provider.dart';
-import '../../providers/database_provider.dart';
+import '../../providers/habit_actions_provider.dart';
 import '../../providers/habits_provider.dart';
 import '../../services/clarification_service.dart' show CaptureNotFoundError;
-import '../../services/habit_from_capture.dart';
 import 'habit_sheets.dart';
 
 /// Opens the sheet and returns the new Habit's id, or null when nothing was
@@ -111,22 +109,17 @@ class _MakeHabitFromCaptureSheetState
       _committing = true;
       _error = null;
     });
-    final now = ref.read(clockProvider)();
     try {
-      final habitId = await makeHabitFromCapture(
-        ref.read(databaseProvider),
-        captureId: widget.captureId,
-        title: _title.text.trim(),
-        notes: _notes.text,
-        userId: ref.read(currentUserIdProvider),
-        today: habitDayKey(now),
-        now: now,
-        commitment: _commitment,
-        anchorKind: _anchor.kind,
-        anchorPartOfDay: _anchor.partOfDay,
-        anchorClockTime: _anchor.clockTime,
-        anchorHabitId: _anchor.anchorHabitId,
-      );
+      final habitId = await ref.read(habitActionsProvider).makeFromCapture(
+            captureId: widget.captureId,
+            title: _title.text.trim(),
+            notes: _notes.text,
+            commitment: _commitment,
+            anchorKind: _anchor.kind,
+            anchorPartOfDay: _anchor.partOfDay,
+            anchorClockTime: _anchor.clockTime,
+            anchorHabitId: _anchor.anchorHabitId,
+          );
       if (!mounted) return;
       Navigator.of(context).pop(habitId);
     } on CaptureNotFoundError {
