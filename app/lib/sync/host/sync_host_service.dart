@@ -30,6 +30,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../database/gtd_database.dart';
+import '../collection_codecs.dart' show tagsCollection, todoTagsCollection;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
 import '../hlc.dart';
@@ -147,7 +148,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       core: _core,
       deviceNodeId: deviceNodeId,
     ).runIfIncomplete();
-    final shared = run.then((_) {});
+    // A walk that ran gave older links their first clock: that is when an
+    // exclusive-link repair skipped for want of one can be made.
+    final shared = run.then((report) async {
+      if (report != null) await _resolveExclusiveLinks();
+    });
     _seeding = shared;
     shared.then((_) {}, onError: (Object _) {
       if (identical(_seeding, shared)) _seeding = null;
@@ -164,14 +169,54 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   Future<void> drain() {
     final run = _drainTail.then((_) => _drainOnce());
     _drainTail = run.then((_) {}, onError: (Object _) {});
-    return run;
+    // The pass runs after the serialised drain, never inside it: its removal
+    // writes through the capture, which drains again, and a drain waiting on
+    // the tail it is part of would never finish.
+    return run.then((linksChanged) async {
+      if (linksChanged) await _resolveExclusiveLinks();
+    });
   }
 
-  Future<void> _drainOnce() async {
+  bool _exclusivePassRunning = false;
+  bool _exclusivePassRequested = false;
+
+  /// Leave each Outcome with one Folder and one Sublist, after a write or a
+  /// seeding walk that could have cleared what made the repair skip it: a link
+  /// with no clock yet is merged by a drain and given one by seeding, and
+  /// neither runs the pass on the remote apply that skipped it.
+  ///
+  /// One run at a time. The pass's own removal drains, and that drain asks for
+  /// a run while this one is in flight: the call returns at once and the
+  /// running pass goes round again, so it ends when a round removes nothing.
+  /// A failure is contained — the write it follows has committed — and arms a
+  /// full reconcile on the next remote apply.
+  Future<void> _resolveExclusiveLinks() async {
+    if (_exclusivePassRunning) {
+      _exclusivePassRequested = true;
+      return;
+    }
+    _exclusivePassRunning = true;
+    try {
+      do {
+        _exclusivePassRequested = false;
+        try {
+          await reconciler.resolveMultipleExclusiveLinks();
+        } on Object catch (error) {
+          debugPrint('sync host: exclusive-link repair failed, will retry — $error');
+          _reconcileRetryRequired = true;
+        }
+      } while (_exclusivePassRequested);
+    } finally {
+      _exclusivePassRunning = false;
+    }
+  }
+
+  /// Returns whether the drain's projection changed `todo_tags` or `tags`.
+  Future<bool> _drainOnce() async {
     final rows = await _domain
         .customSelect('SELECT id, change_id, change_json FROM pending_changes ORDER BY id')
         .get();
-    if (rows.isEmpty) return;
+    if (rows.isEmpty) return false;
     final touched = <AffectedEntity>{};
     final merged = <Change>[];
     Object? storageError;
@@ -222,9 +267,12 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // Whatever merged and left the outbox is notified and delivered even when
     // the projection or a later row failed — its outbox row is gone, so nothing
     // else would hand it to the bridge.
+    var linksChanged = false;
     if (touched.isNotEmpty) {
       try {
-        await projector.project(touched);
+        final groups = await projector.project(touched);
+        linksChanged = groups.contains(todoTagsCollection) ||
+            groups.contains(tagsCollection);
       } on Object catch (error) {
         storageError ??= error;
       }
@@ -235,6 +283,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     await _handUnauthoredToBridge();
     if (merged.isNotEmpty) _deliverInBackground();
     if (storageError != null) throw storageError;
+    return linksChanged;
   }
 
   void _deliverInBackground() {
