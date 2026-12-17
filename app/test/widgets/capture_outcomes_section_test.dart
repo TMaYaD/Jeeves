@@ -73,6 +73,9 @@ Future<List<CarvedOutcome>> _readCarved(GtdDatabase db, String captureId) =>
 /// Pumps a bounded number of frames. The n-m surface writes through the real
 /// database, and every `notifyCapturesViewWrite` keeps drift's query store
 /// emitting, so `pumpAndSettle` never reaches a quiet frame.
+///
+/// It only pumps frames, so a row the widget writes is read after
+/// `drainRealAsync`, not after this.
 Future<void> _pumpFrames(WidgetTester tester, {int frames = 20}) async {
   for (var i = 0; i < frames; i++) {
     await tester.pump(const Duration(milliseconds: 20));
@@ -444,6 +447,7 @@ void main() {
       await nameAndRoute(tester, 'Second step');
       await refresh(tester, 'c1');
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(2));
       expect(find.text('First step'), findsWidgets);
       expect(find.text('Second step'), findsWidgets);
@@ -735,6 +739,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       final id = (await db.captureDao.outcomeIdsForCapture('c1')).single;
       expect((await db.todoDao.getTodo(id))!.priority, 3);
       await refresh(tester, 'c1');
@@ -812,6 +817,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       // The pickers are on screen in this mode, so what they collect must
       // reach the Outcome — rendering a field whose value is silently dropped
       // is the bug this pins.
@@ -883,6 +889,7 @@ void main() {
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       final id = (await db.captureDao.outcomeIdsForCapture('c1')).single;
       expect((await db.todoDao.getTodo(id))!.intent, 'maybe');
     });
@@ -898,6 +905,7 @@ void main() {
       // dialog never opens. This is what makes #691's blank-title stall
       // unreachable from here, so #689 duplicates no guard against it.
       expect(find.byType(NextActionDialog), findsNothing);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
     });
 
@@ -951,6 +959,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
       // The form is still open with the typing intact, so Cancel is a way
       // back rather than a way to lose work.
@@ -1207,6 +1216,7 @@ void main() {
       await tester.tap(find.text('Discard Capture'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
       expect(await db.select(db.todos).get(), isEmpty);
@@ -1252,6 +1262,7 @@ void main() {
       await tester.tap(find.text('Done with this Capture'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
       expect(await db.todoDao.getTodo('o1'), isNotNull);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
@@ -1300,6 +1311,7 @@ void main() {
       await tester.tap(find.text('Done with this Capture'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
       expect(await db.todoDao.getTodo('o1'), isNotNull);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
@@ -1429,6 +1441,7 @@ void main() {
           find.text('Done with this Capture'), warnIfMissed: false);
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       // Nothing started: no Outcome was carved, the Capture is not finished,
       // and the bar is shut.
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
@@ -1444,10 +1457,12 @@ void main() {
       gate.complete();
       await _pumpFrames(tester);
       await refresh(tester, 'c1');
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       final ids = await db.captureDao.outcomeIdsForCapture('c1');
       expect(ids, hasLength(1));
       expect((await db.todoDao.getTodo(ids.single))!.title, 'Second');
@@ -1485,6 +1500,7 @@ void main() {
       await someday.up();
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
       expect(
         await db.select(db.todos).get(),
@@ -1500,6 +1516,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(2));
     });
 
@@ -1524,6 +1541,7 @@ void main() {
       await someday.up();
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
           reason: 'no destination may start beside the picker');
       expect(busy.last, isTrue,
@@ -1536,6 +1554,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
     });
 
@@ -1604,6 +1623,7 @@ void main() {
       await _pumpFrames(tester);
       await refresh(tester, 'c1');
 
+      await drainRealAsync(tester);
       final id = (await db.captureDao.outcomeIdsForCapture('c1')).single;
       expect((await db.todoDao.getTodo(id))!.priority, isNull,
           reason: 'the Priority picked during the save did nothing');
@@ -1637,6 +1657,7 @@ void main() {
       await _pumpFrames(tester);
       await refresh(tester, 'c1');
 
+      await drainRealAsync(tester);
       final ids = await db.captureDao.outcomeIdsForCapture('c1');
       expect(ids, hasLength(2));
       expect(ids, contains('o1'),
@@ -1668,6 +1689,7 @@ void main() {
           warnIfMissed: false);
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
       expect(find.byKey(const Key('outcome_title')), findsNothing,
           reason: 'the call to add must not have opened the form');
@@ -1680,6 +1702,7 @@ void main() {
       await tester.tap(find.byTooltip('Remove from this Capture'));
       await _pumpFrames(tester);
       await refresh(tester, 'c1');
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
     });
   });
@@ -1912,6 +1935,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
     });
 
@@ -1952,6 +1976,7 @@ void main() {
           warnIfMissed: false);
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
       expect(find.byKey(const Key('outcome_title')), findsNothing,
           reason: 'the call to add must not have opened the form');
@@ -1962,6 +1987,7 @@ void main() {
 
       await tester.tap(find.text('Done with this Capture'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
     });
 
@@ -2003,6 +2029,7 @@ void main() {
       await someday.up();
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
           reason: 'no destination may start beside the Habit save');
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
@@ -2013,6 +2040,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
     });
 
@@ -2052,6 +2080,7 @@ void main() {
       await addAnother.up();
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1'],
           reason: 'the link must survive the Habit save');
       expect(find.byKey(const Key('outcome_title')), findsNothing,
