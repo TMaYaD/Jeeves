@@ -25,20 +25,21 @@
 
 ## Test tiers
 
-Two tiers, different jobs: the hook catches the obvious break as you make it; CI proves the suite.
+Three tiers: the hook catches the obvious break, `make test` covers the branch, CI proves the suite.
 
 | Tier | What runs | Where |
 |---|---|---|
 | **Fast** | `build_runner` (skipped when no codegen input changed), `flutter analyze`, and only the Flutter tests covering the staged changes. Backend keeps its whole `pytest` — it costs seconds. | `.githooks/pre-commit`, every commit |
+| **Branch** | `make test`: the files [`select_tests.py`](../tools/select_tests.py) picks. `TESTS=` adds related journey tests. | By hand, before pushing |
 | **Full** | Both suites, entire | CI, every PR — `flutter-ci.yml`, `backend-ci.yml` |
 
 The Outcome due-date widget, peek journey and System Trust provider tests also run with
 `TZ=America/Los_Angeles` in CI; the Sublist due-day test runs with `TZ=Europe/London`; the suite keeps UTC.
 See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
 
-**CI is the enforcement point.** Nothing reaches `main` without a full pass.
+**CI is the enforcement point.** Nothing reaches `main` without a full pass; journey regressions are its job.
 
-**Selection is by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. A widely-depended-on file runs *its* test, not its dependents'.
+**The hook selects by filename.** A staged `lib/foo.dart` runs `test/**/foo_test.dart`; a staged `test/**/*_test.dart` runs itself; no match runs nothing and says so. A widely-depended-on file runs *its* test, not its dependents'.
 
 **Two environment overrides:**
 
