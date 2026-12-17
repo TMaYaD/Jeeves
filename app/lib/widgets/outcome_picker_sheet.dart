@@ -181,7 +181,7 @@ class OutcomePickerSheet extends StatelessWidget {
   /// be offered one it did not ask for.
   final bool offerNewOutcome;
 
-  @over  @override
+  @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: Padding(
@@ -251,7 +251,7 @@ class OutcomeSearchBody extends ConsumerStatefulWidget {
   ConsumerState<OutcomeSearchBody> createState() => _OutcomeSearchBodyState();
 }
 
-OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
+class _OutcomeSearchBodyState extends ConsumerState<OutcomeSearchBody> {
   final TextEditingController _search = TextEditingController();
 
   /// Matches for the current query. Empty until something is typed.
