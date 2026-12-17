@@ -92,17 +92,8 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
 
 class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
   late Set<String> _selected;
-  final _searchController = TextEditingController();
-  final _newPersonController = TextEditingController();
-  bool _creatingNew = false;
-  String _filter = '';
 
-  /// The search text as typed (trimmed, original casing). [_filter] is its
-  /// lowercased match key and must never be used as a name.
-  String _searchText = '';
-
-  /// True while a person tag is being created, so a second tap cannot run a
-  /// concurrent create.
+  /// True while the body is creating a person tag, so "Done" waits for it.
   bool _addingPerson = false;
 
   /// True from the moment "Done" is accepted until the sheet pops. Confirming
@@ -122,36 +113,10 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
     final initial = widget.initialFollowUpDate;
     _followUpDate =
         initial == null ? null : DateTime(initial.year, initial.month, initial.day);
-    _searchController.addListener(() {
-      setState(() {
-        _searchText = _searchController.text.trim();
-        _filter = _searchText.toLowerCase();
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    _newPersonController.dispose();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // The Persons already on this Outcome stay listed, even when they were
-    // removed: the record says the Outcome waits on them (#1184).
-    final peopleAsync = ref.watch(personTagsProvider);
-    final allPersonTags = _mergePeople(
-      peopleAsync.asData?.value,
-      widget.assignedPersonTags,
-    );
-    final visible = _filter.isEmpty
-        ? allPersonTags
-        : allPersonTags
-            .where((t) => t.name.toLowerCase().contains(_filter))
-            .toList();
-
     return PopScope(
       // Back gesture / drag-dismiss during the commit would pop a `null`
       // result out from under a write that is still landing.
@@ -172,99 +137,15 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _searchController,
-              autofocus: false,
-              decoration: const InputDecoration(
-                hintText: 'Search people…',
-                prefixIcon: Icon(Icons.search, size: 20),
-                border: OutlineInputBorder(),
-                isDense: true,
+            Flexible(
+              child: PersonSelectionBody(
+                selected: _selected,
+                assignedPersonTags: widget.assignedPersonTags,
+                onChanged: (next) => setState(() => _selected = next),
+                onAddingChanged: (adding) =>
+                    setState(() => _addingPerson = adding),
               ),
             ),
-            const SizedBox(height: 8),
-            if (visible.isEmpty && _filter.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'No match for "$_searchText"',
-                      style: TextStyle(
-                          fontSize: 14, color: Theme.of(context).hintColor),
-                    ),
-                    TextButton.icon(
-                      onPressed: _addingPerson
-                          ? null
-                          : () => _addPerson(_searchText),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: Text('Add "$_searchText"'),
-                    ),
-                  ],
-                ),
-              )
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 240),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: visible.length,
-                  itemBuilder: (_, i) {
-                    final tag = visible[i];
-                    final isSelected = _selected.contains(tag.id);
-                    return CheckboxListTile(
-                      value: isSelected,
-                      title: Text(tag.name),
-                      dense: true,
-                      onChanged: (_) => setState(() {
-                        if (isSelected) {
-                          _selected.remove(tag.id);
-                        } else {
-                          _selected.add(tag.id);
-                        }
-                      }),
-                    );
-                  },
-                ),
-              ),
-            const SizedBox(height: 8),
-            if (_creatingNew)
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _newPersonController,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        hintText: 'Person name',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      textCapitalization: TextCapitalization.words,
-                      onSubmitted: (_) => _createAndSelect(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _addingPerson ? null : _createAndSelect,
-                    child: const Text('Add'),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _creatingNew = false;
-                      _newPersonController.clear();
-                    }),
-                    child: const Text('Cancel'),
-                  ),
-                ],
-              )
-            else
-              TextButton.icon(
-                onPressed: () => setState(() => _creatingNew = true),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add person'),
-              ),
             if (widget.offerFollowUp) _followUpRow(context),
             const SizedBox(height: 8),
             Row(
@@ -290,30 +171,6 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
         ),
       ),
     );
-  }
-
-  /// The People the sheet offers: the ones the app knows, plus the ones
-  /// already on this Outcome.
-  ///
-  /// The second list holds only the assigned People, so a Person who was
-  /// removed but is still on this Outcome stays listed and ticked, and no
-  /// other removed Person sneaks in (#1184).
-  ///
-  /// The catalogue record wins over the assigned snapshot for the same id: a
-  /// rename that arrived while the sheet was open must show its current name,
-  /// not the name the caller captured. The assigned record is only a fallback
-  /// for a Person the catalogue does not list (a removed one).
-  static List<Tag> _mergePeople(
-    List<Tag>? catalogue,
-    List<Tag>? assigned,
-  ) {
-    final byId = <String, Tag>{};
-    for (final tag in [...?assigned, ...?catalogue]) {
-      byId[tag.id] = tag;
-    }
-    final merged = byId.values.toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
-    return merged;
   }
 
   Widget _followUpRow(BuildContext context) {
@@ -378,39 +235,6 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
         : FollowUpChange.set(date);
   }
 
-  Future<void> _createAndSelect() async {
-    if (await _addPerson(_newPersonController.text) && mounted) {
-      setState(() {
-        _creatingNew = false;
-        _newPersonController.clear();
-      });
-    }
-  }
-
-  /// Persists [name] as a person tag and ticks it. Returns whether it landed.
-  Future<bool> _addPerson(String name) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty || _addingPerson) return false;
-    setState(() => _addingPerson = true);
-    try {
-      final db = ref.read(databaseProvider);
-      final userId = ref.read(currentUserIdProvider);
-      final tagId = await db.tagDao.createPersonTag(trimmed, userId);
-      if (mounted) setState(() => _selected.add(tagId));
-      return true;
-    } catch (e) {
-      debugPrint('Failed to create person tag: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to add person. Please try again.')),
-        );
-      }
-      return false;
-    } finally {
-      if (mounted) setState(() => _addingPerson = false);
-    }
-  }
-
   Future<void> _confirm() async {
     if (_committing || _addingPerson) return;
     // Freeze the selection before the first await: what gets written and what
@@ -445,6 +269,255 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
         context,
         landed ? PersonPickerResult(selected, followUp: _followUpChange()) : null,
       );
+    }
+  }
+}
+
+/// The search field, the people list and the "Add person" field, without a
+/// sheet around them: [PersonTagPickerSheet] and the guided clarify flow's
+/// "Who?" screen both host it.
+///
+/// The selection belongs to the host: the body reads [selected] and answers
+/// every change through [onChanged] with a new set. Adding a person (from a
+/// search that matches nobody, or the "Add person" field) persists the tag at
+/// once and ticks it, the same as the sheet always did.
+class PersonSelectionBody extends ConsumerStatefulWidget {
+  const PersonSelectionBody({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+    this.assignedPersonTags = const [],
+    this.searchHint = 'Search people…',
+    this.onAddingChanged,
+  });
+
+  final Set<String> selected;
+  final ValueChanged<Set<String>> onChanged;
+
+  /// People already on the subject, listed and ticked even when removed
+  /// (#1184).
+  final List<Tag> assignedPersonTags;
+
+  final String searchHint;
+
+  /// Told when a person tag starts or stops being created, so the host can
+  /// hold its confirm button.
+  final ValueChanged<bool>? onAddingChanged;
+
+  @override
+  ConsumerState<PersonSelectionBody> createState() =>
+      _PersonSelectionBodyState();
+}
+
+class _PersonSelectionBodyState extends ConsumerState<PersonSelectionBody> {
+  final _searchController = TextEditingController();
+  final _newPersonController = TextEditingController();
+  bool _creatingNew = false;
+  String _filter = '';
+
+  /// The search text as typed (trimmed, original casing). [_filter] is its
+  /// lowercased match key and must never be used as a name.
+  String _searchText = '';
+
+  /// True while a person tag is being created, so a second tap cannot run a
+  /// concurrent create.
+  bool _addingPerson = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(() {
+      setState(() {
+        _searchText = _searchController.text.trim();
+        _filter = _searchText.toLowerCase();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _newPersonController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The Persons already on this Outcome stay listed, even when they were
+    // removed: the record says the Outcome waits on them (#1184).
+    final peopleAsync = ref.watch(personTagsProvider);
+    final allPersonTags = _mergePeople(
+      peopleAsync.asData?.value,
+      widget.assignedPersonTags,
+    );
+    final visible = _filter.isEmpty
+        ? allPersonTags
+        : allPersonTags
+            .where((t) => t.name.toLowerCase().contains(_filter))
+            .toList();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _searchController,
+          autofocus: false,
+          decoration: InputDecoration(
+            hintText: widget.searchHint,
+            prefixIcon: const Icon(Icons.search, size: 20),
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (visible.isEmpty && _filter.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No match for "$_searchText"',
+                  style: TextStyle(
+                      fontSize: 14, color: Theme.of(context).hintColor),
+                ),
+                TextButton.icon(
+                  onPressed:
+                      _addingPerson ? null : () => _addPerson(_searchText),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text('Add "$_searchText"'),
+                ),
+              ],
+            ),
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: visible.length,
+              itemBuilder: (_, i) {
+                final tag = visible[i];
+                final isSelected = widget.selected.contains(tag.id);
+                return CheckboxListTile(
+                  value: isSelected,
+                  title: Text(tag.name),
+                  dense: true,
+                  onChanged: (_) {
+                    final next = Set<String>.from(widget.selected);
+                    if (isSelected) {
+                      next.remove(tag.id);
+                    } else {
+                      next.add(tag.id);
+                    }
+                    widget.onChanged(next);
+                  },
+                );
+              },
+            ),
+          ),
+        const SizedBox(height: 8),
+        if (_creatingNew)
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _newPersonController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: 'Person name',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  textCapitalization: TextCapitalization.words,
+                  onSubmitted: (_) => _createAndSelect(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _addingPerson ? null : _createAndSelect,
+                child: const Text('Add'),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  _creatingNew = false;
+                  _newPersonController.clear();
+                }),
+                child: const Text('Cancel'),
+              ),
+            ],
+          )
+        else
+          TextButton.icon(
+            onPressed: () => setState(() => _creatingNew = true),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add person'),
+          ),
+      ],
+    );
+  }
+
+  /// The People the sheet offers: the ones the app knows, plus the ones
+  /// already on this Outcome.
+  ///
+  /// The second list holds only the assigned People, so a Person who was
+  /// removed but is still on this Outcome stays listed and ticked, and no
+  /// other removed Person sneaks in (#1184).
+  ///
+  /// The catalogue record wins over the assigned snapshot for the same id: a
+  /// rename that arrived while the sheet was open must show its current name,
+  /// not the name the caller captured. The assigned record is only a fallback
+  /// for a Person the catalogue does not list (a removed one).
+  static List<Tag> _mergePeople(
+    List<Tag>? catalogue,
+    List<Tag>? assigned,
+  ) {
+    final byId = <String, Tag>{};
+    for (final tag in [...?assigned, ...?catalogue]) {
+      byId[tag.id] = tag;
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return merged;
+  }
+
+  Future<void> _createAndSelect() async {
+    if (await _addPerson(_newPersonController.text) && mounted) {
+      setState(() {
+        _creatingNew = false;
+        _newPersonController.clear();
+      });
+    }
+  }
+
+  /// Persists [name] as a person tag and ticks it. Returns whether it landed.
+  Future<bool> _addPerson(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || _addingPerson) return false;
+    setState(() => _addingPerson = true);
+    widget.onAddingChanged?.call(true);
+    try {
+      final db = ref.read(databaseProvider);
+      final userId = ref.read(currentUserIdProvider);
+      final tagId = await db.tagDao.createPersonTag(trimmed, userId);
+      if (mounted) {
+        widget.onChanged({...widget.selected, tagId});
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Failed to create person tag: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to add person. Please try again.')),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) {
+        setState(() => _addingPerson = false);
+        widget.onAddingChanged?.call(false);
+      }
     }
   }
 }
