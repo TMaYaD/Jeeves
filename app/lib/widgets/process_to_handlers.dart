@@ -191,7 +191,8 @@ extension RoutingKindToProcessAction on RoutingKind {
 extension ProcessActionToRoutingKind on ProcessAction {
   RoutingKind? toRoutingKind() => switch (this) {
     ProcessAction.next ||
-    ProcessAction.nextActionDialog => RoutingKind.nextAction,
+    ProcessAction.nextActionDialog =>
+      RoutingKind.nextAction,
     // Deferring until a time leaves the Outcome on Next — only its Action
     // carries a gate — so the route it recorded is the Next route.
     ProcessAction.deferUntilTime => RoutingKind.nextAction,
@@ -908,9 +909,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
         );
       case CaptureSubject(:final capture, :final draft):
         if (to == RoutingKind.trash) {
-          return _captureLanded(
-            () => _clarification.discardCapture(capture.id),
-          );
+          return _captureLanded(() => _clarification.discardCapture(capture.id));
         }
         final d = draft();
         if (!(widget.subject as CaptureSubject).completesClarification) {
@@ -1184,9 +1183,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       outcomeId,
       to: RoutingKind.nextAction,
       promotePlannedActionId: actionId,
-      replacingCurrentActionId: decision is _ReplaceConfirmed
-          ? decision.currentActionId
-          : null,
+      replacingCurrentActionId:
+          decision is _ReplaceConfirmed ? decision.currentActionId : null,
       stopAtLimitActionId: stopsAtLimitId,
     );
     if (!landed) return;
@@ -1445,8 +1443,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // travels in the routing transaction so the two cannot diverge (#709). A
     // Capture carries its mirror in the draft instead.
     String? fallbackTitle;
-    if (widget.titleAsActionOnWaitingFor && widget.subject is OutcomeSubject) {
-      final title = ((await widget.liveTitle?.call()) ?? widget.subject.title)
+    if (widget.titleAsActionOnWaitingFor &&
+        widget.subject is OutcomeSubject) {
+      final title = ((await widget.liveTitle?.call()) ??
+              widget.subject.title)
           .trim();
       if (title.isNotEmpty) fallbackTitle = title;
       if (!mounted) return;
