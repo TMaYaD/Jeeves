@@ -27,6 +27,7 @@ import '../process_to_handlers.dart' show ProcessAction;
 import 'guided_clarify_flow.dart';
 import 'guided_clarify_verdict.dart';
 import 'guided_filed_screen.dart';
+import 'guided_filing_question.dart';
 import 'guided_clarify_dates.dart';
 import 'guided_me_questions.dart';
 import 'guided_outcome_questions.dart';
@@ -418,10 +419,42 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
             GuidedQuestion.anythingToAdd,
           ),
         );
-      // S14 arrives with the next step.
       case GuidedQuestion.anythingToAdd:
-        return const SizedBox.shrink();
+        return GuidedFilingQuestion(
+          captureId: widget.captureId,
+          answers: _state.answers,
+          toSomeday: _state.destination == ProcessAction.someday,
+          busy: _busy,
+          onChanged: _updateAnswers,
+          onFile: (answers) => unawaited(_fileIt(capture, answers)),
+        );
     }
+  }
+
+  /// S14 "File it": the one write, then the filed message and the host's hook.
+  Future<void> _fileIt(Capture capture, GuidedClarifyAnswers answers) async {
+    if (_busy) return;
+    final List<Tag> hints;
+    try {
+      hints = await ref
+          .read(databaseProvider)
+          .captureDao
+          .tagHintsForCapture(capture.id);
+    } catch (_) {
+      _report(_kFileFailedMessage);
+      return;
+    }
+    final state = GuidedClarifyState(answers: answers, visited: _state.visited);
+    final destination = state.destination;
+    await _write(
+      fileOutcomeVerdict(state, capture, hints),
+      filedMessage: switch (destination) {
+        ProcessAction.someday => 'Filed to Someday',
+        ProcessAction.waitingFor => 'Filed to Waiting For',
+        _ => 'Filed to Next Action',
+      },
+      action: destination,
+    );
   }
 
   DateTime _planningDay() => planningDayOf(
