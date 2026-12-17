@@ -1,0 +1,173 @@
+/// S13 of the guided clarify flow: who it is waiting on, and when to follow up.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../database/gtd_database.dart' show Tag;
+import '../../providers/database_provider.dart';
+import '../person_tag_picker.dart';
+import 'guided_clarify.dart' show GuidedChoiceRow;
+import 'guided_clarify_dates.dart';
+import 'guided_clarify_flow.dart';
+
+/// "Who?": the people it waits on, several allowed.
+///
+/// Starts from the people the Capture was tagged with, read from storage as
+/// the Waiting For picker does — a removed Person's hint is gone, so nobody
+/// the app has forgotten is preselected (#1184). The hints are offered once.
+class GuidedPeopleQuestion extends ConsumerStatefulWidget {
+  const GuidedPeopleQuestion({
+    super.key,
+    required this.captureId,
+    required this.answers,
+    required this.onContinue,
+  });
+
+  final String captureId;
+  final GuidedClarifyAnswers answers;
+  final ValueChanged<GuidedClarifyAnswers> onContinue;
+
+  @override
+  ConsumerState<GuidedPeopleQuestion> createState() =>
+      _GuidedPeopleQuestionState();
+}
+
+class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
+  late List<String> _selected = [...widget.answers.personTagIds];
+  List<Tag> _hintedPeople = const [];
+  bool _adding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHints();
+  }
+
+  Future<void> _loadHints() async {
+    final List<Tag> hints;
+    try {
+      hints = await ref
+          .read(databaseProvider)
+          .captureDao
+          .tagHintsForCapture(widget.captureId);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    final people = [
+      for (final tag in hints)
+        if (tag.type == 'person') tag,
+    ];
+    setState(() {
+      _hintedPeople = people;
+      if (!widget.answers.peopleSeeded) {
+        _selected = [
+          ..._selected,
+          for (final tag in people)
+            if (!_selected.contains(tag.id)) tag.id,
+        ];
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Who?', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        PersonSelectionBody(
+          selected: _selected.toSet(),
+          assignedPersonTags: _hintedPeople,
+          searchHint: 'Search or add a person',
+          onAddingChanged: (adding) => setState(() => _adding = adding),
+          onChanged: (next) => setState(() {
+            // Keep the order picked; new ids go last.
+            _selected = [
+              for (final id in _selected)
+                if (next.contains(id)) id,
+              for (final id in next)
+                if (!_selected.contains(id)) id,
+            ];
+          }),
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          key: const Key('guided_continue'),
+          onPressed: _selected.isEmpty || _adding
+              ? null
+              : () => widget.onContinue(
+                  widget.answers.copyWith(
+                    personTagIds: _selected,
+                    peopleSeeded: true,
+                  ),
+                ),
+          child: const Text('Continue'),
+        ),
+      ],
+    );
+  }
+}
+
+/// "When do you want to follow up?"
+class GuidedFollowUpQuestion extends StatelessWidget {
+  const GuidedFollowUpQuestion({
+    super.key,
+    required this.quote,
+    required this.planningDay,
+    required this.onAnswer,
+  });
+
+  final String quote;
+  final DateTime planningDay;
+
+  /// A date, or null for "Don't remind me".
+  final ValueChanged<DateTime?> onAnswer;
+
+  Future<void> _pickDate(BuildContext context) async {
+    final first = DateTime(planningDay.year, planningDay.month, planningDay.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: first.add(const Duration(days: 1)),
+      firstDate: first,
+      lastDate: first.add(const Duration(days: 365)),
+    );
+    if (picked != null) {
+      onAnswer(DateTime(picked.year, picked.month, picked.day));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final loc = MaterialLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('When do you want to follow up?', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text('“$quote” comes back to you then.', style: theme.textTheme.bodySmall),
+        const SizedBox(height: 16),
+        for (final option in followUpOptions(planningDay))
+          GuidedChoiceRow(
+            key: Key('guided_follow_up_${option.label}'),
+            label: option.label,
+            subtitle: loc.formatMediumDate(option.date),
+            onTap: () => onAnswer(option.date),
+          ),
+        GuidedChoiceRow(
+          key: const Key('guided_follow_up_pick'),
+          label: 'Pick a date',
+          onTap: () => _pickDate(context),
+        ),
+        GuidedChoiceRow(
+          key: const Key('guided_follow_up_none'),
+          label: "Don't remind me",
+          onTap: () => onAnswer(null),
+        ),
+      ],
+    );
+  }
+}

@@ -76,6 +76,7 @@ class GuidedClarifyAnswers {
     this.estimateMinutes,
     this.energyLevel,
     this.personTagIds = const <String>[],
+    this.peopleSeeded = false,
     this.followUpDate,
     this.followUpAnswered = false,
     this.priority,
@@ -122,6 +123,10 @@ class GuidedClarifyAnswers {
   /// S13 — the People it is delegated to, in the order picked.
   final List<String> personTagIds;
 
+  /// The Capture's person hints were offered once; not offered again after
+  /// the user cleared them.
+  final bool peopleSeeded;
+
   /// S13's follow-up date, or null with [followUpAnswered] for "Don't remind
   /// me".
   final DateTime? followUpDate;
@@ -161,6 +166,7 @@ class GuidedClarifyAnswers {
     Object? estimateMinutes = _keep,
     Object? energyLevel = _keep,
     List<String>? personTagIds,
+    bool? peopleSeeded,
     Object? followUpDate = _keep,
     bool? followUpAnswered,
     Object? priority = _keep,
@@ -188,6 +194,7 @@ class GuidedClarifyAnswers {
         ? this.energyLevel
         : energyLevel as String?,
     personTagIds: personTagIds ?? this.personTagIds,
+    peopleSeeded: peopleSeeded ?? this.peopleSeeded,
     followUpDate: identical(followUpDate, _keep)
         ? this.followUpDate
         : followUpDate as DateTime?,

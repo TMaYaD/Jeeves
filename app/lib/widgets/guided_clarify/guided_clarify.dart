@@ -30,6 +30,7 @@ import 'guided_filed_screen.dart';
 import 'guided_clarify_dates.dart';
 import 'guided_me_questions.dart';
 import 'guided_outcome_questions.dart';
+import 'guided_someone_else_questions.dart';
 import 'guided_question_back.dart';
 
 const _kFileFailedMessage =
@@ -369,10 +370,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         );
       case GuidedQuestion.deferUntil:
         return GuidedDeferQuestion(
-          planningDay: planningDayOf(
-            ref.read(clockProvider)(),
-            ref.read(focusSessionPlanningSettingsProvider).planningTime,
-          ),
+          planningDay: _planningDay(),
           onDate: (date) => advance(
             _state.answers.copyWith(deferDate: date, someday: false),
             GuidedQuestion.estimates,
@@ -405,13 +403,31 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           onContinue: (answers) =>
               advance(answers, GuidedQuestion.anythingToAdd),
         );
-      // The questions after S9 arrive with the later steps.
       case GuidedQuestion.people:
+        return GuidedPeopleQuestion(
+          captureId: widget.captureId,
+          answers: _state.answers,
+          onContinue: (answers) => advance(answers, GuidedQuestion.followUp),
+        );
       case GuidedQuestion.followUp:
+        return GuidedFollowUpQuestion(
+          quote: _quote,
+          planningDay: _planningDay(),
+          onAnswer: (date) => advance(
+            _state.answers.copyWith(followUpDate: date, followUpAnswered: true),
+            GuidedQuestion.anythingToAdd,
+          ),
+        );
+      // S14 arrives with the next step.
       case GuidedQuestion.anythingToAdd:
         return const SizedBox.shrink();
     }
   }
+
+  DateTime _planningDay() => planningDayOf(
+    ref.read(clockProvider)(),
+    ref.read(focusSessionPlanningSettingsProvider).planningTime,
+  );
 
   /// What the step is: the next action, else the outcome.
   String get _quote => _state.answers.nextAction.isNotEmpty

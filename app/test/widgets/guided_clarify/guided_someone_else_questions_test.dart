@@ -1,0 +1,193 @@
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/clock_provider.dart';
+import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/widgets/clarify_retention.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
+
+import '../../test_helpers.dart';
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+}
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  late GtdDatabase db;
+  late ClarifyRetention retention;
+  setUp(() {
+    db = GtdDatabase(NativeDatabase.memory());
+    retention = ClarifyRetention();
+  });
+  tearDown(() => db.close());
+
+  Future<ProviderContainer> mountAtWho(
+    WidgetTester tester, {
+    GuidedQuestion at = GuidedQuestion.people,
+    GuidedClarifyAnswers answers = const GuidedClarifyAnswers(
+      outcome: 'Quote received',
+      nextAction: 'Ask for a quote',
+      who: GuidedWho.someoneElse,
+    ),
+  }) async {
+    final ts = DateTime.now();
+    await db.captureDao.insertCapture(
+      CapturesCompanion(
+        id: const Value('c1'),
+        title: const Value('quote from Sam'),
+        captureSource: const Value('manual'),
+        userId: const Value('local'),
+        createdAt: Value(ts),
+        updatedAt: Value(ts),
+      ),
+    );
+    retention.stashGuided(
+      'c1',
+      GuidedClarifyState(
+        answers: answers,
+        visited: [
+          GuidedQuestion.somethingToDo,
+          GuidedQuestion.outcome,
+          GuidedQuestion.who,
+          if (at == GuidedQuestion.followUp) GuidedQuestion.people,
+          at,
+        ],
+      ),
+    );
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => DateTime(2026, 12, 17, 12)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: GuidedClarify(captureId: 'c1', retention: retention),
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+    return container;
+  }
+
+  Future<GuidedClarifyState> leave(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    // Let the timers that dropping drift's streams schedule run out.
+    await tester.pump(const Duration(seconds: 1));
+    return retention.readGuided('c1')!;
+  }
+
+  FilledButton continueButton(WidgetTester tester) =>
+      tester.widget(find.byKey(const Key('guided_continue')));
+
+  testWidgets('Who? needs somebody before Continue', (tester) async {
+    await db.tagDao.createPersonTag('Sam', 'local');
+    await mountAtWho(tester);
+    expect(find.text('Who?'), findsOneWidget);
+    expect(find.text('Search or add a person'), findsOneWidget);
+    expect(continueButton(tester).onPressed, isNull);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+    expect(continueButton(tester).onPressed, isNotNull);
+  });
+
+  testWidgets('several people can be chosen and Back keeps them',
+      (tester) async {
+    final sam = await db.tagDao.createPersonTag('Sam', 'local');
+    final alex = await db.tagDao.createPersonTag('Alex', 'local');
+    final container = await mountAtWho(tester);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+    await tester.tap(find.text('Alex'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    expect(find.text('When do you want to follow up?'), findsOneWidget);
+    expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
+    await _settle(tester);
+    final state = await leave(tester);
+    expect(state.current, GuidedQuestion.people);
+    expect(state.answers.personTagIds, [sam, alex]);
+  });
+
+  testWidgets('a person the Capture was tagged with is preselected once',
+      (tester) async {
+    final sam = await db.tagDao.createPersonTag('Sam', 'local');
+    await db.captureDao.assignTagHint('c1', sam, 'local');
+    await mountAtWho(tester);
+    expect(continueButton(tester).onPressed, isNotNull);
+    final state = await leave(tester);
+    expect(state.answers.personTagIds, isEmpty); // not yet continued
+  });
+
+  testWidgets('a removed Person is not preselected (#1184)', (tester) async {
+    final sam = await db.tagDao.createPersonTag('Sam', 'local');
+    await db.captureDao.assignTagHint('c1', sam, 'local');
+    await db.captureDao.removeTagHint('c1', sam);
+    await mountAtWho(tester);
+    expect(continueButton(tester).onPressed, isNull);
+  });
+
+  for (final row in [
+    ('Tomorrow', DateTime(2026, 12, 18)),
+    ('In three days', DateTime(2026, 12, 20)),
+    ('Next week', DateTime(2026, 12, 21)),
+  ]) {
+    testWidgets('follow-up "${row.$1}" stores ${row.$2}', (tester) async {
+      await mountAtWho(
+        tester,
+        at: GuidedQuestion.followUp,
+        answers: const GuidedClarifyAnswers(
+          outcome: 'Quote received',
+          nextAction: 'Ask for a quote',
+          who: GuidedWho.someoneElse,
+          personTagIds: ['p1'],
+        ),
+      );
+      expect(find.text('“Ask for a quote” comes back to you then.'),
+          findsOneWidget);
+      await tester.tap(find.byKey(Key('guided_follow_up_${row.$1}')));
+      await tester.pump();
+      final state = await leave(tester);
+      expect(state.current, GuidedQuestion.anythingToAdd);
+      expect(state.answers.followUpDate, row.$2);
+      expect(state.answers.followUpAnswered, isTrue);
+    });
+  }
+
+  testWidgets("Don't remind me answers with no date", (tester) async {
+    await mountAtWho(
+      tester,
+      at: GuidedQuestion.followUp,
+      answers: const GuidedClarifyAnswers(
+        outcome: 'Quote received',
+        who: GuidedWho.someoneElse,
+        personTagIds: ['p1'],
+      ),
+    );
+    await tester.tap(find.byKey(const Key('guided_follow_up_none')));
+    await tester.pump();
+    final state = await leave(tester);
+    expect(state.answers.followUpDate, isNull);
+    expect(state.answers.followUpAnswered, isTrue);
+  });
+}
