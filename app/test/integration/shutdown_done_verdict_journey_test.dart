@@ -33,7 +33,9 @@ const _userId = 'local';
 const _nextStep = Key('shutdown_next_step');
 
 Future<void> _insertOutcome(GtdDatabase db, String id) async {
-  final now = DateTime.now();
+  // UTC, so every timestamp in the store is spelled the same way and the
+  // rows order by the instant they name.
+  final now = DateTime.now().toUtc();
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),
         title: Value('Outcome $id'),
@@ -43,7 +45,7 @@ Future<void> _insertOutcome(GtdDatabase db, String id) async {
         updatedAt: Value(now),
       ));
   await seedCurrentAction(db,
-      outcomeId: id, text: 'work on $id', userId: _userId);
+      outcomeId: id, text: 'work on $id', userId: _userId, createdAt: now);
 }
 
 /// Holds the first UPDATE of [holdTable] issued after [armed] is set until
@@ -267,35 +269,37 @@ void main() {
     testWidgets('records the Completion, groups it in the summary, and Close '
         'Day gives it no Disposition', (tester) async {
       await mount(tester);
+      try {
+        expect(find.text('Done'), findsOneWidget);
+        expect(find.text('Roll Over to Tomorrow'), findsOneWidget);
 
-      expect(find.text('Done'), findsOneWidget);
-      expect(find.text('Roll Over to Tomorrow'), findsOneWidget);
+        await openSheet(tester);
+        await tester.tap(find.text('Outcome achieved'));
+        await settleWithRealAsync(tester);
 
-      await openSheet(tester);
-      await tester.tap(find.text('Outcome achieved'));
-      await settleWithRealAsync(tester);
+        final state = container.read(eveningShutdownProvider);
+        expect(state.unfinishedNav.items!.map((t) => t.id), ['open']);
+        expect(state.dispositions.containsKey('finished'), isFalse);
+        expect((await todo(tester, 'finished')).doneAt, isNotNull);
+        expect((await actions(tester, 'finished')).single['role'], 'done');
 
-      final state = container.read(eveningShutdownProvider);
-      expect(state.unfinishedNav.items!.map((t) => t.id), ['open']);
-      expect(state.dispositions.containsKey('finished'), isFalse);
-      expect((await todo(tester, 'finished')).doneAt, isNotNull);
-      expect((await actions(tester, 'finished')).single['role'], 'done');
+        // Back crosses to the summary, which groups the achieved task.
+        await tester.tap(find.text('Back'));
+        await settleWithRealAsync(tester);
+        expect(container.read(eveningShutdownProvider).currentStep, 0);
+        expect(find.text('COMPLETED TODAY (1)'), findsOneWidget);
+        expect(find.text('Outcome finished'), findsOneWidget);
 
-      // Back crosses to the summary, which groups the achieved task.
-      await tester.tap(find.text('Back'));
-      await settleWithRealAsync(tester);
-      expect(container.read(eveningShutdownProvider).currentStep, 0);
-      expect(find.text('COMPLETED TODAY (1)'), findsOneWidget);
-      expect(find.text('Outcome finished'), findsOneWidget);
+        await tester.tap(find.byKey(_nextStep));
+        await settleWithRealAsync(tester);
+        await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
+        await closeDay(tester);
 
-      await tester.tap(find.byKey(_nextStep));
-      await settleWithRealAsync(tester);
-      await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
-      await closeDay(tester);
-
-      expect(await disposition(tester, 'open'), 'rollover');
-      expect(await disposition(tester, 'finished'), isNull);
-      await unmount(tester);
+        expect(await disposition(tester, 'open'), 'rollover');
+        expect(await disposition(tester, 'finished'), isNull);
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
@@ -303,24 +307,27 @@ void main() {
     testWidgets('completes the Action, queues the typed one, and rolls over',
         (tester) async {
       await mount(tester);
-      await openSheet(tester);
-      await tester.tap(find.text('More to do…'));
-      await settleWithRealAsync(tester);
-      await tester.enterText(find.byType(TextField).last, 'send the draft');
-      await tester.tap(find.text('Save'));
-      await settleWithRealAsync(tester);
+      try {
+        await openSheet(tester);
+        await tester.tap(find.text('More to do…'));
+        await settleWithRealAsync(tester);
+        await tester.enterText(find.byType(TextField).last, 'send the draft');
+        await tester.tap(find.text('Save'));
+        await settleWithRealAsync(tester);
 
-      final rows = await actions(tester, 'only');
-      expect(rows.first['role'], 'done', reason: 'not superseded');
-      expect(rows.last, {'role': 'current', 'text': 'send the draft'});
-      final row = await todo(tester, 'only');
-      expect(row.intent, 'next');
-      expect(row.doneAt, isNull);
+        final rows = await actions(tester, 'only');
+        expect(rows.first['role'], 'done', reason: 'not superseded');
+        expect(rows.last, {'role': 'current', 'text': 'send the draft'});
+        final row = await todo(tester, 'only');
+        expect(row.intent, 'next');
+        expect(row.doneAt, isNull);
 
-      // Only task: the ritual went straight to Close Day.
-      await closeDay(tester);
-      expect(await disposition(tester, 'only'), 'rollover');
-      await unmount(tester);
+        // Only task: the ritual went straight to Close Day.
+        await closeDay(tester);
+        expect(await disposition(tester, 'only'), 'rollover');
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
@@ -328,22 +335,25 @@ void main() {
     testWidgets('tags the person, stays on Next, and leaves at close',
         (tester) async {
       await mount(tester);
-      await openSheet(tester);
-      await tester.tap(find.text('Waiting on someone…'));
-      await settleWithRealAsync(tester);
-      await tester.tap(find.text('Alice'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
-      await settleWithRealAsync(tester);
+      try {
+        await openSheet(tester);
+        await tester.tap(find.text('Waiting on someone…'));
+        await settleWithRealAsync(tester);
+        await tester.tap(find.text('Alice'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+        await settleWithRealAsync(tester);
 
-      final tagIds = await tester
-          .runAsync(() => db.todoDao.getPersonTagIdsForTodo('only'));
-      expect(tagIds, contains('alice'));
-      expect((await todo(tester, 'only')).intent, 'next');
+        final tagIds = await tester
+            .runAsync(() => db.todoDao.getPersonTagIdsForTodo('only'));
+        expect(tagIds, contains('alice'));
+        expect((await todo(tester, 'only')).intent, 'next');
 
-      await closeDay(tester);
-      expect(await disposition(tester, 'only'), 'leave');
-      await unmount(tester);
+        await closeDay(tester);
+        expect(await disposition(tester, 'only'), 'leave');
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
@@ -351,25 +361,28 @@ void main() {
     testWidgets('moves to Someday and Close Day does not re-stamp it',
         (tester) async {
       await mount(tester);
-      await openSheet(tester);
-      await tester.tap(find.descendant(
-        of: find.byType(ReclarifyPromptSheet),
-        matching: find.text('Defer'),
-      ));
-      await settleWithRealAsync(tester);
-      await tester.tap(find.byKey(const Key('defer_chooser_someday')));
-      await settleWithRealAsync(tester);
+      try {
+        await openSheet(tester);
+        await tester.tap(find.descendant(
+          of: find.byType(ReclarifyPromptSheet),
+          matching: find.text('Defer'),
+        ));
+        await settleWithRealAsync(tester);
+        await tester.tap(find.byKey(const Key('defer_chooser_someday')));
+        await settleWithRealAsync(tester);
 
-      final before = await todo(tester, 'only');
-      expect(before.intent, 'maybe');
-      expect(before.lastClarifiedAt, isNotNull);
+        final before = await todo(tester, 'only');
+        expect(before.intent, 'maybe');
+        expect(before.lastClarifiedAt, isNotNull);
 
-      await closeDay(tester);
-      expect(await disposition(tester, 'only'), 'leave');
-      final after = await todo(tester, 'only');
-      expect(after.intent, 'maybe');
-      expect(after.lastClarifiedAt, before.lastClarifiedAt);
-      await unmount(tester);
+        await closeDay(tester);
+        expect(await disposition(tester, 'only'), 'leave');
+        final after = await todo(tester, 'only');
+        expect(after.intent, 'maybe');
+        expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
@@ -379,48 +392,51 @@ void main() {
         'next plan when the time does not open that day', (tester) async {
       // Monday 23 November 2026: the next plan is for Tuesday.
       await mount(tester, clock: DateTime(2026, 11, 23, 20));
-      await openSheet(tester);
+      try {
+        await openSheet(tester);
 
-      await tester.tap(find.descendant(
-        of: find.byType(ReclarifyPromptSheet),
-        matching: find.text('Defer'),
-      ));
-      await settleWithRealAsync(tester);
-      await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
-      await settleWithRealAsync(tester);
+        await tester.tap(find.descendant(
+          of: find.byType(ReclarifyPromptSheet),
+          matching: find.text('Defer'),
+        ));
+        await settleWithRealAsync(tester);
+        await tester.tap(find.byKey(const Key('defer_chooser_time_context')));
+        await settleWithRealAsync(tester);
 
-      // The next Action is named: a blank one cannot be saved here.
-      await tester.enterText(
-        find.descendant(
-          of: find.byType(NextActionDialog),
-          matching: find.byType(TextField),
-        ),
-        'Send the draft',
-      );
-      // The Save button follows the text, so let the dialog rebuild before
-      // tapping it.
-      await tester.pump();
-      await tester.tap(find.text('Save'));
-      await settleWithRealAsync(tester);
+        // The next Action is named: a blank one cannot be saved here.
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(NextActionDialog),
+            matching: find.byType(TextField),
+          ),
+          'Send the draft',
+        );
+        // The Save button follows the text, so let the dialog rebuild before
+        // tapping it.
+        await tester.pump();
+        await tester.tap(find.text('Save'));
+        await settleWithRealAsync(tester);
 
-      // Thursday — the next plan is for Tuesday, so this work is left out.
-      await tester.tap(find.byKey(const Key('time_context_day_4')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('time_context_save')));
-      await settleWithRealAsync(tester);
+        // Thursday — the next plan is for Tuesday, so this work is left out.
+        await tester.tap(find.byKey(const Key('time_context_day_4')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('time_context_save')));
+        await settleWithRealAsync(tester);
 
-      final after = await todo(tester, 'only');
-      expect(after.intent, 'next');
-      expect(after.lastClarifiedAt, isNotNull);
-      final action = (await tester.runAsync(
-          () => db.actionDao.getCurrentAction('only')))!;
-      expect(action.actionText, 'Send the draft');
-      expect(action.timeContext, '{"days":[4]}');
+        final after = await todo(tester, 'only');
+        expect(after.intent, 'next');
+        expect(after.lastClarifiedAt, isNotNull);
+        final action = (await tester.runAsync(
+            () => db.actionDao.getCurrentAction('only')))!;
+        expect(action.actionText, 'Send the draft');
+        expect(action.timeContext, '{"days":[4]}');
 
-      await closeDay(tester);
-      expect(await disposition(tester, 'only'), 'leave',
-          reason: 'its time does not open on the day the next plan is for');
-      await unmount(tester);
+        await closeDay(tester);
+        expect(await disposition(tester, 'only'), 'leave',
+            reason: 'its time does not open on the day the next plan is for');
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
@@ -430,18 +446,21 @@ void main() {
         'whose time does not is left out', (tester) async {
       // Monday 23 November 2026: the next plan is for Tuesday.
       await mount(tester, clock: DateTime(2026, 11, 23, 20));
-      await openSheet(tester);
+      try {
+        await openSheet(tester);
 
-      await tester.tap(find.text('More to do\u2026'));
-      await settleWithRealAsync(tester);
-      // The planned queue is offered, and its head is promoted.
-      await tester.tap(find.text('Send the draft'));
-      await settleWithRealAsync(tester);
+        await tester.tap(find.text('More to do\u2026'));
+        await settleWithRealAsync(tester);
+        // The planned queue is offered, and its head is promoted.
+        await tester.tap(find.text('Send the draft'));
+        await settleWithRealAsync(tester);
 
-      await closeDay(tester);
-      expect(await disposition(tester, 'only'), 'leave',
-          reason: 'its time does not open on the day the next plan is for');
-      await unmount(tester);
+        await closeDay(tester);
+        expect(await disposition(tester, 'only'), 'leave',
+            reason: 'its time does not open on the day the next plan is for');
+      } finally {
+        await unmount(tester);
+      }
     });
   }, stage: (db) async {
     await _stageQueuedActionWithWindow(db, weekday: DateTime.wednesday);
@@ -450,16 +469,19 @@ void main() {
   scenario('More to do\u2026 with a time that opens tomorrow', ['only'], () {
     testWidgets('the work carries over', (tester) async {
       await mount(tester, clock: DateTime(2026, 11, 23, 20));
-      await openSheet(tester);
+      try {
+        await openSheet(tester);
 
-      await tester.tap(find.text('More to do\u2026'));
-      await settleWithRealAsync(tester);
-      await tester.tap(find.text('Send the draft'));
-      await settleWithRealAsync(tester);
+        await tester.tap(find.text('More to do\u2026'));
+        await settleWithRealAsync(tester);
+        await tester.tap(find.text('Send the draft'));
+        await settleWithRealAsync(tester);
 
-      await closeDay(tester);
-      expect(await disposition(tester, 'only'), 'rollover');
-      await unmount(tester);
+        await closeDay(tester);
+        expect(await disposition(tester, 'only'), 'rollover');
+      } finally {
+        await unmount(tester);
+      }
     });
   }, stage: (db) async {
     await _stageQueuedActionWithWindow(db, weekday: DateTime.tuesday);
@@ -469,25 +491,28 @@ void main() {
     testWidgets('keeps the card and every choice; the Action stays done',
         (tester) async {
       await mount(tester);
-      await openSheet(tester);
+      try {
+        await openSheet(tester);
 
-      // System back closes the sheet, not the ritual step.
-      await tester.binding.handlePopRoute();
-      await settleWithRealAsync(tester);
+        // System back closes the sheet, not the ritual step.
+        await tester.binding.handlePopRoute();
+        await settleWithRealAsync(tester);
 
-      expect(find.text('Outcome achieved'), findsNothing);
-      final state = container.read(eveningShutdownProvider);
-      expect(state.currentStep, 1);
-      expect(state.unfinishedNav.items!.map((t) => t.id), ['only']);
-      expect(state.dispositions, isEmpty);
-      expect(find.text('Done'), findsOneWidget);
-      expect(find.text('Roll Over to Tomorrow'), findsOneWidget);
+        expect(find.text('Outcome achieved'), findsNothing);
+        final state = container.read(eveningShutdownProvider);
+        expect(state.currentStep, 1);
+        expect(state.unfinishedNav.items!.map((t) => t.id), ['only']);
+        expect(state.dispositions, isEmpty);
+        expect(find.text('Done'), findsOneWidget);
+        expect(find.text('Roll Over to Tomorrow'), findsOneWidget);
 
-      final row = await todo(tester, 'only');
-      expect(row.doneAt, isNull);
-      expect(row.lastClarifiedAt, isNull);
-      expect((await actions(tester, 'only')).single['role'], 'done');
-      await unmount(tester);
+        final row = await todo(tester, 'only');
+        expect(row.doneAt, isNull);
+        expect(row.lastClarifiedAt, isNull);
+        expect((await actions(tester, 'only')).single['role'], 'done');
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
@@ -495,45 +520,48 @@ void main() {
     testWidgets('the landed Completion still clears an earlier Roll Over',
         (tester) async {
       await mount(tester);
-      // Roll Over a, move on to b, come Back to a: the Roll Over is held.
-      await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
-      await settleWithRealAsync(tester);
-      await tester.tap(find.text('Back'));
-      await settleWithRealAsync(tester);
-      expect(container.read(eveningShutdownProvider).dispositions['a'],
-          'rollover');
+      try {
+        // Roll Over a, move on to b, come Back to a: the Roll Over is held.
+        await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
+        await settleWithRealAsync(tester);
+        await tester.tap(find.text('Back'));
+        await settleWithRealAsync(tester);
+        expect(container.read(eveningShutdownProvider).dispositions['a'],
+            'rollover');
 
-      await openSheet(tester);
-      // Hold the real Completion write at the store, then dismiss the sheet
-      // while it is provably pending: dismissal precedes commit by construction.
-      hold.armed = true;
-      await tester.tap(find.text('Outcome achieved'));
-      await tester.runAsync(() => hold.reached.future
-          .timeout(const Duration(seconds: 10)));
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('Outcome achieved'), findsNothing);
-      // The store is not read here: the held write sits inside a transaction
-      // that owns the connection, so a read would queue behind it. The gate
-      // itself proves the write is uncommitted; the unchanged Roll Over below
-      // proves the ritual has not been told about a verdict yet.
-      expect(container.read(eveningShutdownProvider).dispositions['a'],
-          'rollover');
+        await openSheet(tester);
+        // Hold the real Completion write at the store, then dismiss the sheet
+        // while it is provably pending: dismissal precedes commit by construction.
+        hold.armed = true;
+        await tester.tap(find.text('Outcome achieved'));
+        await tester.runAsync(() => hold.reached.future
+            .timeout(const Duration(seconds: 10)));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Outcome achieved'), findsNothing);
+        // The store is not read here: the held write sits inside a transaction
+        // that owns the connection, so a read would queue behind it. The gate
+        // itself proves the write is uncommitted; the unchanged Roll Over below
+        // proves the ritual has not been told about a verdict yet.
+        expect(container.read(eveningShutdownProvider).dispositions['a'],
+            'rollover');
 
-      // Let the write land. The verdict must still reach the ritual state.
-      hold.release();
-      await settleWithRealAsync(tester);
-      expect((await todo(tester, 'a')).doneAt, isNotNull);
-      final state = container.read(eveningShutdownProvider);
-      expect(state.dispositions.containsKey('a'), isFalse);
-      expect(state.unfinishedNav.items!.map((t) => t.id), ['b']);
+        // Let the write land. The verdict must still reach the ritual state.
+        hold.release();
+        await settleWithRealAsync(tester);
+        expect((await todo(tester, 'a')).doneAt, isNotNull);
+        final state = container.read(eveningShutdownProvider);
+        expect(state.dispositions.containsKey('a'), isFalse);
+        expect(state.unfinishedNav.items!.map((t) => t.id), ['b']);
 
-      // Finish the ritual: the achieved Outcome gets no Disposition row.
-      await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
-      await closeDay(tester);
-      expect(await disposition(tester, 'a'), isNull);
-      expect(await disposition(tester, 'b'), 'rollover');
-      await unmount(tester);
+        // Finish the ritual: the achieved Outcome gets no Disposition row.
+        await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
+        await closeDay(tester);
+        expect(await disposition(tester, 'a'), isNull);
+        expect(await disposition(tester, 'b'), 'rollover');
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
@@ -543,65 +571,70 @@ void main() {
         "the landed Completion leaves the next card's minutes alone",
         (tester) async {
       await mount(tester);
+      try {
+        // The user holds 15 minutes with B's Disposition.
+        await _tapVisible(tester, find.byKey(const Key('logged_time_quick_15')));
+        await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
+        await settleWithRealAsync(tester);
+        expect(container.read(eveningShutdownProvider).unfinishedNav.current?.id,
+            'a');
 
-      // The user holds 15 minutes with B's Disposition.
-      await _tapVisible(tester, find.byKey(const Key('logged_time_quick_15')));
-      await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
-      await settleWithRealAsync(tester);
-      expect(container.read(eveningShutdownProvider).unfinishedNav.current?.id,
-          'a');
+        // On A: type 40 minutes and press Done. The Completion write is held
+        // open at the store, so the card on screen is A's while it is pending.
+        await tester.ensureVisible(find.byKey(const Key('logged_time_field')));
+        await tester.enterText(find.byKey(const Key('logged_time_field')), '40');
+        hold.holdTable = 'actions';
+        hold.armed = true;
+        await _tapVisible(tester, find.text('Done'));
+        await tester.runAsync(() =>
+            hold.reached.future.timeout(const Duration(seconds: 10)));
 
-      // On A: type 40 minutes and press Done. The Completion write is held
-      // open at the store, so the card on screen is A's while it is pending.
-      await tester.ensureVisible(find.byKey(const Key('logged_time_field')));
-      await tester.enterText(find.byKey(const Key('logged_time_field')), '40');
-      hold.holdTable = 'actions';
-      hold.armed = true;
-      await _tapVisible(tester, find.text('Done'));
-      await tester.runAsync(() =>
-          hold.reached.future.timeout(const Duration(seconds: 10)));
+        // The user presses Back while the write is under way: the cursor
+        // lands on B, which shows the 15 minutes held with its Disposition.
+        await tester.tap(find.text('Back'));
+        await settleWithRealAsync(tester);
+        expect(container.read(eveningShutdownProvider).unfinishedNav.current?.id,
+            'b');
+        expect(_fieldText(tester), '15',
+            reason: "B's minutes are held with B's Disposition");
 
-      // The user presses Back while the write is under way: the cursor
-      // lands on B, which shows the 15 minutes held with its Disposition.
-      await tester.tap(find.text('Back'));
-      await settleWithRealAsync(tester);
-      expect(container.read(eveningShutdownProvider).unfinishedNav.current?.id,
-          'b');
-      expect(_fieldText(tester), '15',
-          reason: "B's minutes are held with B's Disposition");
+        // Let the write land. The card on screen keeps its minutes: the Done
+        // wrote A's minutes, and B's are not its to take.
+        hold.release();
+        await settleWithRealAsync(tester);
+        expect(_fieldText(tester), '15',
+            reason: "the Done that landed wrote A's minutes, not B's");
 
-      // Let the write land. The card on screen keeps its minutes: the Done
-      // wrote A's minutes, and B's are not its to take.
-      hold.release();
-      await settleWithRealAsync(tester);
-      expect(_fieldText(tester), '15',
-          reason: "the Done that landed wrote A's minutes, not B's");
-
-      // The verdict sheet floats for A; dismiss it. B keeps its minutes.
-      await tester.binding.handlePopRoute();
-      await settleWithRealAsync(tester);
-      expect(
-        container
-            .read(eveningShutdownProvider)
-            .heldLoggedMinutesByOutcomeId['b'],
-        15,
-        reason: "B's minutes are held with the choice the user made for B",
-      );
-      await unmount(tester);
+        // The verdict sheet floats for A; dismiss it. B keeps its minutes.
+        await tester.binding.handlePopRoute();
+        await settleWithRealAsync(tester);
+        expect(
+          container
+              .read(eveningShutdownProvider)
+              .heldLoggedMinutesByOutcomeId['b'],
+          15,
+          reason: "B's minutes are held with the choice the user made for B",
+        );
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 
   scenario('Single task achieved', ['only'], () {
     testWidgets('advances the ritual straight to Close Day', (tester) async {
       await mount(tester);
-      await openSheet(tester);
-      await tester.tap(find.text('Outcome achieved'));
-      await settleWithRealAsync(tester);
+      try {
+        await openSheet(tester);
+        await tester.tap(find.text('Outcome achieved'));
+        await settleWithRealAsync(tester);
 
-      expect(container.read(eveningShutdownProvider).currentStep, 2);
-      await closeDay(tester);
-      expect(await disposition(tester, 'only'), isNull);
-      await unmount(tester);
+        expect(container.read(eveningShutdownProvider).currentStep, 2);
+        await closeDay(tester);
+        expect(await disposition(tester, 'only'), isNull);
+      } finally {
+        await unmount(tester);
+      }
     });
   });
 }
