@@ -34,6 +34,18 @@ ProviderContainer _container(GtdDatabase db) => ProviderContainer(
 Future<String> _openSessionWith(GtdDatabase db, List<String> taskIds) =>
     db.focusSessionDao.openSession(userId: _uid, taskIds: taskIds);
 
+/// The Outcomes carrying [title].
+Future<List<Todo>> _outcomesTitled(GtdDatabase db, String title) async =>
+    (await db.select(db.todos).get())
+        .where((outcome) => outcome.title == title)
+        .toList();
+
+/// The Captures carrying [title].
+Future<List<Capture>> _capturesTitled(GtdDatabase db, String title) async =>
+    (await db.select(db.captures).get())
+        .where((capture) => capture.title == title)
+        .toList();
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -212,7 +224,8 @@ void main() {
           reason: 'the stint belonged to the session that was closed before');
     });
 
-    test('a retried closeDay makes no second Outcome', () async {
+    test('a refused close writes no Outcome, and a retry writes none either',
+        () async {
       // An Outcome with no Action and no title: there is nothing to put the
       // minutes on, and none can be minted for it. Its stint refuses the
       // close, which is the failure the retry has to survive.
@@ -237,17 +250,50 @@ void main() {
       expect((await db.focusSessionDao.getSessionById(sessionId))!.endedAt,
           isNull);
 
-      // The first attempt made the Outcome before the close refused, so the
-      // second attempt must not make another one.
+      // The close rolled back, and the Outcome the user typed with it: a
+      // refusal leaves nothing behind, so the user is not left with an
+      // Outcome they asked for and then took back.
+      expect(await _outcomesTitled(db, 'Call the plumber'), isEmpty);
+      expect(await _capturesTitled(db, 'Call the plumber'), isEmpty);
+
+      // The retry refuses the same way, and leaves nothing behind either.
       await expectLater(
         notifier.closeDay(),
         throwsA(isA<ManualTimeLogRefused>()),
       );
 
-      final outcomes = await db.select(db.todos).get();
-      expect(outcomes.where((o) => o.title == 'Call the plumber'), hasLength(1));
-      final captures = await db.select(db.captures).get();
-      expect(captures.where((c) => c.title == 'Call the plumber'), hasLength(1));
+      expect(await _outcomesTitled(db, 'Call the plumber'), isEmpty);
+      expect(await _capturesTitled(db, 'Call the plumber'), isEmpty);
+    });
+
+    test('an all-done close that refuses writes no Outcome', () async {
+      // An Outcome on the Review surface that is not finished: the all-done
+      // close has no review to give it, so it refuses.
+      final now = DateTime.now();
+      await db.into(db.todos).insert(TodosCompanion(
+            id: const Value('A'),
+            title: const Value('Task A'),
+            intent: const Value('next'),
+            userId: const Value(_uid),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ));
+      await _openSessionWith(db, ['A']);
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      await notifier.holdNewOutcomeTime('Call the plumber', 45);
+
+      final close = await notifier.closeAfterAllDone(closingDayNow());
+
+      expect(close.closed, isFalse);
+      expect(await db.focusSessionDao.getActiveSession(), isNotNull,
+          reason: 'the session is still open: the close refused');
+      expect(await _outcomesTitled(db, 'Call the plumber'), isEmpty,
+          reason: 'the refused close rolled the creation back with it');
+      expect(await _capturesTitled(db, 'Call the plumber'), isEmpty);
+      expect(await db.select(db.timeLogs).get(), isEmpty);
+      expect(container.read(eveningShutdownProvider).heldNewOutcomeTimes,
+          hasLength(1),
+          reason: 'the typed title is still held for a close that can finish');
     });
 
     test('closeAfterAllDone with only a typed entry closes and writes',

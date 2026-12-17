@@ -169,8 +169,8 @@ duplicated into each Trigger.
   until Close Day.
 - **A title that names no Outcome.** The picker offers it as **New Outcome
   "‹title›"** below the matches, when no open Outcome carries it. At Close Day
-  it becomes an Outcome: a Capture clarified at once into one on Next, its
-  current Action the title. Its minutes are written like the others'.
+  it becomes an Outcome: a Capture clarified into one on Next, its current
+  Action the title. A refused close makes none; the title stays held.
 - **Answering.** "No" ends the question; the ritual goes on to the habit step
   or Close Day. The question stays up while entries are held, and an entry can
   be taken back.

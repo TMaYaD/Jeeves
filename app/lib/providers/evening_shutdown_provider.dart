@@ -1203,35 +1203,46 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       // The Outcomes the user typed at the "anything else" question become
       // real ones first: the close then logs their time against them, the
       // way it logs time against an Outcome that already existed.
-      final newOutcomeMinutes =
-          await _createHeldNewOutcomes(session.id, now: now);
+      //
+      // The creation and the close are one transaction. A close that
+      // refuses — the Review surface holds an Outcome that is not finished,
+      // so it has no review to give — rolls the creation back with it: the
+      // user is not left with an Outcome they asked for and then took back,
+      // and the held entry stays held for a close that can finish.
+      final (newOutcomeMinutes, result) = await _db.capturing(() async {
+        final newOutcomeMinutes =
+            await _createHeldNewOutcomes(session.id, now: now);
 
-      final result = await _db.focusSessionDao.reviewAndCloseSession(
-        sessionId: session.id,
-        // Explicit last: a Disposition the user actually tapped always wins
-        // over a derived one, never the reverse.
-        dispositions: dispositions,
-        // The times chosen with those Dispositions, written in the same
-        // transaction as the Dispositions themselves.
-        deferredTimes: state.deferredTimes,
-        // The durations typed with those Dispositions, written the same way.
-        loggedMinutes: chosenLoggedMinutes,
-        // The time the user stated they spent on Outcomes that are not on
-        // the Plan: one closed stint each, written in the same transaction
-        // as the Disposition it carries — and only the stints held against
-        // this session, so one day's work never lands on another's session.
-        // The Outcomes the user typed a title for are among them: they were
-        // made just above, so their stints are written the same way.
-        offPlanLoggedMinutes: {
-          ..._offPlanMinutesFor(session.id),
-          ...newOutcomeMinutes,
-        },
-        // A close that has no review to give can only close a session whose
-        // Review surface holds nothing unfinished, and the check belongs
-        // inside the transaction that closes the session.
-        requireCompletedSurface: requireCompletedSurface,
-        now: now,
-      );
+        final result = await _db.focusSessionDao.reviewAndCloseSession(
+          sessionId: session.id,
+          // Explicit last: a Disposition the user actually tapped always
+          // wins over a derived one, never the reverse.
+          dispositions: dispositions,
+          // The times chosen with those Dispositions, written in the same
+          // transaction as the Dispositions themselves.
+          deferredTimes: state.deferredTimes,
+          // The durations typed with those Dispositions, written the same
+          // way.
+          loggedMinutes: chosenLoggedMinutes,
+          // The time the user stated they spent on Outcomes that are not on
+          // the Plan: one closed stint each, written in the same transaction
+          // as the Disposition it carries — and only the stints held against
+          // this session, so one day's work never lands on another's
+          // session. The Outcomes the user typed a title for are among
+          // them: they were made just above, so their stints are written the
+          // same way.
+          offPlanLoggedMinutes: {
+            ..._offPlanMinutesFor(session.id),
+            ...newOutcomeMinutes,
+          },
+          // A close that has no review to give can only close a session
+          // whose Review surface holds nothing unfinished, and the check
+          // belongs inside the transaction that closes the session.
+          requireCompletedSurface: requireCompletedSurface,
+          now: now,
+        );
+        return (newOutcomeMinutes, result);
+      });
       // A duration that had nowhere to go was not written: the Outcome is
       // gone, or it was completed on another device, or it carries no Action
       // to hold the stint. The review is saved, but not whole.
