@@ -20,9 +20,12 @@
 # docs/TESTING.md for the two that were fixed that way.
 #
 # Note this cannot rescue a hung isolate. A test blocked on real I/O inside
-# `FakeAsync` never lets any timeout fire, whatever it is set to. Awaiting a
-# single-subscription stream controller's `close()` is such a block when the
-# done event cannot arrive: no listener, or a paused subscription, as
+# `FakeAsync` never lets any timeout fire, whatever it is set to, and that
+# includes the budget below: `flutter_test_config.dart` hands it to the
+# binding, because `testWidgets` would otherwise carry Flutter's own
+# ten-minute default and an explicit test-level timeout beats this file.
+# Awaiting a single-subscription stream controller's `close()` is such a block
+# when the done event cannot arrive: no listener, or a paused subscription, as
 # Riverpod leaves it when the last listener goes. A cancelled subscription
 # completes that future at once. Await it inside the `runAsync` block that
 # disposes the container: the fake zone's microtask queue is flushed only by
