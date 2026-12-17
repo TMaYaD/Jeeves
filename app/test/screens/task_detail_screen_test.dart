@@ -35,6 +35,7 @@ import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/app_title_bar_test_helpers.dart';
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -327,6 +328,7 @@ void main() {
 
       await tester.tap(find.widgetWithText(ListTile, 'Next'));
       await tester.pumpAndSettle();
+      await drainRealAsync(tester);
       final updated = await db.todoDao.getTodo('maybe1');
       expect(updated!.intent, 'next');
     });
@@ -835,6 +837,7 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, 'Restore to Next'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('rt2');
       expect(row, isNotNull, reason: 'restore never deletes the row (AC 4)');
       expect(row!.intent, 'next');
@@ -867,6 +870,7 @@ void main() {
           .tap(find.widgetWithText(ListTile, 'Restore to Someday/Maybe'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('rt3');
       expect(row, isNotNull, reason: 'restore never deletes the row (AC 4)');
       expect(row!.intent, 'maybe');
@@ -897,6 +901,7 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, 'Restore'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('rt4');
       expect(row!.intent, 'next');
       expect(row.doneAt, isNull);

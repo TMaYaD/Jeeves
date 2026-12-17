@@ -22,6 +22,7 @@ import 'package:jeeves/utils/snapshot_nav.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 
+import '../../../helpers/settle.dart';
 import '../../../test_helpers.dart';
 
 const _userId = 'local';
@@ -320,6 +321,7 @@ void main() {
       expect(advances, 1);
 
       // The routed write hit the DB.
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('t1');
       expect(row?.intent, 'trash');
     });
@@ -547,6 +549,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Dialog wrote the phrase and applied the routing.
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('t2');
       expect(row?.intent, 'next');
       expect((await db.actionDao.getCurrentAction('t2'))?.actionText,
@@ -594,6 +597,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('t1');
       expect(row?.intent, 'next',
           reason: 'a blank Save still resolves the item to Next');
@@ -633,6 +637,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('t1');
       expect(row?.intent, 'maybe');
       expect(await db.actionDao.getCurrentAction('t1'), isNull);

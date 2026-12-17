@@ -22,6 +22,7 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/steps/task_review_step.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 
+import '../../../helpers/settle.dart';
 import '../../../test_helpers.dart';
 
 const _userId = 'local';
@@ -117,6 +118,7 @@ void main() {
       expect(find.text('Call the dentist'), findsNothing);
 
       // Resolved: routed to Next, clarified, stamped.
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('r1');
       expect(row?.intent, 'next');
       expect(row?.lastClarifiedAt, isNotNull);
@@ -137,12 +139,14 @@ void main() {
       );
 
       await _enterReviewStep(tester, db);
+      await drainRealAsync(tester);
       expect(await db.todoDao.getNeedsReview(actionlessReviewCutoff: actionlessGateOpenCutoff), hasLength(1));
 
       await _openNextActionDialog(tester);
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect(await db.todoDao.getNeedsReview(actionlessReviewCutoff: actionlessGateOpenCutoff), isEmpty,
           reason: 'the Actionless branch of _needsReviewWhere has no freshness '
               'gate, so an item left Actionless would re-surface on the same '
@@ -167,6 +171,7 @@ void main() {
       // Still on the same item.
       expect(find.text('Call the dentist'), findsOneWidget);
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('r1');
       expect(row?.lastClarifiedAt, isNull,
           reason: 'cancel writes nothing at all');
@@ -204,6 +209,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Renew the parking permit'), findsOneWidget);
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('r1'))?.actionText,
           'Look up the surgery number',
           reason: 'a typed phrase always wins over the title fallback');
@@ -266,6 +272,7 @@ void main() {
       await tester.tap(find.text('Outline the sections'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('r1'))?.actionText,
           'Outline the sections');
       expect(await db.actionDao.getPlannedActions('r1'), isEmpty);
