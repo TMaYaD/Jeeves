@@ -463,9 +463,9 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// Plan first, in the order given, so the new Outcome lands last and the
   /// ticks are not silently dropped. Each tick is re-read here, inside the
   /// transaction: the user ticked it before the create screen was open, and
-  /// an Outcome that is done by now does not belong on the Plan. Such a tick
-  /// is named in [omittedTaskIds], so the caller can say what did not join
-  /// rather than lose it quietly.
+  /// an Outcome that is done or thrown away by now does not belong on the
+  /// Plan. Such a tick is named in [omittedTaskIds], so the caller can say
+  /// what did not join rather than lose it quietly.
   ///
   /// Throws [ArgumentError] for a blank title and [StateError] for a session
   /// that is not open, writing nothing in either case.
@@ -517,9 +517,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         final ticked = await (select(todos)
               ..where((t) => t.id.equals(taskId)))
             .getSingleOrNull();
-        if (ticked == null || ticked.doneAt != null) {
-          // The tick has gone stale: the Outcome is done, or gone. The Plan
-          // does not take a finished Outcome, so it is left off and named.
+        if (ticked == null ||
+            ticked.doneAt != null ||
+            ticked.intent == 'trash') {
+          // The tick has gone stale: the Outcome is done, thrown away, or
+          // gone. The Plan does not take such an Outcome, so it is left off
+          // and named.
           omittedTaskIds.add(taskId);
           continue;
         }

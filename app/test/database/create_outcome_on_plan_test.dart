@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/new_outcome_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
+import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/ids.dart' show focusSessionTaskIdFor;
@@ -236,6 +237,32 @@ void main() {
           .get();
       expect(rows.map((r) => r.taskId), ['a', created.outcomeId],
           reason: 'the Plan does not take a finished Outcome');
+    });
+
+    test('leaves off a ticked Outcome that was thrown away by the time it '
+        'runs', () async {
+      await _insertTodo(db, id: 'a', title: 'A');
+      await _insertTodo(db, id: 'b', title: 'B');
+      final sessionId = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['a']);
+      // The Outcome is thrown away while the user is away in the create
+      // state, so it is no longer on offer.
+      await db.todoDao.applyRouting('b', to: RoutingKind.trash, now: at);
+
+      final created = await db.focusSessionDao.createOutcomeOnPlan(
+        sessionId: sessionId,
+        draft: const NewOutcomeDraft(title: 'Book the dentist'),
+        alsoAddTaskIds: ['b'],
+        now: at,
+      );
+
+      expect(created.omittedTaskIds, ['b'],
+          reason: 'the stale tick is named, not lost quietly');
+      final rows = await (db.select(db.focusSessionTasks)
+            ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+          .get();
+      expect(rows.map((r) => r.taskId), ['a', created.outcomeId],
+          reason: 'the Plan does not take a thrown-away Outcome');
     });
 
     test('names a ticked Outcome that has gone', () async {

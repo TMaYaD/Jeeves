@@ -97,7 +97,8 @@ class AddToPlanCommand {
   /// Plan, with [tickedTaskIds] joining the Plan first.
   ///
   /// Returns the new Outcome's id and the ticked ids that were left off the
-  /// Plan because they were done by the time the write ran.
+  /// Plan because they were done, thrown away or gone by the time the write
+  /// ran.
   Future<({String outcomeId, List<String> omittedTaskIds})> createOutcomeOnPlan({
     required String sessionId,
     required NewOutcomeDraft draft,
