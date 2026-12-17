@@ -1,0 +1,246 @@
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/widgets/clarify_retention.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
+import 'package:jeeves/widgets/process_to_handlers.dart' show ProcessAction;
+
+import '../../test_helpers.dart';
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+}
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  late GtdDatabase db;
+  setUp(() => db = GtdDatabase(NativeDatabase.memory()));
+  tearDown(() => db.close());
+
+  Future<void> insertCapture() async {
+    final now = DateTime.now();
+    await db.captureDao.insertCapture(
+      CapturesCompanion(
+        id: const Value('c1'),
+        title: const Value('buy insurance'),
+        notes: const Value('from the broker'),
+        captureSource: const Value('manual'),
+        userId: const Value('local'),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  var completed = 0;
+  final routed = <ProcessAction>[];
+
+  Future<ProviderContainer> mount(
+    WidgetTester tester, {
+    ClarifyRetention? retention,
+  }) async {
+    completed = 0;
+    routed.clear();
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    final container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: GuidedClarify(
+              captureId: 'c1',
+              retention: retention,
+              filedDuration: const Duration(seconds: 30),
+              onAfterRoute: (a) async => routed.add(a),
+              onCaptureCompleted: () async => completed++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('guided_s1_something')));
+    await tester.pump();
+    return container;
+  }
+
+  testWidgets('S2 starts empty and Continue waits for an outcome',
+      (tester) async {
+    await insertCapture();
+    await mount(tester);
+    expect(find.text("What's the expected outcome?"), findsOneWidget);
+    expect(find.text('Car insurance renewed'), findsOneWidget); // hint
+    FilledButton button() =>
+        tester.widget(find.byKey(const Key('guided_continue')));
+    expect(button().onPressed, isNull);
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Car insurance renewed',
+    );
+    await tester.pump();
+    expect(button().onPressed, isNotNull);
+  });
+
+  testWidgets('Add notes opens notes seeded from the Capture', (tester) async {
+    await insertCapture();
+    await mount(tester);
+    await tester.tap(find.byKey(const Key('guided_add_notes')));
+    await tester.pump();
+    expect(find.text('from the broker'), findsOneWidget);
+  });
+
+  testWidgets('S4 quotes the next action, else the outcome', (tester) async {
+    await insertCapture();
+    await mount(tester);
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Insurance renewed',
+    );
+    await tester.enterText(
+      find.byKey(const Key('guided_next_action_field')),
+      'Call the broker',
+    );
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    expect(find.text('Who does it?'), findsOneWidget);
+    expect(find.text('“Call the broker”'), findsOneWidget);
+  });
+
+  testWidgets('S4 quotes the outcome when there is no next action',
+      (tester) async {
+    await insertCapture();
+    await mount(tester);
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Insurance renewed',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    expect(find.text('“Insurance renewed”'), findsOneWidget);
+    // The card now shows the Outcome, not the raw Capture.
+    expect(find.text('Outcome'), findsOneWidget);
+  });
+
+  testWidgets('Back from S4 keeps what was typed on S2', (tester) async {
+    await insertCapture();
+    final container = await mount(tester);
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Insurance renewed',
+    );
+    await tester.enterText(
+      find.byKey(const Key('guided_next_action_field')),
+      'Call the broker',
+    );
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
+    await tester.pump();
+    expect(find.text('Insurance renewed'), findsOneWidget);
+    expect(find.text('Call the broker'), findsOneWidget);
+  });
+
+  testWidgets('Back from S3 keeps what was typed on S2', (tester) async {
+    await insertCapture();
+    final container = await mount(tester);
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Insurance renewed',
+    );
+    await tester.tap(find.byKey(const Key('guided_already_have')));
+    await _settle(tester);
+    expect(find.text('Which Outcome is it about?'), findsOneWidget);
+    expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
+    await tester.pump();
+    expect(find.text('Insurance renewed'), findsOneWidget);
+  });
+
+  testWidgets('S3 shows each match with its next action; Cancel stays on S3',
+      (tester) async {
+    await insertCapture();
+    await db.todoDao.insertOutcome(
+      id: 'o1',
+      title: 'Insurance',
+      userId: 'local',
+    );
+    await db.actionDao.setCurrentAction('o1', 'Compare quotes');
+    await mount(tester);
+    await tester.tap(find.byKey(const Key('guided_already_have')));
+    await _settle(tester);
+    expect(
+      find.text(
+        'You review its notes, with this Capture added, before anything is '
+        'saved.',
+      ),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.byKey(const Key('outcome_picker_search')),
+      'Insur',
+    );
+    await _settle(tester);
+    expect(find.text('Compare quotes'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('outcome_match_o1')));
+    await _settle(tester);
+    // The notes review opened; leaving it without saving writes nothing.
+    await tester.pageBack();
+    await _settle(tester);
+    expect(find.text('Which Outcome is it about?'), findsOneWidget);
+    expect(completed, 0);
+    expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
+  });
+
+  testWidgets('S3 pick then Save adds the Capture to the Outcome',
+      (tester) async {
+    await insertCapture();
+    await db.todoDao.insertOutcome(
+      id: 'o1',
+      title: 'Insurance',
+      userId: 'local',
+    );
+    await mount(tester);
+    await tester.tap(find.byKey(const Key('guided_already_have')));
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const Key('outcome_picker_search')),
+      'Insur',
+    );
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('outcome_match_o1')));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await _settle(tester);
+    expect(find.text('Added to the Outcome'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('guided_filed_screen')));
+    await _settle(tester);
+    expect(completed, 1);
+    expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
+    expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
+    // The Capture's own text is untouched (ADR-0023).
+    expect((await db.captureDao.getCapture('c1'))!.title, 'buy insurance');
+  });
+
+  testWidgets('SCAFFOLD(#1385) S2 offers no Add another outcome link',
+      (tester) async {
+    await insertCapture();
+    await mount(tester);
+    expect(find.text('Add another outcome'), findsNothing);
+  });
+}

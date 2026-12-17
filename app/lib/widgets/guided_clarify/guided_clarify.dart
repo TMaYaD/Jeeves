@@ -19,15 +19,19 @@ import '../../providers/database_provider.dart';
 import '../../providers/task_detail_provider.dart';
 import '../../services/clarification_service.dart';
 import '../clarify_retention.dart';
+import '../capture_note_draft_screen.dart';
 import '../clarify_shared_widgets.dart';
 import '../process_to_handlers.dart' show ProcessAction;
 import 'guided_clarify_flow.dart';
 import 'guided_clarify_verdict.dart';
 import 'guided_filed_screen.dart';
+import 'guided_outcome_questions.dart';
 import 'guided_question_back.dart';
 
 const _kFileFailedMessage =
     "Couldn't file this Capture. It is still in your Inbox.";
+const _kPickerFailedMessage =
+    "Couldn't open your Outcomes. The Capture is still in your Inbox.";
 const _kMakeHabitFailedMessage =
     "Couldn't make a Habit. The Capture is still in your Inbox.";
 
@@ -94,6 +98,9 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   bool _busy = false;
   bool _missing = false;
 
+  /// Outcomes this Capture already claims, read when S3 opens.
+  Set<String>? _linkedOutcomeIds;
+
   /// Set once a verdict landed, so dispose does not stash a spent state.
   bool _finished = false;
 
@@ -105,6 +112,10 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         const GuidedClarifyState();
     _back = ref.read(guidedQuestionBackProvider);
     _back.attach(this, _goBack);
+    if (_state.current == GuidedQuestion.existingOutcome) {
+      // Remounted on S3: the Outcomes already claimed are not retained.
+      unawaited(_loadLinkedOutcomes());
+    }
   }
 
   @override
@@ -225,6 +236,62 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
     }
   }
 
+  /// Reads the Outcomes the Capture already claims. False, with a report,
+  /// when the read failed and the picker must not open.
+  Future<bool> _loadLinkedOutcomes() async {
+    try {
+      final linked = (await ref
+              .read(databaseProvider)
+              .captureDao
+              .outcomeIdsForCapture(widget.captureId))
+          .toSet();
+      if (mounted) setState(() => _linkedOutcomeIds = linked);
+      return true;
+    } catch (_) {
+      _report(_kPickerFailedMessage);
+      return false;
+    }
+  }
+
+  /// S2 → S3: reads the Outcomes the Capture already claims, then asks.
+  Future<void> _openExistingOutcome(GuidedClarifyAnswers answers) async {
+    if (!await _loadLinkedOutcomes() || !mounted) return;
+    setState(() {
+      _state = _state.answer(answers, next: GuidedQuestion.existingOutcome);
+    });
+  }
+
+  /// S3: the user picked [outcome]. Its notes review is the verdict: only a
+  /// saved draft completes the clarification; every other exit leaves the
+  /// Capture in the Inbox and stays on S3.
+  Future<void> _addToExisting(Capture capture, Todo outcome) async {
+    if (_busy) return;
+    _setBusy(true);
+    try {
+      final saved = await openCaptureNoteDraft(
+        context,
+        captureId: capture.id,
+        outcomeId: outcome.id,
+        captureTitle: capture.title,
+        captureNotes: _state.answers.notes ?? capture.notes,
+        completesClarification: true,
+      );
+      if (!saved || !mounted) return;
+      _finished = true;
+      widget.retention?.discard(widget.captureId);
+      await showGuidedFiledScreen(
+        context,
+        message: 'Added to the Outcome',
+        duration: widget.filedDuration,
+      );
+      await widget.onCaptureCompleted?.call();
+    } catch (_) {
+      _report(_kFileFailedMessage);
+    } finally {
+      if (mounted) _setBusy(false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final capture = ref.watch(captureProvider(widget.captureId));
@@ -262,10 +329,36 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           onDone: () => unawaited(_alreadyDone(capture)),
           onDiscard: () => unawaited(_discard()),
         );
-      // The questions after S1 arrive with the later steps.
       case GuidedQuestion.outcome:
+        return GuidedOutcomeQuestion(
+          capture: capture,
+          answers: _state.answers,
+          onContinue: (answers) => advance(answers, GuidedQuestion.who),
+          onAlreadyHaveThisOne: _openExistingOutcome,
+        );
       case GuidedQuestion.existingOutcome:
+        final linked = _linkedOutcomeIds;
+        if (linked == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return GuidedExistingOutcomeQuestion(
+          excludedOutcomeIds: linked,
+          onPicked: (outcome) => unawaited(_addToExisting(capture, outcome)),
+        );
       case GuidedQuestion.who:
+        final answers = _state.answers;
+        return GuidedWhoQuestion(
+          quote: answers.nextAction.isNotEmpty
+              ? answers.nextAction
+              : answers.outcome,
+          onAnswer: (who) => advance(
+            answers.copyWith(who: who),
+            who == GuidedWho.me
+                ? GuidedQuestion.rightNow
+                : GuidedQuestion.people,
+          ),
+        );
+      // The questions after S4 arrive with the later steps.
       case GuidedQuestion.rightNow:
       case GuidedQuestion.deferUntil:
       case GuidedQuestion.time:
