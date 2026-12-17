@@ -24,6 +24,7 @@ import 'package:jeeves/screens/add_to_plan/add_to_plan_screen.dart';
 import 'package:jeeves/screens/focus_screen.dart';
 import 'package:jeeves/screens/shutdown/steps/settled_review_step.dart';
 import 'package:jeeves/screens/shutdown/steps/unfinished_tasks_step.dart';
+import 'package:jeeves/screens/task_detail/new_outcome_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/added_during_the_day_tag.dart';
 import 'package:jeeves/widgets/priority_label.dart';
@@ -102,6 +103,7 @@ Widget _app(GtdDatabase db, {required DateTime now}) {
       GoRoute(path: '/focus', builder: (_, _) => const FocusScreen()),
       GoRoute(
           path: '/add-to-plan', builder: (_, _) => const AddToPlanScreen()),
+      NewOutcomeScreen.route,
       GoRoute(
         path: '/focus-session-planning',
         builder: (_, _) => const Scaffold(body: Text('planning')),
@@ -472,7 +474,10 @@ void main() {
     await tester.enterText(find.byKey(const Key('add_to_plan_search')), 'zzz');
     await tester.pump();
 
-    expect(find.text('Nothing else to add.'), findsOneWidget);
+    // The search found nothing, so the list offers the create row instead of
+    // the empty-list text (#1358).
+    expect(find.byKey(const Key('add_to_plan_create_row')), findsOneWidget);
+    expect(find.text('Nothing else to add.'), findsNothing);
     expect(tester.widget<Checkbox>(_headerBox()).onChanged, isNull);
 
     // A tap on the disabled control changes nothing.
