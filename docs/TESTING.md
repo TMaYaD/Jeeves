@@ -43,9 +43,11 @@ See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
 **Two environment overrides:**
 
 - `JEEVES_FULL_TESTS=1` — run the whole Flutter suite in the hook.
-- `JEEVES_TEST_CONCURRENCY=N` — override `flutter test --concurrency`. Flutter's default is `cores - 2`; **3 is the measured optimum on the agent host**. Do not go higher: beyond it the suite gets slower *and* times out tests that pass below it.
+- `JEEVES_TEST_CONCURRENCY=N` — override `flutter test --concurrency`. Unset, it is half the cores; **3 is the measured optimum on the agent host**. Do not go higher: beyond it the suite gets slower *and* times out tests that pass below it.
 
 **The codegen skip is stamp-based**, and the stamp lives where a fresh worktree cannot inherit it, so a new checkout always builds. What invalidates it — including cases a naive mtime check misses — is in [`.githooks/pre-commit`](../.githooks/pre-commit), pinned in [`test-pre-commit-hook.sh`](../.githooks/tests/test-pre-commit-hook.sh).
+
+Widget tests draw at 1× density ([`flutter_test_config.dart`](../app/test/flutter_test_config.dart)).
 
 Why these tiers exist: [#440](https://github.com/TMaYaD/Jeeves/issues/440).
 
