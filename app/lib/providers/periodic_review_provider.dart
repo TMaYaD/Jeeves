@@ -123,7 +123,8 @@ class PeriodicReviewState {
   /// The Weekly Review walks the Someday/Maybe Outcomes list by list: the
   /// default list first, then each Sublist in the order the user put them in.
   /// An Outcome in no Sublist has no entry here — it waits on the default
-  /// list.
+  /// list. An Outcome in two Sublists while a sync repair is pending is named
+  /// with both, in the user's order, joined with `, `.
   final Map<String, String> somedaySublistNames;
 
   /// The Sublists this sitting holds: the ones that were due when the
@@ -574,7 +575,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
       _somedayItemsForReview() async {
     final preferences = await ref.read(syncedPreferencesProvider.future);
     final todos = _uncovered(await _db.todoDao.watchSomedayMaybe().first);
-    final links = await _db.tagDao.sublistOfOutcomes({
+    final links = await _db.tagDao.sublistsOfOutcomes({
       for (final todo in todos) todo.id,
     });
     final sublists = await _db.tagDao.tagsByType(sublistTagType);
@@ -583,9 +584,11 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
       prefs: preferences,
       reviewDayLocal: _reviewFollowUpDay,
     );
+    // An Outcome a pending repair left in two Sublists is in the sitting when
+    // any of them is due.
     final due = todos.where((todo) {
-      final sublistId = links[todo.id];
-      return sublistId == null || heldSublistIds.contains(sublistId);
+      final sublistIds = links[todo.id];
+      return sublistIds == null || sublistIds.any(heldSublistIds.contains);
     }).toList();
     final (grouped, sublistNames) =
         _groupedBySublist(due, links: links, sublists: sublists);
@@ -597,13 +600,15 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   ///
   /// Returns the Outcomes in that order, and the Sublist name for each of
   /// them. An Outcome in no Sublist has no name: it waits on the default
-  /// list.
+  /// list. An Outcome a pending sync repair left in two Sublists is listed
+  /// once, under the first of them in the user's order, and named with all of
+  /// them in that order, joined with `, `.
   ///
   /// The order within a list is the order the list had, so the grouping
   /// rearranges the lists without rearranging anything inside one.
   (List<Todo>, Map<String, String>) _groupedBySublist(
     List<Todo> todos, {
-    required Map<String, String> links,
+    required Map<String, List<String>> links,
     required List<Tag> sublists,
   }) {
     if (todos.isEmpty) return (const <Todo>[], const <String, String>{});
@@ -619,12 +624,14 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
     final sublistNames = <String, String>{};
     final groupOf = <String, int>{};
     for (final todo in todos) {
-      final sublistId = links[todo.id];
-      if (sublistId == null) continue;
-      final name = namesById[sublistId];
-      if (name == null) continue;
-      sublistNames[todo.id] = name;
-      groupOf[todo.id] = groupIndex[sublistId]!;
+      final inOrder = [
+        for (final sublist in ordered)
+          if ((links[todo.id] ?? const <String>[]).contains(sublist.id))
+            sublist.id,
+      ];
+      if (inOrder.isEmpty) continue;
+      sublistNames[todo.id] = inOrder.map((id) => namesById[id]!).join(', ');
+      groupOf[todo.id] = groupIndex[inOrder.first]!;
     }
     final grouped = [...todos.indexed]
       ..sort((a, b) {
