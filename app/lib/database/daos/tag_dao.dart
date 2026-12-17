@@ -1052,7 +1052,9 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// Remove any existing project tag from [todoId], then assign [newProjectTagId].
   ///
   /// Enforces the single-project-per-todo invariant on the client side.
-  /// Silently returns without changes if [todoId] does not exist.
+  /// Silently returns without changes if [todoId] does not exist, or if
+  /// [newProjectTagId] no longer does: the Outcome then stays in its Folder
+  /// rather than leaving it for a Folder that is gone.
   Future<void> enforceSingleProject(
       String todoId, String userId, String newProjectTagId) async {
     await attachedDatabase.capturing(() async {
@@ -1060,6 +1062,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       final todo = await (select(todos)..where((t) => t.id.equals(todoId)))
           .getSingleOrNull();
       if (todo == null) return;
+      if (await _tagOfTypeOrNull(newProjectTagId) == null) return;
 
       await _setExclusiveLink(
         todoId: todoId,

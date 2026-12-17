@@ -309,6 +309,36 @@ void main() {
       expect(rows.first.userId, _userId);
     });
 
+    test('enforceSingleProject leaves the Outcome in its Folder when the chosen '
+        'Folder has gone (issue #1404)', () async {
+      final now = DateTime.now();
+      await db.into(db.todos).insert(TodosCompanion(
+        id: const Value('todo-gone'),
+        title: const Value('Filed Outcome'),
+        userId: const Value(_userId),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+      for (final id in ['folder-a', 'folder-b']) {
+        await db.tagDao.upsertTag(TagsCompanion(
+          id: Value(id),
+          name: Value(id),
+          type: const Value('project'),
+          userId: const Value(_userId),
+        ));
+      }
+      await db.tagDao.enforceSingleProject('todo-gone', _userId, 'folder-a');
+      // A sync deletes Folder B while the picker is still open.
+      await db.tagDao.deleteTag('folder-b');
+
+      await db.tagDao.enforceSingleProject('todo-gone', _userId, 'folder-b');
+
+      final rows = await (db.select(db.todoTags)
+            ..where((jt) => jt.todoId.equals('todo-gone')))
+          .get();
+      expect({for (final r in rows) r.tagId}, {'folder-a'});
+    });
+
     test('watchByType returns tags in alphabetical order', () async {
       for (final name in ['zebra', 'alpha', 'middle']) {
         await db.tagDao.upsertTag(TagsCompanion(
