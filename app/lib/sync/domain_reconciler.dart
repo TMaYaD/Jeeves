@@ -135,8 +135,9 @@ class DomainReconciler {
   /// rule can only remove links its own device can see. The winner is not
   /// re-asserted: that would stamp it "now" and beat a genuinely later assignment
   /// from a device still offline. An Outcome with a link that has no clock on
-  /// record is left alone — a local write not yet in merge state — and retried on
-  /// the next reconcile.
+  /// record is left alone — a local write not yet in merge state — and retried when
+  /// the host drains a local write that changes a link, or finishes seeding
+  /// merge state.
   ///
   /// **The ranking is re-read before each removal.** The clocks are read
   /// outside the transaction that removes the links, so a local assignment can
