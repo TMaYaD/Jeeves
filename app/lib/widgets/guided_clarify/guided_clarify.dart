@@ -1,0 +1,413 @@
+/// Clarifying a Capture by answering one question at a time (design
+/// `guided-clarify/v1`).
+///
+/// Takes the same host hooks as `ClarifyCard.forCapture`, so a host swaps one
+/// for the other on the layout setting. Every answer ends in the write the card
+/// would have made (see `guided_clarify_verdict.dart`); nothing is written
+/// before the verdict, and the Capture's own text is never rewritten
+/// (ADR-0023).
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../database/gtd_database.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/database_provider.dart';
+import '../../providers/task_detail_provider.dart';
+import '../../services/clarification_service.dart';
+import '../clarify_retention.dart';
+import '../clarify_shared_widgets.dart';
+import '../process_to_handlers.dart' show ProcessAction;
+import 'guided_clarify_flow.dart';
+import 'guided_clarify_verdict.dart';
+import 'guided_filed_screen.dart';
+import 'guided_question_back.dart';
+
+const _kFileFailedMessage =
+    "Couldn't file this Capture. It is still in your Inbox.";
+const _kMakeHabitFailedMessage =
+    "Couldn't make a Habit. The Capture is still in your Inbox.";
+
+/// "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago".
+String captureAgeLabel(DateTime createdAt, DateTime now) {
+  final age = now.difference(createdAt);
+  if (age.inMinutes < 1) return 'just now';
+  if (age.inMinutes < 60) return '${age.inMinutes} min ago';
+  if (age.inHours < 24) return '${age.inHours} h ago';
+  if (age.inDays == 1) return 'yesterday';
+  return '${age.inDays} days ago';
+}
+
+class GuidedClarify extends ConsumerStatefulWidget {
+  const GuidedClarify({
+    super.key,
+    required this.captureId,
+    this.onAfterRoute,
+    this.onCaptureCompleted,
+    this.retention,
+    this.missingCta,
+    this.onProcessingChanged,
+    this.onMakeHabit,
+    this.onHabitMade,
+    this.filedDuration = filedConfirmationDuration,
+  });
+
+  final String captureId;
+
+  /// Called once after a landed write, with the destination reached.
+  final Future<void> Function(ProcessAction action)? onAfterRoute;
+
+  /// Called once after the Capture was added to an existing Outcome.
+  final Future<void> Function()? onCaptureCompleted;
+
+  /// Holds the question state while the user navigates away and back within a
+  /// Ceremony performance. Null: leaving forgets the answers.
+  final ClarifyRetention? retention;
+
+  /// The way out when the Capture is gone from local storage.
+  final Widget? missingCta;
+
+  /// Told whether a write is in flight, so the host can hold its footer.
+  final ValueChanged<bool>? onProcessingChanged;
+
+  /// Makes a Habit of the Capture. Returns its id, or null when the user
+  /// backed out.
+  final Future<String?> Function({required String title, String? notes})?
+  onMakeHabit;
+
+  /// Where the host goes once the Habit exists.
+  final Future<void> Function(String habitId)? onHabitMade;
+
+  /// How long the filed screen stays; tests shorten it.
+  final Duration filedDuration;
+
+  @override
+  ConsumerState<GuidedClarify> createState() => _GuidedClarifyState();
+}
+
+class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
+  late GuidedClarifyState _state;
+  late final GuidedQuestionBack _back;
+  bool _busy = false;
+  bool _missing = false;
+
+  /// Set once a verdict landed, so dispose does not stash a spent state.
+  bool _finished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _state =
+        widget.retention?.readGuided(widget.captureId) ??
+        const GuidedClarifyState();
+    _back = ref.read(guidedQuestionBackProvider);
+    _back.attach(this, _goBack);
+  }
+
+  @override
+  void dispose() {
+    _back.detach(this);
+    if (!_finished) {
+      widget.retention?.stashGuided(widget.captureId, _state);
+    }
+    super.dispose();
+  }
+
+  bool _goBack() {
+    if (_busy || !_state.canGoBack) return false;
+    setState(() => _state = _state.back());
+    return true;
+  }
+
+  void _setBusy(bool busy) {
+    _busy = busy;
+    widget.onProcessingChanged?.call(busy);
+    if (mounted) setState(() {});
+  }
+
+  void _report(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Moves to [next], keeping [answers].
+  void advance(GuidedClarifyAnswers answers, GuidedQuestion next) {
+    setState(() => _state = _state.answer(answers, next: next));
+  }
+
+  /// Files [verdict], shows [filedMessage] and then calls the host's hook.
+  Future<void> _write(
+    GuidedWriteVerdict verdict, {
+    required String filedMessage,
+    required ProcessAction action,
+  }) async {
+    if (_busy) return;
+    _setBusy(true);
+    try {
+      final landed = await commitGuidedVerdict(
+        ref.read(clarificationServiceProvider),
+        userId: ref.read(currentUserIdProvider),
+        captureId: widget.captureId,
+        verdict: verdict,
+      );
+      if (!mounted) return;
+      if (!landed) {
+        setState(() => _missing = true);
+        return;
+      }
+      _finished = true;
+      widget.retention?.discard(widget.captureId);
+      await showGuidedFiledScreen(
+        context,
+        message: filedMessage,
+        duration: widget.filedDuration,
+      );
+      await widget.onAfterRoute?.call(action);
+    } catch (_) {
+      _report(_kFileFailedMessage);
+    } finally {
+      if (mounted) _setBusy(false);
+    }
+  }
+
+  Future<void> _discard() => _write(
+    const DiscardCapture(),
+    filedMessage: 'Capture discarded',
+    action: ProcessAction.trash,
+  );
+
+  Future<void> _alreadyDone(Capture capture) async {
+    final List<Tag> hints;
+    try {
+      hints = await ref
+          .read(databaseProvider)
+          .captureDao
+          .tagHintsForCapture(capture.id);
+    } catch (_) {
+      _report(_kFileFailedMessage);
+      return;
+    }
+    await _write(
+      alreadyDoneVerdict(capture, hints),
+      filedMessage: 'Filed as Already done',
+      action: ProcessAction.done,
+    );
+  }
+
+  Future<void> _makeHabit(Capture capture) async {
+    final makeHabit = widget.onMakeHabit;
+    if (_busy || makeHabit == null) return;
+    _setBusy(true);
+    try {
+      final habitId = await makeHabit(
+        title: capture.title,
+        notes: capture.notes,
+      );
+      // The user backed out: nothing was written.
+      if (habitId == null || !mounted) return;
+      _finished = true;
+      widget.retention?.discard(widget.captureId);
+      await showGuidedFiledScreen(
+        context,
+        message: 'Made a Habit',
+        duration: widget.filedDuration,
+      );
+      await widget.onHabitMade?.call(habitId);
+    } catch (_) {
+      _report(_kMakeHabitFailedMessage);
+    } finally {
+      if (mounted) _setBusy(false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final capture = ref.watch(captureProvider(widget.captureId));
+    return capture.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (_, _) => ClarifySubjectMissing(cta: widget.missingCta),
+      data: (row) {
+        if (row == null || _missing) {
+          return ClarifySubjectMissing(cta: widget.missingCta);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _CaptureCard(capture: row, state: _state),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: _question(row),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _question(Capture capture) {
+    switch (_state.current) {
+      case GuidedQuestion.somethingToDo:
+        return _SomethingToDo(
+          busy: _busy,
+          canMakeHabit: widget.onMakeHabit != null,
+          onYes: () => advance(_state.answers, GuidedQuestion.outcome),
+          onHabit: () => unawaited(_makeHabit(capture)),
+          onDone: () => unawaited(_alreadyDone(capture)),
+          onDiscard: () => unawaited(_discard()),
+        );
+      // The questions after S1 arrive with the later steps.
+      case GuidedQuestion.outcome:
+      case GuidedQuestion.existingOutcome:
+      case GuidedQuestion.who:
+      case GuidedQuestion.rightNow:
+      case GuidedQuestion.deferUntil:
+      case GuidedQuestion.time:
+      case GuidedQuestion.place:
+      case GuidedQuestion.estimates:
+      case GuidedQuestion.people:
+      case GuidedQuestion.followUp:
+      case GuidedQuestion.anythingToAdd:
+        return const SizedBox.shrink();
+    }
+  }
+}
+
+/// F2: the card under the header. The Capture's raw words until "Who does
+/// it?", then the Outcome.
+class _CaptureCard extends StatelessWidget {
+  const _CaptureCard({required this.capture, required this.state});
+
+  final Capture capture;
+  final GuidedClarifyState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final onCapture = state.visited.every(
+      (q) =>
+          q == GuidedQuestion.somethingToDo ||
+          q == GuidedQuestion.outcome ||
+          q == GuidedQuestion.existingOutcome,
+    );
+    final outcome = state.answers.outcome.trim();
+    final eyebrow = onCapture || outcome.isEmpty
+        ? 'Capture · ${captureAgeLabel(capture.createdAt, DateTime.now())}'
+        : 'Outcome';
+    final title = onCapture || outcome.isEmpty ? capture.title : outcome;
+    final theme = Theme.of(context);
+    return Card(
+      key: const Key('guided_clarify_card'),
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(eyebrow, style: theme.textTheme.labelSmall),
+            const SizedBox(height: 4),
+            Text(title, style: theme.textTheme.titleMedium),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One choice row of a guided question.
+class GuidedChoiceRow extends StatelessWidget {
+  const GuidedChoiceRow({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.subtitle,
+    this.highlighted = false,
+  });
+
+  final String label;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: highlighted ? scheme.primaryContainer : scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(12),
+        child: ListTile(
+          title: Text(label),
+          subtitle: subtitle == null ? null : Text(subtitle!),
+          onTap: onTap,
+          enabled: onTap != null,
+        ),
+      ),
+    );
+  }
+}
+
+/// S1: is there something to do about this?
+class _SomethingToDo extends StatelessWidget {
+  const _SomethingToDo({
+    required this.busy,
+    required this.canMakeHabit,
+    required this.onYes,
+    required this.onHabit,
+    required this.onDone,
+    required this.onDiscard,
+  });
+
+  final bool busy;
+  final bool canMakeHabit;
+  final VoidCallback onYes;
+  final VoidCallback onHabit;
+  final VoidCallback onDone;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Is there something to do about this?',
+          style: theme.textTheme.titleLarge,
+        ),
+        const SizedBox(height: 16),
+        GuidedChoiceRow(
+          key: const Key('guided_s1_something'),
+          label: 'Yes, something needs doing',
+          highlighted: true,
+          onTap: busy ? null : onYes,
+        ),
+        if (canMakeHabit)
+          GuidedChoiceRow(
+            key: const Key('guided_s1_habit'),
+            label: 'Yes, again and again',
+            onTap: busy ? null : onHabit,
+          ),
+        const SizedBox(height: 8),
+        Text('NOTHING TO DO', style: theme.textTheme.labelSmall),
+        const SizedBox(height: 8),
+        GuidedChoiceRow(
+          key: const Key('guided_s1_done'),
+          label: "It's already done",
+          onTap: busy ? null : onDone,
+        ),
+        GuidedChoiceRow(
+          key: const Key('guided_s1_discard'),
+          label: "It's not worth keeping",
+          onTap: busy ? null : onDiscard,
+        ),
+      ],
+    );
+  }
+}
