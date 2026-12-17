@@ -91,7 +91,7 @@ Make tests pass with minimal code.
 Clean up while keeping tests green.
 
 ### 6. Check for Regressions
-Run full test suite before considering work complete.
+Run the branch tier (see the testing doc) and the journey tests related to the feature before considering work complete. The rest of the regression run is CI's.
 
 ## Code Principles
 
@@ -115,7 +115,7 @@ Run full test suite before considering work complete.
 - Run linter/analyzer before commits
 - **Per commit, run the fast tier**: the analyzer plus the tests covering the staged changes. The pre-commit hook does this for you.
 - **CI is the enforcement point for the full suite**, on every PR. A commit is allowed to be locally under-tested; a merge is not.
-- **Run the full suite yourself before opening a PR** when the change's blast radius outruns its staged files — a shared DAO, a base widget, a test helper. The fast tier runs a file's own test, not its dependents'.
+- **Run the branch tier before pushing**: all unit, database and sync tests, plus the UI tests the change reaches. Add the journey tests related to the feature; don't run the rest locally.
 - No incomplete or unverified work
 
 ### Data Persistence
@@ -138,7 +138,7 @@ Strictly follow Semantic Versioning.
 2. **Test** - Write failing test defining expected behavior
 3. **Implement** - Make test pass
 4. **Refactor** - Clean up, tests still pass
-5. **Verify** - Full test suite, build check
+5. **Verify** - Branch test tier, related journey tests, build check
 6. **Update scratchpad** - Mark goal done, set next goal
 
 ## Creating GitHub Issues
