@@ -211,6 +211,7 @@ List<Override> _hostOverrides(
   Todo? todo,
 }) {
   return [
+    ...pinAllOnOneScreen,
     databaseProvider.overrideWithValue(db),
     if (capture != null)
       captureProvider(capture.id).overrideWith((_) => Stream.value(capture)),
@@ -378,7 +379,6 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          ...pinAllOnOneScreen,
           ..._hostOverrides(db, capture: capture),
           clarifyModeProvider.overrideWith(() => _FixedClarifyMode(
                 ClarifyMode.nToM,
