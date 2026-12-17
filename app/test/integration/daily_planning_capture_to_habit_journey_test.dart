@@ -249,6 +249,51 @@ void main() {
     }
   });
 
+  testWidgets('a start date in Make it a Habit reaches the commitment', (
+    tester,
+  ) async {
+    await seedStretch();
+    await openClarifyInbox(tester);
+    try {
+      await tapMakeItAHabit(tester);
+
+      await tester.tap(find.byKey(const Key('make_habit_row_repeat')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('repeat_times_per_week')));
+      await _settle(tester);
+      await tester.enterText(find.byKey(const Key('repeat_count')), '3');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('repeat_starts_on')));
+      await _settle(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DatePickerDialog),
+          matching: find.text('20'),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.text('OK'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('habit_sheet_done')));
+      await _settle(tester);
+
+      await tester.tap(find.byKey(const Key('make_habit_confirm')));
+      await _settle(tester, 12);
+
+      final commitments = await tester.runAsync(
+        () => db.select(db.habitCommitments).get(),
+      );
+      expect(commitments, hasLength(1));
+      expect(
+        commitments!.single.repeatKind,
+        HabitRepeatKind.timesPerWeek.storedValue,
+      );
+      expect(commitments.single.startsOn, '2026-12-20');
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
   testWidgets('n-m: confirming ends the walk on the last page',
       (tester) async {
     await seedStretch();

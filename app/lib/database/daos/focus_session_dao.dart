@@ -68,6 +68,73 @@ class BypassedOutcome {
 /// Outcome's Lists are exactly what its verdict left them.
 enum SessionSettlement { done, next, waitingFor, someday }
 
+/// The FocusSession a close was asked for is no longer open.
+///
+/// A session closes only by explicit user action (ADR-0020), but that action
+/// can happen somewhere else: the user closes the day on another device, or a
+/// sync brings that close in, while the Evening Shutdown ritual is still open
+/// here. The Dispositions and the off-Plan minutes the user just stated belong
+/// to that session, and writing them onto a session that has already ended
+/// would put one day's work on another's day.
+///
+/// The close refuses instead of writing nothing and reporting success, so the
+/// ritual can say so and the user keeps what they stated. The refusal is
+/// raised inside the close's transaction, so nothing is committed by it.
+class SessionAlreadyClosed implements Exception {
+  const SessionAlreadyClosed(this.sessionId);
+
+  /// The session the close was asked for.
+  final String sessionId;
+
+  @override
+  String toString() => 'SessionAlreadyClosed($sessionId)';
+}
+
+/// The session's Review surface holds an Outcome that is not completed, and
+/// the close has no Disposition to give it.
+///
+/// Every non-completed Outcome on the Review surface leaves the session with
+/// a Disposition (CONTEXT.md § Disposition). A close that has no review to
+/// give — the all-done close, where every Outcome was already done — can
+/// therefore only close a session whose surface holds nothing unfinished.
+///
+/// The check runs inside the transaction that closes the session, so an
+/// Outcome that joins the surface between the caller's check and the close
+/// (a stint that arrived through sync) cannot be left behind without its
+/// Disposition. The refusal rolls the close back: the session stays open,
+/// nothing is committed, and the caller sends the user to the full ritual,
+/// which can dispose of that Outcome.
+class UnfinishedSurfaceRefused implements Exception {
+  const UnfinishedSurfaceRefused(this.outcomeIds);
+
+  /// The Outcomes on the Review surface that are not completed.
+  final Set<String> outcomeIds;
+
+  @override
+  String toString() => 'UnfinishedSurfaceRefused($outcomeIds)';
+}
+
+/// What a Close Day commit did to the session it was given.
+///
+/// A Close Day that closes the session and leaves something out says so here,
+/// so the user is not left to find out later that their review did not land.
+///
+/// A commit that closed nothing raises [SessionAlreadyClosed] instead of
+/// returning: the session it was given was not open, and the caller has to
+/// hear that as a refusal rather than as a review that was saved.
+class ReviewCloseResult {
+  const ReviewCloseResult({
+    this.unsavedDurationOutcomeIds = const {},
+  });
+
+  /// The Outcome ids whose typed duration was not written.
+  ///
+  /// The Outcome is gone, or it was completed on another device before Close
+  /// Day, so no Action is left to hold the stint and the minutes the user
+  /// typed have nowhere to go.
+  final Set<String> unsavedDurationOutcomeIds;
+}
+
 @DriftAccessor(tables: [
   FocusSessions,
   FocusSessionTasks,
@@ -293,15 +360,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   }) async {
     final addedAt = (now ?? DateTime.now()).toUtc();
     return attachedDatabase.capturing(() async {
-      final session = await (select(focusSessions)
-            ..where((s) => s.id.equals(sessionId)))
-          .getSingleOrNull();
-      if (session == null || session.endedAt != null) {
-        throw StateError(
-          'FocusSession $sessionId is not open; an Outcome can only be added '
-          'to the Plan of an open session.',
-        );
-      }
+      final session = await _requireOpenSession(sessionId);
 
       final planEntityId = focusSessionTaskIdFor(sessionId, taskId);
       final existing = await (select(focusSessionTasks)
@@ -345,6 +404,51 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     });
   }
 
+  /// The open session [sessionId], or a [StateError] when it does not exist or
+  /// is closed.
+  ///
+  /// The one place the rule lives, so the single add and the batch cannot
+  /// disagree about it.
+  Future<FocusSession> _requireOpenSession(String sessionId) async {
+    final session = await (select(focusSessions)
+          ..where((s) => s.id.equals(sessionId)))
+        .getSingleOrNull();
+    if (session == null || session.endedAt != null) {
+      throw StateError(
+        'FocusSession $sessionId is not open; an Outcome can only be added '
+        'to the Plan of an open session.',
+      );
+    }
+    return session;
+  }
+
+  /// Adds [taskIds] to the open session [sessionId]'s Plan in one transaction,
+  /// in the order given, each marked as added during Execution at [now].
+  /// Members are skipped, as in [addOutcomeToPlan]. Returns how many joined.
+  /// Throws [StateError], writing nothing, when the session is not open — for
+  /// an empty request too, because the session is checked before the loop.
+  Future<int> addOutcomesToPlan({
+    required String sessionId,
+    required List<String> taskIds,
+    DateTime? now,
+  }) async {
+    final addedAt = now ?? DateTime.now();
+    return attachedDatabase.capturing(() async {
+      await _requireOpenSession(sessionId);
+      var added = 0;
+      for (final taskId in taskIds) {
+        if (await addOutcomeToPlan(
+          sessionId: sessionId,
+          taskId: taskId,
+          now: addedAt,
+        )) {
+          added++;
+        }
+      }
+      return added;
+    });
+  }
+
   /// Ids of the Plan entries of the open session that were added during
   /// Execution rather than chosen in Planning. Empty when no session is open.
   Stream<Set<String>> watchActiveSessionAddedDuringExecutionTaskIds() {
@@ -353,6 +457,27 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       'WHERE fst.focus_session_id = $_activeSessionIdSql '
       'AND fst.added_during_execution_at IS NOT NULL',
       variables: [],
+      readsFrom: {focusSessionTasks, focusSessions},
+    ).watch().map(
+          (rows) => rows.map((r) => r.read<String>('task_id')).toSet(),
+        );
+  }
+
+  /// The Plan entries of [sessionId] that were added during Execution rather
+  /// than chosen in Planning, pinned to that session.
+  ///
+  /// The sibling of [watchActiveSessionAddedDuringExecutionTaskIds] for a
+  /// reader that already holds the id of the session it means: the tag marks
+  /// work added to *that* session's Plan, so it has to follow the session the
+  /// ritual reviews.
+  Stream<Set<String>> watchAddedDuringExecutionTaskIdsForSession(
+    String sessionId,
+  ) {
+    return customSelect(
+      'SELECT fst.task_id AS task_id FROM focus_session_tasks fst '
+      'WHERE fst.focus_session_id = ?1 '
+      'AND fst.added_during_execution_at IS NOT NULL',
+      variables: [Variable<String>(sessionId)],
       readsFrom: {focusSessionTasks, focusSessions},
     ).watch().map(
           (rows) => rows.map((r) => r.read<String>('task_id')).toSet(),
@@ -540,6 +665,16 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         ..orderBy(_openSessionWinnerFirst)
         ..limit(1))
       .getSingleOrNull();
+
+  /// One-shot query for the session with [sessionId], open or closed.
+  ///
+  /// A session that is no longer open is still a session: the Evening Shutdown
+  /// reads the one its performance was started on, and another device may
+  /// have closed it in the meantime. The row is the record of what the
+  /// session was, so it is read whether it is open or not.
+  Future<FocusSession?> getSessionById(String sessionId) =>
+      (select(focusSessions)..where((s) => s.id.equals(sessionId)))
+          .getSingleOrNull();
 
   /// Stream of whether any session, open or closed, started at or after
   /// [since]. The Daily Planning nudge passes the start of the current calendar
@@ -762,6 +897,39 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// current Action, held in memory until now (issue #1235). The time is
   /// written here, in the same transaction as the Disposition it belongs to.
   ///
+  /// [loggedMinutes] maps task IDs to a duration typed by hand with that
+  /// Disposition, held in memory until now (issue #1348). The duration is
+  /// written here too, in the same transaction as the Disposition it belongs
+  /// to: one closed TimeLog of that many minutes, on the Outcome's current
+  /// Action, attributed to [sessionId].
+  ///
+  /// [offPlanLoggedMinutes] maps Outcome IDs to the minutes the user stated
+  /// they spent on an Outcome that is not on the Plan (issue #1349). Each
+  /// entry becomes one closed stint on that Outcome's current Action,
+  /// attributed to this session, with a 'leave' Disposition — the Outcome was
+  /// never planned and stays off the Plan. An Outcome already on the Review
+  /// surface keeps the Disposition the ritual decided for it.
+  ///
+  /// A stint that cannot be written throws [ManualTimeLogRefused]: the
+  /// Outcome has no Action and none can be minted for it, so the minutes the
+  /// user stated have nowhere to go. The whole close rolls back with it — the
+  /// session stays open and nothing is committed — so the caller can say so
+  /// and the user can fix the Outcome.
+  ///
+  /// [requireCompletedSurface] asks for a close that has no review to give:
+  /// it refuses with [UnfinishedSurfaceRefused] while the session's Review
+  /// surface holds an Outcome that is not completed, because such an Outcome
+  /// needs a Disposition and only the full ritual gives it one. The check
+  /// runs inside this transaction, so an Outcome that joins the surface while
+  /// the close is being made is caught too. The refusal rolls the close back
+  /// with it: the session stays open and nothing is committed.
+  ///
+  /// A session that is no longer open throws [SessionAlreadyClosed]: the
+  /// Dispositions and the stints belong to that session, and nothing may be
+  /// written onto a session that has already ended. The refusal rolls the
+  /// close back with it, so the caller can say so and the user keeps what
+  /// they stated.
+  ///
   /// Side effects:
   /// - Each 'maybe' task has its intent updated to 'maybe' on [todos].
   /// - Disposition values are persisted by membership class: Plan members to
@@ -772,14 +940,32 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///   Someday/Maybe has its intent updated to 'next' on [todos].
   /// - A deferred time is written on the Outcome's current Action, when the
   ///   Disposition is a 'leave' and that Action is still the current one.
+  /// - A duration typed with the Disposition is written as one closed TimeLog
+  ///   on the Outcome's current Action, attributed to this session.
   /// - The session is closed (ended_at set, current_task_id cleared).
   /// - Any open time log for the session is closed.
   ///
   /// [now] is injectable for deterministic testing.
-  Future<void> reviewAndCloseSession({
+  ///
+  /// Returns what the commit did. A commit that closed nothing raises
+  /// [SessionAlreadyClosed] instead of returning: the session it was given
+  /// was not open, and the caller must not treat it as a review that was
+  /// saved.
+  /// [ReviewCloseResult.unsavedDurationOutcomeIds] holds the Outcomes whose
+  /// typed duration had nowhere to go: the Outcome is gone, or it was
+  /// completed on another device, or it carries no Action and none can be
+  /// minted for it (its name is blank), or it is not on the Review surface of
+  /// the session being closed, or it carries no Disposition in the review
+  /// being written. Those minutes are not written, and the caller is told
+  /// which Outcome they were for — the review is saved, but it is not saved
+  /// whole.
+  Future<ReviewCloseResult> reviewAndCloseSession({
     required String sessionId,
     required Map<String, String> dispositions,
     Map<String, DeferredActionTime> deferredTimes = const {},
+    Map<String, int> loggedMinutes = const {},
+    Map<String, int> offPlanLoggedMinutes = const {},
+    bool requireCompletedSurface = false,
     DateTime? now,
   }) async {
     final tsInstant = (now ?? DateTime.now()).toUtc();
@@ -794,15 +980,42 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     // Whether a deferred time was written, so the views that read the Actions
     // are notified once the transaction has committed.
     var wroteDeferredTime = false;
+    // Whether a duration typed by hand was written, so the views that read
+    // the time logs are notified once the transaction has committed.
+    var wroteLoggedTime = false;
+    // Whether the title-as-action fallback had to mint an Action to hold a
+    // duration.
+    var wroteAction = false;
     // Whether an Outcome deferred to a time moved back to Next, so the views
     // that read the Outcomes are notified too.
     var changedIntent = false;
+    // Whether a stint was written for an Outcome that was not on the Plan, so
+    // the views that read the time logs are notified once the transaction has
+    // committed.
+    var wroteOffPlanTime = false;
+    // Whether the title-as-action fallback had to mint an Action to hold such
+    // a stint, so the views that read the Actions are notified too.
+    var wroteOffPlanAction = false;
+    // The Outcomes whose typed duration had nowhere to go: the Outcome is
+    // gone or already done, so no Action is left to hold the stint; or it is
+    // not on this session's Review surface, or carries no Disposition in the
+    // review being written, so the stint has no home and no choice to go
+    // with.
+    final unsavedDurationOutcomeIds = <String>{};
 
     await attachedDatabase.capturing(() async {
       final session = await (select(focusSessions)
             ..where((s) => s.id.equals(sessionId) & s.endedAt.isNull()))
           .getSingleOrNull();
-      if (session == null) return;
+      if (session == null) {
+        // The session this close is for has ended — closed on another device,
+        // or closed by a sync that brought the close in while the ritual was
+        // open here. Returning quietly would report a close that never
+        // happened and drop the minutes the user stated on the floor, so the
+        // close refuses and rolls back: the ritual can say so, and the entries
+        // stay held.
+        throw SessionAlreadyClosed(sessionId);
+      }
 
       // Partition dispositions by Plan membership: a Plan member has a
       // focus_session_tasks row for this session, an off-Plan engaged Outcome
@@ -826,6 +1039,29 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
           engagedRows.map((r) => r.read<String>('task_id')).toSet();
       final surfaceTaskIds = {...planTaskIds, ...engagedTaskIds};
 
+      // A close that has no review to give can only close a session whose
+      // Review surface holds nothing unfinished: an unfinished Outcome needs
+      // a Disposition, and only the full ritual gives it one (CONTEXT.md
+      // § Disposition).
+      //
+      // The check is here, inside the transaction that closes the session,
+      // and not in the caller: an Outcome that joins the surface between the
+      // caller's check and this close — a stint that arrived through sync —
+      // would otherwise leave the session closed over an Outcome that never
+      // got its Disposition. The refusal rolls the close back, so the session
+      // stays open, nothing is committed, and the caller sends the user to
+      // the full ritual.
+      if (requireCompletedSurface) {
+        final surface = await getReviewSurface(sessionId);
+        final unfinished = surface
+            .where((outcome) => outcome.doneAt == null)
+            .map((outcome) => outcome.id)
+            .toSet();
+        if (unfinished.isNotEmpty) {
+          throw UnfinishedSurfaceRefused(unfinished);
+        }
+      }
+
       // Persist dispositions to the correct home (Review-surface members only).
       for (final entry in dispositions.entries) {
         if (!surfaceTaskIds.contains(entry.key)) continue;
@@ -846,25 +1082,11 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
           // Off-Plan engaged Outcome — no Plan row exists, so its Disposition
           // goes to the separate store. Deterministic id + INSERT OR REPLACE so
           // a re-recorded disposition collapses onto the same row.
-          await into(focusSessionDispositions).insert(
-            FocusSessionDispositionsCompanion(
-              id: Value(focusSessionDispositionIdFor(sessionId, entry.key)),
-              focusSessionId: Value(sessionId),
-              taskId: Value(entry.key),
-              disposition: Value(entry.value),
-              userId: Value(session.userId),
-            ),
-            mode: InsertMode.insertOrReplace,
-          );
-          attachedDatabase.opCapture.write(
-            collection: focusSessionDispositionsCollection,
-            entityId: focusSessionDispositionIdFor(sessionId, entry.key),
-            fields: {
-              'focus_session_id': sessionId,
-              'task_id': entry.key,
-              'disposition': entry.value,
-              'user_id': session.userId,
-            },
+          await _writeOffPlanDisposition(
+            session: session,
+            sessionId: sessionId,
+            taskId: entry.key,
+            disposition: entry.value,
           );
         }
       }
@@ -936,6 +1158,153 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         if (wrote) wroteDeferredTime = true;
       }
 
+      // A duration typed with the Disposition is written here, in the same
+      // transaction as the Disposition it belongs to (issue #1348): the
+      // Outcome leaves the session with the time the user gave it, or with
+      // none.
+      //
+      // It is written only when all three hold: the Outcome is on the Review
+      // surface, it carries a Disposition in the map being written, and it is
+      // not done. The last one covers an Outcome completed on another device
+      // before Close Day — the Disposition held in memory is stale by then,
+      // and without the guard the title-as-action fallback would mint an
+      // Action on a completed Outcome.
+      //
+      // A duration that cannot be written is named, so the caller can tell
+      // the user which Outcome it was for: the review is saved, but not
+      // whole.
+      //
+      // The log is attributed to [sessionId], the session under review, and
+      // not to "whatever is active": two open sessions is a reachable state
+      // (ADR-0020). It lands before the session's open TimeLog is closed, so
+      // it ends at or before that log's start and never overlaps it.
+      for (final entry in loggedMinutes.entries) {
+        if (entry.value <= 0) continue;
+        if (!surfaceTaskIds.contains(entry.key)) {
+          // The Outcome is not on the Review surface of the session being
+          // closed — the card the duration was typed on is not this
+          // session's — so there is no stint to land in. The minutes the
+          // user typed are not written, and the caller is told which Outcome
+          // they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        if (dispositions[entry.key] == null) {
+          // The Outcome carries no Disposition in the review being written:
+          // the duration was typed with a choice this review does not hold,
+          // so it has no choice to go with. The minutes the user typed are
+          // not written, and the caller is told which Outcome they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        final outcome = await (select(todos)
+              ..where((t) => t.id.equals(entry.key)))
+            .getSingleOrNull();
+        if (outcome == null || outcome.doneAt != null) {
+          // The Outcome is gone, or it was completed on another device before
+          // Close Day: the Disposition held in memory is stale by then, and
+          // there is no Action left to hold the stint. The minutes the user
+          // typed are not written, and the caller is told which Outcome they
+          // were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
+          outcomeId: entry.key,
+          minutes: entry.value,
+          ts: tsInstant,
+          focusSessionId: sessionId,
+        );
+        if (manual.logId == null) {
+          // Nothing can hold the stint: the Outcome carries no Action and none
+          // can be minted for it (its name is blank). The review is still
+          // saved — the rest of it is the user's — but these minutes are not,
+          // and the caller is told which Outcome they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        wroteLoggedTime = true;
+        if (manual.wroteAction) wroteAction = true;
+      }
+
+      // The time the user spent on an Outcome that is not on the Plan is
+      // written here, in the same transaction as the Disposition it belongs to
+      // (issue #1349). Each entry becomes one closed stint on that Outcome's
+      // current Action, attributed to this session.
+      //
+      // Every non-completed Outcome on the Review surface leaves the session
+      // with a Disposition (CONTEXT.md § Disposition), and the Plan is never
+      // grown from an off-Plan stint (ADR-0002).
+      for (final entry in offPlanLoggedMinutes.entries) {
+        if (entry.value <= 0) continue;
+        if (planTaskIds.contains(entry.key)) {
+          // The Outcome is on the Plan: the review decides what becomes of
+          // it, and an off-Plan stint would be a second, rival account of
+          // the same work. The minutes are named rather than written, so the
+          // user is not left to find out that they were dropped.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        final outcome = await (select(todos)
+              ..where((t) => t.id.equals(entry.key)))
+            .getSingleOrNull();
+        if (outcome == null || outcome.doneAt != null) {
+          // The Outcome is gone, or it was completed on another device before
+          // Close Day, so there is no Action left to hold the stint. The
+          // minutes the user stated are not written, and the caller is told
+          // which Outcome they were for.
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        // A trashed Outcome was thrown away, so it is not worked on: the
+        // picker leaves it out, and a stint on it would be time on an
+        // Outcome the user threw away.
+        if (outcome.intent == 'trash') {
+          unsavedDurationOutcomeIds.add(entry.key);
+          continue;
+        }
+        final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
+          outcomeId: entry.key,
+          minutes: entry.value,
+          ts: tsInstant,
+          focusSessionId: sessionId,
+        );
+        if (manual.logId == null) {
+          // The user stated these minutes and nothing can hold them: the
+          // Outcome has no Action and none can be minted for it. The close
+          // rolls back with the refusal — the session stays open, the
+          // Dispositions stay uncommitted and the entries stay held — so the
+          // minutes are not lost without a word. The same refusal the Done
+          // card gives, and the same exception.
+          throw const ManualTimeLogRefused.nothingToWrite();
+        }
+        wroteOffPlanTime = true;
+        if (manual.wroteAction) wroteOffPlanAction = true;
+        // The Disposition this Outcome leaves the session with.
+        //
+        // The review's own Disposition for it stands — a choice the user
+        // made, or one the rule implied for a Settled Outcome — and was
+        // written above when the Outcome was already on the surface. An
+        // Outcome the review said nothing about is 'leave': it was never
+        // planned, and a stint is not a Plan.
+        //
+        // Surface membership is not proof of a Disposition. An Outcome can
+        // join the surface after the review was taken — a stint that arrived
+        // through sync while the ritual was open — and carry none, and the
+        // stint written above has just put it on the surface.
+        final decided = dispositions[entry.key];
+        final decidedAbove =
+            decided != null && surfaceTaskIds.contains(entry.key);
+        if (!decidedAbove) {
+          await _writeOffPlanDisposition(
+            session: session,
+            sessionId: sessionId,
+            taskId: entry.key,
+            disposition: decided ?? 'leave',
+          );
+        }
+      }
+
       // Close any open time log for this session.
       await _closeSessionLogs(sessionId, ts);
 
@@ -955,7 +1324,57 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       attachedDatabase.notifyActionsViewWrite();
       attachedDatabase.notifyTodosViewWrite();
     }
+    if (wroteLoggedTime) attachedDatabase.notifyTimeLogsViewWrite();
+    if (wroteAction) {
+      attachedDatabase.notifyActionsViewWrite();
+      attachedDatabase.notifyTodosViewWrite();
+    }
     if (changedIntent) attachedDatabase.notifyTodosViewWrite();
+    if (wroteOffPlanTime) attachedDatabase.notifyTimeLogsViewWrite();
+    if (wroteOffPlanAction) {
+      attachedDatabase.notifyActionsViewWrite();
+      attachedDatabase.notifyTodosViewWrite();
+    }
+    return ReviewCloseResult(
+      unsavedDurationOutcomeIds: unsavedDurationOutcomeIds,
+    );
+  }
+
+  /// Records the Disposition of an Outcome that is not on the Plan.
+  ///
+  /// No Plan row exists for such an Outcome (ADR-0002), so its Disposition
+  /// goes to the separate store. Deterministic id + INSERT OR REPLACE so a
+  /// re-recorded Disposition collapses onto the same row.
+  ///
+  /// Called inside the caller's transaction: the Disposition and the write it
+  /// belongs to land together, or not at all.
+  Future<void> _writeOffPlanDisposition({
+    required FocusSession session,
+    required String sessionId,
+    required String taskId,
+    required String disposition,
+  }) async {
+    final id = focusSessionDispositionIdFor(sessionId, taskId);
+    await into(focusSessionDispositions).insert(
+      FocusSessionDispositionsCompanion(
+        id: Value(id),
+        focusSessionId: Value(sessionId),
+        taskId: Value(taskId),
+        disposition: Value(disposition),
+        userId: Value(session.userId),
+      ),
+      mode: InsertMode.insertOrReplace,
+    );
+    attachedDatabase.opCapture.write(
+      collection: focusSessionDispositionsCollection,
+      entityId: id,
+      fields: {
+        'focus_session_id': sessionId,
+        'task_id': taskId,
+        'disposition': disposition,
+        'user_id': session.userId,
+      },
+    );
   }
 
   /// Puts the Outcome [todoId] on Next, and says whether it moved.
@@ -1124,6 +1543,18 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// signals by `recorded_at`. Timestamps are ISO-8601 UTC text, so they order
   /// lexicographically. The empty string is "no floor".
   ///
+  /// A TimeLog counts by the moment the engagement **ended** — its `ended_at`,
+  /// or its `started_at` while it is still open. That is the reading the other
+  /// two arms take (a completed Action counts by its `done_at`, a Bypassed
+  /// decision by its `decided_at`), and it is what "since the user last
+  /// engaged with it" means: a stint that ran from 17:00 to 17:50 was
+  /// engagement until 17:50, so a session that passed the Outcome over at
+  /// 17:40 did not pass it over. A stint typed by hand (issue #1347) ends when
+  /// it is written — or earlier, when an open stint had already started,
+  /// because a hand-written stint waits for an open stint rather than
+  /// overlapping it. Logging time by hand therefore moves the floor to that
+  /// moment at the latest.
+  ///
   /// Next's own membership rule is the PersonBlocker arm
   /// ([nextPersonArmSql]): a wait counts as Bypassed only once its
   /// **Follow-up** is due, and an Outcome that waits on no Person always
@@ -1133,7 +1564,7 @@ SELECT f.task_id AS id, COUNT(DISTINCT p.session_id) AS pass_count
 FROM (
   SELECT t.id AS task_id,
     MAX(
-      COALESCE((SELECT MAX(tl.started_at) FROM time_logs tl
+      COALESCE((SELECT MAX(COALESCE(tl.ended_at, tl.started_at)) FROM time_logs tl
                 WHERE tl.task_id = t.id), ''),
       COALESCE((SELECT MAX(a.done_at) FROM actions a
                 WHERE a.outcome_id = t.id AND a.role = 'done'
@@ -1342,6 +1773,30 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   /// The single source of truth is [TodoDao.todoProjectionSql].
   static final String _todoColumnsSql = TodoDao.todoProjectionSql('t');
 
+  /// The Review-surface query body, with the session binding left open.
+  ///
+  /// One body, two bindings: [_activeSessionIdSql] for "whatever is open right
+  /// now", and a bound parameter for the reader that already holds the id of
+  /// the session it means. The predicate must not fork.
+  static String _reviewSurfaceSql(String sessionIdSql) => '''
+SELECT $_todoColumnsSql, 0 AS surface_order, fst.position AS sort_key
+FROM todos t
+JOIN focus_session_tasks fst ON fst.task_id = t.id
+WHERE fst.focus_session_id = $sessionIdSql
+UNION ALL
+SELECT $_todoColumnsSql, 1 AS surface_order,
+       CAST(strftime('%s', MIN(tl.started_at)) AS INTEGER) AS sort_key
+FROM todos t
+JOIN time_logs tl ON tl.task_id = t.id
+WHERE tl.focus_session_id = $sessionIdSql
+  AND NOT EXISTS (
+    SELECT 1 FROM focus_session_tasks fst2
+    WHERE fst2.focus_session_id = $sessionIdSql
+      AND fst2.task_id = t.id
+  )
+GROUP BY t.id
+ORDER BY surface_order, sort_key''';
+
   /// Reactive Review surface for the currently open session — the union of
   ///
   /// 1. Outcomes on the session's Plan (rows in [focus_session_tasks]), and
@@ -1362,24 +1817,31 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   /// stream (issue #604).
   Stream<List<Todo>> watchActiveSessionReviewSurface() {
     return customSelect(
-      'SELECT $_todoColumnsSql, 0 AS surface_order, fst.position AS sort_key '
-      'FROM todos t '
-      'JOIN focus_session_tasks fst ON fst.task_id = t.id '
-      'WHERE fst.focus_session_id = $_activeSessionIdSql '
-      'UNION ALL '
-      'SELECT $_todoColumnsSql, 1 AS surface_order, '
-      '       CAST(strftime(\'%s\', MIN(tl.started_at)) AS INTEGER) AS sort_key '
-      'FROM todos t '
-      'JOIN time_logs tl ON tl.task_id = t.id '
-      'WHERE tl.focus_session_id = $_activeSessionIdSql '
-      '  AND NOT EXISTS ('
-      '    SELECT 1 FROM focus_session_tasks fst2 '
-      '    WHERE fst2.focus_session_id = $_activeSessionIdSql '
-      '      AND fst2.task_id = t.id'
-      '  ) '
-      'GROUP BY t.id '
-      'ORDER BY surface_order, sort_key',
+      _reviewSurfaceSql(_activeSessionIdSql),
       variables: [],
+      readsFrom: {
+        focusSessionTasks,
+        timeLogs,
+        focusSessions,
+        todos,
+        attachedDatabase.actions,
+      },
+    ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
+  }
+
+  /// Reactive Review surface pinned to [sessionId], rather than to whichever
+  /// session happens to be open when the query runs.
+  ///
+  /// Same body, same union, same ordering as
+  /// [watchActiveSessionReviewSurface] — only the session binding differs. This
+  /// is the form for a reader that has already settled which session it means:
+  /// two open sessions is a reachable sync state (see [openSessionWinnerFirstSql])
+  /// and the winner can change between two reads, so a reader that re-resolves
+  /// "the open session" can show one session's Plan under another's identity.
+  Stream<List<Todo>> watchReviewSurface(String sessionId) {
+    return customSelect(
+      _reviewSurfaceSql('?1'),
+      variables: [Variable<String>(sessionId)],
       readsFrom: {
         focusSessionTasks,
         timeLogs,
@@ -1412,27 +1874,8 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
       // GROUP BY on the engaged side de-duplicates Todos that have multiple
       // TimeLogs for the session.  The NOT EXISTS clause keeps Plan members
       // from appearing a second time in the engaged half of the UNION.
-      'SELECT $_todoColumnsSql, 0 AS surface_order, fst.position AS sort_key '
-      'FROM todos t '
-      'JOIN focus_session_tasks fst ON fst.task_id = t.id '
-      'WHERE fst.focus_session_id = ? '
-      'UNION ALL '
-      'SELECT $_todoColumnsSql, 1 AS surface_order, '
-      '       CAST(strftime(\'%s\', MIN(tl.started_at)) AS INTEGER) AS sort_key '
-      'FROM todos t '
-      'JOIN time_logs tl ON tl.task_id = t.id '
-      'WHERE tl.focus_session_id = ? '
-      '  AND NOT EXISTS ('
-      '    SELECT 1 FROM focus_session_tasks fst2 '
-      '    WHERE fst2.focus_session_id = ? AND fst2.task_id = t.id'
-      '  ) '
-      'GROUP BY t.id '
-      'ORDER BY surface_order, sort_key',
-      variables: [
-        Variable<String>(sessionId),
-        Variable<String>(sessionId),
-        Variable<String>(sessionId),
-      ],
+      _reviewSurfaceSql('?1'),
+      variables: [Variable<String>(sessionId)],
       readsFrom: {focusSessionTasks, timeLogs, todos, attachedDatabase.actions},
     ).get();
     return rows.map((r) => todos.map(r.data)).toList();
@@ -1568,6 +2011,23 @@ SELECT t.id AS todo_id,
     return customSelect(
       _activeSessionSettlementsSql,
       variables: [],
+      readsFrom: _settlementReadsFrom,
+    ).watch().map(_settlementsFromRows);
+  }
+
+  /// Reactive Settlement map pinned to [sessionId], rather than to whichever
+  /// session happens to be open when the query runs.
+  ///
+  /// The reactive sibling of [getSettlementsForSession]: same predicate, same
+  /// buckets, same tables observed — only the session binding differs. A
+  /// reader that has already settled which session it means uses this, so the
+  /// active-session winner cannot change under it between two reads.
+  Stream<Map<String, SessionSettlement>> watchSettlementsForSession(
+    String sessionId,
+  ) {
+    return customSelect(
+      _sessionSettlementsSql,
+      variables: [Variable<String>(sessionId)],
       readsFrom: _settlementReadsFrom,
     ).watch().map(_settlementsFromRows);
   }

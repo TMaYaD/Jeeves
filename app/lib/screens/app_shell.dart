@@ -47,6 +47,12 @@ String? projectIdFromLocation(String location) {
   return location.startsWith(prefix) ? location.substring(prefix.length) : null;
 }
 
+/// The Sublist tag id in a `/sublists/:id` location, else null.
+String? sublistIdFromLocation(String location) {
+  const prefix = '/sublists/';
+  return location.startsWith(prefix) ? location.substring(prefix.length) : null;
+}
+
 /// The shell routes whose list the sidebar filters narrow; the funnel and the
 /// filter sidebar appear on exactly these.
 ///
@@ -62,6 +68,15 @@ const Set<String> filteredShellRoutes = {
   '/done',
   '/trash',
 };
+
+/// Whether the sidebar filters narrow the list on [location].
+///
+/// The Sublist pages are filtered lists too: a Sublist's Outcomes answer the
+/// same Labels, energy and estimate filters as Someday/Maybe, so those pages
+/// carry the funnel and the filter sidebar as well.
+bool isFilteredShellRoute(String location) =>
+    filteredShellRoutes.contains(location) ||
+    sublistIdFromLocation(location) != null;
 
 /// Intent dispatched by the search keyboard shortcut (Ctrl+K or /).
 class _SearchIntent extends Intent {
@@ -93,11 +108,20 @@ class AppShell extends ConsumerWidget {
             .where((t) => t.id == projectId)
             .map((t) => t.name)
             .firstOrNull;
-    final title = projectName ?? shellRouteTitles[location] ?? '';
+    final sublistId = sublistIdFromLocation(location);
+    final sublistName = sublistId == null
+        ? null
+        : ref
+            .watch(orderedSublistsProvider)
+            .where((t) => t.id == sublistId)
+            .map((t) => t.name)
+            .firstOrNull;
+    final title =
+        projectName ?? sublistName ?? shellRouteTitles[location] ?? '';
 
     // The sidebar filters narrow these routes' lists, so these are the routes
     // that carry the funnel and the filter sidebar.
-    final isFiltered = filteredShellRoutes.contains(location);
+    final isFiltered = isFilteredShellRoute(location);
     final filterActive = ref.watch(outcomeFilterActiveProvider);
 
     // The Inbox route carries the unprocessed-capture count as a typed badge;
@@ -264,6 +288,8 @@ class CustomDrawer extends ConsumerWidget {
         : syncAsync.asData?.value;
 
     final projectTags = ref.watch(projectTagsProvider).asData?.value ?? [];
+    // The Sublists the user made, in the order they put them in.
+    final sublists = ref.watch(orderedSublistsProvider);
 
     return Drawer(
       backgroundColor: Colors.white,
@@ -359,6 +385,11 @@ class CustomDrawer extends ConsumerWidget {
                       path: '/someday-maybe',
                       location: location,
                       count: somedayMaybeCount),
+                  // The Sublists, indented under Someday/Maybe: they are parts
+                  // of Someday/Maybe, not places of their own. Each carries the
+                  // number of Outcomes filed under it.
+                  ...sublists.map((sublist) => _buildSublistTile(
+                      context, ref, sublist.id, sublist.name, location)),
                   _buildNavItem(context,
                       icon: Icons.repeat,
                       title: 'Habits',
@@ -436,6 +467,52 @@ class CustomDrawer extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+
+  /// Builds one Sublist row: indented under Someday/Maybe, named, and carrying
+  /// the number of Outcomes filed under it.
+  Widget _buildSublistTile(
+    BuildContext context,
+    WidgetRef ref,
+    String sublistId,
+    String sublistName,
+    String location,
+  ) {
+    final isSelected = location == '/sublists/$sublistId';
+    // The count comes off the same list the Sublist's own page shows, so the
+    // badge and the page can never disagree.
+    final outcomes = ref.watch(sublistOutcomesProvider(sublistId));
+    final count = outcomes.asData?.value.length ?? 0;
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 80, right: 24),
+      title: Text(
+        sublistName,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFF374151),
+        ),
+      ),
+      trailing: count > 0
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                  color: const Color(0xFFF3F4F6),
+                  borderRadius: BorderRadius.circular(10)),
+              child: Text('$count',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF4B5563))),
+            )
+          : null,
+      selected: isSelected,
+      selectedTileColor: const Color(0xFFEFF6FF),
+      onTap: () {
+        context.go('/sublists/$sublistId');
+        Navigator.pop(context);
+      },
     );
   }
 

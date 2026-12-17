@@ -83,6 +83,10 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
   /// A stint's full field set — the create assertion every peer builds the row
   /// from. `started_at` / `ended_at` are TEXT columns, so their stored strings
   /// travel opaque (see `collection_codecs.dart`).
+  ///
+  /// [endedAtIso] is null for a stint that is still running. A manual log
+  /// (issue #1347) is written closed, so it carries its end here and the
+  /// assertion travels the whole row at once.
   static void captureLogOpened(
     GtdDatabase db, {
     required String id,
@@ -91,6 +95,7 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
     required String? actionId,
     required String startedAtIso,
     required String? focusSessionId,
+    String? endedAtIso,
   }) {
     db.opCapture.write(
       collection: timeLogsCollection,
@@ -100,7 +105,7 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
         'task_id': taskId,
         'action_id': actionId,
         'started_at': startedAtIso,
-        'ended_at': null,
+        'ended_at': endedAtIso,
         'focus_session_id': focusSessionId,
       },
     );
@@ -118,6 +123,86 @@ class TimeLogDao extends DatabaseAccessor<GtdDatabase>
       entityId: id,
       fields: {'ended_at': ts.toIso8601String()},
     );
+  }
+
+  /// Writes a **closed** stint of [minutes] minutes against the Outcome's
+  /// current Action, typed by hand (issue #1347).
+  ///
+  /// The counterpart of [openLog]: a stint the user states rather than one a
+  /// clock measures. It is written closed in one go, because there is no stint
+  /// to run — and it lands on the Action the caller's own write goes on to
+  /// complete, in the same transaction.
+  ///
+  /// The interval ends at the earlier of [ts] and the start of the earliest
+  /// open row, so a manual log can never overlap an open stint: two devices
+  /// can each leave one open (see [_newestOpenLogQuery]), and this waits for
+  /// the earlier of them.
+  ///
+  /// The Action is resolved inside the caller's transaction, the
+  /// title-as-action fallback included, so an Actionless Outcome gets a real
+  /// Action to hold the log.
+  ///
+  /// [focusSessionId] is the attribution when given: the session the log
+  /// belongs to, which is the one being closed (issue #1348). Two open
+  /// sessions is a reachable state (ADR-0020), so "whatever is active" is not
+  /// the same session as "the one under review". Without it the open
+  /// FocusSession is read instead; there is none on an ordinary day, which is
+  /// ordinary ad-hoc engagement.
+  ///
+  /// Writes nothing when [minutes] is not positive, when the Outcome is gone,
+  /// or when it carries no Action and none can be minted for it.
+  ///
+  /// Returns the log's id, and whether the fallback had to mint an Action.
+  Future<({String? logId, bool wroteAction})> applyManualTimeLog({
+    required String outcomeId,
+    required int minutes,
+    required DateTime ts,
+    String? focusSessionId,
+  }) async {
+    if (minutes <= 0) return (logId: null, wroteAction: false);
+    final now = ts.toUtc();
+    final outcome = await (attachedDatabase.select(attachedDatabase.todos)
+          ..where((t) => t.id.equals(outcomeId)))
+        .getSingleOrNull();
+    if (outcome == null) return (logId: null, wroteAction: false);
+    final resolved = await ActionDao.ensureCurrentActionIdFor(
+        attachedDatabase, outcomeId, now);
+    final actionId = resolved.actionId;
+    if (actionId == null) return (logId: null, wroteAction: false);
+    final sessionId = focusSessionId ??
+        (await attachedDatabase.focusSessionDao.getActiveSession())?.id;
+    // The end is the earlier of now and the earliest open stint's start: a
+    // manual log waits for the open stint rather than overlapping it.
+    var end = now;
+    final open =
+        await (select(timeLogs)..where((t) => t.endedAt.isNull())).get();
+    for (final row in open) {
+      final started = DateTime.tryParse(row.startedAt);
+      if (started == null) continue;
+      if (started.isBefore(end)) end = started.toUtc();
+    }
+    final start = end.subtract(Duration(minutes: minutes));
+    final id = uuid.v4();
+    await into(timeLogs).insert(TimeLogsCompanion(
+          id: Value(id),
+          userId: Value(outcome.userId),
+          taskId: Value(outcomeId),
+          actionId: Value(actionId),
+          startedAt: Value(start.toIso8601String()),
+          endedAt: Value(end.toIso8601String()),
+          focusSessionId: Value(sessionId),
+        ));
+    captureLogOpened(
+      attachedDatabase,
+      id: id,
+      userId: outcome.userId,
+      taskId: outcomeId,
+      actionId: actionId,
+      startedAtIso: start.toIso8601String(),
+      focusSessionId: sessionId,
+      endedAtIso: end.toIso8601String(),
+    );
+    return (logId: id, wroteAction: resolved.wroteAction);
   }
 
   /// Closes the open log for [taskId], if any.

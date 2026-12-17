@@ -134,6 +134,30 @@ typedef TerminatedAction = ({Action action, int loggedMinutes});
 /// carries none, or names a window that no longer exists.
 typedef _ActionWithWindow = ({Action action, TimeWindow? window});
 
+/// Thrown when a completion cannot write the hand-written stint the user
+/// asked for (issue #1347).
+///
+/// The minutes the user typed are the caller's to keep: the completion refuses
+/// them rather than dropping them without a word, and the caller says which
+/// way it went.
+class ManualTimeLogRefused implements Exception {
+  /// Nothing can hold the stint: the Outcome is gone from the store, or it
+  /// carries no Action and none can be minted for it.
+  const ManualTimeLogRefused.nothingToWrite() : alreadyLogged = false;
+
+  /// The Outcome already carries a stint for this FocusSession, and a second
+  /// one would double the recorded time.
+  const ManualTimeLogRefused.alreadyLogged() : alreadyLogged = true;
+
+  /// Whether the refusal is the replay: the Outcome already carries a stint
+  /// for this FocusSession.
+  final bool alreadyLogged;
+
+  @override
+  String toString() => 'ManualTimeLogRefused('
+      '${alreadyLogged ? 'alreadyLogged' : 'nothingToWrite'})';
+}
+
 @DriftAccessor(tables: [Actions, Todos, TimeLogs, Places, TimeWindows])
 class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   ActionDao(super.db);
@@ -592,15 +616,65 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
   /// the engagement signal, not clarification, so the Outcome immediately
   /// satisfies the re-clarify predicate. It writes nothing to `todos` at all.
   ///
-  /// No-op on an Actionless Outcome, and idempotent: a replay finds no current
-  /// row and writes nothing, so a completion can never produce two terminal
-  /// rows or push the completion timestamp forward.
-  Future<void> completeCurrentAction(String outcomeId, {DateTime? now}) async {
+  /// No-op on an Actionless Outcome that carries no duration, and idempotent:
+  /// a replay finds no current row and writes nothing, so a completion can
+  /// never produce two terminal rows or push the completion timestamp forward.
+  ///
+  /// [loggedMinutes] is time the user stated by hand (issue #1347): it is
+  /// written as one closed stint on the Action this call completes, in the
+  /// same transaction, so the two cannot disagree. Nothing is written when it
+  /// is absent or not positive.
+  ///
+  /// A positive [loggedMinutes] that cannot be written throws
+  /// [ManualTimeLogRefused], so the caller keeps the minutes the user typed
+  /// instead of losing them. The refusal says which way it went:
+  /// [ManualTimeLogRefused.nothingToWrite] when the Outcome is gone or has no
+  /// Action to hold the stint, and [ManualTimeLogRefused.alreadyLogged] when
+  /// the stint would double the time already recorded for this session.
+  ///
+  /// That guard covers one case only: the Outcome has **no current Action**,
+  /// so the title-as-action fallback would mint one to hold a second stint of
+  /// work already recorded in this session. An Outcome that *has* a current
+  /// Action is never guarded — that Action is the work being finished now,
+  /// its stint is not a duplicate, and it is completed as usual. A stint on
+  /// an **abandoned** Action is no record of a Done either, so it does not
+  /// refuse the minutes. See [_wouldDoubleTheTime].
+  Future<void> completeCurrentAction(
+    String outcomeId, {
+    DateTime? now,
+    int? loggedMinutes,
+  }) async {
     final ts = (now ?? DateTime.now()).toUtc();
-    final effect = await attachedDatabase.capturing(
-      () => applyCompleteCurrentAction(outcomeId, ts: ts),
-    );
-    if (effect.changed) {
+    final minutes = loggedMinutes ?? 0;
+    var wroteAction = false;
+    var wroteLog = false;
+    final effect = await attachedDatabase.capturing(() async {
+      if (minutes > 0) {
+        final sessionId =
+            (await attachedDatabase.focusSessionDao.getActiveSession())?.id;
+        if (await _wouldDoubleTheTime(outcomeId, sessionId)) {
+          throw const ManualTimeLogRefused.alreadyLogged();
+        }
+      }
+      // The hand-written stint lands first, on the Action that is about to be
+      // completed — the title-as-action fallback included, so an Actionless
+      // Outcome gets a real Action to hold it.
+      final manual = await attachedDatabase.timeLogDao.applyManualTimeLog(
+        outcomeId: outcomeId,
+        minutes: minutes,
+        ts: ts,
+      );
+      wroteAction = manual.wroteAction;
+      wroteLog = manual.logId != null;
+      if (minutes > 0 && !wroteLog) {
+        // The user asked for a stint and none was written: the Outcome is
+        // gone, or it has no Action to hold the stint. The caller has to say
+        // so, or the minutes the user typed are lost without a word.
+        throw const ManualTimeLogRefused.nothingToWrite();
+      }
+      return applyCompleteCurrentAction(outcomeId, ts: ts);
+    });
+    if (effect.changed || wroteAction) {
       attachedDatabase.notifyActionsViewWrite();
       // Deliberately notify the `todos` view even though this transaction no
       // longer writes `todos` (the cursor clear is gone): the Outcome's own
@@ -612,7 +686,70 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     }
     // Completing the Action closes its open TimeLog (issue #476); the `time_logs`
     // view needs the same explicit notify as the other views.
-    if (effect.logChanged) attachedDatabase.notifyTimeLogsViewWrite();
+    if (effect.logChanged || wroteLog) {
+      attachedDatabase.notifyTimeLogsViewWrite();
+    }
+  }
+
+  /// Whether a hand-written stint for [outcomeId] would double the time
+  /// already recorded for it in this FocusSession (issue #1347).
+  ///
+  /// The title-as-action fallback mints an Action for an Outcome that has
+  /// none, and a minted Action is a second piece of work: a repeated
+  /// completion would put a second stint on it, and the recorded time would
+  /// count the same work twice. The guard covers exactly that case — no
+  /// current Action, and a stint already recorded under this session.
+  ///
+  /// An Outcome that **has** a current Action is never guarded. That Action is
+  /// the work being finished now: the user may be back on an Outcome they
+  /// already recorded time on, with a fresh Action named after it, and that
+  /// stint is a second piece of work, not a duplicate. The Action is
+  /// completed as usual.
+  ///
+  /// A stint on an **abandoned** Action is not the record of a Done either.
+  /// The user walked away from that work: the Action is retired
+  /// (`role='superseded'`) and the minutes measured on it stay where they
+  /// were measured. Work done afterwards is a second piece of work, and the
+  /// hand-written minutes belong on the Action Done mints. A stint on an
+  /// Action that is `done` — or on no Action at all — still refuses a
+  /// replay.
+  ///
+  /// The guard reads the store rather than memory, so it holds across a
+  /// restart: the row the earlier stint wrote is the record of it, and a
+  /// replay after a restart is refused as it is before one. A hand-written
+  /// stint cannot be told apart from a clock-measured one in the database —
+  /// `time_logs` carries no marker, and adding one would change the sync
+  /// protocol — so the row is the record of either.
+  ///
+  /// [sessionId] is the open FocusSession, or null when none is open (an
+  /// ordinary ad-hoc day).
+  Future<bool> _wouldDoubleTheTime(
+    String outcomeId,
+    String? sessionId,
+  ) async {
+    final current =
+        await ActionDao.currentActionIdFor(attachedDatabase, outcomeId);
+    if (current != null) return false;
+    final inSession = sessionId == null
+        ? timeLogs.focusSessionId.isNull()
+        : timeLogs.focusSessionId.equals(sessionId);
+    final recorded = await (select(timeLogs)
+          ..where((t) => t.taskId.equals(outcomeId) & inSession))
+        .get();
+    if (recorded.isEmpty) return false;
+    // A stint on an abandoned Action does not count: the user walked away
+    // from that work, and the minutes measured on it stay where they were
+    // measured. Only a stint a Done could have written blocks a repeat, and a
+    // Done leaves its Action `done` — never retired.
+    final actionIds = recorded.map((t) => t.actionId).whereType<String>().toSet();
+    final recordedActions = actionIds.isEmpty
+        ? const <Action>[]
+        : await (select(actions)..where((a) => a.id.isIn(actionIds))).get();
+    final abandonedIds = recordedActions
+        .where((a) => a.role == 'superseded')
+        .map((a) => a.id)
+        .toSet();
+    return recorded.any((t) => !abandonedIds.contains(t.actionId));
   }
 
   /// Close the Outcome's current Action as **stopped at its limit** (issue #49).

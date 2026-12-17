@@ -149,6 +149,24 @@ void main() {
         reason: 'the Review step must not flash through the reset');
   }
 
+  /// Answers "No" on the "Did you work on anything else today?" question.
+  /// Nothing else was worked on, so the ritual goes on to Close Day.
+  ///
+  /// The frames are pumped with the clock moving instead of settling the
+  /// tree: a shutdown launched by Daily Planning lands on the planning
+  /// wizard, which never settles under fake-async.
+  Future<void> answerNoOnTheQuestion(WidgetTester tester) async {
+    final no = find.byKey(const Key('anything_else_step_no'));
+    expect(no, findsOneWidget,
+        reason: 'the question stands between Resolve Unfinished and Close Day');
+    await tester.ensureVisible(no);
+    await tester.tap(no);
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   Future<void> runForgottenShutdown(
     WidgetTester tester, {
     required bool unfinished,
@@ -169,7 +187,11 @@ void main() {
     await _pumpFrames(tester);
     if (unfinished) {
       await tester.tap(find.text('Roll Over'));
+      await _pumpFrames(tester);
     }
+    // The "anything else" question stands between Resolve Unfinished and
+    // Close Day: nothing else was worked on, so it is answered with "No".
+    await answerNoOnTheQuestion(tester);
     // Only a few frames: no waiting out the 1.6 s entrance.
     await tester.pump();
     expectNoClosingAnimation();
@@ -208,6 +230,10 @@ void main() {
       await _pumpFrames(tester);
       await tester.tap(find.text('Roll Over to Tomorrow'));
       await tester.runAsync(() => pumpEventQueue());
+      await _pumpFrames(tester);
+      // The "anything else" question stands between Resolve Unfinished and
+      // Close Day: nothing else was worked on, so it is answered with "No".
+      await answerNoOnTheQuestion(tester);
       // First frame mounts the step (its ticker starts there), then wait out
       // the 1.6 s entrance.
       await tester.pump();

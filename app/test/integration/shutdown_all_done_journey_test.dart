@@ -1,7 +1,9 @@
-/// Journey: every Outcome is done but a Habit is still open for the day, so
-/// ending the session from Now shows only the habit step, then closes the
-/// session (#405). Real Now screen and real ritual screen over a real in-memory
-/// store; only the database and the notification service are overridden.
+/// Journey: every Outcome is done, so ending the session from Now shows the
+/// "Did you work on anything else today?" question and, when a Habit is still
+/// open for the day, the habit step; then the session closes (#405, #1349).
+///
+/// Real Now screen and real ritual screen over a real in-memory store; only
+/// the database and the notification service are overridden.
 library;
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -26,6 +28,7 @@ import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
+const _question = 'Did you work on anything else today?';
 
 Widget _app(GtdDatabase db) {
   final router = GoRouter(
@@ -39,7 +42,7 @@ Widget _app(GtdDatabase db) {
       GoRoute(
         path: '/shutdown',
         builder: (_, state) => ShutdownRitualScreen(
-          habitsOnly: state.uri.queryParameters['habitsOnly'] == '1',
+          allDone: state.uri.queryParameters['allDone'] == '1',
         ),
       ),
       GoRoute(
@@ -112,17 +115,31 @@ void main() {
     await settleWithRealAsync(tester, rounds: 2);
   }
 
+  /// Answers the "anything else" question with "no".
+  Future<void> answerNo(WidgetTester tester) async {
+    expect(find.text(_question), findsOneWidget);
+    await tester.tap(find.byKey(const Key('anything_else_step_no')));
+    await settleWithRealAsync(tester, rounds: 2);
+  }
+
   group('all Outcomes done, a Habit open', () {
     setUp(() => stage(habitDone: false));
     tearDown(() async => db.close());
 
-    testWidgets('shows only the habit step; Close the day closes the session '
-        'and lands on the inbox (AC 4)', (tester) async {
+    testWidgets('asks whether anything else was worked on, then shows only '
+        'the habit step; Close the day closes the session and lands on the '
+        'inbox (AC 4)', (tester) async {
       await endSession(tester);
 
+      // The question comes first: a day can be worked off the Plan entirely.
+      expect(find.text(_question), findsOneWidget);
       expect(find.text('Review Your Day'), findsNothing);
       expect(find.text('Resolve Unfinished'), findsNothing);
+
+      await answerNo(tester);
+
       expect(find.byKey(Key('shutdown_habit_row_$habitId')), findsOneWidget);
+      expect(find.text(_question), findsNothing);
       // The session is still open while the habit step is up.
       expect(
           await tester.runAsync(() => db.focusSessionDao.getActiveSession()),
@@ -145,10 +162,10 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('Back returns to Now with the session still open',
-        (tester) async {
+    testWidgets('Back on the question returns to Now with the session still '
+        'open', (tester) async {
       await endSession(tester);
-      expect(find.byKey(Key('shutdown_habit_row_$habitId')), findsOneWidget);
+      expect(find.text(_question), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('shutdown_back')));
       await settleWithRealAsync(tester, rounds: 2);
@@ -160,14 +177,36 @@ void main() {
 
       await unmount(tester);
     });
+
+    testWidgets('Back on the habit step returns to the question',
+        (tester) async {
+      await endSession(tester);
+      await answerNo(tester);
+      expect(find.byKey(Key('shutdown_habit_row_$habitId')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('shutdown_back')));
+      await settleWithRealAsync(tester, rounds: 2);
+
+      expect(find.text(_question), findsOneWidget);
+      expect(find.byKey(Key('shutdown_habit_row_$habitId')), findsNothing);
+
+      await unmount(tester);
+    });
   });
 
   group('all Outcomes done, no Habit open', () {
     setUp(() => stage(habitDone: true));
     tearDown(() async => db.close());
 
-    testWidgets('End Session closes directly, as before', (tester) async {
+    testWidgets('the question is asked and "no" closes the session, landing '
+        'on the inbox', (tester) async {
       await endSession(tester);
+
+      expect(find.text(_question), findsOneWidget);
+      expect(find.text('Review Your Day'), findsNothing);
+      expect(find.text('Resolve Unfinished'), findsNothing);
+
+      await answerNo(tester);
 
       expect(find.text('inbox-route'), findsOneWidget);
       expect(

@@ -42,6 +42,12 @@ import 'store_refusal_error.dart';
 import 'tables.dart';
 
 export 'tables.dart';
+// The refusal a completion throws when it cannot write the minutes the user
+// typed by hand (issue #1347). Exported here so a caller of the database API
+// can catch it without reaching into the DAO.
+export 'daos/action_dao.dart' show ManualTimeLogRefused;
+export 'daos/focus_session_dao.dart'
+    show SessionAlreadyClosed, UnfinishedSurfaceRefused;
 
 part 'gtd_database.g.dart';
 
@@ -212,7 +218,7 @@ class GtdDatabase extends _$GtdDatabase {
   /// build refuses it: opening it would relabel the file with a version it
   /// does not understand, and the newer build would then find a store it
   /// believes is old.
-  static const int supportedSchemaVersion = 22;
+  static const int supportedSchemaVersion = 23;
 
   /// Completes with the [OpeningDetails] of this store's one open.
   ///
@@ -650,6 +656,22 @@ class GtdDatabase extends _$GtdDatabase {
                 existing.any((row) => row.read<String>('name') == name);
             if (!has('removed_at')) {
               await m.addColumn(tags, tags.removedAt);
+            }
+          }
+          // v23 (issue #1303): `habit_commitments.starts_on` — the day the
+          // user chose for a non-daily repeat rule to count from. One nullable
+          // `ADD COLUMN`, guarded on its absence like v20 to v22: every
+          // existing commitment reads NULL (it counts from the day it was
+          // chosen) and nothing is lost. There is no backfill — nothing held
+          // this before this build.
+          if (from < 23) {
+            final existing = await m.database
+                .customSelect('PRAGMA table_info(habit_commitments)')
+                .get();
+            bool has(String name) =>
+                existing.any((row) => row.read<String>('name') == name);
+            if (!has('starts_on')) {
+              await m.addColumn(habitCommitments, habitCommitments.startsOn);
             }
           }
         }),

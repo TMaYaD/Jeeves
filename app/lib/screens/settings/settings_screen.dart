@@ -224,6 +224,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   TagManagementKind.tags => Icons.label_outline,
                   TagManagementKind.projects => Icons.folder_outlined,
                   TagManagementKind.people => Icons.people_outline,
+                  TagManagementKind.sublists => Icons.bookmark_outline,
                 },
                 color: const Color(0xFF9CA3AF),
               ),
@@ -233,7 +234,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     fontWeight: FontWeight.w500, color: Color(0xFF374151)),
               ),
               subtitle: Text(
-                'Rename, merge or delete ${kind.title.toLowerCase()}.',
+                kind == TagManagementKind.sublists
+                    ? 'Rename, merge or delete sublists, and reorder them.'
+                    : 'Rename, merge or delete ${kind.title.toLowerCase()}.',
                 style:
                     const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
               ),

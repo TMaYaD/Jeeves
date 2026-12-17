@@ -34,6 +34,7 @@ import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/inbox/clarify_inbox_flow_screen.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/widgets/ceremony/wizard.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 
 import '../../helpers/clarify_card.dart';
 import '../../helpers/settle.dart';
@@ -76,6 +77,7 @@ class _BlockingClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -92,6 +94,7 @@ class _BlockingClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );

@@ -142,6 +142,7 @@ class HabitCommitmentDraft {
     this.preferredDays,
     this.unitLabel,
     this.dailyTargetAmount,
+    this.startsOn,
   });
 
   /// The repeat rule.
@@ -170,6 +171,12 @@ class HabitCommitmentDraft {
   /// [unitLabel] for a measurable Habit, null for both on a binary one.
   final double? dailyTargetAmount;
 
+  /// The day the user chose for the rule to count from, a day key
+  /// (`YYYY-MM-DD`). Null when no day was chosen: the rule then counts from
+  /// the day it was chosen. Only for [HabitRepeatKind.everyNDays],
+  /// [HabitRepeatKind.timesPerWeek] and [HabitRepeatKind.timesPerMonth].
+  final String? startsOn;
+
   /// A copy that no later change to the caller's lists can reach.
   ///
   /// The draft holds the caller's lists by reference, and a write awaits the
@@ -185,6 +192,7 @@ class HabitCommitmentDraft {
             preferredDays == null ? null : List<int>.of(preferredDays!),
         unitLabel: unitLabel,
         dailyTargetAmount: dailyTargetAmount,
+        startsOn: startsOn,
       );
 
   /// The commitment this draft becomes for [habitId], chosen on [chosenOn] and
@@ -211,6 +219,7 @@ class HabitCommitmentDraft {
         preferredDays: preferredDays,
         unitLabel: unitLabel,
         dailyTargetAmount: dailyTargetAmount,
+        startsOn: startsOn,
       );
 }
 
@@ -1579,6 +1588,7 @@ class HabitDao extends DatabaseAccessor<GtdDatabase> with _$HabitDaoMixin {
         preferredDays: Value(commitment.preferredDaysJson),
         unitLabel: Value(commitment.unitLabel),
         dailyTargetAmount: Value(commitment.dailyTargetAmount),
+        startsOn: Value(commitment.startsOn),
       );
 
   /// The commitment a row holds, or null when the row is not one the app
@@ -1608,6 +1618,7 @@ class HabitDao extends DatabaseAccessor<GtdDatabase> with _$HabitDaoMixin {
         preferredDays: preferredDays,
         unitLabel: row.unitLabel,
         dailyTargetAmount: row.dailyTargetAmount,
+        startsOn: row.startsOn,
       );
     } on ArgumentError {
       // A combination the app refuses is a row some other build wrote. The

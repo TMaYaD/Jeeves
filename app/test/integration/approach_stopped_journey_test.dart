@@ -437,6 +437,11 @@ void main() {
         await _settleOverlays(tester);
         await tester.tap(find.byKey(const Key('shutdown_next_step')));
         await _settle(tester);
+        // The "anything else" question stands between Resolve Unfinished and
+        // Close Day: nothing else was worked on, so it is answered with "No".
+        await tester.ensureVisible(find.byKey(const Key('anything_else_step_no')));
+        await tester.tap(find.byKey(const Key('anything_else_step_no')));
+        await _settle(tester);
         // The button fades in after the moon-rise animation.
         await tester.pump(const Duration(seconds: 2));
         await tester.tap(find.text('Close Day'));

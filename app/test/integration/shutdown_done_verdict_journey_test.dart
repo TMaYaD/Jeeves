@@ -46,12 +46,16 @@ Future<void> _insertOutcome(GtdDatabase db, String id) async {
       outcomeId: id, text: 'work on $id', userId: _userId);
 }
 
-/// Holds the first `todos` UPDATE issued after [armed] is set until [release]
-/// is called, so a test can dismiss the verdict sheet while the real Completion
-/// write is provably still pending. Everything else passes straight through to
-/// the real in-memory store.
+/// Holds the first UPDATE of [holdTable] issued after [armed] is set until
+/// [release] is called, so a test can carry on while the real write is
+/// provably still pending. Everything else passes straight through to the real
+/// in-memory store.
+///
+/// `todos` is the UPDATE that completes an Outcome; `actions` is the UPDATE
+/// that completes the Action a Done writes its minutes on.
 class _HoldCompletionWrite extends QueryInterceptor {
   bool armed = false;
+  String holdTable = 'todos';
   final reached = Completer<void>();
   final _gate = Completer<void>();
 
@@ -61,7 +65,7 @@ class _HoldCompletionWrite extends QueryInterceptor {
     if (armed &&
         !reached.isCompleted &&
         statement.trimLeft().toUpperCase().startsWith('UPDATE') &&
-        statement.contains('todos')) {
+        statement.contains(holdTable)) {
       reached.complete();
       await _gate.future;
     }
@@ -101,6 +105,12 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await settleWithRealAsync(tester);
 }
+
+/// The minutes the card's time field holds.
+String _fieldText(WidgetTester tester) => tester
+    .widget<TextField>(find.byKey(const Key('logged_time_field')))
+    .controller!
+    .text;
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -188,8 +198,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
+  /// Answers "No" on the "Did you work on anything else today?" question.
+  /// Nothing else was worked on, so the ritual goes on to Close Day.
+  Future<void> answerNoOnTheQuestion(WidgetTester tester) async {
+    final no = find.byKey(const Key('anything_else_step_no'));
+    expect(no, findsOneWidget,
+        reason: 'the question stands between Resolve Unfinished and Close Day');
+    await tester.ensureVisible(no);
+    await tester.tap(no);
+    await settleWithRealAsync(tester, rounds: 2);
+  }
+
   Future<void> closeDay(WidgetTester tester) async {
     expect(container.read(eveningShutdownProvider).currentStep, 2);
+    await answerNoOnTheQuestion(tester);
     // The button fades in after the moon-rise animation.
     await tester.pump(const Duration(seconds: 2));
     await tester.tap(find.text('Close Day'));
@@ -511,6 +533,60 @@ void main() {
       await closeDay(tester);
       expect(await disposition(tester, 'a'), isNull);
       expect(await disposition(tester, 'b'), 'rollover');
+      await unmount(tester);
+    });
+  });
+
+  scenario('The cursor moves while the Done write is pending', ['b', 'a', 'c'],
+      () {
+    testWidgets(
+        "the landed Completion leaves the next card's minutes alone",
+        (tester) async {
+      await mount(tester);
+
+      // The user holds 15 minutes with B's Disposition.
+      await _tapVisible(tester, find.byKey(const Key('logged_time_quick_15')));
+      await _tapVisible(tester, find.text('Roll Over to Tomorrow'));
+      await settleWithRealAsync(tester);
+      expect(container.read(eveningShutdownProvider).unfinishedNav.current?.id,
+          'a');
+
+      // On A: type 40 minutes and press Done. The Completion write is held
+      // open at the store, so the card on screen is A's while it is pending.
+      await tester.ensureVisible(find.byKey(const Key('logged_time_field')));
+      await tester.enterText(find.byKey(const Key('logged_time_field')), '40');
+      hold.holdTable = 'actions';
+      hold.armed = true;
+      await _tapVisible(tester, find.text('Done'));
+      await tester.runAsync(() =>
+          hold.reached.future.timeout(const Duration(seconds: 10)));
+
+      // The user presses Back while the write is under way: the cursor
+      // lands on B, which shows the 15 minutes held with its Disposition.
+      await tester.tap(find.text('Back'));
+      await settleWithRealAsync(tester);
+      expect(container.read(eveningShutdownProvider).unfinishedNav.current?.id,
+          'b');
+      expect(_fieldText(tester), '15',
+          reason: "B's minutes are held with B's Disposition");
+
+      // Let the write land. The card on screen keeps its minutes: the Done
+      // wrote A's minutes, and B's are not its to take.
+      hold.release();
+      await settleWithRealAsync(tester);
+      expect(_fieldText(tester), '15',
+          reason: "the Done that landed wrote A's minutes, not B's");
+
+      // The verdict sheet floats for A; dismiss it. B keeps its minutes.
+      await tester.binding.handlePopRoute();
+      await settleWithRealAsync(tester);
+      expect(
+        container
+            .read(eveningShutdownProvider)
+            .heldLoggedMinutesByOutcomeId['b'],
+        15,
+        reason: "B's minutes are held with the choice the user made for B",
+      );
       await unmount(tester);
     });
   });

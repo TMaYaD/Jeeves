@@ -16,9 +16,9 @@
 ///    ([TagDao.foldDuplicateTags]).
 /// 3. **Rehome** — repoint junction rows whose `tag_id` has no row in `tags` at
 ///    all.
-/// 4. **One Project** — when an Outcome holds links to more than one Project
-///    ([resolveMultipleProjects]), keep the most recently asserted and unassign
-///    the rest.
+/// 4. **One exclusive link** — when an Outcome holds links to more than one
+///    Folder or Sublist ([resolveMultipleExclusiveLinks]), keep the most
+///    recently asserted and unassign the rest.
 ///
 /// **The retype runs before the fold, and the order is load-bearing.** A Tag
 /// the sync cutover minted as `'label'` and a Label the user made as
@@ -106,12 +106,29 @@ class DomainReconciler {
     await domain.tagDao.retypeRetiredLabelTags();
     await domain.tagDao.foldDuplicateTags();
     await rehomeDanglingTagLinks();
-    await resolveMultipleProjects();
+    await resolveMultipleExclusiveLinks();
+  }
+
+  /// Leave each Outcome with one Folder and one Sublist.
+  ///
+  /// The two exclusive link types, resolved by the same rule: an Outcome holds
+  /// at most one of each, and the two passes are independent — a Folder and a
+  /// Sublist are different types, so neither displaces the other.
+  Future<void> resolveMultipleExclusiveLinks() async {
+    await resolveMultipleExclusiveLinksOfType('project');
+    await resolveMultipleExclusiveLinksOfType('sublist');
   }
 
   /// Leave each Outcome with one Project: the link with the greatest clock wins
   /// (ties go to the smaller tag id), and every other link is unassigned through
   /// [TagDao.unassignTag] so the tombstone travels to peers.
+  Future<void> resolveMultipleProjects() =>
+      resolveMultipleExclusiveLinksOfType('project');
+
+  /// Leave each Outcome with one link of the exclusive [type]: the link with
+  /// the greatest clock wins (ties go to the smaller tag id), and every other
+  /// link is unassigned through [TagDao.unassignTag] so the tombstone travels
+  /// to peers.
   ///
   /// Each link is its own sync entity, so two devices assigning different Projects
   /// author entities last-write-wins never compares; the writer's single-Project
@@ -120,8 +137,17 @@ class DomainReconciler {
   /// from a device still offline. An Outcome with a link that has no clock on
   /// record is left alone — a local write not yet in merge state — and retried on
   /// the next reconcile.
-  Future<void> resolveMultipleProjects() async {
-    final contested = await domain.tagDao.outcomesWithMultipleProjects();
+  ///
+  /// **The ranking is re-read before each removal.** The clocks are read
+  /// outside the transaction that removes the links, so a local assignment can
+  /// land in between; a link whose clock has moved since the ranking is not
+  /// the link the ranking spoke about, and removing it would throw away a
+  /// newer assignment. The Outcome's links are read again in the same
+  /// transaction: a local assignment changes them, and a ranking made of links
+  /// the Outcome no longer holds must not remove anything.
+  Future<void> resolveMultipleExclusiveLinksOfType(String type) async {
+    final contested =
+        await domain.tagDao.outcomesWithMultipleLinksOfType(type);
     if (contested.isEmpty) return;
 
     final linksView = registry.register(todoTagsCollection);
@@ -151,8 +177,26 @@ class DomainReconciler {
       final ranked = [...entry.value]..sort(compare);
       final winner = ranked.last;
       await domain.capturing(() async {
+        // The links are read again here, in the transaction that removes them:
+        // a local assignment that landed since the ranking has changed them,
+        // and this ranking is no longer about the Outcome's links.
+        final held = (await domain.tagDao.tagIdsOfTypeForOutcome(todoId, type))
+            .toSet();
+        final rankedLinks = entry.value.toSet();
+        if (held.length != rankedLinks.length ||
+            !held.containsAll(rankedLinks)) {
+          return;
+        }
         for (final tagId in entry.value) {
           if (tagId == winner) continue;
+          // The clock is read again here, in the transaction that removes the
+          // link: a link whose clock has moved since the ranking is not the
+          // link the ranking spoke about, and removing it would throw away a
+          // newer assignment.
+          final observed = clocks[tagId]!;
+          final current =
+              await linksView.readLatestClock(todoTagIdFor(todoId, tagId));
+          if (current == null || current != observed) continue;
           await domain.tagDao.unassignTag(todoId, tagId);
         }
         domain.notifyTodosViewWrite(includeTodoTags: true);

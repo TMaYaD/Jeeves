@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/models/focus_settings.dart';
+import 'package:jeeves/models/sublist_choice.dart' show kSublistOrderPrefKey;
 import 'package:jeeves/services/user_preferences_conflict.dart';
 import 'package:jeeves/sync/device_names.dart';
 
@@ -75,6 +76,22 @@ void main() {
         expect(preferenceConflictRegistry[key], ConflictStrategy.lww);
         expect(strategyForKey(key), ConflictStrategy.lww);
       }
+    });
+
+    test('the Sublist order is registered explicitly', () {
+      // The order of the Sublists is an ordered list of Tag ids. A union would
+      // interleave two devices' orders instead of keeping one of them, so the
+      // latest whole list wins (issue #1305).
+      expect(
+        preferenceConflictRegistry,
+        contains(kSublistOrderPrefKey),
+        reason: 'the Sublist order must have an explicit registry entry',
+      );
+      expect(
+        preferenceConflictRegistry[kSublistOrderPrefKey],
+        ConflictStrategy.lww,
+      );
+      expect(strategyForKey(kSublistOrderPrefKey), ConflictStrategy.lww);
     });
 
     test('a device name key resolves to lww', () {

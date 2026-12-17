@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/evening_shutdown_provider.dart';
-import '../../../providers/focus_session_planning_provider.dart'
-    show activeSessionAddedDuringExecutionTaskIdsProvider;
 import '../../../widgets/added_during_the_day_tag.dart';
 import '../../../widgets/meta_chip.dart';
 import '../../../widgets/outcome_row.dart';
@@ -43,18 +41,22 @@ class SettledReviewStep extends ConsumerWidget {
     final loggedMinutes =
         ref.watch(loggedMinutesByOutcomeProvider).value ?? const {};
     final addedDuringTheDayIds =
-        ref.watch(activeSessionAddedDuringExecutionTaskIdsProvider).value ??
+        ref.watch(performanceAddedDuringExecutionTaskIdsProvider).value ??
             const <String>{};
 
-    if (asyncGroups.isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    // `.value` rather than `.asData`: the ritual re-reads its session when
+    // the performance names it, and the re-read must not blank the step the
+    // user is already looking at. The last groups are kept until the new
+    // ones arrive.
+    final groups = asyncGroups.value;
 
-    if (asyncGroups.hasError) {
+    if (asyncGroups.hasError && groups == null) {
       return const _SummaryUnavailable();
     }
 
-    final groups = asyncGroups.asData!.value;
+    if (groups == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
     if (groups.isEmpty) {
       return const _EmptySettled();

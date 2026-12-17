@@ -275,6 +275,9 @@ const Map<int, List<({String table, String column})>>
   22: [
     (table: 'tags', column: 'removed_at'),
   ],
+  23: [
+    (table: 'habit_commitments', column: 'starts_on'),
+  ],
 };
 
 /// The columns a step of the op log's schema added, keyed by the version that

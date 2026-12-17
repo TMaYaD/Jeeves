@@ -1002,6 +1002,14 @@ class HabitCommitments extends Table {
   /// week start stays a code constant.
   TextColumn get chosenOn => text()();
 
+  /// The day the user chose for the rule to count from (a day key).
+  ///
+  /// Null when no day was chosen: the rule then counts from the day it was
+  /// chosen, and the weeks and months are calendar ones. Set only for
+  /// `every_n_days`, `times_per_week` and `times_per_month` — the kinds with
+  /// a period or a spacing that a day can move.
+  TextColumn get startsOn => text().nullable()();
+
   /// When the row was written (an instant). The tie-break between two
   /// commitments chosen on the same day.
   TextColumn get createdAt => text()();

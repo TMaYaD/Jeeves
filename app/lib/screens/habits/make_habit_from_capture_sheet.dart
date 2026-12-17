@@ -16,7 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../database/daos/habit_dao.dart';
 import '../../database/gtd_database.dart' show Habit;
-import '../../models/habit_commitment.dart' show habitDayKey;
+import '../../models/habit_commitment.dart' show habitDateFromDayKey, habitDayKey;
 import '../../providers/auth_provider.dart';
 import '../../providers/clock_provider.dart';
 import '../../providers/database_provider.dart';
@@ -159,7 +159,18 @@ class _MakeHabitFromCaptureSheetState
   }
 
   Future<void> _editRepeat() async {
-    final next = await showRepeatSheet(context, _commitment);
+    final now = ref.read(clockProvider)();
+    final next = await showRepeatSheet(
+      context,
+      _commitment,
+      // A Habit made from a Capture has no rule yet: nothing governs the
+      // days before the day it starts on.
+      apply: HabitApplyScope(
+        today: habitDateFromDayKey(habitDayKey(now))!,
+        hasRule: false,
+        ruleInForce: false,
+      ),
+    );
     if (next != null && mounted) setState(() => _commitment = next);
   }
 

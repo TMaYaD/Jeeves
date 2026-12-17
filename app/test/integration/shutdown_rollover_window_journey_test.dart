@@ -168,7 +168,26 @@ void main() {
     await settleWithRealAsync(tester);
   }
 
+  /// Answers "No" on the "Did you work on anything else today?" question.
+  /// Nothing else was worked on, so the ritual goes on to Close Day.
+  ///
+  /// The frames are pumped with the clock moving instead of settling the
+  /// tree: a shutdown launched by Daily Planning lands on the planning
+  /// wizard, which never settles under fake-async.
+  Future<void> answerNoOnTheQuestion(WidgetTester tester) async {
+    final no = find.byKey(const Key('anything_else_step_no'));
+    expect(no, findsOneWidget,
+        reason: 'the question stands between Resolve Unfinished and Close Day');
+    await tester.ensureVisible(no);
+    await tester.tap(no);
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   Future<void> tapCloseDay(WidgetTester tester) async {
+    await answerNoOnTheQuestion(tester);
     await tester.pump(const Duration(milliseconds: 1700));
     await tester.pump();
     await tester.tap(find.text('Close Day'));
@@ -344,10 +363,12 @@ void main() {
         findsOneWidget);
 
     // Walk on to the end of the ritual: there is nothing left to resolve (the
-    // Outcome is Settled), so the wizard goes straight to Close Day — which
-    // commits by itself on this path, without a button.
+    // Outcome is Settled), so the wizard goes to the "anything else"
+    // question — and answering it advances to Close Day, which commits by
+    // itself on this path, without a button.
     await tapNextStep(tester);
     await settleWithRealAsync(tester);
+    await answerNoOnTheQuestion(tester);
     for (var i = 0; i < 8; i++) {
       await tester.runAsync(() => pumpEventQueue());
       await tester.pump();

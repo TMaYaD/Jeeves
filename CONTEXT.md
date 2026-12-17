@@ -35,7 +35,7 @@ The current known divergences:
 A raw, unprocessed fragment the user has put into the system because it has their attention. Pending clarification; not yet an Outcome or Action. A Capture's clarification is its terminal act, recorded once as `clarified_at` — stamped when the user completes the clarify act for that Capture, whether it produced new Outcomes, merged into existing ones, or was **discarded** (see **Discard**). An unstamped Capture sits in the Inbox; a stamped one persists as provenance for the Outcomes it clarified into — Captures are never deleted and merge never consumes them.
 **Clarification never rewrites a Capture** (ADR-0023). The clarify surface seeds its fields from the fragment and feeds the Outcome draft; the Capture keeps exactly what was captured — the raw record, not the interpretation of it.
 
-A Capture may carry **tag hints** from capture time — the one exception to the rule above, written to the Capture at capture and during clarification. A hint is *not* Organising and never stamps anything: a suggestion recorded beside the raw fragment, not a rewrite of it, surfaced on the Outcome draft at clarification. Organising — sorting an Outcome into structure — happens on the Outcome, not the Capture.
+A Capture may carry **tag hints** from capture time — the one exception to the rule above, written to the Capture at capture and during clarification. A hint is *not* Organising and never stamps: a suggestion recorded beside the raw fragment, surfaced on the Outcome draft at clarification. Organising — sorting an Outcome into structure — happens on the Outcome, not the Capture.
 _Avoid_: Todo, Task, Item, Inbox item, Thought, Stuff, Note
 
 **Outcome**:
@@ -116,11 +116,11 @@ GTD's "sacred territory": the commitments that are genuinely time-bound with rea
 _Avoid_: Deadline (may be aspirational), Appointment (narrower), Event (reserved for external-calendar entries)
 
 **Clarification**:
-The act of thinking about an Outcome (or a Capture in its first such act) and committing the result to the system. Manifests as a *stream of micro-acts* — each individual write that constitutes structural thinking-about-the-Outcome stamps `Outcome.last_clarified_at`. There is no "clarification session" entity; the UI may wrap micro-acts in a session-shaped flow but the domain commits each write independently. Distinct from **Engagement** (doing the current Action — does not stamp) and from **Organising** (sorting into structure via organising-type tags — does not stamp).
+The act of thinking about an Outcome (or a Capture in its first such act) and committing the result to the system. Manifests as a *stream of micro-acts* — each write that constitutes structural thinking-about-the-Outcome stamps `Outcome.last_clarified_at`. There is no "clarification session" entity; the UI may wrap micro-acts in a session-shaped flow but the domain commits each write independently. Distinct from **Engagement** (doing the current Action — does not stamp) and from **Organising** (sorting into structure via organising-type tags — does not stamp).
 _Avoid_: Review, Refresh, Process (Process is the GTD verb but overloaded with UI / queue / batch meanings)
 
 **Organising**:
-The act of placing an Outcome into the user's organisational structure — setting its **Folder** or **Area**, adding or removing **Labels**, or any future purely-categorisation linkages. Changes *where* an Outcome belongs without changing *what* it is or what's happening to it. The third sibling alongside **Clarification** (thinking about the Outcome — stamps `last_clarified_at`) and **Engagement** (doing the current Action — produces TimeLogs); Organising neither stamps nor logs. Note: PersonBlocker add/remove looks like Organising at the storage level (it's a Tag link) but is conceptually Clarification, since PersonBlocker is a Blocker on the Outcome, not a categorisation.
+The act of placing an Outcome into the user's organisational structure — setting its **Folder**, **Area** or **Sublist**, adding or removing **Labels**, or any future purely-categorisation linkages. Changes *where* an Outcome belongs, not *what* it is. The third sibling alongside **Clarification** (thinking about the Outcome — stamps `last_clarified_at`) and **Engagement** (doing the current Action — produces TimeLogs); Organising neither stamps nor logs. PersonBlocker add/remove looks like Organising at the storage level (it's a Tag link) but is conceptually Clarification: a Blocker on the Outcome, not a categorisation.
 _Avoid_: Categorising (narrower — covers only one mode of Organising), Filing, Tagging (Tag is the storage mechanism, not the act)
 
 **Stale** *(derived predicate)*:
@@ -163,8 +163,12 @@ The user's own Action on a Waiting For Outcome to chase or escalate the wait: it
 _Avoid_: Reminder (reserved), Escalation, Nudge, Chase
 
 **Someday/Maybe**:
-The implicit List of Outcomes the user has deferred. Defined by: `Intent = maybe`, `Completion is null`.
+The implicit List of Outcomes the user has deferred: the **default list** — the `maybe` Outcomes in no **Sublist** — plus the Sublists the user names. Defined by: `Intent = maybe`, `Completion is null`.
 _Avoid_: Maybe, Later, Backlog
+
+**Sublist**:
+One of the Lists the user names inside **Someday/Maybe**: the default list is not one. An Outcome is in at most one Sublist, and the link is dormant while it waits elsewhere. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views.
+_Avoid_: Folder, Category, Tag
 
 **Done**:
 The implicit List of completed Outcomes the user still considers part of their record. Defined by: `Completion is not null` AND `Intent != trash`. A trashed-and-completed Outcome surfaces in **Trash**, not Done — the user's stance to discard takes precedence over the historical Completion fact, so Done and Trash stay disjoint.
@@ -187,19 +191,19 @@ _Avoid_: health score, score, System Health
 #### Relationships
 
 - A **Capture** is many-to-many with **Outcome**: one Capture may clarify to zero, one, or several Outcomes; one Outcome may trace back to several Captures (duplicate or complementary fragments merged during clarification).
-- The clarify UX runs in one of two user-selectable modes — a preference over the same many-to-many model, never a storage change. In **1-1 mode** each Capture clarifies to *at most* one Outcome — routing to a destination creates exactly one, adding to an existing Outcome creates none, and `clarified_at` stamps automatically at that first Outcome link, while a discard is the legitimate zero-Outcome verdict that stamps without creating anything; in **n-m mode** (split/merge) the user explicitly completes each Capture, and only that completion stamps `clarified_at` — a Capture stays in the Inbox while Outcomes are incrementally carved out of it, or merged into. Carving and merging are the same gesture on the same field: one names an Outcome that does not exist yet, the other picks one that does. Retracting a claim follows provenance — undoing a carve removes the Outcome it created, while unmerging only detaches, because merge never owned the Outcome in the first place.
+- The clarify UX runs in one of two user-selectable modes (REQUIREMENTS § Clarify Mode) — a preference over the same many-to-many model, never a storage change. In **1-1 mode** each Capture clarifies to *at most* one Outcome; in **n-m mode** (split/merge) only the user's explicit completion stamps `clarified_at`, so the Capture stays in the Inbox while Outcomes are carved out of it or merged into. Carving and merging are the same gesture on the same field: one names an Outcome that does not exist yet, the other picks one that does. Undoing a carve removes the Outcome it created; unmerging only detaches, because merge never owned the Outcome.
 - **Clarifying a Capture routes to one of four destinations** — Next Action, Waiting For, Someday, Done — in both modes. **Done** is for a Capture that is already finished: it creates an Outcome with its Completion recorded and no Action. **Trash** is not a clarify-time destination: it is an Intent the user sets on an Outcome they have decided against. At Capture scope the terminal verdicts are **Done with this Capture** (stamp `clarified_at`, keep every Outcome), **Discard Capture** (the zero-Outcome verdict: stamp, create nothing) and **Make it a Habit** (stamp, create a Habit, no Outcome).
 - An **Outcome** has at most one *current* **Action** at any time, may have any number of *planned* Actions (the user's externalised "what's next" thinking), and has 0..N *terminated* Actions (done or superseded) over its lifetime.
 - An **Outcome** may have any number of **Blockers** that *coexist* with its current **Action**. The classic case: a PersonBlocker "waiting on Trixy" lives on the Outcome while the current Action reads "follow up with Trixy." Acting on the current Action is what *might* resolve the Blocker; the two are not in opposition.
 - An **Action** belongs to exactly one **Outcome**. Captures reach Actions only indirectly, through the Outcomes they clarify to.
-- An **Outcome** belongs to at most one **Folder** and one **Area** (each 1:N, independent) and carries zero or more **Labels** (M:N — Label is the cross-cutting annotation).
+- An **Outcome** belongs to at most one **Folder**, one **Area** and one **Sublist** (each 1:N, independent) and carries zero or more **Labels** (M:N — Label is the cross-cutting annotation).
 - A **PersonBlocker** references exactly one **Person**; one Outcome may have multiple PersonBlockers (waiting on multiple Persons), and one Person may be the subject of PersonBlockers on multiple Outcomes.
 - An **Action** has at most one **Place** (named or a one-time pin) and at most one time (a **Time window** or a **TimeContext**), owned by the Action, not the Outcome.
 - **Only the *current* Action is engageable.** Planned Actions cannot have TimeLogs, do not surface in **Next** / Focus Mode / Today's Plan. They are visible only in the context of their Outcome (where the Outcome's plan — an explicit List of planned Actions — is shown).
 - **Promotion from `planned` to `current` is an explicit clarifying act, never automatic.** When the current Action terminates, the Outcome enters the "no current Action" state until the user re-clarifies and either promotes a planned Action, edits one, or creates a new one.
 - **The plan carries no explicit dependencies.** Ordering among planned Actions is the user's intuition about sequence, not a DAG. The user revises ordering during clarification.
 - **TimeLog** records are attributed to an Action (not an Outcome) — you log time against the specific *action being performed*. An Outcome's total time invested is summed from the TimeLogs of its current and past Actions.
-- **Clarification stamps `last_clarified_at` per micro-act.** The principle: a write stamps iff it constitutes thinking-about-the-Outcome. Stamping writes include Outcome creation; title/notes/Intent/Priority/due-date edits; any Action mutation (create, edit, supersede, promote, demote, reorder, remove); Blocker add/remove (including PersonBlocker, however stored); explicit "still relevant" confirmation; Outcome completion or trashing. Non-stamping writes include merging or removing a Person from the management list (a bulk edit, not thinking about each Outcome), current Action completion (engagement signal, not clarification), TimeLog writes, and Folder / Area / Label changes (organising).
+- **Clarification stamps `last_clarified_at` per micro-act.** The principle: a write stamps iff it constitutes thinking-about-the-Outcome. Stamping writes include Outcome creation; title/notes/Intent/Priority/due-date edits; any Action mutation (create, edit, supersede, promote, demote, reorder, remove); Blocker add/remove (including PersonBlocker, however stored); explicit "still relevant" confirmation; Outcome completion or trashing. Non-stamping writes include merging or removing a Person from the management list (a bulk edit, not thinking about each Outcome), current Action completion (engagement signal, not clarification), TimeLog writes, and Folder / Area / Label / Sublist changes (organising).
 - **The three Freshness predicates compose freely.** An Outcome may be {Stale + has-current-Action}, {Actionless but with planned Actions}, {Planless and Stale}, etc. Different review surfaces emphasise different combinations — Daily Planning's re-clarify queue surfaces *Stale ∨ Actionless* (the Actionless arm at most once per review interval after the Outcome was last clarified). The predicates are the contract; the surfaces are downstream.
 - **GTD List membership is defined by filter, not by an "ownership" column** — the Lists are implicit projections, so an Outcome's membership in each is decided independently by that List's predicate. Most pairs are disjoint by construction: `Intent` (`next` / `maybe` / `trash`) partitions Next, Someday/Maybe and Trash; `Completion` separates Done from the active set; Inbox is over Captures, so it overlaps no Outcome-bearing list. The one deliberate overlap is **Next ∩ Waiting For**: a PersonBlocked Outcome whose **Follow-up** is due. The Weekly Review's Next step takes Next minus Waiting For, so a due Follow-up is reviewed once, under Waiting For.
 
@@ -212,13 +216,14 @@ _Avoid_: health score, score, System Health
 - A trivially-actionable Capture ("call John") could in principle skip Outcome creation and land directly as an Action. The model says no — every Capture clarifies through an Outcome.
 - **Folder and Area exclusivity are not enforced in storage.** Both are typed Tags linked through `todo_tags`, which carries no `type`, so "at most one" is not a unique index. Folder's rule is held by the writers and the reconciler; Area's by the cutover.
 - **Folder is still `project` in code and storage.** A Folder is a Tag with `type='project'`; its route and code names say project. In code `project` means Folder, not Project.
+- **Sublist is a Tag with `type='sublist'`**, as Folder is `project`.
 
 ### Engagement
 
 #### Language
 
 **FocusSession**:
-A user session comprising three phases — **Planning**, **Execution**, and **Review** — during which the user engages with a curated subset of Outcomes. Calendar-independent: the same workflow applies whether multiple FocusSessions occur in a day or a single FocusSession spans multiple days. The UI currently surfaces FocusSession's lifecycle at a daily cadence through the planning and review Ceremonies (see Ceremony Framework context — TBD), but cadence is a UI choice, not a domain constraint. At most one FocusSession is open per user at any time.
+A user session comprising three phases — **Planning**, **Execution**, and **Review** — during which the user engages with a curated subset of Outcomes. Calendar-independent: the same workflow applies whether multiple FocusSessions occur in a day or a single FocusSession spans multiple days. Cadence is a UI choice, not a domain constraint. At most one FocusSession is open per user at any time.
 
 A FocusSession changes lifecycle state **only by explicit user action** — it opens when the user completes Planning and closes when the user completes Review, never on its own. Cadence anchors are **reminder anchors only**: they decide when a Nudge fires, never when a session opens or closes, so an open session persists across idle time and process death until the user reviews it. At most one is open at a time, and because two Devices can each open one offline the invariant has to be *repairable* rather than merely declared (ADR-0020).
 
@@ -274,7 +279,7 @@ An Outcome on the open FocusSession's Review surface whose engagement in that se
 
 "Within this FocusSession" is session attribution, never a wall-clock window: the completed Action must carry a TimeLog attributed to the open session. Sessions are calendar-independent and may span days.
 
-Settled says what the user has already *answered for this session*. It says nothing about List membership and writes nothing — an Outcome settled to "more work later" or "waiting" sits on its normal Lists (Next / Waiting For / Someday) exactly as its verdict left it. Its use is session-scoped: the Execution surface strikes off Settled Outcomes and stops offering them, and Review shows them in the summary rather than asking about them again. Two shapes deliberately do not settle — a **dismissed** re-clarify prompt (the Outcome genuinely still owes a re-clarification) and a Done on an **Actionless** Outcome (nothing was completed, so nothing settled).
+Settled says what the user has already *answered for this session*. It says nothing about List membership and writes nothing — an Outcome settled to "more work later" or "waiting" sits on its normal Lists (Next / Waiting For / Someday) exactly as its verdict left it. Its use is session-scoped: the Execution surface strikes off Settled Outcomes, and Review shows them in the summary rather than asking again. Two shapes deliberately do not settle — a **dismissed** re-clarify prompt (the Outcome genuinely still owes a re-clarification) and a Done on an **Actionless** Outcome (nothing was completed, so nothing settled).
 
 Settled Outcomes group for the Review summary by a **presentation ladder** — Completion → `done`; Intent `maybe` → `someday`; a PersonBlocker → `waitingFor`; otherwise `next`. The ladder is one heading per Outcome, not a statement of List membership: a due **Follow-up** is on both Next and Waiting For, and the ladder files it under Waiting For.
 _Avoid_: Resolved / Resolution (spoken for — see Disposition's _Avoid_ and the ambiguity below), Handled, Closed
@@ -284,7 +289,7 @@ Subdivisions of a TimeLog applying the Pomodoro discipline. A **Sprint** is a ti
 _Avoid_: PomodoroPhase, FocusBlock, WorkBlock, "pomodoro" in UI copy
 
 **Disposition**:
-Where an Outcome that did not complete during the FocusSession stands at the end of it. Usually the user's own decision in the Review phase; on a **Settled** Outcome it is *implied* by the verdict already given in-session, because Review never asks about one; a verdict given from Review's Done choice implies it the same way. One of three values:
+Where an Outcome that did not complete during the FocusSession stands at the end of it. Usually the user's own decision in the Review phase; on a **Settled** Outcome it is *implied* by the verdict already given in-session, because Review never asks about one — a Review Done choice implies it the same way. One of three values:
 
 - `rollover` — pre-select this Outcome for the next FocusSession's Planning (user can deselect there). Rendered in UI copy as **"Carried over from last session"** — "last session", not "yesterday", because sessions are calendar-independent and may span days. The code identifier stays `rollover`; the Now screen's carried-over section reads the `rollover` union across both Disposition homes from the most recently closed session, shown only while no session is open.
 - `leave` — return to its normal List membership; no special handling.
@@ -309,7 +314,7 @@ _Avoid_: Resolution, Decision, Handling, Action (overloaded)
 #### Flagged ambiguities
 
 - "Plan" is polymorphic in Jeeves' vocabulary. The **FocusSession's Plan** (this context) is a List of *Outcomes* selected for one session. An **Outcome's plan** (GTD Core) is its List of *planned Actions* — the user's externalised "what's next" thinking for a single Outcome. Different scopes, same English word; context disambiguates. If the clash bites in code or copy, the per-Outcome notion can be rewritten as "the planned Actions of an Outcome" without losing meaning; the per-session notion is the one that needs the short name.
-- **There is no "pause" in the engagement model.** An earlier implementation surfaced a pause control which was actually an unlabelled "start break" — corrected in #246 / PR #252. Residual `pause` / `isPaused` / `resume` references may persist in code, copy, or older docs; treat any such reference as a candidate for removal. The two real intents the misnomer collapsed: *abandon sprint* (Stop) and *take a break* (Start break — a phase transition, not a clock suspension).
+- **There is no "pause" in the engagement model.** An earlier implementation surfaced a pause control which was actually an unlabelled "start break" — corrected in #246 / PR #252. Residual `pause` / `isPaused` / `resume` references may persist in code, copy, or docs; treat any as a candidate for removal. The two real intents the misnomer collapsed: *abandon sprint* (Stop) and *take a break* (Start break — a phase transition, not a clock suspension).
 - **"Resolution" is spoken for, and the Review step still says it.** Disposition's `_Avoid_` list rejects Resolution, but the Evening Shutdown step-1 code uses it *to mean Disposition* — `_TaskResolutionCard`, `_ResolutionButton`, the step title "Resolve Unfinished". So "group the summary by resolution" would read in this codebase as "group by Disposition", which is exactly backwards; the summary groups by **Settled**. Renaming those identifiers and that copy to Disposition vocabulary is outstanding.
 - **"Settled" is a homonym across contexts.** In Engagement it is the per-session verdict predicate above. In **Sync Integrity** it describes a quarantined op whose gap claimant arrived, and a conflict that has been decided. Different bounded contexts and no shared code path, so both usages stand — but a reader meeting one after the other should know they are unrelated.
 
@@ -381,6 +386,10 @@ _Avoid_: Completion, Done, Todo
 **Repeat rule**:
 The Habit's own recurrence — every day, chosen weekdays, N times a week or month, every N days. Not a **Cadence**: a Cadence says when a Ritual is due, a repeat rule says when a Habit is due.
 _Avoid_: Cadence, Schedule, Frequency
+
+**Start date**:
+The day a non-daily Habit's repeat rule counts from: every N days from it, weeks from its weekday, months from its day of the month. Unset, weeks and months are calendar ones.
+_Avoid_: Anchor (that is when in the day), Anchor date, Epoch, Phase
 
 **Anchor**:
 When a Habit is due: a part of the day, a clock time, after another Habit, before another Habit, or none. Only a clock time sends a reminder. Not a **Cadence**'s anchor, which is the moment its own period boundaries land on.

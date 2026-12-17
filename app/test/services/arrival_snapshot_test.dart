@@ -46,6 +46,7 @@ HabitForDayFacts _facts({
   int? timesPerPeriod,
   List<int>? chosenWeekdays,
   String id = 'c-1',
+  String? startsOn,
 }) =>
     HabitForDayFacts(
       todayKey: todayKey,
@@ -60,6 +61,7 @@ HabitForDayFacts _facts({
           repeatKind: repeatKind,
           chosenWeekdays: chosenWeekdays,
           timesPerPeriod: timesPerPeriod,
+          startsOn: startsOn,
         ),
       ],
       inactiveSpans: const [],
@@ -219,6 +221,56 @@ void main() {
         expect(isHabitForDay(rule, day: day), isHabitForDay(facts, day: day),
             reason: 'the day $day');
       }
+    });
+
+    test('carries the start date of a non-daily rule', () {
+      final facts = _facts(
+        repeatKind: HabitRepeatKind.timesPerWeek,
+        timesPerPeriod: 3,
+        startsOn: '2026-11-04',
+      );
+
+      final decoded = decodeArrivalSnapshot(encodeArrivalSnapshot((
+        places: [
+          (
+            id: 'place-1',
+            name: 'Gym',
+            latitudeMicrodegrees: 52370200,
+            longitudeMicrodegrees: 4895200,
+            radiusMeters: 150,
+            dueCount: 0,
+            dueTitles: [],
+            dueHabits: [
+              (
+                title: 'Read',
+                rule: facts,
+              ),
+            ],
+          ),
+        ],
+      )));
+
+      expect(
+        decoded.places.single.dueHabits.single.rule.commitments.single.startsOn,
+        '2026-11-04',
+      );
+    });
+
+    test('reads a snapshot written before the start date existed as having '
+        'none', () {
+      final decoded = decodeArrivalSnapshot(
+        '{"places": [{"id": "place-1", "name": "Gym", "dueCount": 0, '
+        '"dueTitles": [], "dueHabits": [{"title": "Read", "rule": '
+        '${_ruleJson(commitments: [
+          {'id': 'c-1', 'habitId': 'h-1', 'chosenOn': '2026-11-02',
+           'createdAtUtc': '2026-11-02T09:00:00.000Z', 'repeatKind': 'every_day'},
+        ])}}]}]}',
+      );
+
+      expect(
+        decoded.places.single.dueHabits.single.rule.commitments.single.startsOn,
+        isNull,
+      );
     });
 
     test('reads as empty when the text is not a snapshot', () {

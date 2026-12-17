@@ -26,6 +26,7 @@ class GtdListScreen extends ConsumerStatefulWidget {
     this.showPlaceName = false,
     this.header,
     this.emptyBuilder,
+    this.selectionActions,
   });
 
   final StreamProvider<List<Todo>> provider;
@@ -58,6 +59,13 @@ class GtdListScreen extends ConsumerStatefulWidget {
   /// callsite owns its copy: [emptyIcon], [emptyTitle] and [emptySubtitle]
   /// are not read.
   final WidgetBuilder? emptyBuilder;
+
+  /// The screen's own actions on the selection bar, after the three bulk
+  /// ones, built with the ids that are selected. Most screens have none.
+  ///
+  /// A builder rather than a list of widgets: the selection lives in this
+  /// screen, so only it knows which Outcomes an action would apply to.
+  final List<Widget> Function(Set<String> selectedIds)? selectionActions;
 
   @override
   ConsumerState<GtdListScreen> createState() => _GtdListScreenState();
@@ -115,6 +123,8 @@ class _GtdListScreenState extends ConsumerState<GtdListScreen> {
                   allIds: visibleIds,
                   onClear: _clear,
                   onSelectAll: () => setState(() => _selectedIds = visibleIds),
+                  extraActions:
+                      widget.selectionActions?.call(_selectedIds) ?? const [],
                 ),
               if (widget.header != null) widget.header!,
               Expanded(

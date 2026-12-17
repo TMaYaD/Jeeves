@@ -37,7 +37,9 @@ import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
 import 'package:jeeves/widgets/priority_label.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -71,6 +73,9 @@ Future<List<CarvedOutcome>> _readCarved(GtdDatabase db, String captureId) =>
 /// Pumps a bounded number of frames. The n-m surface writes through the real
 /// database, and every `notifyCapturesViewWrite` keeps drift's query store
 /// emitting, so `pumpAndSettle` never reaches a quiet frame.
+///
+/// It only pumps frames, so a row the widget writes is read after
+/// `drainRealAsync`, not after this.
 Future<void> _pumpFrames(WidgetTester tester, {int frames = 20}) async {
   for (var i = 0; i < frames; i++) {
     await tester.pump(const Duration(milliseconds: 20));
@@ -149,6 +154,7 @@ class _SequencedClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -165,6 +171,7 @@ class _SequencedClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );
@@ -183,6 +190,7 @@ class _SequencedClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -199,6 +207,7 @@ class _SequencedClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );
@@ -438,6 +447,7 @@ void main() {
       await nameAndRoute(tester, 'Second step');
       await refresh(tester, 'c1');
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(2));
       expect(find.text('First step'), findsWidgets);
       expect(find.text('Second step'), findsWidgets);
@@ -729,6 +739,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       final id = (await db.captureDao.outcomeIdsForCapture('c1')).single;
       expect((await db.todoDao.getTodo(id))!.priority, 3);
       await refresh(tester, 'c1');
@@ -806,6 +817,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       // The pickers are on screen in this mode, so what they collect must
       // reach the Outcome — rendering a field whose value is silently dropped
       // is the bug this pins.
@@ -877,6 +889,7 @@ void main() {
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       final id = (await db.captureDao.outcomeIdsForCapture('c1')).single;
       expect((await db.todoDao.getTodo(id))!.intent, 'maybe');
     });
@@ -892,6 +905,7 @@ void main() {
       // dialog never opens. This is what makes #691's blank-title stall
       // unreachable from here, so #689 duplicates no guard against it.
       expect(find.byType(NextActionDialog), findsNothing);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
     });
 
@@ -945,6 +959,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
       // The form is still open with the typing intact, so Cancel is a way
       // back rather than a way to lose work.
@@ -1128,6 +1143,66 @@ void main() {
     });
   });
 
+  group('Someday and the Sublist', () {
+    testWidgets('Someday opens the Sublist chooser when there is a Sublist',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('books'),
+        name: const Value('Books'),
+        type: const Value('sublist'),
+        userId: const Value(_userId),
+      ));
+      await pumpSection(tester, capture);
+      // The form is open while the list is empty, so there is nothing to
+      // open first.
+      await tester.enterText(
+        find.byKey(const Key('outcome_title')),
+        'Read a book',
+      );
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Someday'));
+      // The chooser reads the Sublists from the database for real, so the
+      // real event queue has to turn before the sheet is up.
+      await settle(tester);
+
+      // The chooser opens over the form.
+      expect(find.text('Move to Sublist'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('sublist_chooser_books')));
+      await settle(tester);
+
+      final todos = await db.select(db.todos).get();
+      expect(todos, hasLength(1));
+      expect(todos.single.intent, 'maybe');
+      final links = await db.tagDao.sublistOfOutcomes({todos.single.id});
+      expect(links[todos.single.id], 'books',
+          reason: 'the Outcome carved out of the Capture is filed under the '
+              'Sublist the user chose');
+    });
+
+    testWidgets('Someday routes straight when there is no Sublist',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await pumpSection(tester, capture);
+      await tester.enterText(
+        find.byKey(const Key('outcome_title')),
+        'Read a book',
+      );
+      await _pumpFrames(tester);
+
+      await tester.tap(find.text('Someday'));
+      await settle(tester);
+
+      expect(find.text('Move to Sublist'), findsNothing,
+          reason: 'there is no Sublist to choose from');
+      final todos = await db.select(db.todos).get();
+      expect(todos, hasLength(1));
+      expect(todos.single.intent, 'maybe');
+    });
+  });
+
   group('the verdict', () {
     testWidgets('reads Discard Capture at zero Outcomes and stamps',
         (tester) async {
@@ -1141,6 +1216,7 @@ void main() {
       await tester.tap(find.text('Discard Capture'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
       expect(await db.select(db.todos).get(), isEmpty);
@@ -1186,6 +1262,7 @@ void main() {
       await tester.tap(find.text('Done with this Capture'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
       expect(await db.todoDao.getTodo('o1'), isNotNull);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
@@ -1234,6 +1311,7 @@ void main() {
       await tester.tap(find.text('Done with this Capture'));
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
       expect(await db.todoDao.getTodo('o1'), isNotNull);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
@@ -1363,6 +1441,7 @@ void main() {
           find.text('Done with this Capture'), warnIfMissed: false);
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       // Nothing started: no Outcome was carved, the Capture is not finished,
       // and the bar is shut.
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
@@ -1378,10 +1457,12 @@ void main() {
       gate.complete();
       await _pumpFrames(tester);
       await refresh(tester, 'c1');
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       final ids = await db.captureDao.outcomeIdsForCapture('c1');
       expect(ids, hasLength(1));
       expect((await db.todoDao.getTodo(ids.single))!.title, 'Second');
@@ -1419,6 +1500,7 @@ void main() {
       await someday.up();
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
       expect(
         await db.select(db.todos).get(),
@@ -1434,6 +1516,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(2));
     });
 
@@ -1458,6 +1541,7 @@ void main() {
       await someday.up();
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
           reason: 'no destination may start beside the picker');
       expect(busy.last, isTrue,
@@ -1470,6 +1554,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
     });
 
@@ -1538,6 +1623,7 @@ void main() {
       await _pumpFrames(tester);
       await refresh(tester, 'c1');
 
+      await drainRealAsync(tester);
       final id = (await db.captureDao.outcomeIdsForCapture('c1')).single;
       expect((await db.todoDao.getTodo(id))!.priority, isNull,
           reason: 'the Priority picked during the save did nothing');
@@ -1571,6 +1657,7 @@ void main() {
       await _pumpFrames(tester);
       await refresh(tester, 'c1');
 
+      await drainRealAsync(tester);
       final ids = await db.captureDao.outcomeIdsForCapture('c1');
       expect(ids, hasLength(2));
       expect(ids, contains('o1'),
@@ -1602,6 +1689,7 @@ void main() {
           warnIfMissed: false);
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
       expect(find.byKey(const Key('outcome_title')), findsNothing,
           reason: 'the call to add must not have opened the form');
@@ -1614,6 +1702,7 @@ void main() {
       await tester.tap(find.byTooltip('Remove from this Capture'));
       await _pumpFrames(tester);
       await refresh(tester, 'c1');
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
     });
   });
@@ -1846,6 +1935,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
     });
 
@@ -1886,6 +1976,7 @@ void main() {
           warnIfMissed: false);
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1']);
       expect(find.byKey(const Key('outcome_title')), findsNothing,
           reason: 'the call to add must not have opened the form');
@@ -1896,6 +1987,7 @@ void main() {
 
       await tester.tap(find.text('Done with this Capture'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
     });
 
@@ -1937,6 +2029,7 @@ void main() {
       await someday.up();
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
           reason: 'no destination may start beside the Habit save');
       expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
@@ -1947,6 +2040,7 @@ void main() {
 
       await tester.tap(find.text('Someday'));
       await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
     });
 
@@ -1986,6 +2080,7 @@ void main() {
       await addAnother.up();
       await _pumpFrames(tester);
 
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), ['o1'],
           reason: 'the link must survive the Habit save');
       expect(find.byKey(const Key('outcome_title')), findsNothing,
@@ -2113,7 +2208,10 @@ void main() {
 
       // The old save settles first. Its own lock goes; the new one must not.
       first.complete();
-      await _pumpFrames(tester);
+      // The unlink is a real write on a real database: it lands on the real
+      // event queue, and a bounded pump of frames does not wait for it. The
+      // row is then read before the unlink has been written (docs/TESTING.md).
+      await drainRealAsync(tester);
       expect(await db.captureDao.outcomeIdsForCapture('c1'),
           isNot(contains('o1')),
           reason: 'the old save landed');
@@ -2121,7 +2219,7 @@ void main() {
           reason: "the new section's link save is still in flight");
 
       second.complete();
-      await _pumpFrames(tester);
+      await drainRealAsync(tester);
       expect(busy.last, isFalse);
       expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty,
           reason: 'both saves landed');

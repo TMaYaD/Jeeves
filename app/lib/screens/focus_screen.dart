@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,8 +8,6 @@ import '../providers/focus_session_planning_provider.dart';
 import '../providers/focus_session_provider.dart';
 import '../providers/focus_settings_provider.dart';
 import '../providers/timeboxed_limit_provider.dart';
-import '../providers/shutdown_habits_provider.dart'
-    show readShutdownOpenHabits;
 import '../providers/sprint_timer_provider.dart'
     show sprintTimerProvider;
 import '../models/day_timeline.dart';
@@ -206,16 +202,15 @@ class FocusScreen extends ConsumerWidget {
                           // bool, so it no longer promotes [activeSession] to
                           // non-null here the way the old `planningDone && …`
                           // local derivation did. The explicit null-check
-                          // restores promotion for [_beginShutdown] (which
-                          // needs a non-null FocusSession); a transient null
-                          // (AsyncLoading during re-subscription, when the
-                          // provider's retained `.value` still reads true)
-                          // harmlessly falls through to the Plan-the-Day CTA.
+                          // keeps the callout off the screen while no session
+                          // is open; a transient null (AsyncLoading during
+                          // re-subscription, when the provider's retained
+                          // `.value` still reads true) harmlessly falls
+                          // through to the Plan-the-Day CTA.
                           if (showShutdownEntry && activeSession != null)
                             _PrimaryCallout(
                               kind: focusCalloutKindFor(reviewSurface, settlements),
-                              onTap: () => _beginShutdown(
-                                  context, ref, reviewSurface, activeSession),
+                              onTap: () => _beginShutdown(context, reviewSurface),
                             )
                           else if (nudgeHead == null)
                             FilledButton(
@@ -283,45 +278,26 @@ class FocusScreen extends ConsumerWidget {
     context.go('/focus-session-planning');
   }
 
-  /// Either ends the session cleanly (every Outcome on the Review surface done) or routes the user into
-  /// the evening-shutdown ritual where they assign dispositions to unfinished
-  /// tasks. The session is only closed by [closeSession] / the ritual itself.
+  /// Routes the user into the evening-shutdown ritual, which closes the
+  /// session.
   ///
   /// The all-done test stays keyed on Completion alone, deliberately. A day
   /// where everything Settled to a non-done verdict must still go through
   /// Evening Shutdown: `closeSession` is not a Disposition commit point, so
   /// closing there would silently drop every implicit `rollover` — and it would
-  /// skip the grouped summary on exactly the days that summary exists for. The
-  /// rule the two branches encode: `closeSession` is for a day with nothing to
-  /// dispose; `/shutdown` is for a day with anything.
-  Future<void> _beginShutdown(
-    BuildContext context,
-    WidgetRef ref,
-    List<Todo>? reviewSurface,
-    FocusSession session,
-  ) async {
+  /// skip the grouped summary on exactly the days that summary exists for.
+  ///
+  /// A day with nothing left to resolve goes to the short ritual
+  /// (`/shutdown?allDone=1`): there is nothing to resolve and nothing to
+  /// dispose of, so the ritual is the question and the habit step alone, and
+  /// it closes the session when the user is done. The question is asked even
+  /// on such a day, because a day can be worked off the Plan entirely.
+  void _beginShutdown(BuildContext context, List<Todo>? reviewSurface) {
     // Not loaded == something may be outstanding: go through the wizard.
     final allDone =
         reviewSurface != null && reviewSurface.every((t) => t.doneAt != null);
     if (allDone) {
-      final db = ref.read(databaseProvider);
-      // Habits still open for the day being closed keep the session open: the
-      // habit step is asked first, alone, and it closes the session after.
-      final openHabits =
-          await readShutdownOpenHabits(db, ref.read(clockProvider)());
-      if (!context.mounted) return;
-      if (openHabits.isNotEmpty) {
-        context.go('/shutdown?habitsOnly=1');
-        return;
-      }
-      // The list on screen may belong to an earlier moment (a new session
-      // paired with the empty list from before it opened), so the close
-      // re-reads this session's Review surface and refuses if anything is
-      // unfinished.
-      final closed = await db.focusSessionDao
-          .closeSessionIfNothingToDispose(sessionId: session.id);
-      if (!context.mounted) return;
-      context.go(closed ? '/inbox' : '/shutdown');
+      context.go('/shutdown?allDone=1');
     } else {
       context.go('/shutdown');
     }

@@ -29,6 +29,7 @@ import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/context_tag_picker.dart';
@@ -36,6 +37,7 @@ import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:jeeves/widgets/project_picker.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -142,6 +144,7 @@ class _BlockingClarificationService extends DaoClarificationService {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     Set<String> tagIds = const {},
+    SublistChoice? sublist,
     String? outcomeId,
     DateTime? now,
   }) async {
@@ -158,6 +161,7 @@ class _BlockingClarificationService extends DaoClarificationService {
       personTagIds: personTagIds,
       followUp: followUp,
       tagIds: tagIds,
+      sublist: sublist,
       outcomeId: outcomeId,
       now: now,
     );
@@ -258,6 +262,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('x')).single;
       expect(await _joinedTagIds(db, outcomeId), contains('c1'));
     });
@@ -280,6 +285,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('x')).single;
       final joined = await _joinedTagIds(db, outcomeId);
       expect(joined, contains('c1'));
@@ -332,6 +338,7 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('x')).single;
       expect(await _joinedTagIds(db, outcomeId), contains('c1'));
     });
@@ -572,6 +579,9 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      // The routing write has to land before the hook fires, so the hook is
+      // only counted once the real event queue has drained.
+      await drainRealAsync(tester);
       expect(hookCalls, 1);
       // Still mounted: nothing in the body navigated. Asserted on the card
       // itself, not on a ListView child — the scroll above pushed the title

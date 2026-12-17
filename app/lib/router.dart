@@ -28,6 +28,7 @@ import 'screens/statistics/statistics_screen.dart';
 import 'screens/tag_management/tag_management_screen.dart';
 import 'screens/time_window_management/time_window_management_screen.dart';
 import 'screens/someday_maybe/someday_maybe_screen.dart';
+import 'screens/someday_maybe/sublist_screen.dart';
 import 'screens/sync_health/sync_health_screen.dart';
 import 'screens/task_detail/task_detail_screen.dart';
 import 'screens/time_page/time_page_screen.dart';
@@ -123,7 +124,7 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/shutdown',
       builder: (context, state) => ShutdownRitualScreen(
-        habitsOnly: state.uri.queryParameters['habitsOnly'] == '1',
+        allDone: state.uri.queryParameters['allDone'] == '1',
       ),
     ),
     GoRoute(
@@ -202,6 +203,13 @@ final appRouter = GoRouter(
         GoRoute(
           path: '/someday-maybe',
           builder: (context, state) => const SomedayMaybeScreen(),
+        ),
+        // A Sublist's own list — the Outcomes filed under that Sublist,
+        // reached from the drawer's Sublist rows (issue #1305).
+        GoRoute(
+          path: '/sublists/:id',
+          builder: (context, state) =>
+              SublistScreen(sublistTagId: state.pathParameters['id']!),
         ),
         GoRoute(
           path: '/habits',

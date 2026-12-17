@@ -441,8 +441,8 @@ const _dayRateWindowLengths = [7, 30, 90];
 const _weekRateWindowLengths = [4, 12, 26];
 const _monthRateWindowLengths = [1, 3, 6];
 
-List<HabitRate> _computeRates(
-    List<HabitJudgedUnit> units, HabitUnitKind kind, DateTime today) {
+List<HabitRate> _computeRates(List<HabitJudgedUnit> units, HabitUnitKind kind,
+    DateTime today, HabitCommitment? commitmentToday) {
   final lengths = switch (kind) {
     HabitUnitKind.day => _dayRateWindowLengths,
     HabitUnitKind.week => _weekRateWindowLengths,
@@ -477,22 +477,53 @@ List<HabitRate> _computeRates(
     return asked == 0 ? null : achieved / asked;
   }
 
-  DateTime windowStart(int length) {
-    switch (kind) {
-      case HabitUnitKind.day:
-        return DateTime.utc(today.year, today.month, today.day - (length - 1));
-      case HabitUnitKind.week:
-        final start = weekStart(today);
-        return DateTime.utc(start.year, start.month, start.day - 7 * length);
-      case HabitUnitKind.month:
-        return DateTime.utc(today.year, today.month - length);
-    }
-  }
+  DateTime windowStart(int length) =>
+      _rateWindowStart(kind, today, length, commitmentToday);
 
   return [
     for (final length in lengths)
       HabitRate(windowLength: length, value: rateOver(windowStart(length))),
   ];
+}
+
+/// The first day of the rate window of [length] [kind]s.
+///
+/// A window is whole periods: the [length] periods before the one holding
+/// today. Those are the periods the commitment anchors — a week from the
+/// weekday of its start date, a month from the day of the month of it. A
+/// Habit with no commitment in force today keeps the calendar weeks and
+/// months.
+DateTime _rateWindowStart(HabitUnitKind kind, DateTime today, int length,
+    HabitCommitment? commitment) {
+  switch (kind) {
+    case HabitUnitKind.day:
+      return DateTime.utc(today.year, today.month, today.day - (length - 1));
+    case HabitUnitKind.week:
+    case HabitUnitKind.month:
+      if (commitment == null) {
+        return kind == HabitUnitKind.week
+            ? _calendarWeekWindowStart(today, length)
+            : _calendarMonthWindowStart(today, length);
+      }
+      var start = periodStartOf(commitment, today);
+      for (var i = 0; i < length; i++) {
+        start = periodStartOf(
+            commitment, start.subtract(const Duration(days: 1)));
+      }
+      return start;
+  }
+}
+
+/// The first day of the calendar week window of [length] weeks.
+DateTime _calendarWeekWindowStart(DateTime today, int length) {
+  final start = weekStart(today);
+  return DateTime.utc(start.year, start.month, start.day - 7 * length);
+}
+
+/// The first day of the calendar month window of [length] months.
+DateTime _calendarMonthWindowStart(DateTime today, int length) {
+  final start = monthStart(today);
+  return DateTime.utc(start.year, start.month - length);
 }
 
 /// Computes streaks, rates and today's state for one Habit.
@@ -611,7 +642,7 @@ HabitProgress computeHabitProgress(HabitHistory history, DateTime today) {
     currentStreak: runKind == mainKind ? runLength : 0,
     bestStreak: bestByKind[mainKind] ?? 0,
     brokenStreakLength: brokenStreakLength,
-    rates: _computeRates(units, mainKind, todayDay),
+    rates: _computeRates(units, mainKind, todayDay, commitmentToday),
     todayState: todayState,
     periodCount: periodCount,
     periodTarget: periodTarget,

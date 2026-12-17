@@ -29,6 +29,7 @@ import 'package:jeeves/widgets/ceremony/clarify_step.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 
+import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
 
 /// Minimal provider scope so the widget tree can build without crashing
@@ -429,6 +430,7 @@ void main() {
       await pumpFrames(tester);
 
       expect(titleText(tester), 'Buy oat milk');
+      await drainRealAsync(tester);
       // …and the Capture itself is still untouched (ADR-0023).
       expect((await db.captureDao.getCapture('c1'))!.title, 'Buy milk');
     });
@@ -502,6 +504,9 @@ void main() {
         await tapInCard(tester, 'Save');
         await pumpFrames(tester);
 
+        // The routing write has to land before the hook fires, so the hook is
+        // only counted once the real event queue has drained.
+        await drainRealAsync(tester);
         // One hook, carrying the modifier — which `toRoutingKind()` collapses
         // onto `nextAction`, the destination that actually landed.
         expect(fired, [ProcessAction.nextActionDialog]);
@@ -524,6 +529,7 @@ void main() {
         await tapInCard(tester, 'Cancel');
         await pumpFrames(tester);
 
+        await drainRealAsync(tester);
         expect(fired, isEmpty,
             reason: 'cancel leaves the item unresolved, so the '
                 'ceremony must stay on it');
