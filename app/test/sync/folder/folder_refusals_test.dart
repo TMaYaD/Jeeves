@@ -222,6 +222,10 @@ void main() {
     test('files this device cannot account for are refused, not continued', () async {
       final directory = _tempFolder();
       final (a, _) = await _unpairedPair(directory);
+      // A has written a segment, so its member directory holds records.
+      await a.attach();
+      await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'From A', userId: _userId);
+      await a.host.deliverAll();
       // Same folder, same device identity, but a store that has lost its state.
       final fresh = SyncDatabase(NativeDatabase.memory());
       addTearDown(fresh.close);

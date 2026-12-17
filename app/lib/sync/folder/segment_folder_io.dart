@@ -117,7 +117,18 @@ class DirectorySegmentFolder implements SegmentFolder {
     } on PathExistsException {
       return false;
     }
-    await file.writeAsBytes(bytes, flush: true);
+    try {
+      await file.writeAsBytes(bytes, flush: true);
+    } on Object {
+      // Leave nothing half-made behind: an empty or partial file would stop the
+      // same write from ever being retried.
+      try {
+        await file.delete();
+      } on Object {
+        // The original failure is the one to report.
+      }
+      rethrow;
+    }
     return true;
   }
 }

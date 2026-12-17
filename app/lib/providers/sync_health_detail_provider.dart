@@ -147,6 +147,7 @@ final syncHealthDetailProvider =
             workspaceId: rows.folderId,
             alarms: rows.alarms,
             refusals: rows.refusals,
+            offerResolutions: false,
           );
     return;
   }

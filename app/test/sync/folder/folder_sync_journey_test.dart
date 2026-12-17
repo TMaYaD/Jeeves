@@ -344,10 +344,16 @@ void main() {
 
       // B is turned off and on again: the host cursor, the author state and the
       // read cursor are all in the database, so nothing is redone.
+      // B's own files are compared byte for byte: a duplicate record, or a
+      // received snapshot exported again, would change them.
+      List<List<int>> bFilesNow() => [
+            for (final envelope in envelopesOf(directory, b.memberId)) envelope.toList(),
+          ];
+      final bFilesBefore = bFilesNow();
       await b.host.detach('op-log-folder');
       await b.attach();
       await _exchange(a, b);
-      expect(envelopesOf(directory, b.memberId).length, envelopesOf(directory, b.memberId).toSet().length);
+      expect(bFilesNow(), bFilesBefore);
 
       a.device.wall.advance();
       await a.device.domain.todoDao.updateFields(_outcomeA, notes: 'after the restart');

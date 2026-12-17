@@ -9,6 +9,7 @@
 /// does not attach while a folder binding is active.
 library;
 
+import 'dart:async' show Timer;
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
@@ -103,7 +104,9 @@ final FutureProvider<FolderSyncController> folderSyncControllerProvider =
       if (ref.read(sessionGateProvider) != SessionGate.signedOut) return false;
       // Not running the vault: one plugin at a time.
       if (await ref.read(vaultFolderProvider.future) != null) return false;
-      return (await readClockIdentity(domain)).enrolledMemberIdHex == null;
+      final notEnrolled = (await readClockIdentity(domain)).enrolledMemberIdHex == null;
+      // Signing in can finish during the reads above: look at the gate again.
+      return notEnrolled && ref.read(sessionGateProvider) == SessionGate.signedOut;
     },
     nowMs: () => DateTime.now().millisecondsSinceEpoch,
     ownDeviceName: () => ref.read(deviceNamesProvider).nameOf(kLocalUserId, host.deviceNodeId),
@@ -128,10 +131,18 @@ final FutureProvider<void> folderSyncResumeProvider = FutureProvider<void>((ref)
   if (!settled) return;
   try {
     final controller = await ref.watch(folderSyncControllerProvider.future);
-    await controller.resume();
+    // Installed before the attach: if the folder is not usable at launch, coming
+    // back to the app and the timer try to attach again.
     final observer = _ResumeScanObserver(controller);
     WidgetsBinding.instance.addObserver(observer);
-    ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));
+    final retryTimer = Timer.periodic(folderScanInterval, (_) {
+      controller.retryAttachIfNeeded();
+    });
+    ref.onDispose(() {
+      WidgetsBinding.instance.removeObserver(observer);
+      retryTimer.cancel();
+    });
+    await controller.resume();
   } on Object catch (error) {
     debugPrint('folder sync: resume failed — $error');
   }

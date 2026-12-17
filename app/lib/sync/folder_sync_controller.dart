@@ -128,13 +128,48 @@ class FolderSyncController {
         await _turnOffBinding(binding);
         return;
       }
-      await _attach(binding.folderId, openFolder(binding.folderLocation));
+      try {
+        await _attach(binding.folderId, openFolder(binding.folderLocation));
+        _attachNeedsRetry = false;
+      } on Object {
+        // The folder was not usable (a card out, a syncer not yet mounted). The
+        // binding, the cursor and the queued records are all kept; the next
+        // foreground or timer tick tries again.
+        _attachNeedsRetry = true;
+        rethrow;
+      }
     });
     onBindingChanged?.call();
   }
 
-  /// Look for other devices' changes soon, as the app returns to the foreground.
-  void requestScan() => _plugin?.requestScan();
+  /// Whether the last attempt to attach failed, so the next tick must try again.
+  bool _attachNeedsRetry = false;
+  bool _retryRunning = false;
+
+  /// Try to attach again after a failed attach, if one is owed. Quiet: a folder
+  /// that is still unusable is tried again on the next tick.
+  Future<void> retryAttachIfNeeded() async {
+    if (!_attachNeedsRetry || _retryRunning) return;
+    _retryRunning = true;
+    try {
+      await resume();
+    } on Object catch (error) {
+      debugPrint('folder sync: attaching again failed — $error');
+    } finally {
+      _retryRunning = false;
+    }
+  }
+
+  /// Look for other devices' changes soon, as the app returns to the foreground;
+  /// or, when the plugin never attached, try to attach again.
+  void requestScan() {
+    final plugin = _plugin;
+    if (plugin != null) {
+      plugin.requestScan();
+    } else {
+      retryAttachIfNeeded();
+    }
+  }
 
   /// Look for other devices' changes now, and wait for it. A folder that cannot be
   /// read right now is logged, not thrown: the timer reads it again.
@@ -225,6 +260,7 @@ class FolderSyncController {
 
   Future<void> _turnOffBinding(FolderSyncBindingRow binding) async {
     _plugin = null;
+    _attachNeedsRetry = false;
     await host.detach(opLogFolderPluginId, forgetCursor: true);
     await _setupFor(openFolder(binding.folderLocation)).unbind(binding.folderId);
   }

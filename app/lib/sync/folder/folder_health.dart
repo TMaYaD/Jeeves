@@ -65,10 +65,13 @@ SyncHealth folderHealthOf(FolderSyncRows rows) {
     actionableAlarmCount: standing
         .where((alarm) => classOfAlarmCode(alarm.kind) == SyncConditionClass.actionable)
         .length,
-    quarantineCount: refused.length,
+    // A change too large to put in the folder is a refusal that stands: the other
+    // devices never get it, and nothing about it will change by waiting.
+    quarantineCount: refused.length + rows.oversizeSkippedCount,
     reportableQuarantineCount: refused
-        .where((row) => classOfRefusalCode(row.reason) != SyncConditionClass.transient)
-        .length,
+            .where((row) => classOfRefusalCode(row.reason) != SyncConditionClass.transient)
+            .length +
+        rows.oversizeSkippedCount,
     alarmKinds: {for (final alarm in standing) alarm.kind},
   );
 }

@@ -54,8 +54,7 @@ class FolderReader {
   final Future<bool> Function() mayProceed;
 
   /// Read every paired peer once. Returns whether every peer could be read: a
-  /// scan that could not read one is not a success, so a folder that stops
-  /// delivering shows as stale.
+  /// scan that could not read one is not a success.
   Future<bool> scanPeers(ApplyRemote applyRemote) async {
     final peers = await (database.select(database.folderPeers)
           ..where((row) => row.folderId.equals(folderId)))
@@ -91,21 +90,43 @@ class FolderReader {
     // A segment that is shorter than what was already read, or gone, has been
     // rolled back. Nothing more is read from this author until the file again
     // holds the record the cursor ended on.
-    if (!await _segmentHoldsCursor(peer, memberId, frameHash ?? headHash)) return true;
+    // A held peer was not read, so the scan is not a success.
+    if (!await _segmentHoldsCursor(peer, memberId, frameHash ?? headHash)) return false;
 
     var readSegment = committedSegment;
     var readOffset = committedOffset;
     var halted = false;
     var chained = 0;
     final batch = <Change>[];
+    // Where each change in [batch] came from, so a change the host refuses can
+    // be recorded with the bytes that carried it. Keyed by identity: the host
+    // hands back the very objects it was given.
+    final batchSources = Map<Change, ({int authorSeq, Uint8List envelope})>.identity();
     final alarmsToRaise = <({IntegrityAlarmKind kind, String detail})>[];
 
     /// Hand the batch to the host, then — and only then — persist the cursor.
     Future<bool> flush() async {
       if (!await mayProceed()) return false;
       if (batch.isNotEmpty) {
-        await applyRemote(List<Change>.of(batch));
+        final refused = await applyRemote(List<Change>.of(batch));
+        // The host took everything not in [refused]. A refused change is kept for
+        // the person to inspect; the cursor moves past it like any other
+        // chain-valid refusal.
+        for (final change in refused) {
+          final source = batchSources[change];
+          if (source == null) continue;
+          await alarms.quarantine(
+            memberId,
+            source.authorSeq,
+            const SyncRejection(
+              SyncRejectionReason.malformedPayload,
+              'The sync host refused this change.',
+            ),
+            source.envelope,
+          );
+        }
         batch.clear();
+        batchSources.clear();
       }
       await (database.update(database.folderPeers)
             ..where((row) => row.folderId.equals(folderId) & row.memberId.equals(memberId)))
@@ -166,7 +187,11 @@ class FolderReader {
           halted = true;
           break;
         }
-        if (outcome.change != null) batch.add(outcome.change!);
+        if (outcome.change != null) {
+          batch.add(outcome.change!);
+          batchSources[outcome.change!] =
+              (authorSeq: outcome.authorSeq!, envelope: record.envelope);
+        }
         if (outcome.accepted) {
           chained += 1;
           headSeq = outcome.authorSeq!;

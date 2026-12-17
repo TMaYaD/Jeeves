@@ -163,7 +163,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               onTap: () => context.push('/login'),
             ),
-          ] else ...[
+          ] else if (isAuthenticated) ...[
             // The only door into the enrolment ceremony. `push`, not `go`: the
             // user is choosing to look at it and must be able to back out with
             // the app bar's own arrow.

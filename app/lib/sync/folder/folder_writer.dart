@@ -154,7 +154,12 @@ class FolderWriter {
             ..orderBy([(row) => OrderingTerm(expression: row.id)])
             ..limit(1))
           .getSingleOrNull();
-      if (pending == null) return;
+      if (pending == null) {
+        // Nothing to write, but the file this device already wrote must still be
+        // there: a rollback is found without waiting for another edit.
+        await _checkOwnSegmentHoldsRecordedLength();
+        return;
+      }
       var binding = await _binding();
       final now = nowMs();
       final record = Uint8List.fromList(pending.record);
@@ -209,6 +214,23 @@ class FolderWriter {
               ..where((row) => row.id.equals(pending.id)))
             .go();
       });
+    }
+  }
+
+  Future<void> _checkOwnSegmentHoldsRecordedLength() async {
+    final binding = await _binding();
+    if (binding.segmentLengthBytes == 0) return;
+    final path = '$_ownDirectory/${segmentFileName(binding.segmentNumber)}';
+    final actual = await folder.length(path) ?? 0;
+    if (actual < binding.segmentLengthBytes) {
+      await alarms.raise(
+        IntegrityAlarmKind.segmentRolledBack,
+        authorMemberId: memberId,
+        detail: 'This device wrote ${binding.segmentLengthBytes} bytes to '
+            '${segmentFileName(binding.segmentNumber)} but the file now holds $actual.',
+      );
+    } else {
+      await alarms.resolve(IntegrityAlarmKind.segmentRolledBack, memberId);
     }
   }
 

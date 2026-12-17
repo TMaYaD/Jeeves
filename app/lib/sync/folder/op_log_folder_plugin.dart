@@ -243,7 +243,7 @@ class OpLogFolderPlugin implements SyncPlugin {
   Future<void> _scanPeers() async {
     final everyPeerRead = await _reader.scanPeers((changes) => _host.applyRemote(id, changes));
     // A scan that could not read a peer is not a success: the last-synced time
-    // stays where it was, so a folder that stops delivering shows as stale.
+    // stays where it was.
     if (everyPeerRead) {
       _lastScanAt = DateTime.fromMillisecondsSinceEpoch(nowMs(), isUtc: true);
     }

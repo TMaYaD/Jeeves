@@ -181,9 +181,25 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
       backgroundColor: Colors.white,
       body: summary.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Padding(
+        // The folder cannot be read right now, but turning folder sync off needs
+        // no access to it: it only changes this device's own records.
+        error: (error, _) => ListView(
           padding: const EdgeInsets.all(16),
-          child: Text('Folder sync is not available: $error'),
+          children: [
+            const Text(
+              'The folder cannot be read right now. Check that it is still '
+              'available, or turn folder sync off.',
+              key: Key('folder_sync_unreadable'),
+            ),
+            if (_message != null) ...[
+              const SizedBox(height: 12),
+              Text(_message!,
+                  key: const Key('folder_sync_message'),
+                  style: const TextStyle(color: Color(0xFFB91C1C))),
+            ],
+            const SizedBox(height: 16),
+            _turnOffButton(),
+          ],
         ),
         data: (current) => ListView(
           padding: const EdgeInsets.all(16),
@@ -259,10 +275,12 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
                   ),
           ),
         const SizedBox(height: 16),
-        OutlinedButton(
-          key: const Key('folder_sync_turn_off'),
-          onPressed: _busy ? null : _turnOff,
-          child: const Text('Turn off folder sync'),
-        ),
+        _turnOffButton(),
       ];
+
+  Widget _turnOffButton() => OutlinedButton(
+        key: const Key('folder_sync_turn_off'),
+        onPressed: _busy ? null : _turnOff,
+        child: const Text('Turn off folder sync'),
+      );
 }

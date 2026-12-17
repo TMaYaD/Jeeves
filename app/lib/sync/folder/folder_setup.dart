@@ -113,26 +113,34 @@ class FolderSyncSetup {
     }
 
     final ownDirectory = '$opsDirectoryName/$memberId';
-    if ((await folder.listFiles(ownDirectory)).isNotEmpty) {
+    final memberPath = '$ownDirectory/$memberFileName';
+    final ownFiles = await folder.listFiles(ownDirectory);
+
+    // A key with no binding is an earlier setup that was interrupted before its
+    // binding was saved (a binding is never deleted, and it holds the chain), so
+    // the key is reused rather than replaced.
+    final storedSigner = await readFolderSigner(keyStore, folderId);
+    final signer =
+        storedSigner ?? await createFolderSigner(keyStore, folderId, memberId, random: _random);
+    final memberBytes = MemberFile(
+      folderId: folderId,
+      memberId: memberId,
+      signPublicKey: signer.signPublicKey,
+      deviceLabel: deviceLabel,
+    ).encode();
+
+    if (ownFiles.isEmpty) {
+      if (!await folder.createIfAbsent(memberPath, memberBytes)) {
+        if (storedSigner == null) await keyStore.clear(folderId);
+        throw const FolderSyncRefusal(
+            'This folder already holds files for this device. Choose a new folder.');
+      }
+    } else if (!await _finishInterruptedMemberFile(
+        ownFiles, memberPath, memberBytes, folderId, memberId, signer.signPublicKey)) {
+      if (storedSigner == null) await keyStore.clear(folderId);
       throw const FolderSyncRefusal(
           'This folder already holds changes written by this device that this '
           'device cannot continue. Choose a new folder.');
-    }
-
-    final signer = await createFolderSigner(keyStore, folderId, memberId, random: _random);
-    final created = await folder.createIfAbsent(
-      '$ownDirectory/$memberFileName',
-      MemberFile(
-        folderId: folderId,
-        memberId: memberId,
-        signPublicKey: signer.signPublicKey,
-        deviceLabel: deviceLabel,
-      ).encode(),
-    );
-    if (!created) {
-      await keyStore.clear(folderId);
-      throw const FolderSyncRefusal(
-          'This folder already holds files for this device. Choose a new folder.');
     }
     await database.into(database.folderSyncBindings).insert(
           FolderSyncBindingsCompanion.insert(
@@ -149,6 +157,37 @@ class FolderSyncSetup {
           ),
         );
     return folderId;
+  }
+
+  /// Whether the only thing this device left in its member directory is its own
+  /// `member.json`, possibly cut short by a write that failed: then setup picks up
+  /// where it stopped. Anything else — segments, or a member file naming another
+  /// key — is a chain this device cannot continue.
+  Future<bool> _finishInterruptedMemberFile(
+    List<String> ownFiles,
+    String memberPath,
+    Uint8List memberBytes,
+    String folderId,
+    String memberId,
+    Uint8List signPublicKey,
+  ) async {
+    if (ownFiles.length != 1 || ownFiles.single != memberFileName) return false;
+    final length = await folder.length(memberPath);
+    if (length == null) return false;
+    if (length == 0) {
+      await folder.append(memberPath, memberBytes);
+      return true;
+    }
+    if (length > maxMetadataFileBytes) return false;
+    try {
+      final found = MemberFile.parse(
+          await folder.read(memberPath, offset: 0, maxBytes: maxMetadataFileBytes));
+      return found.folderId == folderId &&
+          found.memberId == memberId &&
+          sameBytes(found.signPublicKey, signPublicKey);
+    } on FolderMetadataRefusal {
+      return false;
+    }
   }
 
   Future<String> _readOrCreateFolderFile() async {

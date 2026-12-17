@@ -120,6 +120,12 @@ List<SyncHealthCondition> syncHealthConditionsFor({
   required List<IntegrityAlarmRow> alarms,
   required List<QuarantineRow> refusals,
   Set<int>? appliedRefusalRowIds = const {},
+
+  /// Whether the conditions offer the decisions the op-log client can carry out.
+  /// A folder's conditions do not: those decisions are recorded through a
+  /// Workspace client, which a folder has none of, so they stay visible without
+  /// the actions.
+  bool offerResolutions = true,
 }) =>
     [
       for (final row in alarms)
@@ -135,7 +141,9 @@ List<SyncHealthCondition> syncHealthConditionsFor({
             rowId: row.id,
             detail: row.detail,
             memberId: row.authorMemberId,
-            resolutions: resolutionsOfferedForAlarmRow(row),
+            resolutions: offerResolutions
+                ? resolutionsOfferedForAlarmRow(row)
+                : const <AlarmResolution>[],
             resolutionInFlight: row.resolution != null && row.resolvedAt == null,
           ),
       // The refused rows are withheld while the applied set is unknown: see
@@ -157,7 +165,8 @@ List<SyncHealthCondition> syncHealthConditionsFor({
               memberId: row.authorMemberId,
               // A refused change that was applied later has nothing left to
               // decide; one that is still held may be refused for good.
-              resolutions: row.releasedAt == null &&
+              resolutions: offerResolutions &&
+                      row.releasedAt == null &&
                       !appliedRefusalRowIds.contains(row.id)
                   ? resolutionsForRefusalCode(row.reason)
                   : const <AlarmResolution>[],
