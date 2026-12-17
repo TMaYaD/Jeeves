@@ -34,7 +34,9 @@ Three tiers: the hook catches the obvious break, `make test` covers the branch, 
 | **Full** | Both suites, entire | CI, every PR — `flutter-ci.yml`, `backend-ci.yml` |
 
 The Outcome due-date widget, peek journey and System Trust provider tests also run with
-`TZ=America/Los_Angeles` in CI; the Sublist due-day test runs with `TZ=Europe/London`; the suite keeps UTC.
+`TZ=America/Los_Angeles` in CI; the Sublist due-day test runs with `TZ=Europe/London`; the batch
+suggestion, vacation and shutdown journeys run with `TZ=Asia/Kolkata` and `TZ=America/Los_Angeles`;
+the suite keeps UTC.
 See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
 
 **CI is the enforcement point.** Nothing reaches `main` without a full pass; journey regressions are its job.

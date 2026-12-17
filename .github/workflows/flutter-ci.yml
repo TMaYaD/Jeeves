@@ -185,6 +185,16 @@ jobs:
         env:
           TZ: Europe/London
         run: flutter test test/providers/sublist_review_daylight_saving_test.dart
+      # The journeys that failed east of UTC: batch suggestion, vacation reminder, shutdown verdict (#1408).
+      - name: Test zone-sensitive journeys east of UTC
+        env:
+          TZ: Asia/Kolkata
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart
+      # The same journeys west of UTC, where a local day ends before the suite's UTC day does.
+      - name: Test zone-sensitive journeys west of UTC
+        env:
+          TZ: America/Los_Angeles
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart
 
   # Real-SDK coverage for the pre-commit hook's Flutter path (#678). Lives here,
   # in the Flutter workflow, rather than the fast SDK-less `Infra & hooks` job
