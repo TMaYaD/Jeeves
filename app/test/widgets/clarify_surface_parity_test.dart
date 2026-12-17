@@ -579,6 +579,9 @@ void main() {
 
       await _routeCaptureToNext(tester);
 
+      // The routing write has to land before the hook fires, so the hook is
+      // only counted once the real event queue has drained.
+      await drainRealAsync(tester);
       expect(hookCalls, 1);
       // Still mounted: nothing in the body navigated. Asserted on the card
       // itself, not on a ListView child — the scroll above pushed the title

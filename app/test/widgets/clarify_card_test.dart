@@ -1177,8 +1177,10 @@ void main() {
       await tester.tap(find.text('Save'));
       await _pumpFrames(tester);
 
-      expect(fired, [ProcessAction.nextActionDialog]);
+      // The routing write has to land before the hook fires, so the hook is
+      // only counted once the real event queue has drained.
       await drainRealAsync(tester);
+      expect(fired, [ProcessAction.nextActionDialog]);
       expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
       expect((await db.actionDao.getCurrentAction('o1'))?.actionText,
           'Plan party');
@@ -1490,9 +1492,11 @@ void main() {
       await tester.tap(find.text('Save'));
       await _pumpFrames(tester, frames: 10);
 
-      // The verdict the dialog asked for still lands.
-      expect(fired, [ProcessAction.nextActionDialog]);
+      // The verdict the dialog asked for still lands. The routing write has to
+      // land before the hook fires, so the hook is only counted once the real
+      // event queue has drained.
       await drainRealAsync(tester);
+      expect(fired, [ProcessAction.nextActionDialog]);
       expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
     });
   });

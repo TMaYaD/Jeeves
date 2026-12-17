@@ -504,11 +504,13 @@ void main() {
         await tapInCard(tester, 'Save');
         await pumpFrames(tester);
 
+        // The routing write has to land before the hook fires, so the hook is
+        // only counted once the real event queue has drained.
+        await drainRealAsync(tester);
         // One hook, carrying the modifier — which `toRoutingKind()` collapses
         // onto `nextAction`, the destination that actually landed.
         expect(fired, [ProcessAction.nextActionDialog]);
         expect(fired.single.toRoutingKind(), RoutingKind.nextAction);
-        await drainRealAsync(tester);
         // …and the row the record describes exists.
         final outcomeIds = await db.captureDao.outcomeIdsForCapture('c1');
         expect(outcomeIds, hasLength(1));
@@ -527,10 +529,10 @@ void main() {
         await tapInCard(tester, 'Cancel');
         await pumpFrames(tester);
 
+        await drainRealAsync(tester);
         expect(fired, isEmpty,
             reason: 'cancel leaves the item unresolved, so the '
                 'ceremony must stay on it');
-        await drainRealAsync(tester);
         expect(await db.captureDao.outcomeIdsForCapture('c1'), isEmpty);
         expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
       });
