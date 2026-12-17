@@ -5,7 +5,7 @@
 #
 # Quick reference:
 #   make setup              install Flutter deps + run code generators
-#   make test               run the Flutter tests this branch needs
+#   make test               run the Flutter tests this branch needs, on this machine
 #   make backend            start Postgres/FastAPI/Redis via podman
 #   make android            launch Android emulator and run the app on it
 #   make iphone             boot iOS Simulator and run the app on it
@@ -68,6 +68,7 @@ test: ## Run the Flutter tests this branch needs (CI runs them all)
 	@files="$$(python3 tools/select_tests.py --base $(BASE) $(TESTS))" || exit 1; \
 	 [ -n "$$files" ] || { echo "No tests selected."; exit 0; }; \
 	 echo "Running $$(echo "$$files" | wc -l | tr -d ' ') test files."; \
+	 IFS=$$'\n'; set -f; \
 	 cd $(APP_DIR) && flutter test $${JEEVES_TEST_CONCURRENCY:+--concurrency=$$JEEVES_TEST_CONCURRENCY} $$files
 
 docs-size: ## Report documentation word counts against their ceilings
