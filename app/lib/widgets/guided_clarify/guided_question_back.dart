@@ -10,11 +10,28 @@
 /// unusable.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class GuidedQuestionBack {
   Object? _owner;
   bool Function()? _goBack;
+
+  /// Whether the host's footer is hidden.
+  ///
+  /// The timer takes the whole screen, so the host's footer is hidden while
+  /// it runs and comes back the moment it stops. The mounted flow sets this;
+  /// a host watches it.
+  final ValueNotifier<bool> _hostFooterHidden = ValueNotifier<bool>(false);
+
+  /// The signal the host's footer listens to.
+  ValueNotifier<bool> get hostFooterHidden => _hostFooterHidden;
+
+  /// Hides or shows the host's footer.
+  void setHostFooterHidden(bool hidden) {
+    if (_hostFooterHidden.value == hidden) return;
+    _hostFooterHidden.value = hidden;
+  }
 
   /// Registers [goBack] for the mounted flow identified by [owner]. A newer
   /// flow replaces an older one (a host that swaps Captures mounts the next
@@ -33,6 +50,9 @@ class GuidedQuestionBack {
 
   /// Whether a guided flow is mounted.
   bool get isAttached => _goBack != null;
+
+  /// Whether [owner] is the mounted flow.
+  bool isOwner(Object owner) => identical(_owner, owner);
 
   /// Goes back one question. True when it did; false when no flow is mounted
   /// or it is on its first question, so the host should do its own Back.

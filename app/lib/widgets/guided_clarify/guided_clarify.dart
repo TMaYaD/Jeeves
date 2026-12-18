@@ -145,6 +145,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         const GuidedClarifyState();
     _back = ref.read(guidedQuestionBackProvider);
     _back.attach(this, _goBack);
+    _syncHostFooter();
     if (_state.current == GuidedQuestion.existingOutcome) {
       // Remounted on S3: the Outcomes already claimed are not retained.
       unawaited(_loadLinkedOutcomes());
@@ -153,6 +154,8 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   @override
   void dispose() {
+    // A flow disposed mid-timer leaves the host's footer visible again.
+    if (_back.isOwner(this)) _back.setHostFooterHidden(false);
     _back.detach(this);
     if (!_finished) {
       widget.retention?.stashGuided(widget.captureId, _state);
@@ -167,7 +170,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
     if (_busy) return true;
     if (!_state.canGoBack) return false;
     _navigationEpoch++;
-    setState(() => _state = _state.back());
+    _apply(_state.back());
     return true;
   }
 
@@ -189,7 +192,20 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   /// Moves to [next], keeping [answers].
   void advance(GuidedClarifyAnswers answers, GuidedQuestion next) {
     _navigationEpoch++;
-    setState(() => _state = _state.answer(answers, next: next));
+    _apply(_state.answer(answers, next: next));
+  }
+
+  /// Moves to [next], and tells the host whether its footer is hidden.
+  void _apply(GuidedClarifyState next) {
+    setState(() => _state = next);
+    _syncHostFooter();
+  }
+
+  /// The host's footer is hidden while the timer is on screen.
+  void _syncHostFooter() {
+    _back.setHostFooterHidden(
+      _state.current == GuidedQuestion.twoMinuteTimer,
+    );
   }
 
   /// Files [verdict], shows [filedMessage] and then calls the host's hook.
@@ -494,43 +510,46 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         );
       case GuidedQuestion.twoMinuteOffer:
         return GuidedTwoMinuteOffer(
-          line: _twoMinuteLine(),
+          line: kTwoMinuteOfferLines[_twoMinuteLineIndex()],
           step: _quote,
           onStartTimer: _startTwoMinuteTimer,
           onNotNow: () => advance(_state.answers, GuidedQuestion.anythingToAdd),
         );
       case GuidedQuestion.twoMinuteTimer:
+        final startedAt = _state.twoMinuteStartedAtUtc;
+        if (startedAt == null) {
+          // No clock to read: the offer is the only thing that can be shown.
+          return const SizedBox.shrink();
+        }
         return GuidedTwoMinuteTimer(
           step: _quote,
+          startedAtUtc: startedAt,
+          timeUpLine: kTwoMinuteTimeUpLines[_twoMinuteLineIndex()],
           onStop: _stopTwoMinuteTimer,
           onDone: () => unawaited(_fileTwoMinuteDone(capture)),
         );
     }
   }
 
-  /// The two-minute line for this sitting: drawn once and held by the
-  /// retention when there is one, so every Capture in the ceremony speaks
-  /// alike.
-  String _twoMinuteLine() {
+  /// The index of the line this sitting speaks with.
+  ///
+  /// The retention holds it, so every Capture in the ceremony gets the same
+  /// line; without one it is drawn once for this screen.
+  int _twoMinuteLineIndex() {
     final retention = widget.retention;
-    final index = retention != null
+    return retention != null
         ? retention.twoMinuteLineIndex(_random)
         : (_localLineIndex ??= drawTwoMinuteLineIndex(_random));
-    return kTwoMinuteOfferLines[index];
   }
 
   /// S10 "Start the timer": the clock, from this instant.
   void _startTwoMinuteTimer() {
-    setState(
-      () => _state = _state.startTwoMinuteTimer(
-        ref.read(clockProvider)().toUtc(),
-      ),
-    );
+    _apply(_state.startTwoMinuteTimer(ref.read(clockProvider)().toUtc()));
   }
 
   /// S11 "Stop": the timer is dropped and the Capture is filed for later.
   void _stopTwoMinuteTimer() {
-    setState(() => _state = _state.stopTwoMinuteTimer());
+    _apply(_state.stopTwoMinuteTimer());
   }
 
   /// S11 "Done": the Capture, filed as Already done.
@@ -587,12 +606,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   /// Replaces the answers without leaving the question.
   void _updateAnswers(GuidedClarifyAnswers answers) {
-    setState(
-      () => _state = GuidedClarifyState(
-        answers: answers,
-        visited: _state.visited,
-      ),
-    );
+    _apply(_state.withAnswers(answers));
   }
 
   /// S4: a different Who clears what the other branch collected, so a stale
