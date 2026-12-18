@@ -577,8 +577,13 @@ class GuidedChoiceRow extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.subtitle,
+    this.icon,
+    this.iconColor,
     this.highlighted = false,
   });
+
+  final IconData? icon;
+  final Color? iconColor;
 
   final String label;
   final String? subtitle;
@@ -594,6 +599,7 @@ class GuidedChoiceRow extends StatelessWidget {
         color: highlighted ? scheme.primaryContainer : scheme.surfaceContainer,
         borderRadius: BorderRadius.circular(12),
         child: ListTile(
+          leading: icon == null ? null : Icon(icon, color: iconColor),
           title: Text(label),
           subtitle: subtitle == null ? null : Text(subtitle!),
           onTap: onTap,
@@ -635,6 +641,7 @@ class _SomethingToDo extends StatelessWidget {
         const SizedBox(height: 16),
         GuidedChoiceRow(
           key: const Key('guided_s1_something'),
+            icon: Icons.bolt_outlined,
           label: 'Yes, something needs doing',
           highlighted: true,
           onTap: busy ? null : onYes,
@@ -642,6 +649,7 @@ class _SomethingToDo extends StatelessWidget {
         if (canMakeHabit)
           GuidedChoiceRow(
             key: const Key('guided_s1_habit'),
+              icon: Icons.repeat,
             label: 'Yes, again and again',
             onTap: busy ? null : onHabit,
           ),
@@ -650,11 +658,15 @@ class _SomethingToDo extends StatelessWidget {
         const SizedBox(height: 8),
         GuidedChoiceRow(
           key: const Key('guided_s1_done'),
+            icon: Icons.check_circle_outline,
+          iconColor: Colors.green,
           label: "It's already done",
           onTap: busy ? null : onDone,
         ),
         GuidedChoiceRow(
           key: const Key('guided_s1_discard'),
+            icon: Icons.delete_outline,
+          iconColor: Colors.red,
           label: "It's not worth keeping",
           onTap: busy ? null : onDiscard,
         ),

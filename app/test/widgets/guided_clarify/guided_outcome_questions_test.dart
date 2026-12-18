@@ -315,4 +315,63 @@ void main() {
     );
     expect(next.controller!.text, 'Call the broker');
   });
+
+  testWidgets('the copy button puts the Capture text into the outcome field',
+      (tester) async {
+    await insertCapture();
+    await mount(tester);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('guided_outcome_field')))
+          .controller!
+          .text,
+      '',
+    );
+    await tester.tap(find.byKey(const Key('guided_copy_capture_text')));
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('guided_outcome_field')))
+          .controller!
+          .text,
+      'buy insurance',
+    );
+  });
+
+  testWidgets('every choice row and action button carries an icon',
+      (tester) async {
+    await insertCapture();
+    await mount(tester, tapSomethingNeedsDoing: false);
+    for (final key in [
+      'guided_s1_something',
+      'guided_s1_done',
+      'guided_s1_discard',
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(Icon),
+        ),
+        findsOneWidget,
+        reason: key,
+      );
+    }
+    await tester.tap(find.byKey(const Key('guided_s1_something')));
+    await _settle(tester);
+    for (final key in [
+      'guided_already_have',
+      'guided_add_notes',
+      'guided_copy_capture_text',
+      'guided_continue',
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(Icon),
+        ),
+        findsOneWidget,
+        reason: key,
+      );
+    }
+  });
 }

@@ -104,8 +104,9 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
           }),
         ),
         const SizedBox(height: 16),
-        FilledButton(
+        FilledButton.icon(
           key: const Key('guided_continue'),
+          icon: const Icon(Icons.arrow_forward),
           onPressed: _selected.isEmpty || _adding
               ? null
               : () => widget.onContinue(
@@ -114,7 +115,7 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
                     peopleSeeded: true,
                   ),
                 ),
-          child: const Text('Continue'),
+          label: const Text('Continue'),
         ),
       ],
     );
@@ -163,17 +164,20 @@ class GuidedFollowUpQuestion extends StatelessWidget {
         for (final option in followUpOptions(planningDay))
           GuidedChoiceRow(
             key: Key('guided_follow_up_${option.label}'),
+              icon: Icons.notifications_none,
             label: option.label,
             subtitle: loc.formatMediumDate(option.date),
             onTap: () => onAnswer(option.date),
           ),
         GuidedChoiceRow(
           key: const Key('guided_follow_up_pick'),
+            icon: Icons.calendar_today_outlined,
           label: 'Pick a date',
           onTap: () => _pickDate(context),
         ),
         GuidedChoiceRow(
           key: const Key('guided_follow_up_none'),
+            icon: Icons.notifications_off_outlined,
           label: "Don't remind me",
           onTap: () => onAnswer(null),
         ),

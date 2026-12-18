@@ -250,10 +250,11 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
             _pickSublist,
           ),
         const SizedBox(height: 16),
-        FilledButton(
+        FilledButton.icon(
           key: const Key('guided_file_it'),
+          icon: const Icon(Icons.inbox_outlined),
           onPressed: widget.busy ? null : () => widget.onFile(_answers),
-          child: const Text('File it'),
+          label: const Text('File it'),
         ),
       ],
     );
@@ -267,6 +268,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
         borderRadius: BorderRadius.circular(12),
         child: ListTile(
           key: Key(key),
+          leading: Icon(_rowIcon(label)),
           title: Text(label),
           trailing: Text(value ?? 'Add'),
           onTap: onTap,
@@ -275,3 +277,11 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
     );
   }
 }
+
+IconData _rowIcon(String label) => switch (label) {
+  'Priority' => Icons.flag_outlined,
+  'Due date' => Icons.calendar_today_outlined,
+  'Folder' => Icons.folder_outlined,
+  'Labels' => Icons.label_outline,
+  _ => Icons.list,
+};

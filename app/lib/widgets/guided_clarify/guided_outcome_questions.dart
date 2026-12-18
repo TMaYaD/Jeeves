@@ -103,20 +103,33 @@ class _GuidedOutcomeQuestionState extends State<GuidedOutcomeQuestion> {
           alignment: Alignment.centerLeft,
           child: Wrap(
             children: [
-              TextButton(
+              TextButton.icon(
                 key: const Key('guided_already_have'),
                 onPressed: () => widget.onAlreadyHaveThisOne(_typed()),
-                child: const Text('I already have this one'),
+                icon: const Icon(Icons.search),
+                label: const Text('I already have this one'),
               ),
               if (!_showNotes)
-                TextButton(
+                TextButton.icon(
                   key: const Key('guided_add_notes'),
                   onPressed: () {
                     setState(() => _showNotes = true);
                     widget.onDraftChanged?.call(_typed());
                   },
-                  child: const Text('Add notes'),
+                  icon: const Icon(Icons.notes),
+                  label: const Text('Add notes'),
                 ),
+              TextButton.icon(
+                key: const Key('guided_copy_capture_text'),
+                onPressed: () {
+                  _outcome.text = widget.capture.title;
+                  _outcome.selection = TextSelection.collapsed(
+                    offset: _outcome.text.length,
+                  );
+                },
+                icon: const Icon(Icons.content_copy),
+                label: const Text('Use the Capture text'),
+              ),
             ],
           ),
         ),
@@ -157,10 +170,11 @@ class _GuidedOutcomeQuestionState extends State<GuidedOutcomeQuestion> {
           ),
         ),
         const SizedBox(height: 16),
-        FilledButton(
+        FilledButton.icon(
           key: const Key('guided_continue'),
+          icon: const Icon(Icons.arrow_forward),
           onPressed: _canContinue ? _continue : null,
-          child: const Text('Continue'),
+          label: const Text('Continue'),
         ),
       ],
     );
@@ -227,12 +241,14 @@ class GuidedWhoQuestion extends StatelessWidget {
         const SizedBox(height: 16),
         GuidedChoiceRow(
           key: const Key('guided_who_me'),
+            icon: Icons.person_outline,
           label: 'Me',
           highlighted: true,
           onTap: () => onAnswer(GuidedWho.me),
         ),
         GuidedChoiceRow(
           key: const Key('guided_who_someone_else'),
+            icon: Icons.group_outlined,
           label: 'Someone else',
           onTap: () => onAnswer(GuidedWho.someoneElse),
         ),
