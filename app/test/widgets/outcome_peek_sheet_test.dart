@@ -366,13 +366,13 @@ void main() {
       // shortest option.
       await tester.tap(find.byKey(const Key('estimate_sheet_more')));
       await tester.pump();
-      expect(find.text('5m'), findsOneWidget);
+      expect(find.text('2m'), findsOneWidget);
       await tester.tap(find.byKey(const Key('estimate_sheet_save')));
       await tester.pump();
       await _drainWrites(tester);
       await tester.pumpAndSettle();
 
-      expect((await _row(tester, db, 'e5')).timeEstimate, 5);
+      expect((await _row(tester, db, 'e5')).timeEstimate, 2);
     });
 
     testWidgets('energy chip sets the energy level', (tester) async {

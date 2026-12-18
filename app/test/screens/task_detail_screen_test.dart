@@ -1733,7 +1733,7 @@ void main() {
       expect(confirm.width, greaterThan(0.0));
 
       // The seven estimate options share one row in the sheet at this width.
-      const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+      const labels = ['2m', '10m', '30m', '1h', '2h', '4h', '8h'];
       final picker = find.byKey(const Key('plan_action_estimate'));
       double? top;
       var left = -1.0;
