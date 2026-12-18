@@ -379,7 +379,6 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          ...pinAllOnOneScreen,
           ..._hostOverrides(db, capture: capture),
           clarifyModeProvider.overrideWith(() => _FixedClarifyMode(
                 ClarifyMode.nToM,
