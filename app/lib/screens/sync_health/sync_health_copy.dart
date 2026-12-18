@@ -87,6 +87,10 @@ String sentenceForAlarmCode(String code, {ConditionDevice? device}) {
     IntegrityAlarmKind.segmentRolledBack =>
       'A file in your sync folder went back to an older version. Some changes '
           'may not sync until the file is restored.',
+    IntegrityAlarmKind.folderSizeUnknown =>
+      "The storage app that holds your sync folder doesn't tell Jeeves how "
+          'large its files are, so folder sync has stopped. Choose a folder in '
+          'a different storage app.',
     IntegrityAlarmKind.epochKeySetUnpublishable =>
       "This device couldn't finish moving your data onto a new encryption key.",
 
@@ -193,6 +197,9 @@ String? _sentenceNamingDevice(
 
     // A file went back, which says nothing about who wrote it.
     IntegrityAlarmKind.segmentRolledBack => null,
+
+    // The condition is about the folder, not about another device.
+    IntegrityAlarmKind.folderSizeUnknown => null,
 
     // No author on the row at all.
     IntegrityAlarmKind.controlChainFork => null,

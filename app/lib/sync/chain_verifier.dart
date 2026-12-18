@@ -167,7 +167,12 @@ enum IntegrityAlarmKind {
   /// Detected against the device's own record of the file (its own segment) or
   /// the reader's cursor (a paired device's); resolves when the file is whole
   /// again.
-  segmentRolledBack('segment_rolled_back');
+  segmentRolledBack('segment_rolled_back'),
+
+  /// The storage provider behind an op-log folder does not report a document's
+  /// size, so the writer cannot tell what it already wrote. The writer stops
+  /// with its queue intact; resolves when a size is read again.
+  folderSizeUnknown('folder_size_unknown');
 
   const IntegrityAlarmKind(this.code);
 

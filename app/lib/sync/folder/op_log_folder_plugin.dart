@@ -19,6 +19,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import '../chain_verifier.dart' show IntegrityAlarmKind;
 import '../device_key_store.dart';
 import '../host/change.dart';
 import '../host/sync_host.dart';
@@ -30,6 +31,7 @@ import 'folder_refusal.dart';
 import 'folder_writer.dart';
 import 'segment_folder.dart';
 import 'segment_format.dart';
+import 'size_watched_folder.dart';
 
 const String opLogFolderPluginId = 'op-log-folder';
 
@@ -103,9 +105,17 @@ class OpLogFolderPlugin implements SyncPlugin {
       throw const FolderSyncRefusal('This device has no key for this folder.');
     }
     final alarms = FolderAlarms(database: database, folderId: folderId, nowMs: nowMs);
+    // Every length the writer and the reader read goes through this, so a
+    // storage provider that does not report sizes raises one standing condition.
+    final watchedFolder = SizeWatchedFolder(
+      folder,
+      onSizeUnknown: (path) => _raiseSizeUnknown(alarms, binding, path),
+      onSizeKnown: () => _resolveSizeUnknown(alarms, binding.memberId),
+    );
+    _sizeUnknownMayStand = true;
     _writer = FolderWriter(
       database: database,
-      folder: folder,
+      folder: watchedFolder,
       signer: signer,
       folderId: folderId,
       memberId: binding.memberId,
@@ -118,7 +128,7 @@ class OpLogFolderPlugin implements SyncPlugin {
     );
     _reader = FolderReader(
       database: database,
-      folder: folder,
+      folder: watchedFolder,
       folderId: folderId,
       alarms: alarms,
       nowMs: nowMs,
@@ -137,6 +147,31 @@ class OpLogFolderPlugin implements SyncPlugin {
     if (interval != null) {
       _timer = Timer.periodic(interval, (_) => requestScan());
     }
+  }
+
+  /// Whether a `folder_size_unknown` alarm may be standing: true from the start
+  /// (a previous launch may have left one) and after each raise, false once a
+  /// size has been read and the alarm resolved, so later reads cost no update.
+  bool _sizeUnknownMayStand = true;
+
+  Future<void> _raiseSizeUnknown(
+    FolderAlarms alarms,
+    FolderSyncBindingRow binding,
+    String path,
+  ) async {
+    _sizeUnknownMayStand = true;
+    await alarms.raise(
+      IntegrityAlarmKind.folderSizeUnknown,
+      authorMemberId: binding.memberId,
+      detail: 'The storage app for ${binding.folderLocation} does not report the '
+          'size of $path.',
+    );
+  }
+
+  Future<void> _resolveSizeUnknown(FolderAlarms alarms, String memberId) async {
+    if (!_sizeUnknownMayStand) return;
+    _sizeUnknownMayStand = false;
+    await alarms.resolve(IntegrityAlarmKind.folderSizeUnknown, memberId);
   }
 
   @override

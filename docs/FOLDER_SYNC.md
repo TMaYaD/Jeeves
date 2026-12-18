@@ -12,6 +12,8 @@ Part of the sync story in [SYNC.md](SYNC.md). A signed-out device can sync throu
 - **Store.** Three additive tables in the sync store (v23): the binding with this device's author state, the queue, and the paired devices with their cursors. The Android channel is the vault's `jeeves/folder`.
 - **Not built:** unpairing, resetting a device's identity in a folder, compaction, running beside another plugin, scanning while the app is closed, iOS and desktop.
 
+A storage provider that does not report a file's size raises the `folder_size_unknown` alarm: the writer stops with its queue intact, and the alarm resolves when a size is read again.
+
 **Manual Android runbook** (nothing in CI runs the storage channel): on the first of two devices, turn folder sync on in a folder your syncer carries. Wait until the syncer has copied `folder.json` to the second device, and only then turn it on there; if both have already made their own, the two cannot pair, so choose a new folder. Confirm the files appear in `ops/`; pair each from the other after comparing fingerprints; edit on each and see both converge. Pause the syncer on one, edit, confirm the other has not received it, resume, and check it catches up. Restart and confirm no duplicate records. Replace one segment with an older copy and confirm the alarm shows and clears when it is restored.
 
 ## What is asserted, and where
