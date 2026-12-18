@@ -50,7 +50,7 @@ Every strategy owes ADR-0030's obligations: merge must be commutative, associati
 
 ### The default is safe for any future key
 
-An unregistered key resolves as `lww`, which never *loses* a write: it selects the newer of the two by HLC and nothing else. That includes a tombstone, which the reducer treats as an ordinary value (see the matrix below) — so a later clear does win, and the key reads as absent afterwards. What LWW does not do is remove the row or discard the fresher of two writes: a key needs explicit registration only when *choosing the newer write* would be wrong (snooze floors, sets).
+An unregistered key resolves as `lww`, which never *loses* a write: it selects the newer of the two by HLC and nothing else. What LWW does not do is remove the row or discard the fresher of two writes: a key needs explicit registration only when *choosing the newer write* would be wrong (snooze floors, sets).
 
 ### Explicit registration
 
@@ -136,7 +136,7 @@ member id takes over as the tie-break so the wire is unchanged. Clocks stamped u
 the device node id are never ops, so the enrolment upload does not skip them, a
 rebuild from the log carries them across, and an account's later sign-in authors
 those made since its upload completed — creates, edits, deletes and carried
-settings, except a removal re-asserted at a link's clock. A change stamped under a member id that is then never authored — a write made before session restore answered "signed out" — has its clock handed back to the device node id, so the three paths cover it. A change merged under a member id is kept in the sync store until the op-log bridge has authored it or handed it back, so a process killed in between authors it on the next launch. See [sync-plugins](proposals/sync-plugins.md).
+settings, except a removal older than the entity's newest field clock: a removal re-asserted at a link's clock, or one a later assignment has overtaken. A change stamped under a member id that is then never authored — a write made before session restore answered "signed out" — has its clock handed back to the device node id, so the three paths cover it. A change merged under a member id is kept in the sync store until the op-log bridge has authored it or handed it back, so a process killed in between authors it on the next launch. See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
 plugin can attach, so `snapshot()` holds the whole local dataset. Seeding inserts
