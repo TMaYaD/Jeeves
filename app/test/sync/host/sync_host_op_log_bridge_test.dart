@@ -265,6 +265,42 @@ void main() {
         reason: 'the change has an op, so it needs no record',
       );
     });
+
+    test('a removal no stamp of this device can carry is settled, not offered '
+        'again', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+
+      // The link's clock is beyond the reducer's skew bound: this device's
+      // wall clock has fallen more than the bound behind the clock it stored,
+      // so no stamp it could mint sorts after that clock.
+      final beyond = Hlc(
+        clock.nowMs + defaultFutureSkewBoundMs * 2,
+        0,
+        phone.stack.identity.memberIdHex,
+      );
+
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao.unassignTag(
+            _outcomeAfterEnrolment, _tagId, reassertAt: beyond);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+
+      final records = await unauthoredRecords(phone);
+      expect(
+        records.where((r) => r['entity_id'] == junctionId),
+        isEmpty,
+        reason: 'no op will ever carry this removal from this device, so the '
+            'record that says it still needs one is settled rather than '
+            'offered again — and failed again — on every start',
+      );
+      expect(
+        server.storedOps
+            .where((op) => op.header?.opClass == opClassCompaction),
+        isEmpty,
+        reason: 'the removal is not authored',
+      );
+    });
   });
 
   test('a rebuild from the log keeps what the log never held', () async {

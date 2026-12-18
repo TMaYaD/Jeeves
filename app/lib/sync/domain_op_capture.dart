@@ -685,11 +685,19 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
         // can carry that clock beside the op's own — a class-1 op has no room
         // for it, and a removal stamped with the host's fresh clock would bury
         // a later assignment.
+        //
+        // The host's stamp is named only when it can carry the removal: an op
+        // whose own clock does not sort after the clock the removal is about
+        // is not a removal of that link. A stamp that cannot is left to the
+        // client, which mints one of its own and advances its clock past the
+        // removal when this device can reach it — the host's stamp was made
+        // when the removal was staged, and this device's wall clock may have
+        // caught up with the removal since.
         await client.captureReassertedTombstone(
           collection: op.collection,
           entityId: op.entityId,
           tombstoneClock: reassertAt,
-          clock: hostClock,
+          clock: hostClock != null && reassertAt < hostClock ? hostClock : null,
         );
       } else {
         await client.capture(

@@ -18,6 +18,8 @@ import 'package:jeeves/sync/envelope.dart'
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/ids.dart' show jeevesWorkspaceNamespace, todoTagIdFor;
 import 'package:jeeves/sync/op_payload.dart';
+import 'package:jeeves/sync/sync_rejection.dart'
+    show SyncRejection, SyncRejectionReason;
 import 'package:uuid/uuid.dart';
 
 import '../test_helpers.dart';
@@ -181,9 +183,16 @@ void main() {
         entityId: todoTagIdFor(outcome, folder),
         tombstoneClock: beyond,
       ),
-      throwsArgumentError,
+      throwsA(
+        isA<SyncRejection>().having(
+          (rejection) => rejection.reason,
+          'reason',
+          SyncRejectionReason.hlcInTheFuture,
+        ),
+      ),
       reason: 'a removal whose stamp cannot sort after the clock it is about is '
-          'not authored at all',
+          'not authored at all, and the refusal is one the op-log bridge can '
+          'settle rather than meet again on every start',
     );
     expect(b.hlc.send().wallMs, workspace.clock.nowMs,
         reason: 'the clock is not moved past a floor beyond the skew bound: a '

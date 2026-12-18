@@ -189,8 +189,19 @@ class HlcClock {
   ///
   /// Whether the clock was moved past [floor].
   bool advancePastWithinBound(Hlc floor, {required int skewBoundMs}) {
-    if (floor.wallMs > _nowMs() + skewBoundMs) return false;
+    if (!canAdvancePastWithinBound(floor, skewBoundMs: skewBoundMs)) {
+      return false;
+    }
     advancePast(floor);
     return true;
   }
+
+  /// Whether a stamp this device could mint now would sort after [floor].
+  ///
+  /// The question [advancePastWithinBound] asks before it moves the clock,
+  /// asked without moving it: a floor beyond the reducer's skew bound has no
+  /// stamp this device can mint that sorts after it, and the author of an op
+  /// has to know that before it tries.
+  bool canAdvancePastWithinBound(Hlc floor, {required int skewBoundMs}) =>
+      floor.wallMs <= _nowMs() + skewBoundMs;
 }

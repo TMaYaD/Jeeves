@@ -739,6 +739,16 @@ class SyncClient {
   /// op-level clock, so the author is the one place that stops a re-asserted
   /// clock from being newer than the op that carries it.
   ///
+  /// **A refusal here is settled, not repeated.** A removal about a clock
+  /// beyond the reducer's skew bound has no stamp this device can mint that
+  /// sorts after it — the clock is in the future of this device, and a stamp
+  /// past it would be refused by the very reducer that would apply it — so no
+  /// op will ever carry that removal from this device. That is refused for
+  /// good, as a [SyncRejection], so the op-log bridge settles the change
+  /// instead of meeting the same failure on every start. A clock the caller
+  /// named that a stamp of this device's own could have beaten is a mistake
+  /// rather than a fact about the device, and it stays an [ArgumentError].
+  ///
   /// **When the caller names no clock, this device's own clock is advanced past
   /// the link's before the stamp is minted.** The link's clock can be ahead of
   /// this device's clock — it was made by a peer, or before a restart that left
@@ -762,11 +772,21 @@ class SyncClient {
   }) async {
     final opClock = clock ?? _implicitStampPast(tombstoneClock);
     if (!(tombstoneClock < opClock)) {
-      throw ArgumentError.value(
+      if (_clock.canAdvancePastWithinBound(
         tombstoneClock,
-        'tombstoneClock',
-        'a removal re-asserted at a clock that is not older than the op\'s own '
-            '($opClock) is not a removal of that link',
+        skewBoundMs: _reducer.futureSkewBoundMs,
+      )) {
+        throw ArgumentError.value(
+          tombstoneClock,
+          'tombstoneClock',
+          'a removal re-asserted at a clock that is not older than the op\'s own '
+              '($opClock) is not a removal of that link',
+        );
+      }
+      throw SyncRejection(
+        SyncRejectionReason.hlcInTheFuture,
+        'a removal re-asserted at $tombstoneClock has no stamp this device can '
+            'mint that sorts after it',
       );
     }
     final payload = OpPayload(
