@@ -743,11 +743,15 @@ class SyncClient {
   /// beyond the reducer's skew bound has no stamp this device can mint that
   /// sorts after it — the clock is in the future of this device, and a stamp
   /// past it would be refused by the very reducer that would apply it — so no
-  /// op will ever carry that removal from this device. That is refused for
-  /// good, as a [SyncRejection], so the op-log bridge settles the change
-  /// instead of meeting the same failure on every start. A clock the caller
-  /// named that a stamp of this device's own could have beaten is a mistake
-  /// rather than a fact about the device, and it stays an [ArgumentError].
+  /// op carries that removal from this device while that clock is out of
+  /// reach. That is refused for good, as a [SyncRejection], so the op-log
+  /// bridge settles the change instead of meeting the same failure on every
+  /// start. The removal stays in the merge state at the link's own clock, so
+  /// the link it removes stays hidden here; every Device that holds both
+  /// links makes the same repair and authors its own removal. A clock the
+  /// caller named that a stamp of this device's own could have beaten is a
+  /// mistake rather than a fact about the device, and it stays an
+  /// [ArgumentError].
   ///
   /// **When the caller names no clock, this device's own clock is advanced past
   /// the link's before the stamp is minted.** The link's clock can be ahead of

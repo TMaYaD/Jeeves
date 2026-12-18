@@ -128,26 +128,34 @@ They do not, because the id is **derived**: `focusSessionTaskIdFor(sessionId, ta
 ## Where merge state lives
 
 Merge state — the reduced value and winning clock of every field — belongs to the
-**sync host**, not to the op-log client. The host merges a `Change` (a clocked,
-field-grain write) under the strategy registry; the op-log reducer only checks the
+**sync host**, not the op-log client. The host merges a `Change` (a clocked,
+field-grain write) under the strategy registry; the op-log reducer checks the
 op-level guards and converts an op to a `Change`. A device with no enrolment still
 clocks and merges its own writes, under a random device node id; once enrolled, its
 member id takes over as the tie-break so the wire is unchanged. Clocks stamped under
-the device node id are never ops, so the enrolment upload does not skip them, a
+the device node id are never ops: the enrolment upload does not skip them, a
 rebuild from the log carries them across, and an account's later sign-in authors
 those made since its upload completed — creates, edits, deletes and carried
-settings, except a removal older than the entity's newest field clock: a removal re-asserted at a link's clock, or one a later assignment has overtaken. A change stamped under a member id that is then never authored — a write made before session restore answered "signed out" — has its clock handed back to the device node id, so the three paths cover it. A change merged under a member id is kept in the sync store until the op-log bridge has authored it, refused it for good, or handed it back, so a process killed in between authors it on the next launch. See [sync-plugins](proposals/sync-plugins.md).
+settings, except a removal not newer than the entity's newest field clock: one
+re-asserted at a link's clock, or one a later assignment has overtaken. A change
+stamped under a member id that is then never authored — a write made before session
+restore answered "signed out" — has its clock handed back to the device node id, so
+the three paths cover it, except a removal re-asserted at a link's clock, whose clock
+is kept whole: the upload will not find it. A change merged under a member id is
+kept in the sync store until the op-log bridge has authored it, refused it for good,
+or handed it back, so a process killed in between authors it next launch.
+See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
 plugin can attach, so `snapshot()` holds the whole local dataset. Seeding inserts
 only fields merge state holds no value or clock for, each at the floor clock
-`Hlc(0, 0, <device node id>)`, so any real write from any time beats a seeded value.
-It writes no domain row, tombstone or change.
+`Hlc(0, 0, <device node id>)`, so any real write beats a seeded value; it writes no
+domain row, tombstone or change.
 
 Merge state reaches the domain store through the projector, which gives up the
 store's writer between batches — a whole-store re-projection (after a schema upgrade,
-or a rebuild from the log) never holds a user's edit back for its length. That walk,
-and only that walk, leaves an entity whose local change is still in the outbox.
+or a rebuild from the log) never holds a user's edit back for its length. Only that walk
+leaves an entity whose local change is still in the outbox.
 Remote changes are projected on arrival, or by the next pull. `DomainProjector.project`
 (`sync/domain_projector.dart`) gives the reason for each.
 ## The vault: a folder of Markdown pages
