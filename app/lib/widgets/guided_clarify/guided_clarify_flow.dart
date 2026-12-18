@@ -281,8 +281,8 @@ class GuidedClarifyState {
   /// Where the Outcome lands: Someday if chosen, else Waiting For when it is
   /// someone else's, else Next.
   ProcessAction get destination {
-    if (answers.someday) return ProcessAction.someday;
     if (answers.who == GuidedWho.someoneElse) return ProcessAction.waitingFor;
+    if (answers.someday) return ProcessAction.someday;
     return ProcessAction.next;
   }
 }

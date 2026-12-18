@@ -341,6 +341,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           answers: _state.answers,
           onContinue: (answers) => advance(answers, GuidedQuestion.who),
           onAlreadyHaveThisOne: _openExistingOutcome,
+          onDraftChanged: _updateAnswers,
         );
       case GuidedQuestion.existingOutcome:
         final linked = _linkedOutcomeIds;
@@ -358,7 +359,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
               ? answers.nextAction
               : answers.outcome,
           onAnswer: (who) => advance(
-            answers.copyWith(who: who),
+            _withWho(answers, who),
             who == GuidedWho.me
                 ? GuidedQuestion.rightNow
                 : GuidedQuestion.people,
@@ -403,12 +404,14 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           answers: _state.answers,
           onContinue: (answers) =>
               advance(answers, GuidedQuestion.anythingToAdd),
+          onDraftChanged: _updateAnswers,
         );
       case GuidedQuestion.people:
         return GuidedPeopleQuestion(
           captureId: widget.captureId,
           answers: _state.answers,
           onContinue: (answers) => advance(answers, GuidedQuestion.followUp),
+          onDraftChanged: _updateAnswers,
         );
       case GuidedQuestion.followUp:
         return GuidedFollowUpQuestion(
@@ -474,6 +477,28 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         answers: answers,
         visited: _state.visited,
       ),
+    );
+  }
+
+  /// S4: a different Who clears what the other branch collected, so a stale
+  /// Someday or follow-up cannot steer the destination.
+  GuidedClarifyAnswers _withWho(GuidedClarifyAnswers answers, GuidedWho who) {
+    if (answers.who == who) return answers;
+    return answers.copyWith(
+      who: who,
+      when: null,
+      deferDate: null,
+      someday: false,
+      time: null,
+      place: null,
+      alsoNeedsPlace: false,
+      alsoNeedsTime: false,
+      estimateMinutes: null,
+      energyLevel: null,
+      personTagIds: const [],
+      peopleSeeded: false,
+      followUpDate: null,
+      followUpAnswered: false,
     );
   }
 

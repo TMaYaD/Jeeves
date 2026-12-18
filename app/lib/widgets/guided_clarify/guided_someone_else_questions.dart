@@ -22,11 +22,15 @@ class GuidedPeopleQuestion extends ConsumerStatefulWidget {
     required this.captureId,
     required this.answers,
     required this.onContinue,
+    this.onDraftChanged,
   });
 
   final String captureId;
   final GuidedClarifyAnswers answers;
   final ValueChanged<GuidedClarifyAnswers> onContinue;
+
+  /// Called with every change to the selection, so Back and Skip keep it.
+  final ValueChanged<GuidedClarifyAnswers>? onDraftChanged;
 
   @override
   ConsumerState<GuidedPeopleQuestion> createState() =>
@@ -91,6 +95,12 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
               for (final id in next)
                 if (!_selected.contains(id)) id,
             ];
+            widget.onDraftChanged?.call(
+              widget.answers.copyWith(
+                personTagIds: _selected,
+                peopleSeeded: true,
+              ),
+            );
           }),
         ),
         const SizedBox(height: 16),

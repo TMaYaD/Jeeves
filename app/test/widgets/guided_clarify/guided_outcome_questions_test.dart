@@ -8,6 +8,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_filing_question.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart' show ProcessAction;
 
@@ -48,6 +49,7 @@ void main() {
   Future<ProviderContainer> mount(
     WidgetTester tester, {
     ClarifyRetention? retention,
+    bool tapSomethingNeedsDoing = true,
   }) async {
     completed = 0;
     routed.clear();
@@ -75,8 +77,10 @@ void main() {
       ),
     );
     await _settle(tester);
-    await tester.tap(find.byKey(const Key('guided_s1_something')));
-    await tester.pump();
+    if (tapSomethingNeedsDoing) {
+      await tester.tap(find.byKey(const Key('guided_s1_something')));
+      await tester.pump();
+    }
     return container;
   }
 
@@ -242,5 +246,73 @@ void main() {
     await insertCapture();
     await mount(tester);
     expect(find.text('Add another outcome'), findsNothing);
+  });
+  testWidgets('review: Back from S2 preserves unsubmitted text', (tester) async {
+    await insertCapture();
+    final container = await mount(tester);
+    await tester.enterText(find.byKey(const Key('guided_outcome_field')), 'Insurance renewed');
+    expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_s1_something')));
+    await tester.pump();
+    final field = tester.widget<TextField>(find.byKey(const Key('guided_outcome_field')));
+    expect(field.controller!.text, 'Insurance renewed');
+  });
+
+  testWidgets('review: Someday then Back to Someone else files Waiting For', (tester) async {
+    await insertCapture();
+    await db.tagDao.createPersonTag('Sam', 'local');
+    final container = await mount(tester);
+    await tester.enterText(find.byKey(const Key('guided_outcome_field')), 'Insurance renewed');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_who_me')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_when_later')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_defer_someday')));
+    await _settle(tester);
+    for (var i = 0; i < 3; i++) {
+      expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const Key('guided_who_someone_else')));
+    await _settle(tester);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_follow_up_none')));
+    await _settle(tester);
+    final filing = tester.widget<GuidedFilingQuestion>(find.byType(GuidedFilingQuestion));
+    expect(filing.toSomeday, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 31));
+  });
+
+  testWidgets('review: leaving S2 and remounting keeps unsubmitted text',
+      (tester) async {
+    await insertCapture();
+    final retention = ClarifyRetention();
+    await mount(tester, retention: retention);
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Insurance renewed',
+    );
+    await tester.enterText(
+      find.byKey(const Key('guided_next_action_field')),
+      'Call the broker',
+    );
+    await tester.pumpWidget(const SizedBox());
+    await mount(tester, retention: retention, tapSomethingNeedsDoing: false);
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('guided_outcome_field')),
+    );
+    expect(field.controller!.text, 'Insurance renewed');
+    final next = tester.widget<TextField>(
+      find.byKey(const Key('guided_next_action_field')),
+    );
+    expect(next.controller!.text, 'Call the broker');
   });
 }

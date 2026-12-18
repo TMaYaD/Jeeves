@@ -293,11 +293,15 @@ class GuidedEstimatesQuestion extends StatefulWidget {
     required this.quote,
     required this.answers,
     required this.onContinue,
+    this.onDraftChanged,
   });
 
   final String quote;
   final GuidedClarifyAnswers answers;
   final ValueChanged<GuidedClarifyAnswers> onContinue;
+
+  /// Called with every selection, so Back and Skip keep it.
+  final ValueChanged<GuidedClarifyAnswers>? onDraftChanged;
 
   @override
   State<GuidedEstimatesQuestion> createState() =>
@@ -307,6 +311,10 @@ class GuidedEstimatesQuestion extends StatefulWidget {
 class _GuidedEstimatesQuestionState extends State<GuidedEstimatesQuestion> {
   late int? _minutes = widget.answers.estimateMinutes;
   late String? _energy = widget.answers.energyLevel;
+
+  void _publishDraft() => widget.onDraftChanged?.call(
+    widget.answers.copyWith(estimateMinutes: _minutes, energyLevel: _energy),
+  );
 
   // SCAFFOLD(#1383): S9 Continue goes straight to S14, no timer. Remove when
   // #1383 lands.
@@ -332,8 +340,10 @@ class _GuidedEstimatesQuestionState extends State<GuidedEstimatesQuestion> {
                 key: Key('guided_estimate_$minutes'),
                 label: Text(_estimateLabel(minutes)),
                 selected: _minutes == minutes,
-                onSelected: (on) =>
-                    setState(() => _minutes = on ? minutes : null),
+                onSelected: (on) {
+                  setState(() => _minutes = on ? minutes : null);
+                  _publishDraft();
+                },
               ),
           ],
         ),
@@ -348,7 +358,10 @@ class _GuidedEstimatesQuestionState extends State<GuidedEstimatesQuestion> {
                 key: Key('guided_energy_$level'),
                 label: Text('${level[0].toUpperCase()}${level.substring(1)}'),
                 selected: _energy == level,
-                onSelected: (on) => setState(() => _energy = on ? level : null),
+                onSelected: (on) {
+                  setState(() => _energy = on ? level : null);
+                  _publishDraft();
+                },
               ),
           ],
         ),

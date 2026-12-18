@@ -17,6 +17,7 @@ class GuidedOutcomeQuestion extends StatefulWidget {
     required this.answers,
     required this.onContinue,
     required this.onAlreadyHaveThisOne,
+    this.onDraftChanged,
   });
 
   final Capture capture;
@@ -26,6 +27,9 @@ class GuidedOutcomeQuestion extends StatefulWidget {
   final ValueChanged<GuidedClarifyAnswers> onContinue;
   /// Called with what was typed so far, so Back from S3 finds it again.
   final ValueChanged<GuidedClarifyAnswers> onAlreadyHaveThisOne;
+
+  /// Called with every edit, so Back and Skip keep what was typed.
+  final ValueChanged<GuidedClarifyAnswers>? onDraftChanged;
 
   @override
   State<GuidedOutcomeQuestion> createState() => _GuidedOutcomeQuestionState();
@@ -45,9 +49,11 @@ class _GuidedOutcomeQuestionState extends State<GuidedOutcomeQuestion> {
     super.initState();
     final a = widget.answers;
     _outcome = TextEditingController(text: a.outcome)..addListener(_changed);
-    _nextAction = TextEditingController(text: a.nextAction);
+    _nextAction = TextEditingController(text: a.nextAction)
+      ..addListener(_changed);
     _showNotes = a.notes != null;
-    _notes = TextEditingController(text: a.notes ?? widget.capture.notes ?? '');
+    _notes = TextEditingController(text: a.notes ?? widget.capture.notes ?? '')
+      ..addListener(_changed);
   }
 
   @override
@@ -58,7 +64,10 @@ class _GuidedOutcomeQuestionState extends State<GuidedOutcomeQuestion> {
     super.dispose();
   }
 
-  void _changed() => setState(() {});
+  void _changed() {
+    setState(() {});
+    widget.onDraftChanged?.call(_typed());
+  }
 
   bool get _canContinue => _outcome.text.trim().isNotEmpty;
 
@@ -102,7 +111,10 @@ class _GuidedOutcomeQuestionState extends State<GuidedOutcomeQuestion> {
               if (!_showNotes)
                 TextButton(
                   key: const Key('guided_add_notes'),
-                  onPressed: () => setState(() => _showNotes = true),
+                  onPressed: () {
+                    setState(() => _showNotes = true);
+                    widget.onDraftChanged?.call(_typed());
+                  },
                   child: const Text('Add notes'),
                 ),
             ],
