@@ -65,6 +65,7 @@ import 'clarify_retention.dart';
 import 'clarify_shared_widgets.dart';
 import 'meta_chip.dart' show MetaChip, formatDueDateLabel;
 import 'context_tag_picker.dart';
+import 'filing_report.dart';
 import 'outcome_picker_sheet.dart';
 import 'place_chip.dart';
 import 'place_picker_sheet.dart';
@@ -734,11 +735,24 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   TaskDetailNotifier get _tagNotifier =>
       ref.read(taskDetailNotifierProvider(_subjectId));
 
-  Future<void> _saveAssignProject(String tagId) async {
+  /// Files the subject under the Folder [tagId].
+  ///
+  /// An Outcome writes the link itself, through the notifier that owns the
+  /// single-project invariant. A Capture writes a *hint*, which seeds the
+  /// Outcome it is clarified into.
+  ///
+  /// [messenger] is read by the caller, at the tap: the card can unmount
+  /// while the write runs, and a report then has nowhere to go.
+  Future<void> _saveAssignProject(
+    String tagId,
+    ScaffoldMessengerState? messenger,
+  ) async {
     if (!_isCapture) {
-      await _reportIfSaveFails(
-        'folder',
-        () => _tagNotifier.assignProject(tagId),
+      await fileAndReport(
+        messenger: messenger,
+        destinationNoun: 'Folder',
+        write: () => _tagNotifier.assignProject(tagId),
+        destinationIsLive: () => _tagNotifier.destinationIsLive(tagId),
       );
       return;
     }
@@ -750,9 +764,16 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     );
   }
 
-  Future<void> _saveClearProject() async {
+  /// Takes the subject out of its Folder.
+  ///
+  /// [messenger] is read by the caller, at the tap — see [_saveAssignProject].
+  Future<void> _saveClearProject(ScaffoldMessengerState? messenger) async {
     if (!_isCapture) {
-      await _reportIfSaveFails('folder', () => _tagNotifier.clearProject());
+      await fileAndReport(
+        messenger: messenger,
+        destinationNoun: 'Folder',
+        write: _tagNotifier.clearProject,
+      );
       return;
     }
     final db = ref.read(databaseProvider);
@@ -1085,11 +1106,13 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
                 : () => _report(failedSaveMessage('folder')),
             onAssign: (t) {
               _draftReplaceOfType(t, projectTags);
-              unawaited(_saveAssignProject(t.id));
+              unawaited(
+                _saveAssignProject(t.id, ScaffoldMessenger.maybeOf(context)),
+              );
             },
             onClear: () {
               _draftRemoveAll(projectTags);
-              unawaited(_saveClearProject());
+              unawaited(_saveClearProject(ScaffoldMessenger.maybeOf(context)));
             },
           ),
           const SizedBox(height: 20),

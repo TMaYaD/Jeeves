@@ -33,6 +33,7 @@ import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/context_tag_picker.dart';
+import 'package:jeeves/widgets/filing_report.dart';
 import 'package:jeeves/widgets/meta_chip.dart' show formatDueDateLabel;
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart';
@@ -1887,8 +1888,7 @@ void main() {
         await tester.tap(find.text('Beta').last);
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the folder. Try again."),
-            findsOneWidget);
+        expect(find.byKey(filingFailedSnackBarKey), findsOneWidget);
         final joined = await _joinedTagIds(db, 't-proj-switch-fails');
         expect(joined, contains('p1'),
             reason: 'the old project is still stored');
@@ -1925,8 +1925,7 @@ void main() {
         await tester.tap(find.text('Remove folder'));
         await settleSave(tester);
 
-        expect(find.text("Couldn't save the folder. Try again."),
-            findsOneWidget);
+        expect(find.byKey(filingFailedSnackBarKey), findsOneWidget);
         expect(await _joinedTagIds(db, 't-proj-remove-fails'), contains('p1'));
         expect(
           tester
