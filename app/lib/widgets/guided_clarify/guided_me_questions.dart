@@ -340,9 +340,6 @@ class _GuidedEstimatesQuestionState extends State<GuidedEstimatesQuestion> {
     widget.answers.copyWith(estimateMinutes: _minutes, energyLevel: _energy),
   );
 
-  // SCAFFOLD(#1383): S9 Continue goes straight to S14, no timer. Remove when
-  // #1383 lands.
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

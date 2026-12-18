@@ -9,6 +9,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,9 @@ import 'guided_filing_question.dart';
 import 'guided_clarify_dates.dart';
 import 'guided_me_questions.dart';
 import 'guided_outcome_questions.dart';
+import 'guided_two_minute_offer.dart';
+import 'guided_two_minute_timer.dart';
+import 'two_minute_lines.dart';
 import 'guided_someone_else_questions.dart';
 import 'guided_question_back.dart';
 
@@ -64,6 +68,8 @@ class GuidedClarify extends ConsumerStatefulWidget {
     this.onMakeHabit,
     this.onHabitMade,
     this.filedDuration = filedConfirmationDuration,
+    this.dayEnergy,
+    this.random,
   });
 
   final String captureId;
@@ -95,6 +101,12 @@ class GuidedClarify extends ConsumerStatefulWidget {
   /// How long the filed screen stays; tests shorten it.
   final Duration filedDuration;
 
+  /// The energy of the day, for the two-minute offer's eligibility.
+  final String? dayEnergy;
+
+  /// The draw the two-minute line comes from; tests seed it.
+  final Random? random;
+
   @override
   ConsumerState<GuidedClarify> createState() => _GuidedClarifyState();
 }
@@ -118,6 +130,12 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   /// Set once a verdict landed, so dispose does not stash a spent state.
   bool _finished = false;
+
+  /// The line index for this sitting, when no retention holds it.
+  int? _localLineIndex;
+
+  /// The draw the two-minute line comes from.
+  late final Random _random = widget.random ?? Random();
 
   @override
   void initState() {
@@ -440,8 +458,13 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         return GuidedEstimatesQuestion(
           quote: _quote,
           answers: _state.answers,
-          onContinue: (answers) =>
-              advance(answers, GuidedQuestion.anythingToAdd),
+          onContinue: (answers) => advance(
+            answers,
+            GuidedClarifyState.afterEstimates(
+              answers,
+              dayEnergy: widget.dayEnergy,
+            ),
+          ),
           onDraftChanged: _updateAnswers,
         );
       case GuidedQuestion.people:
@@ -470,11 +493,63 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           onFile: (answers) => unawaited(_fileIt(capture, answers)),
         );
       case GuidedQuestion.twoMinuteOffer:
+        return GuidedTwoMinuteOffer(
+          line: _twoMinuteLine(),
+          step: _quote,
+          onStartTimer: _startTwoMinuteTimer,
+          onNotNow: () => advance(_state.answers, GuidedQuestion.anythingToAdd),
+        );
       case GuidedQuestion.twoMinuteTimer:
-        // The two-minute offer and the timer have no screen of their own yet.
-        // Nothing routes here until the offer lands.
-        return const SizedBox.shrink();
+        return GuidedTwoMinuteTimer(
+          step: _quote,
+          onStop: _stopTwoMinuteTimer,
+          onDone: () => unawaited(_fileTwoMinuteDone(capture)),
+        );
     }
+  }
+
+  /// The two-minute line for this sitting: drawn once and held by the
+  /// retention when there is one, so every Capture in the ceremony speaks
+  /// alike.
+  String _twoMinuteLine() {
+    final retention = widget.retention;
+    final index = retention != null
+        ? retention.twoMinuteLineIndex(_random)
+        : (_localLineIndex ??= drawTwoMinuteLineIndex(_random));
+    return kTwoMinuteOfferLines[index];
+  }
+
+  /// S10 "Start the timer": the clock, from this instant.
+  void _startTwoMinuteTimer() {
+    setState(
+      () => _state = _state.startTwoMinuteTimer(
+        ref.read(clockProvider)().toUtc(),
+      ),
+    );
+  }
+
+  /// S11 "Stop": the timer is dropped and the Capture is filed for later.
+  void _stopTwoMinuteTimer() {
+    setState(() => _state = _state.stopTwoMinuteTimer());
+  }
+
+  /// S11 "Done": the Capture, filed as Already done.
+  Future<void> _fileTwoMinuteDone(Capture capture) async {
+    final List<Tag> hints;
+    try {
+      hints = await ref
+          .read(databaseProvider)
+          .captureDao
+          .tagHintsForCapture(capture.id);
+    } catch (_) {
+      _report(_kFileFailedMessage);
+      return;
+    }
+    await _write(
+      twoMinuteDoneVerdict(_state, capture, hints),
+      filedMessage: 'Filed as Already done',
+      action: ProcessAction.done,
+    );
   }
 
   /// S14 "File it": the one write, then the filed message and the host's hook.

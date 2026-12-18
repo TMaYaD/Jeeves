@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +15,8 @@ import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
+import 'package:jeeves/widgets/guided_clarify/two_minute_lines.dart';
+import 'package:jeeves/widgets/process_to_handlers.dart' show ProcessAction;
 
 import '../../test_helpers.dart';
 
@@ -29,15 +33,22 @@ void main() {
   late GtdDatabase db;
   late ClarifyRetention retention;
   late ProviderContainer container;
+  late List<ProcessAction> actions;
   setUp(() {
     db = GtdDatabase(NativeDatabase.memory());
     retention = ClarifyRetention();
+    actions = <ProcessAction>[];
   });
   tearDown(() => db.close());
 
   /// Mounts the flow at S5 for a Capture whose Outcome is already answered.
   /// Thursday 17 December 2026, after the default planning time.
-  Future<void> mountAtRightNow(WidgetTester tester, {DateTime? now}) async {
+  Future<ProviderContainer> mountAtRightNow(
+    WidgetTester tester, {
+    DateTime? now,
+    String? dayEnergy,
+    Random? random,
+  }) async {
     final ts = DateTime.now();
     await db.captureDao.insertCapture(
       CapturesCompanion(
@@ -84,12 +95,19 @@ void main() {
         container: container,
         child: MaterialApp(
           home: Scaffold(
-            body: GuidedClarify(captureId: 'c1', retention: retention),
+            body: GuidedClarify(
+              captureId: 'c1',
+              retention: retention,
+              dayEnergy: dayEnergy,
+              random: random,
+              onAfterRoute: (action) async => actions.add(action),
+            ),
           ),
         ),
       ),
     );
     await _settle(tester);
+    return container;
   }
 
   /// The question the flow was left on.
@@ -259,11 +277,13 @@ void main() {
     expect(state.answers.energyLevel, 'low');
   });
 
-  testWidgets('scaffold #1383: S9 Continue goes straight to Anything to add', (
-    tester,
-  ) async {
+  testWidgets(
+    'S9 Continue with another estimate goes straight to Anything to add',
+    (tester) async {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_estimate_10')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -293,4 +313,96 @@ void main() {
       expect(state.answers.deferDate, isNull);
     },
   );
+
+  testWidgets('S9 Continue offers the two minutes for Me, Yes and 2m',
+      (tester) async {
+    await mountAtRightNow(tester, random: Random(7));
+    await tester.tap(find.byKey(const Key('guided_when_now')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    final line =
+        kTwoMinuteOfferLines[Random(7).nextInt(kTwoMinuteOfferLines.length)];
+    expect(find.text(line), findsOneWidget);
+    expect(
+      find.text('Two minutes on the clock for “Call the broker”.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('guided_two_minute_start')), findsOneWidget);
+    expect(find.byKey(const Key('guided_two_minute_not_now')), findsOneWidget);
+  });
+
+  testWidgets('the offer is skipped when the day is low and the step is high',
+      (tester) async {
+    await mountAtRightNow(tester, dayEnergy: 'low');
+    await tester.tap(find.byKey(const Key('guided_when_now')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(find.byKey(const Key('guided_energy_high')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    expect((await leave(tester)).current, GuidedQuestion.anythingToAdd);
+  });
+
+  testWidgets('Not now files the Capture as a Next Action', (tester) async {
+    await mountAtRightNow(tester);
+    await tester.tap(find.byKey(const Key('guided_when_now')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_two_minute_not_now')));
+    await tester.pump();
+    expect(find.text('Anything to add?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('guided_file_it')));
+    await _settle(tester);
+    expect(find.text('Filed to Next Action'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('guided_filed_screen')));
+    await _settle(tester);
+    expect(actions, [ProcessAction.next]);
+    expect((await db.select(db.todos).get()).single.title, 'Insurance renewed');
+  });
+
+  testWidgets('Back from the offer returns to S9 with 2m still chosen',
+      (tester) async {
+    final container = await mountAtRightNow(tester);
+    await tester.tap(find.byKey(const Key('guided_when_now')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    expect(
+      container.read(guidedQuestionBackProvider).tryGoBack(),
+      isTrue,
+    );
+    await tester.pump();
+    expect(
+      find.text('How long will this take, and how much energy will it need?'),
+      findsOneWidget,
+    );
+    final chip = tester.widget<ChoiceChip>(
+      find.byKey(const Key('guided_estimate_2')),
+    );
+    expect(chip.selected, isTrue);
+  });
+
+  testWidgets('Start the timer opens the clock for the step', (tester) async {
+    await mountAtRightNow(tester);
+    await tester.tap(find.byKey(const Key('guided_when_now')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_two_minute_start')));
+    await tester.pump();
+    expect(find.text('“Call the broker”'), findsOneWidget);
+    expect(find.byKey(const Key('guided_two_minute_stop')), findsOneWidget);
+    expect(find.byKey(const Key('guided_two_minute_done')), findsOneWidget);
+  });
 }
