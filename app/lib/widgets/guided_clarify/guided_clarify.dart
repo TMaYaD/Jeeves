@@ -469,6 +469,11 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           onChanged: _updateAnswers,
           onFile: (answers) => unawaited(_fileIt(capture, answers)),
         );
+      case GuidedQuestion.twoMinuteOffer:
+      case GuidedQuestion.twoMinuteTimer:
+        // The two-minute offer and the timer have no screen of their own yet.
+        // Nothing routes here until the offer lands.
+        return const SizedBox.shrink();
     }
   }
 

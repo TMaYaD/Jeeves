@@ -425,4 +425,45 @@ void main() {
     expect(verdict.followUp?.isRemoval, isTrue);
     expect(verdict.to, RoutingKind.waitingFor);
   });
+
+  test('the two-minute Done files the named Outcome, with its effort',
+      () async {
+    final capture = await insertCapture('cA');
+    final state = GuidedClarifyState(
+      answers: const GuidedClarifyAnswers(
+        outcome: 'Car insurance renewed',
+        nextAction: 'Call the broker',
+        who: GuidedWho.me,
+        when: GuidedWhen.now,
+        estimateMinutes: 2,
+        energyLevel: 'low',
+      ),
+      visited: const [GuidedQuestion.twoMinuteTimer],
+    );
+    final verdict = twoMinuteDoneVerdict(state, capture, const []);
+    expect(verdict.to, RoutingKind.done);
+
+    final landed = await commitGuidedVerdict(
+      service,
+      userId: _userId,
+      captureId: 'cA',
+      verdict: verdict,
+    );
+    expect(landed, isTrue);
+
+    final outcomeId = (await db.captureDao.outcomeIdsForCapture('cA')).single;
+    final outcome = (await db.todoDao.getTodo(outcomeId))!;
+    expect(outcome.title, 'Car insurance renewed');
+    expect(outcome.doneAt, isNotNull);
+    expect(outcome.timeEstimate, 2);
+    expect(outcome.energyLevel, 'low');
+    expect(outcome.priority, isNull, reason: 'S14 was never visited');
+    expect(outcome.dueDate, isNull, reason: 'S14 was never visited');
+
+    // ADR-0023: the Capture's own text is untouched.
+    final stored = (await db.captureDao.getCapture('cA'))!;
+    expect(stored.title, 'buy insurance');
+    expect(stored.notes, 'from the broker');
+    expect(stored.clarifiedAt, isNotNull);
+  });
 }

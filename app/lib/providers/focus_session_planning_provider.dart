@@ -29,6 +29,7 @@ import '../models/ceremony_item_cost.dart';
 import '../models/ceremony_sitting_clock.dart';
 import '../models/ceremony_sitting_pace.dart';
 import '../models/clarify_tally.dart';
+import '../models/energy_fit.dart';
 import '../models/planned_day.dart';
 import '../models/routing_kind.dart';
 import '../models/time_context.dart';
@@ -241,25 +242,6 @@ final lastClosedSessionRolloverTasksProvider =
 // Stream providers — planning data
 // ---------------------------------------------------------------------------
 
-/// Energy-level ordering: 'low' < 'medium' < 'high'. Tasks tagged at or
-/// below the day's energy level fit today; tasks above it do not. Unknown
-/// strings (incl. null on the task side) are treated as "no constraint" —
-/// the task always fits, and a null day-energy means no filtering at all.
-const _kEnergyOrder = {'low': 1, 'medium': 2, 'high': 3};
-
-/// True when [taskEnergy] is at or below [dayEnergy]. Null day-energy or
-/// null task-energy → true (no constraint). Unknown energy strings also
-/// return true (no constraint) — unknown values should never hide tasks.
-bool _energyFits(String? taskEnergy, String? dayEnergy) {
-  if (dayEnergy == null) return true;
-  if (taskEnergy == null) return true;
-  final day = _kEnergyOrder[dayEnergy];
-  if (day == null) return true;
-  final task = _kEnergyOrder[taskEnergy];
-  if (task == null) return true;
-  return task <= day;
-}
-
 /// The day being planned, and when each Outcome's time opens inside it.
 ///
 /// The planned day runs from now to today's Evening Shutdown time, or to the
@@ -441,7 +423,7 @@ final nextForFocusSessionPlanningProvider =
         .where((t) =>
             !reviewed.contains(t.id) &&
             !notInPlannedDay.contains(t.id) &&
-            _energyFits(t.energyLevel, dayEnergy))
+            energyFits(t.energyLevel, dayEnergy))
         .toList();
     return narrow(visible);
   });
@@ -524,7 +506,7 @@ final offUpNextForFocusSessionPlanningProvider =
     for (final t in nextAll)
       if (!taken.contains(t.id) &&
           (notInPlannedDay.contains(t.id) ||
-              !_energyFits(t.energyLevel, dayEnergy)))
+              !energyFits(t.energyLevel, dayEnergy)))
         (
           todo: t,
           reason: notInPlannedDay.contains(t.id)

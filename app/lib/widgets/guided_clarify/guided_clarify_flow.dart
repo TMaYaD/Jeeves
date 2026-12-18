@@ -6,14 +6,15 @@
 /// [GuidedClarifyState.answer].
 library;
 
+import '../../models/energy_fit.dart';
 import '../../models/outcome_priority.dart';
 import '../../models/place_choice.dart';
 import '../../models/sublist_choice.dart';
 import '../../models/time_choice.dart';
 import '../process_to_handlers.dart' show ProcessAction;
 
-/// The questions that have a screen of their own. S10–S12 (the two-minute
-/// timer) and S15 (the filed message) are not questions.
+/// The questions that have a screen of their own. S15 (the filed message) is
+/// not a question.
 enum GuidedQuestion {
   /// S1 — is there something to do about this?
   somethingToDo,
@@ -42,6 +43,12 @@ enum GuidedQuestion {
   /// S9 — how long, and how much energy.
   estimates,
 
+  /// S10 — the two-minute offer.
+  twoMinuteOffer,
+
+  /// S11 and S12 — the two-minute timer, and the time up it stops on.
+  twoMinuteTimer,
+
   /// S13, first half — who does it, when it is someone else?
   people,
 
@@ -57,6 +64,20 @@ enum GuidedWho { me, someoneElse }
 
 /// The answer to S5.
 enum GuidedWhen { now, later, certainTime, elsewhere }
+
+/// Whether the two-minute offer (S10) applies to these answers.
+///
+/// The offer is for work the user does themself, can do right now, estimated
+/// at two minutes, and whose energy fits the day. A missing day energy fits
+/// everything: the day's energy is only known during Daily Planning.
+bool twoMinuteOfferApplies(
+  GuidedClarifyAnswers answers, {
+  String? dayEnergy,
+}) =>
+    answers.who == GuidedWho.me &&
+    answers.when == GuidedWhen.now &&
+    answers.estimateMinutes == 2 &&
+    energyFits(answers.energyLevel, dayEnergy);
 
 /// Every answer given so far. Immutable: [GuidedClarifyAnswers.copyWith]
 /// returns a new value, so a retained state is never mutated behind a host.
@@ -219,12 +240,20 @@ class GuidedClarifyState {
   const GuidedClarifyState({
     this.answers = const GuidedClarifyAnswers(),
     this.visited = const [GuidedQuestion.somethingToDo],
+    this.twoMinuteStartedAtUtc,
   });
 
   final GuidedClarifyAnswers answers;
 
   /// Questions visited, oldest first; the last is the one on screen.
   final List<GuidedQuestion> visited;
+
+  /// When the two-minute timer started, or null when no clock is running.
+  ///
+  /// The instant lives in the state, so it survives a remount: a Capture
+  /// clarified across a step boundary keeps its clock, and the time up is
+  /// where it really is.
+  final DateTime? twoMinuteStartedAtUtc;
 
   GuidedQuestion get current => visited.last;
 
@@ -235,7 +264,19 @@ class GuidedClarifyState {
   GuidedClarifyState answer(
     GuidedClarifyAnswers updated, {
     required GuidedQuestion next,
-  }) => GuidedClarifyState(answers: updated, visited: [...visited, next]);
+  }) => GuidedClarifyState(
+    answers: updated,
+    visited: [...visited, next],
+    twoMinuteStartedAtUtc: twoMinuteStartedAtUtc,
+  );
+
+  /// The same flow with different answers, staying on the same question.
+  GuidedClarifyState withAnswers(GuidedClarifyAnswers updated) =>
+      GuidedClarifyState(
+        answers: updated,
+        visited: visited,
+        twoMinuteStartedAtUtc: twoMinuteStartedAtUtc,
+      );
 
   /// Returns to the previous question with every answer kept; stays put on
   /// the first question.
@@ -243,8 +284,42 @@ class GuidedClarifyState {
       ? GuidedClarifyState(
           answers: answers,
           visited: visited.sublist(0, visited.length - 1),
+          // Leaving the timer throws the clock away: a clock that has stopped
+          // is not something to come back to.
+          twoMinuteStartedAtUtc: current == GuidedQuestion.twoMinuteTimer
+              ? null
+              : twoMinuteStartedAtUtc,
         )
       : this;
+
+  /// The question after S9: the two-minute offer when it applies to
+  /// [answers], else S14.
+  static GuidedQuestion afterEstimates(
+    GuidedClarifyAnswers answers, {
+    String? dayEnergy,
+  }) => twoMinuteOfferApplies(answers, dayEnergy: dayEnergy)
+      ? GuidedQuestion.twoMinuteOffer
+      : GuidedQuestion.anythingToAdd;
+
+  /// S10 "Start the timer": the timer, with the instant the clock starts.
+  GuidedClarifyState startTwoMinuteTimer(DateTime startedAtUtc) =>
+      GuidedClarifyState(
+        answers: answers,
+        visited: [...visited, GuidedQuestion.twoMinuteTimer],
+        twoMinuteStartedAtUtc: startedAtUtc,
+      );
+
+  /// S11 "Stop": S14, with the timer off the visited stack.
+  ///
+  /// The timer replaces itself on the stack, so Back from S14 returns to the
+  /// offer rather than to a clock that has stopped.
+  GuidedClarifyState stopTwoMinuteTimer() => GuidedClarifyState(
+    answers: answers,
+    visited: [
+      ...visited.where((q) => q != GuidedQuestion.twoMinuteTimer),
+      GuidedQuestion.anythingToAdd,
+    ],
+  );
 
   /// The question after S2: always "Who does it?".
   GuidedQuestion get afterOutcome => GuidedQuestion.who;
