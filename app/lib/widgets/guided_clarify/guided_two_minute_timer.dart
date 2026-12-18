@@ -123,10 +123,7 @@ class _GuidedTwoMinuteTimerState extends ConsumerState<GuidedTwoMinuteTimer>
         const SizedBox(height: 24),
         Row(
           children: [
-            Expanded(
-              flex: 1,
-              child: _StopButton(onStop: widget.onStop),
-            ),
+            Expanded(flex: 1, child: _StopButton(onStop: widget.onStop)),
             const SizedBox(width: 12),
             Expanded(
               flex: 2,

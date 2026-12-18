@@ -10,6 +10,8 @@
 /// unusable.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -31,6 +33,19 @@ class GuidedQuestionBack {
   void setHostFooterHidden(bool hidden) {
     if (_hostFooterHidden.value == hidden) return;
     _hostFooterHidden.value = hidden;
+  }
+
+  /// Brings the host's footer back when the flow that hid it goes away.
+  ///
+  /// A flow is usually disposed while the tree is being unmounted, and a
+  /// notification then would ask the footer's own widget to rebuild during
+  /// the build phase, which Flutter refuses. The clear waits for the
+  /// microtask queue, which runs once the frame is done.
+  void clearHostFooterHidden() {
+    if (!_hostFooterHidden.value) return;
+    scheduleMicrotask(() {
+      if (_hostFooterHidden.value) _hostFooterHidden.value = false;
+    });
   }
 
   /// Registers [goBack] for the mounted flow identified by [owner]. A newer

@@ -57,9 +57,7 @@ class TwoMinuteClockReading {
   /// elapsed time is never negative.
   factory TwoMinuteClockReading.at(DateTime startedAtUtc, DateTime nowUtc) {
     final elapsedMs = nowUtc.difference(startedAtUtc).inMilliseconds;
-    final elapsed = Duration(
-      milliseconds: elapsedMs < 0 ? 0 : elapsedMs,
-    );
+    final elapsed = Duration(milliseconds: elapsedMs < 0 ? 0 : elapsedMs);
     if (elapsed < kTwoMinuteCountdown) {
       final remaining = kTwoMinuteCountdown - elapsed;
       return TwoMinuteClockReading(
@@ -73,7 +71,8 @@ class TwoMinuteClockReading {
       return TwoMinuteClockReading(
         phase: TwoMinutePhase.extraMinute,
         display: overtime,
-        progress: overtime.inMilliseconds / kTwoMinuteExtraMinute.inMilliseconds,
+        progress:
+            overtime.inMilliseconds / kTwoMinuteExtraMinute.inMilliseconds,
       );
     }
     return const TwoMinuteClockReading(

@@ -270,14 +270,14 @@ him things and he keeps them. Three registers, kept distinct:
   me"), never as UI instructions ("tap the field above"). Carries a consistent
   visual treatment — inline weighted text set apart from ordinary copy: a bold
   header line (15px, w700, ink) over a lighter subtitle (w500, muted), the same
-  treatment the nudge banner (`app/lib/widgets/nudge_banner.dart`) and the
-  elapsed-timer `voiceStyle` (`app/lib/widgets/elapsed_timer_widget.dart`) use.
+  treatment the nudge banner and the elapsed-timer `voiceStyle` use.
   There is no single shared Jeeves-text widget yet; each surface styles inline
   to this shape. Always written as a POOL of alternatives, one picked at random
   per occasion, so the app doesn't repeat itself — `nudge_banner.dart` (a pool
   keyed to the day) and `elapsed_timer_widget.dart` (a seedable `Random` draw)
-  are the reference implementations; the onboarding card and Inbox empty state
-  follow the latter (a `Random` draw, seedable for deterministic tests).
+  are the reference implementations; the onboarding card, the Inbox empty state
+  and `two_minute_lines.dart` (the guided two-minute offer and time-up lines)
+  follow the latter, seedable for deterministic tests.
 
 - **Bertie speak** — the USER's voice answering Jeeves: breezy upper-class
   affirmatives ("Right ho", "Push on", "Very good"). Used ONLY on an affordance
@@ -307,7 +307,7 @@ One shared bar carries every screen's chrome (`AppTitleBar`,
 It is a `PreferredSizeWidget` mounted in `Scaffold.appBar`, configured
 **entirely by constructor parameters passed top-down** — never by a provider or
 `content_for`-style slot written into from below, which during a route
-transition would race between the outgoing and incoming screen. Every screen
+transition would race between outgoing and incoming screens. Every screen
 adopts it: the shell list routes (via `AppShell`, one bar keyed off route
 state), task detail, clarify, settings, import, search, active focus, the
 three ceremonies (via the shared `Wizard`), and the Re-clarify sub-flow
@@ -341,7 +341,7 @@ Left to right:
     costs no action slot. 4px radius per Roundedness below.
 *   **page actions** — the screen's own icon actions, declared in priority
     order and laid out **ascending in priority left to right**, so the
-    highest-priority action sits nearest the pinned slot. Each carries a stable
+    highest-priority sits nearest the pinned slot. Each carries a stable
     `Key` and a label, used as its tooltip in the bar and its row text in the ⋮
     menu. An action may override its foreground colour to stay a call to action
     (task detail's Start focus keeps the primary blue `#2667B7`).
@@ -371,7 +371,7 @@ measuring creates layout feedback loops and per-device surprises.
 | ≥ 1024 px (desktop) | 5 |
 
 When the page actions plus the pinned actions fit the budget, everything
-renders and there is **no ⋮**. When they do not, the ⋮ claims a slot too, and
+renders and there is **no ⋮**. Otherwise the ⋮ claims a slot too, and
 the bar holds `budget − 1 − pinned` page actions, where `pinned` counts capture
 and filter. Either way the rest — always the lowest-priority tail — move into
 the ⋮ menu in priority order. On a phone with a pinned capture: two actions
@@ -631,6 +631,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Clarify due picker | Today through +365 days | A new deadline is not set in the past. |
 | Inbox clarify screen | No folder and no labels in All on one screen | Reads the Capture's tag hints once as draft input; no picker to edit them. [`Capture`](../CONTEXT.md#language) |
 | Guided clarify | One question per screen, reusing the clarify view's field widgets; answers worded as answers ("It's not worth keeping" files "Capture discarded") | Clarification asked, not a form. [`Clarification`](../CONTEXT.md#language) |
+| Guided two-minute timer | The Sprint ring's look — no sprint dots, no Sprint number, no skip control — and it records no Sprint and no TimeLog; the host's footer steps aside while it runs | A rehearsal of the ring that writes nothing. |
 | Re-clarify screen | No Place and no time while the Outcome has no current Action | [`Place` and `Context`](../CONTEXT.md#language) |
 | n-m New Outcome form | No folder, no labels, no Place and no time on the form, and no routing bar of its own — the section's bar routes the Outcome the form carves; routing to Next with an action phrase also creates the Action, whose Place and time are set on task detail or in the re-clarify screen | [`Outcome`](../CONTEXT.md#language), [`Capture`](../CONTEXT.md#language), [`Place` and `Context`](../CONTEXT.md#language), [`Action`](../CONTEXT.md#language) |
 | Re-clarify prompt | The four verdicts and no fields | A routing prompt, not a clarify view. [`Clarification`](../CONTEXT.md#language) |

@@ -155,7 +155,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   @override
   void dispose() {
     // A flow disposed mid-timer leaves the host's footer visible again.
-    if (_back.isOwner(this)) _back.setHostFooterHidden(false);
+    if (_back.isOwner(this)) _back.clearHostFooterHidden();
     _back.detach(this);
     if (!_finished) {
       widget.retention?.stashGuided(widget.captureId, _state);

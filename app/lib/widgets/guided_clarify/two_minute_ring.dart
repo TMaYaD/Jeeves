@@ -13,11 +13,7 @@ import 'two_minute_clock.dart';
 
 /// The two-minute timer, drawn as a ring.
 class TwoMinuteRing extends StatelessWidget {
-  const TwoMinuteRing({
-    super.key,
-    required this.reading,
-    required this.size,
-  });
+  const TwoMinuteRing({super.key, required this.reading, required this.size});
 
   /// The clock's current reading.
   final TwoMinuteClockReading reading;
@@ -37,10 +33,14 @@ class TwoMinuteRing extends StatelessWidget {
         ? kSprintCountdownTrackColor
         : kSprintOvertimeTrackColor;
 
-    final minutes =
-        reading.display.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds =
-        reading.display.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final minutes = reading.display.inMinutes
+        .remainder(60)
+        .toString()
+        .padLeft(2, '0');
+    final seconds = reading.display.inSeconds
+        .remainder(60)
+        .toString()
+        .padLeft(2, '0');
 
     return SizedBox(
       width: size,
