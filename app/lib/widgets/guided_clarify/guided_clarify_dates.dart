@@ -14,7 +14,9 @@ DateTime planningDayOf(DateTime now, TimeOfDay planningTime) {
   final planningStartedToday =
       now.hour > planningTime.hour ||
       (now.hour == planningTime.hour && now.minute >= planningTime.minute);
-  return planningStartedToday ? today : today.subtract(const Duration(days: 1));
+  return planningStartedToday
+      ? today
+      : DateTime(now.year, now.month, now.day - 1);
 }
 
 /// One dated row of a guided question.

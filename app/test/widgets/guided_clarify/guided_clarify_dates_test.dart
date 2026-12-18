@@ -36,6 +36,24 @@ void main() {
     });
   });
 
+  group('planningDayOf across daylight saving', () {
+    // Run with TZ=America/New_York to exercise the 23-hour day; under other
+    // zones it still pins the calendar-day rule.
+    test('goes back one calendar day on the spring-forward Monday', () {
+      expect(
+        planningDayOf(DateTime(2026, 3, 9, 6), planning),
+        DateTime(2026, 3, 8),
+      );
+    });
+
+    test('goes back one calendar day just after the fall-back Sunday', () {
+      expect(
+        planningDayOf(DateTime(2026, 11, 2, 6), planning),
+        DateTime(2026, 11, 1),
+      );
+    });
+  });
+
   group('deferOptions', () {
     // 2026-12-14 is a Monday.
     final mondayOf = DateTime(2026, 12, 14);
