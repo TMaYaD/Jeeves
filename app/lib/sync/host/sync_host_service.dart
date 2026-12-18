@@ -560,6 +560,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// field it hides, and a removal a peer published is in the op log, which the
   /// replay restores.
   ///
+  /// A removal the op log *does* carry is the replay's to decide: the op names
+  /// the clock of the removal it carries, so the verdict on that op — applied or
+  /// refused — settles whether the removal survives the rebuild. The caller
+  /// drops those, so a refused op cannot have its removal carried across.
+  ///
   /// Only the tombstone travels: the removal says "this link is gone", and the
   /// link's own fields are the link's business.
   Future<List<Change>> reassertedRemovalChanges() async {

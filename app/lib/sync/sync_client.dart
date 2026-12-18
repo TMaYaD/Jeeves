@@ -2225,6 +2225,13 @@ class SyncClient {
   /// devices — the exact failure `refusedReason` exists to prevent. Only
   /// `no_live_grant` is recomputed, because that is the verdict the fork changed.
   ///
+  /// **What the log never held is carried across**: the changes this device made
+  /// under its own node id, and a removal no op carries, are merged back after
+  /// the replay — or the projector would delete rows the user wrote, and a link
+  /// a removal hides would come back. A removal the op log *does* carry is not
+  /// carried across: the op names the clock of the removal it carries, so the
+  /// verdict on that op — applied or refused — settles it.
+  ///
   /// **Idempotent**: running it twice from the same winning chain is a no-op, so
   /// the recovery path can never oscillate. #555 inherits this entry point, since
   /// compaction needs the same one and must keep it correct under pruning.
@@ -2264,13 +2271,15 @@ class SyncClient {
     // Merge state whose winning clock is this device's own node id was never an
     // op: the log cannot rebuild it, and wiping it would make the projector delete
     // rows the user wrote. Saved here, merged back after the replay.
-    final carriedAcrossRebuild = [
+    final deviceStamped = [
       for (final change in await host?.changesStampedByDevice() ?? const <Change>[])
         if (ownsCollection(change.collection)) change,
-      // A removal re-asserted at the clock of the link it removes carries the
-      // link's clock whole, so no op of this device's carries it and the log
-      // holds no op for it: the log cannot rebuild it, and wiping it would
-      // leave the link live again. The removal is carried across too.
+    ];
+    // A removal re-asserted at the clock of the link it removes carries the
+    // link's clock whole, so no op of this device's carries it and the log
+    // holds no op for it: the log cannot rebuild it, and wiping it would
+    // leave the link live again. The removal is carried across too.
+    final reassertedRemovals = [
       for (final change
           in await host?.reassertedRemovalChanges() ?? const <Change>[])
         if (ownsCollection(change.collection)) change,
@@ -2292,6 +2301,10 @@ class SyncClient {
     });
 
     final view = await grantsView();
+    // The removals the op log carries: an op names the clock of the removal it
+    // carries, so the verdict on that op is what settles whether the removal
+    // survives the rebuild.
+    final removalsCarriedByOps = <(String, String, Hlc)>{};
     final affected = <AffectedEntity>{};
     for (final row in rows) {
       final OpHeader header;
@@ -2323,6 +2336,14 @@ class SyncClient {
         // Bytes that no longer parse cannot be re-applied, and the row stays as
         // the evidence it is. Refusing to replay it is the fail-closed answer.
         continue;
+      }
+
+      // The op names the clock of the removal it carries, whatever the verdict
+      // on the op turns out to be.
+      final removal = payload.tombstoneHlc;
+      if (payload.tombstone && removal != null) {
+        removalsCarriedByOps.add(
+            (payload.collection, payload.entityId, removal));
       }
 
       final refused = row.refusedReason;
@@ -2403,6 +2424,15 @@ class SyncClient {
     for (final row in takenUpstream) {
       affected.addAll(await _applyHeldChange(row));
     }
+    // A removal the op log carries is the replay's to decide: the op names the
+    // clock of the removal it carries, so the verdict on that op — applied or
+    // refused — settles whether the removal survives the rebuild. Carrying it
+    // across as well would let a refused op's removal outlive its refusal, and
+    // two devices could then disagree about the link.
+    final carriedAcrossRebuild = <Change>[
+      for (final change in [...deviceStamped, ...reassertedRemovals])
+        ?_carriedChange(change, removalsCarriedByOps),
+    ];
     if (carriedAcrossRebuild.isNotEmpty) {
       await host!.restore(carriedAcrossRebuild);
     }
@@ -2410,6 +2440,34 @@ class SyncClient {
     // whose ops all became refused is exactly the case the projector has to hear
     // about, and it is the one the replay above can never name.
     return affected..addAll(reducedBefore);
+  }
+
+  /// The change a rebuild carries across, when the op log carries its removal.
+  ///
+  /// A removal the op log carries is the replay's to decide: the op names the
+  /// clock of the removal it carries, and the verdict on that op — applied or
+  /// refused — settles whether the removal survives the rebuild. Carrying such
+  /// a removal across as well would let a refused op's removal outlive its
+  /// refusal, and two devices would then disagree about the link it hides.
+  ///
+  /// Only the removal is the op's business, so a change that carries fields as
+  /// well travels on without it. Null when nothing is left to carry.
+  Change? _carriedChange(
+    Change change,
+    Set<(String, String, Hlc)> removalsCarriedByOps,
+  ) {
+    final tombstone = change.tombstone;
+    if (tombstone == null) return change;
+    final carriedByOp = removalsCarriedByOps
+        .contains((change.collection, change.entityId, tombstone));
+    if (!carriedByOp) return change;
+    if (change.fields.isEmpty) return null;
+    return Change(
+      collection: change.collection,
+      entityId: change.entityId,
+      fields: change.fields,
+      stampedAt: change.stampedAt,
+    );
   }
 
   /// Every entity the reduced substrate currently holds any trace of — see the

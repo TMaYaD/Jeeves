@@ -54,7 +54,7 @@ An unregistered key resolves as `lww`, which never *loses* a write: it selects t
 
 ### Explicit registration
 
-`preferenceConflictRegistry` is an exact-match `key → strategy` map consulted **before** the `snoozed_until` suffix rule and before the default, so an entry there always wins. Registering `lww` explicitly is redundant at runtime — the key would fall through to it anyway — but it records that the strategy was chosen and reviewed rather than inherited, which is the bar for a key whose arbitration a reader would have to re-derive. Keys registered explicitly are marked in the matrix below.
+`preferenceConflictRegistry` is an exact-match `key → strategy` map consulted **before** the `snoozed_until` suffix rule and before the default, so an entry there always wins. Registering `lww` explicitly is redundant at runtime — the key falls through to it anyway — but it records that the strategy was chosen and reviewed rather than inherited, the bar for a key whose arbitration a reader would have to re-derive. Keys registered explicitly are marked in the matrix below.
 
 ### Strategy selection is per op
 
@@ -130,8 +130,8 @@ They do not, because the id is **derived**: `focusSessionTaskIdFor(sessionId, ta
 Merge state — the reduced value and winning clock of every field — belongs to the
 **sync host**, not the op-log client. The host merges a `Change` (a clocked,
 field-grain write) under the strategy registry; the op-log reducer checks the
-op-level guards and converts an op to a `Change`. A device with no enrolment still
-clocks and merges its own writes, under a random device node id; once enrolled, its
+op-level guards and converts an op into one. A device with no enrolment still
+clocks and merges its own writes under a random device node id; once enrolled, its
 member id takes over as the tie-break so the wire is unchanged. Clocks stamped under
 the device node id are never ops: the enrolment upload does not skip them, a
 rebuild from the log carries them across, and an account's later sign-in authors
@@ -141,22 +141,23 @@ re-asserted at a link's clock, or one a later assignment has overtaken. A change
 stamped under a member id that is then never authored — a write made before session
 restore answered "signed out" — has its clock handed back to the device node id, so
 the three paths cover it, except a removal re-asserted at a link's clock, whose clock
-is kept whole: the upload will not find it, no op carries it, and the rebuild
-carries the removal across, so the link stays hidden there. A change
+is kept whole: the upload will not find it, so the rebuild carries the removal
+across when no op carries it and the link stays hidden there; where an op does
+carry it, the replay's verdict decides. A change
 merged under a member id is kept in the sync store until the op-log bridge has
 authored it, refused it for good, or handed it back, so a process killed in
 between authors it next launch.
 See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
-plugin can attach, so `snapshot()` holds the whole local dataset. Seeding inserts
+plugin attaches, so `snapshot()` holds the whole local dataset. Seeding inserts
 only fields merge state holds no value or clock for, each at the floor clock
 `Hlc(0, 0, <device node id>)`, so any real write beats a seeded value; it writes no
 domain row, tombstone or change.
 
 Merge state reaches the domain store through the projector, which gives up the
-store's writer between batches — a whole-store re-projection (after a schema upgrade,
-or a rebuild from the log) never holds a user's edit back for its length. Only that walk
+store's writer between batches — a whole-store re-projection (after a schema upgrade
+or a rebuild from the log) never holds a user's edit back. Only that walk
 leaves an entity whose local change is still in the outbox.
 Remote changes are projected on arrival, or by the next pull. `DomainProjector.project`
 (`sync/domain_projector.dart`) gives the reason for each.
@@ -180,9 +181,9 @@ The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plu
 
 **What the vault does not carry:** preferences, places, time windows, and Tags no page names — an Area with no Outcomes has no page. They stay here.
 
-**Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back the next pass makes, and those pages are counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
+**Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back the next pass makes, and it is counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
 
-**How the folder is reached.** One port (`VaultFolder`, `app/lib/sync/vault/vault_folder.dart`): a plain directory over `dart:io`, Android over the shared `jeeves/folder` document-tree channel, which carries the three operations the vault needs (`readAll`, `writeAtomically`, `remove`). The document tree has no atomic replace, so a page is written through a temporary document and a rename, the old page moved aside until the new one lands. Over a plain directory a page that would leave the folder — through a symbolic link — is refused.
+**How the folder is reached.** One port (`VaultFolder`, `app/lib/sync/vault/vault_folder.dart`): a plain directory over `dart:io`, Android over the shared `jeeves/folder` document-tree channel, which carries the three operations the vault needs (`readAll`, `writeAtomically`, `remove`). The document tree has no atomic replace, so a page is written through a temporary document and a rename, the old page moved aside until the new one lands. Over a plain directory a page that would leave the folder through a symbolic link is refused.
 
 **Session sheets are read only.** A hand edit to a sheet is not applied, and the next write restores it: what editing a Plan, a TimeLog or a Disposition by hand should mean is unsettled.
 

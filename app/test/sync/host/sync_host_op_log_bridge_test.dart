@@ -26,6 +26,7 @@ import 'package:jeeves/sync/ids.dart'
     show preferenceEntityId, todoTagIdFor, userPreferencesWorkspaceId;
 import 'package:jeeves/sync/op_payload.dart' show OpPayload;
 import 'package:jeeves/sync/sync_lifecycle.dart';
+import 'package:jeeves/sync/sync_rejection.dart' show SyncRejectionReason;
 
 import '../../test_helpers.dart';
 import '../harness/fake_sync_server.dart';
@@ -142,6 +143,22 @@ void main() {
           )
         : parts.body;
     return OpPayload.decode(parseBody(body));
+  }
+
+  /// The seq of the op in the device's log that carries the removal.
+  ///
+  /// Only a class-4 op can carry a tombstone clock beside the op's own, so the
+  /// removal is the last class-4 op the log holds.
+  Future<int> removalOpSeq(StackPhone phone) async {
+    final rows = await phone.syncStore.select(phone.syncStore.opLog).get();
+    final compaction = [
+      for (final row in rows)
+        if (OpHeader.parse(splitEnvelope(row.envelope).header).opClass ==
+            opClassCompaction)
+          row.seq
+    ];
+    expect(compaction, isNotEmpty, reason: 'the log holds the removal');
+    return compaction.last;
   }
 
   /// The records the sync store still holds of changes that need an op.
@@ -363,6 +380,75 @@ void main() {
           reason: 'no op carries the removal, so the rebuild carries it across');
       expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
           reason: 'the link stays hidden across the rebuild');
+    });
+
+    test(
+        'a removal the op log carries is the replay\'s to decide, not the '
+        'rebuild\'s', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+
+      // The log learns of the device's own upload when the device pulls it
+      // back, so the rebuild below replays the removal.
+      await phone.stack.defaultClient.pull();
+
+      expect(await tombstoneClock(phone, junctionId), link,
+          reason: 'the removal is in merge state');
+
+      // The verdict on the op that carries the removal changes: the op is
+      // refused. A reducer-guard refusal is honoured verbatim, so this is the
+      // verdict the replay reaches.
+      await phone.syncStore.customStatement(
+        'UPDATE op_log SET refused_reason = ?, applied_at = NULL '
+        'WHERE workspace_id = ? AND seq = ?',
+        [
+          SyncRejectionReason.hlcInTheFuture.code,
+          phone.stack.defaultClient.workspaceId,
+          await removalOpSeq(phone),
+        ],
+      );
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(await tombstoneClock(phone, junctionId), isNull,
+          reason: 'the op that carries the removal is refused, so the removal '
+              'does not survive the rebuild');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), [_tagId],
+          reason: 'the link is live again, as it is on a device that never '
+              'applied the removal');
+    });
+
+    test('a removal the op log carries stays hidden across the rebuild',
+        () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+      await phone.stack.defaultClient.pull();
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(await tombstoneClock(phone, junctionId), link,
+          reason: 'the op that carries the removal is applied, so the replay '
+              'restores the removal');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'the link stays hidden');
     });
   });
 
