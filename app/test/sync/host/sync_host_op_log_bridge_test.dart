@@ -12,6 +12,7 @@ import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart' show TagsCompanion;
 import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
+import 'package:jeeves/sync/domain_reconciler.dart' show DomainReconciler;
 import 'package:jeeves/sync/envelope.dart'
     show
         OpHeader,
@@ -22,6 +23,7 @@ import 'package:jeeves/sync/envelope.dart'
         splitEnvelope,
         suiteAeadV1;
 import 'package:jeeves/sync/hlc.dart';
+import 'package:jeeves/sync/host/merge_state.dart' show CollectionRegistry;
 import 'package:jeeves/sync/ids.dart'
     show preferenceEntityId, todoTagIdFor, userPreferencesWorkspaceId;
 import 'package:jeeves/sync/op_payload.dart' show OpPayload;
@@ -39,6 +41,7 @@ const String _userId = 'bridge-user';
 const String _outcomeBeforeEnrolment = '33333333-3333-4333-8333-333333333333';
 const String _outcomeAfterEnrolment = '44444444-4444-4444-8444-444444444444';
 const String _tagId = '55555555-5555-4555-8555-555555555555';
+const String _ownTagId = '66666666-6666-4666-8666-666666666666';
 
 int _contentOpCount(FakeSyncServer server) => server.storedOps
     .where((op) => op.header?.opClass == opClassContent)
@@ -380,6 +383,118 @@ void main() {
           reason: 'no op carries the removal, so the rebuild carries it across');
       expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
           reason: 'the link stays hidden across the rebuild');
+    });
+
+    test(
+        'a repair handed back, and the link it beats removed before any op '
+        'carries it, stays removed across the rebuild', () async {
+      const passphrase = 'correct horse battery staple';
+      final phone = await hostedPhone();
+      await phone.enrolAsFirstDevice(passphrase: passphrase);
+      expect(await phone.activate(), SyncActivation.active);
+
+      final peer = await StackPhone.create(
+        label: 'B',
+        userId: _userId,
+        server: server,
+        clock: clock,
+        hosted: true,
+      );
+      addTearDown(peer.close);
+      await peer.enrolWithPassphrase(passphrase);
+      expect(await peer.activate(), SyncActivation.active);
+
+      // The peer's link to the Outcome, made on the peer's own device.
+      clock.advance(1000);
+      await peer.domain.todoDao.insertOutcome(
+        id: _outcomeAfterEnrolment,
+        title: 'Write the thing',
+        userId: _userId,
+        now: clock.asDateTime,
+      );
+      await peer.domain.tagDao.upsertTag(TagsCompanion(
+        id: const Value(_tagId),
+        name: const Value('Peer folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await peer.domain.tagDao
+          .assignTag(_outcomeAfterEnrolment, _tagId, _userId);
+      await peer.stack.defaultClient.flushOutbox();
+
+      // This device holds the peer's link, at the peer's own clock.
+      await phone.stack.defaultClient.pull();
+      final peerLink = todoTagIdFor(_outcomeAfterEnrolment, _tagId);
+      final peerClock = await linkClock(phone, peerLink);
+      expect(peerClock.memberIdHex, isNot(phone.stack.identity.memberIdHex),
+          reason: 'the link is the peer\'s');
+
+      // And this device's own link, made later: it wins the Outcome\'s one
+      // project, so the peer\'s link is the one the repair removes.
+      clock.advance(1000);
+      await phone.domain.tagDao.upsertTag(TagsCompanion(
+        id: const Value(_ownTagId),
+        name: const Value('Own folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await phone.domain.tagDao
+          .assignTag(_outcomeAfterEnrolment, _ownTagId, _userId);
+      await phone.stack.defaultClient.flushOutbox();
+      final ownLink = todoTagIdFor(_outcomeAfterEnrolment, _ownTagId);
+      final ownClock = await linkClock(phone, ownLink);
+      expect(ownClock > peerClock, isTrue,
+          reason: 'this device\'s link is the newer one, so it wins');
+
+      // The device signs out, so the repair it is about to make cannot be
+      // authored: the bridge hands it back, and the clock the removal is about
+      // travels with it.
+      phone.capture.unbind();
+
+      // The log learns of this device\'s own upload when the device pulls it
+      // back, so the rebuild below replays the link the removal is about.
+      await phone.stack.defaultClient.pull();
+
+      final registry = CollectionRegistry(phone.syncStore)
+        ..register(todoTagsCollection);
+      await DomainReconciler(registry: registry, domain: phone.domain)
+          .resolveMultipleExclusiveLinks();
+      await phone.capture.unauthoredHandedBack;
+
+      expect(await tombstoneClock(phone, peerLink), peerClock,
+          reason: 'the removal keeps the clock it is about, whole');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), [_ownTagId],
+          reason: 'the peer\'s link is hidden, and this device\'s link is not');
+
+      // The winning link goes too, before any device has authored the repair:
+      // this removal is handed back as well.
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _ownTagId);
+      });
+      await phone.capture.unauthoredHandedBack;
+
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'both links are gone from the domain store');
+      expect(
+        server.storedOps
+            .where((op) => op.header?.opClass == opClassCompaction),
+        isEmpty,
+        reason: 'no device has authored the repair',
+      );
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(await tombstoneClock(phone, peerLink), peerClock,
+          reason: 'no op carries the removal, so the rebuild carries it across');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'the peer\'s link stays hidden across the rebuild');
+      expect(await linkClock(phone, ownLink), ownClock,
+          reason: 'the replay restored the link the removal hides');
+      expect(await tombstoneClock(phone, ownLink), isNotNull,
+          reason: 'the removal of the winning link survived the rebuild');
     });
 
     test(
