@@ -32,7 +32,7 @@ import java.util.concurrent.Executors
  *   read({tree, path, offset, maxBytes}) -> ByteArray
  *   readAll({tree, path}) -> ByteArray?             null if it does not exist
  *   append({tree, path, bytes}) -> null             creates the file if needed
- *   createIfAbsent({tree, path, bytes}) -> Boolean
+ *   createIfAbsent({tree, path, bytes}) -> Boolean   false if it exists; a failed write leaves nothing
  *   writeAtomically({tree, path, bytes}) -> null    replaces the file
  *   remove({tree, path}) -> null                    deletes the file, if it is there
  *
@@ -345,13 +345,26 @@ class FolderStoragePlugin :
         } ?: throw java.io.IOException("could not open $path for append")
     }
 
+    /**
+     * Create the file at [path] with [bytes], unless it is already there.
+     *
+     * A write that fails leaves nothing under the name: the document is
+     * removed before the failure is reported, so the next setup finds the name
+     * free and creates the file again. A file left empty or half-written
+     * would be read as whole by the next setup, and would refuse the folder.
+     */
     private fun createIfAbsent(tree: Uri, path: String, bytes: ByteArray): Boolean {
         if (resolve(tree, path) != null) return false
-        val document = createFile(tree, path)
-        resolver.openOutputStream(document, "w")?.use {
-            it.write(bytes)
-            it.flush()
-        } ?: throw java.io.IOException("could not open $path for writing")
+        createFilled(
+            create = { createFile(tree, path) },
+            fill = { document ->
+                resolver.openOutputStream(document, "w")?.use {
+                    it.write(bytes)
+                    it.flush()
+                } ?: throw java.io.IOException("could not open $path for writing")
+            },
+            discard = { document -> DocumentsContract.deleteDocument(resolver, document) },
+        )
         return true
     }
 
