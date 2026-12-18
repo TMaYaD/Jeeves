@@ -78,11 +78,12 @@ def plugin_channel_names(app):
         for path in (app / directory).rglob("*.dart"):
             names.update(CHANNEL.findall(path.read_text(encoding="utf-8")))
     # Each name is written back into the bundle's source as it was read, which
-    # only holds while it has no escapes in it.
-    escaped = sorted(name for name in names if "\\" in name)
-    if escaped:
-        sys.exit(f"bundle_tests: a plugin channel name holds a backslash: {', '.join(escaped)}")
-    return sorted(names)
+    # only holds while it has no escape or line break in it. Such a capture is
+    # left out of the reset list, and said so, rather than stopping every run.
+    unwritable = sorted(n for n in names if "\\" in n or holds_control_character(n))
+    for name in unwritable:
+        print(f"bundle_tests: channel {name!r} is not reset between files", file=sys.stderr)
+    return sorted(names - set(unwritable))
 
 
 def dart_string(text):
