@@ -186,15 +186,17 @@ jobs:
           TZ: Europe/London
         run: flutter test test/providers/sublist_review_daylight_saving_test.dart
       # The journeys that failed east of UTC: batch suggestion, vacation reminder, shutdown verdict (#1408).
-      - name: Test zone-sensitive journeys east of UTC
+      # The day-timeline widget test joins them because it guards the timeline's hour
+      # framing, which only shows itself outside UTC.
+      - name: Test zone-sensitive tests east of UTC
         env:
           TZ: Asia/Kolkata
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart
-      # The same journeys west of UTC, where a local day ends before the suite's UTC day does.
-      - name: Test zone-sensitive journeys west of UTC
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart
+      # The same tests west of UTC, where a local day ends before the suite's UTC day does.
+      - name: Test zone-sensitive tests west of UTC
         env:
           TZ: America/Los_Angeles
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart
 
   # Real-SDK coverage for the pre-commit hook's Flutter path (#678). Lives here,
   # in the Flutter workflow, rather than the fast SDK-less `Infra & hooks` job
