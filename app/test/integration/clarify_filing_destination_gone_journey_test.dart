@@ -75,11 +75,26 @@ void main() {
     ));
   }
 
+  Future<void> insertCapture() async {
+    final now = DateTime.now();
+    await db.captureDao.insertCapture(CapturesCompanion(
+          id: const Value('c1'),
+          title: const Value('Buy milk'),
+          userId: const Value('local'),
+          createdAt: Value(now),
+          updatedAt: Value(now),
+        ));
+  }
+
   /// The Folders the Outcome is filed under.
   Future<Set<String>> linksOfOutcome() async {
     final rows = await db.select(db.todoTags).get();
     return {for (final r in rows.where((r) => r.todoId == 'o1')) r.tagId};
   }
+
+  /// The Folders the Capture is hinted into.
+  Future<Set<String>> hintsOfCapture() async =>
+      await db.captureDao.tagHintIdsForCapture('c1');
 
   /// Mounts the clarify card over a real in-memory store.
   Future<void> pumpClarifyCard(WidgetTester tester) async {
@@ -95,6 +110,31 @@ void main() {
         child: const MaterialApp(
           home: Scaffold(
             body: ClarifyCard.forOutcome(todoId: 'o1'),
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+  }
+
+  /// Mounts the clarify card over a Capture, whose Folder is a hint that
+  /// seeds the Outcome it is clarified into.
+  Future<void> pumpCaptureClarifyCard(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          clarifyModeProvider.overrideWith(() => _OneToOneClarifyMode()),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: ClarifyCard.forCapture(
+              captureId: 'c1',
+              tagSection: ClarifyTagSection.editablePickers,
+            ),
           ),
         ),
       ),
@@ -181,6 +221,46 @@ void main() {
 
       expectNoFilingReport();
       expect(await _real(tester, linksOfOutcome), {'folder-b'});
+    } finally {
+      await finish(tester);
+    }
+  });
+
+  testWidgets('a Folder that has gone is reported and the Capture keeps its '
+      'Folder', (tester) async {
+    await insertCapture();
+    await insertTag('folder-a', 'project');
+    await insertTag('folder-b', 'project');
+    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await pumpCaptureClarifyCard(tester);
+    try {
+      await pickAfterDeleting(tester, 'folder-b');
+
+      expect(find.byKey(filingDestinationGoneSnackBarKey), findsOneWidget);
+      expect(find.byKey(filingFailedSnackBarKey), findsNothing);
+      expect(await _real(tester, hintsOfCapture), {'folder-a'});
+      expect(find.text('folder-a'), findsOneWidget,
+          reason: 'the card still reads the Folder the Capture is in');
+    } finally {
+      await finish(tester);
+    }
+  });
+
+  testWidgets('hinting a Capture into a live Folder moves the hint and says '
+      'nothing', (tester) async {
+    await insertCapture();
+    await insertTag('folder-a', 'project');
+    await insertTag('folder-b', 'project');
+    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await pumpCaptureClarifyCard(tester);
+    try {
+      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.pumpAndSettle();
+      await tester.tap(rowIn('folder-b'));
+      await _settle(tester);
+
+      expectNoFilingReport();
+      expect(await _real(tester, hintsOfCapture), {'folder-b'});
     } finally {
       await finish(tester);
     }

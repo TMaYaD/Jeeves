@@ -735,7 +735,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   TaskDetailNotifier get _tagNotifier =>
       ref.read(taskDetailNotifierProvider(_subjectId));
 
-  /// Files the subject under the Folder [tagId].
+  /// Files the subject under the Folder [t].
   ///
   /// An Outcome writes the link itself, through the notifier that owns the
   /// single-project invariant. A Capture writes a *hint*, which seeds the
@@ -744,24 +744,34 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// [messenger] is read by the caller, at the tap: the card can unmount
   /// while the write runs, and a report then has nowhere to go.
   Future<void> _saveAssignProject(
-    String tagId,
+    Tag t,
     ScaffoldMessengerState? messenger,
+    List<Tag> projectTags,
   ) async {
     if (!_isCapture) {
       await fileAndReport(
         messenger: messenger,
         destinationNoun: 'Folder',
-        write: () => _tagNotifier.assignProject(tagId),
-        destinationIsLive: () => _tagNotifier.destinationIsLive(tagId),
+        write: () => _tagNotifier.assignProject(t.id),
+        destinationIsLive: () => _tagNotifier.destinationIsLive(t.id),
       );
       return;
     }
     final db = ref.read(databaseProvider);
     final userId = ref.read(currentUserIdProvider);
-    await db.captureDao.writeIfCapturePresent(
-      _subjectId,
-      () => db.captureDao.assignProjectHint(_subjectId, tagId, userId),
+    final filed = await fileAndReport(
+      messenger: messenger,
+      destinationNoun: 'Folder',
+      write: () => db.captureDao.writeIfCapturePresent(
+        _subjectId,
+        () => db.captureDao.assignProjectHint(_subjectId, t.id, userId),
+      ),
+      destinationIsLive: () => filingDestinationIsLive(db.tagDao, t.id),
     );
+    // The draft follows the write, not the other way round: a Folder that has
+    // gone writes nothing, and the Capture keeps the Folder it had.
+    if (!filed || !mounted) return;
+    _draftReplaceOfType(t, projectTags);
   }
 
   /// Takes the subject out of its Folder.
@@ -1105,10 +1115,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
                 ? null
                 : () => _report(failedSaveMessage('folder')),
             onAssign: (t) {
-              _draftReplaceOfType(t, projectTags);
-              unawaited(
-                _saveAssignProject(t.id, ScaffoldMessenger.maybeOf(context)),
-              );
+              unawaited(_saveAssignProject(
+                t,
+                ScaffoldMessenger.maybeOf(context),
+                projectTags,
+              ));
             },
             onClear: () {
               _draftRemoveAll(projectTags);

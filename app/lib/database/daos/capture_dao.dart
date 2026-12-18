@@ -750,15 +750,27 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// A Capture carries at most one project hint, mirroring the single-project
   /// invariant [TaskDetailNotifier.assignProject] enforces on Outcomes — the
   /// hint would otherwise seed an Outcome that violates it.
+  ///
+  /// A hint names a tag that exists. A Folder deleted while the picker was
+  /// open leaves nothing to hint, and the Capture keeps the Folder it had:
+  /// the same rule the Outcome's single-project write follows.
   Future<void> assignProjectHint(
     String captureId,
     String tagId,
     String userId,
   ) async {
     await attachedDatabase.capturing(() async {
+      if (!await _tagExists(tagId)) return;
       await _deleteHintsOfType(captureId, 'project');
       await assignTagHint(captureId, tagId, userId);
     });
+  }
+
+  /// Whether the tag [tagId] still exists.
+  Future<bool> _tagExists(String tagId) async {
+    final tag = await (select(tags)..where((t) => t.id.equals(tagId)))
+        .getSingleOrNull();
+    return tag != null;
   }
 
   /// Drop the Capture's project-typed tag hint, if any.
