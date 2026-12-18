@@ -26,6 +26,7 @@ import 'package:jeeves/sync/collection_codecs.dart'
 import 'package:jeeves/sync/domain_op_capture.dart' show WorkspaceRoutingOpCapture;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/host/merge_state.dart';
 import 'package:jeeves/sync/host/sync_host_service.dart';
 import 'package:jeeves/sync/ids.dart' show todoTagIdFor;
 
@@ -312,9 +313,9 @@ void main() {
     expect(
       await tombstoneClockOf(
           device, todoTagsCollection, todoTagIdFor(_outcomeA, _tagId)),
-      Hlc(linkClock.wallMs, linkClock.counter, host.deviceNodeId),
-      reason: 'the removal becomes the device\'s own, but it keeps the clock '
-          'it is about: a later assignment has to beat that clock',
+      linkClock,
+      reason: 'the removal keeps the clock it is about, whole: it stays where '
+          'it is, and a later assignment has to beat that clock',
     );
   });
 
@@ -330,6 +331,9 @@ void main() {
     host.localChangeListener = bridge.onLocalChanges;
 
     final linkClock = await seedLinkedTag(device);
+    expect(linkClock.memberIdHex, host.deviceNodeId,
+        reason: 'the link is the device\'s own: the assignment was handed back '
+            'and re-stamped under the device node id');
     device.wall.advance();
     await device.domain.capturing(() async {
       await device.domain.tagDao
@@ -340,12 +344,72 @@ void main() {
     final removals =
         changes.where((change) => change.tombstone != null).toList();
     expect(removals, hasLength(1),
-        reason: 'the removal is the device\'s own state now: the rebuild from '
-            'the op log and the upload both look for the device node id');
+        reason: 'the removal is about the link, and the link is the device\'s '
+            'own state: the rebuild from the op log and the upload both look '
+            'for the device node id');
     final tombstone = removals.single.tombstone!;
     expect(tombstone.wallMs, linkClock.wallMs);
     expect(tombstone.counter, linkClock.counter);
     expect(tombstone.memberIdHex, host.deviceNodeId);
+  });
+
+  test('a removal handed back keeps hiding a link another member wrote',
+      () async {
+    final device = await openDeviceSignedInAs(_memberIdHex);
+    final host = device.host!;
+
+    final bridge = WorkspaceRoutingOpCapture()
+      ..onChangesLeftUnauthored = host.restampUnauthoredClocksAsDevice
+      ..onChangeAuthoredOrRefused = host.forgetUnauthored;
+    bridge.unbind();
+    host.localChangeListener = bridge.onLocalChanges;
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeA, title: 'First', userId: _userId);
+    await device.domain.tagDao.upsertTag(TagsCompanion(
+      id: const Value(_tagId),
+      name: const Value('Folder'),
+      type: const Value('project'),
+      userId: const Value(_userId),
+    ));
+
+    // A peer filed the link. Its member id sorts above the device\'s own node
+    // id, so a removal moved onto the node id would fall below the link it
+    // hides, and the link would be live again.
+    final linkClock = Hlc(device.wall.nowMs, 2, 'f' * 32);
+    await host.applyRemote('peer', [
+      Change(
+        collection: todoTagsCollection,
+        entityId: todoTagIdFor(_outcomeA, _tagId),
+        fields: {
+          'todo_id': ClockedValue(_outcomeA, linkClock),
+          'tag_id': ClockedValue(_tagId, linkClock),
+          'user_id': ClockedValue(_userId, linkClock),
+        },
+      ),
+    ]);
+
+    // The device removes the link, re-asserted at the clock of the link it
+    // removes, and the bridge cannot author it.
+    device.wall.advance();
+    await device.domain.capturing(() async {
+      await device.domain.tagDao
+          .unassignTag(_outcomeA, _tagId, reassertAt: linkClock);
+    });
+
+    expect(await recordsOf(device), isEmpty,
+        reason: 'the change will never be authored, so it needs no record');
+    expect(
+      await tombstoneClockOf(
+          device, todoTagsCollection, todoTagIdFor(_outcomeA, _tagId)),
+      linkClock,
+      reason: 'the removal keeps the clock it is about, whole: the link\'s own',
+    );
+
+    final view = CollectionRegistry(device.sync).register(todoTagsCollection);
+    expect(await view.readEntity(todoTagIdFor(_outcomeA, _tagId)), isNull,
+        reason: 'the link stays hidden: the removal is at the link\'s own '
+            'clock, so no member id lifts the link over it');
   });
 
   test('a change from applyRemote leaves no record', () async {

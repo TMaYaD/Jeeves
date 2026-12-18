@@ -575,12 +575,21 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// is left alone. The value, the wall time and the counter do not change, so
   /// nothing is projected.
   ///
-  /// A removal re-asserted at an earlier clock is re-stamped at that clock,
-  /// not at the stamp that made it: the removal is about the link that clock
-  /// names, and the clock it keeps is the one a later assignment has to beat.
-  /// Only the member id changes, so the removal becomes the device's own
-  /// state — for the rebuild from the op log and for the upload — while it
-  /// stays about the link it removes.
+  /// A removal re-asserted at an earlier clock keeps that clock whole. The
+  /// removal and the link it removes are two views of one clock, and the
+  /// member id is the tie-breaker between them: the link's own field clocks
+  /// carry the member that made the link, and the removal carries the same
+  /// clock. Moving the removal onto the device node id would leave a link
+  /// written by a member whose id sorts above the node id newer than the
+  /// removal — the link would be live again, and two links of a kind that only
+  /// one of them may have. So the removal stays where it is, and only the
+  /// record goes: every Device that holds both links makes the same repair and
+  /// authors its own removal.
+  ///
+  /// For the same reason a field clock that a tombstone at that same clock
+  /// hides does not move either: the removal and the fields it hides are one
+  /// clock, and a field moved off it onto the device node id could sort above
+  /// the removal that keeps it down.
   ///
   /// Called from inside a drain: it opens its own sync-store transaction and
   /// never goes through [drain].
@@ -594,14 +603,13 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     if (foreign.isEmpty) return;
     await _sync.transaction(() async {
       for (final entry in foreign) {
-        await _sync.customStatement(
-          'UPDATE field_clocks SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
-          'AND wall_ms = ? AND counter = ? AND member_id_hex = ?',
-          [node, entry.collection, entry.entityId, entry.clock.wallMs,
-              entry.clock.counter, entry.clock.memberIdHex],
-        );
+        // The tombstone of a plain removal is the change's own clock: it moves
+        // with the change, and the removal becomes the device's own state. A
+        // removal re-asserted at the clock of the link it removes carries the
+        // link's clock instead, which is not its own: that clock names the
+        // member that made the link, and the removal keeps it whole.
         final tombstone = entry.tombstoneClock;
-        if (tombstone != null) {
+        if (tombstone != null && tombstone == entry.clock) {
           await _sync.customStatement(
             'UPDATE row_tombstones SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
             'AND wall_ms = ? AND counter = ? AND member_id_hex = ?',
@@ -609,6 +617,23 @@ class SyncHostService implements SyncHost, OutboxDrainer {
                 tombstone.counter, tombstone.memberIdHex],
           );
         }
+        // The fields the change wrote move to the device node id, unless a
+        // tombstone at that same clock hides them: the removal and the fields
+        // it hides are one clock, and the member id is the tie-breaker between
+        // them. The tombstone above moves first, so the fields of a plain
+        // removal move with it.
+        await _sync.customStatement(
+          'UPDATE field_clocks SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
+          'AND wall_ms = ? AND counter = ? AND member_id_hex = ? '
+          'AND NOT EXISTS (SELECT 1 FROM row_tombstones t '
+          'WHERE t.collection = field_clocks.collection '
+          'AND t.entity_id = field_clocks.entity_id '
+          'AND t.wall_ms = field_clocks.wall_ms '
+          'AND t.counter = field_clocks.counter '
+          'AND t.member_id_hex = field_clocks.member_id_hex)',
+          [node, entry.collection, entry.entityId, entry.clock.wallMs,
+              entry.clock.counter, entry.clock.memberIdHex],
+        );
         // The change is the device's own now, so it no longer needs an op to be
         // authored: its record leaves with the re-stamp, in the same
         // transaction.

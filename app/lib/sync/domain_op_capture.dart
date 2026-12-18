@@ -561,9 +561,9 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
             entityId: op.entityId,
             clock: op.clock!,
             // A removal re-asserted at an earlier clock is about the link that
-            // clock names, so the removal's own clock travels with it: the
-            // host re-stamps the removal under the device id, and the clock it
-            // keeps is the one the removal is about.
+            // clock names, so the clock it is about travels with it: the host
+            // reads it to tell such a removal from a plain one, whose clock is
+            // its own.
             tombstoneClock: op.reassertedTombstoneClock ??
                 (op.tombstone ? op.clock! : null),
           ),
