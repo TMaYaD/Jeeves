@@ -1276,9 +1276,11 @@ void main() {
       expect(byTask['mine'], 'rollover',
           reason: 'the closing session\'s own next-Settled Outcome still '
               'carries over; deriving from the rival would drop it');
-      expect(byTask['theirs'], isNull,
+      expect(byTask['theirs'], 'leave',
           reason: 'a Settlement reached in another session must not mint a '
-              'Disposition against this one');
+              'Disposition against this one; the close leaves the Plan '
+              'member the review said nothing about with the same leave '
+              'Disposition it gives any undecided Plan member');
     });
   });
 
