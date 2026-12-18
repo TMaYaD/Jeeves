@@ -541,9 +541,16 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       final end = mark.endedAt ?? at;
       if (end.isAfter(last)) last = end;
     }
-    _windowStart = DateTime(first.year, first.month, first.day, first.hour);
-    final endsOnTheHour = last.minute == 0 && last.second == 0;
-    _windowEnd = DateTime(last.year, last.month, last.day, last.hour)
+    // The hour lines are the phone's hours, whichever kind of DateTime the
+    // window starts from: a UTC instant is read on the local clock, so the
+    // lines sit on the hours the user sees.
+    final localFirst = first.toLocal();
+    final localLast = last.toLocal();
+    _windowStart = DateTime(
+        localFirst.year, localFirst.month, localFirst.day, localFirst.hour);
+    final endsOnTheHour = localLast.minute == 0 && localLast.second == 0;
+    _windowEnd = DateTime(
+            localLast.year, localLast.month, localLast.day, localLast.hour)
         .add(Duration(hours: endsOnTheHour ? 0 : 1));
   }
 

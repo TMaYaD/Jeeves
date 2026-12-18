@@ -19,16 +19,26 @@
 # When a test genuinely outgrows this, make it do less work — see
 # docs/TESTING.md for the two that were fixed that way.
 #
-# Note this cannot rescue a hung isolate. A test blocked on real I/O inside
-# `FakeAsync` never lets any timeout fire, whatever it is set to. Awaiting a
-# single-subscription stream controller's `close()` is such a block when the
-# done event cannot arrive: no listener, or a paused subscription, as
+# `flutter_test_config.dart` hands this budget to the binding, because
+# `testWidgets` would otherwise carry Flutter's own ten-minute default and an
+# explicit test-level timeout beats this file.
+#
+# The budget ends a test that is blocked, but it does not make the wait cheap.
+# A body that waits on real I/O inside `FakeAsync` waits for a microtask flush
+# that never comes: the round trip finishes in the event loop, but its
+# continuation is queued in the fake zone, where only a `pump()` or a finished
+# `runAsync` block drains it. The test then fails when the budget expires, a
+# minute later, and the file carries on to the next test — so one such wait
+# still costs that minute.
+# Awaiting a single-subscription stream controller's `close()` is such a block
+# when the done event cannot arrive: no listener, or a paused subscription, as
 # Riverpod leaves it when the last listener goes. A cancelled subscription
 # completes that future at once. Await it inside the `runAsync` block that
-# disposes the container: the fake zone's microtask queue is flushed only by
-# a `pump()` or by a `runAsync` block finishing, so a body that resumes
-# outside one of them waits for a flush that never comes, and the whole
-# `flutter test` step hangs until the CI job is cancelled.
+# disposes the container.
+#
+# The budget is armed per test, so it ends a blocked body or a blocked
+# `tearDown`, and nothing else: a file that hangs outside a test is not
+# covered by it.
 timeout: 60s
 
 # The startup measurement (GitHub #1069). It runs on purpose, on the builder,
