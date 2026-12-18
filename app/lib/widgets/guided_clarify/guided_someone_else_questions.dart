@@ -138,7 +138,11 @@ class GuidedFollowUpQuestion extends StatelessWidget {
   final ValueChanged<DateTime?> onAnswer;
 
   Future<void> _pickDate(BuildContext context) async {
-    final first = DateTime(planningDay.year, planningDay.month, planningDay.day);
+    final first = DateTime(
+      planningDay.year,
+      planningDay.month,
+      planningDay.day,
+    );
     final picked = await showDatePicker(
       context: context,
       initialDate: first.add(const Duration(days: 1)),
@@ -157,27 +161,33 @@ class GuidedFollowUpQuestion extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('When do you want to follow up?', style: theme.textTheme.titleLarge),
+        Text(
+          'When do you want to follow up?',
+          style: theme.textTheme.titleLarge,
+        ),
         const SizedBox(height: 4),
-        Text('“$quote” comes back to you then.', style: theme.textTheme.bodySmall),
+        Text(
+          '“$quote” comes back to you then.',
+          style: theme.textTheme.bodySmall,
+        ),
         const SizedBox(height: 16),
         for (final option in followUpOptions(planningDay))
           GuidedChoiceRow(
             key: Key('guided_follow_up_${option.label}'),
-              icon: Icons.notifications_none,
+            icon: Icons.notifications_none,
             label: option.label,
             subtitle: loc.formatMediumDate(option.date),
             onTap: () => onAnswer(option.date),
           ),
         GuidedChoiceRow(
           key: const Key('guided_follow_up_pick'),
-            icon: Icons.calendar_today_outlined,
+          icon: Icons.calendar_today_outlined,
           label: 'Pick a date',
           onTap: () => _pickDate(context),
         ),
         GuidedChoiceRow(
           key: const Key('guided_follow_up_none'),
-            icon: Icons.notifications_off_outlined,
+          icon: Icons.notifications_off_outlined,
           label: "Don't remind me",
           onTap: () => onAnswer(null),
         ),

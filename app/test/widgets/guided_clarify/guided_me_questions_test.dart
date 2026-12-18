@@ -35,10 +35,7 @@ void main() {
 
   /// Mounts the flow at S5 for a Capture whose Outcome is already answered.
   /// Thursday 17 December 2026, after the default planning time.
-  Future<void> mountAtRightNow(
-    WidgetTester tester, {
-    DateTime? now,
-  }) async {
+  Future<void> mountAtRightNow(WidgetTester tester, {DateTime? now}) async {
     final ts = DateTime.now();
     await db.captureDao.insertCapture(
       CapturesCompanion(
@@ -112,12 +109,15 @@ void main() {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    expect(find.text('How long will this take, and how much energy will it need?'),
-        findsOneWidget);
+    expect(
+      find.text('How long will this take, and how much energy will it need?'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('S6 rows carry their dates, counted from the planning day',
-      (tester) async {
+  testWidgets('S6 rows carry their dates, counted from the planning day', (
+    tester,
+  ) async {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_later')));
     await tester.pump();
@@ -133,8 +133,9 @@ void main() {
     expect(state.answers.deferDate, DateTime(2026, 12, 18));
   });
 
-  testWidgets('S6 before the planning time counts from yesterday',
-      (tester) async {
+  testWidgets('S6 before the planning time counts from yesterday', (
+    tester,
+  ) async {
     await mountAtRightNow(tester, now: DateTime(2026, 12, 17, 3));
     await tester.tap(find.byKey(const Key('guided_when_later')));
     await tester.pump();
@@ -182,8 +183,9 @@ void main() {
     expect(state.answers.time, isA<TimeWindowDraft>());
   });
 
-  testWidgets('S7 with "It also needs a place" asks the place next',
-      (tester) async {
+  testWidgets('S7 with "It also needs a place" asks the place next', (
+    tester,
+  ) async {
     await db.timeWindowDao.createTimeWindow(
       name: 'Office hours',
       hours: {
@@ -255,9 +257,9 @@ void main() {
     expect(state.answers.energyLevel, 'low');
   });
 
-  testWidgets(
-      'scaffold #1383: S9 Continue goes straight to Anything to add',
-      (tester) async {
+  testWidgets('scaffold #1383: S9 Continue goes straight to Anything to add', (
+    tester,
+  ) async {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
@@ -266,17 +268,19 @@ void main() {
     expect((await leave(tester)).current, GuidedQuestion.anythingToAdd);
   });
 
-  testWidgets('choosing a different S5 branch clears the old branch\'s answers',
-      (tester) async {
-    await mountAtRightNow(tester);
-    await tester.tap(find.byKey(const Key('guided_when_later')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_defer_someday')));
-    await tester.pump();
-    // Back to S5 (two questions), then a different branch.
-    final state = await leave(tester);
-    expect(state.answers.someday, isTrue);
-    final back = state.back().back();
-    expect(back.current, GuidedQuestion.rightNow);
-  });
+  testWidgets(
+    'choosing a different S5 branch clears the old branch\'s answers',
+    (tester) async {
+      await mountAtRightNow(tester);
+      await tester.tap(find.byKey(const Key('guided_when_later')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('guided_defer_someday')));
+      await tester.pump();
+      // Back to S5 (two questions), then a different branch.
+      final state = await leave(tester);
+      expect(state.answers.someday, isTrue);
+      final back = state.back().back();
+      expect(back.current, GuidedQuestion.rightNow);
+    },
+  );
 }

@@ -84,8 +84,9 @@ void main() {
     return container;
   }
 
-  testWidgets('S2 starts empty and Continue waits for an outcome',
-      (tester) async {
+  testWidgets('S2 starts empty and Continue waits for an outcome', (
+    tester,
+  ) async {
     await insertCapture();
     await mount(tester);
     expect(find.text("What's the expected outcome?"), findsOneWidget);
@@ -126,8 +127,9 @@ void main() {
     expect(find.text('“Call the broker”'), findsOneWidget);
   });
 
-  testWidgets('S4 quotes the outcome when there is no next action',
-      (tester) async {
+  testWidgets('S4 quotes the outcome when there is no next action', (
+    tester,
+  ) async {
     await insertCapture();
     await mount(tester);
     await tester.enterText(
@@ -176,8 +178,9 @@ void main() {
     expect(find.text('Insurance renewed'), findsOneWidget);
   });
 
-  testWidgets('S3 shows each match with its next action; Cancel stays on S3',
-      (tester) async {
+  testWidgets('S3 shows each match with its next action; Cancel stays on S3', (
+    tester,
+  ) async {
     await insertCapture();
     await db.todoDao.insertOutcome(
       id: 'o1',
@@ -211,8 +214,9 @@ void main() {
     expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNull);
   });
 
-  testWidgets('S3 pick then Save adds the Capture to the Outcome',
-      (tester) async {
+  testWidgets('S3 pick then Save adds the Capture to the Outcome', (
+    tester,
+  ) async {
     await insertCapture();
     await db.todoDao.insertOutcome(
       id: 'o1',
@@ -241,29 +245,42 @@ void main() {
     expect((await db.captureDao.getCapture('c1'))!.title, 'buy insurance');
   });
 
-  testWidgets('scaffold #1385: S2 offers no Add another outcome link',
-      (tester) async {
+  testWidgets('scaffold #1385: S2 offers no Add another outcome link', (
+    tester,
+  ) async {
     await insertCapture();
     await mount(tester);
     expect(find.text('Add another outcome'), findsNothing);
   });
-  testWidgets('review: Back from S2 preserves unsubmitted text', (tester) async {
+  testWidgets('review: Back from S2 preserves unsubmitted text', (
+    tester,
+  ) async {
     await insertCapture();
     final container = await mount(tester);
-    await tester.enterText(find.byKey(const Key('guided_outcome_field')), 'Insurance renewed');
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Insurance renewed',
+    );
     expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_s1_something')));
     await tester.pump();
-    final field = tester.widget<TextField>(find.byKey(const Key('guided_outcome_field')));
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('guided_outcome_field')),
+    );
     expect(field.controller!.text, 'Insurance renewed');
   });
 
-  testWidgets('review: Someday then Back to Someone else files Waiting For', (tester) async {
+  testWidgets('review: Someday then Back to Someone else files Waiting For', (
+    tester,
+  ) async {
     await insertCapture();
     await db.tagDao.createPersonTag('Sam', 'local');
     final container = await mount(tester);
-    await tester.enterText(find.byKey(const Key('guided_outcome_field')), 'Insurance renewed');
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Insurance renewed',
+    );
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -285,14 +302,17 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_follow_up_none')));
     await _settle(tester);
-    final filing = tester.widget<GuidedFilingQuestion>(find.byType(GuidedFilingQuestion));
+    final filing = tester.widget<GuidedFilingQuestion>(
+      find.byType(GuidedFilingQuestion),
+    );
     expect(filing.toSomeday, isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 31));
   });
 
-  testWidgets('review: leaving S2 and remounting keeps unsubmitted text',
-      (tester) async {
+  testWidgets('review: leaving S2 and remounting keeps unsubmitted text', (
+    tester,
+  ) async {
     await insertCapture();
     final retention = ClarifyRetention();
     await mount(tester, retention: retention);
@@ -316,8 +336,9 @@ void main() {
     expect(next.controller!.text, 'Call the broker');
   });
 
-  testWidgets('the copy button puts the Capture text into the outcome field',
-      (tester) async {
+  testWidgets('the copy button puts the Capture text into the outcome field', (
+    tester,
+  ) async {
     await insertCapture();
     await mount(tester);
     expect(
@@ -338,8 +359,9 @@ void main() {
     );
   });
 
-  testWidgets('every choice row and action button carries an icon',
-      (tester) async {
+  testWidgets('every choice row and action button carries an icon', (
+    tester,
+  ) async {
     await insertCapture();
     await mount(tester, tapSomethingNeedsDoing: false);
     for (final key in [
@@ -348,10 +370,7 @@ void main() {
       'guided_s1_discard',
     ]) {
       expect(
-        find.descendant(
-          of: find.byKey(Key(key)),
-          matching: find.byType(Icon),
-        ),
+        find.descendant(of: find.byKey(Key(key)), matching: find.byType(Icon)),
         findsOneWidget,
         reason: key,
       );
@@ -365,10 +384,7 @@ void main() {
       'guided_continue',
     ]) {
       expect(
-        find.descendant(
-          of: find.byKey(Key(key)),
-          matching: find.byType(Icon),
-        ),
+        find.descendant(of: find.byKey(Key(key)), matching: find.byType(Icon)),
         findsOneWidget,
         reason: key,
       );

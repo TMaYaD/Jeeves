@@ -18,7 +18,12 @@ import 'guided_clarify.dart' show GuidedChoiceRow;
 import 'guided_clarify_dates.dart';
 import 'guided_clarify_flow.dart';
 
-Widget _heading(BuildContext context, String text, {String? sub, String? quote}) {
+Widget _heading(
+  BuildContext context,
+  String text, {
+  String? sub,
+  String? quote,
+}) {
   final theme = Theme.of(context);
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,26 +64,26 @@ class GuidedRightNowQuestion extends StatelessWidget {
         _heading(context, 'Can it be done right now?', quote: quote),
         GuidedChoiceRow(
           key: const Key('guided_when_now'),
-            icon: Icons.bolt_outlined,
+          icon: Icons.bolt_outlined,
           label: 'Yes',
           highlighted: true,
           onTap: () => onAnswer(GuidedWhen.now),
         ),
         GuidedChoiceRow(
           key: const Key('guided_when_later'),
-            icon: Icons.schedule,
+          icon: Icons.schedule,
           label: "Yes, but I'll do it later",
           onTap: () => onAnswer(GuidedWhen.later),
         ),
         GuidedChoiceRow(
           key: const Key('guided_when_time'),
-            icon: Icons.hourglass_empty,
+          icon: Icons.hourglass_empty,
           label: 'It has to wait for a certain time',
           onTap: () => onAnswer(GuidedWhen.certainTime),
         ),
         GuidedChoiceRow(
           key: const Key('guided_when_place'),
-            icon: Icons.place_outlined,
+          icon: Icons.place_outlined,
           label: 'It has to happen somewhere else',
           onTap: () => onAnswer(GuidedWhen.elsewhere),
         ),
@@ -103,7 +108,11 @@ class GuidedDeferQuestion extends StatelessWidget {
   // SCAFFOLD(#1384): no "Later today" row on S6. Remove when #1384 lands.
 
   Future<void> _pickDate(BuildContext context) async {
-    final first = DateTime(planningDay.year, planningDay.month, planningDay.day);
+    final first = DateTime(
+      planningDay.year,
+      planningDay.month,
+      planningDay.day,
+    );
     final picked = await showDatePicker(
       context: context,
       initialDate: first.add(const Duration(days: 1)),
@@ -126,21 +135,21 @@ class GuidedDeferQuestion extends StatelessWidget {
         for (final option in deferOptions(planningDay))
           GuidedChoiceRow(
             key: Key('guided_defer_${option.label}'),
-              icon: _deferIcon(option.label),
+            icon: _deferIcon(option.label),
             label: option.label,
             subtitle: _shortDate(context, option.date),
             onTap: () => onDate(option.date),
           ),
         GuidedChoiceRow(
           key: const Key('guided_defer_pick'),
-            icon: Icons.calendar_today_outlined,
+          icon: Icons.calendar_today_outlined,
           label: 'Pick a date',
           onTap: () => _pickDate(context),
         ),
         GuidedChoiceRow(
           key: const Key('guided_defer_someday'),
-            icon: Icons.star_outline,
-            iconColor: Colors.purple,
+          icon: Icons.star_outline,
+          iconColor: Colors.purple,
           label: 'Someday',
           onTap: onSomeday,
         ),
@@ -173,14 +182,14 @@ class GuidedTimeQuestion extends ConsumerWidget {
         for (final window in windows)
           GuidedChoiceRow(
             key: Key('guided_window_${window.id}'),
-              icon: Icons.access_time,
+            icon: Icons.access_time,
             label: window.name,
             highlighted: time is TimeWindowDraft && time.windowId == window.id,
             onTap: () => onPicked(TimeWindowDraft(window.id)),
           ),
         GuidedChoiceRow(
           key: const Key('guided_time_other'),
-            icon: Icons.calendar_today_outlined,
+          icon: Icons.calendar_today_outlined,
           label: 'From a date, or other hours',
           onTap: () async {
             final choice = await showTimeContextSheet(
@@ -228,20 +237,17 @@ class GuidedPlaceQuestion extends ConsumerWidget {
         for (final named in places)
           GuidedChoiceRow(
             key: Key('guided_place_${named.id}'),
-              icon: Icons.place_outlined,
+            icon: Icons.place_outlined,
             label: named.name,
             highlighted: place is NamedPlaceDraft && place.placeId == named.id,
             onTap: () => onPicked(NamedPlaceDraft(named.id, named.name)),
           ),
         GuidedChoiceRow(
           key: const Key('guided_place_new'),
-            icon: Icons.add_location_alt_outlined,
+          icon: Icons.add_location_alt_outlined,
           label: 'Somewhere new',
           onTap: () async {
-            final choice = await showPlacePickerSheet(
-              context,
-              canClear: false,
-            );
+            final choice = await showPlacePickerSheet(context, canClear: false);
             if (!context.mounted) return;
             switch (choice) {
               case NamedPlaceDraft():

@@ -155,10 +155,8 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
                   const SizedBox(height: 8),
                   ProjectPickerWidget(
                     currentTag: projects.isEmpty ? null : projects.first,
-                    onAssign: (t) => update([
-                      ..._tags.where((x) => x.type != 'project'),
-                      t,
-                    ]),
+                    onAssign: (t) =>
+                        update([..._tags.where((x) => x.type != 'project'), t]),
                     onClear: () =>
                         update([..._tags.where((x) => x.type != 'project')]),
                   ),
@@ -167,10 +165,8 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
                   const SizedBox(height: 8),
                   ContextTagPickerWidget(
                     assignedTags: contexts,
-                    onAssign: (t) => update([
-                      ..._tags.where((x) => x.id != t.id),
-                      t,
-                    ]),
+                    onAssign: (t) =>
+                        update([..._tags.where((x) => x.id != t.id), t]),
                     onRemove: (t) =>
                         update([..._tags.where((x) => x.id != t.id)]),
                   ),

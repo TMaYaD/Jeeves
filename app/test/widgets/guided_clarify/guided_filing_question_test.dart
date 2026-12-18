@@ -118,8 +118,9 @@ void main() {
     expect(find.byKey(const Key('guided_row_sublist')), findsNothing);
   });
 
-  testWidgets('File it on Next files the Outcome and its Action',
-      (tester) async {
+  testWidgets('File it on Next files the Outcome and its Action', (
+    tester,
+  ) async {
     await mountAtFiling(tester, next);
     await fileIt(tester, 'Filed to Next Action');
     expect(routed, [ProcessAction.next]);
@@ -170,8 +171,9 @@ void main() {
     expect((await db.select(db.todos).get()).single.intent, 'maybe');
   });
 
-  testWidgets('a Sublist row appears on Someday when a Sublist exists',
-      (tester) async {
+  testWidgets('a Sublist row appears on Someday when a Sublist exists', (
+    tester,
+  ) async {
     await db.tagDao.upsertTag(
       const TagsCompanion(
         id: Value('sub1'),
@@ -200,8 +202,10 @@ void main() {
     await _settle(tester);
     expect(find.text('High'), findsWidgets);
     await fileIt(tester, 'Filed to Next Action');
-    expect((await db.select(db.todos).get()).single.priority,
-        OutcomePriority.high.storedRank);
+    expect(
+      (await db.select(db.todos).get()).single.priority,
+      OutcomePriority.high.storedRank,
+    );
   });
 
   testWidgets('leaving S14 without filing writes nothing', (tester) async {
@@ -214,8 +218,9 @@ void main() {
     expect(routed, isEmpty);
   });
 
-  testWidgets('a Capture deleted before File it shows the missing state',
-      (tester) async {
+  testWidgets('a Capture deleted before File it shows the missing state', (
+    tester,
+  ) async {
     await mountAtFiling(tester, next);
     await (db.delete(db.captures)..where((c) => c.id.equals('c1'))).go();
     await _settle(tester);

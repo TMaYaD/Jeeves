@@ -25,6 +25,7 @@ class GuidedOutcomeQuestion extends StatefulWidget {
 
   /// Called with the answers updated by this screen.
   final ValueChanged<GuidedClarifyAnswers> onContinue;
+
   /// Called with what was typed so far, so Back from S3 finds it again.
   final ValueChanged<GuidedClarifyAnswers> onAlreadyHaveThisOne;
 
@@ -241,14 +242,14 @@ class GuidedWhoQuestion extends StatelessWidget {
         const SizedBox(height: 16),
         GuidedChoiceRow(
           key: const Key('guided_who_me'),
-            icon: Icons.person_outline,
+          icon: Icons.person_outline,
           label: 'Me',
           highlighted: true,
           onTap: () => onAnswer(GuidedWho.me),
         ),
         GuidedChoiceRow(
           key: const Key('guided_who_someone_else'),
-            icon: Icons.group_outlined,
+          icon: Icons.group_outlined,
           label: 'Someone else',
           onTap: () => onAnswer(GuidedWho.someoneElse),
         ),

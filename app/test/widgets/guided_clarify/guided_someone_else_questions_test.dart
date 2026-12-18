@@ -110,8 +110,9 @@ void main() {
     expect(continueButton(tester).onPressed, isNotNull);
   });
 
-  testWidgets('several people can be chosen and Back keeps them',
-      (tester) async {
+  testWidgets('several people can be chosen and Back keeps them', (
+    tester,
+  ) async {
     final sam = await db.tagDao.createPersonTag('Sam', 'local');
     final alex = await db.tagDao.createPersonTag('Alex', 'local');
     final container = await mountAtWho(tester);
@@ -129,8 +130,9 @@ void main() {
     expect(state.answers.personTagIds, [sam, alex]);
   });
 
-  testWidgets('a person the Capture was tagged with is preselected once',
-      (tester) async {
+  testWidgets('a person the Capture was tagged with is preselected once', (
+    tester,
+  ) async {
     final sam = await db.tagDao.createPersonTag('Sam', 'local');
     await db.captureDao.assignTagHint('c1', sam, 'local');
     await mountAtWho(tester);
@@ -163,8 +165,10 @@ void main() {
           personTagIds: ['p1'],
         ),
       );
-      expect(find.text('“Ask for a quote” comes back to you then.'),
-          findsOneWidget);
+      expect(
+        find.text('“Ask for a quote” comes back to you then.'),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(Key('guided_follow_up_${row.$1}')));
       await tester.pump();
       final state = await leave(tester);

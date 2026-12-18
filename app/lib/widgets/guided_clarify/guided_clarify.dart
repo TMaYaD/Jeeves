@@ -246,11 +246,12 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   /// when the read failed and the picker must not open.
   Future<bool> _loadLinkedOutcomes() async {
     try {
-      final linked = (await ref
-              .read(databaseProvider)
-              .captureDao
-              .outcomeIdsForCapture(widget.captureId))
-          .toSet();
+      final linked =
+          (await ref
+                  .read(databaseProvider)
+                  .captureDao
+                  .outcomeIdsForCapture(widget.captureId))
+              .toSet();
       if (mounted) setState(() => _linkedOutcomeIds = linked);
       return true;
     } catch (_) {
@@ -366,10 +367,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           ),
         );
       case GuidedQuestion.rightNow:
-        return GuidedRightNowQuestion(
-          quote: _quote,
-          onAnswer: _answerRightNow,
-        );
+        return GuidedRightNowQuestion(quote: _quote, onAnswer: _answerRightNow);
       case GuidedQuestion.deferUntil:
         return GuidedDeferQuestion(
           planningDay: _planningDay(),
@@ -641,7 +639,7 @@ class _SomethingToDo extends StatelessWidget {
         const SizedBox(height: 16),
         GuidedChoiceRow(
           key: const Key('guided_s1_something'),
-            icon: Icons.bolt_outlined,
+          icon: Icons.bolt_outlined,
           label: 'Yes, something needs doing',
           highlighted: true,
           onTap: busy ? null : onYes,
@@ -649,7 +647,7 @@ class _SomethingToDo extends StatelessWidget {
         if (canMakeHabit)
           GuidedChoiceRow(
             key: const Key('guided_s1_habit'),
-              icon: Icons.repeat,
+            icon: Icons.repeat,
             label: 'Yes, again and again',
             onTap: busy ? null : onHabit,
           ),
@@ -658,14 +656,14 @@ class _SomethingToDo extends StatelessWidget {
         const SizedBox(height: 8),
         GuidedChoiceRow(
           key: const Key('guided_s1_done'),
-            icon: Icons.check_circle_outline,
+          icon: Icons.check_circle_outline,
           iconColor: Colors.green,
           label: "It's already done",
           onTap: busy ? null : onDone,
         ),
         GuidedChoiceRow(
           key: const Key('guided_s1_discard'),
-            icon: Icons.delete_outline,
+          icon: Icons.delete_outline,
           iconColor: Colors.red,
           label: "It's not worth keeping",
           onTap: busy ? null : onDiscard,

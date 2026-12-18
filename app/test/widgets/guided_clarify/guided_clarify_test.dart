@@ -94,8 +94,9 @@ void main() {
     }
   });
 
-  testWidgets("It's not worth keeping discards and reports trash",
-      (tester) async {
+  testWidgets("It's not worth keeping discards and reports trash", (
+    tester,
+  ) async {
     await insertCapture('c1');
     await mount(tester);
     await tester.tap(find.byKey(const Key('guided_s1_discard')));
@@ -108,8 +109,9 @@ void main() {
     expect(await db.select(db.todos).get(), isEmpty);
   });
 
-  testWidgets("It's already done files to Done with the Capture's own words",
-      (tester) async {
+  testWidgets("It's already done files to Done with the Capture's own words", (
+    tester,
+  ) async {
     await insertCapture('c1');
     await mount(tester, filedDuration: const Duration(seconds: 30));
     await tester.tap(find.byKey(const Key('guided_s1_done')));
@@ -123,8 +125,9 @@ void main() {
     expect(outcome.doneAt, isNotNull);
   });
 
-  testWidgets('tapping the filed screen calls the hook before the timer',
-      (tester) async {
+  testWidgets('tapping the filed screen calls the hook before the timer', (
+    tester,
+  ) async {
     await insertCapture('c1');
     await mount(tester, filedDuration: const Duration(seconds: 30));
     await tester.tap(find.byKey(const Key('guided_s1_discard')));
@@ -135,8 +138,9 @@ void main() {
     expect(actions, [ProcessAction.trash]);
   });
 
-  testWidgets('Yes, again and again: an id files "Made a Habit"',
-      (tester) async {
+  testWidgets('Yes, again and again: an id files "Made a Habit"', (
+    tester,
+  ) async {
     await insertCapture('c1');
     habitToReturn = 'habit-1';
     await mount(tester, filedDuration: const Duration(seconds: 30));
@@ -148,8 +152,9 @@ void main() {
     expect(habits, ['habit-1']);
   });
 
-  testWidgets('a cancelled Habit writes nothing and stays on S1',
-      (tester) async {
+  testWidgets('a cancelled Habit writes nothing and stays on S1', (
+    tester,
+  ) async {
     await insertCapture('c1');
     habitToReturn = null;
     await mount(tester);
@@ -165,8 +170,9 @@ void main() {
     expect(find.byKey(const Key('clarify_subject_missing')), findsOneWidget);
   });
 
-  testWidgets('Back goes one question and false from the first',
-      (tester) async {
+  testWidgets('Back goes one question and false from the first', (
+    tester,
+  ) async {
     await insertCapture('c1');
     final container = await mount(tester);
     final back = container.read(guidedQuestionBackProvider);
@@ -179,8 +185,9 @@ void main() {
     expect(back.tryGoBack(), isFalse);
   });
 
-  testWidgets('leaving partway stashes the question and writes nothing',
-      (tester) async {
+  testWidgets('leaving partway stashes the question and writes nothing', (
+    tester,
+  ) async {
     await insertCapture('c1');
     final retention = ClarifyRetention();
     await mount(tester, retention: retention);
