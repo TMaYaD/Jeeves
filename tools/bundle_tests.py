@@ -23,9 +23,11 @@ nothing else; --record-slow-files rewrites the table from a run's report:
     (IFS=$'\n'; set -f; flutter test --reporter json $bundles > report.json)
     python3 ../tools/bundle_tests.py --record-slow-files report.json
 
-Paths are printed relative to app/, one per line. Each set of bundles has a
-directory named after its contents, so two runs in one checkout at the same
-time either want the same files or do not share any.
+Paths are printed relative to app/, one per line, so a test file whose name
+holds a control character or a line separator stops the whole run, named in
+the error, before any path is printed: rename it and run again. Each set of
+bundles has a directory named after its contents, so two runs in one checkout
+at the same time either want the same files or do not share any.
 """
 
 import argparse
@@ -75,6 +77,11 @@ def plugin_channel_names(app):
     for directory in ("lib", "test"):
         for path in (app / directory).rglob("*.dart"):
             names.update(CHANNEL.findall(path.read_text(encoding="utf-8")))
+    # Each name is written back into the bundle's source as it was read, which
+    # only holds while it has no escapes in it.
+    escaped = sorted(name for name in names if "\\" in name)
+    if escaped:
+        sys.exit(f"bundle_tests: a plugin channel name holds a backslash: {', '.join(escaped)}")
     return sorted(names)
 
 

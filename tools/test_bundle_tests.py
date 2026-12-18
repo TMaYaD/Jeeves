@@ -90,6 +90,7 @@ class BundleTestsTest(unittest.TestCase):
 
         self.assertEqual([self.bundled_files(bundle) for bundle in printed], [["test/a_test.dart"]])
 
+    @unittest.skipIf(sys.platform == "win32", "Windows cannot name a file this way")
     def test_a_path_is_written_into_the_bundle_as_valid_dart(self):
         self.write("test/owner's \"$x\"_test.dart", PLAIN)
 
@@ -146,6 +147,15 @@ class BundleTestsTest(unittest.TestCase):
         bundle, printed_outside = result.stdout.split()
         self.assertEqual(self.bundled_files(bundle), ["test/a_test.dart"])
         self.assertEqual(printed_outside, outside.as_posix())
+
+    def test_a_channel_name_with_an_escape_in_it_is_refused(self):
+        self.write("test/a_test.dart", "const c = MethodChannel('a\\'b');\n" + PLAIN)
+
+        result = self.run_script()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("channel name holds a backslash: a\\", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_a_named_file_that_does_not_exist_is_refused(self):
         result = self.run_script("test/missing_test.dart")
@@ -219,6 +229,7 @@ class BundleTestsTest(unittest.TestCase):
         self.assertEqual(self.bundled_files(bundle), ["test/a_test.dart"])
         self.assertEqual(outside, "../elsewhere_test.dart")
 
+    @unittest.skipIf(sys.platform == "win32", "Windows cannot name a file this way")
     def test_a_name_that_cannot_be_kept_on_one_line_is_refused(self):
         self.write("test/fine_test.dart", PLAIN)
         for name in ("test/a\nb_test.dart", "test/a\rb_test.dart", "test/a\tb_test.dart", "test/a\u2028b_test.dart", "test/a\x85b_test.dart"):
