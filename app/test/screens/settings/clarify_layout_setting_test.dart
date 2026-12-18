@@ -87,6 +87,22 @@ void main() {
       expect(container.read(clarifyLayoutProvider), ClarifyLayout.guided);
     });
 
+    testWidgets('marks only the active layout as selected', (tester) async {
+      await _pumpSettings(tester);
+      await show(tester, ClarifyLayout.guided);
+
+      ListTile tile(ClarifyLayout layout) =>
+          tester.widget<ListTile>(option(layout));
+      expect(tile(ClarifyLayout.guided).selected, isTrue);
+      expect(tile(ClarifyLayout.allOnOneScreen).selected, isFalse);
+
+      await show(tester, ClarifyLayout.allOnOneScreen);
+      await tester.tap(option(ClarifyLayout.allOnOneScreen));
+      await tester.pumpAndSettle();
+      expect(tile(ClarifyLayout.guided).selected, isFalse);
+      expect(tile(ClarifyLayout.allOnOneScreen).selected, isTrue);
+    });
+
     testWidgets('picking All on one screen persists the layout',
         (tester) async {
       final container = await _pumpSettings(tester);

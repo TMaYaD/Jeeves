@@ -1050,6 +1050,8 @@ class _ClarifyLayoutSettings extends ConsumerWidget {
         for (final layout in ClarifyLayout.values)
           ListTile(
             key: Key('clarify_layout_option_${layout.name}'),
+            selected: layout == current,
+            selectedColor: const Color(0xFF374151),
             leading: Icon(
               layout == current
                   ? Icons.radio_button_checked
