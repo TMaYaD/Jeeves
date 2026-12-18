@@ -14,7 +14,7 @@ Part of the sync story in [SYNC.md](SYNC.md). A signed-out device can sync throu
 
 A storage provider that does not report a file's size raises the `folder_size_unknown` alarm: the writer stops with its queue intact, and the alarm resolves when a size is read again.
 
-**Manual Android runbook** (nothing in CI runs the storage channel): on two devices, turn folder sync on in a folder your syncer carries; confirm the files appear in `ops/`; pair each from the other after comparing fingerprints; edit on each and see both converge. Pause the syncer on one, edit, confirm the other has not received it, resume, and check it catches up. Restart and confirm no duplicate records. Replace one segment with an older copy and confirm the alarm shows and clears when it is restored.
+**Manual Android runbook** (nothing in CI runs the storage channel): on two devices, turn folder sync on in a folder your syncer carries; confirm the files appear in `ops/`; pair each from the other after comparing fingerprints; edit on each and see both converge. Pause the syncer on one, edit, confirm the other has not received it, resume, and check it catches up. Restart and confirm no duplicate records. Replace one segment with an older copy and confirm the alarm shows and clears when it is restored. In a storage app that leaves document sizes unset, if one is available, turn folder sync on: the sync-health screen shows the folder-size condition and no rollback alarm, and a second device turning on in that folder sees the same sentence. In a storage app that serves documents through a pipe, confirm records read back.
 
 ## What is asserted, and where
 
