@@ -5,6 +5,9 @@ import 'package:drift/drift.dart';
 import '../../utils/uuid.dart';
 
 import '../../sync/collection_codecs.dart';
+// A removal can be re-asserted at the clock of the link it removes, so the
+// seam needs the clock type in its vocabulary.
+import '../../sync/hlc.dart';
 // The junction family derives its row ids here, so that a plugin which has to
 // name a link — the vault, when a person types a label into a page — reaches
 // the same derivation without the DAO layer. Re-exported so the callers that
@@ -353,10 +356,16 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
 
   /// Unassignment is a tombstone op, never row absence — that is what stops a
   /// replayed or reordered assignment from silently re-attaching the tag.
-  void _tombstoneTodoTag(String todoId, String tagId) {
+  ///
+  /// [reassertAt] names the clock the removal is *about*: the link's own clock,
+  /// for a repair that drops a link rather than a user-initiated unassignment.
+  /// The removal is then re-asserted at that clock rather than at the clock of
+  /// the removal itself, so a later assignment of the same link beats it.
+  void _tombstoneTodoTag(String todoId, String tagId, {Hlc? reassertAt}) {
     attachedDatabase.opCapture.tombstone(
       collection: todoTagsCollection,
       entityId: todoTagIdFor(todoId, tagId),
+      reassertAt: reassertAt,
     );
   }
 
@@ -370,11 +379,19 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// and the bulk Person set in `TodoDao.setPersonTagsForTodo` — tombstones
   /// only the links it found.
   ///
-  Future<void> unassignTag(String todoId, String tagId) async {
+  /// [reassertAt] carries the clock of the link being removed, for a repair
+  /// that drops a link rather than a user-initiated unassignment. Without it
+  /// the removal is stamped with the clock of the removal itself, which is
+  /// what an ordinary unassignment wants: the user means it now.
+  Future<void> unassignTag(
+    String todoId,
+    String tagId, {
+    Hlc? reassertAt,
+  }) async {
     final removed = await (delete(todoTags)
           ..where((jt) => jt.todoId.equals(todoId) & jt.tagId.equals(tagId)))
         .go();
-    if (removed > 0) _tombstoneTodoTag(todoId, tagId);
+    if (removed > 0) _tombstoneTodoTag(todoId, tagId, reassertAt: reassertAt);
   }
 
   void _captureCaptureTag(String captureId, String tagId, String userId) {

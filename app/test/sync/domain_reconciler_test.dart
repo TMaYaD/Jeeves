@@ -20,6 +20,7 @@ import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/domain_projector.dart';
 import 'package:jeeves/sync/domain_reconciler.dart';
+import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/merge_state.dart';
 import 'package:jeeves/sync/reducer.dart';
 import 'package:jeeves/sync/sync_database.dart';
@@ -603,6 +604,12 @@ void main() {
         {for (final op in capture.recorded) op.entityId: op.tombstone},
         {todoTagIdFor('o1', _large): true},
         reason: 'one tombstone on the loser, nothing else, winner not re-asserted',
+      );
+      expect(
+        capture.recorded.single.reassertedTombstoneClock,
+        Hlc(1000, 0, 'aa' * 16),
+        reason: 'the removal carries the clock of the link it removes, so an '
+            'assignment made after that link beats it',
       );
       expect(await tagIds(), {_small, _large});
     });

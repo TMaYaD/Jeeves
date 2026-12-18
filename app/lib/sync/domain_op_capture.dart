@@ -61,6 +61,20 @@ class CapturedOp {
   /// the host. Null for an effect described straight through the seam.
   Hlc? clock;
 
+  /// The clock of the link this removal removes, when the removal is re-asserted
+  /// at an earlier clock rather than stamped with the clock of the removal.
+  ///
+  /// A removal says "this link is gone", and the link's own clock is when it was
+  /// last asserted. A removal stamped with the removing device's *fresh* clock
+  /// would also say "and nothing after this ever happened", burying a later
+  /// assignment made elsewhere while the repair was in flight. So a repair's
+  /// removal carries the link's clock, and the op's own fresh clock says when
+  /// the repair happened.
+  ///
+  /// Null for every other effect, including an ordinary user-initiated
+  /// removal — that one is about the removal, not about an earlier link.
+  Hlc? reassertedTombstoneClock;
+
   @override
   String toString() => tombstone
       ? 'CapturedOp($collection/$entityId, tombstone)'
@@ -132,7 +146,16 @@ abstract interface class DomainOpCapture {
   });
 
   /// Delete `(collection, entityId)` — a tombstone op, never row absence.
-  void tombstone({required String collection, required String entityId});
+  ///
+  /// [reassertAt] names the clock the removal is *about*, for a removal that
+  /// removes a link rather than an entity: the removal is re-asserted at that
+  /// clock, so a later assignment of the same link beats it. Null for an
+  /// ordinary removal, which is stamped with the clock of the removal itself.
+  void tombstone({
+    required String collection,
+    required String entityId,
+    Hlc? reassertAt,
+  });
 
   /// Open a capture scope, returning the token that closes it. Scopes nest;
   /// only the outermost flushes.
@@ -195,7 +218,11 @@ class NoopDomainOpCapture implements DomainOpCapture {
   }) {}
 
   @override
-  void tombstone({required String collection, required String entityId}) {}
+  void tombstone({
+    required String collection,
+    required String entityId,
+    Hlc? reassertAt,
+  }) {}
 
   @override
   CaptureScope beginScope() => _scope;
@@ -300,13 +327,23 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
     final slot = _slotFor(collection, entityId);
     slot.tombstone = false;
     slot.fields.addAll(fields);
+    // A write revives the link, so the net effect is no longer the removal —
+    // and the clock that removal named would bury this write.
+    slot.reassertedTombstoneClock = null;
   }
 
   @override
-  void tombstone({required String collection, required String entityId}) {
+  void tombstone({
+    required String collection,
+    required String entityId,
+    Hlc? reassertAt,
+  }) {
     final slot = _slotFor(collection, entityId);
     slot.tombstone = true;
     slot.fields.clear();
+    // The later tombstone is the net effect, and it replaces the clock an
+    // earlier one named: a plain tombstone says nothing about an earlier clock.
+    slot.reassertedTombstoneClock = reassertAt;
   }
 
   @override
@@ -335,8 +372,11 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
         slot.tombstone = op.tombstone;
         if (op.tombstone) {
           slot.fields.clear();
+          // The clock travels with the tombstone it belongs to.
+          slot.reassertedTombstoneClock = op.reassertedTombstoneClock;
         } else {
           slot.fields.addAll(op.fields);
+          slot.reassertedTombstoneClock = null;
         }
       }
       return;
@@ -371,6 +411,18 @@ class SyncOpCapture extends BufferedDomainOpCapture {
 
   @override
   Future<void> emit(CapturedOp op) async {
+    final reassertAt = op.reassertedTombstoneClock;
+    if (reassertAt != null) {
+      // A removal re-asserted at an earlier clock needs the op class that can
+      // carry that clock beside the op's own — a class-1 op has no room for it.
+      await client.captureReassertedTombstone(
+        collection: op.collection,
+        entityId: op.entityId,
+        tombstoneClock: reassertAt,
+        clock: op.clock,
+      );
+      return;
+    }
     await client.capture(
       collection: op.collection,
       entityId: op.entityId,
@@ -504,7 +556,17 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
     final clocks = <UnauthoredClock>[
       for (final op in ops)
         if (op.clock != null)
-          (collection: op.collection, entityId: op.entityId, clock: op.clock!),
+          (
+            collection: op.collection,
+            entityId: op.entityId,
+            clock: op.clock!,
+            // A removal re-asserted at an earlier clock is about the link that
+            // clock names, so the clock it is about travels with it: the host
+            // reads it to tell such a removal from a plain one, whose clock is
+            // its own.
+            tombstoneClock: op.reassertedTombstoneClock ??
+                (op.tombstone ? op.clock! : null),
+          ),
     ];
     if (sink == null || clocks.isEmpty) return _handBackTail;
     return _handBackTail = _handBackTail.then((_) async {
@@ -617,13 +679,35 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
       return;
     }
     try {
-      await client.capture(
-        collection: op.collection,
-        entityId: op.entityId,
-        fields: op.fields,
-        tombstone: op.tombstone,
-        clock: hostClock,
-      );
+      final reassertAt = op.reassertedTombstoneClock;
+      if (reassertAt != null) {
+        // A removal re-asserted at an earlier clock needs the op class that
+        // can carry that clock beside the op's own — a class-1 op has no room
+        // for it, and a removal stamped with the host's fresh clock would bury
+        // a later assignment.
+        //
+        // The host's stamp is named only when it can carry the removal: an op
+        // whose own clock does not sort after the clock the removal is about
+        // is not a removal of that link. A stamp that cannot is left to the
+        // client, which mints one of its own and advances its clock past the
+        // removal when this device can reach it — the host's stamp was made
+        // when the removal was staged, and this device's wall clock may have
+        // caught up with the removal since.
+        await client.captureReassertedTombstone(
+          collection: op.collection,
+          entityId: op.entityId,
+          tombstoneClock: reassertAt,
+          clock: hostClock != null && reassertAt < hostClock ? hostClock : null,
+        );
+      } else {
+        await client.capture(
+          collection: op.collection,
+          entityId: op.entityId,
+          fields: op.fields,
+          tombstone: op.tombstone,
+          clock: hostClock,
+        );
+      }
     } on SyncRejection {
       // The wire refused the op for good, so no op will ever carry this
       // change: it is settled, and the host's record of it has nothing left to
@@ -647,7 +731,13 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
     final sink = onChangeAuthoredOrRefused;
     if (sink == null) return;
     try {
-      await sink((collection: op.collection, entityId: op.entityId, clock: clock));
+      await sink((
+        collection: op.collection,
+        entityId: op.entityId,
+        clock: clock,
+        // The report forgets the record, which is keyed on the author's clock.
+        tombstoneClock: null,
+      ));
     } on Object catch (error) {
       debugPrint('op-log bridge: reporting a settled change failed — $error');
     }
@@ -661,7 +751,14 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
     for (final change in changes) {
       final op = CapturedOp._(change.collection, change.entityId)
         ..tombstone = change.tombstone != null
-        ..clock = change.highestClock;
+        ..clock = change.authorClock;
+      if (change.stampedAt != null) {
+        // The change carries a stamp of its own, so it carries a clock older
+        // than that stamp: a removal re-asserted at the clock of the link it
+        // removes. The tombstone is that clock, and the stamp is when this
+        // device made the removal.
+        op.reassertedTombstoneClock = change.tombstone;
+      }
       if (!op.tombstone) {
         for (final entry in change.fields.entries) {
           op.fields[entry.key] = entry.value.value;

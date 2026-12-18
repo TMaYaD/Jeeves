@@ -719,6 +719,120 @@ class SyncClient {
     return opId;
   }
 
+  /// Author a removal that is re-asserted at the clock of the link it removes.
+  ///
+  /// A repair that drops a link must not stamp the removal with *now*. The
+  /// removal says "this link is gone", and the link's own clock is when it was
+  /// last asserted — so a removal stamped with the repairer's fresh clock would
+  /// also say "and nothing after this ever happened", burying a later
+  /// assignment made on another device while the repair was in flight.
+  ///
+  /// So the removal carries two clocks: the op's own fresh clock (when this
+  /// repair happened) and the removed link's clock (what the removal is
+  /// about). A class-4 op is what can carry both — `tombstone_hlc` is the field
+  /// a class-1 op has no room for, and [guardOpClassShape] fences it to class 4
+  /// so the format stays unambiguous.
+  ///
+  /// **The tombstone clock must be strictly older than the op's own.** A
+  /// removal re-asserted at its own clock or later claims no history at all, so
+  /// it is refused rather than authored. The receivers' guards check only the
+  /// op-level clock, so the author is the one place that stops a re-asserted
+  /// clock from being newer than the op that carries it.
+  ///
+  /// **A refusal here is settled, not repeated.** A removal about a clock
+  /// beyond the reducer's skew bound has no stamp this device can mint that
+  /// sorts after it — the clock is in the future of this device, and a stamp
+  /// past it would be refused by the very reducer that would apply it — so no
+  /// op carries that removal from this device while that clock is out of
+  /// reach. That is refused for good, as a [SyncRejection], so the op-log
+  /// bridge settles the change instead of meeting the same failure on every
+  /// start. The removal stays in the merge state at the link's own clock, so
+  /// the link it removes stays hidden here, and a rebuild from the op log
+  /// carries the removal across: no op carries it, so the log cannot rebuild
+  /// it, and the rebuild would otherwise leave the link live again. Every
+  /// Device that holds both links makes the same repair and authors its own
+  /// removal, which carries the removal to this one. A clock the caller named
+  /// that a stamp of this device's own could have beaten is a mistake rather
+  /// than a fact about the device, and it stays an [ArgumentError].
+  ///
+  /// **When the caller names no clock, this device's own clock is advanced past
+  /// the link's before the stamp is minted.** The link's clock can be ahead of
+  /// this device's clock — it was made by a peer, or before a restart that left
+  /// this device's wall clock behind — and a stamp that sorts before the link
+  /// it removes is not a removal of that link. A floor beyond the reducer's
+  /// skew bound is left alone: a stamp past it would be refused by the very
+  /// reducer that would apply it, and a device that cannot write at all is
+  /// worse than one whose write loses.
+  ///
+  /// [capture]'s discipline to the letter — round-trip the payload through the
+  /// receive path's own codec, run the receive path's own guards, *then* sign —
+  /// with one guard more: [guardOpClassShape] at class 4, so a removal no peer
+  /// would apply is a thrown [SyncRejection] here rather than an op every peer
+  /// quarantines. It does not reconcile, the same as [capture]: a removal
+  /// removes a link, and no domain row is left to duplicate.
+  Future<String> captureReassertedTombstone({
+    required String collection,
+    required String entityId,
+    required Hlc tombstoneClock,
+    Hlc? clock,
+  }) async {
+    final opClock = clock ?? _implicitStampPast(tombstoneClock);
+    if (!(tombstoneClock < opClock)) {
+      if (_clock.canAdvancePastWithinBound(
+        tombstoneClock,
+        skewBoundMs: _reducer.futureSkewBoundMs,
+      )) {
+        throw ArgumentError.value(
+          tombstoneClock,
+          'tombstoneClock',
+          'a removal re-asserted at a clock that is not older than the op\'s own '
+              '($opClock) is not a removal of that link',
+        );
+      }
+      throw SyncRejection(
+        SyncRejectionReason.hlcInTheFuture,
+        'a removal re-asserted at $tombstoneClock has no stamp this device can '
+            'mint that sorts after it',
+      );
+    }
+    final payload = OpPayload(
+      collection: collection,
+      entityId: entityId,
+      hlc: opClock,
+      tombstone: true,
+      tombstoneHlc: tombstoneClock,
+    );
+    final wireBytes = payload.encode();
+    final decoded = OpPayload.decode(parseBody(frameBody(wireBytes)));
+    guardOpClassShape(decoded, opClass: opClassCompaction);
+    _reducer.guardPayload(decoded, authorMemberIdHex: identity.memberIdHex);
+    final opId = await _authorAndQueue(
+      opClass: opClassCompaction,
+      payload: wireBytes,
+      keyEpoch: await epochFloor(),
+    );
+    final affected =
+        await _reducer.apply(decoded, authorMemberIdHex: identity.memberIdHex);
+    await projector?.project(affected);
+    return opId;
+  }
+
+  /// The stamp for a removal whose own clock the caller did not name.
+  ///
+  /// The stamp has to sort after the clock the removal is about, so this
+  /// device's clock is advanced past that clock before the stamp is minted.
+  /// The floor is left alone when it is beyond the reducer's skew bound: a
+  /// stamp past that bound would be refused by the very reducer that would
+  /// apply it, and a device that cannot write at all is worse than one whose
+  /// write loses.
+  Hlc _implicitStampPast(Hlc tombstoneClock) {
+    _clock.advancePastWithinBound(
+      tombstoneClock,
+      skewBoundMs: _reducer.futureSkewBoundMs,
+    );
+    return _clock.send();
+  }
+
   /// Author this Workspace's former-key writes again under this device's key.
   ///
   /// A device that enrolled again under a new key holds two authors' rows in
@@ -2111,6 +2225,13 @@ class SyncClient {
   /// devices — the exact failure `refusedReason` exists to prevent. Only
   /// `no_live_grant` is recomputed, because that is the verdict the fork changed.
   ///
+  /// **What the log never held is carried across**: the changes this device made
+  /// under its own node id, and a removal no op carries, are merged back after
+  /// the replay — or the projector would delete rows the user wrote, and a link
+  /// a removal hides would come back. A removal the op log *does* carry is not
+  /// carried across: the op names the clock of the removal it carries, so the
+  /// verdict on that op — applied or refused — settles it.
+  ///
   /// **Idempotent**: running it twice from the same winning chain is a no-op, so
   /// the recovery path can never oscillate. #555 inherits this entry point, since
   /// compaction needs the same one and must keep it correct under pruning.
@@ -2150,8 +2271,17 @@ class SyncClient {
     // Merge state whose winning clock is this device's own node id was never an
     // op: the log cannot rebuild it, and wiping it would make the projector delete
     // rows the user wrote. Saved here, merged back after the replay.
-    final carriedAcrossRebuild = [
+    final deviceStamped = [
       for (final change in await host?.changesStampedByDevice() ?? const <Change>[])
+        if (ownsCollection(change.collection)) change,
+    ];
+    // A removal re-asserted at the clock of the link it removes carries the
+    // link's clock whole, so no op of this device's carries it and the log
+    // holds no op for it: the log cannot rebuild it, and wiping it would
+    // leave the link live again. The removal is carried across too.
+    final reassertedRemovals = [
+      for (final change
+          in await host?.reassertedRemovalChanges() ?? const <Change>[])
         if (ownsCollection(change.collection)) change,
     ];
 
@@ -2171,6 +2301,10 @@ class SyncClient {
     });
 
     final view = await grantsView();
+    // The removals the op log carries: an op names the clock of the removal it
+    // carries, so the verdict on that op is what settles whether the removal
+    // survives the rebuild.
+    final removalsCarriedByOps = <(String, String, Hlc)>{};
     final affected = <AffectedEntity>{};
     for (final row in rows) {
       final OpHeader header;
@@ -2202,6 +2336,14 @@ class SyncClient {
         // Bytes that no longer parse cannot be re-applied, and the row stays as
         // the evidence it is. Refusing to replay it is the fail-closed answer.
         continue;
+      }
+
+      // The op names the clock of the removal it carries, whatever the verdict
+      // on the op turns out to be.
+      final removal = payload.tombstoneHlc;
+      if (payload.tombstone && removal != null) {
+        removalsCarriedByOps.add(
+            (payload.collection, payload.entityId, removal));
       }
 
       final refused = row.refusedReason;
@@ -2282,6 +2424,15 @@ class SyncClient {
     for (final row in takenUpstream) {
       affected.addAll(await _applyHeldChange(row));
     }
+    // A removal the op log carries is the replay's to decide: the op names the
+    // clock of the removal it carries, so the verdict on that op — applied or
+    // refused — settles whether the removal survives the rebuild. Carrying it
+    // across as well would let a refused op's removal outlive its refusal, and
+    // two devices could then disagree about the link.
+    final carriedAcrossRebuild = <Change>[
+      for (final change in [...deviceStamped, ...reassertedRemovals])
+        ?_carriedChange(change, removalsCarriedByOps),
+    ];
     if (carriedAcrossRebuild.isNotEmpty) {
       await host!.restore(carriedAcrossRebuild);
     }
@@ -2289,6 +2440,34 @@ class SyncClient {
     // whose ops all became refused is exactly the case the projector has to hear
     // about, and it is the one the replay above can never name.
     return affected..addAll(reducedBefore);
+  }
+
+  /// The change a rebuild carries across, when the op log carries its removal.
+  ///
+  /// A removal the op log carries is the replay's to decide: the op names the
+  /// clock of the removal it carries, and the verdict on that op — applied or
+  /// refused — settles whether the removal survives the rebuild. Carrying such
+  /// a removal across as well would let a refused op's removal outlive its
+  /// refusal, and two devices would then disagree about the link it hides.
+  ///
+  /// Only the removal is the op's business, so a change that carries fields as
+  /// well travels on without it. Null when nothing is left to carry.
+  Change? _carriedChange(
+    Change change,
+    Set<(String, String, Hlc)> removalsCarriedByOps,
+  ) {
+    final tombstone = change.tombstone;
+    if (tombstone == null) return change;
+    final carriedByOp = removalsCarriedByOps
+        .contains((change.collection, change.entityId, tombstone));
+    if (!carriedByOp) return change;
+    if (change.fields.isEmpty) return null;
+    return Change(
+      collection: change.collection,
+      entityId: change.entityId,
+      fields: change.fields,
+      stampedAt: change.stampedAt,
+    );
   }
 
   /// Every entity the reduced substrate currently holds any trace of — see the

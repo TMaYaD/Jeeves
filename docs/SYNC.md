@@ -50,15 +50,15 @@ Every strategy owes ADR-0030's obligations: merge must be commutative, associati
 
 ### The default is safe for any future key
 
-An unregistered key resolves as `lww`, which never *loses* a write: it selects the newer of the two by HLC and nothing else. That includes a tombstone, which the reducer treats as an ordinary value (see the matrix below) — so a later clear does win, and the key reads as absent afterwards. What LWW does not do is remove the row or discard the fresher of two writes: a key needs explicit registration only when *choosing the newer write* would be wrong (snooze floors, sets).
+An unregistered key resolves as `lww`, which never *loses* a write: it selects the newer of the two by HLC and nothing else. LWW does not remove the row or discard the fresher of two writes: a key needs explicit registration only when *choosing the newer write* would be wrong (snooze floors, sets).
 
 ### Explicit registration
 
-`preferenceConflictRegistry` is an exact-match `key → strategy` map consulted **before** the `snoozed_until` suffix rule and before the default, so an entry there always wins. Registering `lww` explicitly is redundant at runtime — the key would fall through to it anyway — but it records that the strategy was chosen and reviewed rather than inherited, which is the bar for a key whose arbitration a reader would otherwise have to re-derive. Keys registered explicitly are marked in the matrix below.
+`preferenceConflictRegistry` is an exact-match `key → strategy` map consulted **before** the `snoozed_until` suffix rule and before the default, so an entry there always wins. Registering `lww` explicitly is redundant at runtime — the key falls through to it anyway — but it records that the strategy was chosen and reviewed rather than inherited, the bar for a key whose arbitration a reader would have to re-derive. Keys registered explicitly are marked in the matrix below.
 
 ### Strategy selection is per op
 
-The strategy is selected from the op alone. A `user_preferences` op that carries `value` carries its `key` too, and the reducer refuses one that does not, under `preference_value_without_key` — a logged-but-refused quarantine, not a decode failure. A change whose collection belongs to another Workspace is refused the same way, under `collection_outside_workspace`, and pinned by `user_preferences_change_in_the_default_workspace_log_is_refused` and `default_workspace_collection_in_the_preferences_log_is_refused`. **Nothing stored is read to pick the strategy**, so two devices cannot arbitrate the same pair of writes under different lattices depending on which of them had already learned the key ([ADR-0033](./adr/0033-user-preferences-ops-carry-their-key.md)). `SyncClient.capture` runs the same guard before authoring, so the shape cannot be signed into an outbox either. The refusal is pinned by `user_preferences_value_without_key_is_refused` (`spec/sync/reducer_v1_vectors.json`).
+The strategy is selected from the op alone. A `user_preferences` op that carries `value` carries its `key` too, and the reducer refuses one that does not, under `preference_value_without_key` — a logged-but-refused quarantine, not a decode failure. A change whose collection belongs to another Workspace is refused the same way, under `collection_outside_workspace`, and pinned by `user_preferences_change_in_the_default_workspace_log_is_refused` and `default_workspace_collection_in_the_preferences_log_is_refused`. **Nothing stored is read to pick the strategy**, so two devices cannot arbitrate the same pair of writes under different lattices depending on which had already learned the key ([ADR-0033](./adr/0033-user-preferences-ops-carry-their-key.md)). `SyncClient.capture` runs the same guard before authoring, so the shape cannot be signed into an outbox either. The refusal is pinned by `user_preferences_value_without_key_is_refused` (`spec/sync/reducer_v1_vectors.json`).
 
 ## Conflict matrix — every current `user_preferences` key
 
@@ -116,9 +116,9 @@ Bypassed Outcomes add three collections, `focus_session_planning_bypasses`, `foc
 
 ### Device names
 
-A Device's name is ordinary synced data: one `user_preferences` key per device id, `device_name.<device id>`, holding the name as a JSON string. A Device writes it under its own device node id and, once enrolled, under its member id as well, so a peer can resolve whichever of the two ids it sees on a change.
+A Device's name is ordinary synced data: one `user_preferences` key per device id, `device_name.<device id>`, holding the name as a JSON string. A Device writes it under its own device node id and, once enrolled, under its member id as well, so a peer can resolve either id it sees on a change.
 
-A name is shown only for this device, or for a Device whose Grant in the preferences Workspace has been applied — never for an id no applied Grant vouches for, and never as the raw id.
+A name is shown only for this device, or for a Device whose Grant in the preferences Workspace has been applied — never for an id no applied Grant vouches for, nor as the raw id.
 
 ## Derived identity, and why merge does not need to care about it
 
@@ -129,25 +129,37 @@ They do not, because the id is **derived**: `focusSessionTaskIdFor(sessionId, ta
 ## Where merge state lives
 
 Merge state — the reduced value and winning clock of every field — belongs to the
-**sync host**, not to the op-log client. The host merges a `Change` (a clocked,
-field-grain write) under the strategy registry; the op-log reducer only checks the
-op-level guards and converts an op to a `Change`. A device with no enrolment still
-clocks and merges its own writes, under a random device node id; once enrolled, its
+**sync host**, not the op-log client. The host merges a `Change` (a clocked,
+field-grain write) under the strategy registry; the op-log reducer checks the
+op-level guards and converts an op into one. A device with no enrolment still
+clocks and merges its own writes under a random device node id; once enrolled, its
 member id takes over as the tie-break so the wire is unchanged. Clocks stamped under
-the device node id are never ops, so the enrolment upload does not skip them, a
+the device node id are never ops: the enrolment upload does not skip them, a
 rebuild from the log carries them across, and an account's later sign-in authors
-those made since its upload completed — creates, edits, deletes and carried settings. A change stamped under a member id that is then never authored — a write made before session restore answered "signed out" — has its clock handed back to the device node id, so the same three paths cover it. A change merged under a member id is kept in the sync store until the op-log bridge has authored it or handed it back, so a process killed in between authors it on the next launch. See [sync-plugins](proposals/sync-plugins.md).
+those made since its upload completed — creates, edits, deletes and carried
+settings, except a removal not newer than the entity's newest field clock: one
+re-asserted at a link's clock, or one a later assignment has overtaken. A change
+stamped under a member id that is then never authored — a write made before session
+restore answered "signed out" — has its clock handed back to the device node id, so
+the three paths cover it, except a removal re-asserted at a link's clock, whose clock
+is kept whole: the upload will not find it, so the rebuild carries the removal
+across when no op carries it and the link stays hidden there; where an op does
+carry it, the replay's verdict decides. A change
+merged under a member id is kept in the sync store until the op-log bridge has
+authored it, refused it for good, or handed it back, so a process killed in
+between authors it next launch.
+See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
-plugin can attach, so `snapshot()` holds the whole local dataset. Seeding inserts
+plugin attaches, so `snapshot()` holds the whole local dataset. Seeding inserts
 only fields merge state holds no value or clock for, each at the floor clock
-`Hlc(0, 0, <device node id>)`, so any real write from any time beats a seeded value.
-It writes no domain row, tombstone or change.
+`Hlc(0, 0, <device node id>)`, so any real write beats a seeded value; it writes no
+domain row, tombstone or change.
 
 Merge state reaches the domain store through the projector, which gives up the
-store's writer between batches — a whole-store re-projection (after a schema upgrade,
-or a rebuild from the log) never holds a user's edit back for its length. That walk,
-and only that walk, leaves an entity whose local change is still in the outbox.
+store's writer between batches — a whole-store re-projection (after a schema upgrade
+or a rebuild from the log) never holds a user's edit back. Only that walk
+leaves an entity whose local change is still in the outbox.
 Remote changes are projected on arrival, or by the next pull. `DomainProjector.project`
 (`sync/domain_projector.dart`) gives the reason for each.
 ## The vault: a folder of Markdown pages
@@ -162,17 +174,17 @@ The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plu
 
 **The clocks live in one machine-written block at the end of the page**, inside an HTML comment ([ADR-0051](./adr/0051-vault-pages-keep-field-clocks-in-one-end-block.md)). It carries each field's clock and a digest of the value it stamped; a carried value that no longer matches its digest is not taken. A person who deletes or mangles it loses nothing the device has already seen: the plugin falls back to the base copy's block, so the hand edit survives. A device with no base copy of that page (a fresh install) keeps the file but cannot import the edit.
 
-**Reading a page** compares it with this device's **base copy** — the last version of that page it saw, private to the device and never synced (`app/lib/sync/vault/vault_plugin.dart`). A value that matches its digest is what some device wrote at that clock and passes through with it; a value that does not match is a hand edit and gets a fresh clock. A stale copy carries old clocks, so the host ignores it. A page is read in two batches — the values that carry a clock reach the host first, so a hand edit's clock is later than every clock the page carries.
+**Reading a page** compares it with this device's **base copy** — the last version of that page it saw, private and never synced (`app/lib/sync/vault/vault_plugin.dart`). A value that matches its digest is what some device wrote at that clock and passes through with it; a value that does not match is a hand edit and gets a fresh clock. A stale copy carries old clocks, so the host ignores it. A page is read in two batches — the values that carry a clock reach the host first, so a hand edit's clock is later than every clock the page carries.
 
 **Deletion is a tombstone in the page, never a missing file** — a missing file may simply not have arrived. A deleted Outcome keeps its page and gains a `deleted` date in its frontmatter; a deleted Action's line disappears and its tombstone stays in the block. A deleted page is frozen: removing the `deleted` line does not bring the Outcome back.
 
 **Hand edits bypass the app's own write rules.** A hand edit writes the fields the page shows and no more; it does not run the DAOs, so it stamps no `last_clarified_at` and the app's re-clarification offers still apply. An entity a hand edit creates gets an id derived from what was typed, so two devices reading the same edit create one entity (`app/lib/sync/ids.dart`).
 
-**What the vault does not carry:** preferences, places, time windows, and Tags no page names — an Area with no Outcomes has no page. They stay on the device.
+**What the vault does not carry:** preferences, places, time windows, and Tags no page names — an Area with no Outcomes has no page. They stay here.
 
-**Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back the next pass makes, and those pages are counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
+**Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back the next pass makes, and it is counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
 
-**How the folder is reached.** One port (`VaultFolder`, `app/lib/sync/vault/vault_folder.dart`): a plain directory over `dart:io`, Android over the shared `jeeves/folder` document-tree channel, which carries the three operations the vault needs (`readAll`, `writeAtomically`, `remove`). The document tree has no atomic replace, so a page is written through a temporary document and a rename, the old page moved aside until the new one lands. Over a plain directory a page that would leave the folder — through a symbolic link — is refused.
+**How the folder is reached.** One port (`VaultFolder`, `app/lib/sync/vault/vault_folder.dart`): a plain directory over `dart:io`, Android over the shared `jeeves/folder` document-tree channel, which carries the three operations the vault needs (`readAll`, `writeAtomically`, `remove`). The document tree has no atomic replace, so a page is written through a temporary document and a rename, the old page moved aside until the new one lands. Over a plain directory a page that would leave the folder through a symbolic link is refused.
 
 **Session sheets are read only.** A hand edit to a sheet is not applied, and the next write restores it: what editing a Plan, a TimeLog or a Disposition by hand should mean is unsettled.
 
@@ -185,14 +197,14 @@ them changes what a peer sees, so each is pinned by a golden vector.
 truncated — never rounded — to exactly three fractional digits with a trailing
 `Z`. TEXT timestamp columns pass through byte-for-byte as opaque strings. Text,
 int, bool and null pass through as JSON natives. A column that changes its Dart
-type changes its encoding, and that is a protocol change.
+type changes its encoding.
 
 **Entity ids.** Normal collections keep client-random UUIDs. Three kinds are
 deterministic: `user_preferences` derives its id from
 `(workspace, key)`, junctions derive theirs from their pair, and a Capture
 another app pushed derives its from the sender and that app's item id. The rule
-is in `app/lib/sync/ids.dart`, which also names the Tag collection as one that
-must *not* derive: a Tag's op-log identity is its random `id`, so duplicates are
+is in `app/lib/sync/ids.dart`, and names the Tag collection as one that must
+*not* derive: a Tag's op-log identity is its random `id`, so duplicates are
 representable and folded, not prevented
 ([ADR-0043](adr/0043-tag-duplicates-are-representable-and-folded.md)).
 
@@ -200,24 +212,25 @@ representable and folded, not prevented
 retypes any `'label'` Tag to it before folding.
 
 **One Folder and one Sublist per Outcome.** A Sublist is a Tag of type
-`'sublist'`. Each Outcome–Folder or Outcome–Sublist link is its own entity, so
-two Devices assigning different Folders or Sublists while apart leave two live
-links that last-write-wins never compares. The exclusive pass keeps the link
-with the greatest clock (ties: smaller tag id) and unassigns the rest by
-tombstone; the winner is not re-asserted, so a later assignment elsewhere
-still beats it.
+`'sublist'`. Each Outcome–Folder or Outcome–Sublist link is its own entity:
+two Devices filing different ones leave two live links last-write-wins never
+compares. The reconciler keeps the link with the greatest clock (ties:
+smaller tag id) and tombstones the rest, never re-asserting the winner. Each
+removal it authors carries the clock of the link it removes, so a later
+assignment beats it and Devices converge on the link filed last. The removal is
+a class-4 op; the owner's Grant admits it.
 
 **No implicit cascades.** The log has no foreign keys, so nothing downstream
 infers that deleting a parent removes its children. Every deletion enumerates its
 own cascade set at capture time. A new child table means every delete path that
 should reach it has to be updated by hand; nothing will fail loudly if it is not.
 
-**A removal is a tombstone.** The log has no row-level delete either, so a
-junction row that is simply absent is a row only this device dropped: the peer
-keeps it, and the next pull puts it back. Every path that removes a link
-authors that junction's tombstone, in the same transaction as the deletion — and
-only for the links it actually held. A removal of a link this device never had
-authors nothing: its tombstone would drop an assignment a peer had just made.
+**A removal is a tombstone.** The log has no row-level delete, so an absent
+junction row is one only this device dropped: the peer keeps it; the next pull
+puts it back. A removal this device makes authors its tombstone in the
+deletion's transaction; a peer's tombstone drops the projected row, authoring
+nothing. A removal of a link this device never had authors nothing:
+it would drop an assignment a peer just made.
 
 `SyncHealth.clean` is a derived getter over queue depth, unresolved alarms and
 quarantine count — never a stored status, so a wedged device cannot report itself

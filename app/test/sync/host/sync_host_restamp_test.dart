@@ -8,6 +8,11 @@
 ///
 /// The re-stamp matches the **exact** clock: a field written again since keeps
 /// its newer clock, and a clock already under the device node id is left alone.
+///
+/// A removal re-asserted at an earlier clock keeps that clock whole, and a
+/// field a tombstone hides at that same clock does not move: the removal and
+/// the link it hides are one clock, and the member id is the tie-breaker
+/// between them.
 @TestOn('!browser')
 library;
 
@@ -121,11 +126,17 @@ void main() {
     expect(tombstoneClock.memberIdHex, _memberIdHex);
 
     await host.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeA, clock: fieldClock),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: fieldClock,
+        tombstoneClock: null,
+      ),
       (
         collection: todosCollection,
         entityId: _outcomeB,
-        clock: tombstoneClock
+        clock: tombstoneClock,
+        tombstoneClock: tombstoneClock,
       ),
     ]);
 
@@ -155,7 +166,12 @@ void main() {
         reason: 'the second write carries a newer clock');
 
     await host.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeA, clock: older),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: older,
+        tombstoneClock: null,
+      ),
     ]);
 
     expect(await fieldClockOf(device, todosCollection, _outcomeA, 'title'),
@@ -194,8 +210,18 @@ void main() {
         reason: 'a write with no member id on the row is the device\'s own');
 
     await host.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeC, clock: c),
-      (collection: todosCollection, entityId: _outcomeA, clock: a),
+      (
+        collection: todosCollection,
+        entityId: _outcomeC,
+        clock: c,
+        tombstoneClock: null,
+      ),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: a,
+        tombstoneClock: null,
+      ),
     ]);
 
     expect(await fieldClockOf(device, todosCollection, _outcomeC, 'title'), c,
@@ -207,6 +233,76 @@ void main() {
         await fieldClockOf(device, todosCollection, _outcomeB, 'title'),
         Hlc(b.wallMs, b.counter, _memberIdHex),
         reason: 'another entity is not touched');
+  });
+
+  test('a removal re-asserted at an earlier clock keeps that clock whole',
+      () async {
+    final device = await openDeviceEnrolledAs(_memberIdHex);
+    final host = device.host!;
+
+    // A peer removed the entity, and the removal is re-asserted at a clock of
+    // its own: the clock of the link it is about, which names the member that
+    // made the link.
+    final linkClock = Hlc(device.wall.nowMs, 0, 'f' * 32);
+    await host.applyRemote('peer', [
+      Change(
+        collection: todosCollection,
+        entityId: _outcomeA,
+        tombstone: linkClock,
+      ),
+    ]);
+
+    // The removal is handed back: the change's own clock is the stamp of when
+    // this device made the removal, and the tombstone is the clock the removal
+    // is about.
+    await host.restampUnauthoredClocksAsDevice([
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: Hlc(device.wall.nowMs, 1, _memberIdHex),
+        tombstoneClock: linkClock,
+      ),
+    ]);
+
+    expect(await tombstoneClockOf(device, todosCollection, _outcomeA),
+        linkClock,
+        reason: 'the removal keeps the clock it is about, whole: the member id '
+            'is the tie-breaker between the removal and the link it hides');
+  });
+
+  test('a field clock a tombstone hides at the same clock does not move',
+      () async {
+    final device = await openDeviceEnrolledAs(_memberIdHex);
+    final host = device.host!;
+    final merged = collectMerged(host);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeA, title: 'First', userId: _userId);
+    final fieldClock = merged.first.fields['title']!.hlc;
+
+    // A removal at the very clock the field carries: the removal and the field
+    // are one clock, and the member id is the tie-breaker between them.
+    await host.applyRemote('peer', [
+      Change(
+        collection: todosCollection,
+        entityId: _outcomeA,
+        tombstone: fieldClock,
+      ),
+    ]);
+
+    await host.restampUnauthoredClocksAsDevice([
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: fieldClock,
+        tombstoneClock: null,
+      ),
+    ]);
+
+    expect(await fieldClockOf(device, todosCollection, _outcomeA, 'title'),
+        fieldClock,
+        reason: 'the field keeps its clock: a field moved onto the device node '
+            'id could sort above the removal that hides it');
   });
 
   test('after the re-stamp, changesStampedByDevice returns the change',
@@ -223,7 +319,12 @@ void main() {
         reason: 'nothing the device made is under the device node id yet');
 
     await host.restampUnauthoredClocksAsDevice([
-      (collection: todosCollection, entityId: _outcomeA, clock: clock),
+      (
+        collection: todosCollection,
+        entityId: _outcomeA,
+        clock: clock,
+        tombstoneClock: null,
+      ),
     ]);
 
     final changes = await host.changesStampedByDevice();

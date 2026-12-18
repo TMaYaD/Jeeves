@@ -122,7 +122,7 @@ const Map<int, Set<String>> roleOpClassMatrix = {
   opClassControl: {roleOwner},
   // Suggestion — defined, unserved until #557.
   opClassSuggestion: {roleOwner, roleParticipant, roleCompactor, roleSuggester},
-  // Compaction and prune — defined, unserved until #555.
+  // Compaction and prune — served since #555.
   opClassCompaction: {roleOwner, roleCompactor},
   opClassPrune: {roleOwner, roleCompactor},
 };

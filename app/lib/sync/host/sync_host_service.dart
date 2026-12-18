@@ -277,13 +277,20 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// A change this device made under its own node id is left out: no op will
   /// ever carry it, and every path that reads such a change looks for the
   /// device node id.
+  ///
+  /// The record is keyed on the change's **author clock**, not on its highest
+  /// clock. A removal re-asserted at the clock of the link it removes carries
+  /// the link's clock as its tombstone, and that clock names the device that
+  /// made the *link* — so keying on it would record the change under another
+  /// author's member id, and a link made before this device enrolled would be
+  /// skipped as "node-stamped" and never authored at all.
   Future<void> _recordUnauthored(
     Change change,
     String changeId,
     String source,
   ) async {
     if (source != 'local') return;
-    final clock = change.highestClock;
+    final clock = change.authorClock;
     if (clock == null) return;
     final node = _deviceNodeId ?? (await readClockIdentity(_domain)).deviceNodeId;
     if (clock.memberIdHex == node) return;
@@ -535,6 +542,53 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   Future<List<Change>> changesStampedByDevice() async => changesStampedBy(
       _deviceNodeId ?? (await readClockIdentity(_domain)).deviceNodeId);
 
+  /// The removals that no op of this device's carries, and that a rebuild from
+  /// the op log would therefore lose.
+  ///
+  /// A removal re-asserted at the clock of the link it removes carries that
+  /// clock whole, member id included: the removal and the link are two views of
+  /// one clock. No op of this device's carries it — the op has to sort after
+  /// the link it removes, and a link's clock can lie beyond the skew bound this
+  /// device accepts, or the device can be signed out when the removal is made —
+  /// so the op log holds no op for it. A rebuild wipes the merge state and
+  /// replays the log, and the link the removal hides would come back.
+  ///
+  /// The removal is found by its shape: **a field of the entity carries the
+  /// tombstone's clock, whole.** That is what a removal re-asserted at the
+  /// clock of the link it removes looks like, and no other removal looks like
+  /// it. A removal this device made at a clock of its own is newer than every
+  /// field it hides, and a removal a peer published is in the op log, which the
+  /// replay restores.
+  ///
+  /// A removal the op log *does* carry is the replay's to decide: the op names
+  /// the clock of the removal it carries, so the verdict on that op — applied or
+  /// refused — settles whether the removal survives the rebuild. The caller
+  /// drops those, so a refused op cannot have its removal carried across.
+  ///
+  /// Only the tombstone travels: the removal says "this link is gone", and the
+  /// link's own fields are the link's business.
+  Future<List<Change>> reassertedRemovalChanges() async {
+    final rows = await _sync.customSelect(
+      'SELECT t.collection, t.entity_id, t.wall_ms, t.counter, '
+      't.member_id_hex FROM row_tombstones t WHERE EXISTS ('
+      'SELECT 1 FROM field_clocks f WHERE f.collection = t.collection '
+      'AND f.entity_id = t.entity_id AND f.wall_ms = t.wall_ms '
+      'AND f.counter = t.counter AND f.member_id_hex = t.member_id_hex)',
+    ).get();
+    return [
+      for (final row in rows)
+        Change(
+          collection: row.read<String>('collection'),
+          entityId: row.read<String>('entity_id'),
+          tombstone: Hlc(
+            row.read<int>('wall_ms'),
+            row.read<int>('counter'),
+            row.read<String>('member_id_hex'),
+          ),
+        ),
+    ];
+  }
+
   /// Forget a change the op-log bridge has settled.
   ///
   /// The change has been authored into the op log, or refused for good, so the
@@ -568,6 +622,24 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// is left alone. The value, the wall time and the counter do not change, so
   /// nothing is projected.
   ///
+  /// A removal re-asserted at an earlier clock keeps that clock whole. The
+  /// removal and the link it removes are two views of one clock, and the
+  /// member id is the tie-breaker between them: the link's own field clocks
+  /// carry the member that made the link, and the removal carries the same
+  /// clock. Moving the removal onto the device node id would leave a link
+  /// written by a member whose id sorts above the node id newer than the
+  /// removal — the link would be live again, and two links of a kind that only
+  /// one of them may have. So the removal stays where it is, and only the
+  /// record goes: every Device that holds both links makes the same repair and
+  /// authors its own removal. No op of this device's carries that removal, so
+  /// the op log holds no op for it — and a rebuild from the op log carries the
+  /// removal across, so the link stays hidden there too.
+  ///
+  /// For the same reason a field clock that a tombstone at that same clock
+  /// hides does not move either: the removal and the fields it hides are one
+  /// clock, and a field moved off it onto the device node id could sort above
+  /// the removal that keeps it down.
+  ///
   /// Called from inside a drain: it opens its own sync-store transaction and
   /// never goes through [drain].
   Future<void> restampUnauthoredClocksAsDevice(
@@ -580,14 +652,37 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     if (foreign.isEmpty) return;
     await _sync.transaction(() async {
       for (final entry in foreign) {
-        for (final table in const ['field_clocks', 'row_tombstones']) {
+        // The tombstone of a plain removal is the change's own clock: it moves
+        // with the change, and the removal becomes the device's own state. A
+        // removal re-asserted at the clock of the link it removes carries the
+        // link's clock instead, which is not its own: that clock names the
+        // member that made the link, and the removal keeps it whole.
+        final tombstone = entry.tombstoneClock;
+        if (tombstone != null && tombstone == entry.clock) {
           await _sync.customStatement(
-            'UPDATE $table SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
+            'UPDATE row_tombstones SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
             'AND wall_ms = ? AND counter = ? AND member_id_hex = ?',
-            [node, entry.collection, entry.entityId, entry.clock.wallMs,
-                entry.clock.counter, entry.clock.memberIdHex],
+            [node, entry.collection, entry.entityId, tombstone.wallMs,
+                tombstone.counter, tombstone.memberIdHex],
           );
         }
+        // The fields the change wrote move to the device node id, unless a
+        // tombstone at that same clock hides them: the removal and the fields
+        // it hides are one clock, and the member id is the tie-breaker between
+        // them. The tombstone above moves first, so the fields of a plain
+        // removal move with it.
+        await _sync.customStatement(
+          'UPDATE field_clocks SET member_id_hex = ? WHERE collection = ? AND entity_id = ? '
+          'AND wall_ms = ? AND counter = ? AND member_id_hex = ? '
+          'AND NOT EXISTS (SELECT 1 FROM row_tombstones t '
+          'WHERE t.collection = field_clocks.collection '
+          'AND t.entity_id = field_clocks.entity_id '
+          'AND t.wall_ms = field_clocks.wall_ms '
+          'AND t.counter = field_clocks.counter '
+          'AND t.member_id_hex = field_clocks.member_id_hex)',
+          [node, entry.collection, entry.entityId, entry.clock.wallMs,
+              entry.clock.counter, entry.clock.memberIdHex],
+        );
         // The change is the device's own now, so it no longer needs an op to be
         // authored: its record leaves with the re-stamp, in the same
         // transaction.
@@ -611,6 +706,18 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// signed-out edit. Clocks at or before [afterWallMs] are left out: they predate
   /// the account's upload, which deliberately left them off the log.
   /// [excludedCollections] are skipped altogether.
+  ///
+  /// **A tombstone is left out unless it is newer than every field of the
+  /// entity.** A deletion this device made carries a clock of its own, newer
+  /// than every field it hides, and that is what the upload publishes. A removal
+  /// re-asserted at the clock of the link it removes carries the link's clock
+  /// whole — not one this device minted — and a link assigned again after that
+  /// carries a newer clock still. Neither is a deletion this device made at a
+  /// clock of its own: the upload would publish it at a fresh clock, which says
+  /// "this link is gone and nothing happened after this" and buries an
+  /// assignment of that link made after it. The repair's own op — a class-4 op
+  /// carrying the link's clock — is what reaches the log, and every device that
+  /// holds both links makes the same repair and authors its own removal.
   Future<List<Change>> visibleChangesStampedByDeviceAfter(
     int afterWallMs, {
     Set<String> excludedCollections = const {},
@@ -620,10 +727,12 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     for (final change in await changesStampedBy(node)) {
       if (excludedCollections.contains(change.collection)) continue;
       final deviceTombstone = change.tombstone;
-      final tombstone =
-          deviceTombstone != null && deviceTombstone.wallMs > afterWallMs
-              ? deviceTombstone
-              : null;
+      final tombstone = deviceTombstone != null &&
+              deviceTombstone.wallMs > afterWallMs &&
+              await _newerThanEveryFieldClock(
+                  change.collection, change.entityId, deviceTombstone)
+          ? deviceTombstone
+          : null;
       final winningTombstone =
           (await _readChange(change.collection, change.entityId)).tombstone;
       final fields = {
@@ -641,6 +750,36 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       ));
     }
     return changes;
+  }
+
+  /// Whether [tombstone] is strictly newer than every field clock the entity
+  /// holds.
+  ///
+  /// A removal this device made carries a clock no field of the entity holds: it
+  /// is newer than every one of them, because it was made after them. A removal
+  /// re-asserted at the clock of the link it removes carries that clock whole —
+  /// the removal and the link are two views of one clock, and the member id is
+  /// the tie-breaker between them — so it is not newer than the link it hides.
+  /// A link assigned again after the removal carries a newer clock still, and
+  /// the removal is not newer than that either.
+  ///
+  /// Either way the removal is not a deletion this device made at a clock of its
+  /// own, and publishing it at a fresh clock would bury what came after it.
+  Future<bool> _newerThanEveryFieldClock(
+      String collection, String entityId, Hlc tombstone) async {
+    final row = await _sync.customSelect(
+      'SELECT wall_ms, counter, member_id_hex FROM field_clocks '
+      'WHERE collection = ? AND entity_id = ? '
+      'ORDER BY wall_ms DESC, counter DESC, member_id_hex DESC LIMIT 1',
+      variables: [Variable<String>(collection), Variable<String>(entityId)],
+    ).getSingleOrNull();
+    if (row == null) return true;
+    final newest = Hlc(
+      row.read<int>('wall_ms'),
+      row.read<int>('counter'),
+      row.read<String>('member_id_hex'),
+    );
+    return newest < tombstone;
   }
 
   /// A view of the device's one clock that stamps [memberIdHex] by default — what
