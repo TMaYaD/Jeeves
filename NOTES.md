@@ -128,3 +128,6 @@ Format: `- <date>: Instinct: X. Here: Y — <why>.`
 
 ## 2026-11-30 (issue #974 — setting a device up again under a new key)
 - 2026-11-30: Instinct: a device that is set up again under a new key starts with a fresh clock, so an edit made after the change is later than the edit made before it. Here: the merge rule is last-writer-wins by clock, and a write that is not newer than the value it replaces is dropped — here and on every peer, silently. After a key change the stack's clock starts at the floor of the clocks the store holds (`SyncStack.assemble`), which is what keeps the edit after the change from being lost — and it is seeded only on a key change, because a device that has not changed its key keeps the clock it has always had. The floor is seeded whenever the reducer would still accept a write at it, which includes a floor a little ahead of this device's own wall clock; a floor beyond the skew bound is not seeded, because a write past it is refused outright, and an edit made in that case can still lose to the value it replaces.
+
+## 2026-12-18 (test files share a process)
+- 2026-12-18: Instinct: a test file owns its process, so a plugin stand-in or a static it sets needs no undoing. Here: `make test` and CI run the files together in bundles — put new process-wide state back in `app/test/bundle/test_file.dart`, or mark the file `// bundle: alone`.

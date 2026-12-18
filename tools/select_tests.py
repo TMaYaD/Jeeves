@@ -33,7 +33,13 @@ ALWAYS_RUN = ("test/database/", "test/sync/")
 
 # A change to any of these can alter every widget's behaviour without an import
 # naming it.
-AFFECTS_EVERY_UI_TEST = ("pubspec.yaml", "pubspec.lock", "assets/", "test/flutter_test_config.dart")
+AFFECTS_EVERY_UI_TEST = (
+    "pubspec.yaml",
+    "pubspec.lock",
+    "assets/",
+    "test/flutter_test_config.dart",
+    "test/bundle/",
+)
 
 
 def git(root, *args):

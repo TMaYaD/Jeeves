@@ -14,6 +14,7 @@ on:
       - "infra/ci/android-push-capture-check.sh"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
+      - "tools/bundle_tests.py"
       - ".github/workflows/flutter-ci.yml"
   pull_request:
     branches: [main]
@@ -23,6 +24,7 @@ on:
       - "infra/ci/android-push-capture-check.sh"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
+      - "tools/bundle_tests.py"
       - ".github/workflows/flutter-ci.yml"
 
 # Every job here only reads the repository (checkout with persist-credentials:
@@ -68,6 +70,7 @@ jobs:
               - '.github/workflows/flutter-ci.yml'
             app:
               - 'app/**'
+              - 'tools/bundle_tests.py'
               - '.github/workflows/flutter-ci.yml'
             hook:
               - '.githooks/pre-commit'
@@ -172,7 +175,14 @@ jobs:
 
       - run: dart run build_runner build
       - run: flutter analyze
-      - run: flutter test
+      # The whole suite, with the test files compiled and run together in
+      # bundles rather than one process each (tools/bundle_tests.py).
+      - name: Test
+        run: |
+          bundles="$(python3 ../tools/bundle_tests.py)"
+          # One path a line, whatever the path holds.
+          IFS=$'\n'; set -f
+          flutter test $bundles
       - name: Test local due dates west of UTC
         env:
           TZ: America/Los_Angeles

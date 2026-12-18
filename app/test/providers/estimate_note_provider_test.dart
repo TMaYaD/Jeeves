@@ -1,3 +1,4 @@
+// bundle: alone — a dismissal the phone refused is remembered for the life of the process.
 /// The Estimate note's provider: the condition read from the store, and the
 /// device-local record of the user dismissing it (issue #1361).
 ///

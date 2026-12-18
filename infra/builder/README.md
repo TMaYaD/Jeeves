@@ -71,12 +71,13 @@ the lock.
 Generated code is git-ignored, so it is never in the source sent and a sync
 removes it: every command starts with `build_runner`.
 
-The full suite needs two test files at once (`flutter test` alone runs one on a
-2-CPU machine) and more than the default time limit:
+The full suite is `make test-all`, which runs the test files in bundles
+(`tools/bundle_tests.py`). It needs two at once (`flutter test` alone runs one
+on a 2-CPU machine) and more than the default time limit:
 
 ```sh
 git -C "$(git rev-parse --show-toplevel)" archive --format=tar HEAD \
-  | ssh <builder> "jeeves-build --timeout-minutes 45 -- 'flutter pub get && dart run build_runner build && flutter test --concurrency=2'"
+  | ssh <builder> "jeeves-build --timeout-minutes 45 -- 'flutter pub get && dart run build_runner build && JEEVES_TEST_CONCURRENCY=2 make -C .. test-all'"
 ```
 
 The command's `TMPDIR` is a directory in RAM, removed when the call ends, so

@@ -1,3 +1,4 @@
+// bundle: alone — a dismissal the phone refused is remembered for the life of the process.
 /// Journey: the Estimate note on Build Today's Plan (issue #1361).
 ///
 /// The real Daily Planning screen on its last step, over a real in-memory

@@ -35,6 +35,7 @@ import 'package:jeeves/sync/ids.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/share_inbox_settle.dart';
 import '../test_helpers.dart';
 import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
@@ -60,14 +61,6 @@ class _RecordingOpener implements SourceLinkOpener {
   Future<SourceLinkOpenResult> open(String link) async {
     opened.add(link);
     return result;
-  }
-}
-
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 6; i++) {
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)));
-    await tester.pump(const Duration(milliseconds: 150));
   }
 }
 
@@ -128,25 +121,25 @@ void main() {
         filesDirectoryLoader: () async => filesDirectory,
         child: const InboxScreen(),
       )));
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await shareInboxDrained(filesDirectory);
     });
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
   }
 
   Future<void> openClarify(WidgetTester tester) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(scope(InboxClarifyScreen(captureId: pushedId)));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await pumpEventQueue();
     });
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
   }
 
   Future<void> openOutcome(WidgetTester tester, String outcomeId) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(scope(TaskDetailScreen(todoId: outcomeId)));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await pumpEventQueue();
     });
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
   }
 
   Future<void> close(WidgetTester tester) async {
@@ -164,7 +157,7 @@ void main() {
     expect(find.text('https://mail.example.com/m/123'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('capture_source_link')));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
 
     expect(opener.opened, ['https://mail.example.com/m/123']);
     // The tap opened the link; it did not open the clarify screen.
@@ -184,7 +177,7 @@ void main() {
     expect(find.text('https://mail.example.com/m/123'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('capture_source_link')));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
     expect(opener.opened, ['https://mail.example.com/m/123']);
 
     await close(tester);
@@ -210,15 +203,15 @@ void main() {
         ],
         child: MaterialApp(home: InboxClarifyScreen(captureId: pushedId)),
       ));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await pumpEventQueue();
     });
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
 
     expect(find.text('From Mail'), findsOneWidget);
     expect(find.text('https://mail.example.com/m/123'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('capture_source_link')));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
     expect(opener.opened, ['https://mail.example.com/m/123']);
 
     await close(tester);
@@ -254,7 +247,7 @@ void main() {
     await openInbox(tester);
 
     await tester.tap(find.byKey(const Key('capture_source_link')));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
 
     expect(find.text('Nothing on this device can open this link.'),
         findsOneWidget);
@@ -269,7 +262,7 @@ void main() {
     await openInbox(tester);
 
     await tester.tap(find.byKey(const Key('capture_source_link')));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
 
     expect(find.text('Jeeves does not open this kind of link.'),
         findsOneWidget);
@@ -302,7 +295,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('capture_source_link')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('capture_source_link')));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
     expect(opener.opened, ['https://mail.example.com/m/123']);
 
     await close(tester);
@@ -393,7 +386,7 @@ void main() {
     expect(find.text('From Mail Watcher'), findsNothing);
     // The link itself still opens.
     await tester.tap(find.byKey(const Key('capture_source_link')));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
     expect(opener.opened, ['https://mail.example.com/m/999']);
 
     await close(tester);

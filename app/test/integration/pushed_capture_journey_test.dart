@@ -16,6 +16,7 @@ import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/sync/ids.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../helpers/share_inbox_settle.dart';
 import '../test_helpers.dart';
 
 const _fixtures = 'test/fixtures/share_inbox';
@@ -23,14 +24,6 @@ const _fixtures = 'test/fixtures/share_inbox';
 /// The channel the app asks where its documents directory is.
 const MethodChannel _pathProviderChannel =
     MethodChannel('plugins.flutter.io/path_provider');
-
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 6; i++) {
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)));
-    await tester.pump(const Duration(milliseconds: 150));
-  }
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -106,9 +99,15 @@ void main() {
           ),
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (shareInboxHoldsQueuedFile(filesDirectory)) {
+        await shareInboxDrained(filesDirectory);
+      } else {
+        // Nothing shows when the folder watch has subscribed, and a file
+        // published before it has would be missed.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
     });
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
   }
 
   final pushedId = pushedCaptureIdFor('com.example.mailwatcher', 'm-123');
@@ -166,7 +165,7 @@ void main() {
     // The drain does real file I/O, so it runs in the real zone.
     await tester.runAsync(() => drainShareInbox(
         db: db, filesDirectory: filesDirectory, userId: 'local'));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
 
     expect(await db.select(db.captures).get(), hasLength(1));
     expect((await db.captureDao.getCapture(pushedId))!.clarifiedAt,
@@ -194,7 +193,7 @@ void main() {
     // The drain does real file I/O, so it runs in the real zone.
     await tester.runAsync(() => drainShareInbox(
         db: db, filesDirectory: filesDirectory, userId: 'local'));
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
 
     expect(await db.select(db.captures).get(), hasLength(1));
     expect(
@@ -229,7 +228,7 @@ void main() {
     await openInbox(tester);
 
     await publish(tester, 'pushed_full', 'push-com.example.mailwatcher-a.json');
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
 
     expect(find.text('Reply to Priya about the lease'), findsOneWidget);
     expect(await db.select(db.captures).get(), hasLength(1));
@@ -245,7 +244,7 @@ void main() {
 
     await publish(tester, 'pushed_full', 'push-com.example.mailwatcher-a.json');
     await publish(tester, 'pushed_text_only', 'push-com.example.chat-b.json');
-    await _settle(tester);
+    await settleShareInbox(tester, filesDirectory);
 
     expect(find.text('Reply to Priya about the lease'), findsOneWidget);
     expect(find.text('Buy milk'), findsOneWidget);
