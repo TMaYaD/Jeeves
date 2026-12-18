@@ -739,6 +739,15 @@ class SyncClient {
   /// op-level clock, so the author is the one place that stops a re-asserted
   /// clock from being newer than the op that carries it.
   ///
+  /// **When the caller names no clock, this device's own clock is advanced past
+  /// the link's before the stamp is minted.** The link's clock can be ahead of
+  /// this device's clock — it was made by a peer, or before a restart that left
+  /// this device's wall clock behind — and a stamp that sorts before the link
+  /// it removes is not a removal of that link. A floor beyond the reducer's
+  /// skew bound is left alone: a stamp past it would be refused by the very
+  /// reducer that would apply it, and a device that cannot write at all is
+  /// worse than one whose write loses.
+  ///
   /// [capture]'s discipline to the letter — round-trip the payload through the
   /// receive path's own codec, run the receive path's own guards, *then* sign —
   /// with one guard more: [guardOpClassShape] at class 4, so a removal no peer
@@ -751,7 +760,7 @@ class SyncClient {
     required Hlc tombstoneClock,
     Hlc? clock,
   }) async {
-    final opClock = clock ?? _clock.send();
+    final opClock = clock ?? _implicitStampPast(tombstoneClock);
     if (!(tombstoneClock < opClock)) {
       throw ArgumentError.value(
         tombstoneClock,
@@ -780,6 +789,22 @@ class SyncClient {
         await _reducer.apply(decoded, authorMemberIdHex: identity.memberIdHex);
     await projector?.project(affected);
     return opId;
+  }
+
+  /// The stamp for a removal whose own clock the caller did not name.
+  ///
+  /// The stamp has to sort after the clock the removal is about, so this
+  /// device's clock is advanced past that clock before the stamp is minted.
+  /// The floor is left alone when it is beyond the reducer's skew bound: a
+  /// stamp past that bound would be refused by the very reducer that would
+  /// apply it, and a device that cannot write at all is worse than one whose
+  /// write loses.
+  Hlc _implicitStampPast(Hlc tombstoneClock) {
+    _clock.advancePastWithinBound(
+      tombstoneClock,
+      skewBoundMs: _reducer.futureSkewBoundMs,
+    );
+    return _clock.send();
   }
 
   /// Author this Workspace's former-key writes again under this device's key.

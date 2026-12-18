@@ -28,7 +28,7 @@ import 'package:jeeves/sync/envelope.dart' show OpHeader, opClassCompaction;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart' show Change;
 import 'package:jeeves/sync/host/hosted_capture.dart' show HostedDomainOpCapture;
-import 'package:jeeves/sync/ids.dart' show jeevesWorkspaceNamespace;
+import 'package:jeeves/sync/ids.dart' show jeevesWorkspaceNamespace, todoTagIdFor;
 import 'package:uuid/uuid.dart';
 
 import '../test_helpers.dart';
@@ -40,6 +40,17 @@ final _ts = DateTime.utc(2026, 7, 28, 9);
 
 /// The clock a link was asserted at — older than anything the seam mints.
 final _linkClock = Hlc(1800000000000, 0, '0123456789abcdef0123456789abcdef');
+
+/// The fixtures' ids: canonical lowercase UUIDs, derived so a fixture always
+/// names the same entity (docs/TESTING.md).
+final _outcomeId =
+    const Uuid().v5(jeevesWorkspaceNamespace, 'reassert/outcome');
+final _tagId = const Uuid().v5(jeevesWorkspaceNamespace, 'reassert/folder');
+final _unlinkedTagId =
+    const Uuid().v5(jeevesWorkspaceNamespace, 'reassert/never-linked');
+
+/// The link's own entity id — the junction the op log names the pair by.
+final _linkId = todoTagIdFor(_outcomeId, _tagId);
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -57,18 +68,18 @@ void main() {
 
     Future<void> seedLinkedTag() async {
       await db.todoDao.insertOutcome(
-        id: 'o1',
+        id: _outcomeId,
         title: 'Ship it',
         userId: _userId,
         now: _ts,
       );
       await db.tagDao.upsertTag(TagsCompanion(
-        id: const Value('t1'),
+        id: Value(_tagId),
         name: const Value('Folder'),
         type: const Value('project'),
         userId: const Value(_userId),
       ));
-      await db.tagDao.assignTag('o1', 't1', _userId);
+      await db.tagDao.assignTag(_outcomeId, _tagId, _userId);
       capture.clear();
     }
 
@@ -76,7 +87,7 @@ void main() {
       await seedLinkedTag();
 
       await db.capturing(() async {
-        await db.tagDao.unassignTag('o1', 't1', reassertAt: _linkClock);
+        await db.tagDao.unassignTag(_outcomeId, _tagId, reassertAt: _linkClock);
       });
 
       final ops = capture.forCollection(todoTagsCollection);
@@ -93,7 +104,7 @@ void main() {
       await seedLinkedTag();
 
       await db.capturing(() async {
-        await db.tagDao.unassignTag('o1', 't1');
+        await db.tagDao.unassignTag(_outcomeId, _tagId);
       });
 
       final ops = capture.forCollection(todoTagsCollection);
@@ -110,7 +121,11 @@ void main() {
       await seedLinkedTag();
 
       await db.capturing(() async {
-        await db.tagDao.unassignTag('o1', 'never-linked', reassertAt: _linkClock);
+        await db.tagDao.unassignTag(
+          _outcomeId,
+          _unlinkedTagId,
+          reassertAt: _linkClock,
+        );
       });
 
       expect(capture.recorded, isEmpty,
@@ -133,13 +148,13 @@ void main() {
       await db.capturing(() async {
         capture.tombstone(
           collection: todoTagsCollection,
-          entityId: 'e1',
+          entityId: _linkId,
           reassertAt: _linkClock,
         );
         capture.write(
           collection: todoTagsCollection,
-          entityId: 'e1',
-          fields: const {'todo_id': 'o1'},
+          entityId: _linkId,
+          fields: {'todo_id': _outcomeId},
         );
       });
 
@@ -154,12 +169,12 @@ void main() {
       await db.capturing(() async {
         capture.tombstone(
           collection: todoTagsCollection,
-          entityId: 'e1',
+          entityId: _linkId,
           reassertAt: _linkClock,
         );
         capture.tombstone(
           collection: todoTagsCollection,
-          entityId: 'e1',
+          entityId: _linkId,
         );
       });
 
@@ -179,7 +194,7 @@ void main() {
         await db.capturing(() async {
           capture.tombstone(
             collection: todoTagsCollection,
-            entityId: 'e1',
+            entityId: _linkId,
             reassertAt: _linkClock,
           );
         });
@@ -196,13 +211,13 @@ void main() {
       await db.capturing(() async {
         capture.tombstone(
           collection: todoTagsCollection,
-          entityId: 'e1',
+          entityId: _linkId,
           reassertAt: _linkClock,
         );
         await db.capturing(() async {
           capture.tombstone(
             collection: todoTagsCollection,
-            entityId: 'e1',
+            entityId: _linkId,
           );
         });
       });
@@ -216,46 +231,24 @@ void main() {
 
   group('the hosted capture', () {
     late HostedDomainOpCapture capture;
+    late HlcClock clock;
     late GtdDatabase db;
     late int wallMs;
 
     setUp(() {
       driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
       wallMs = 1700000000000;
-      capture = HostedDomainOpCapture(
-        clock: HlcClock(
-          memberIdHex: '0123456789abcdef0123456789abcdef',
-          nowMs: () => wallMs,
-        ),
+      clock = HlcClock(
+        memberIdHex: '0123456789abcdef0123456789abcdef',
+        nowMs: () => wallMs,
       );
+      capture = HostedDomainOpCapture(clock: clock);
       db = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
     });
     tearDown(() async => db.close());
 
-    test('a removal re-asserted at a clock ahead of this device\'s own clock '
-        'is stamped after it', () async {
-      await db.todoDao.insertOutcome(
-        id: 'o1',
-        title: 'Ship it',
-        userId: _userId,
-        now: _ts,
-      );
-      await db.tagDao.upsertTag(TagsCompanion(
-        id: const Value('t1'),
-        name: const Value('Folder'),
-        type: const Value('project'),
-        userId: const Value(_userId),
-      ));
-      await db.tagDao.assignTag('o1', 't1', _userId);
-
-      // The link's clock is ahead of this device's clock: a peer made it, or it
-      // was made before a restart that left this device's wall clock behind.
-      final linkClock =
-          Hlc(wallMs + 60000, 0, '0123456789abcdef0123456789abcdef');
-      await db.capturing(() async {
-        await db.tagDao.unassignTag('o1', 't1', reassertAt: linkClock);
-      });
-
+    /// The removals the host has staged in the outbox.
+    Future<List<Change>> stagedRemovals() async {
       final removals = <Change>[];
       for (final row
           in await db.customSelect('SELECT change_json FROM pending_changes').get()) {
@@ -264,6 +257,34 @@ void main() {
                 .cast<String, Object?>());
         if (change.tombstone != null) removals.add(change);
       }
+      return removals;
+    }
+
+    test('a removal re-asserted at a clock ahead of this device\'s own clock '
+        'is stamped after it', () async {
+      await db.todoDao.insertOutcome(
+        id: _outcomeId,
+        title: 'Ship it',
+        userId: _userId,
+        now: _ts,
+      );
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: Value(_tagId),
+        name: const Value('Folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await db.tagDao.assignTag(_outcomeId, _tagId, _userId);
+
+      // The link's clock is ahead of this device's clock: a peer made it, or it
+      // was made before a restart that left this device's wall clock behind.
+      final linkClock =
+          Hlc(wallMs + 60000, 0, '0123456789abcdef0123456789abcdef');
+      await db.capturing(() async {
+        await db.tagDao.unassignTag(_outcomeId, _tagId, reassertAt: linkClock);
+      });
+
+      final removals = await stagedRemovals();
       expect(removals, hasLength(1));
       final removal = removals.single;
       expect(removal.tombstone, linkClock,
@@ -272,6 +293,46 @@ void main() {
       expect(stamp > linkClock, isTrue,
           reason: 'the stamp has to sort after the clock the removal is about, '
               'or the op carries a stamp older than its own removal');
+    });
+
+    test('a removal re-asserted at a clock beyond the skew bound leaves this '
+        'device\'s own clock where it is', () async {
+      await db.todoDao.insertOutcome(
+        id: _outcomeId,
+        title: 'Ship it',
+        userId: _userId,
+        now: _ts,
+      );
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: Value(_tagId),
+        name: const Value('Folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await db.tagDao.assignTag(_outcomeId, _tagId, _userId);
+
+      // The link's clock is beyond the reducer's skew bound: this device's wall
+      // clock has fallen more than the bound behind the clock it stored.
+      final linkClock = Hlc(
+        wallMs + defaultFutureSkewBoundMs * 2,
+        0,
+        '0123456789abcdef0123456789abcdef',
+      );
+      await db.capturing(() async {
+        await db.tagDao.unassignTag(_outcomeId, _tagId, reassertAt: linkClock);
+      });
+
+      final removals = await stagedRemovals();
+      expect(removals, hasLength(1));
+      final removal = removals.single;
+      expect(removal.tombstone, linkClock,
+          reason: 'the removal is about the link, so it keeps the link\'s clock');
+      expect(removal.stampedAt!.wallMs, wallMs,
+          reason: 'the stamp stays at this device\'s own wall time');
+      expect(clock.send().wallMs, wallMs,
+          reason: 'the clock is not moved past a floor beyond the skew bound: a '
+              'stamp past the bound would be refused by the reducer that would '
+              'apply it, and this device\'s own writes would go with it');
     });
   });
 
@@ -288,29 +349,24 @@ void main() {
 
     test('a DAO removal re-asserted at a clock reaches the log as class 4',
         () async {
-      // The op log names entities by canonical UUID, so the ids here are ones.
-      final outcomeId =
-          const Uuid().v5(jeevesWorkspaceNamespace, 'reassert/outcome');
-      final tagId =
-          const Uuid().v5(jeevesWorkspaceNamespace, 'reassert/folder');
       await device.domain.todoDao.insertOutcome(
-        id: outcomeId,
+        id: _outcomeId,
         title: 'Ship it',
         userId: _userId,
         now: device.clock.asDateTime,
       );
       await device.domain.tagDao.upsertTag(TagsCompanion(
-        id: Value(tagId),
+        id: Value(_tagId),
         name: const Value('Folder'),
         type: const Value('project'),
         userId: const Value(_userId),
       ));
-      await device.domain.tagDao.assignTag(outcomeId, tagId, _userId);
+      await device.domain.tagDao.assignTag(_outcomeId, _tagId, _userId);
       await workspace.syncAll();
 
       await device.domain.capturing(() async {
         await device.domain.tagDao
-            .unassignTag(outcomeId, tagId, reassertAt: _linkClock);
+            .unassignTag(_outcomeId, _tagId, reassertAt: _linkClock);
       });
 
       final envelopes = await device.client.authoredEnvelopes();

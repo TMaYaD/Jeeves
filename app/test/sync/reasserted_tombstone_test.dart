@@ -126,6 +126,71 @@ void main() {
     );
   });
 
+  test('a removal re-asserted at a clock ahead of this device\'s own clock is '
+      'stamped after it', () async {
+    final outcome = await outcomeOn(a, 'reassert-outcome');
+    final folder = await folderOn(a, 'reassert-folder');
+    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await workspace.syncAll();
+
+    // The link's clock is ahead of this device's own clock: a peer made it, or
+    // it was made before a restart that left this device's wall clock behind.
+    final ahead = Hlc(
+      workspace.clock.nowMs + 60000,
+      0,
+      '0123456789abcdef0123456789abcdef',
+    );
+
+    await b.client.captureReassertedTombstone(
+      collection: todoTagsCollection,
+      entityId: todoTagIdFor(outcome, folder),
+      tombstoneClock: ahead,
+    );
+
+    final authored = await b.client.authoredEnvelopes();
+    final parts = splitEnvelope(authored.last);
+    final payload = OpPayload.decode(parseBody(parts.body));
+    expect(payload.tombstoneHlc, ahead,
+        reason: 'the removal is about the link, so it keeps the link\'s clock');
+    expect(
+      payload.hlc > ahead,
+      isTrue,
+      reason: 'the stamp has to sort after the clock the removal is about, or '
+          'the op carries a stamp older than its own removal',
+    );
+  });
+
+  test('a removal re-asserted at a clock beyond the skew bound leaves this '
+      'device\'s own clock where it is', () async {
+    final outcome = await outcomeOn(a, 'reassert-outcome');
+    final folder = await folderOn(a, 'reassert-folder');
+    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await workspace.syncAll();
+
+    // The link's clock is beyond the reducer's skew bound: this device's wall
+    // clock has fallen more than the bound behind the clock it stored.
+    final beyond = Hlc(
+      workspace.clock.nowMs + defaultFutureSkewBoundMs * 2,
+      0,
+      '0123456789abcdef0123456789abcdef',
+    );
+
+    await expectLater(
+      b.client.captureReassertedTombstone(
+        collection: todoTagsCollection,
+        entityId: todoTagIdFor(outcome, folder),
+        tombstoneClock: beyond,
+      ),
+      throwsArgumentError,
+      reason: 'a removal whose stamp cannot sort after the clock it is about is '
+          'not authored at all',
+    );
+    expect(b.hlc.send().wallMs, workspace.clock.nowMs,
+        reason: 'the clock is not moved past a floor beyond the skew bound: a '
+            'stamp past the bound would be refused by the reducer that would '
+            'apply it, and this device\'s own writes would go with it');
+  });
+
   test('a removal re-asserted at the removed link\'s clock takes the link off '
       'both devices', () async {
     final outcome = await outcomeOn(a, 'reassert-outcome');

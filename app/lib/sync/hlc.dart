@@ -88,6 +88,18 @@ class Hlc implements Comparable<Hlc> {
   String toString() => 'Hlc($wallMs, $counter, $memberIdHex)';
 }
 
+/// How far ahead of local time a clock may be before the reducer quarantines the
+/// op that carries it.
+///
+/// Without a bound, any member could pin a field against every future edit by
+/// writing a clock in 2099 (review F15).
+///
+/// It bounds this device's own clock too. A stamp advanced past a stored clock
+/// beyond this bound would be refused by the very reducer that would apply it,
+/// so a device whose wall clock has fallen behind keeps writing at its own wall
+/// time instead of writing nothing at all.
+const int defaultFutureSkewBoundMs = 5 * 60 * 1000;
+
 /// The mutable half of an [HlcClock], shared by every view of one clock.
 class _ClockState {
   int lastWallMs = 0;
@@ -163,5 +175,22 @@ class HlcClock {
       _state.counter = 0;
     }
     _state.lastWallMs = merged;
+  }
+
+  /// Advances the clock past [floor], when that keeps the next stamp inside
+  /// [skewBoundMs] of this device's own wall time.
+  ///
+  /// **A floor beyond the bound is left alone.** A stamp past it would look
+  /// like it came from the future, and the reducer refuses those: a device
+  /// that cannot write at all is worse than one whose write loses. The floor
+  /// is then ahead of this device's own clock, and the write that follows it
+  /// sorts before it — which is what a device whose wall clock has fallen
+  /// behind is already doing with every clock it has stored.
+  ///
+  /// Whether the clock was moved past [floor].
+  bool advancePastWithinBound(Hlc floor, {required int skewBoundMs}) {
+    if (floor.wallMs > _nowMs() + skewBoundMs) return false;
+    advancePast(floor);
+    return true;
   }
 }

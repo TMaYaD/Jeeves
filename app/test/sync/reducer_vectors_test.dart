@@ -38,6 +38,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/collection_codecs.dart' show userPreferencesCollection;
 import 'package:jeeves/sync/envelope.dart';
+import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/ids.dart';
 import 'package:jeeves/sync/merge_strategy.dart';
 import 'package:jeeves/sync/op_payload.dart';

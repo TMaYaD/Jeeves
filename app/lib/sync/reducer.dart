@@ -36,6 +36,7 @@
 library;
 
 import 'collection_codecs.dart' show userPreferencesCollection;
+import 'hlc.dart' show defaultFutureSkewBoundMs;
 import 'host/change.dart';
 import 'host/merge_core.dart';
 import 'host/merge_state.dart';
@@ -46,11 +47,6 @@ import 'sync_database.dart';
 import 'sync_rejection.dart';
 
 export 'host/merge_state.dart';
-
-/// How far ahead of local time an op-level `wall_ms` may be before the op is
-/// quarantined. Without a bound, any member could pin a field against every
-/// future edit by writing a clock in 2099 (review F15).
-const int defaultFutureSkewBoundMs = 5 * 60 * 1000;
 
 class Reducer {
   Reducer(

@@ -27,9 +27,22 @@ abstract interface class OutboxDrainer {
 }
 
 class HostedDomainOpCapture extends BufferedDomainOpCapture {
-  HostedDomainOpCapture({required HlcClock clock}) : _clock = clock;
+  HostedDomainOpCapture({
+    required HlcClock clock,
+    this.futureSkewBoundMs = defaultFutureSkewBoundMs,
+  }) : _clock = clock;
 
   final HlcClock _clock;
+
+  /// How far ahead of this device's own wall time a stored clock may be before
+  /// this device's clock is left where it is.
+  ///
+  /// A stamp past the reducer's skew bound would be refused by the very
+  /// reducer that would apply it, so a device whose wall clock has fallen
+  /// behind keeps writing at its own wall time instead of writing nothing at
+  /// all.
+  final int futureSkewBoundMs;
+
   OutboxDrainer? _drainer;
 
   /// The scopes that staged at least one change, so [commitScope] knows whether
@@ -60,7 +73,14 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
         // ahead of this device's clock — it was made by a peer, or before a
         // restart that left this device's wall clock behind — so the clock is
         // advanced past that floor before the stamp is minted.
-        _clock.advancePast(reassertAt);
+        //
+        // A floor beyond the skew bound is left where it is: a stamp past the
+        // bound would be refused by the reducer that would apply it, and this
+        // device's own writes would go with it.
+        _clock.advancePastWithinBound(
+          reassertAt,
+          skewBoundMs: futureSkewBoundMs,
+        );
       }
       final hlc = _clock.send(nodeIdHex: stampWith);
       final Change change;

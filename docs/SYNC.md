@@ -135,7 +135,8 @@ clocks and merges its own writes, under a random device node id; once enrolled, 
 member id takes over as the tie-break so the wire is unchanged. Clocks stamped under
 the device node id are never ops, so the enrolment upload does not skip them, a
 rebuild from the log carries them across, and an account's later sign-in authors
-those made since its upload completed — creates, edits, deletes and carried settings. A change stamped under a member id that is then never authored — a write made before session restore answered "signed out" — has its clock handed back to the device node id, so the same three paths cover it. A change merged under a member id is kept in the sync store until the op-log bridge has authored it or handed it back, so a process killed in between authors it on the next launch. See [sync-plugins](proposals/sync-plugins.md).
+those made since its upload completed — creates, edits, deletes and carried
+settings, except a removal re-asserted at a link's clock. A change stamped under a member id that is then never authored — a write made before session restore answered "signed out" — has its clock handed back to the device node id, so the three paths cover it. A change merged under a member id is kept in the sync store until the op-log bridge has authored it or handed it back, so a process killed in between authors it on the next launch. See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
 plugin can attach, so `snapshot()` holds the whole local dataset. Seeding inserts
@@ -184,14 +185,14 @@ them changes what a peer sees, so each is pinned by a golden vector.
 truncated — never rounded — to exactly three fractional digits with a trailing
 `Z`. TEXT timestamp columns pass through byte-for-byte as opaque strings. Text,
 int, bool and null pass through as JSON natives. A column that changes its Dart
-type changes its encoding, and that is a protocol change.
+type changes its encoding.
 
 **Entity ids.** Normal collections keep client-random UUIDs. Three kinds are
 deterministic: `user_preferences` derives its id from
 `(workspace, key)`, junctions derive theirs from their pair, and a Capture
 another app pushed derives its from the sender and that app's item id. The rule
-is in `app/lib/sync/ids.dart`, which also names the Tag collection as one that
-must *not* derive: a Tag's op-log identity is its random `id`, so duplicates are
+is in `app/lib/sync/ids.dart`, and names the Tag collection as one that must
+*not* derive: a Tag's op-log identity is its random `id`, so duplicates are
 representable and folded, not prevented
 ([ADR-0043](adr/0043-tag-duplicates-are-representable-and-folded.md)).
 
