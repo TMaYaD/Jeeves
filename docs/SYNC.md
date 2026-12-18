@@ -50,15 +50,15 @@ Every strategy owes ADR-0030's obligations: merge must be commutative, associati
 
 ### The default is safe for any future key
 
-An unregistered key resolves as `lww`, which never *loses* a write: it selects the newer of the two by HLC and nothing else. What LWW does not do is remove the row or discard the fresher of two writes: a key needs explicit registration only when *choosing the newer write* would be wrong (snooze floors, sets).
+An unregistered key resolves as `lww`, which never *loses* a write: it selects the newer of the two by HLC and nothing else. LWW does not remove the row or discard the fresher of two writes: a key needs explicit registration only when *choosing the newer write* would be wrong (snooze floors, sets).
 
 ### Explicit registration
 
-`preferenceConflictRegistry` is an exact-match `key → strategy` map consulted **before** the `snoozed_until` suffix rule and before the default, so an entry there always wins. Registering `lww` explicitly is redundant at runtime — the key would fall through to it anyway — but it records that the strategy was chosen and reviewed rather than inherited, which is the bar for a key whose arbitration a reader would otherwise have to re-derive. Keys registered explicitly are marked in the matrix below.
+`preferenceConflictRegistry` is an exact-match `key → strategy` map consulted **before** the `snoozed_until` suffix rule and before the default, so an entry there always wins. Registering `lww` explicitly is redundant at runtime — the key would fall through to it anyway — but it records that the strategy was chosen and reviewed rather than inherited, which is the bar for a key whose arbitration a reader would have to re-derive. Keys registered explicitly are marked in the matrix below.
 
 ### Strategy selection is per op
 
-The strategy is selected from the op alone. A `user_preferences` op that carries `value` carries its `key` too, and the reducer refuses one that does not, under `preference_value_without_key` — a logged-but-refused quarantine, not a decode failure. A change whose collection belongs to another Workspace is refused the same way, under `collection_outside_workspace`, and pinned by `user_preferences_change_in_the_default_workspace_log_is_refused` and `default_workspace_collection_in_the_preferences_log_is_refused`. **Nothing stored is read to pick the strategy**, so two devices cannot arbitrate the same pair of writes under different lattices depending on which of them had already learned the key ([ADR-0033](./adr/0033-user-preferences-ops-carry-their-key.md)). `SyncClient.capture` runs the same guard before authoring, so the shape cannot be signed into an outbox either. The refusal is pinned by `user_preferences_value_without_key_is_refused` (`spec/sync/reducer_v1_vectors.json`).
+The strategy is selected from the op alone. A `user_preferences` op that carries `value` carries its `key` too, and the reducer refuses one that does not, under `preference_value_without_key` — a logged-but-refused quarantine, not a decode failure. A change whose collection belongs to another Workspace is refused the same way, under `collection_outside_workspace`, and pinned by `user_preferences_change_in_the_default_workspace_log_is_refused` and `default_workspace_collection_in_the_preferences_log_is_refused`. **Nothing stored is read to pick the strategy**, so two devices cannot arbitrate the same pair of writes under different lattices depending on which had already learned the key ([ADR-0033](./adr/0033-user-preferences-ops-carry-their-key.md)). `SyncClient.capture` runs the same guard before authoring, so the shape cannot be signed into an outbox either. The refusal is pinned by `user_preferences_value_without_key_is_refused` (`spec/sync/reducer_v1_vectors.json`).
 
 ## Conflict matrix — every current `user_preferences` key
 
@@ -115,9 +115,9 @@ Bypassed Outcomes add three collections, `focus_session_planning_bypasses`, `foc
 
 ### Device names
 
-A Device's name is ordinary synced data: one `user_preferences` key per device id, `device_name.<device id>`, holding the name as a JSON string. A Device writes it under its own device node id and, once enrolled, under its member id as well, so a peer can resolve whichever of the two ids it sees on a change.
+A Device's name is ordinary synced data: one `user_preferences` key per device id, `device_name.<device id>`, holding the name as a JSON string. A Device writes it under its own device node id and, once enrolled, under its member id as well, so a peer can resolve either id it sees on a change.
 
-A name is shown only for this device, or for a Device whose Grant in the preferences Workspace has been applied — never for an id no applied Grant vouches for, and never as the raw id.
+A name is shown only for this device, or for a Device whose Grant in the preferences Workspace has been applied — never for an id no applied Grant vouches for, nor as the raw id.
 
 ## Derived identity, and why merge does not need to care about it
 
@@ -141,9 +141,11 @@ re-asserted at a link's clock, or one a later assignment has overtaken. A change
 stamped under a member id that is then never authored — a write made before session
 restore answered "signed out" — has its clock handed back to the device node id, so
 the three paths cover it, except a removal re-asserted at a link's clock, whose clock
-is kept whole: the upload will not find it. A change merged under a member id is
-kept in the sync store until the op-log bridge has authored it, refused it for good,
-or handed it back, so a process killed in between authors it next launch.
+is kept whole: the upload will not find it, no op carries it, and the rebuild
+carries the removal across, so the link stays hidden there. A change
+merged under a member id is kept in the sync store until the op-log bridge has
+authored it, refused it for good, or handed it back, so a process killed in
+between authors it next launch.
 See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
@@ -170,13 +172,13 @@ The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plu
 
 **The clocks live in one machine-written block at the end of the page**, inside an HTML comment ([ADR-0051](./adr/0051-vault-pages-keep-field-clocks-in-one-end-block.md)). It carries each field's clock and a digest of the value it stamped; a carried value that no longer matches its digest is not taken. A person who deletes or mangles it loses nothing the device has already seen: the plugin falls back to the base copy's block, so the hand edit survives. A device with no base copy of that page (a fresh install) keeps the file but cannot import the edit.
 
-**Reading a page** compares it with this device's **base copy** — the last version of that page it saw, private to the device and never synced (`app/lib/sync/vault/vault_plugin.dart`). A value that matches its digest is what some device wrote at that clock and passes through with it; a value that does not match is a hand edit and gets a fresh clock. A stale copy carries old clocks, so the host ignores it. A page is read in two batches — the values that carry a clock reach the host first, so a hand edit's clock is later than every clock the page carries.
+**Reading a page** compares it with this device's **base copy** — the last version of that page it saw, private and never synced (`app/lib/sync/vault/vault_plugin.dart`). A value that matches its digest is what some device wrote at that clock and passes through with it; a value that does not match is a hand edit and gets a fresh clock. A stale copy carries old clocks, so the host ignores it. A page is read in two batches — the values that carry a clock reach the host first, so a hand edit's clock is later than every clock the page carries.
 
 **Deletion is a tombstone in the page, never a missing file** — a missing file may simply not have arrived. A deleted Outcome keeps its page and gains a `deleted` date in its frontmatter; a deleted Action's line disappears and its tombstone stays in the block. A deleted page is frozen: removing the `deleted` line does not bring the Outcome back.
 
 **Hand edits bypass the app's own write rules.** A hand edit writes the fields the page shows and no more; it does not run the DAOs, so it stamps no `last_clarified_at` and the app's re-clarification offers still apply. An entity a hand edit creates gets an id derived from what was typed, so two devices reading the same edit create one entity (`app/lib/sync/ids.dart`).
 
-**What the vault does not carry:** preferences, places, time windows, and Tags no page names — an Area with no Outcomes has no page. They stay on the device.
+**What the vault does not carry:** preferences, places, time windows, and Tags no page names — an Area with no Outcomes has no page. They stay here.
 
 **Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back the next pass makes, and those pages are counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
 

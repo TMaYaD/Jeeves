@@ -747,11 +747,13 @@ class SyncClient {
   /// reach. That is refused for good, as a [SyncRejection], so the op-log
   /// bridge settles the change instead of meeting the same failure on every
   /// start. The removal stays in the merge state at the link's own clock, so
-  /// the link it removes stays hidden here; every Device that holds both
-  /// links makes the same repair and authors its own removal. A clock the
-  /// caller named that a stamp of this device's own could have beaten is a
-  /// mistake rather than a fact about the device, and it stays an
-  /// [ArgumentError].
+  /// the link it removes stays hidden here, and a rebuild from the op log
+  /// carries the removal across: no op carries it, so the log cannot rebuild
+  /// it, and the rebuild would otherwise leave the link live again. Every
+  /// Device that holds both links makes the same repair and authors its own
+  /// removal, which carries the removal to this one. A clock the caller named
+  /// that a stamp of this device's own could have beaten is a mistake rather
+  /// than a fact about the device, and it stays an [ArgumentError].
   ///
   /// **When the caller names no clock, this device's own clock is advanced past
   /// the link's before the stamp is minted.** The link's clock can be ahead of
@@ -2264,6 +2266,13 @@ class SyncClient {
     // rows the user wrote. Saved here, merged back after the replay.
     final carriedAcrossRebuild = [
       for (final change in await host?.changesStampedByDevice() ?? const <Change>[])
+        if (ownsCollection(change.collection)) change,
+      // A removal re-asserted at the clock of the link it removes carries the
+      // link's clock whole, so no op of this device's carries it and the log
+      // holds no op for it: the log cannot rebuild it, and wiping it would
+      // leave the link live again. The removal is carried across too.
+      for (final change
+          in await host?.reassertedRemovalChanges() ?? const <Change>[])
         if (ownsCollection(change.collection)) change,
     ];
 

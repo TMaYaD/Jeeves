@@ -542,6 +542,48 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   Future<List<Change>> changesStampedByDevice() async => changesStampedBy(
       _deviceNodeId ?? (await readClockIdentity(_domain)).deviceNodeId);
 
+  /// The removals that no op of this device's carries, and that a rebuild from
+  /// the op log would therefore lose.
+  ///
+  /// A removal re-asserted at the clock of the link it removes carries that
+  /// clock whole, member id included: the removal and the link are two views of
+  /// one clock. No op of this device's carries it — the op has to sort after
+  /// the link it removes, and a link's clock can lie beyond the skew bound this
+  /// device accepts, or the device can be signed out when the removal is made —
+  /// so the op log holds no op for it. A rebuild wipes the merge state and
+  /// replays the log, and the link the removal hides would come back.
+  ///
+  /// The removal is found by its shape: **a field of the entity carries the
+  /// tombstone's clock, whole.** That is what a removal re-asserted at the
+  /// clock of the link it removes looks like, and no other removal looks like
+  /// it. A removal this device made at a clock of its own is newer than every
+  /// field it hides, and a removal a peer published is in the op log, which the
+  /// replay restores.
+  ///
+  /// Only the tombstone travels: the removal says "this link is gone", and the
+  /// link's own fields are the link's business.
+  Future<List<Change>> reassertedRemovalChanges() async {
+    final rows = await _sync.customSelect(
+      'SELECT t.collection, t.entity_id, t.wall_ms, t.counter, '
+      't.member_id_hex FROM row_tombstones t WHERE EXISTS ('
+      'SELECT 1 FROM field_clocks f WHERE f.collection = t.collection '
+      'AND f.entity_id = t.entity_id AND f.wall_ms = t.wall_ms '
+      'AND f.counter = t.counter AND f.member_id_hex = t.member_id_hex)',
+    ).get();
+    return [
+      for (final row in rows)
+        Change(
+          collection: row.read<String>('collection'),
+          entityId: row.read<String>('entity_id'),
+          tombstone: Hlc(
+            row.read<int>('wall_ms'),
+            row.read<int>('counter'),
+            row.read<String>('member_id_hex'),
+          ),
+        ),
+    ];
+  }
+
   /// Forget a change the op-log bridge has settled.
   ///
   /// The change has been authored into the op log, or refused for good, so the
@@ -584,7 +626,9 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// removal — the link would be live again, and two links of a kind that only
   /// one of them may have. So the removal stays where it is, and only the
   /// record goes: every Device that holds both links makes the same repair and
-  /// authors its own removal.
+  /// authors its own removal. No op of this device's carries that removal, so
+  /// the op log holds no op for it — and a rebuild from the op log carries the
+  /// removal across, so the link stays hidden there too.
   ///
   /// For the same reason a field clock that a tombstone at that same clock
   /// hides does not move either: the removal and the fields it hides are one

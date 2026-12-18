@@ -103,6 +103,31 @@ void main() {
     );
   }
 
+  /// The clock merge state holds for a removal, or null when it holds none.
+  Future<Hlc?> tombstoneClock(StackPhone phone, String junctionId) async {
+    final row = await phone.syncStore.customSelect(
+      'SELECT wall_ms, counter, member_id_hex FROM row_tombstones '
+      'WHERE entity_id = ? LIMIT 1',
+      variables: [Variable<String>(junctionId)],
+    ).getSingleOrNull();
+    if (row == null) return null;
+    return Hlc(
+      row.read<int>('wall_ms'),
+      row.read<int>('counter'),
+      row.read<String>('member_id_hex'),
+    );
+  }
+
+  /// The Folders the Outcome is filed under on the device.
+  Future<List<String>> filedUnder(StackPhone phone, String outcome) async {
+    final rows = await phone.domain
+        .customSelect('SELECT tag_id FROM todo_tags WHERE todo_id = ? '
+            'ORDER BY tag_id',
+            variables: [Variable<String>(outcome)])
+        .get();
+    return [for (final row in rows) row.read<String>('tag_id')];
+  }
+
   /// The payload of an op the server holds, opened with the phone's own key.
   Future<OpPayload> payloadOf(StackPhone phone, StoredOp op) async {
     final parts = splitEnvelope(op.envelope);
@@ -300,6 +325,44 @@ void main() {
         isEmpty,
         reason: 'the removal is not authored',
       );
+    });
+
+    test(
+        'the link stays hidden across a rebuild when no op carries the removal',
+        () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      // The log learns of the device's own upload when the device pulls it
+      // back, so the rebuild below replays the link.
+      await phone.stack.defaultClient.pull();
+
+      // The device signs out, so the removal it makes now cannot be authored:
+      // the bridge hands it back, and the clock it is about travels with it.
+      phone.capture.unbind();
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.capture.unauthoredHandedBack;
+
+      expect(await tombstoneClock(phone, junctionId), link,
+          reason: 'the removal keeps the clock it is about, whole');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'the link is hidden');
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(await linkClock(phone, junctionId), link,
+          reason: 'the replay restored the link the removal hides');
+      expect(await tombstoneClock(phone, junctionId), link,
+          reason: 'no op carries the removal, so the rebuild carries it across');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'the link stays hidden across the rebuild');
     });
   });
 

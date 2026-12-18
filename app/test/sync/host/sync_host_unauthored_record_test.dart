@@ -412,6 +412,79 @@ void main() {
             'clock, so no member id lifts the link over it');
   });
 
+  test('a removal handed back for a link another member wrote is carried '
+      'across a rebuild', () async {
+    final device = await openDeviceSignedInAs(_memberIdHex);
+    final host = device.host!;
+
+    final bridge = WorkspaceRoutingOpCapture()
+      ..onChangesLeftUnauthored = host.restampUnauthoredClocksAsDevice
+      ..onChangeAuthoredOrRefused = host.forgetUnauthored;
+    bridge.unbind();
+    host.localChangeListener = bridge.onLocalChanges;
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeA, title: 'First', userId: _userId);
+    await device.domain.tagDao.upsertTag(TagsCompanion(
+      id: const Value(_tagId),
+      name: const Value('Folder'),
+      type: const Value('project'),
+      userId: const Value(_userId),
+    ));
+
+    // A peer filed the link, so its clock names that peer.
+    final linkClock = Hlc(device.wall.nowMs, 2, 'f' * 32);
+    await host.applyRemote('peer', [
+      Change(
+        collection: todoTagsCollection,
+        entityId: todoTagIdFor(_outcomeA, _tagId),
+        fields: {
+          'todo_id': ClockedValue(_outcomeA, linkClock),
+          'tag_id': ClockedValue(_tagId, linkClock),
+          'user_id': ClockedValue(_userId, linkClock),
+        },
+      ),
+    ]);
+
+    // The device removes the link, re-asserted at the clock of the link it
+    // removes, and the bridge cannot author it.
+    device.wall.advance();
+    await device.domain.capturing(() async {
+      await device.domain.tagDao
+          .unassignTag(_outcomeA, _tagId, reassertAt: linkClock);
+    });
+
+    expect(
+      await tombstoneClockOf(
+          device, todoTagsCollection, todoTagIdFor(_outcomeA, _tagId)),
+      linkClock,
+      reason: 'the removal keeps the clock it is about, whole',
+    );
+
+    final carried = await host.changesStampedByDevice();
+    expect(
+      carried
+          .where((change) => change.entityId == todoTagIdFor(_outcomeA, _tagId)),
+      isEmpty,
+      reason: 'the removal is stamped with the clock it is about: the link\'s '
+          'own, which names the member that wrote the link — not this '
+          'device\'s own node id',
+    );
+
+    final removals = await host.reassertedRemovalChanges();
+    expect(
+      [
+        for (final change in removals)
+          if (change.entityId == todoTagIdFor(_outcomeA, _tagId))
+            change.tombstone
+      ],
+      [linkClock],
+      reason: 'no op carries this removal, so a rebuild that wipes the merge '
+          'state would bring the link back: the removal is carried across '
+          'instead',
+    );
+  });
+
   test('a change from applyRemote leaves no record', () async {
     final device = await openDeviceSignedInAs(_memberIdHex);
     final host = device.host!;
