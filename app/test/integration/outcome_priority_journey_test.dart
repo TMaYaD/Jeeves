@@ -23,6 +23,7 @@ import 'package:jeeves/widgets/priority_label.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
@@ -72,7 +73,8 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
         child: MaterialApp.router(routerConfig: router),
       ),
     );
@@ -159,6 +161,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          ...pinAllOnOneScreen,
           databaseProvider.overrideWithValue(db),
           notificationServiceProvider.overrideWithValue(StubNotificationService()),
         ],
@@ -222,6 +225,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            ...pinAllOnOneScreen,
             databaseProvider.overrideWithValue(db),
             notificationServiceProvider.overrideWithValue(StubNotificationService()),
           ],

@@ -31,6 +31,7 @@ import 'package:jeeves/widgets/process_to_handlers.dart';
 
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// Minimal provider scope so the widget tree can build without crashing
 /// on providers that ClarifyCard might read inside ProviderScope.
@@ -366,6 +367,7 @@ void main() {
     }) =>
         ProviderScope(
           overrides: [
+            ...pinAllOnOneScreen,
             databaseProvider.overrideWithValue(db),
             for (final id in ['c1', 'c2'])
               captureProvider(id).overrideWith(

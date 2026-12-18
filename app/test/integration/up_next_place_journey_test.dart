@@ -30,6 +30,7 @@ import 'package:jeeves/widgets/outcome_row.dart';
 import '../helpers/fake_location_source.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -57,6 +58,7 @@ void main() {
     db = GtdDatabase(NativeDatabase.memory());
     location = FakeLocationSource()..freshPoint = _elsewhere;
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => now),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),

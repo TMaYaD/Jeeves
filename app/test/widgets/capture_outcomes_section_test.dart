@@ -41,6 +41,7 @@ import 'package:jeeves/models/sublist_choice.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -305,6 +306,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         carvedOutcomesProvider(capture.id).overrideWith((_) => carved.stream),
         if (service != null)
@@ -1749,6 +1751,7 @@ void main() {
     }) =>
         ProviderScope(
           overrides: [
+            ...pinAllOnOneScreen,
             databaseProvider.overrideWithValue(db),
             clarifyModeProvider.overrideWith(
                 () => modeNotifier ?? _FixedClarifyMode(mode)),

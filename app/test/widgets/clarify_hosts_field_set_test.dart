@@ -54,6 +54,7 @@ import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:jeeves/widgets/reclarify_prompt_sheet.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -210,6 +211,7 @@ List<Override> _hostOverrides(
   Todo? todo,
 }) {
   return [
+    ...pinAllOnOneScreen,
     databaseProvider.overrideWithValue(db),
     if (capture != null)
       captureProvider(capture.id).overrideWith((_) => Stream.value(capture)),

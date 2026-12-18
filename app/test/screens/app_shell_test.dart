@@ -23,6 +23,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/app_title_bar_test_helpers.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 // ---------------------------------------------------------------------------
 // Mock notifiers — no-ops async operations that touch platform channels
@@ -72,6 +73,7 @@ Widget _buildShellOnly({
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       authTokenProvider.overrideWith(() => _MockAuthNotifier(onLogout: onLogout)),
       inboxItemsProvider
           .overrideWith((_) => inboxStream ?? Stream.value(items)),

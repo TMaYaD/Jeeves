@@ -83,6 +83,7 @@ Every current key, grouped by family:
 | `periodic_review_banner_dismissed_date`, `periodic_review_banner_enabled`, `periodic_review_notification_enabled`, `periodic_review_notification_hour`, `periodic_review_notification_minute`, `periodic_review_notification_skipped_date` | date / bool / int | `lww` | Scalar settings / suppression |
 | `periodic_review_nudge_content_firing_edge` | datetime | `lww` | Latest firing edge wins |
 | `clarify_mode` | string enum (`oneToOne` / `nToM`) | `lww` *(registered explicitly)* | Scalar mode selection; both modes read the same many-to-many storage, so either winner leaves every Capture and link valid |
+| `clarify_layout` | string enum (`guided` / `allOnOneScreen`) | `lww` *(registered explicitly)* | Scalar selection; both layouts make the same clarify writes |
 | `shutdown_settings_time_hour`, `shutdown_settings_time_minute`, `shutdown_settings_notification_enabled`, `shutdown_settings_banner_enabled` | int / bool | `lww` | Scalar Evening Shutdown settings |
 | `jeeves_recent_searches` | JSON list of strings | `lww` *(registered explicitly)* | Ordered, capped list with removals; the latest whole list wins |
 | `someday_sublist_order` | JSON list of Tag ids | `lww` *(registered explicitly)* | The user's own order for the Sublists; a union would interleave two devices' orders, so the latest whole list wins |

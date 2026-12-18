@@ -36,6 +36,7 @@ import 'package:jeeves/widgets/process_to_handlers.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -188,6 +189,7 @@ Widget _captureCard(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       // Static streams, so the card's live binding and the pickers' tag
       // catalogues do not subscribe to a live drift watch and leave a
@@ -234,6 +236,7 @@ Widget _outcomeCard(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       taskDetailTodoProvider(todo.id).overrideWith((_) => Stream.value(todo)),
       taskTagsProvider(todo.id)

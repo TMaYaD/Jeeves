@@ -24,6 +24,7 @@ import 'package:jeeves/services/notification_service.dart';
 
 import '../helpers/periodic_review_test_helpers.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -89,6 +90,7 @@ void main() {
     db = GtdDatabase(NativeDatabase.memory());
     containerDisposed = false;
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => now),
       notificationServiceProvider

@@ -29,6 +29,7 @@ import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -157,6 +158,7 @@ void main() {
     });
     db = GtdDatabase(NativeDatabase.memory().interceptWith(gap));
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
       calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),

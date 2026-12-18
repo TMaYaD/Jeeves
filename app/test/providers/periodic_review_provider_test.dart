@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/periodic_review_test_helpers.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// An Inbox item is a Capture with `clarified_at IS NULL` (ADR-0006).
 Future<void> _insertInbox(GtdDatabase db, String id) async {
@@ -160,6 +161,7 @@ void main() {
       var clock = () => DateTime(2026, 12, 14, 23, 50);
       container.dispose();
       container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
             .overrideWithValue(StubPeriodicReviewNotificationService()),
@@ -294,6 +296,7 @@ void main() {
     setUp(() async {
       db = GtdDatabase(NativeDatabase.memory());
       container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ]);
@@ -530,6 +533,7 @@ void main() {
       db = GtdDatabase(NativeDatabase.memory());
       preferences = _RecordingSyncedPreferences();
       container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
         syncedPreferencesProvider.overrideWith(() => preferences),

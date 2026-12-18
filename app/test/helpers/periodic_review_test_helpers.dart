@@ -13,6 +13,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../test_helpers.dart';
+import 'clarify_card.dart' show pinAllOnOneScreen;
 
 /// No-op [NotificationService] for tests — flutter_local_notifications
 /// uses platform channels that are unavailable in the unit-test
@@ -27,6 +28,7 @@ class StubPeriodicReviewNotificationService
 ProviderContainer createPeriodicReviewTestContainer(GtdDatabase db) =>
     ProviderContainer(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
             .overrideWithValue(StubPeriodicReviewNotificationService()),

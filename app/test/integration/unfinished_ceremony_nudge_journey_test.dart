@@ -25,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/periodic_review_test_helpers.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 // The banner pulses indefinitely; drain real database work without waiting
 // for animations to settle.
@@ -98,6 +99,7 @@ void main() {
     noon = DateTime(today.year, today.month, today.day, 12);
     clockOverride = null;
     c = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       // Fixed at noon: before the shutdown anchor whatever the wall clock is,
       // and a swipe stamps this same clock.
@@ -316,6 +318,7 @@ void main() {
       'leaves the planner output unchanged', () async {
     final service = RecordingNotificationService();
     final container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => noon),
       notificationServiceProvider.overrideWithValue(service),

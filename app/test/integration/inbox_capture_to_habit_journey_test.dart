@@ -22,6 +22,7 @@ import 'package:jeeves/router.dart';
 import 'package:jeeves/screens/habits/habit_flash_banner.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -57,7 +58,8 @@ void main() {
     await db.captureDao.assignTagHint('c1', area, _userId);
     await db.captureDao.assignTagHint('c1', label, _userId);
     container = ProviderContainer(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
     );
     await container.read(syncedPreferencesProvider.future);
   });

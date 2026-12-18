@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/periodic_review_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _outcomeCount = 20;
 
@@ -47,6 +48,7 @@ void main() {
     now = DateTime.utc(2026, 1, 1, 9);
     container = ProviderContainer(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
             .overrideWithValue(StubPeriodicReviewNotificationService()),

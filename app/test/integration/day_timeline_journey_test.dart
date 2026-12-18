@@ -11,6 +11,7 @@ import 'package:jeeves/services/notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// The day timeline with no calendar, end to end: Today's Plan is drawn as
 /// tiles on the planning completion screen, a time the user sets is fixed, and
@@ -50,6 +51,7 @@ void main() {
     await db.todoDao.insertOutcome(
         id: 'email', title: 'Answer email', userId: _userId, timeEstimate: 15);
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
     ]);

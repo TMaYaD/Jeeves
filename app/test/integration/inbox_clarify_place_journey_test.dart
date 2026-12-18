@@ -34,6 +34,7 @@ import 'package:jeeves/router.dart';
 import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/notification_service.dart';
 
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 import '../helpers/fake_location_source.dart';
 import '../test_helpers.dart';
 
@@ -103,6 +104,7 @@ void main() {
     ))!;
 
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       locationSourceProvider.overrideWithValue(location),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),

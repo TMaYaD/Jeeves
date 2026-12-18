@@ -43,6 +43,7 @@ library;
 
 import 'dart:convert';
 
+import '../models/clarify_layout.dart' show kClarifyLayoutPrefKey;
 import '../models/clarify_mode.dart' show kClarifyModePrefKey;
 import '../models/bypassed_outcome.dart' show kBypassThresholdPrefKey;
 import '../models/focus_settings.dart'
@@ -113,6 +114,9 @@ const preferenceConflictRegistry = <String, ConflictStrategy>{
   // both modes read the same many-to-many storage, so an arbitration that lands
   // on either value leaves every Capture and link valid (issue #433).
   kClarifyModePrefKey: ConflictStrategy.lww,
+  // Scalar layout selection: both layouts make the same clarify writes, so
+  // the latest choice on any device wins.
+  kClarifyLayoutPrefKey: ConflictStrategy.lww,
   // A scalar setting: the latest value on any device is the right winner.
   kBypassThresholdPrefKey: ConflictStrategy.lww,
   // The long Break length and the number of Sprints before it (issue #911).

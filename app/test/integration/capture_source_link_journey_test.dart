@@ -36,6 +36,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _fixtures = 'test/fixtures/share_inbox';
 
@@ -113,6 +114,7 @@ void main() {
 
   Widget scope(Widget child) => ProviderScope(
         overrides: [
+          ...pinAllOnOneScreen,
           databaseProvider.overrideWithValue(db),
           hasAnyItemProvider.overrideWith((ref) => Stream.value(true)),
           sourceLinkOpenerProvider.overrideWithValue(opener),
@@ -196,6 +198,7 @@ void main() {
     await tester.runAsync(() async {
       await tester.pumpWidget(ProviderScope(
         overrides: [
+          ...pinAllOnOneScreen,
           databaseProvider.overrideWithValue(db),
           hasAnyItemProvider.overrideWith((ref) => Stream.value(true)),
           sourceLinkOpenerProvider.overrideWithValue(opener),

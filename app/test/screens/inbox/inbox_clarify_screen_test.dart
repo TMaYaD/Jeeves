@@ -28,6 +28,7 @@ import 'package:jeeves/sync/domain_op_capture.dart'
 import 'package:jeeves/models/sublist_choice.dart';
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
 
@@ -482,6 +483,7 @@ Widget _buildApp(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       // The screen's live subject binding. Default to a one-shot read of the
       // stored row: enough for the screen to render, with no pending timer.

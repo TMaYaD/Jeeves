@@ -25,6 +25,7 @@ import 'package:jeeves/widgets/clarify_card.dart';
 
 import '../../../helpers/settle.dart';
 import '../../../test_helpers.dart';
+import '../../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -68,6 +69,7 @@ ProviderContainer _container(
 }) {
   return ProviderContainer(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       for (final id in reclarifyIds) ...[
         taskDetailTodoProvider(id).overrideWith((ref) async* {

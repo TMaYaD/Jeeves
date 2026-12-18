@@ -28,6 +28,7 @@ import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/router.dart';
 import 'package:jeeves/services/notification_service.dart';
 
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -81,6 +82,7 @@ void main() {
     // 2026-11-14 is a Saturday: Work hours is closed.
     clockNow = DateTime(2026, 11, 14, 12);
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWith((ref) => () => clockNow),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),

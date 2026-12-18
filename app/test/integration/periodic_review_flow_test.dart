@@ -25,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/periodic_review_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// An Inbox item is a Capture with `clarified_at IS NULL` (ADR-0006).
 Future<void> _insertInbox(GtdDatabase db, String id) async {
@@ -66,6 +67,7 @@ void main() {
 
       await tester.pumpWidget(ProviderScope(
         overrides: [
+          ...pinAllOnOneScreen,
           databaseProvider.overrideWithValue(db),
           notificationServiceProvider
               .overrideWithValue(StubPeriodicReviewNotificationService()),
