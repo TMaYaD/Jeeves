@@ -128,7 +128,7 @@ void main() {
     expect(s.back().back().current, GuidedQuestion.time);
   });
 
-  test('destination: Waiting For for someone else, Someday beats it', () {
+  test('destination: Waiting For for someone else, even after a stale Someday', () {
     const other = GuidedClarifyState(
       answers: GuidedClarifyAnswers(who: GuidedWho.someoneElse),
     );
@@ -140,7 +140,7 @@ void main() {
     const both = GuidedClarifyState(
       answers: GuidedClarifyAnswers(who: GuidedWho.someoneElse, someday: true),
     );
-    expect(both.destination, ProcessAction.someday);
+    expect(both.destination, ProcessAction.waitingFor);
   });
 
   test('copyWith keeps omitted fields and clears explicit nulls', () {
