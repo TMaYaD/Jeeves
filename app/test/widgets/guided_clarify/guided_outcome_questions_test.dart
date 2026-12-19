@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -175,6 +177,35 @@ void main() {
     expect(find.text('Which Outcome is it about?'), findsOneWidget);
     expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
     await tester.pump();
+    expect(find.text('Insurance renewed'), findsOneWidget);
+  });
+
+  testWidgets('An abandoned S3 lookup does not move a returned-to S2', (
+    tester,
+  ) async {
+    await insertCapture();
+    final container = await mount(tester);
+    await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')),
+      'Insurance renewed',
+    );
+    // An open transaction holds the lookup's read until the gate opens.
+    final gate = Completer<void>();
+    final holder = db.uncapturedTransaction(() => gate.future);
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.tap(find.byKey(const Key('guided_already_have')));
+    await tester.pump();
+    // Leave and return while the read is pending: the stack is the same
+    // shape as when the lookup began.
+    expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('guided_s1_something')));
+    await tester.pump();
+    gate.complete();
+    await tester.runAsync(() => holder);
+    await _settle(tester);
+    expect(find.text('Which Outcome is it about?'), findsNothing);
+    expect(find.text("What's the expected outcome?"), findsOneWidget);
     expect(find.text('Insurance renewed'), findsOneWidget);
   });
 

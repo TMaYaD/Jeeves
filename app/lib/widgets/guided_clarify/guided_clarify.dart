@@ -107,6 +107,11 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   /// An S2 → S3 lookup is in flight.
   bool _opening = false;
 
+  /// Counts every move between questions. A lookup started on one question
+  /// is obsolete once this changes, even if the user returns to that
+  /// question with the same stack shape.
+  int _navigationEpoch = 0;
+
   /// Outcomes this Capture already claims, read when S3 opens.
   Set<String>? _linkedOutcomeIds;
 
@@ -138,6 +143,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   bool _goBack() {
     if (_busy || !_state.canGoBack) return false;
+    _navigationEpoch++;
     setState(() => _state = _state.back());
     return true;
   }
@@ -159,6 +165,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   /// Moves to [next], keeping [answers].
   void advance(GuidedClarifyAnswers answers, GuidedQuestion next) {
+    _navigationEpoch++;
     setState(() => _state = _state.answer(answers, next: next));
   }
 
@@ -274,17 +281,13 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   Future<void> _openExistingOutcome(GuidedClarifyAnswers answers) async {
     if (_opening) return;
     _updateAnswers(answers);
-    final askedAt = _state.visited.length;
+    final askedAtEpoch = _navigationEpoch;
     _opening = true;
     try {
       final loaded = await _loadLinkedOutcomes();
       // Back, or a verdict, during the read makes the result obsolete.
-      if (!loaded ||
-          !mounted ||
-          _state.current != GuidedQuestion.outcome ||
-          _state.visited.length != askedAt) {
-        return;
-      }
+      if (!loaded || !mounted || _navigationEpoch != askedAtEpoch) return;
+      _navigationEpoch++;
       setState(() {
         _state = _state.answer(
           _state.answers,
