@@ -32,6 +32,7 @@ import 'package:jeeves/widgets/ceremony/wizard.dart';
 
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// The planning state stub: the wizard opens on the step the test names.
 class _StubPlanningNotifier extends FocusSessionPlanningNotifier {
@@ -61,6 +62,7 @@ Widget _harness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       // No session open: the wizard is what the test drives.
       activeSessionProvider.overrideWith((ref) => Stream.value(null)),

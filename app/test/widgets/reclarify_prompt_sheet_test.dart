@@ -20,6 +20,7 @@ import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:jeeves/widgets/reclarify_prompt_sheet.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -188,6 +189,7 @@ void main() {
     await tester.tap(find.text('Outcome achieved'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final row = await db.todoDao.getTodo('r2');
     expect(row?.doneAt, isNotNull);
     expect(row?.lastClarifiedAt, isNotNull);
@@ -227,6 +229,7 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final current = await db.actionDao.getCurrentAction('r3');
     expect(current?.actionText, 'Draft the outline');
     final row = await db.todoDao.getTodo('r3');
@@ -252,6 +255,7 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     expect((await db.actionDao.getCurrentAction('r4'))?.actionText,
         'Ship the thing');
     final row = await db.todoDao.getTodo('r4');
@@ -282,6 +286,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Done'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     expect(await db.todoDao.getPersonTagIdsForTodo('r5'), contains('alice'));
     final row = await db.todoDao.getTodo('r5');
     expect(row?.intent, 'next');
@@ -301,6 +306,7 @@ void main() {
     await tester.tap(find.byKey(const Key('defer_chooser_someday')));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final row = await db.todoDao.getTodo('r6');
     expect(row?.intent, 'maybe');
     expect(row?.lastClarifiedAt, isNotNull);
@@ -337,6 +343,7 @@ void main() {
     await tester.tap(find.byKey(const Key('time_context_save')));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final current = await db.actionDao.getCurrentAction('r8');
     expect(current?.actionText, 'Draft the outline');
     expect(current?.timeContext, '{"days":[4]}');
@@ -358,6 +365,7 @@ void main() {
     await tester.tapAt(const Offset(400, 20));
     await tester.pumpAndSettle();
     expect(find.byType(ReclarifyPromptSheet), findsOneWidget);
+    await drainRealAsync(tester);
     expect(await db.actionDao.getCurrentAction('r9'), isNull);
     expect((await db.todoDao.getTodo('r9'))?.lastClarifiedAt, isNull);
 
@@ -369,6 +377,7 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pumpAndSettle();
     expect(find.byType(ReclarifyPromptSheet), findsOneWidget);
+    await drainRealAsync(tester);
     expect(await db.actionDao.getCurrentAction('r9'), isNull);
     expect((await db.todoDao.getTodo('r9'))?.lastClarifiedAt, isNull);
 
@@ -392,6 +401,7 @@ void main() {
     await tester.tapAt(const Offset(400, 20));
     await tester.pumpAndSettle();
     expect(find.byType(ReclarifyPromptSheet), findsOneWidget);
+    await drainRealAsync(tester);
     expect(await db.actionDao.getCurrentAction('r9'), isNull);
     expect((await db.todoDao.getTodo('r9'))?.lastClarifiedAt, isNull);
 
@@ -408,6 +418,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ReclarifyPromptSheet), findsNothing);
+    await drainRealAsync(tester);
     expect(await db.actionDao.getCurrentAction('r7'), isNull);
     final row = await db.todoDao.getTodo('r7');
     expect(row?.intent, 'next', reason: 'dismiss must not route');
@@ -555,6 +566,7 @@ void main() {
       await tester.tap(find.text('Outcome achieved'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final action = (await db.actionDao.getCurrentAction('s6'));
       expect(action, isNull, reason: 'the Outcome has no current Action now');
       final history = await db.actionDao.getTerminatedActions('s6');
@@ -576,6 +588,7 @@ void main() {
       await tester.tap(find.text('Outcome achieved'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('s7');
       expect(row?.doneAt, isNotNull, reason: 'the Outcome is achieved');
       final history = await db.actionDao.getTerminatedActions('s7');
@@ -594,6 +607,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ReclarifyPromptSheet), findsNothing);
+      await drainRealAsync(tester);
       final current = await db.actionDao.getCurrentAction('s8');
       expect(current, isNotNull, reason: 'the Action is still current');
       expect(current!.id, seeded.actionId);

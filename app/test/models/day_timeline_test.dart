@@ -125,6 +125,20 @@ void main() {
       expect(roundUpToFiveMinutes(DateTime(2030, 3, 15, 9, 45, 30)),
           _at(9, 50));
     });
+
+    test('rounds a UTC instant to the next five minutes of that instant', () {
+      final rounded = roundUpToFiveMinutes(DateTime.utc(2026, 11, 16, 8, 1));
+
+      expect(rounded, DateTime.utc(2026, 11, 16, 8, 5));
+      expect(rounded.isUtc, isTrue);
+    });
+
+    test('keeps an exact UTC multiple of five minutes', () {
+      final rounded = roundUpToFiveMinutes(DateTime.utc(2026, 11, 16, 8, 5));
+
+      expect(rounded, DateTime.utc(2026, 11, 16, 8, 5));
+      expect(rounded.isUtc, isTrue);
+    });
   });
 
   group('dayTimelineEntriesFor', () {

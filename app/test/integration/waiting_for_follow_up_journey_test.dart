@@ -275,9 +275,9 @@ void main() {
         isNull);
     // A wait with no follow-up date is on Waiting For only: the daily lists
     // hold only what the user can act on today.
-    expect(await ids(nextProvider, (v) => v.contains(outcomeId)), isEmpty);
     expect(await ids(waitingForProvider, (v) => v.contains(outcomeId)),
         contains(outcomeId));
+    expect(await ids(nextProvider, (v) => !v.contains(outcomeId)), isEmpty);
   });
 
   test('an Actionless Outcome re-routed with a date gets its title as the '

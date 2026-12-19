@@ -36,6 +36,7 @@ import 'app_title_bar/app_title_bar.dart';
 import 'capture/capture_action.dart';
 import 'clarify_card.dart';
 import 'defer_chooser_sheet.dart';
+import 'filing_report.dart';
 import 'next_action_dialog.dart';
 import 'person_tag_picker.dart';
 import 'replace_current_action_sheet.dart';
@@ -310,6 +311,19 @@ class ClarifyDraft {
               time: time,
             ),
     );
+  }
+
+  /// The Action to write, reconciling this draft with a phrase the next-action
+  /// dialog (or the guided flow's next-action question) collected.
+  ///
+  /// The phrase wins over the card's title mirror, but only the *phrase*: the
+  /// effort attributes the draft collected ride through, which a bare
+  /// `actionText ?? action?.text` would drop. The Place and time ride too —
+  /// `copyWith` keeps them, so the Action the clarify writes carries what the
+  /// draft collected. A null or empty [actionText] leaves [action] as it is.
+  ActionDraft? withActionPhrase(String? actionText) {
+    if (actionText == null || actionText.isEmpty) return action;
+    return action?.copyWith(text: actionText) ?? ActionDraft(text: actionText);
   }
 
   final String title;
@@ -912,7 +926,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
               notes: d.notes,
               dueDate: d.dueDate,
               priority: d.priority,
-              action: _mergedAction(d, actionText),
+              action: d.withActionPhrase(actionText),
               personTagIds: personTagIds,
               followUp: followUp,
               tagIds: d.tagIds,
@@ -929,7 +943,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
             notes: d.notes,
             dueDate: d.dueDate,
             priority: d.priority,
-            action: _mergedAction(d, actionText),
+            action: d.withActionPhrase(actionText),
             personTagIds: personTagIds,
             followUp: followUp,
             tagIds: d.tagIds,
@@ -951,20 +965,6 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     } on CaptureNotFoundError {
       return false;
     }
-  }
-
-  /// The Action to write, reconciling the card's draft with a phrase the
-  /// [ProcessAction.nextActionDialog] modifier collected.
-  ///
-  /// The dialog's phrase wins over the card's title mirror, but only the
-  /// *phrase*: the effort attributes the card collected ride through, which a
-  /// bare `actionText ?? d.action?.text` would drop. The Place rides too —
-  /// `copyWith` keeps it, so the Action the clarify writes carries the Place
-  /// the card collected.
-  ActionDraft? _mergedAction(ClarifyDraft d, String? actionText) {
-    if (actionText == null || actionText.isEmpty) return d.action;
-    return d.action?.copyWith(text: actionText) ??
-        ActionDraft(text: actionText);
   }
 
   Future<void> _keep() async {
@@ -1139,7 +1139,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     if (!await _commit(RoutingKind.nextAction, actionTextIfActionless: title)) {
       return;
     }
-    // The Capture arm needs nothing here: `_mergedAction(d, null)` returns the
+    // The Capture arm needs nothing here: `d.withActionPhrase(null)` returns the
     // draft's own Action, which already carries the title mirror, written as
     // the Outcome is minted.
     await _notifyAfterRoute(ProcessAction.nextActionDialog);
@@ -1337,6 +1337,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// query open, so a card that sits on the screen leaves nothing running
   /// behind it.
   Future<void> _somedayWithSublist() async {
+    // Read the messenger now, at the tap: the chooser is a route, and the bar
+    // can unmount while it is open — a report then has nowhere to go.
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final sublists = await readOrderedSublists(ref);
     if (sublists.isEmpty) {
       // No Sublist exists: there is nothing to choose, so Someday is one tap.
@@ -1360,6 +1363,21 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       currentSublistId: currentSublistId,
     );
     if (choice == null || !mounted) return; // dismissed — nothing written
+    // A Sublist deleted while the chooser was open cannot hold the Outcome:
+    // nothing is filed, and the Outcome keeps the Sublist it was in. The
+    // routing write still falls back to the default list for the race that
+    // remains between this check and the write (#1305) — the default list is
+    // a choice like any other, and is never refused.
+    final chosen = choice.sublistTagId;
+    final live = await ref
+        .read(databaseProvider)
+        .tagDao
+        .isLiveSublistTag(chosen);
+    if (!live) {
+      reportFilingDestinationGone(messenger, 'Sublist');
+      return;
+    }
+    if (!mounted) return;
     if (!await _commit(RoutingKind.maybe, sublist: choice)) return;
     await _notifyAfterRoute(ProcessAction.someday);
   }

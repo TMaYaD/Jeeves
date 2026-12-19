@@ -24,6 +24,7 @@ import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
@@ -107,6 +108,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          ...pinAllOnOneScreen,
           databaseProvider.overrideWithValue(db),
           notificationServiceProvider.overrideWithValue(StubNotificationService()),
         ],

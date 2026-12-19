@@ -29,6 +29,12 @@
 # partly created is removed. --timeout-minutes N changes the limit for one call
 # (1 to 120).
 #
+# Temporary files: the command's TMPDIR is a directory of its own in RAM
+# (/dev/shm), removed when the call ends. Dart and Flutter put test databases
+# and compiled test files there, and on a slow disk that dominates a test run.
+# With under 1 GB free there, TMPDIR is left as it is. Set
+# JEEVES_BUILD_TMP_BASE= (empty) on the builder to turn this off.
+#
 # Why one lock around sync *and* build: the warm checkouts are shared. Syncing
 # outside the lock lets one caller's `rsync --delete` replace the tree while
 # another caller's build is reading it.
@@ -50,12 +56,14 @@ MIN_FREE_KB="${JEEVES_BUILD_MIN_FREE_KB:-15728640}"
 NEW_TREE_MIN_CHANGES="${JEEVES_BUILD_NEW_TREE_MIN_CHANGES:-150}"
 LOCK="${JEEVES_BUILD_LOCK:-$HOME/.jeeves-build.lock}"
 STAGE="${JEEVES_BUILD_STAGE:-$HOME/.jeeves-build-stage}"
+TMP_BASE="${JEEVES_BUILD_TMP_BASE-/dev/shm}"
+TMP_MIN_FREE_KB="${JEEVES_BUILD_TMP_MIN_FREE_KB:-1048576}"
 WAIT=3600
 TIMEOUT_MINUTES=30
 MAX_TIMEOUT_MINUTES=120
 SYNC=1
 
-usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -115,6 +123,7 @@ sshd_pid=$(caller_sshd)
 STATE="$(mktemp -d)"
 MAIN_PID=$$
 NEW_TREE=""   # a tree being created; removed again unless it was filled completely
+RAM_TMP=""    # the command's TMPDIR in RAM
 
 descendants() {
   local c
@@ -148,6 +157,7 @@ cleanup() {
   fi
   if [ -n "$NEW_TREE" ]; then rm -rf "$NEW_TREE" "$POOL/.used/$(basename "$NEW_TREE")"; fi
   [ "$SYNC" = 1 ] && rm -rf "$STAGE"
+  [ -n "$RAM_TMP" ] && rm -rf "$RAM_TMP"
   if [ -e "$STATE/timed_out" ]; then rc=124; fi
   rm -rf "$STATE"
   exit "$rc"
@@ -318,6 +328,11 @@ echo "jeeves-build: in $TREE/app: $CMD" >&2
 # 9>&- : daemons the build starts (Gradle, Kotlin) outlive it; they must not
 # inherit the lock, or it is never released.
 [ ! -e "$STATE/stopping" ] || exit 143
+if [ -n "$TMP_BASE" ] && [ -d "$TMP_BASE" ] \
+  && [ "$(df -Pk "$TMP_BASE" | awk 'NR==2 {print $4}')" -ge "$TMP_MIN_FREE_KB" ] \
+  && RAM_TMP=$(mktemp -d "$TMP_BASE/jeeves-build.XXXXXX"); then
+  export TMPDIR="$RAM_TMP"
+fi
 set -m
 bash -lc "$CMD" 9>&- </dev/null &
 job=$!

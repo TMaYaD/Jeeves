@@ -51,7 +51,7 @@ From a checkout, ship a source tree and run one command, as one locked step:
 ```sh
 # a commit
 git -C "$(git rev-parse --show-toplevel)" archive --format=tar HEAD \
-  | ssh <builder> "jeeves-build -- 'flutter test test/path_test.dart'"
+  | ssh <builder> "jeeves-build -- 'flutter pub get && dart run build_runner build && flutter test test/path_test.dart'"
 
 # the working tree, uncommitted and untracked files included (index untouched)
 top=$(git rev-parse --show-toplevel) && idx=$(mktemp -u) \
@@ -59,7 +59,7 @@ top=$(git rev-parse --show-toplevel) && idx=$(mktemp -u) \
   && GIT_INDEX_FILE=$idx git -C "$top" add -A \
   && tree=$(GIT_INDEX_FILE=$idx git -C "$top" write-tree) && rm -f "$idx" \
   && git -C "$top" archive --format=tar "$tree" \
-  | ssh <builder> "jeeves-build -- 'flutter pub get && flutter analyze'"
+  | ssh <builder> "jeeves-build -- 'flutter pub get && dart run build_runner build && flutter analyze'"
 ```
 
 Quote the command twice, as above. `ssh` joins its arguments into one string
@@ -67,6 +67,21 @@ and the remote shell parses it again, so one layer of quotes is lost on the
 way: with only `'…'`, a compound command such as `a && b` runs just `a`
 under `jeeves-build`, and `b` runs afterwards in the login directory, outside
 the lock.
+
+Generated code is git-ignored, so it is never in the source sent and a sync
+removes it: every command starts with `build_runner`.
+
+The full suite is `make test-all`, which runs the test files in bundles
+(`tools/bundle_tests.py`). It needs two at once (`flutter test` alone runs one
+on a 2-CPU machine) and more than the default time limit:
+
+```sh
+git -C "$(git rev-parse --show-toplevel)" archive --format=tar HEAD \
+  | ssh <builder> "jeeves-build --timeout-minutes 45 -- 'flutter pub get && dart run build_runner build && JEEVES_TEST_CONCURRENCY=2 make -C .. test-all'"
+```
+
+The command's `TMPDIR` is a directory in RAM, removed when the call ends, so
+write anything you want to keep somewhere else.
 
 `jeeves-build` holds one lock for sync *and* build, so concurrent callers
 queue instead of overwriting each other's source mid-build. It keeps a pool of

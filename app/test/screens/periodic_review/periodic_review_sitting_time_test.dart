@@ -24,6 +24,7 @@ import 'package:jeeves/screens/periodic_review/periodic_review_screen.dart';
 
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -50,6 +51,7 @@ void main() {
     ));
     container = ProviderContainer(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ],

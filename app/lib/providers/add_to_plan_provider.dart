@@ -11,7 +11,8 @@ import 'time_context_provider.dart';
 ///
 /// The wide pools are every Outcome the screen may offer; the narrow ones
 /// are the same Outcomes with the filter sidebar's filters applied. A screen
-/// reads them and never a DAO, so the queries live here.
+/// reads them and never a DAO, so the queries live here. The screen's writes
+/// go through the session actions, like every other session screen's.
 
 /// Next Outcomes (everything in the Next list, whatever its time context).
 final addToPlanNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {

@@ -46,6 +46,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/periodic_review_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// The Sublist the user made, and the Outcomes filed under it.
 const String _sublistId = 'sub-movies';
@@ -92,6 +93,7 @@ void main() {
     db =
         GtdDatabase(NativeDatabase(File('${storeDirectory.path}/review.sqlite')));
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider
           .overrideWithValue(StubPeriodicReviewNotificationService()),

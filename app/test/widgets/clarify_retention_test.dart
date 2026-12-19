@@ -10,12 +10,15 @@
 /// same answer and the test proves nothing.
 library;
 
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/place_choice.dart';
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
+import 'package:jeeves/widgets/guided_clarify/two_minute_lines.dart';
 
 /// A draft the user has typed into: [title] differs from its baseline.
 RetainedClarifyDraft _dirtyTitle({
@@ -30,6 +33,27 @@ RetainedClarifyDraft _dirtyTitle({
       baselineTitle: baselineTitle,
       baselineNotes: baselineNotes,
     );
+
+/// A [Random] that counts its draws, so a test can tell a draw that happened
+/// from a draw that was skipped.
+class _CountingRandom implements Random {
+  _CountingRandom(this._inner);
+
+  final Random _inner;
+  int calls = 0;
+
+  @override
+  int nextInt(int max) {
+    calls++;
+    return _inner.nextInt(max);
+  }
+
+  @override
+  double nextDouble() => _inner.nextDouble();
+
+  @override
+  bool nextBool() => _inner.nextBool();
+}
 
 void main() {
   group('RetainedClarifyDraft.seedFrom — no retained entry', () {
@@ -343,6 +367,31 @@ void main() {
 
       expect(store.read('a'), isNull);
       expect(store.read('b'), isNull);
+    });
+
+    test('the two-minute line index is drawn once for the sitting', () {
+      final store = ClarifyRetention();
+      final random = _CountingRandom(Random(1));
+
+      final first = store.twoMinuteLineIndex(random);
+      expect(random.calls, 1);
+      expect(first, inInclusiveRange(0, kTwoMinuteOfferLines.length - 1));
+
+      expect(store.twoMinuteLineIndex(random), first);
+      expect(random.calls, 1, reason: 'the index is drawn once, not once per '
+          'read: every two-minute Capture in one sitting speaks in the same '
+          'voice');
+    });
+
+    test('clearAll drops the line index, so the next sitting draws again', () {
+      final store = ClarifyRetention();
+      final random = _CountingRandom(Random(1));
+
+      store.twoMinuteLineIndex(random);
+      store.clearAll();
+      store.twoMinuteLineIndex(random);
+
+      expect(random.calls, 2);
     });
   });
 }

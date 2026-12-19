@@ -6,6 +6,7 @@ import 'package:jeeves/database/daos/habit_dao.dart' show HabitCommitmentDraft;
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart' show HabitRepeatKind;
+import 'package:jeeves/models/organising_outcome.dart';
 import '../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -296,7 +297,10 @@ void main() {
       ));
 
       // Assign first project.
-      await db.tagDao.enforceSingleProject('todo2', _userId, 'p1');
+      expect(
+        await db.tagDao.enforceSingleProject('todo2', _userId, 'p1'),
+        OrganisingOutcome.organised,
+      );
       // Reassign to second project.
       await db.tagDao.enforceSingleProject('todo2', _userId, 'p2');
 
@@ -307,6 +311,40 @@ void main() {
       expect(rows.length, 1);
       expect(rows.first.tagId, 'p2');
       expect(rows.first.userId, _userId);
+    });
+
+    test('enforceSingleProject leaves the Outcome in its Folder when the chosen '
+        'Folder has gone (issue #1404)', () async {
+      final now = DateTime.now();
+      await db.into(db.todos).insert(TodosCompanion(
+        id: const Value('todo-gone'),
+        title: const Value('Filed Outcome'),
+        userId: const Value(_userId),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+      for (final id in ['folder-a', 'folder-b']) {
+        await db.tagDao.upsertTag(TagsCompanion(
+          id: Value(id),
+          name: Value(id),
+          type: const Value('project'),
+          userId: const Value(_userId),
+        ));
+      }
+      await db.tagDao.enforceSingleProject('todo-gone', _userId, 'folder-a');
+      // A sync deletes Folder B while the picker is still open.
+      await db.tagDao.deleteTag('folder-b');
+
+      expect(
+        await db.tagDao.enforceSingleProject('todo-gone', _userId, 'folder-b'),
+        OrganisingOutcome.destinationGone,
+        reason: 'the write says the Folder has gone',
+      );
+
+      final rows = await (db.select(db.todoTags)
+            ..where((jt) => jt.todoId.equals('todo-gone')))
+          .get();
+      expect({for (final r in rows) r.tagId}, {'folder-a'});
     });
 
     test('watchByType returns tags in alphabetical order', () async {

@@ -138,4 +138,16 @@ vm 'printf "#!/bin/bash\nsetsid bash -c \"trap '"''"' TERM; exec sleep 51\" &\ns
 kill_caller_during "$JB --no-sync -- 'bash \$HOME/jb-selftest/escape.sh'"
 vm "$JB --no-sync --wait 30 -- 'bash \$HOME/jb-selftest/escaped_gone.sh'" </dev/null >/dev/null 2>&1; check "escaped TERM-resistant helper is gone before the next build" 0 $?
 
+# Temporary files go to RAM: the command gets its own TMPDIR there, gone again
+# once the build ends or is stopped. Without enough room it stays on disk.
+RAMJB="env JEEVES_BUILD_TMP_BASE=\$HOME/jb-selftest/ram JEEVES_BUILD_TMP_MIN_FREE_KB=0 ${JB#env }"
+vm 'rm -rf ~/jb-selftest/ram && mkdir -p ~/jb-selftest/ram' </dev/null
+ram_dirs() { vm 'ls ~/jb-selftest/ram | wc -l' </dev/null | tr -d ' '; }
+vm "$RAMJB --no-sync -- 'case \$TMPDIR in \$HOME/jb-selftest/ram/jeeves-build.*) touch \$TMPDIR/x ;; *) false ;; esac'" </dev/null >/dev/null 2>&1; check "command gets a TMPDIR under the RAM base" 0 $?
+check "its TMPDIR is removed afterwards" 0 "$(ram_dirs)"
+vm "env JEEVES_BUILD_TIMEOUT_SECONDS=4 ${RAMJB#env } --no-sync -- 'sleep 43'" </dev/null >/dev/null 2>&1; check "stopped build -> 124" 124 $?
+check "a stopped build's TMPDIR is removed" 0 "$(ram_dirs)"
+vm "env TMPDIR=/var/tmp JEEVES_BUILD_TMP_MIN_FREE_KB=999999999999 JEEVES_BUILD_TMP_BASE=\$HOME/jb-selftest/ram ${JB#env } --no-sync -- 'test \"\$TMPDIR\" = /var/tmp'" </dev/null >/dev/null 2>&1; check "too little room: TMPDIR left alone" 0 $?
+vm "env TMPDIR=/var/tmp JEEVES_BUILD_TMP_BASE= ${JB#env } --no-sync -- 'test \"\$TMPDIR\" = /var/tmp'" </dev/null >/dev/null 2>&1; check "empty base: TMPDIR left alone" 0 $?
+
 echo "passed=$pass failed=$fail"

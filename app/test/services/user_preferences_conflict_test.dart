@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/models/clarify_layout.dart';
 import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/models/focus_settings.dart';
 import 'package:jeeves/models/sublist_choice.dart' show kSublistOrderPrefKey;
@@ -51,6 +52,12 @@ void main() {
       expect(preferenceConflictRegistry[kClarifyModePrefKey],
           ConflictStrategy.lww);
       expect(strategyForKey(kClarifyModePrefKey), ConflictStrategy.lww);
+    });
+
+    test('clarify_layout is registered explicitly as lww', () {
+      expect(preferenceConflictRegistry[kClarifyLayoutPrefKey],
+          ConflictStrategy.lww);
+      expect(strategyForKey(kClarifyLayoutPrefKey), ConflictStrategy.lww);
     });
 
     test('every registry entry resolves to its registered strategy', () {

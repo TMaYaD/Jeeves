@@ -37,7 +37,7 @@ void main() {
     expect(selected, 120);
   });
 
-  testWidgets('the estimate picker offers 5m to 8h', (tester) async {
+  testWidgets('the estimate picker offers 2m to 8h', (tester) async {
     int? selected;
     await tester.pumpWidget(
       MaterialApp(
@@ -52,7 +52,7 @@ void main() {
       ),
     );
 
-    const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+    const labels = ['2m', '10m', '30m', '1h', '2h', '4h', '8h'];
     for (final label in labels) {
       expect(find.text(label), findsOneWidget, reason: '$label is offered');
     }
@@ -77,7 +77,7 @@ void main() {
   testWidgets('the seven estimate options share one row at 320dp', (
     tester,
   ) async {
-    const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+    const labels = ['2m', '10m', '30m', '1h', '2h', '4h', '8h'];
 
     for (final scale in [1.0, 2.0]) {
       tester.view.physicalSize = const Size(320, 800);

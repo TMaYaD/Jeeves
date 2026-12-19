@@ -23,6 +23,7 @@ import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -64,6 +65,7 @@ class _StubPlanningNotifier extends FocusSessionPlanningNotifier {
 (Widget, ProviderContainer, GoRouter) _app(GtdDatabase db,
     {required String initialLocation}) {
   final container = ProviderContainer(overrides: [
+    ...pinAllOnOneScreen,
     databaseProvider.overrideWithValue(db),
     notificationServiceProvider.overrideWithValue(StubNotificationService()),
     focusSessionPlanningProvider.overrideWith(() => _StubPlanningNotifier()),

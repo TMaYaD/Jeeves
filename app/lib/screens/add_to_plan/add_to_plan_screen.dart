@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/new_outcome_draft.dart';
 import '../../models/plan_capacity.dart';
 import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
-import '../../providers/database_provider.dart';
+import '../../providers/focus_session_actions_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
@@ -17,6 +18,7 @@ import '../../widgets/outcome_row.dart';
 import '../../widgets/select_all_checkbox.dart';
 import '../common/filter_sidebar.dart';
 import '../common/tag_cloud.dart';
+import '../task_detail/new_outcome_screen.dart';
 
 /// "Add to Today's Plan": the deliberate way to put one or more Outcomes on the
 /// open session's Plan (issue #700). The capacity note is advisory; adding is
@@ -36,6 +38,13 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
   /// the Plan gains them in that order. The search never touches it.
   final Set<String> _selectedIds = <String>{};
   bool _adding = false;
+
+  /// The draft of a create that failed, and the term it was made from.
+  ///
+  /// A create that fails writes nothing, but the user's typing would be lost
+  /// with it. The draft stays here until a create succeeds, and the next
+  /// create opens the form with it filled in again.
+  ({String term, NewOutcomeDraft draft})? _failedDraft;
 
   @override
   void dispose() {
@@ -66,13 +75,17 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
   Future<void> _add(FocusSession session, List<String> taskIds) async {
     if (_adding) return;
     setState(() => _adding = true);
+    // The selection is read again, so the write is what stands now rather
+    // than what stood when the screen was drawn.
+    final selection = _selectionNow(taskIds);
     try {
-      await ref.read(databaseProvider).focusSessionDao.addOutcomesToPlan(
-            sessionId: session.id,
-            taskIds: taskIds,
-            now: ref.read(clockProvider)(),
-          );
-      if (mounted) context.pop();
+      await ref
+          .read(focusSessionActionsProvider)
+          .addOutcomesToPlan(session.id, selection.taskIds);
+      if (mounted) {
+        _sayNotAdded(selection.dropped.toSet());
+        context.pop();
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _adding = false);
@@ -81,6 +94,130 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
         );
       }
     }
+  }
+
+  /// Opens the create state of the Outcome detail page on the term the user
+  /// searched for, and puts the Outcome it holds on the open session's Plan.
+  ///
+  /// The user's ticks go on the Plan too, in the same write and before the
+  /// new Outcome: the search hid nothing of their selection, so their
+  /// selection is not silently dropped.
+  ///
+  /// Backing out of the create state writes nothing, so the screen stays as
+  /// it was — the search and the ticks where they were.
+  Future<void> _create(FocusSession session, List<String> tickedIds) async {
+    if (_adding) return;
+    // The guard goes up before the push: a second tap on the Create row
+    // must not open a second create screen.
+    setState(() => _adding = true);
+    // The term as the user typed it: trimmed, and with its case kept.
+    final term = _searchController.text.trim();
+    // The draft of a create that failed comes back with the form, so the
+    // typing is not lost with the failure. It is reused for the term it was
+    // made from, and for no other.
+    final failed = _failedDraft;
+    final draft = await context.push<NewOutcomeDraft>(
+      NewOutcomeScreen.location(term),
+      extra: failed != null && failed.term == term ? failed.draft : null,
+    );
+    if (draft == null) {
+      // The user backed out: nothing was written, so the row can be tapped
+      // again.
+      if (mounted) setState(() => _adding = false);
+      return;
+    }
+    if (!mounted) return;
+    // The ticks are read again: the user was away in the create state, and
+    // an Outcome that was done, put on the Plan, or taken out of the pool
+    // meanwhile does not join the Plan now.
+    final selection = _selectionNow(tickedIds);
+    try {
+      final created =
+          await ref.read(focusSessionActionsProvider).createOutcomeOnPlan(
+                session.id,
+                draft,
+                selection.taskIds,
+              );
+      // The Outcome is created: the draft is spent.
+      _failedDraft = null;
+      if (mounted) {
+        _sayNotAdded({...selection.dropped, ...created.omittedTaskIds});
+        context.pop();
+      }
+    } catch (_) {
+      // The create failed: nothing was written, and the draft is kept, so
+      // the next create opens with it filled in.
+      _failedDraft = (term: term, draft: draft);
+      if (mounted) {
+        setState(() => _adding = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't add that to today's plan.")),
+        );
+      }
+    }
+  }
+
+  /// The Outcomes that may be ticked, by id, whatever the search and the
+  /// filter say: the Next pool and the off-Next pool, each minus the Plan
+  /// and the done. The pools are the unfiltered ones, so a tick the filter
+  /// hides stays, and counts.
+  static Map<String, Todo> _candidatesById({
+    required List<Todo> nextPool,
+    required List<Todo> offNextPool,
+    required Set<String> planIds,
+  }) =>
+      {
+        for (final t in [...nextPool, ...offNextPool])
+          if (!planIds.contains(t.id) && t.doneAt == null) t.id: t,
+      };
+
+  /// The selection as it stands now, and the ticks that no longer stand.
+  ///
+  /// The pools are read again here, so a tick whose Outcome has since been
+  /// done, put on the Plan, or taken out of the pool drops out of the write:
+  /// what stands at the time of the write is what is written, not what stood
+  /// when the screen was drawn. The unfiltered pools are read, so a tick the
+  /// search or the filter hides stays, and keeps its place in the order.
+  ///
+  /// [intendedIds] are the ticks the write is for, in tick order. The ones
+  /// that no longer stand come back as [dropped].
+  ({List<String> taskIds, List<String> dropped}) _selectionNow(
+    List<String> intendedIds,
+  ) {
+    final planIds =
+        (ref.read(activeSessionTasksProvider).value ?? const <Todo>[])
+            .map((t) => t.id)
+            .toSet();
+    final candidatesById = _candidatesById(
+      nextPool: ref.read(addToPlanNextPoolProvider).value ?? const <Todo>[],
+      offNextPool:
+          ref.read(addToPlanOffNextPoolProvider).value ?? const <Todo>[],
+      planIds: planIds,
+    );
+    final standing = <String>[
+      for (final id in intendedIds)
+        if (candidatesById[id] != null) id,
+    ];
+    final standingIds = standing.toSet();
+    return (
+      taskIds: standing,
+      dropped: intendedIds.where((id) => !standingIds.contains(id)).toList(),
+    );
+  }
+
+  /// Says what the Plan did not take, so a tick that did not join is not
+  /// lost quietly.
+  void _sayNotAdded(Set<String> notAddedIds) {
+    if (notAddedIds.isEmpty) return;
+    final count = notAddedIds.length;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(count == 1
+            ? '1 ticked Outcome was no longer on offer and was not added.'
+            : '$count ticked Outcomes were no longer on offer and were not '
+                'added.'),
+      ),
+    );
   }
 
   @override
@@ -103,6 +240,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final filteredOffNextPool =
         ref.watch(addToPlanFilteredOffNextPoolProvider).value ?? const <Todo>[];
     final searching = _query.isNotEmpty;
+    // The term as the user typed it: trimmed, and with its case kept. The
+    // search query is lowercased, so it cannot carry the label.
+    final searchTerm = _searchController.text.trim();
     final nextRows = filteredNextPool
         .where((t) =>
             !planIds.contains(t.id) &&
@@ -140,10 +280,11 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     // filter say: the Next pool and the off-Next pool, each minus the Plan
     // and the done. The pools are the unfiltered ones, so a tick the filter
     // hides stays, and counts.
-    final candidatesById = <String, Todo>{
-      for (final t in [...nextPool, ...offNextPool])
-        if (!planIds.contains(t.id) && t.doneAt == null) t.id: t,
-    };
+    final candidatesById = _candidatesById(
+      nextPool: nextPool,
+      offNextPool: offNextPool,
+      planIds: planIds,
+    );
     // The ticked Outcomes still on offer, in tick order. One that left the
     // pool meanwhile drops out of the count, the note and the write.
     final selectedOutcomes = <Todo>[
@@ -206,6 +347,21 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
           ],
         ),
         onTap: () => _toggle(t.id),
+      );
+    }
+
+    /// The row that creates the Outcome the search found nothing for. It is
+    /// not an Outcome, so it carries no tick: Select all ignores it.
+    Widget createRow(FocusSession session) {
+      return OutcomeRow(
+        key: const Key('add_to_plan_create_row'),
+        title: 'Create "$searchTerm"',
+        priority: null,
+        framed: true,
+        borderColor: const Color(0xFF2563EB),
+        leading: const Icon(Icons.add, color: Color(0xFF2563EB)),
+        onTap: () =>
+            _create(session, selectedOutcomes.map((t) => t.id).toList()),
       );
     }
 
@@ -277,7 +433,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      if (nextRows.isEmpty && offNext.isEmpty)
+                      if (nextRows.isEmpty && offNext.isEmpty && !searching)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 24),
                           child: Text('Nothing else to add.'),
@@ -294,6 +450,11 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                         ...offNext
                             .map((c) => row(c.todo, reasonLabel: c.reason.label)),
                       ],
+                      // The create row comes last, so the Outcomes the user
+                      // can add today come before the one they would have to
+                      // create. While there is a search, it replaces the
+                      // empty list rather than sitting under it.
+                      if (searching) createRow(session),
                     ],
                   ),
                 ),

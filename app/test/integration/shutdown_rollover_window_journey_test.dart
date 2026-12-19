@@ -25,6 +25,7 @@ import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _notTomorrow = 'Its time window does not open tomorrow';
 const _notBeforeShutdown = 'Its time window does not open before Evening Shutdown';
@@ -126,6 +127,7 @@ void main() {
   Future<void> pumpApp(WidgetTester tester, String initialLocation,
       {DateTime? clock}) async {
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => clock ?? monday),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),

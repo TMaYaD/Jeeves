@@ -56,7 +56,12 @@ Five layers, and a write crosses all of them in one direction.
 | Services | `app/lib/services/` | Multi-DAO orchestration that is not a single write |
 | DAOs | `app/lib/database/daos/` | Every read and every write, in Drift |
 
-A screen never touches a DAO. Providers hold state and are the seam tests drive.
+A screen never touches a DAO: it holds no database and no DAO, and every read
+and write goes through a provider. `app/test/screens/screen_dao_boundary_test.dart`
+fails the build when one reaches for the other. A DAO's row types and its pure
+static helpers are not data access — `ActionDao.isStoppedAtLimit` is a
+predicate over a row the caller already holds, so a screen may call it and the
+DAO is not changed for it. Providers hold state and are the seam tests drive.
 Services exist only where an operation spans several DAOs and has to be
 atomic — clarification is the standard example. Persisted domain types are the Drift row
 classes generated from `app/lib/database/tables.dart`; `app/lib/models/` holds

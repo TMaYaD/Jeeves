@@ -7,6 +7,9 @@
 /// The chooser writes nothing itself: it hands back a choice, and the routing
 /// write that follows carries it, so the Outcome is never routed without the
 /// Sublist it was filed under.
+///
+/// A Sublist deleted while the chooser is open cannot hold the Outcome, so
+/// nothing is filed and the Outcome keeps the Sublist it was in (#1418).
 library;
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -21,8 +24,10 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
+import 'package:jeeves/widgets/filing_report.dart';
 
 import '../helpers/clarify_card.dart';
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -96,6 +101,7 @@ Widget _captureHarness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       // Static streams so drift's StreamQueryStore doesn't leave a pending
       // timer behind on dispose.
@@ -128,6 +134,7 @@ Widget _outcomeHarness(
 }) {
   return ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       taskDetailTodoProvider(todo.id).overrideWith((_) => Stream.value(todo)),
       ...clarifyHostOverrides(db, todo.id),
@@ -192,6 +199,7 @@ void main() {
     await tester.tap(find.text('Books to read'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final outcomeIds = await db.captureDao.outcomeIdsCreatedFrom(capture.id);
     expect(outcomeIds, hasLength(1));
     final outcome = await db.todoDao.getTodo(outcomeIds.single);
@@ -228,6 +236,7 @@ void main() {
     await tester.tap(find.text('Someday/Maybe'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final outcome = await db.todoDao.getTodo(todo.id);
     expect(outcome!.intent, 'maybe');
     expect(await _sublistOf(db, todo.id), isNull);
@@ -258,6 +267,7 @@ void main() {
     await tester.tap(find.text('Trips to take'));
     await tester.pumpAndSettle();
 
+    await drainRealAsync(tester);
     final outcome = await db.todoDao.getTodo(todo.id);
     expect(outcome!.intent, 'maybe');
     expect(await _sublistOf(db, todo.id), 'sub-trips');
@@ -285,6 +295,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Move to Sublist'), findsNothing);
+    await drainRealAsync(tester);
     expect(await db.select(db.todos).get(), isEmpty);
     expect(await db.select(db.todoTags).get(), isEmpty);
   });
@@ -302,6 +313,7 @@ void main() {
 
     // No chooser: the route landed on the tap.
     expect(find.text('Move to Sublist'), findsNothing);
+    await drainRealAsync(tester);
     final outcomeIds = await db.captureDao.outcomeIdsCreatedFrom(capture.id);
     expect(outcomeIds, hasLength(1));
     final outcome = await db.todoDao.getTodo(outcomeIds.single);
@@ -331,7 +343,60 @@ void main() {
     await tester.pumpAndSettle();
 
     // Nothing was written: no Outcome, no link.
+    await drainRealAsync(tester);
     expect(await db.select(db.todos).get(), isEmpty);
     expect(await db.select(db.todoTags).get(), isEmpty);
+  });
+
+  testWidgets('a Sublist that has gone is reported and nothing is filed', (
+    tester,
+  ) async {
+    final capture = await _insertCapture(db, id: 'c1', title: 'Read a book');
+    await _insertSublist(db, id: 'sub-books', name: 'Books to read');
+
+    await tester.pumpWidget(_captureHarness(db, capture: capture));
+    await tester.pumpAndSettle();
+
+    await tapClarifyCardButton(tester, 'Someday');
+    await tester.pumpAndSettle();
+
+    // The Sublist is deleted while the chooser is open — a sync from another
+    // Device does it. The chooser keeps the list it opened with.
+    await db.tagDao.deleteTag('sub-books');
+    await tester.tap(find.text('Books to read'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(filingDestinationGoneSnackBarKey), findsOneWidget);
+    // Nothing was filed: no Outcome, no link.
+    expect(await db.select(db.todos).get(), isEmpty);
+    expect(await db.select(db.todoTags).get(), isEmpty);
+  });
+
+  testWidgets('an Outcome keeps the Sublist it was in when the chosen one has '
+      'gone', (tester) async {
+    final todo = await _insertOutcome(db, id: 'o1', title: 'Read a book');
+    final books = await _insertSublist(
+      db,
+      id: 'sub-books',
+      name: 'Books to read',
+    );
+    await _insertSublist(db, id: 'sub-trips', name: 'Trips to take');
+    await db.tagDao.setSublistOfOutcome(todo.id, _userId, books.id);
+
+    await tester.pumpWidget(_outcomeHarness(db, todo: todo));
+    await tester.pumpAndSettle();
+
+    await tapClarifyCardButton(tester, 'Someday');
+    await tester.pumpAndSettle();
+
+    await db.tagDao.deleteTag('sub-trips');
+    await tester.tap(find.text('Trips to take'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(filingDestinationGoneSnackBarKey), findsOneWidget);
+    // The Outcome stays where it was: not routed, and still in its Sublist.
+    final outcome = await db.todoDao.getTodo(todo.id);
+    expect(outcome!.intent, 'next');
+    expect(await _sublistOf(db, todo.id), 'sub-books');
   });
 }

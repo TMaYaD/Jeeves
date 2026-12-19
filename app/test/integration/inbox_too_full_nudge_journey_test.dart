@@ -82,6 +82,7 @@ void main() {
     startedAt = DateTime(today.year, today.month, today.day, 12);
     advancingClock = null;
     c = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => advancingClock?.call() ?? startedAt),
       notificationServiceProvider
@@ -393,6 +394,7 @@ void main() {
     await db.focusSessionDao.openSession(userId: 'local', taskIds: []);
     c.dispose();
     c = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => startedAt),
       notificationServiceProvider

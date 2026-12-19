@@ -78,11 +78,11 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    // UTC keeps the phone's system zone and the planner's zone identical on
-    // every test host.
-    tz.setLocalLocation(tz.getLocation('UTC'));
+    // The phone's system zone and the planner's zone are one zone: the host's.
+    // The test reads wall-clock times, so it holds in every zone.
+    tz.setLocalLocation(hostTimeZoneLocation());
     db = GtdDatabase(NativeDatabase.memory());
-    os = FakeHabitNotifications()..deviceZone = 'UTC';
+    os = FakeHabitNotifications()..deviceZone = tz.local.name;
     // Friday 20 November 2026, 08:00 local.
     now = tz.TZDateTime(tz.local, 2026, 11, 20, 8);
 

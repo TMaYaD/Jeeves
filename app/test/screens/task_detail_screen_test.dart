@@ -35,7 +35,9 @@ import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/app_title_bar_test_helpers.dart';
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -145,6 +147,7 @@ Future<void> _seedOpenStint(
 
   final widget = ProviderScope(
     overrides: [
+      ...pinAllOnOneScreen,
       inboxItemsProvider.overrideWith((_) => Stream.value([])),
       databaseProvider.overrideWithValue(db),
       focusSettingsProvider.overrideWith(_FixedFocusSettings.new),
@@ -327,6 +330,7 @@ void main() {
 
       await tester.tap(find.widgetWithText(ListTile, 'Next'));
       await tester.pumpAndSettle();
+      await drainRealAsync(tester);
       final updated = await db.todoDao.getTodo('maybe1');
       expect(updated!.intent, 'next');
     });
@@ -835,6 +839,7 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, 'Restore to Next'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('rt2');
       expect(row, isNotNull, reason: 'restore never deletes the row (AC 4)');
       expect(row!.intent, 'next');
@@ -867,6 +872,7 @@ void main() {
           .tap(find.widgetWithText(ListTile, 'Restore to Someday/Maybe'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('rt3');
       expect(row, isNotNull, reason: 'restore never deletes the row (AC 4)');
       expect(row!.intent, 'maybe');
@@ -897,6 +903,7 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, 'Restore'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('rt4');
       expect(row!.intent, 'next');
       expect(row.doneAt, isNull);
@@ -1726,7 +1733,7 @@ void main() {
       expect(confirm.width, greaterThan(0.0));
 
       // The seven estimate options share one row in the sheet at this width.
-      const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+      const labels = ['2m', '10m', '30m', '1h', '2h', '4h', '8h'];
       final picker = find.byKey(const Key('plan_action_estimate'));
       double? top;
       var left = -1.0;

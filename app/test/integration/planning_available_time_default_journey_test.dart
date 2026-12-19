@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/periodic_review_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// Journey: the Time step of Daily Planning opens pre-filled with the
 /// available time of the previous session, across process restarts (#825).
@@ -24,6 +25,7 @@ const _focusKey = Key('focus_route');
 /// (docs/TESTING.md), so the open-session stream is stubbed to "none open".
 ProviderContainer newContainer(GtdDatabase db) => ProviderContainer(
       overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
             .overrideWithValue(StubPeriodicReviewNotificationService()),

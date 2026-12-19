@@ -16,6 +16,7 @@ import 'package:jeeves/widgets/day_timeline/day_timeline.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// The device calendar on the day timeline, end to end, over an in-memory
 /// calendar source (the adapter's test implementation): events drawn, the Plan
@@ -70,6 +71,7 @@ void main() {
     await db.todoDao.insertOutcome(
         id: 'email', title: 'Answer email', userId: _userId, timeEstimate: 15);
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
       calendarSourceProvider.overrideWithValue(calendar),

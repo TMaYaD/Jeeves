@@ -241,12 +241,21 @@ void main() {
   testWidgets('stepping below the shortest value leaves no estimate', (
     tester,
   ) async {
-    await openSheet(tester, current: 5);
+    await openSheet(tester, current: 2);
 
     await tester.tap(find.byKey(const Key('estimate_sheet_less')));
     await tester.pump();
 
     expect(find.text('No estimate'), findsOneWidget);
+  });
+
+  testWidgets('a five minute estimate steps down to two', (tester) async {
+    await openSheet(tester, current: 5);
+
+    await tester.tap(find.byKey(const Key('estimate_sheet_less')));
+    await tester.pump();
+
+    expect(find.text('2m'), findsOneWidget);
   });
 
   testWidgets('the Timeboxed switch is unavailable without an estimate', (

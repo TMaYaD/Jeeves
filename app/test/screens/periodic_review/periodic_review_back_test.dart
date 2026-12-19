@@ -22,6 +22,7 @@ import 'package:jeeves/screens/periodic_review/periodic_review_screen.dart';
 
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// An Inbox item is a Capture with `clarified_at IS NULL` (ADR-0006).
 Future<void> _insertInbox(GtdDatabase db, String id) async {
@@ -37,7 +38,8 @@ Future<void> _insertInbox(GtdDatabase db, String id) async {
 
 (Widget, ProviderContainer) _app(GtdDatabase db) {
   final container = ProviderContainer(
-    overrides: [databaseProvider.overrideWithValue(db)],
+    overrides: [
+      ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
   );
   final router = GoRouter(
     initialLocation: '/periodic-review',

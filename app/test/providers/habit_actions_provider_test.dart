@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,8 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/habit_dao.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/habit_actions_provider.dart';
+import 'package:jeeves/services/clarification_service.dart' show CaptureNotFoundError;
 
 import '../test_helpers.dart';
 
@@ -43,5 +46,70 @@ void main() {
     expect(habit.notes, 'Ten pages');
     expect(habit.timeEstimateMinutes, 15);
     expect(habit.energyLevel, 'low');
+  });
+
+  test('makes a Habit from a Capture and clarifies it', () async {
+    final db = GtdDatabase(NativeDatabase.memory());
+    final now = DateTime.utc(2026, 12, 17, 9, 30);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+    await db.captureDao.insertCapture(
+      CapturesCompanion(
+        id: const Value('c1'),
+        title: const Value('Stretch'),
+        captureSource: const Value('manual'),
+        userId: const Value('local'),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ),
+    );
+
+    final habitId =
+        await container.read(habitActionsProvider).makeFromCapture(
+              captureId: 'c1',
+              title: 'Stretch',
+              notes: 'Ten minutes',
+            );
+
+    final habit = (await db.habitDao.habitById(habitId))!;
+    expect(habit.title, 'Stretch');
+    expect(habit.notes, 'Ten minutes');
+
+    final capture = await db.captureDao.getCapture('c1');
+    expect(capture, isNotNull);
+    expect(capture!.clarifiedAt, isNotNull);
+    expect(capture.clarifiedAt!.toUtc(), now);
+
+    // The Habit's day is the day of the one clock reading.
+    final commitments = await db.select(db.habitCommitments).get();
+    expect(commitments.single.chosenOn, habitDayKey(now));
+  });
+
+  test('makes no Habit from a Capture that is gone', () async {
+    final db = GtdDatabase(NativeDatabase.memory());
+    final container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    await expectLater(
+      container.read(habitActionsProvider).makeFromCapture(
+        captureId: 'missing',
+        title: 'Stretch',
+      ),
+      throwsA(isA<CaptureNotFoundError>()),
+    );
+    expect(await db.select(db.habits).get(), isEmpty);
   });
 }

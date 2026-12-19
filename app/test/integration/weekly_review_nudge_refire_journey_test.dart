@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/periodic_review_test_helpers.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 // The banner pulses indefinitely; drain real database work without waiting
 // for animations to settle, or advancing the boundary timer's fake clock.
@@ -52,6 +53,7 @@ void main() {
     startedAt = DateTime(today.year, today.month, today.day, 12);
     advancingClock = null;
     c = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => advancingClock?.call() ?? startedAt),
       notificationServiceProvider

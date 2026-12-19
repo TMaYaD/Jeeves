@@ -8,12 +8,27 @@ library;
 
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show Variable;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jeeves/sync/envelope.dart' show opClassContent;
+import 'package:jeeves/database/gtd_database.dart' show TagsCompanion;
+import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
+import 'package:jeeves/sync/domain_reconciler.dart' show DomainReconciler;
+import 'package:jeeves/sync/envelope.dart'
+    show
+        OpHeader,
+        opClassCompaction,
+        opClassContent,
+        openBody,
+        parseBody,
+        splitEnvelope,
+        suiteAeadV1;
+import 'package:jeeves/sync/hlc.dart';
+import 'package:jeeves/sync/host/merge_state.dart' show CollectionRegistry;
 import 'package:jeeves/sync/ids.dart'
-    show preferenceEntityId, userPreferencesWorkspaceId;
+    show preferenceEntityId, todoTagIdFor, userPreferencesWorkspaceId;
+import 'package:jeeves/sync/op_payload.dart' show OpPayload;
 import 'package:jeeves/sync/sync_lifecycle.dart';
+import 'package:jeeves/sync/sync_rejection.dart' show SyncRejectionReason;
 
 import '../../test_helpers.dart';
 import '../harness/fake_sync_server.dart';
@@ -25,6 +40,8 @@ import 'pre_host_rows.dart';
 const String _userId = 'bridge-user';
 const String _outcomeBeforeEnrolment = '33333333-3333-4333-8333-333333333333';
 const String _outcomeAfterEnrolment = '44444444-4444-4444-8444-444444444444';
+const String _tagId = '55555555-5555-4555-8555-555555555555';
+const String _ownTagId = '66666666-6666-4666-8666-666666666666';
 
 int _contentOpCount(FakeSyncServer server) => server.storedOps
     .where((op) => op.header?.opClass == opClassContent)
@@ -73,6 +90,95 @@ void main() {
       row.read<int>('wall_ms'),
       row.read<int>('counter'),
       row.read<String>('member_id_hex'),
+    ];
+  }
+
+  /// The clock merge state holds for one link.
+  Future<Hlc> linkClock(StackPhone phone, String junctionId) async {
+    final row = await phone.syncStore.customSelect(
+      'SELECT wall_ms, counter, member_id_hex FROM field_clocks '
+      "WHERE entity_id = ? AND field = 'todo_id' LIMIT 1",
+      variables: [Variable<String>(junctionId)],
+    ).getSingle();
+    return Hlc(
+      row.read<int>('wall_ms'),
+      row.read<int>('counter'),
+      row.read<String>('member_id_hex'),
+    );
+  }
+
+  /// The clock merge state holds for a removal, or null when it holds none.
+  Future<Hlc?> tombstoneClock(StackPhone phone, String junctionId) async {
+    final row = await phone.syncStore.customSelect(
+      'SELECT wall_ms, counter, member_id_hex FROM row_tombstones '
+      'WHERE entity_id = ? LIMIT 1',
+      variables: [Variable<String>(junctionId)],
+    ).getSingleOrNull();
+    if (row == null) return null;
+    return Hlc(
+      row.read<int>('wall_ms'),
+      row.read<int>('counter'),
+      row.read<String>('member_id_hex'),
+    );
+  }
+
+  /// The Folders the Outcome is filed under on the device.
+  Future<List<String>> filedUnder(StackPhone phone, String outcome) async {
+    final rows = await phone.domain
+        .customSelect('SELECT tag_id FROM todo_tags WHERE todo_id = ? '
+            'ORDER BY tag_id',
+            variables: [Variable<String>(outcome)])
+        .get();
+    return [for (final row in rows) row.read<String>('tag_id')];
+  }
+
+  /// The payload of an op the server holds, opened with the phone's own key.
+  Future<OpPayload> payloadOf(StackPhone phone, StoredOp op) async {
+    final parts = splitEnvelope(op.envelope);
+    final header = OpHeader.parse(parts.header);
+    final key = await phone.workspaceKeys
+        .keyFor(phone.stack.defaultClient.workspaceId, header.keyEpoch);
+    final body = header.suite == suiteAeadV1
+        ? await openBody(
+            headerBytes: parts.header,
+            body: parts.body,
+            workspaceKey: key!,
+          )
+        : parts.body;
+    return OpPayload.decode(parseBody(body));
+  }
+
+  /// The seq of the op in the device's log that carries the removal.
+  ///
+  /// Only a class-4 op can carry a tombstone clock beside the op's own, so the
+  /// removal is the last class-4 op the log holds.
+  Future<int> removalOpSeq(StackPhone phone) async {
+    final rows = await phone.syncStore.select(phone.syncStore.opLog).get();
+    final compaction = [
+      for (final row in rows)
+        if (OpHeader.parse(splitEnvelope(row.envelope).header).opClass ==
+            opClassCompaction)
+          row.seq
+    ];
+    expect(compaction, isNotEmpty, reason: 'the log holds the removal');
+    return compaction.last;
+  }
+
+  /// The records the sync store still holds of changes that need an op.
+  Future<List<Map<String, Object?>>> unauthoredRecords(StackPhone phone) async {
+    final rows = await phone.syncStore
+        .customSelect('SELECT collection, entity_id, wall_ms, counter, '
+            'member_id_hex FROM unauthored_changes')
+        .get();
+    return [
+      for (final row in rows)
+        {
+          'collection': row.read<String>('collection'),
+          'entity_id': row.read<String>('entity_id'),
+          'wall_ms': row.read<int>('wall_ms'),
+          'counter': row.read<int>('counter'),
+          'member_id_hex': row.read<String>('member_id_hex'),
+        }
     ];
   }
 
@@ -132,6 +238,333 @@ void main() {
     expect((await titleClock(phone, _outcomeAfterEnrolment))[2],
         phone.stack.identity.memberIdHex);
     expect(_contentOpCount(server), greaterThan(authoredBefore));
+  });
+
+  group('a removal re-asserted at the clock of the link it removes', () {
+    Future<StackPhone> enrolledPhone() async {
+      final phone = await hostedPhone();
+      await phone.enrolAsFirstDevice();
+      expect(await phone.activate(), SyncActivation.active);
+      return phone;
+    }
+
+    Future<String> linkedPhone(StackPhone phone) async {
+      await writeOutcome(phone, _outcomeAfterEnrolment);
+      await phone.domain.tagDao.upsertTag(TagsCompanion(
+        id: const Value(_tagId),
+        name: const Value('Folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await phone.domain.tagDao
+          .assignTag(_outcomeAfterEnrolment, _tagId, _userId);
+      await phone.stack.defaultClient.flushOutbox();
+      return todoTagIdFor(_outcomeAfterEnrolment, _tagId);
+    }
+
+    test('is authored as a class-4 op carrying the link\'s own clock',
+        () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+
+      final compaction = server.storedOps
+          .where((op) => op.header?.opClass == opClassCompaction)
+          .toList();
+      expect(compaction, isNotEmpty,
+          reason: 'only a class-4 op can carry a tombstone clock beside the '
+              'op\'s own');
+      final payload = await payloadOf(phone, compaction.last);
+      expect(payload.collection, todoTagsCollection);
+      expect(payload.entityId, junctionId);
+      expect(payload.tombstone, isTrue);
+      expect(payload.tombstoneHlc, link,
+          reason: 'the removal carries the clock of the link it removes');
+      expect(payload.hlc > link, isTrue,
+          reason: 'the op\'s own clock is when the removal happened');
+    });
+
+    test('leaves no record behind once it has been authored', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+
+      final records = await unauthoredRecords(phone);
+      expect(
+        records.where((r) => r['entity_id'] == junctionId),
+        isEmpty,
+        reason: 'the change has an op, so it needs no record',
+      );
+    });
+
+    test('a removal no stamp of this device can carry is settled, not offered '
+        'again', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+
+      // The link's clock is beyond the reducer's skew bound: this device's
+      // wall clock has fallen more than the bound behind the clock it stored,
+      // so no stamp it could mint sorts after that clock.
+      final beyond = Hlc(
+        clock.nowMs + defaultFutureSkewBoundMs * 2,
+        0,
+        phone.stack.identity.memberIdHex,
+      );
+
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao.unassignTag(
+            _outcomeAfterEnrolment, _tagId, reassertAt: beyond);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+
+      final records = await unauthoredRecords(phone);
+      expect(
+        records.where((r) => r['entity_id'] == junctionId),
+        isEmpty,
+        reason: 'no op will ever carry this removal from this device, so the '
+            'record that says it still needs one is settled rather than '
+            'offered again — and failed again — on every start',
+      );
+      expect(
+        server.storedOps
+            .where((op) => op.header?.opClass == opClassCompaction),
+        isEmpty,
+        reason: 'the removal is not authored',
+      );
+    });
+
+    test(
+        'the link stays hidden across a rebuild when no op carries the removal',
+        () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      // The log learns of the device's own upload when the device pulls it
+      // back, so the rebuild below replays the link.
+      await phone.stack.defaultClient.pull();
+
+      // The device signs out, so the removal it makes now cannot be authored:
+      // the bridge hands it back, and the clock it is about travels with it.
+      phone.capture.unbind();
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.capture.unauthoredHandedBack;
+
+      expect(await tombstoneClock(phone, junctionId), link,
+          reason: 'the removal keeps the clock it is about, whole');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'the link is hidden');
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(await linkClock(phone, junctionId), link,
+          reason: 'the replay restored the link the removal hides');
+      expect(await tombstoneClock(phone, junctionId), link,
+          reason: 'no op carries the removal, so the rebuild carries it across');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'the link stays hidden across the rebuild');
+    });
+
+    test(
+        'a repair handed back, and the link it beats removed before any op '
+        'carries it, stays removed across the rebuild', () async {
+      const passphrase = 'correct horse battery staple';
+      final phone = await hostedPhone();
+      await phone.enrolAsFirstDevice(passphrase: passphrase);
+      expect(await phone.activate(), SyncActivation.active);
+
+      final peer = await StackPhone.create(
+        label: 'B',
+        userId: _userId,
+        server: server,
+        clock: clock,
+        hosted: true,
+      );
+      addTearDown(peer.close);
+      await peer.enrolWithPassphrase(passphrase);
+      expect(await peer.activate(), SyncActivation.active);
+
+      // The peer's link to the Outcome, made on the peer's own device.
+      clock.advance(1000);
+      await peer.domain.todoDao.insertOutcome(
+        id: _outcomeAfterEnrolment,
+        title: 'Write the thing',
+        userId: _userId,
+        now: clock.asDateTime,
+      );
+      await peer.domain.tagDao.upsertTag(TagsCompanion(
+        id: const Value(_tagId),
+        name: const Value('Peer folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await peer.domain.tagDao
+          .assignTag(_outcomeAfterEnrolment, _tagId, _userId);
+      await peer.stack.defaultClient.flushOutbox();
+
+      // This device holds the peer's link, at the peer's own clock.
+      await phone.stack.defaultClient.pull();
+      final peerLink = todoTagIdFor(_outcomeAfterEnrolment, _tagId);
+      final peerClock = await linkClock(phone, peerLink);
+      expect(peerClock.memberIdHex, isNot(phone.stack.identity.memberIdHex),
+          reason: 'the link is the peer\'s');
+
+      // And this device's own link, made later: it wins the Outcome\'s one
+      // project, so the peer\'s link is the one the repair removes.
+      clock.advance(1000);
+      await phone.domain.tagDao.upsertTag(TagsCompanion(
+        id: const Value(_ownTagId),
+        name: const Value('Own folder'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+      await phone.domain.tagDao
+          .assignTag(_outcomeAfterEnrolment, _ownTagId, _userId);
+      await phone.stack.defaultClient.flushOutbox();
+      final ownLink = todoTagIdFor(_outcomeAfterEnrolment, _ownTagId);
+      final ownClock = await linkClock(phone, ownLink);
+      expect(ownClock > peerClock, isTrue,
+          reason: 'this device\'s link is the newer one, so it wins');
+
+      // The device signs out, so the repair it is about to make cannot be
+      // authored: the bridge hands it back, and the clock the removal is about
+      // travels with it.
+      phone.capture.unbind();
+
+      // The log learns of this device\'s own upload when the device pulls it
+      // back, so the rebuild below replays the link the removal is about.
+      await phone.stack.defaultClient.pull();
+
+      final registry = CollectionRegistry(phone.syncStore)
+        ..register(todoTagsCollection);
+      await DomainReconciler(registry: registry, domain: phone.domain)
+          .resolveMultipleExclusiveLinks();
+      await phone.capture.unauthoredHandedBack;
+
+      expect(await tombstoneClock(phone, peerLink), peerClock,
+          reason: 'the removal keeps the clock it is about, whole');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), [_ownTagId],
+          reason: 'the peer\'s link is hidden, and this device\'s link is not');
+
+      // The winning link goes too, before any device has authored the repair:
+      // this removal is handed back as well.
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _ownTagId);
+      });
+      await phone.capture.unauthoredHandedBack;
+
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'both links are gone from the domain store');
+      expect(
+        server.storedOps
+            .where((op) => op.header?.opClass == opClassCompaction),
+        isEmpty,
+        reason: 'no device has authored the repair',
+      );
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(await tombstoneClock(phone, peerLink), peerClock,
+          reason: 'no op carries the removal, so the rebuild carries it across');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'the peer\'s link stays hidden across the rebuild');
+      expect(await linkClock(phone, ownLink), ownClock,
+          reason: 'the replay restored the link the removal hides');
+      expect(await tombstoneClock(phone, ownLink), isNotNull,
+          reason: 'the removal of the winning link survived the rebuild');
+    });
+
+    test(
+        'a removal the op log carries is the replay\'s to decide, not the '
+        'rebuild\'s', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+
+      // The log learns of the device's own upload when the device pulls it
+      // back, so the rebuild below replays the removal.
+      await phone.stack.defaultClient.pull();
+
+      expect(await tombstoneClock(phone, junctionId), link,
+          reason: 'the removal is in merge state');
+
+      // The verdict on the op that carries the removal changes: the op is
+      // refused. A reducer-guard refusal is honoured verbatim, so this is the
+      // verdict the replay reaches.
+      await phone.syncStore.customStatement(
+        'UPDATE op_log SET refused_reason = ?, applied_at = NULL '
+        'WHERE workspace_id = ? AND seq = ?',
+        [
+          SyncRejectionReason.hlcInTheFuture.code,
+          phone.stack.defaultClient.workspaceId,
+          await removalOpSeq(phone),
+        ],
+      );
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(await tombstoneClock(phone, junctionId), isNull,
+          reason: 'the op that carries the removal is refused, so the removal '
+              'does not survive the rebuild');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), [_tagId],
+          reason: 'the link is live again, as it is on a device that never '
+              'applied the removal');
+    });
+
+    test('a removal the op log carries stays hidden across the rebuild',
+        () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+
+      clock.advance(1000);
+      await phone.domain.capturing(() async {
+        await phone.domain.tagDao
+            .unassignTag(_outcomeAfterEnrolment, _tagId, reassertAt: link);
+      });
+      await phone.stack.defaultClient.flushOutbox();
+      await phone.stack.defaultClient.pull();
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(await tombstoneClock(phone, junctionId), link,
+          reason: 'the op that carries the removal is applied, so the replay '
+              'restores the removal');
+      expect(await filedUnder(phone, _outcomeAfterEnrolment), isEmpty,
+          reason: 'the link stays hidden');
+    });
   });
 
   test('a rebuild from the log keeps what the log never held', () async {

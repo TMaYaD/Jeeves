@@ -109,14 +109,14 @@ void main() {
     await tester.tap(find.byKey(const Key('outcome_peek_time')));
     await _pumpFor(tester);
     // The estimate sheet is a stepper, not a list of options (issue #923):
-    // two steps up from no estimate is 10 minutes, and saving writes it.
+    // two steps up from no estimate is 5 minutes, and saving writes it.
     await tester.tap(find.byKey(const Key('estimate_sheet_more')));
     await _pumpFor(tester);
     await tester.tap(find.byKey(const Key('estimate_sheet_more')));
     await _pumpFor(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('estimate_sheet_value'))).data,
-      '10m',
+      '5m',
     );
     await tester.tap(find.byKey(const Key('estimate_sheet_save')));
     await _pumpFor(tester);
@@ -128,13 +128,13 @@ void main() {
     await _pumpFor(tester);
 
     final planned = (await tester.runAsync(() => db.todoDao.getTodo('plan-me')))!;
-    expect(planned.timeEstimate, 10);
+    expect(planned.timeEstimate, 5);
     expect(planned.notes, 'Draft by Friday');
     expect(planned.lastClarifiedAt, isNotNull);
 
     // The card and the capacity total follow the saved estimate.
-    expect(find.text('10m'), findsWidgets);
-    expect(find.textContaining('10m planned'), findsOneWidget);
+    expect(find.text('5m'), findsWidgets);
+    expect(find.textContaining('5m planned'), findsOneWidget);
 
     // Peeking and editing never picked up, skipped or reviewed anything.
     final stateAfter = container.read(focusSessionPlanningProvider);

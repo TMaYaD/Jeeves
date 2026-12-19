@@ -27,9 +27,22 @@ abstract interface class OutboxDrainer {
 }
 
 class HostedDomainOpCapture extends BufferedDomainOpCapture {
-  HostedDomainOpCapture({required HlcClock clock}) : _clock = clock;
+  HostedDomainOpCapture({
+    required HlcClock clock,
+    this.futureSkewBoundMs = defaultFutureSkewBoundMs,
+  }) : _clock = clock;
 
   final HlcClock _clock;
+
+  /// How far ahead of this device's own wall time a stored clock may be before
+  /// this device's clock is left where it is.
+  ///
+  /// A stamp past the reducer's skew bound would be refused by the very
+  /// reducer that would apply it, so a device whose wall clock has fallen
+  /// behind keeps writing at its own wall time instead of writing nothing at
+  /// all.
+  final int futureSkewBoundMs;
+
   OutboxDrainer? _drainer;
 
   /// The scopes that staged at least one change, so [commitScope] knows whether
@@ -49,21 +62,51 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
     final identity = await readClockIdentity(db);
     final stampWith = identity.enrolledMemberIdHex ?? identity.deviceNodeId;
     for (final effect in effects) {
+      // A removal re-asserted at the clock of the link it removes carries two
+      // clocks: the link's own (what the removal is about) and this stamp
+      // (when this device made the removal). The stamp names the author, so
+      // it is kept apart from the tombstone.
+      final reassertAt = effect.reassertedTombstoneClock;
+      if (reassertAt != null) {
+        // The stamp has to sort after the removal's own clock, or the op would
+        // carry a stamp older than the link it removes. A link's clock can be
+        // ahead of this device's clock — it was made by a peer, or before a
+        // restart that left this device's wall clock behind — so the clock is
+        // advanced past that floor before the stamp is minted.
+        //
+        // A floor beyond the skew bound is left where it is: a stamp past the
+        // bound would be refused by the reducer that would apply it, and this
+        // device's own writes would go with it.
+        _clock.advancePastWithinBound(
+          reassertAt,
+          skewBoundMs: futureSkewBoundMs,
+        );
+      }
       final hlc = _clock.send(nodeIdHex: stampWith);
-      final change = effect.tombstone
-          ? Change(
-              collection: effect.collection,
-              entityId: effect.entityId,
-              tombstone: hlc,
-            )
-          : Change(
-              collection: effect.collection,
-              entityId: effect.entityId,
-              fields: {
-                for (final field in effect.fields.entries)
-                  field.key: ClockedValue(field.value, hlc),
-              },
-            );
+      final Change change;
+      if (effect.tombstone && reassertAt != null) {
+        change = Change(
+          collection: effect.collection,
+          entityId: effect.entityId,
+          tombstone: reassertAt,
+          stampedAt: hlc,
+        );
+      } else if (effect.tombstone) {
+        change = Change(
+          collection: effect.collection,
+          entityId: effect.entityId,
+          tombstone: hlc,
+        );
+      } else {
+        change = Change(
+          collection: effect.collection,
+          entityId: effect.entityId,
+          fields: {
+            for (final field in effect.fields.entries)
+              field.key: ClockedValue(field.value, hlc),
+          },
+        );
+      }
       await db.customStatement(
         'INSERT INTO pending_changes (change_id, change_json) VALUES (?, ?)',
         [uuid.v4(), jsonEncode(change.toJson())],

@@ -19,9 +19,13 @@
 /// at all, so the absence is structural rather than a flag someone can flip.
 library;
 
+import 'dart:math';
+
 import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
+import 'guided_clarify/guided_clarify_flow.dart';
+import 'guided_clarify/two_minute_lines.dart';
 
 /// One Capture's in-progress clarify draft, plus the row values it was typed
 /// against.
@@ -159,6 +163,20 @@ class RetainedClarifyDraft {
 class ClarifyRetention {
   final _drafts = <String, RetainedClarifyDraft>{};
 
+  /// The guided flow's question state per Capture: the answers so far and the
+  /// questions visited, so Back and re-entry find the same place. Held in
+  /// memory like [_drafts], and dropped at the same moments.
+  final _guided = <String, GuidedClarifyState>{};
+
+  /// The two-minute line index for this sitting, drawn once and kept.
+  int? _twoMinuteLineIndex;
+
+  GuidedClarifyState? readGuided(String captureId) => _guided[captureId];
+
+  void stashGuided(String captureId, GuidedClarifyState state) {
+    _guided[captureId] = state;
+  }
+
   RetainedClarifyDraft? read(String captureId) => _drafts[captureId];
 
   void stash(String captureId, RetainedClarifyDraft draft) {
@@ -167,7 +185,18 @@ class ClarifyRetention {
 
   /// Drops one Capture's draft — called when it reaches a verdict, at which
   /// point the interpretation has landed on an Outcome and the draft is spent.
-  void discard(String captureId) => _drafts.remove(captureId);
+  void discard(String captureId) {
+    _drafts.remove(captureId);
+    _guided.remove(captureId);
+  }
+
+  /// The two-minute line index for this sitting.
+  ///
+  /// Drawn on the first read and kept until [clearAll]: every two-minute
+  /// Capture in one sitting speaks with the same line, so Jeeves does not
+  /// repeat himself. A surface with no store draws its own.
+  int twoMinuteLineIndex(Random random) =>
+      _twoMinuteLineIndex ??= drawTwoMinuteLineIndex(random);
 
   /// Drops every draft, at performance completion or reset.
   ///
@@ -176,5 +205,9 @@ class ClarifyRetention {
   /// ceremony resets. The entries are two strings apiece and a performance
   /// walks a snapshot of the Inbox, so the ceiling is the Inbox, not the
   /// session.
-  void clearAll() => _drafts.clear();
+  void clearAll() {
+    _drafts.clear();
+    _guided.clear();
+    _twoMinuteLineIndex = null;
+  }
 }

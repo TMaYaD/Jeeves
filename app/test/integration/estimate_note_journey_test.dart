@@ -1,3 +1,4 @@
+// bundle: alone — a dismissal the phone refused is remembered for the life of the process.
 /// Journey: the Estimate note on Build Today's Plan (issue #1361).
 ///
 /// The real Daily Planning screen on its last step, over a real in-memory
@@ -31,6 +32,7 @@ import 'package:jeeves/widgets/capacity_bar.dart';
 import '../helpers/fake_location_source.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -106,6 +108,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => now),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),

@@ -23,6 +23,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// Stub: skips the rollover preload and no-ops the inbox-snapshot load so the
 /// transient wizard frame (before the active-session stream resolves) does not
@@ -54,6 +55,7 @@ void main() {
     addTearDown(db.close);
 
     final container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       activeSessionProvider.overrideWith((ref) => Stream.value(_openSession())),
       focusSessionPlanningProvider.overrideWith(() => _StubPlanningNotifier()),

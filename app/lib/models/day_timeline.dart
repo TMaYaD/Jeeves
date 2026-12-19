@@ -234,14 +234,20 @@ Map<String, List<TileSprintMark>> tileSprintMarksOfDay(
 }
 
 /// The next multiple of five minutes at or after [instant], seconds dropped.
+///
+/// The result is the same kind of [DateTime] [instant] was: a UTC instant
+/// rounds to a UTC instant and a local one to a local one, so the instant
+/// never moves. Reading a UTC instant's clock as local time would move it by
+/// the offset between the two, which is a different moment.
 DateTime roundUpToFiveMinutes(DateTime instant) {
-  final truncated = DateTime(instant.year, instant.month, instant.day,
-      instant.hour, instant.minute);
+  DateTime at(int hour, int minute) => instant.isUtc
+      ? DateTime.utc(instant.year, instant.month, instant.day, hour, minute)
+      : DateTime(instant.year, instant.month, instant.day, hour, minute);
+  final truncated = at(instant.hour, instant.minute);
   final hasRemainder = instant.isAfter(truncated);
   final minutes = truncated.minute + (hasRemainder ? 1 : 0);
   final rounded = ((minutes + 4) ~/ 5) * 5;
-  return DateTime(instant.year, instant.month, instant.day, instant.hour,
-      rounded);
+  return at(instant.hour, rounded);
 }
 
 /// The last layout worked out, kept in memory only, so a re-flow can leave

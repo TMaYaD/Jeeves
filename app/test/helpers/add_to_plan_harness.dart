@@ -21,6 +21,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/screens/add_to_plan/add_to_plan_screen.dart';
 import 'package:jeeves/screens/focus_screen.dart';
+import 'package:jeeves/screens/task_detail/new_outcome_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../test_helpers.dart';
@@ -140,6 +141,7 @@ class AddToPlanApp {
         GoRoute(path: '/focus', builder: (_, _) => const FocusScreen()),
         GoRoute(
             path: '/add-to-plan', builder: (_, _) => const AddToPlanScreen()),
+        NewOutcomeScreen.route,
       ],
     );
     await tester.pumpWidget(

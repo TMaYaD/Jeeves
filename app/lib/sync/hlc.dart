@@ -88,6 +88,18 @@ class Hlc implements Comparable<Hlc> {
   String toString() => 'Hlc($wallMs, $counter, $memberIdHex)';
 }
 
+/// How far ahead of local time a clock may be before the reducer quarantines the
+/// op that carries it.
+///
+/// Without a bound, any member could pin a field against every future edit by
+/// writing a clock in 2099 (review F15).
+///
+/// It bounds this device's own clock too. A stamp advanced past a stored clock
+/// beyond this bound would be refused by the very reducer that would apply it,
+/// so a device whose wall clock has fallen behind keeps writing at its own wall
+/// time instead of writing nothing at all.
+const int defaultFutureSkewBoundMs = 5 * 60 * 1000;
+
 /// The mutable half of an [HlcClock], shared by every view of one clock.
 class _ClockState {
   int lastWallMs = 0;
@@ -139,21 +151,57 @@ class HlcClock {
   }
 
   /// Merge a remote clock in, so the next local write sorts after it.
-  void receive(Hlc remote) {
+  void receive(Hlc remote) => advancePast(remote);
+
+  /// Advances the clock past [floor], so the next [send] sorts after it.
+  ///
+  /// The floor is a clock this device has to stay behind: a remote clock it
+  /// has taken in, or one of its own stored clocks that its wall clock has
+  /// fallen behind. Either way the next stamp must sort after it — a stamp
+  /// older than the clock it is about would be dropped as stale.
+  void advancePast(Hlc floor) {
     final now = _nowMs();
     final merged =
-        [_state.lastWallMs, remote.wallMs, now].reduce((a, b) => a > b ? a : b);
-    if (merged == _state.lastWallMs && merged == remote.wallMs) {
+        [_state.lastWallMs, floor.wallMs, now].reduce((a, b) => a > b ? a : b);
+    if (merged == _state.lastWallMs && merged == floor.wallMs) {
       _state.counter =
-          (_state.counter > remote.counter ? _state.counter : remote.counter) +
+          (_state.counter > floor.counter ? _state.counter : floor.counter) +
               1;
     } else if (merged == _state.lastWallMs) {
       _state.counter += 1;
-    } else if (merged == remote.wallMs) {
-      _state.counter = remote.counter + 1;
+    } else if (merged == floor.wallMs) {
+      _state.counter = floor.counter + 1;
     } else {
       _state.counter = 0;
     }
     _state.lastWallMs = merged;
   }
+
+  /// Advances the clock past [floor], when that keeps the next stamp inside
+  /// [skewBoundMs] of this device's own wall time.
+  ///
+  /// **A floor beyond the bound is left alone.** A stamp past it would look
+  /// like it came from the future, and the reducer refuses those: a device
+  /// that cannot write at all is worse than one whose write loses. The floor
+  /// is then ahead of this device's own clock, and the write that follows it
+  /// sorts before it — which is what a device whose wall clock has fallen
+  /// behind is already doing with every clock it has stored.
+  ///
+  /// Whether the clock was moved past [floor].
+  bool advancePastWithinBound(Hlc floor, {required int skewBoundMs}) {
+    if (!canAdvancePastWithinBound(floor, skewBoundMs: skewBoundMs)) {
+      return false;
+    }
+    advancePast(floor);
+    return true;
+  }
+
+  /// Whether a stamp this device could mint now would sort after [floor].
+  ///
+  /// The question [advancePastWithinBound] asks before it moves the clock,
+  /// asked without moving it: a floor beyond the reducer's skew bound has no
+  /// stamp this device can mint that sorts after it, and the author of an op
+  /// has to know that before it tries.
+  bool canAdvancePastWithinBound(Hlc floor, {required int skewBoundMs}) =>
+      floor.wallMs <= _nowMs() + skewBoundMs;
 }

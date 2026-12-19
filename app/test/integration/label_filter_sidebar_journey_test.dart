@@ -756,8 +756,10 @@ void main() {
       // and 120 minute ones go, and so does the one with no estimate.
       await openSidebar(tester);
       // The sidebar offers the coarse estimates only.
+      expect(find.text('≤ 2m'), findsOneWidget);
       expect(find.text('≤ 4h'), findsOneWidget);
       expect(find.text('≤ 8h'), findsOneWidget);
+      expect(find.text('≤ 5m'), findsNothing);
       expect(find.text('≤ 15m'), findsNothing);
       await tester.tap(find.byKey(const Key('time_estimate_filter_10')));
       await _settle(tester);

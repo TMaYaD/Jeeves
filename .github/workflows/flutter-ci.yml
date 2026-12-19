@@ -14,6 +14,7 @@ on:
       - "infra/ci/android-push-capture-check.sh"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
+      - "tools/bundle_tests.py"
       - ".github/workflows/flutter-ci.yml"
   pull_request:
     branches: [main]
@@ -23,6 +24,7 @@ on:
       - "infra/ci/android-push-capture-check.sh"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
+      - "tools/bundle_tests.py"
       - ".github/workflows/flutter-ci.yml"
 
 # Every job here only reads the repository (checkout with persist-credentials:
@@ -68,6 +70,7 @@ jobs:
               - '.github/workflows/flutter-ci.yml'
             app:
               - 'app/**'
+              - 'tools/bundle_tests.py'
               - '.github/workflows/flutter-ci.yml'
             hook:
               - '.githooks/pre-commit'
@@ -172,7 +175,14 @@ jobs:
 
       - run: dart run build_runner build
       - run: flutter analyze
-      - run: flutter test
+      # The whole suite, with the test files compiled and run together in
+      # bundles rather than one process each (tools/bundle_tests.py).
+      - name: Test
+        run: |
+          bundles="$(python3 ../tools/bundle_tests.py)"
+          # One path a line, whatever the path holds.
+          IFS=$'\n'; set -f
+          flutter test $bundles
       - name: Test local due dates west of UTC
         env:
           TZ: America/Los_Angeles
@@ -185,6 +195,18 @@ jobs:
         env:
           TZ: Europe/London
         run: flutter test test/providers/sublist_review_daylight_saving_test.dart
+      # The journeys that failed east of UTC: batch suggestion, vacation reminder, shutdown verdict (#1408).
+      # The day-timeline widget test joins them because it guards the timeline's hour
+      # framing, which only shows itself outside UTC.
+      - name: Test zone-sensitive tests east of UTC
+        env:
+          TZ: Asia/Kolkata
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart
+      # The same tests west of UTC, where a local day ends before the suite's UTC day does.
+      - name: Test zone-sensitive tests west of UTC
+        env:
+          TZ: America/Los_Angeles
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart
 
   # Real-SDK coverage for the pre-commit hook's Flutter path (#678). Lives here,
   # in the Flutter workflow, rather than the fast SDK-less `Infra & hooks` job

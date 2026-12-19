@@ -38,6 +38,8 @@ import '../../widgets/meta_chip.dart' show formatMinutesLabel;
 import '../../widgets/clarify_shared_widgets.dart';
 import '../../utils/snapshot_nav.dart' show SnapshotNav;
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
+import '../../widgets/guided_clarify/guided_host_footer.dart';
+import '../../widgets/guided_clarify/guided_question_back.dart';
 import '../../widgets/ceremony/intro_step.dart';
 import '../../widgets/ceremony/wizard.dart';
 import 'steps/bypassed_step.dart';
@@ -390,11 +392,25 @@ class _PeriodicReviewScreenState
     required int currentStep,
     required PeriodicReviewNotifier notifier,
   }) {
-    if (nav.canGoBack) return previous;
-    // From the first item of Process Inbox (the first working step) Back
-    // crosses to the intro; only the intro itself has no Back.
-    if (stepIndex == PeriodicReviewNotifier.kStepIntro) return null;
-    return () => unawaited(notifier.previousStep());
+    final VoidCallback? back;
+    if (nav.canGoBack) {
+      back = previous;
+    } else if (stepIndex == PeriodicReviewNotifier.kStepIntro) {
+      // From the first item of Process Inbox (the first working step) Back
+      // crosses to the intro; only the intro itself has no Back.
+      back = null;
+    } else {
+      back = () => unawaited(notifier.previousStep());
+    }
+    // Process Inbox clarifies Captures: with the guided flow mounted, Back
+    // first means the previous question, then the previous Capture.
+    if (stepIndex != PeriodicReviewNotifier.kStepInbox || back == null) {
+      return back;
+    }
+    return () {
+      if (ref.read(guidedQuestionBackProvider).tryGoBack()) return;
+      back!();
+    };
   }
 
   /// The Bypassed step. Its footer is Back only until every Outcome in it has a
@@ -463,24 +479,29 @@ class _PeriodicReviewScreenState
       body: body,
       activeFraction: activeFraction,
       subtitle: subtitle ?? _subtitle(state, nav, stepIndex, verb),
-      footer: ListItemFooter(
-        ceremonyId: _ceremonyId,
-        accentColor: _accent,
-        onBack: _backFor(
-          nav: nav,
-          previous: previous,
-          stepIndex: stepIndex,
-          currentStep: currentStep,
-          notifier: notifier,
+      // The footer steps aside while the guided two-minute timer runs. Only
+      // Process Inbox mounts the guided flow, so the signal is false on the
+      // other list steps.
+      footer: GuidedHostFooter(
+        child: ListItemFooter(
+          ceremonyId: _ceremonyId,
+          accentColor: _accent,
+          onBack: _backFor(
+            nav: nav,
+            previous: previous,
+            stepIndex: stepIndex,
+            currentStep: currentStep,
+            notifier: notifier,
+          ),
+          onSkip: skip,
+          // Next step is disabled while the snapshot is still loading;
+          // notifier methods are Future-returning so the discard is
+          // explicit.
+          onNext: nav.isLoaded
+              ? () => unawaited(notifier.advanceStep())
+              : null,
+          hasMoreItems: hasMore,
         ),
-        onSkip: skip,
-        // Next step is disabled while the snapshot is still loading;
-        // notifier methods are Future-returning so the discard is
-        // explicit.
-        onNext: nav.isLoaded
-            ? () => unawaited(notifier.advanceStep())
-            : null,
-        hasMoreItems: hasMore,
       ),
     );
   }

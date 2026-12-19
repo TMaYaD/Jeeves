@@ -41,6 +41,10 @@ class InboxClarificationStep extends ConsumerWidget {
     // come from the database, so they match what comes back at the next
     // sitting.
     final tally = ref.watch(planningInboxTallyProvider).asData?.value;
+    // The day's energy, when the Energy Check has been answered. The
+    // two-minute offer is made only when the day has the energy for the step.
+    final dayEnergy =
+        ref.watch(focusSessionPlanningProvider.select((s) => s.energyLevel));
 
     return ClarifyStep(
       nav: nav,
@@ -70,6 +74,7 @@ class InboxClarificationStep extends ConsumerWidget {
       onLoad: () =>
           ref.read(focusSessionPlanningProvider.notifier).loadInboxSnapshot(),
       retention: ref.read(clarifyRetentionProvider),
+      dayEnergy: dayEnergy,
     );
   }
 }

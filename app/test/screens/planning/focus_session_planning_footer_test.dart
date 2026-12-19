@@ -29,6 +29,7 @@ import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import '../../helpers/settle.dart';
 import '../../support/planning_ceremony_test_helpers.dart';
 import '../../test_helpers.dart';
+import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _skipKey = Key('planning_skip');
 const _nextKey = Key('planning_next_step');
@@ -58,7 +59,8 @@ Future<void> _insertInbox(GtdDatabase db, String id) async {
 }
 
 Widget _screen(GtdDatabase db) => ProviderScope(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
       child: const MaterialApp(home: FocusSessionPlanningScreen()),
     );
 

@@ -9,6 +9,7 @@ import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 // Must match currentUserIdProvider.build() default so the notifier finds rows.
 const _userId = 'local';
@@ -21,7 +22,8 @@ GtdDatabase _memoryDb() {
 }
 
 ProviderContainer _container(GtdDatabase db) => ProviderContainer(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
     );
 
 /// A container over its own fresh database, both disposed when the test ends.

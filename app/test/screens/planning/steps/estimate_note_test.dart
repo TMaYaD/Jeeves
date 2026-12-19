@@ -1,3 +1,4 @@
+// bundle: alone — a dismissal the phone refused is remembered for the life of the process.
 /// The Estimate note's own behaviour: its copy, its colours, its swipe and
 /// its semantics (issue #1361).
 ///

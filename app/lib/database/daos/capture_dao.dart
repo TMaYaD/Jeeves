@@ -14,6 +14,7 @@ import 'package:uuid/enums.dart' show Namespace;
 
 import '../../sync/collection_codecs.dart';
 import '../../models/clarify_tally.dart';
+import '../../models/organising_outcome.dart';
 // The junction family derives its row ids here, so that a plugin which has to
 // name a link — the vault, when a person types a label into a page — reaches
 // the same derivation without the DAO layer. Re-exported so the callers that
@@ -750,15 +751,37 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// A Capture carries at most one project hint, mirroring the single-project
   /// invariant [TaskDetailNotifier.assignProject] enforces on Outcomes — the
   /// hint would otherwise seed an Outcome that violates it.
-  Future<void> assignProjectHint(
+  ///
+  /// A hint names a tag that exists. A Folder deleted while the picker was
+  /// open leaves nothing to hint, and the Capture keeps the Folder it had:
+  /// the same rule the Outcome's single-project write follows.
+  ///
+  /// Says what it did, and says it from inside the write's own transaction:
+  /// [OrganisingOutcome.destinationGone] when the Folder has gone,
+  /// [OrganisingOutcome.subjectGone] when the Capture itself has — a write
+  /// that finds no Capture writes nothing — and [OrganisingOutcome.organised]
+  /// otherwise.
+  Future<OrganisingOutcome> assignProjectHint(
     String captureId,
     String tagId,
     String userId,
   ) async {
-    await attachedDatabase.capturing(() async {
+    return attachedDatabase.capturing(() async {
+      if (await getCapture(captureId) == null) {
+        return OrganisingOutcome.subjectGone;
+      }
+      if (!await _tagExists(tagId)) return OrganisingOutcome.destinationGone;
       await _deleteHintsOfType(captureId, 'project');
       await assignTagHint(captureId, tagId, userId);
+      return OrganisingOutcome.organised;
     });
+  }
+
+  /// Whether the tag [tagId] still exists.
+  Future<bool> _tagExists(String tagId) async {
+    final tag = await (select(tags)..where((t) => t.id.equals(tagId)))
+        .getSingleOrNull();
+    return tag != null;
   }
 
   /// Drop the Capture's project-typed tag hint, if any.

@@ -12,9 +12,10 @@ library;
 /// Outcome form and the Plan section's action sheet cannot drift apart — a
 /// user who learns the ladder on one surface meets the same one everywhere.
 ///
-/// These are coarse picks, a subset of the ladder: 5, 10, 30 and 60 minutes,
-/// then 2, 4 and 8 hours.
-const List<int> kEstimateOptionsMinutes = [5, 10, 30, 60, 120, 240, 480];
+/// These are coarse picks, a subset of the ladder: 2, 10, 30 and 60 minutes,
+/// then 2, 4 and 8 hours. Two minutes is the smallest pick, so a small thing
+/// can be started rather than deferred.
+const List<int> kEstimateOptionsMinutes = [2, 10, 30, 60, 120, 240, 480];
 
 /// The largest estimate the ladder offers: ten hours.
 const int kMaxEstimateMinutes = 600;
@@ -26,6 +27,7 @@ const int kMaxEstimateMinutes = 600;
 /// jumping from 2h to 4h. The top is ten hours, so a raise can pass the 8h
 /// option.
 List<int> get estimateLadderMinutes => [
+  2,
   5,
   10,
   15,
@@ -38,8 +40,8 @@ List<int> get estimateLadderMinutes => [
 
 /// The value one step below [minutes] on the ladder; null for "no estimate".
 ///
-/// Stepping below the shortest option clears the estimate rather than
-/// inventing a shorter one: there is no such thing as a two-minute Action.
+/// Stepping below the shortest value clears the estimate rather than
+/// inventing a shorter one: two minutes is the shortest Action there is.
 /// From a value that is not on the ladder, the step is to the nearest ladder
 /// value below it — 25 minutes steps down to 15, not to 30.
 int? stepEstimateDown(int? minutes) {

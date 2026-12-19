@@ -21,6 +21,7 @@ import 'package:jeeves/router.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -61,7 +62,8 @@ void main() {
       now: _seededAt,
     );
     container = ProviderContainer(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        ...pinAllOnOneScreen,databaseProvider.overrideWithValue(db)],
     );
     await container.read(syncedPreferencesProvider.future);
   });

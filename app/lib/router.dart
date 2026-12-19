@@ -30,6 +30,7 @@ import 'screens/time_window_management/time_window_management_screen.dart';
 import 'screens/someday_maybe/someday_maybe_screen.dart';
 import 'screens/someday_maybe/sublist_screen.dart';
 import 'screens/sync_health/sync_health_screen.dart';
+import 'screens/task_detail/new_outcome_screen.dart';
 import 'screens/task_detail/task_detail_screen.dart';
 import 'screens/time_page/time_page_screen.dart';
 import 'screens/trash/trash_screen.dart';
@@ -117,6 +118,10 @@ final appRouter = GoRouter(
       path: '/add-to-plan',
       builder: (context, state) => const AddToPlanScreen(),
     ),
+    // The Outcome detail page in its create state, reached from the
+    // "Create" row on "Add to Today's Plan" (issue #1358). One definition of
+    // the route, so the app router and the test routers cannot drift.
+    NewOutcomeScreen.route,
     GoRoute(
       path: '/periodic-review',
       builder: (context, state) => const PeriodicReviewScreen(),

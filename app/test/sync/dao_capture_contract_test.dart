@@ -24,6 +24,7 @@ import 'package:jeeves/database/daos/focus_session_dao.dart'
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/routing_kind.dart';
@@ -1059,7 +1060,7 @@ void main() {
       await notifier.assignProject(project);
       capture.clear();
 
-      expect(await notifier.clearProject(), isTrue);
+      expect(await notifier.clearProject(), OrganisingOutcome.organised);
 
       final junction = only(todoTagsCollection);
       expect(junction.entityId, todoTagIdFor(id, project));

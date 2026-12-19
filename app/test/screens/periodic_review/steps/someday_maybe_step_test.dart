@@ -23,6 +23,7 @@ import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/periodic_review/steps/someday_maybe_step.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 
+import '../../../helpers/settle.dart';
 import '../../../test_helpers.dart';
 
 const _userId = 'local';
@@ -124,6 +125,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('sm1');
       expect(row?.intent, 'next');
       expect((await db.actionDao.getCurrentAction('sm1'))?.actionText,
@@ -163,6 +165,7 @@ void main() {
       await tester.tap(find.text('Draft the first section'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('sm2');
       // The `_commit(nextAction)` leg is what moves the Outcome off Someday —
       // without it a promote would flip the planned row to current while the
@@ -216,6 +219,7 @@ void main() {
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('sm1');
       expect(row?.doneAt, isNotNull,
           reason: 'Done stamps the Outcome\'s Completion');

@@ -7,12 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../auth/session_gate.dart';
+import '../../models/clarify_layout.dart';
 import '../../models/clarify_mode.dart';
 import '../../models/focus_session_planning_settings.dart';
 import '../../models/bypassed_outcome.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/build_version_provider.dart';
 import '../../providers/calendar_timeline_provider.dart';
+import '../../providers/clarify_layout_provider.dart';
 import '../../providers/clarify_mode_provider.dart';
 import '../../providers/device_names_provider.dart';
 import '../../providers/dev_options_provider.dart';
@@ -293,6 +295,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const Divider(height: 1, color: Color(0xFFF3F4F6)),
           _sectionHeader('CLARIFY'),
           const _ClarifySettings(),
+          const Divider(height: 1, color: Color(0xFFF3F4F6)),
+          _sectionHeader('CLARIFY · LAYOUT'),
+          const _ClarifyLayoutSettings(),
           const Divider(height: 1, color: Color(0xFFF3F4F6)),
           _sectionHeader('DAILY PLANNING'),
           _FocusSessionPlanningSettings(),
@@ -1062,6 +1067,64 @@ class _ClarifySettings extends ConsumerWidget {
     if (picked != null) {
       await ref.read(clarifyModeProvider.notifier).setMode(picked);
     }
+  }
+}
+
+/// Chooses between the guided clarify flow and today's single-screen card.
+class _ClarifyLayoutSettings extends ConsumerWidget {
+  const _ClarifyLayoutSettings();
+
+  static String _label(ClarifyLayout layout) => switch (layout) {
+        ClarifyLayout.guided => 'One question at a time',
+        ClarifyLayout.allOnOneScreen => 'All on one screen',
+      };
+
+  static String _description(ClarifyLayout layout) => switch (layout) {
+        ClarifyLayout.guided => 'Jeeves asks, you answer.',
+        ClarifyLayout.allOnOneScreen => 'Every field and destination together.',
+      };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(clarifyLayoutProvider);
+
+    return Column(
+      children: [
+        for (final layout in ClarifyLayout.values)
+          ListTile(
+            key: Key('clarify_layout_option_${layout.name}'),
+            selected: layout == current,
+            selectedColor: const Color(0xFF374151),
+            leading: Icon(
+              layout == current
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              color: layout == current
+                  ? const Color(0xFF6366F1)
+                  : const Color(0xFF9CA3AF),
+            ),
+            title: Text(
+              _label(layout),
+              style: const TextStyle(
+                  fontWeight: FontWeight.w500, color: Color(0xFF374151)),
+            ),
+            subtitle: Text(
+              _description(layout),
+              style: const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+            ),
+            onTap: () =>
+                ref.read(clarifyLayoutProvider.notifier).setLayout(layout),
+          ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Text(
+            'Today\u2019s 1-1 / n-m setting applies to \u201cAll on one screen\u201d.',
+            key: Key('clarify_layout_mode_note'),
+            style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+          ),
+        ),
+      ],
+    );
   }
 }
 

@@ -33,6 +33,7 @@ import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart'
 import 'package:jeeves/widgets/nudge_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 class _MockAuthNotifier extends AuthNotifier {
@@ -372,6 +373,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The Outcome now waits in the Sublist it was merged into.
+      await drainRealAsync(tester);
       final links = await db.tagDao.sublistOfOutcomes({'o1'});
       expect(links['o1'], 's2');
       final inMerged = await db.todoDao.watchSublistOutcomes('s2').first;
@@ -401,6 +403,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The waiting Outcome is still a Someday/Maybe one, in the default list.
+      await drainRealAsync(tester);
       final waiting = await db.todoDao.getTodo('o1');
       expect(waiting!.intent, 'maybe');
       expect(await db.tagDao.sublistOfOutcomes({'o1'}), isEmpty);

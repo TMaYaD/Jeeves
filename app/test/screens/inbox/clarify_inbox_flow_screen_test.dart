@@ -166,6 +166,7 @@ void main() {
     db = GtdDatabase(NativeDatabase.memory());
     clarifyMode = _MutableClarifyMode(ClarifyMode.oneToOne);
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       clarifyModeProvider.overrideWith(() => clarifyMode),
       // The card binds to the Capture live. A one-shot read is enough for the
@@ -486,6 +487,7 @@ void main() {
       final service = _BlockingClarificationService(db, gate.future);
       container.dispose();
       container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         captureProvider.overrideWith(
           (ref, id) => Stream.fromFuture(db.captureDao.getCapture(id)),
@@ -605,6 +607,7 @@ void main() {
       var reads = 0;
       final gate = Completer<List<String>>();
       container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         captureProvider.overrideWith(
           (ref, id) => Stream.fromFuture(db.captureDao.getCapture(id)),

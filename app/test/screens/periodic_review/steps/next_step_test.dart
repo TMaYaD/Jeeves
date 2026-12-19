@@ -25,6 +25,7 @@ import 'package:jeeves/widgets/clarify_card.dart';
 
 import '../../../helpers/settle.dart';
 import '../../../test_helpers.dart';
+import '../../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
@@ -68,6 +69,7 @@ ProviderContainer _container(
 }) {
   return ProviderContainer(
     overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       for (final id in reclarifyIds) ...[
         taskDetailTodoProvider(id).overrideWith((ref) async* {
@@ -197,6 +199,7 @@ void main() {
       await tester.tap(find.text('Someday'));
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('na1');
       expect(row?.intent, 'maybe');
 
@@ -222,6 +225,7 @@ void main() {
       expect(state.nextRoutings, isEmpty,
           reason: 'a back-out of the sub-flow records no routing');
       expect(state.nextNav.isComplete, isTrue);
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('na1');
       expect(row?.intent, 'next');
     });
@@ -253,6 +257,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
+      await drainRealAsync(tester);
       final row = await db.todoDao.getTodo('na1');
       expect(row?.title, 'Updated title');
       // Mirror guard: the Outcome already had a current Action, so the

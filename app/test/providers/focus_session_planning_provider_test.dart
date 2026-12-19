@@ -24,6 +24,7 @@ import 'package:jeeves/sync/host/hosted_capture.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/models/sublist_choice.dart';
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 /// Pumps the event loop until [predicate] holds or [timeout] elapses. Async
 /// preloads scheduled from a notifier's build() (the rollover pre-selection DAO
@@ -45,6 +46,7 @@ ProviderContainer _container(
 }) =>
     ProviderContainer(
       overrides: [
+        ...pinAllOnOneScreen,
         ...extraOverrides,
         databaseProvider.overrideWithValue(db),
         notificationServiceProvider
@@ -1334,6 +1336,24 @@ void main() {
       expect(state.reviewNav.index, 1);
     });
 
+    test('recordNextActionReviewAndAdvance records the saved phrase and '
+        'advances', () async {
+      final id = await insertStaleTask();
+      final notifier = container.read(focusSessionPlanningProvider.notifier);
+      await notifier.advanceStep(); // intro (0) → Clarify Inbox (1)
+      await notifier.advanceStep(); // Clarify Inbox (1) → Review Tasks (2)
+
+      // The route has landed: the user saved a new phrase.
+      await db.todoDao.setCurrentActionText(id, 'Write the report');
+
+      await notifier.recordNextActionReviewAndAdvance(id);
+
+      final state = container.read(focusSessionPlanningProvider);
+      expect(state.reviewNav.index, 1);
+      expect(state.reviewActions[0]?.kind, ReviewActionKind.updateNextAction);
+      expect(state.reviewActions[0]?.actionText, 'Write the report');
+    });
+
     test('advancing into Review Tasks records which snapshot items are Stale',
         () async {
       final staleId = await insertStaleTask();
@@ -1731,6 +1751,7 @@ void main() {
     /// reads is the day the test means.
     ProviderContainer containerAt(DateTime now) {
       final c = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ]);
@@ -2222,6 +2243,7 @@ void main() {
 
     ProviderContainer containerAt(DateTime now) {
       final container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ]);
@@ -2262,6 +2284,7 @@ void main() {
         'follows the clock across the Evening Shutdown boundary', () {
       var now = DateTime(2026, 7, 15, 17, 59);
       final container = ProviderContainer(overrides: [
+        ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ]);

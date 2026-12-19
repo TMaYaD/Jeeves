@@ -24,6 +24,7 @@ import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../test_helpers.dart';
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 const _focusKey = Key('focus_route');
@@ -93,6 +94,7 @@ void main() {
     await seedCurrentAction(db,
         outcomeId: 'o1', text: 'work on o1', userId: _userId);
     container = ProviderContainer(overrides: [
+      ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
     ]);

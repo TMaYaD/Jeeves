@@ -15,7 +15,6 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../providers/database_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../widgets/process_to_handlers.dart';
 import '../../../widgets/outcome_review_card.dart';
@@ -145,16 +144,7 @@ class TaskReviewStep extends ConsumerWidget {
                 // falls back to the Outcome's title rather than skipping the
                 // write — so the only job left is to read the phrase back for
                 // the in-session record and advance.
-                final current = await ref
-                    .read(databaseProvider)
-                    .actionDao
-                    .getCurrentAction(task.id);
-                notifier.recordReviewActionAndAdvance(
-                  ReviewActionRecord(
-                    kind: ReviewActionKind.updateNextAction,
-                    actionText: current?.actionText.trim(),
-                  ),
-                );
+                await notifier.recordNextActionReviewAndAdvance(task.id);
                 return;
               }
               final record = _toReviewActionRecord(action);
