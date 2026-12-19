@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/sync/collection_codecs.dart'
@@ -91,7 +92,7 @@ void main() {
       expect(await notifier.updateTitle('x'), isFalse);
       expect(await notifier.updateNotes('x'), isFalse);
       expect(await notifier.setTimeEstimate(15), isFalse);
-      expect(await notifier.clearProject(), isFalse);
+      expect(await notifier.clearProject(), OrganisingOutcome.subjectGone);
       expect(await notifier.addPlannedAction(const ActionDraft(text: 'Call')), isFalse);
 
       // The remaining writes behind the task detail sheets and dialogs (#781).
@@ -106,7 +107,8 @@ void main() {
       expect(await notifier.clearTimeEstimate(), isFalse);
       expect(await notifier.setDueDate(DateTime(2030, 1, 1)), isFalse);
       expect(await notifier.clearDueDate(), isFalse);
-      expect(await notifier.assignProject(projectTagId), isFalse);
+      expect(await notifier.assignProject(projectTagId),
+          OrganisingOutcome.subjectGone);
       expect(
           await notifier.editAction('a1', const ActionDraft(text: 'Call')),
           isFalse);

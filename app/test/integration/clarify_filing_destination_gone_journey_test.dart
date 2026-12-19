@@ -448,6 +448,96 @@ void main() {
     }
   });
 
+  testWidgets('a refused Folder leaves the Folder the Capture was filed in',
+      (tester) async {
+    await insertCapture();
+    await insertTag('folder-a', 'project');
+    await insertTag('folder-b', 'project');
+    await insertTag('folder-c', 'project');
+    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await pumpCaptureClarifyCard(tester, height: 3000);
+    try {
+      // The Capture is filed under a Folder of its own first, so the Folder
+      // the card holds is one the store knows about.
+      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.pumpAndSettle();
+      await tester.tap(rowIn('folder-c'));
+      await _settle(tester);
+      expect(await _real(tester, hintsOfCapture), {'folder-c'});
+
+      // A Folder that has gone is then picked, and refused.
+      await pickAfterDeleting(tester, 'folder-b');
+
+      expect(find.byKey(filingDestinationGoneSnackBarKey), findsOneWidget);
+      expect(await _real(tester, hintsOfCapture), {'folder-c'},
+          reason: 'the refused Folder was not filed');
+
+      // The Capture is routed. It keeps the Folder it was filed under: the
+      // refused pick does not take the card's Folder away with it.
+      await tapClarifyCardButton(tester, 'Next Action');
+      await _settle(tester);
+      await tester.tap(find.text('Save'));
+      await _settle(tester);
+
+      final outcomeId = await _real(tester, outcomeMintedFromCapture);
+      expect(
+        await _real(tester, () => foldersOfOutcome(outcomeId)),
+        {'folder-c'},
+        reason: 'the Outcome is filed in the Folder the Capture was in',
+      );
+    } finally {
+      await finish(tester);
+    }
+  });
+
+  testWidgets('a Capture that clears its Folder while a pick is in flight is '
+      'filed in no Folder', (tester) async {
+    await insertCapture();
+    await insertTag('folder-a', 'project');
+    await insertTag('folder-c', 'project');
+    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await pumpCaptureClarifyCard(tester, height: 3000);
+    try {
+      // A Folder is picked, and its write is held: the card holds the Folder
+      // the user picked while the store still holds the one it had.
+      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.pumpAndSettle();
+      hintGate.armed = true;
+      await tester.tap(rowIn('folder-c'));
+      await tester.pump();
+      await waitForHeldWrite(tester);
+      expect(hintGate.reached.isCompleted, isTrue,
+          reason: "the pick's write is still in flight");
+
+      // The user clears the Folder before that write lands.
+      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.pumpAndSettle();
+      await tester.tap(rowIn('Remove folder'));
+      await tester.pump();
+      // The clear's write waits behind the pick's, so the pick is let go.
+      hintGate.release();
+      await _settle(tester);
+
+      // The Capture is routed. It has no Folder: the clear took the Folder
+      // the user picked away with it, and the one the store had was already
+      // gone.
+      await tapClarifyCardButton(tester, 'Next Action');
+      await _settle(tester);
+      await tester.tap(find.text('Save'));
+      await _settle(tester);
+
+      final outcomeId = await _real(tester, outcomeMintedFromCapture);
+      expect(
+        await _real(tester, () => foldersOfOutcome(outcomeId)),
+        isEmpty,
+        reason: 'the cleared Folder is not filed under',
+      );
+    } finally {
+      hintGate.release();
+      await finish(tester);
+    }
+  });
+
   testWidgets('an Outcome that picks the Sublist it is already in says nothing '
       'and stays in it', (tester) async {
     await insertOutcome();

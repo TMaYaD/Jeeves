@@ -143,10 +143,10 @@ class OutcomeSelectionBar extends ConsumerWidget {
                     onAssign: (tag) => unawaited(fileAndReport(
                       messenger: messenger,
                       destinationNoun: 'Folder',
-                      write: () => database.tagDao
-                          .setProjectForOutcomes(selectedIds, tag.id, userId),
-                      destinationIsLive: () =>
-                          filingDestinationIsLive(database.tagDao, tag.id),
+                      write: () async => (await database.tagDao
+                              .setProjectForOutcomes(
+                                  selectedIds, tag.id, userId))
+                          .outcome,
                     )),
                     customChild: const _BarButton(
                         icon: Icons.folder_outlined, label: 'Folder'),
@@ -202,16 +202,16 @@ class SublistBulkAction extends ConsumerWidget {
       onAssign: (tag) => unawaited(fileAndReport(
         messenger: messenger,
         destinationNoun: 'Sublist',
-        write: () =>
-            database.tagDao.setSublistForOutcomes(selectedIds, tag.id, userId),
-        destinationIsLive: () =>
-            filingDestinationIsLive(database.tagDao, tag.id),
+        write: () async => (await database.tagDao
+                .setSublistForOutcomes(selectedIds, tag.id, userId))
+            .outcome,
       )),
       onClear: () => unawaited(fileAndReport(
         messenger: messenger,
         destinationNoun: 'Sublist',
-        write: () =>
-            database.tagDao.setSublistForOutcomes(selectedIds, null, userId),
+        write: () async => (await database.tagDao
+                .setSublistForOutcomes(selectedIds, null, userId))
+            .outcome,
       )),
       customChild: const _BarButton(
           icon: Icons.bookmark_outlined, label: 'Sublist'),

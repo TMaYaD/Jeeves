@@ -6,6 +6,7 @@ import 'package:jeeves/database/daos/habit_dao.dart' show HabitCommitmentDraft;
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart' show HabitRepeatKind;
+import 'package:jeeves/models/organising_outcome.dart';
 import '../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -296,7 +297,10 @@ void main() {
       ));
 
       // Assign first project.
-      await db.tagDao.enforceSingleProject('todo2', _userId, 'p1');
+      expect(
+        await db.tagDao.enforceSingleProject('todo2', _userId, 'p1'),
+        OrganisingOutcome.organised,
+      );
       // Reassign to second project.
       await db.tagDao.enforceSingleProject('todo2', _userId, 'p2');
 
@@ -331,7 +335,11 @@ void main() {
       // A sync deletes Folder B while the picker is still open.
       await db.tagDao.deleteTag('folder-b');
 
-      await db.tagDao.enforceSingleProject('todo-gone', _userId, 'folder-b');
+      expect(
+        await db.tagDao.enforceSingleProject('todo-gone', _userId, 'folder-b'),
+        OrganisingOutcome.destinationGone,
+        reason: 'the write says the Folder has gone',
+      );
 
       final rows = await (db.select(db.todoTags)
             ..where((jt) => jt.todoId.equals('todo-gone')))

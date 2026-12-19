@@ -4,6 +4,7 @@ library;
 import 'package:drift/drift.dart';
 import '../../utils/uuid.dart';
 
+import '../../models/organising_outcome.dart';
 import '../../sync/collection_codecs.dart';
 // The junction family derives its row ids here, so that a plugin which has to
 // name a link — the vault, when a person types a label into a page — reaches
@@ -1052,17 +1053,22 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// Remove any existing project tag from [todoId], then assign [newProjectTagId].
   ///
   /// Enforces the single-project-per-todo invariant on the client side.
-  /// Silently returns without changes if [todoId] does not exist, or if
-  /// [newProjectTagId] no longer does: the Outcome then stays in its Folder
-  /// rather than leaving it for a Folder that is gone.
-  Future<void> enforceSingleProject(
+  ///
+  /// Says what it did, and says it from inside the write's own transaction:
+  /// [OrganisingOutcome.subjectGone] when [todoId] does not exist,
+  /// [OrganisingOutcome.destinationGone] when [newProjectTagId] no longer
+  /// does — the Outcome then stays in its Folder rather than leaving it for a
+  /// Folder that is gone — and [OrganisingOutcome.organised] otherwise.
+  Future<OrganisingOutcome> enforceSingleProject(
       String todoId, String userId, String newProjectTagId) async {
-    await attachedDatabase.capturing(() async {
+    return attachedDatabase.capturing(() async {
       // Verify the todo exists before mutating
       final todo = await (select(todos)..where((t) => t.id.equals(todoId)))
           .getSingleOrNull();
-      if (todo == null) return;
-      if (await _tagOfTypeOrNull(newProjectTagId) == null) return;
+      if (todo == null) return OrganisingOutcome.subjectGone;
+      if (await _tagOfTypeOrNull(newProjectTagId) == null) {
+        return OrganisingOutcome.destinationGone;
+      }
 
       await _setExclusiveLink(
         todoId: todoId,
@@ -1070,6 +1076,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         type: 'project',
         newTagId: newProjectTagId,
       );
+      return OrganisingOutcome.organised;
     });
   }
 
@@ -1112,28 +1119,36 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// Never touches `todos`, so it never stamps `last_clarified_at`: assigning a
   /// Sublist is Organising.
   ///
-  /// Silently returns without changes if [todoId] does not exist, or if
-  /// [sublistTagId] names a Sublist that has gone. Throws [ArgumentError] if
-  /// [sublistTagId] names a Tag that exists but is not a Sublist.
-  Future<void> setSublistOfOutcome(
+  /// Says what it did, and says it from inside the write's own transaction:
+  /// [OrganisingOutcome.subjectGone] when [todoId] does not exist,
+  /// [OrganisingOutcome.destinationGone] when [sublistTagId] names a Sublist
+  /// that has gone — the Outcome then stays in the Sublist it had — and
+  /// [OrganisingOutcome.organised] otherwise.
+  ///
+  /// Throws [ArgumentError] if [sublistTagId] names a Tag that exists but is
+  /// not a Sublist.
+  Future<OrganisingOutcome> setSublistOfOutcome(
       String todoId, String userId, String? sublistTagId) async {
-    await attachedDatabase.capturing(() async {
+    return attachedDatabase.capturing(() async {
       final todo = await (select(todos)..where((t) => t.id.equals(todoId)))
           .getSingleOrNull();
-      if (todo == null) return;
-      if (!await isLiveSublistTag(sublistTagId)) return;
+      if (todo == null) return OrganisingOutcome.subjectGone;
+      if (!await isLiveSublistTag(sublistTagId)) {
+        return OrganisingOutcome.destinationGone;
+      }
       await _setExclusiveLink(
         todoId: todoId,
         userId: userId,
         type: sublistTagType,
         newTagId: sublistTagId,
       );
+      return OrganisingOutcome.organised;
     });
   }
 
   /// Makes [sublistTagId] the one Sublist of every open Outcome in
-  /// [outcomeIds], or clears it. Returns the ids written; empty if the Sublist
-  /// is gone.
+  /// [outcomeIds], or clears it. Returns the ids written and what the write
+  /// did.
   ///
   /// The bulk counterpart of [setSublistOfOutcome], with the same exclusive
   /// rule and the same refusal to stamp: one transaction, so a throw rolls the
@@ -1143,13 +1158,22 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// Outcome that holds no Sublist is already in the default list, so it is
   /// left alone.
   ///
+  /// The outcome is [OrganisingOutcome.destinationGone] when the Sublist has
+  /// gone, and [OrganisingOutcome.organised] otherwise — an empty batch of
+  /// written ids means every Outcome was already in place, which is silent.
+  ///
   /// Throws [ArgumentError] if [sublistTagId] names a Tag that exists but is
   /// not a Sublist.
-  Future<Set<String>> setSublistForOutcomes(
-      Set<String> outcomeIds, String? sublistTagId, String userId) async {
+  Future<({Set<String> written, OrganisingOutcome outcome})>
+      setSublistForOutcomes(
+          Set<String> outcomeIds, String? sublistTagId, String userId) async {
     final written = <String>{};
+    var outcome = OrganisingOutcome.organised;
     await attachedDatabase.capturing(() async {
-      if (!await isLiveSublistTag(sublistTagId)) return;
+      if (!await isLiveSublistTag(sublistTagId)) {
+        outcome = OrganisingOutcome.destinationGone;
+        return;
+      }
       final open = await attachedDatabase.todoDao.openOutcomeIds(outcomeIds);
       if (open.isEmpty) return;
       final sublistIds = await _tagIdsOfType(sublistTagType);
@@ -1178,7 +1202,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     if (written.isNotEmpty) {
       attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
     }
-    return written;
+    return (written: written, outcome: outcome);
   }
 
   /// The Sublist of each Outcome in [outcomeIds] that has one, as
@@ -1396,8 +1420,8 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   }
 
   /// Makes [projectTagId] the one Folder of every open Outcome in
-  /// [outcomeIds] that is not already in it. Returns the ids written; empty
-  /// if the Folder tag is gone.
+  /// [outcomeIds] that is not already in it. Returns the ids written and what
+  /// the write did.
   ///
   /// The single-Folder rule: an Outcome holds at most one Folder, so the
   /// Folder link it had is dropped, and a tombstone tells a peer to drop it
@@ -1410,12 +1434,21 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// The Folder links of the whole selection are looked up in one query, not
   /// one query per Outcome, and the link changes run in the same capture
   /// scope: a throw rolls the whole batch back and authors no op.
-  Future<Set<String>> setProjectForOutcomes(
-      Set<String> outcomeIds, String projectTagId, String userId) async {
+  ///
+  /// The outcome is [OrganisingOutcome.destinationGone] when the Folder has
+  /// gone, and [OrganisingOutcome.organised] otherwise — an empty batch of
+  /// written ids means every Outcome was already in place, which is silent.
+  Future<({Set<String> written, OrganisingOutcome outcome})>
+      setProjectForOutcomes(
+          Set<String> outcomeIds, String projectTagId, String userId) async {
     final written = <String>{};
+    var outcome = OrganisingOutcome.organised;
     await attachedDatabase.capturing(() async {
       final tag = await _tagOfTypeOrNull(projectTagId);
-      if (tag == null) return;
+      if (tag == null) {
+        outcome = OrganisingOutcome.destinationGone;
+        return;
+      }
       if (tag.type != 'project') {
         throw ArgumentError.value(
             projectTagId, 'projectTagId', 'is not a project tag');
@@ -1441,7 +1474,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     if (written.isNotEmpty) {
       attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
     }
-    return written;
+    return (written: written, outcome: outcome);
   }
 
   static void _requireBulkTagType(Tag tag) {

@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 
@@ -265,7 +266,8 @@ void main() {
         _userId,
       );
 
-      expect(written, {'o1', 'o2'});
+      expect(written.written, {'o1', 'o2'});
+      expect(written.outcome, OrganisingOutcome.organised);
       expect(await sublistLinksOf('o1'), ['books']);
       expect(await sublistLinksOf('o2'), ['books']);
     });
@@ -282,8 +284,9 @@ void main() {
       final written =
           await db.tagDao.setSublistForOutcomes({'o1'}, 'books', _userId);
 
-      expect(written, {'o1'},
+      expect(written.written, {'o1'},
           reason: 'the Outcome the user chose a Sublist for is written');
+      expect(written.outcome, OrganisingOutcome.organised);
       expect(await sublistLinksOf('o1'), ['books'],
           reason: 'the contested Outcome ends up in the chosen Sublist only');
     });
@@ -297,8 +300,10 @@ void main() {
       final written =
           await db.tagDao.setSublistForOutcomes({'o1'}, 'books', _userId);
 
-      expect(written, isEmpty,
+      expect(written.written, isEmpty,
           reason: 'an Outcome already in the target is not written again');
+      expect(written.outcome, OrganisingOutcome.organised,
+          reason: 'an Outcome already in the Sublist is where it should be');
       expect(await sublistLinksOf('o1'), ['books']);
     });
 
@@ -315,8 +320,10 @@ void main() {
       final written =
           await db.tagDao.setSublistForOutcomes({'o1', 'o2'}, 'books', _userId);
 
-      expect(written, isEmpty,
+      expect(written.written, isEmpty,
           reason: 'a Sublist that is gone writes no Outcome');
+      expect(written.outcome, OrganisingOutcome.destinationGone,
+          reason: 'the write says the Sublist has gone');
       expect(await db.select(db.todoTags).get(), isEmpty,
           reason: 'the bulk write authors no link');
     });
@@ -332,7 +339,8 @@ void main() {
       final written =
           await db.tagDao.setSublistForOutcomes({'o1', 'o2'}, null, _userId);
 
-      expect(written, {'o1', 'o2'});
+      expect(written.written, {'o1', 'o2'});
+      expect(written.outcome, OrganisingOutcome.organised);
       expect(await sublistLinksOf('o1'), isEmpty);
       expect(await sublistLinksOf('o2'), isEmpty);
     });

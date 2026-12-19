@@ -281,7 +281,6 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                           messenger: messenger,
                           destinationNoun: 'Folder',
                           write: () => notifier.assignProject(tag.id),
-                          destinationIsLive: () => notifier.destinationIsLive(tag.id),
                         )),
                         onClear: () => unawaited(fileAndReport(
                           messenger: messenger,
@@ -321,7 +320,6 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                             messenger: messenger,
                             destinationNoun: 'Sublist',
                             write: () => notifier.assignSublist(tag.id),
-                            destinationIsLive: () => notifier.destinationIsLive(tag.id),
                           )),
                           onClear: () => unawaited(fileAndReport(
                             messenger: messenger,

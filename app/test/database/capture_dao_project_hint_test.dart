@@ -10,6 +10,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/organising_outcome.dart';
 
 import '../test_helpers.dart';
 
@@ -43,8 +44,10 @@ void main() {
     await _insertCapture(db, 'c1');
     final alpha = await _insertFolder(db, 'Alpha');
 
-    await db.captureDao.assignProjectHint('c1', alpha, _userId);
-
+    expect(
+      await db.captureDao.assignProjectHint('c1', alpha, _userId),
+      OrganisingOutcome.organised,
+    );
     expect(await db.captureDao.tagHintIdsForCapture('c1'), {alpha});
   });
 
@@ -65,8 +68,11 @@ void main() {
     final alpha = await _insertFolder(db, 'Alpha');
     await db.captureDao.assignProjectHint('c1', alpha, _userId);
 
-    await db.captureDao.assignProjectHint('c1', 'gone-folder', _userId);
-
+    expect(
+      await db.captureDao.assignProjectHint('c1', 'gone-folder', _userId),
+      OrganisingOutcome.destinationGone,
+      reason: 'the write says the Folder has gone',
+    );
     expect(
       await db.captureDao.tagHintIdsForCapture('c1'),
       {alpha},
@@ -78,8 +84,23 @@ void main() {
       () async {
     await _insertCapture(db, 'c1');
 
-    await db.captureDao.assignProjectHint('c1', 'gone-folder', _userId);
+    expect(
+      await db.captureDao.assignProjectHint('c1', 'gone-folder', _userId),
+      OrganisingOutcome.destinationGone,
+    );
+    expect(await db.captureDao.tagHintIdsForCapture('c1'), isEmpty);
+  });
 
+  test('a Capture that has gone says so and writes no hint', () async {
+    await _insertCapture(db, 'c1');
+    final alpha = await _insertFolder(db, 'Alpha');
+    await (db.delete(db.captures)..where((c) => c.id.equals('c1'))).go();
+
+    expect(
+      await db.captureDao.assignProjectHint('c1', alpha, _userId),
+      OrganisingOutcome.subjectGone,
+      reason: 'a Capture that is gone is not a missing Folder',
+    );
     expect(await db.captureDao.tagHintIdsForCapture('c1'), isEmpty);
   });
 }

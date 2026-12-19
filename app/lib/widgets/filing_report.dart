@@ -1,19 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../database/daos/tag_dao.dart' show TagDao;
+import '../models/organising_outcome.dart';
 
 /// Shown when the Folder or Sublist the user chose no longer exists.
 const filingDestinationGoneSnackBarKey = Key('filing_destination_gone');
 
 /// Shown when the filing write threw.
 const filingFailedSnackBarKey = Key('filing_failed');
-
-/// Whether the Folder or Sublist [tagId] is still there.
-///
-/// Deleting one is terminal (the row goes and every link to it with it), so
-/// reading it after the write answers the same as reading it inside the write.
-Future<bool> filingDestinationIsLive(TagDao tagDao, String tagId) async =>
-    (await tagDao.getTagsByIds({tagId})).isNotEmpty;
 
 /// Says that the chosen Folder or Sublist has gone, so nothing was filed.
 ///
@@ -35,37 +28,40 @@ void reportFilingDestinationGone(
 
 /// Runs one filing write and tells the user when the filing did not happen.
 ///
+/// The write says what it did, and it says it from inside its own
+/// transaction:
+///
+/// - [OrganisingOutcome.destinationGone]: the chosen Folder or Sublist has
+///   gone, so nothing was filed and the Outcome stays where it was. The one
+///   message every filing surface shows.
+/// - [OrganisingOutcome.subjectGone]: the Outcome or Capture has gone, so
+///   there is nobody left to tell. Silent.
+/// - [OrganisingOutcome.organised]: the filing holds, whether the write made
+///   it or the Outcome was already there. Silent.
 /// - The write threw: "Nothing moved". The filing writers run in one
 ///   transaction, so a throw leaves every Outcome where it was.
-/// - [destinationIsLive] says the chosen Folder or Sublist has gone: nothing
-///   was filed, and the Outcome stays where it was.
-/// - Otherwise the filing holds, whether the write made it or the Outcome was
-///   already there, and nothing is shown.
 ///
-/// Returns whether the filing holds: `false` when the write threw or the
-/// destination has gone, `true` otherwise.
+/// Returns what the write did.
 ///
 /// [messenger] is read by the caller before the write: the host can unmount
 /// while the write runs. A null messenger reports nowhere.
-Future<bool> fileAndReport({
+Future<OrganisingOutcome> fileAndReport({
   required ScaffoldMessengerState? messenger,
   required String destinationNoun,
-  required Future<Object?> Function() write,
-  Future<bool> Function()? destinationIsLive,
+  required Future<OrganisingOutcome> Function() write,
 }) async {
   try {
-    await write();
+    final outcome = await write();
+    if (outcome == OrganisingOutcome.destinationGone) {
+      reportFilingDestinationGone(messenger, destinationNoun);
+    }
+    return outcome;
   } catch (error, stackTrace) {
     debugPrint('Filing failed: $error\n$stackTrace');
     messenger?.showSnackBar(const SnackBar(
       key: filingFailedSnackBarKey,
       content: Text('Filing failed. Nothing moved.'),
     ));
-    return false;
+    return OrganisingOutcome.failed;
   }
-  if (destinationIsLive != null && !await destinationIsLive()) {
-    reportFilingDestinationGone(messenger, destinationNoun);
-    return false;
-  }
-  return true;
 }

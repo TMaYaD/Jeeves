@@ -45,6 +45,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../models/clarify_mode.dart';
+import '../models/organising_outcome.dart';
 import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
@@ -244,16 +245,19 @@ class ClarifyCard extends ConsumerStatefulWidget {
 
 class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// The Outcome write seam, captured while the element is still mounted so
-  /// [dispose] can issue the Outcome shape's pending-edit flush. Null on a
-  /// Capture, which flushes nothing.
+  /// [dispose] can issue the Outcome shape's pending-edit flush, and so the
+  /// pickers can write after they have awaited. Null on a Capture, which
+  /// flushes nothing.
   ///
   /// `dispose()` cannot reach it through `ref`: `StatefulElement.unmount()`
   /// calls `Element.unmount()` — which marks the element defunct, so
   /// `context.mounted` goes false — *before* it calls `state.dispose()`, and
   /// Riverpod's `ref` asserts on exactly that. Reading it there threw on the
-  /// flush's first line and the edit was lost (#529). Every other read in this
-  /// State runs while mounted and goes through `ref` as usual.
-  late final TaskDetailNotifier? _notifierForDisposeFlush;
+  /// flush's first line and the edit was lost (#529). The pickers have the
+  /// same hazard in a milder form: a Folder or a Label can be created inside
+  /// one, so its callback runs after an await, and the card can be gone by
+  /// then. The notifier holds no ref of its own, so it still writes safely.
+  late final TaskDetailNotifier? _notifier;
 
   TextEditingController? _titleCtrl;
   TextEditingController? _notesCtrl;
@@ -375,6 +379,17 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// provider's first emission is `loading`, which reads as an empty list —
   /// seeding from that would leave the draft permanently tagless.
   bool _draftTagsSeeded = false;
+
+  /// The Folder the draft carries, on a Capture card.
+  ///
+  /// The draft holds tag ids, not types, so the Folder among them is named
+  /// here rather than worked out from the stored hint list: that list says
+  /// which tags the Capture was filed under when it was read, and a pick that
+  /// has not landed yet is not in it.
+  ///
+  /// It is seeded with the Folder the hints carry, and moved by every pick,
+  /// so the draft holds one Folder whichever pick is the latest.
+  String? _draftProjectId;
 
   /// True once this Capture has reached a verdict. Suppresses the retention
   /// stash in [dispose], which would otherwise reinstate the draft the verdict
@@ -537,7 +552,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   @override
   void initState() {
     super.initState();
-    _notifierForDisposeFlush = _isCapture
+    _notifier = _isCapture
         ? null
         : ref.read(taskDetailNotifierProvider(_subjectId));
     if (_isCapture && widget.tagSection == ClarifyTagSection.draftInputOnly) {
@@ -608,7 +623,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     if (!_isCapture) {
       // Snapshot pending edits up-front so the fire-and-forget write below
       // doesn't touch disposed controllers or assign back into a disposed
-      // State. The write seam comes from [_notifierForDisposeFlush]
+      // State. The write seam comes from [_notifier]
       // rather than `ref`, which is already unusable by the time this runs —
       // see that field.
       final trimmedTitle = (_titleCtrl?.text ?? '').trim();
@@ -618,7 +633,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           (trimmedTitle != _baselineTitle || trimmedNotes != _baselineNotes);
       if (hasPendingWrite) {
         unawaited(
-          _notifierForDisposeFlush!
+          _notifier!
               .updateTitleAndNotes(trimmedTitle, trimmedNotes)
               // The card is gone, so there is no surface left to tell the user
               // on — a SnackBar needs a context this State no longer has. The
@@ -732,8 +747,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   // seed the Outcome's tags at clarification. CaptureDao.assignProjectHint
   // enforces the same single-project invariant so a hint can't seed an Outcome
   // that violates it.
-  TaskDetailNotifier get _tagNotifier =>
-      ref.read(taskDetailNotifierProvider(_subjectId));
+  TaskDetailNotifier get _tagNotifier => _notifier!;
 
   /// Files the subject under the Folder [t].
   ///
@@ -741,48 +755,49 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// single-project invariant. A Capture writes a *hint*, which seeds the
   /// Outcome it is clarified into.
   ///
-  /// [messenger] is read by the caller, at the tap: the card can unmount
-  /// while the write runs, and a report then has nowhere to go.
+  /// [messenger], [db] and [userId] are read by the caller, before the
+  /// picker opens: the card can unmount while the picker is up, and a report
+  /// or a ref read then has nowhere to go.
   Future<void> _saveAssignProject(
     Tag t,
     ScaffoldMessengerState? messenger,
-    List<Tag> projectTags,
+    GtdDatabase db,
+    String userId,
   ) async {
     if (!_isCapture) {
       await fileAndReport(
         messenger: messenger,
         destinationNoun: 'Folder',
         write: () => _tagNotifier.assignProject(t.id),
-        destinationIsLive: () => _tagNotifier.destinationIsLive(t.id),
       );
       return;
     }
     // The draft follows the *tap*, not the write. The hint stream comes back
     // a frame later, so a Capture routed in between would mint its Outcome
     // in the Folder the Capture had rather than the one just picked.
-    final previousProjectIds = _draftProjectIds(projectTags);
-    _draftReplaceOfType(t, projectTags);
-    final db = ref.read(databaseProvider);
-    final userId = ref.read(currentUserIdProvider);
-    final filed = await fileAndReport(
+    final previousProjectId = _draftProjectId;
+    _draftReplaceProject(t);
+    final outcome = await fileAndReport(
       messenger: messenger,
       destinationNoun: 'Folder',
-      write: () => db.captureDao.writeIfCapturePresent(
-        _subjectId,
-        () => db.captureDao.assignProjectHint(_subjectId, t.id, userId),
-      ),
-      destinationIsLive: () => filingDestinationIsLive(db.tagDao, t.id),
+      write: () => db.captureDao.assignProjectHint(_subjectId, t.id, userId),
     );
     // A Folder that has gone writes nothing, and the Capture keeps the
-    // Folder it had — in the draft as well as in the store.
-    if (filed || !mounted) return;
-    _draftRestoreProjectIds(previousProjectIds, t, projectTags);
+    // Folder it had — in the draft as well as in the store. A pick the draft
+    // has moved on from stands on its own: a refused pick speaks for its own
+    // pick only.
+    if (outcome != OrganisingOutcome.destinationGone || !mounted) return;
+    _draftRestoreProject(previousProjectId, t);
   }
 
   /// Takes the subject out of its Folder.
   ///
-  /// [messenger] is read by the caller, at the tap — see [_saveAssignProject].
-  Future<void> _saveClearProject(ScaffoldMessengerState? messenger) async {
+  /// [messenger] and [db] are read by the caller, before the picker opens —
+  /// see [_saveAssignProject].
+  Future<void> _saveClearProject(
+    ScaffoldMessengerState? messenger,
+    GtdDatabase db,
+  ) async {
     if (!_isCapture) {
       await fileAndReport(
         messenger: messenger,
@@ -791,14 +806,17 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       );
       return;
     }
-    final db = ref.read(databaseProvider);
     await db.captureDao.writeIfCapturePresent(
       _subjectId,
       () => db.captureDao.clearProjectHint(_subjectId),
     );
   }
 
-  Future<void> _saveAssignContext(String tagId) async {
+  Future<void> _saveAssignContext(
+    String tagId,
+    GtdDatabase db,
+    String userId,
+  ) async {
     if (!_isCapture) {
       await _reportIfSaveFails(
         'labels',
@@ -806,15 +824,13 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       );
       return;
     }
-    final db = ref.read(databaseProvider);
-    final userId = ref.read(currentUserIdProvider);
     await db.captureDao.writeIfCapturePresent(
       _subjectId,
       () => db.captureDao.assignTagHint(_subjectId, tagId, userId),
     );
   }
 
-  Future<void> _saveRemoveContext(String tagId) async {
+  Future<void> _saveRemoveContext(String tagId, GtdDatabase db) async {
     if (!_isCapture) {
       await _reportIfSaveFails(
         'labels',
@@ -822,7 +838,6 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       );
       return;
     }
-    final db = ref.read(databaseProvider);
     await db.captureDao.writeIfCapturePresent(
       _subjectId,
       () => db.captureDao.removeTagHint(_subjectId, tagId),
@@ -842,55 +857,49 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     setState(() => _draftTagIds = {...?_draftTagIds}..remove(tagId));
   }
 
-  void _draftRemoveAll(List<Tag> tags) {
-    if (!_isCapture) return;
-    setState(
-      () => _draftTagIds = {...?_draftTagIds}..removeAll(tags.map((t) => t.id)),
-    );
-  }
-
-  /// Swap [t] in for whatever tags of the same axis are currently drafted —
-  /// the single-project invariant, applied to the draft as well as the DB.
-  void _draftReplaceOfType(Tag t, List<Tag> current) {
-    if (!_isCapture) return;
-    setState(
-      () => _draftTagIds = {...?_draftTagIds}
-        ..removeAll(current.map((c) => c.id))
-        ..add(t.id),
-    );
-  }
-
-  /// The Folder ids the draft carries.
+  /// Swaps [t] in for the Folder the draft carries.
   ///
-  /// The draft holds ids, not types, so the Folders among them are the ones
-  /// the card knows to be Folders: the Folders the subject is filed under.
-  Set<String> _draftProjectIds(List<Tag> projectTags) => {
-    for (final id in _draftTagIds ?? const <String>{})
-      if (projectTags.any((p) => p.id == id)) id,
-  };
+  /// The draft holds one Folder, whichever pick is the latest: the pick
+  /// replaces the Folder the draft named, not the Folders the stored hints
+  /// listed.
+  void _draftReplaceProject(Tag t) {
+    if (!_isCapture) return;
+    setState(() {
+      _draftTagIds = {...?_draftTagIds}
+        ..remove(_draftProjectId)
+        ..add(t.id);
+      _draftProjectId = t.id;
+    });
+  }
 
-  /// Puts the draft's Folder back to [projectIds].
+  /// Takes the Folder out of the draft.
+  void _draftClearProject() {
+    if (!_isCapture) return;
+    setState(() {
+      _draftTagIds = {...?_draftTagIds}..remove(_draftProjectId);
+      _draftProjectId = null;
+    });
+  }
+
+  /// Puts the draft's Folder back to [previousProjectId].
   ///
   /// A Folder that has gone is not filed, and the Capture keeps the Folder it
   /// had — in the draft as well as in the store. The refused Folder leaves
   /// the draft either way: a Folder picked while the write was in flight
   /// stands on its own, and the draft must not carry a Folder that is not
   /// there.
-  void _draftRestoreProjectIds(
-    Set<String> projectIds,
-    Tag t,
-    List<Tag> projectTags,
-  ) {
-    final draft = {...?_draftTagIds};
-    if (!draft.remove(t.id)) return;
-    final axis = {
-      for (final id in draft)
-        if (projectTags.any((p) => p.id == id)) id,
-    };
+  ///
+  /// A refused pick speaks for its own pick only: when the draft has moved on
+  /// to another Folder since, that Folder stands.
+  void _draftRestoreProject(String? previousProjectId, Tag t) {
+    if (_draftProjectId != t.id) return;
     setState(() {
-      // The refused Folder was the draft's only Folder, so the Folder the
-      // Capture had comes back.
-      _draftTagIds = axis.isEmpty ? (draft..addAll(projectIds)) : draft;
+      _draftTagIds = {...?_draftTagIds}
+        ..remove(t.id)
+        ..addAll(
+          previousProjectId == null ? const <String>{} : {previousProjectId},
+        );
+      _draftProjectId = previousProjectId;
     });
   }
 
@@ -949,6 +958,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           if (hintsAsync.hasValue && !_draftTagsSeeded) {
             _draftTagsSeeded = true;
             _draftTagIds = {for (final t in hints) t.id};
+            // The Folder the hints carry, named here: the draft holds tag
+            // ids, not types, and a pick that has not landed yet is not in
+            // the hint list.
+            _draftProjectId =
+                hints.where((t) => t.type == 'project').firstOrNull?.id;
           }
         } else {
           // draftInputOnly: the one-shot read from [initState]. Deliberately
@@ -1052,6 +1066,16 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     final projectTag = projectTags.isEmpty ? null : projectTags.first;
     final contextTags = allTags.where((t) => t.type == 'context').toList();
 
+    // Read now: the pickers await before they call back — a Folder or a
+    // Label can be created in one — and the card can be gone by then. A
+    // context read then is a defunct one, and a ref read then is a disposed
+    // one, so the messenger and the database are taken while the card is
+    // mounted. The notifier was captured in [initState], for the same
+    // reason: it holds no ref of its own, so it still writes safely.
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final db = ref.read(databaseProvider);
+    final userId = ref.read(currentUserIdProvider);
+
     // Title is required to route to anything except Trash. Disable the
     // committed routes; Trash stays enabled so the user can throw away an
     // unnamed item.
@@ -1154,15 +1178,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
                 ? null
                 : () => _report(failedSaveMessage('folder')),
             onAssign: (t) {
-              unawaited(_saveAssignProject(
-                t,
-                ScaffoldMessenger.maybeOf(context),
-                projectTags,
-              ));
+              unawaited(_saveAssignProject(t, messenger, db, userId));
             },
             onClear: () {
-              _draftRemoveAll(projectTags);
-              unawaited(_saveClearProject(ScaffoldMessenger.maybeOf(context)));
+              _draftClearProject();
+              unawaited(_saveClearProject(messenger, db));
             },
           ),
           const SizedBox(height: 20),
@@ -1174,11 +1194,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             assignedTags: contextTags,
             onAssign: (t) {
               _draftAdd(t);
-              unawaited(_saveAssignContext(t.id));
+              unawaited(_saveAssignContext(t.id, db, userId));
             },
             onRemove: (t) {
               _draftRemove(t.id);
-              unawaited(_saveRemoveContext(t.id));
+              unawaited(_saveRemoveContext(t.id, db));
             },
           ),
           const SizedBox(height: 20),
