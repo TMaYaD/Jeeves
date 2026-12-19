@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,10 +10,30 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_host_footer.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart' show ProcessAction;
 
 import '../../test_helpers.dart';
+
+/// The answers that earn the two-minute offer, sitting on S9.
+const _offerState = GuidedClarifyState(
+  answers: GuidedClarifyAnswers(
+    outcome: 'Insurance renewed',
+    nextAction: 'Call the broker',
+    who: GuidedWho.me,
+    when: GuidedWhen.now,
+    estimateMinutes: 2,
+    energyLevel: 'low',
+  ),
+  visited: [
+    GuidedQuestion.somethingToDo,
+    GuidedQuestion.outcome,
+    GuidedQuestion.who,
+    GuidedQuestion.rightNow,
+    GuidedQuestion.estimates,
+  ],
+);
 
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
@@ -38,39 +58,78 @@ void main() {
   });
   tearDown(() => db.close());
 
-  /// Mounts the flow on S9, with the answers that earn the two-minute offer.
-  Future<ProviderContainer> mountAtEstimates(WidgetTester tester) async {
+  /// A Capture in the store.
+  Future<void> seedCapture(String id, String title) async {
     final ts = DateTime.now();
     await db.captureDao.insertCapture(
       CapturesCompanion(
-        id: const Value('c1'),
-        title: const Value('buy insurance'),
+        id: Value(id),
+        title: Value(title),
         captureSource: const Value('manual'),
         userId: const Value('local'),
         createdAt: Value(ts),
         updatedAt: Value(ts),
       ),
     );
-    retention.stashGuided(
-      'c1',
-      const GuidedClarifyState(
-        answers: GuidedClarifyAnswers(
-          outcome: 'Insurance renewed',
-          nextAction: 'Call the broker',
-          who: GuidedWho.me,
-          when: GuidedWhen.now,
-          estimateMinutes: 2,
-          energyLevel: 'low',
+  }
+
+  /// A host with the guided flow above its footer, as the three footed hosts
+  /// have it: the flow and the footer are siblings, so a flow that mounts
+  /// cannot notify the footer while the tree is being built.
+  ///
+  /// The Capture is swapped through [captureId], as a host moves to the next
+  /// Capture.
+  Future<ProviderContainer> mountHost(
+    WidgetTester tester,
+    ValueNotifier<String> captureId,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                Expanded(
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: captureId,
+                    builder: (context, id, _) => GuidedClarify(
+                      key: ValueKey(id),
+                      captureId: id,
+                      retention: retention,
+                      filedDuration: const Duration(seconds: 5),
+                      onAfterRoute: (action) async => actions.add(action),
+                    ),
+                  ),
+                ),
+                const SizedBox(
+                  height: 60,
+                  child: GuidedHostFooter(child: Text('HOST FOOTER')),
+                ),
+              ],
+            ),
+          ),
         ),
-        visited: [
-          GuidedQuestion.somethingToDo,
-          GuidedQuestion.outcome,
-          GuidedQuestion.who,
-          GuidedQuestion.rightNow,
-          GuidedQuestion.estimates,
-        ],
       ),
     );
+    await _settle(tester);
+    return container;
+  }
+
+  /// Mounts the flow on S9, with the answers that earn the two-minute offer.
+  Future<ProviderContainer> mountAtEstimates(WidgetTester tester) async {
+    await seedCapture('c1', 'buy insurance');
+    retention.stashGuided('c1', _offerState);
     tester.view.physicalSize = const Size(900, 1800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -230,4 +289,64 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(back.hostFooterHidden.value, isFalse);
   });
+
+  testWidgets('the next Capture brings the host footer back', (tester) async {
+    await seedCapture('c1', 'buy insurance');
+    await seedCapture('c2', 'call the vet');
+    retention.stashGuided('c1', _offerState);
+    final captureId = ValueNotifier<String>('c1');
+    addTearDown(captureId.dispose);
+    await mountHost(tester, captureId);
+
+    // The timer runs, so the host's footer steps aside.
+    await startTimer(tester);
+    expect(find.text('HOST FOOTER'), findsNothing);
+
+    // The next Capture's flow mounts while the finished one is still on the
+    // timer. It brings the footer back, and it does not tell the footer
+    // while the tree is being built.
+    captureId.value = 'c2';
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(tester.takeException(), isNull);
+    expect(find.text('HOST FOOTER'), findsOneWidget);
+
+    // The tree comes down with the test, as it does elsewhere.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 10));
+  });
+
+  testWidgets('a remount onto the running timer keeps the footer hidden',
+      (tester) async {
+    await seedCapture('c1', 'buy insurance');
+    await seedCapture('c2', 'call the vet');
+    retention.stashGuided('c1', _offerState);
+    final captureId = ValueNotifier<String>('c1');
+    addTearDown(captureId.dispose);
+    await mountHost(tester, captureId);
+
+    await startTimer(tester);
+    expect(find.text('HOST FOOTER'), findsNothing);
+
+    // Another Capture takes the host. The first one's clock keeps running.
+    captureId.value = 'c2';
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(find.text('HOST FOOTER'), findsOneWidget);
+
+    // The first Capture comes back. The clock survived the remount, so the
+    // footer steps aside again, and nothing is told to the footer while the
+    // tree is being built.
+    captureId.value = 'c1';
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(tester.takeException(), isNull);
+    expect(find.text('HOST FOOTER'), findsNothing);
+    expect(find.byKey(const Key('guided_two_minute_done')), findsOneWidget);
+
+    // The tree comes down with the test, as it does elsewhere.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 10));
+  });
+
 }

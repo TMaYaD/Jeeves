@@ -30,6 +30,11 @@ class GuidedQuestionBack {
   ValueNotifier<bool> get hostFooterHidden => _hostFooterHidden;
 
   /// Hides or shows the host's footer.
+  ///
+  /// The value is set outside the build phase. The host's footer is a
+  /// sibling of the flow, so a notification during the build would ask the
+  /// footer's own widget to rebuild while the tree is being built, which
+  /// Flutter refuses.
   void setHostFooterHidden(bool hidden) {
     if (_hostFooterHidden.value == hidden) return;
     _hostFooterHidden.value = hidden;

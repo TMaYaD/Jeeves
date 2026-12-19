@@ -145,7 +145,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         const GuidedClarifyState();
     _back = ref.read(guidedQuestionBackProvider);
     _back.attach(this, _goBack);
-    _syncHostFooter();
+    _syncHostFooterAfterBuild();
     if (_state.current == GuidedQuestion.existingOutcome) {
       // Remounted on S3: the Outcomes already claimed are not retained.
       unawaited(_loadLinkedOutcomes());
@@ -203,10 +203,30 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   /// The host's footer is hidden while the timer is on screen.
   void _syncHostFooter() {
-    _back.setHostFooterHidden(
-      _state.current == GuidedQuestion.twoMinuteTimer,
-    );
+    if (!_back.isOwner(this)) return;
+    _back.setHostFooterHidden(_footerHidden);
   }
+
+  /// Tells the host about its footer after the current build.
+  ///
+  /// A flow that mounts tells the host whether its footer is hidden, and the
+  /// host's footer is a sibling of the flow: a notification during the build
+  /// would ask the footer's own widget to rebuild while the tree is being
+  /// built, which Flutter refuses. The value waits for the microtask queue,
+  /// which runs once the frame is done, and it is read again there, so a flow
+  /// that has moved on still tells the host where it really is. A flow that
+  /// is no longer the mounted one says nothing: a newer flow owns the footer
+  /// now.
+  void _syncHostFooterAfterBuild() {
+    scheduleMicrotask(() {
+      if (!mounted || !_back.isOwner(this)) return;
+      _back.setHostFooterHidden(_footerHidden);
+    });
+  }
+
+  /// Whether the host's footer is hidden right now.
+  bool get _footerHidden =>
+      _state.current == GuidedQuestion.twoMinuteTimer;
 
   /// Files [verdict], shows [filedMessage] and then calls the host's hook.
   ///
