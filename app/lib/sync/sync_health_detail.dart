@@ -17,6 +17,10 @@ import 'alarm_resolution.dart';
 import 'sync_condition_class.dart';
 import 'sync_database.dart';
 
+/// The code of the row a folder shows for changes too large to put in it. Not a
+/// stored refusal reason: the count lives on the folder binding.
+const String kFolderOversizeSkippedCode = 'folder_oversize_skipped';
+
 enum SyncConditionSource {
   /// A standing accusation: `integrity_alarms`.
   standingCondition,
@@ -120,8 +124,30 @@ List<SyncHealthCondition> syncHealthConditionsFor({
   required List<IntegrityAlarmRow> alarms,
   required List<QuarantineRow> refusals,
   Set<int>? appliedRefusalRowIds = const {},
+
+  /// Whether the conditions offer the decisions the op-log client can carry out.
+  /// A folder's conditions do not: those decisions are recorded through a
+  /// Workspace client, which a folder has none of, so they stay visible without
+  /// the actions.
+  bool offerResolutions = true,
+
+  /// Changes a folder could not carry because their op was too large. Each is
+  /// gone for good, so they show as one standing row; zero shows nothing.
+  int oversizeSkippedCount = 0,
+  DateTime? oversizeSeenAt,
 }) =>
     [
+      if (oversizeSkippedCount > 0)
+        SyncHealthCondition(
+          workspaceId: workspaceId,
+          source: SyncConditionSource.refusedItem,
+          code: kFolderOversizeSkippedCode,
+          firstSeenAt: oversizeSeenAt ?? DateTime.now(),
+          lastSeenAt: oversizeSeenAt ?? DateTime.now(),
+          occurrenceCount: oversizeSkippedCount,
+          reAdmitted: false,
+          rowId: -1,
+        ),
       for (final row in alarms)
         if (row.resolvedAt == null)
           SyncHealthCondition(
@@ -135,7 +161,9 @@ List<SyncHealthCondition> syncHealthConditionsFor({
             rowId: row.id,
             detail: row.detail,
             memberId: row.authorMemberId,
-            resolutions: resolutionsOfferedForAlarmRow(row),
+            resolutions: offerResolutions
+                ? resolutionsOfferedForAlarmRow(row)
+                : const <AlarmResolution>[],
             resolutionInFlight: row.resolution != null && row.resolvedAt == null,
           ),
       // The refused rows are withheld while the applied set is unknown: see
@@ -157,7 +185,8 @@ List<SyncHealthCondition> syncHealthConditionsFor({
               memberId: row.authorMemberId,
               // A refused change that was applied later has nothing left to
               // decide; one that is still held may be refused for good.
-              resolutions: row.releasedAt == null &&
+              resolutions: offerResolutions &&
+                      row.releasedAt == null &&
                       !appliedRefusalRowIds.contains(row.id)
                   ? resolutionsForRefusalCode(row.reason)
                   : const <AlarmResolution>[],

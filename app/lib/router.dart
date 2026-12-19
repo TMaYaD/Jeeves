@@ -10,6 +10,7 @@ import 'screens/auth/register_screen.dart';
 import 'screens/bulk_add/bulk_add_screen.dart';
 import 'screens/done/done_screen.dart';
 import 'screens/enrolment/enrolment_ceremony_screen.dart';
+import 'screens/folder_sync/folder_sync_screen.dart';
 import 'screens/habits/habit_calendar_screen.dart';
 import 'screens/habits/habit_detail_pane.dart';
 import 'screens/habits/habit_focus_screen.dart';
@@ -164,6 +165,11 @@ final appRouter = GoRouter(
     GoRoute(
       path: EnrolmentCeremonyScreen.routePath,
       builder: (context, state) => const EnrolmentCeremonyScreen(),
+    ),
+    // Outside the shell, like the enrolment ceremony: pushed from Settings only.
+    GoRoute(
+      path: FolderSyncScreen.routePath,
+      builder: (context, state) => const FolderSyncScreen(),
     ),
     // Outside the shell, like /settings: the ledger in full, opened from the
     // Statistics page's card. It is a page over that page, not a place in the

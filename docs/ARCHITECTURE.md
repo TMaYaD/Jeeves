@@ -148,6 +148,11 @@ that order its fields ride in one machine-written block at the end of the page
 ([ADR-0051](adr/0051-vault-pages-keep-field-clocks-in-one-end-block.md)). Shape in
 [SYNC.md](SYNC.md#the-vault-a-folder-of-markdown-pages).
 
+**Folder sync** (`app/lib/sync/folder/`) is the second: a signed-out device appends
+signed ops to its own files in a folder a file syncer carries, and reads the files of
+the devices it has paired with. One writer per file, no server. Design, alarms and
+the manual Android check: [FOLDER_SYNC.md](FOLDER_SYNC.md).
+
 Four pieces carry the domain across the spine, and the split between the last two
 is load-bearing: the **capture seam** turns writes into ops; the **codecs** name
 the synced columns and the one canonical value encoding; the **projector** turns

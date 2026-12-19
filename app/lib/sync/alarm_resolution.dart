@@ -97,6 +97,7 @@ List<AlarmResolution> resolutionsForAlarm(IntegrityAlarmKind kind) =>
 
       // --- nothing to decide: the condition closes by mechanism -----------
       IntegrityAlarmKind.ownWriteRefusedPermanently ||
+      IntegrityAlarmKind.segmentRolledBack ||
       IntegrityAlarmKind.epochKeySetUnpublishable ||
       IntegrityAlarmKind.authorStreamReordered ||
       IntegrityAlarmKind.stalePrefixServed ||
