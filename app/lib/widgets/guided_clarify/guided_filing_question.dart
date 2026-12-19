@@ -143,6 +143,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
           void update(List<Tag> next) {
+            if (!mounted || !ctx.mounted) return;
             setState(() => _tags = next);
             setSheetState(() {});
           }

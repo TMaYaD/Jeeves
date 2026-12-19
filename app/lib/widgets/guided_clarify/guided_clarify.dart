@@ -36,6 +36,7 @@ import 'guided_question_back.dart';
 
 const _kFileFailedMessage =
     "Couldn't file this Capture. It is still in your Inbox.";
+const _kFinishUpFailedMessage = 'Saved, but finishing up failed.';
 const _kPickerFailedMessage =
     "Couldn't open your Outcomes. The Capture is still in your Inbox.";
 const _kMakeHabitFailedMessage =
@@ -142,7 +143,10 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   }
 
   bool _goBack() {
-    if (_busy || !_state.canGoBack) return false;
+    if (!_state.canGoBack) return false;
+    // A write in flight keeps this State mounted until its host hook runs, so
+    // a host's own Back (which would move the Capture cursor) must not run.
+    if (_busy) return true;
     _navigationEpoch++;
     setState(() => _state = _state.back());
     return true;
@@ -180,6 +184,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   }) async {
     if (_busy) return;
     _setBusy(true);
+    var committed = false;
     try {
       final verdict = await buildVerdict();
       if (!mounted) return;
@@ -191,6 +196,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
       );
       // A spent draft goes even when the layout swap disposed this State.
       if (landed) {
+        committed = true;
         _finished = true;
         widget.retention?.discard(widget.captureId);
       }
@@ -206,7 +212,8 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
       );
       await widget.onAfterRoute?.call(action);
     } catch (_) {
-      _report(_kFileFailedMessage);
+      // Once the write landed the Capture is no longer in the Inbox.
+      _report(committed ? _kFinishUpFailedMessage : _kFileFailedMessage);
     } finally {
       _setBusy(false);
     }
@@ -325,7 +332,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
       );
       await widget.onCaptureCompleted?.call();
     } catch (_) {
-      _report(_kFileFailedMessage);
+      _report(_finished ? _kFinishUpFailedMessage : _kFileFailedMessage);
     } finally {
       _setBusy(false);
     }

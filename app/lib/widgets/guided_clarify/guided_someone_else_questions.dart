@@ -39,6 +39,8 @@ class GuidedPeopleQuestion extends ConsumerStatefulWidget {
 
 class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
   late List<String> _selected = [...widget.answers.personTagIds];
+  // The parent's flag lags one frame behind a pick; this one does not.
+  late bool _seeded = widget.answers.peopleSeeded;
   List<Tag> _hintedPeople = const [];
   bool _adding = false;
 
@@ -65,7 +67,7 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
     ];
     setState(() {
       _hintedPeople = people;
-      if (!widget.answers.peopleSeeded) {
+      if (!_seeded) {
         _selected = [
           ..._selected,
           for (final tag in people)
@@ -77,6 +79,7 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
 
   void _setSelected(List<String> ids) {
     _selected = ids;
+    _seeded = true;
     widget.onDraftChanged?.call(
       widget.answers.copyWith(personTagIds: _selected, peopleSeeded: true),
     );

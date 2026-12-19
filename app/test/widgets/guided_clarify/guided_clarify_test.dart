@@ -47,6 +47,7 @@ void main() {
   var completed = 0;
   final habits = <String>[];
   String? habitToReturn;
+  var afterRouteThrows = false;
 
   Future<ProviderContainer> mount(
     WidgetTester tester, {
@@ -54,6 +55,7 @@ void main() {
     ClarifyRetention? retention,
     Duration filedDuration = const Duration(milliseconds: 30),
   }) async {
+    afterRouteThrows = false;
     actions.clear();
     completed = 0;
     habits.clear();
@@ -70,7 +72,10 @@ void main() {
               captureId: captureId,
               retention: retention,
               filedDuration: filedDuration,
-              onAfterRoute: (action) async => actions.add(action),
+              onAfterRoute: (action) async {
+                if (afterRouteThrows) throw StateError('host failed');
+                actions.add(action);
+              },
               onCaptureCompleted: () async => completed++,
               onMakeHabit: ({required title, notes}) async => habitToReturn,
               onHabitMade: (id) async => habits.add(id),
@@ -82,6 +87,19 @@ void main() {
     await _settle(tester);
     return container;
   }
+
+  testWidgets('a host failure after the write does not say the Capture is '
+      'still in the Inbox', (tester) async {
+    await insertCapture('c1');
+    await mount(tester);
+    afterRouteThrows = true;
+    await tester.tap(find.text("It's not worth keeping"));
+    await _settle(tester);
+    await tester.pump(const Duration(milliseconds: 100));
+    await _settle(tester);
+    expect(find.text('Saved, but finishing up failed.'), findsOneWidget);
+    expect(find.textContaining('still in your Inbox'), findsNothing);
+  });
 
   testWidgets('S1 shows the card and the four answers', (tester) async {
     await insertCapture('c1');
