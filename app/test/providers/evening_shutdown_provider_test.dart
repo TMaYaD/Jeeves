@@ -1242,6 +1242,12 @@ void main() {
       // accepted by the Review-surface filter — but its only settlement
       // evidence belongs to the rival session. The closing session never saw
       // it resolve, so it must take no implied Disposition here.
+      //
+      // The rival session Settles it as `next`, so its Settlement would mint
+      // a `rollover` — a Disposition the sweep never writes. A rival
+      // Settlement that implied `leave` would be indistinguishable from what
+      // the close itself writes, and the assertion below would hold however
+      // the close read the rival's Settlements.
       await _insertTodo(db, id: 'theirs');
 
       final sessionId = await db.focusSessionDao.openSession(
@@ -1252,7 +1258,7 @@ void main() {
       await _settleInSession(db, sessionId: sessionId, taskId: 'mine');
       await _seedNextMove(db, 'mine');
       await _settleInSession(db, sessionId: _rivalSessionId, taskId: 'theirs');
-      await _delegate(db, 'theirs');
+      await _seedNextMove(db, 'theirs');
 
       // Arm only now: every earlier read of focus_sessions belongs to the
       // fixture, and the gap being asserted is the one inside closeDay.
@@ -1276,9 +1282,13 @@ void main() {
       expect(byTask['mine'], 'rollover',
           reason: 'the closing session\'s own next-Settled Outcome still '
               'carries over; deriving from the rival would drop it');
-      expect(byTask['theirs'], isNull,
+      expect(byTask['theirs'], 'leave',
           reason: 'a Settlement reached in another session must not mint a '
-              'Disposition against this one');
+              'Disposition against this one; the rival session Settles it as '
+              'next, so taking that Settlement would carry it over as '
+              'rollover, while the close leaves the Plan member the review '
+              'said nothing about with the same leave Disposition it gives '
+              'any undecided Plan member');
     });
   });
 

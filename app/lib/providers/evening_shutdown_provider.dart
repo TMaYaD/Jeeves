@@ -1013,8 +1013,12 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// is gated on "active session exists" — closing the session makes the ES
   /// Nudge stand down without any explicit completion flag.
   ///
-  /// Tasks not present in [state.dispositions] are left as-is on
-  /// [focus_session_tasks] (their disposition column stays at its default).
+  /// A non-completed Outcome not present in [state.dispositions] leaves with
+  /// 'leave', written by the close: one that joined the Review surface while
+  /// the ritual was open — a Plan entry another device added, or a stint that
+  /// arrived through sync — was never asked about, and every non-completed
+  /// Outcome on the surface leaves the session with a Disposition
+  /// (CONTEXT.md § Disposition).
   ///
   /// [sessionId] names the session to close. Without it the session is the one
   /// this performance is for: the session that was open when the performance
