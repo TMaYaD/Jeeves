@@ -11,6 +11,7 @@ import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/daos/todo_dao.dart'
     show StalePersonSelectionException;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
@@ -97,7 +98,8 @@ void main() {
       final written =
           await db.tagDao.setProjectForOutcomes({'a', 'b', 'gone'}, second, _userId);
 
-      expect(written, {'a', 'b'});
+      expect(written.written, {'a', 'b'});
+      expect(written.outcome, OrganisingOutcome.organised);
       expect(await tagIdsOf('a'), {second});
       expect(await tagIdsOf('b'), {second});
       final byId = {
@@ -115,7 +117,9 @@ void main() {
       await seed(['a']);
       final written =
           await db.tagDao.setProjectForOutcomes({'a'}, 'no-such-tag', _userId);
-      expect(written, isEmpty);
+      expect(written.written, isEmpty);
+      expect(written.outcome, OrganisingOutcome.destinationGone,
+          reason: 'the write says the Folder has gone');
       expect(capture.recorded, isEmpty);
     });
 
@@ -227,7 +231,8 @@ void main() {
       final written =
           await db.tagDao.setProjectForOutcomes({'a', 'b'}, second, _userId);
 
-      expect(written, {'b'});
+      expect(written.written, {'b'});
+      expect(written.outcome, OrganisingOutcome.organised);
       // The closed Outcome keeps the Folder it had: the write never touched it.
       expect(await tagIdsOf('a'), {first});
       expect(await tagIdsOf('b'), {second});
@@ -280,7 +285,8 @@ void main() {
       final written =
           await db.tagDao.setProjectForOutcomes({'a', 'b'}, project, _userId);
 
-      expect(written, {'b'});
+      expect(written.written, {'b'});
+      expect(written.outcome, OrganisingOutcome.organised);
       expect(await tagIdsOf('a'), {project});
       expect(await tagIdsOf('b'), {project});
       final ops = capture.forCollection(todoTagsCollection);

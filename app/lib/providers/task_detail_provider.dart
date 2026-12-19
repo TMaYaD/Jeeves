@@ -10,6 +10,7 @@ import '../models/outcome_priority.dart';
 import '../models/place_area.dart';
 import '../models/time_context.dart';
 import '../models/intent.dart';
+import '../models/organising_outcome.dart';
 import '../models/routing_kind.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
@@ -440,17 +441,27 @@ class TaskDetailNotifier {
         clearDueDate: true,
       ));
 
-  Future<bool> assignProject(String tagId) =>
-      _ifOutcomePresent(
-          () => _db.tagDao.enforceSingleProject(_todoId, _userId, tagId));
+  /// Files this Outcome under the Folder [tagId], leaving any other Folder
+  /// behind.
+  ///
+  /// Says what it did, and says it from inside the write's own transaction:
+  /// [OrganisingOutcome.destinationGone] when the Folder has gone — the
+  /// Outcome then stays in the Folder it had, rather than leaving it for a
+  /// Folder that is not there — and [OrganisingOutcome.subjectGone] when the
+  /// Outcome itself has gone.
+  Future<OrganisingOutcome> assignProject(String tagId) =>
+      _db.tagDao.enforceSingleProject(_todoId, _userId, tagId);
 
   /// Clears this Outcome's Project link, leaving the Project Tag itself.
   ///
   /// The link and the tombstone a peer needs to drop it too are written in one
   /// transaction, so the removal reaches the sync host instead of living on
   /// this device until the next pull restores the Project.
-  Future<bool> clearProject() =>
-      _ifOutcomePresent(() => _db.tagDao.removeProjectFromTodo(_todoId));
+  Future<OrganisingOutcome> clearProject() async {
+    final present = await _ifOutcomePresent(
+        () => _db.tagDao.removeProjectFromTodo(_todoId));
+    return present ? OrganisingOutcome.organised : OrganisingOutcome.subjectGone;
+  }
 
   /// Files this Outcome under the Sublist [tagId], leaving any other Sublist
   /// behind.
@@ -459,15 +470,15 @@ class TaskDetailNotifier {
   /// Someday/Maybe list, never in both. The write does not stamp
   /// `last_clarified_at`: filing an Outcome under a Sublist is a filing, not
   /// a clarification.
-  Future<bool> assignSublist(String tagId) => _ifOutcomePresent(
-      () => _db.tagDao.setSublistOfOutcome(_todoId, _userId, tagId));
+  Future<OrganisingOutcome> assignSublist(String tagId) =>
+      _db.tagDao.setSublistOfOutcome(_todoId, _userId, tagId);
 
   /// Takes this Outcome out of its Sublist, back to the default Someday/Maybe
   /// list.
   ///
   /// The Sublist Tag itself stays; only the link goes.
-  Future<bool> clearSublist() => _ifOutcomePresent(
-      () => _db.tagDao.setSublistOfOutcome(_todoId, _userId, null));
+  Future<OrganisingOutcome> clearSublist() =>
+      _db.tagDao.setSublistOfOutcome(_todoId, _userId, null);
 
   Future<bool> assignContextTag(String tagId) =>
       _ifOutcomePresent(() async {
