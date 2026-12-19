@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -5,8 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/action_draft.dart';
+import 'package:jeeves/models/follow_up_change.dart';
+import 'package:jeeves/models/outcome_priority.dart';
+import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
@@ -33,6 +41,27 @@ const _offerState = GuidedClarifyState(
     GuidedQuestion.who,
     GuidedQuestion.rightNow,
     GuidedQuestion.estimates,
+  ],
+);
+
+/// The same answers, asking for more energy than the day has, with the
+/// offer on show.
+const _costlyOfferState = GuidedClarifyState(
+  answers: GuidedClarifyAnswers(
+    outcome: 'Insurance renewed',
+    nextAction: 'Call the broker',
+    who: GuidedWho.me,
+    when: GuidedWhen.now,
+    estimateMinutes: 2,
+    energyLevel: 'high',
+  ),
+  visited: [
+    GuidedQuestion.somethingToDo,
+    GuidedQuestion.outcome,
+    GuidedQuestion.who,
+    GuidedQuestion.rightNow,
+    GuidedQuestion.estimates,
+    GuidedQuestion.twoMinuteOffer,
   ],
 );
 
@@ -128,9 +157,14 @@ void main() {
   }
 
   /// Mounts the flow on S9, with the answers that earn the two-minute offer.
-  Future<ProviderContainer> mountAtEstimates(WidgetTester tester) async {
+  Future<ProviderContainer> mountAtEstimates(
+    WidgetTester tester, {
+    String? dayEnergy,
+    GuidedClarifyState? state,
+    ClarificationService? service,
+  }) async {
     await seedCapture('c1', 'buy insurance');
-    retention.stashGuided('c1', _offerState);
+    retention.stashGuided('c1', state ?? _offerState);
     tester.view.physicalSize = const Size(900, 1800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -140,6 +174,8 @@ void main() {
       overrides: [
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
+        if (service != null)
+          clarificationServiceProvider.overrideWithValue(service),
       ],
     );
     addTearDown(container.dispose);
@@ -153,6 +189,7 @@ void main() {
               retention: retention,
               filedDuration: const Duration(seconds: 5),
               onAfterRoute: (action) async => actions.add(action),
+              dayEnergy: dayEnergy,
             ),
           ),
         ),
@@ -350,6 +387,58 @@ void main() {
     await tester.pump(const Duration(milliseconds: 10));
   });
 
+  testWidgets('Stop does nothing while the Done write runs',
+      (tester) async {
+    final container = await mountAtEstimates(
+      tester,
+      service: _StuckService(db),
+    );
+    await startTimer(tester);
+    final back = container.read(guidedQuestionBackProvider);
+    expect(back.hostFooterHidden.value, isTrue);
+
+    // The Done write starts. The Stop button is still on screen: the tree
+    // has not been rebuilt yet, so it is still live.
+    await tester.tap(find.byKey(const Key('guided_two_minute_done')));
+    await tester.tap(find.byKey(const Key('guided_two_minute_stop')));
+
+    // The write is in flight, so the flow stays on the timer.
+    expect(back.hostFooterHidden.value, isTrue);
+    await tester.pump();
+    expect(find.byKey(const Key('guided_two_minute_done')), findsOneWidget);
+    expect(find.text('Anything to add?'), findsNothing);
+  });
+
+  testWidgets('the recovery screen brings the footer back', (tester) async {
+    await seedCapture('c1', 'buy insurance');
+    retention.stashGuided('c1', _offerState);
+    final captureId = ValueNotifier<String>('c1');
+    addTearDown(captureId.dispose);
+    await mountHost(tester, captureId);
+    await startTimer(tester);
+    expect(find.text('HOST FOOTER'), findsNothing);
+
+    // The Capture goes away while the timer is open.
+    await (db.delete(db.captures)..where((c) => c.id.equals('c1'))).go();
+    await _settle(tester);
+
+    expect(find.byKey(const Key('clarify_subject_missing')), findsOneWidget);
+    expect(find.text('HOST FOOTER'), findsOneWidget);
+  });
+
+  testWidgets('a restored offer whose energy no longer fits is not offered',
+      (tester) async {
+    await mountAtEstimates(
+      tester,
+      dayEnergy: 'low',
+      state: _costlyOfferState,
+    );
+
+    // The day has not the energy for the offer, so it is not made again.
+    expect(find.byKey(const Key('guided_two_minute_start')), findsNothing);
+    expect(find.text('Anything to add?'), findsOneWidget);
+  });
+
   testWidgets('the timer holds its buttons while the Done write runs',
       (tester) async {
     final container = ProviderContainer(
@@ -386,4 +475,28 @@ void main() {
       isNull,
     );
   });
+}
+
+/// A write path that never lands, so a test can hold a write in flight and
+/// act while it is running.
+class _StuckService extends DaoClarificationService {
+  _StuckService(super.db);
+
+  @override
+  Future<String> clarifyCaptureToOutcome(
+    String captureId, {
+    required RoutingKind to,
+    required String userId,
+    required String title,
+    String? notes,
+    DateTime? dueDate,
+    OutcomePriority? priority,
+    ActionDraft? action,
+    Set<String>? personTagIds,
+    FollowUpChange? followUp,
+    Set<String> tagIds = const {},
+    SublistChoice? sublist,
+    String? outcomeId,
+    DateTime? now,
+  }) => Completer<String>().future;
 }

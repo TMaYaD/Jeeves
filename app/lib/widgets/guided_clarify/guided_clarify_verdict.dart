@@ -160,9 +160,10 @@ FileOutcome fileOutcomeVerdict(
 /// The verdict for the two-minute timer's Done: the Outcome the user named
 /// on S2, with the two minutes and the energy it takes, filed to Done.
 ///
-/// The Priority and the Due date stay unset: S14 was never visited, so the
-/// user was never asked for them. The Folder and the Labels are seeded from
-/// the Capture's own tag hints, as S14 would seed them.
+/// The Priority and the Due date are the ones the user picked at S14, when
+/// they went there first and came back to the offer. They stay unset when
+/// they were never picked. The Folder and the Labels are seeded from the
+/// Capture's own tag hints, as S14 would seed them.
 FileOutcome twoMinuteDoneVerdict(
   GuidedClarifyState state,
   Capture capture,
@@ -172,8 +173,8 @@ FileOutcome twoMinuteDoneVerdict(
   final draft = ClarifyDraft.assemble(
     title: a.outcome,
     notes: a.notes ?? capture.notes ?? '',
-    dueDate: null,
-    priority: null,
+    dueDate: a.dueDate,
+    priority: a.priority,
     hintTags: hintTags,
     draftTagIds: a.folderAndLabelIds,
     energyLevel: a.energyLevel,

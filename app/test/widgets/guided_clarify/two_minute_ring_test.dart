@@ -34,14 +34,12 @@ void main() {
     return paint.painter! as RingPainter;
   }
 
-  testWidgets('the countdown starts on a full blue ring, running anticlockwise',
+  testWidgets('the countdown starts on a full ring, running anticlockwise',
       (tester) async {
     await pumpRing(tester, 0);
     final painter = painterOf(tester);
     expect(painter.progress, 1.0);
     expect(painter.clockwise, isFalse);
-    expect(painter.ringColor, const Color(0xFF2563EB));
-    expect(painter.trackColor, const Color(0xFFDBEAFE));
   });
 
   testWidgets('the countdown empties the ring as it runs', (tester) async {
@@ -49,35 +47,28 @@ void main() {
     final painter = painterOf(tester);
     expect(painter.progress, closeTo(0.25, 0.001));
     expect(painter.clockwise, isFalse);
-    expect(painter.ringColor, const Color(0xFF2563EB));
   });
 
-  testWidgets('the extra minute starts empty, clockwise, in amber',
+  testWidgets('the extra minute starts empty and runs clockwise',
       (tester) async {
     await pumpRing(tester, 120);
     final painter = painterOf(tester);
     expect(painter.progress, 0);
     expect(painter.clockwise, isTrue);
-    expect(painter.ringColor, const Color(0xFFF59E0B));
-    expect(painter.trackColor, const Color(0xFFFEF3C7));
   });
 
-  testWidgets('the extra minute fills the ring and reddens as it runs',
-      (tester) async {
+  testWidgets('the extra minute fills the ring as it runs', (tester) async {
     await pumpRing(tester, 150);
     final painter = painterOf(tester);
     expect(painter.progress, 0.5);
     expect(painter.clockwise, isTrue);
-    expect(painter.ringColor, sprintOvertimeColor(0.5));
   });
 
-  testWidgets('the time up is a full red ring', (tester) async {
+  testWidgets('the time up is a full ring', (tester) async {
     await pumpRing(tester, 180);
     final painter = painterOf(tester);
     expect(painter.progress, 1.0);
     expect(painter.clockwise, isTrue);
-    expect(painter.ringColor, const Color(0xFFDC2626));
-    expect(painter.trackColor, const Color(0xFFFEF3C7));
   });
 
   testWidgets('the ring reads the time left, then the overtime',

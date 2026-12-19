@@ -117,6 +117,13 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   bool _busy = false;
   bool _missing = false;
 
+  /// Whether the host's footer is hidden right now.
+  ///
+  /// The footer follows the screen, not the question: it is hidden while the
+  /// timer is on show, and it comes back with the recovery screen, whichever
+  /// question the flow was on when the Capture went away.
+  bool _footerHidden = false;
+
   /// An S2 → S3 lookup is in flight.
   bool _opening = false;
 
@@ -140,9 +147,8 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   @override
   void initState() {
     super.initState();
-    _state =
-        widget.retention?.readGuided(widget.captureId) ??
-        const GuidedClarifyState();
+    _state = _restoreState();
+    _footerHidden = _state.current == GuidedQuestion.twoMinuteTimer;
     _back = ref.read(guidedQuestionBackProvider);
     _back.attach(this, _goBack);
     _syncHostFooterAfterBuild();
@@ -150,6 +156,34 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
       // Remounted on S3: the Outcomes already claimed are not retained.
       unawaited(_loadLinkedOutcomes());
     }
+  }
+
+  /// The state to open with: the retained one when there is one, else a
+  /// fresh flow.
+  ///
+  /// A retained offer is asked again whether it still applies: the day's
+  /// energy can have changed since the offer was made, and the offer is made
+  /// only when the energy fits the day. An offer that no longer fits becomes
+  /// "Anything to add?", so Back returns to the estimates rather than to an
+  /// offer that should not be there.
+  GuidedClarifyState _restoreState() {
+    final retained = widget.retention?.readGuided(widget.captureId);
+    if (retained == null) return const GuidedClarifyState();
+    if (retained.current != GuidedQuestion.twoMinuteOffer) return retained;
+    if (twoMinuteOfferApplies(
+      retained.answers,
+      dayEnergy: widget.dayEnergy,
+    )) {
+      return retained;
+    }
+    return GuidedClarifyState(
+      answers: retained.answers,
+      visited: [
+        ...retained.visited.sublist(0, retained.visited.length - 1),
+        GuidedQuestion.anythingToAdd,
+      ],
+      twoMinuteStartedAtUtc: retained.twoMinuteStartedAtUtc,
+    );
   }
 
   @override
@@ -198,6 +232,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   /// Moves to [next], and tells the host whether its footer is hidden.
   void _apply(GuidedClarifyState next) {
     setState(() => _state = next);
+    _footerHidden = next.current == GuidedQuestion.twoMinuteTimer;
     _syncHostFooter();
   }
 
@@ -223,10 +258,6 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
       _back.setHostFooterHidden(_footerHidden);
     });
   }
-
-  /// Whether the host's footer is hidden right now.
-  bool get _footerHidden =>
-      _state.current == GuidedQuestion.twoMinuteTimer;
 
   /// Files [verdict], shows [filedMessage] and then calls the host's hook.
   ///
@@ -397,28 +428,51 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   Widget build(BuildContext context) {
     final capture = ref.watch(captureProvider(widget.captureId));
     return capture.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, _) => ClarifySubjectMissing(cta: widget.missingCta),
+      loading: () => _screen(
+        const Center(child: CircularProgressIndicator()),
+        timerOnScreen: _state.current == GuidedQuestion.twoMinuteTimer,
+      ),
+      error: (_, _) => _screen(
+        ClarifySubjectMissing(cta: widget.missingCta),
+        timerOnScreen: false,
+      ),
       data: (row) {
         if (row == null || _missing) {
-          return ClarifySubjectMissing(cta: widget.missingCta);
+          return _screen(
+            ClarifySubjectMissing(cta: widget.missingCta),
+            timerOnScreen: false,
+          );
         }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _CaptureCard(capture: row, state: _state),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: _question(row),
+        return _screen(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _CaptureCard(capture: row, state: _state),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: _question(row),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
+          timerOnScreen: _state.current == GuidedQuestion.twoMinuteTimer,
         );
       },
     );
   }
 
+  /// Builds the screen, and tells the host about its footer after the frame.
+  ///
+  /// The footer's visibility follows the screen, not the question: the
+  /// recovery screen brings the footer back, whichever question the flow was
+  /// on when the Capture went away. The host is told after the frame,
+  /// because its footer is a sibling of this flow.
+  Widget _screen(Widget child, {required bool timerOnScreen}) {
+    _footerHidden = timerOnScreen;
+    _syncHostFooterAfterBuild();
+    return child;
+  }
   Widget _question(Capture capture) {
     switch (_state.current) {
       case GuidedQuestion.somethingToDo:
@@ -570,6 +624,9 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   /// S11 "Stop": the timer is dropped and the Capture is filed for later.
   void _stopTwoMinuteTimer() {
+    // A write is in flight: the flow is on its way out, and a Stop now would
+    // move it on behind the filed screen.
+    if (_busy) return;
     _apply(_state.stopTwoMinuteTimer());
   }
 
