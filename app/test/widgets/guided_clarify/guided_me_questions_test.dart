@@ -12,6 +12,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
 
 import '../../test_helpers.dart';
 
@@ -27,6 +28,7 @@ void main() {
 
   late GtdDatabase db;
   late ClarifyRetention retention;
+  late ProviderContainer container;
   setUp(() {
     db = GtdDatabase(NativeDatabase.memory());
     retention = ClarifyRetention();
@@ -68,7 +70,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     // Disposed after the test, not with the tree: drift's streams leave a
     // timer behind that the framework would otherwise flag.
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(
@@ -276,11 +278,19 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('guided_defer_someday')));
       await tester.pump();
-      // Back to S5 (two questions), then a different branch.
+      // Back to S5 through the live handler, then a different branch.
+      final goBack = container.read(guidedQuestionBackProvider);
+      expect(goBack.tryGoBack(), isTrue);
+      await tester.pump();
+      expect(goBack.tryGoBack(), isTrue);
+      await tester.pump();
+      expect(find.text('Can it be done right now?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('guided_when_now')));
+      await tester.pump();
       final state = await leave(tester);
-      expect(state.answers.someday, isTrue);
-      final back = state.back().back();
-      expect(back.current, GuidedQuestion.rightNow);
+      expect(state.answers.when, GuidedWhen.now);
+      expect(state.answers.someday, isFalse);
+      expect(state.answers.deferDate, isNull);
     },
   );
 }

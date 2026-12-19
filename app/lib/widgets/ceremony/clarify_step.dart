@@ -284,6 +284,18 @@ class ClarifyStep extends StatefulWidget {
 class _ClarifyStepState extends State<ClarifyStep> {
   bool _loadKicked = false;
 
+  /// True while a write is under way, and the layout then in use. A synced
+  /// layout change must not replace the view that owns the write.
+  bool _processing = false;
+  ClarifyLayout? _layoutInUse;
+
+  void _onProcessingChanged(bool busy) {
+    _processing = busy;
+    widget.onProcessingChanged?.call(busy);
+    // Lets a layout change that arrived mid-write take effect now.
+    if (!busy && mounted) setState(() {});
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -348,7 +360,9 @@ class _ClarifyStepState extends State<ClarifyStep> {
     );
     return Consumer(
       builder: (context, ref, _) {
-        if (ref.watch(clarifyLayoutProvider) == ClarifyLayout.guided) {
+        final watchedLayout = ref.watch(clarifyLayoutProvider);
+        if (!_processing || _layoutInUse == null) _layoutInUse = watchedLayout;
+        if (_layoutInUse == ClarifyLayout.guided) {
           return GuidedClarify(
             key: ValueKey(captureId),
             captureId: captureId,
@@ -358,7 +372,7 @@ class _ClarifyStepState extends State<ClarifyStep> {
             onHabitMade: (_) => widget.onAdvance(),
             missingCta: missingCta,
             retention: widget.retention,
-            onProcessingChanged: widget.onProcessingChanged,
+            onProcessingChanged: _onProcessingChanged,
           );
         }
         return ClarifyCard.forCapture(
@@ -394,7 +408,7 @@ class _ClarifyStepState extends State<ClarifyStep> {
                 child: const Text('Continue'),
               ),
               retention: widget.retention,
-              onProcessingChanged: widget.onProcessingChanged,
+              onProcessingChanged: _onProcessingChanged,
             );
       },
     );

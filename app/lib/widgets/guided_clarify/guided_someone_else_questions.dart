@@ -75,6 +75,13 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
     });
   }
 
+  void _setSelected(List<String> ids) {
+    _selected = ids;
+    widget.onDraftChanged?.call(
+      widget.answers.copyWith(personTagIds: _selected, peopleSeeded: true),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -89,18 +96,16 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
           onAddingChanged: (adding) => setState(() => _adding = adding),
           onChanged: (next) => setState(() {
             // Keep the order picked; new ids go last.
-            _selected = [
+            _setSelected([
               for (final id in _selected)
                 if (next.contains(id)) id,
               for (final id in next)
                 if (!_selected.contains(id)) id,
-            ];
-            widget.onDraftChanged?.call(
-              widget.answers.copyWith(
-                personTagIds: _selected,
-                peopleSeeded: true,
-              ),
-            );
+            ]);
+          }),
+          // A created Person joins the live selection, not a stale copy.
+          onPersonAdded: (id) => setState(() {
+            if (!_selected.contains(id)) _setSelected([..._selected, id]);
           }),
         ),
         const SizedBox(height: 16),

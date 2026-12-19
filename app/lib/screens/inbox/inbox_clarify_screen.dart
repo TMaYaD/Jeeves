@@ -58,6 +58,10 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
   /// gives no feedback and a failure has nowhere to report.
   bool _routing = false;
 
+  /// The layout on screen. A synced change waits until the write ends, so the
+  /// view that owns it is not replaced mid-write.
+  ClarifyLayout? _layoutInUse;
+
   /// After a verdict: leave.
   ///
   /// The verdict is committed and nothing here writes the Capture
@@ -130,7 +134,9 @@ class _InboxClarifyScreenState extends ConsumerState<InboxClarifyScreen> {
               onPressed: () => context.pop(),
               child: const Text('Back to Inbox'),
             );
-            if (ref.watch(clarifyLayoutProvider) == ClarifyLayout.guided) {
+            final watchedLayout = ref.watch(clarifyLayoutProvider);
+            if (!_routing || _layoutInUse == null) _layoutInUse = watchedLayout;
+            if (_layoutInUse == ClarifyLayout.guided) {
               return GuidedClarify(
                 captureId: widget.captureId,
                 missingCta: missingCta,

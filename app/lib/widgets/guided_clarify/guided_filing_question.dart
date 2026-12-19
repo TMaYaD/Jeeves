@@ -68,6 +68,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
     final database = ref.read(databaseProvider);
     List<Tag> tags = const [];
     List<Tag> sublists = const [];
+    var tagsRead = false;
     try {
       final ids = _answers.folderAndLabelIds;
       if (ids != null) {
@@ -80,18 +81,24 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
             if (tag.type != 'person') tag,
         ];
       }
+      tagsRead = true;
+    } catch (_) {
+      // The tag row stays disabled and the answer unset, so filing reads the
+      // Capture's hints afresh instead of writing an empty selection.
+    }
+    try {
       if (widget.toSomeday) sublists = await readOrderedSublists(ref);
     } catch (_) {
-      // The rows still work without the seed; nothing is lost by it.
+      // The Sublist row is simply absent; the default list still works.
     }
     if (!mounted) return;
     setState(() {
       _tags = tags;
       _sublists = sublists;
-      _seeded = true;
+      _seeded = tagsRead;
     });
     // Fixes the seed into the answers, so filing writes what is shown.
-    if (_answers.folderAndLabelIds == null) _publishTags();
+    if (tagsRead && _answers.folderAndLabelIds == null) _publishTags();
   }
 
   void _publishTags() => widget.onChanged(
@@ -109,7 +116,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
         ),
       ),
     );
-    if (picked != null) {
+    if (picked != null && mounted && !widget.busy) {
       widget.onChanged(_answers.copyWith(priority: picked.level));
     }
   }
@@ -124,7 +131,9 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
       lastDate: now.add(const Duration(days: 365)),
       helpText: 'Set due date',
     );
-    if (picked != null) widget.onChanged(_answers.copyWith(dueDate: picked));
+    if (picked != null && mounted && !widget.busy) {
+      widget.onChanged(_answers.copyWith(dueDate: picked));
+    }
   }
 
   Future<void> _pickFolderAndLabels() async {
@@ -185,7 +194,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
         },
       ),
     );
-    if (mounted) _publishTags();
+    if (mounted && !widget.busy) _publishTags();
   }
 
   Future<void> _pickSublist() async {
@@ -194,7 +203,9 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
       sublists: _sublists,
       currentSublistId: _answers.sublist?.sublistTagId,
     );
-    if (choice != null) widget.onChanged(_answers.copyWith(sublist: choice));
+    if (choice != null && mounted && !widget.busy) {
+      widget.onChanged(_answers.copyWith(sublist: choice));
+    }
   }
 
   String _sublistLabel(SublistChoice choice) {
@@ -222,7 +233,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
           'guided_row_priority',
           'Priority',
           _answers.priority?.label,
-          _pickPriority,
+          widget.busy ? null : _pickPriority,
         ),
         _row(
           'guided_row_due',
@@ -230,20 +241,20 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
           _answers.dueDate == null
               ? null
               : loc.formatMediumDate(_answers.dueDate!),
-          _pickDueDate,
+          widget.busy ? null : _pickDueDate,
         ),
         _row(
           'guided_row_folder_labels',
           'Folder and Labels',
           folderAndLabels.isEmpty ? null : folderAndLabels,
-          _seeded ? _pickFolderAndLabels : null,
+          _seeded && !widget.busy ? _pickFolderAndLabels : null,
         ),
         if (widget.toSomeday && _sublists.isNotEmpty)
           _row(
             'guided_row_sublist',
             'Sublist',
             _answers.sublist == null ? null : _sublistLabel(_answers.sublist!),
-            _pickSublist,
+            widget.busy ? null : _pickSublist,
           ),
         const SizedBox(height: 16),
         FilledButton.icon(

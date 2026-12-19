@@ -142,6 +142,8 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
                 selected: _selected,
                 assignedPersonTags: widget.assignedPersonTags,
                 onChanged: (next) => setState(() => _selected = next),
+                onPersonAdded: (id) =>
+                    setState(() => _selected = {..._selected, id}),
                 onAddingChanged: (adding) =>
                     setState(() => _addingPerson = adding),
               ),
@@ -289,6 +291,7 @@ class PersonSelectionBody extends ConsumerStatefulWidget {
     this.assignedPersonTags = const [],
     this.searchHint = 'Search people…',
     this.onAddingChanged,
+    this.onPersonAdded,
   });
 
   final Set<String> selected;
@@ -303,6 +306,12 @@ class PersonSelectionBody extends ConsumerStatefulWidget {
   /// Told when a person tag starts or stops being created, so the host can
   /// hold its confirm button.
   final ValueChanged<bool>? onAddingChanged;
+
+  /// Told the id of a Person just created, so the host adds it to its *live*
+  /// selection. [selected] only updates on rebuild, so building the new set
+  /// from it would drop a tick made while the Person was being created. When
+  /// null, [onChanged] gets [selected] plus the new id.
+  final ValueChanged<String>? onPersonAdded;
 
   @override
   ConsumerState<PersonSelectionBody> createState() =>
@@ -502,7 +511,12 @@ class _PersonSelectionBodyState extends ConsumerState<PersonSelectionBody> {
       final userId = ref.read(currentUserIdProvider);
       final tagId = await db.tagDao.createPersonTag(trimmed, userId);
       if (mounted) {
-        widget.onChanged({...widget.selected, tagId});
+        final added = widget.onPersonAdded;
+        if (added != null) {
+          added(tagId);
+        } else {
+          widget.onChanged({...widget.selected, tagId});
+        }
       }
       return true;
     } catch (e) {

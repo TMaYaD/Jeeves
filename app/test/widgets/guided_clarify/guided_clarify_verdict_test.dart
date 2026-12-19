@@ -114,6 +114,7 @@ void main() {
 
     // The card's own call, from the same field state.
     final a = state.answers;
+    final isMe = a.who == GuidedWho.me;
     final draft = ClarifyDraft.assemble(
       title: a.outcome,
       notes: a.notes ?? captureB.notes ?? '',
@@ -121,10 +122,21 @@ void main() {
       priority: a.priority,
       hintTags: const [],
       draftTagIds: a.folderAndLabelIds,
-      energyLevel: verdict.draft.action?.energyLevel,
-      timeEstimateMinutes: verdict.draft.action?.timeEstimateMinutes,
-      place: verdict.draft.action?.place,
-      time: verdict.draft.action?.time,
+      // Expected values come from the answers, never from the verdict under
+      // test: a verdict that drops one would otherwise drop it from both.
+      // Only the Me branch asks these; answers left by Someone else's
+      // abandoned branch are not part of the card's call.
+      energyLevel: isMe ? a.energyLevel : null,
+      timeEstimateMinutes: isMe ? a.estimateMinutes : null,
+      place: isMe ? a.place : null,
+      time: !isMe
+          ? null
+          : a.time ??
+                (a.deferDate == null
+                    ? null
+                    : OneTimeDraft(
+                        TimeContext.create(fromDate: a.deferDate!)!,
+                      )),
     );
     await service.clarifyCaptureToOutcome(
       'cB',
@@ -258,6 +270,8 @@ void main() {
       (await db.captureDao.outcomeIdsForCapture('cA')).single,
     );
     expect(action, isNotNull);
+    // The selected defer date itself reaches the Action's time context.
+    expect(action!.timeContext, contains('2026-12-21'));
   });
 
   test('Me → later → Someday files to Someday/Maybe', () async {

@@ -104,6 +104,9 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   bool _busy = false;
   bool _missing = false;
 
+  /// An S2 → S3 lookup is in flight.
+  bool _opening = false;
+
   /// Outcomes this Capture already claims, read when S3 opens.
   Set<String>? _linkedOutcomeIds;
 
@@ -139,6 +142,8 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
     return true;
   }
 
+  /// The host is told even after this State is gone: its Back and exit
+  /// guards would otherwise stay engaged for ever.
   void _setBusy(bool busy) {
     _busy = busy;
     widget.onProcessingChanged?.call(busy);
@@ -158,27 +163,35 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   }
 
   /// Files [verdict], shows [filedMessage] and then calls the host's hook.
+  ///
+  /// [buildVerdict] runs under the same processing guard as the write, so a
+  /// second tap cannot start while it reads.
   Future<void> _write(
-    GuidedWriteVerdict verdict, {
+    Future<GuidedWriteVerdict> Function() buildVerdict, {
     required String filedMessage,
     required ProcessAction action,
   }) async {
     if (_busy) return;
     _setBusy(true);
     try {
+      final verdict = await buildVerdict();
+      if (!mounted) return;
       final landed = await commitGuidedVerdict(
         ref.read(clarificationServiceProvider),
         userId: ref.read(currentUserIdProvider),
         captureId: widget.captureId,
         verdict: verdict,
       );
+      // A spent draft goes even when the layout swap disposed this State.
+      if (landed) {
+        _finished = true;
+        widget.retention?.discard(widget.captureId);
+      }
       if (!mounted) return;
       if (!landed) {
         setState(() => _missing = true);
         return;
       }
-      _finished = true;
-      widget.retention?.discard(widget.captureId);
       await showGuidedFiledScreen(
         context,
         message: filedMessage,
@@ -188,29 +201,25 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
     } catch (_) {
       _report(_kFileFailedMessage);
     } finally {
-      if (mounted) _setBusy(false);
+      _setBusy(false);
     }
   }
 
   Future<void> _discard() => _write(
-    const DiscardCapture(),
+    () async => const DiscardCapture(),
     filedMessage: 'Capture discarded',
     action: ProcessAction.trash,
   );
 
   Future<void> _alreadyDone(Capture capture) async {
-    final List<Tag> hints;
-    try {
-      hints = await ref
-          .read(databaseProvider)
-          .captureDao
-          .tagHintsForCapture(capture.id);
-    } catch (_) {
-      _report(_kFileFailedMessage);
-      return;
-    }
     await _write(
-      alreadyDoneVerdict(capture, hints),
+      () async => alreadyDoneVerdict(
+        capture,
+        await ref
+            .read(databaseProvider)
+            .captureDao
+            .tagHintsForCapture(capture.id),
+      ),
       filedMessage: 'Filed as Already done',
       action: ProcessAction.done,
     );
@@ -226,9 +235,10 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         notes: capture.notes,
       );
       // The user backed out: nothing was written.
-      if (habitId == null || !mounted) return;
+      if (habitId == null) return;
       _finished = true;
       widget.retention?.discard(widget.captureId);
+      if (!mounted) return;
       await showGuidedFiledScreen(
         context,
         message: 'Made a Habit',
@@ -238,7 +248,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
     } catch (_) {
       _report(_kMakeHabitFailedMessage);
     } finally {
-      if (mounted) _setBusy(false);
+      _setBusy(false);
     }
   }
 
@@ -262,10 +272,28 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   /// S2 → S3: reads the Outcomes the Capture already claims, then asks.
   Future<void> _openExistingOutcome(GuidedClarifyAnswers answers) async {
-    if (!await _loadLinkedOutcomes() || !mounted) return;
-    setState(() {
-      _state = _state.answer(answers, next: GuidedQuestion.existingOutcome);
-    });
+    if (_opening) return;
+    _updateAnswers(answers);
+    final askedAt = _state.visited.length;
+    _opening = true;
+    try {
+      final loaded = await _loadLinkedOutcomes();
+      // Back, or a verdict, during the read makes the result obsolete.
+      if (!loaded ||
+          !mounted ||
+          _state.current != GuidedQuestion.outcome ||
+          _state.visited.length != askedAt) {
+        return;
+      }
+      setState(() {
+        _state = _state.answer(
+          _state.answers,
+          next: GuidedQuestion.existingOutcome,
+        );
+      });
+    } finally {
+      _opening = false;
+    }
   }
 
   /// S3: the user picked [outcome]. Its notes review is the verdict: only a
@@ -283,9 +311,10 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         captureNotes: _state.answers.notes ?? capture.notes,
         completesClarification: true,
       );
-      if (!saved || !mounted) return;
+      if (!saved) return;
       _finished = true;
       widget.retention?.discard(widget.captureId);
+      if (!mounted) return;
       await showGuidedFiledScreen(
         context,
         message: 'Added to the Outcome',
@@ -295,7 +324,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
     } catch (_) {
       _report(_kFileFailedMessage);
     } finally {
-      if (mounted) _setBusy(false);
+      _setBusy(false);
     }
   }
 
@@ -435,20 +464,17 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   /// S14 "File it": the one write, then the filed message and the host's hook.
   Future<void> _fileIt(Capture capture, GuidedClarifyAnswers answers) async {
     if (_busy) return;
-    final List<Tag> hints;
-    try {
-      hints = await ref
-          .read(databaseProvider)
-          .captureDao
-          .tagHintsForCapture(capture.id);
-    } catch (_) {
-      _report(_kFileFailedMessage);
-      return;
-    }
     final state = GuidedClarifyState(answers: answers, visited: _state.visited);
     final destination = state.destination;
     await _write(
-      fileOutcomeVerdict(state, capture, hints),
+      () async => fileOutcomeVerdict(
+        state,
+        capture,
+        await ref
+            .read(databaseProvider)
+            .captureDao
+            .tagHintsForCapture(capture.id),
+      ),
       filedMessage: switch (destination) {
         ProcessAction.someday => 'Filed to Someday',
         ProcessAction.waitingFor => 'Filed to Waiting For',
