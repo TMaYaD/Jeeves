@@ -11,8 +11,8 @@ import 'package:jeeves/models/estimate.dart';
 
 void main() {
   group('the ladder', () {
-    test('the options are 5, 10, 30, 60, 120, 240 and 480 minutes', () {
-      expect(kEstimateOptionsMinutes, [5, 10, 30, 60, 120, 240, 480]);
+    test('the options are 2, 10, 30, 60, 120, 240 and 480 minutes', () {
+      expect(kEstimateOptionsMinutes, [2, 10, 30, 60, 120, 240, 480]);
     });
 
     test('every option is a value on the ladder', () {
@@ -21,8 +21,9 @@ void main() {
       }
     });
 
-    test('the ladder is unchanged', () {
+    test('the ladder starts at two minutes and keeps five', () {
       expect(estimateLadderMinutes, [
+        2,
         5,
         10,
         15,
@@ -60,8 +61,12 @@ void main() {
       expect(stepEstimateDown(120), 90);
     });
 
+    test('a stored five steps down to two', () {
+      expect(stepEstimateDown(5), 2);
+    });
+
     test('below the shortest value there is no estimate', () {
-      expect(stepEstimateDown(5), isNull);
+      expect(stepEstimateDown(2), isNull);
       expect(stepEstimateDown(null), isNull);
     });
 
@@ -71,7 +76,11 @@ void main() {
     });
 
     test('off the ladder below the floor there is no estimate', () {
-      expect(stepEstimateDown(3), isNull);
+      expect(stepEstimateDown(1), isNull);
+    });
+
+    test('off the ladder above the floor it steps down to the floor', () {
+      expect(stepEstimateDown(3), 2);
     });
 
     test('off the ladder between values it steps to the nearest one', () {
@@ -96,8 +105,12 @@ void main() {
       expect(stepEstimateUp(120), 150);
     });
 
+    test('two steps up to five', () {
+      expect(stepEstimateUp(2), 5);
+    });
+
     test('from no estimate the shortest value is one step up', () {
-      expect(stepEstimateUp(null), 5);
+      expect(stepEstimateUp(null), 2);
     });
 
     test('at the top of the ladder there is nowhere to go', () {

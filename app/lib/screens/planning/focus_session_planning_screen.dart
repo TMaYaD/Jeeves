@@ -26,6 +26,7 @@ import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/outcome_filter_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
+import '../../widgets/guided_clarify/guided_host_footer.dart';
 import '../../widgets/guided_clarify/guided_question_back.dart';
 import '../../widgets/ceremony/intro_step.dart';
 import '../../widgets/ceremony/wizard.dart';
@@ -346,14 +347,17 @@ class _FocusSessionPlanningScreenState
           ? (nav.index / nav.length).clamp(0.0, 1.0)
           : 0.0,
       subtitle: _inboxSubtitle(state, tally),
-      footer: ListItemFooter(
-        ceremonyId: _ceremonyId,
-        accentColor: _accent,
-        onBack: _backForStep(1, state, notifier),
-        onSkip: notifier.skipInboxItem,
-        // Next step is disabled until the inbox snapshot has loaded.
-        onNext: nav.isLoaded ? notifier.advanceStep : null,
-        hasMoreItems: hasMore,
+      // The footer steps aside while the guided two-minute timer runs.
+      footer: GuidedHostFooter(
+        child: ListItemFooter(
+          ceremonyId: _ceremonyId,
+          accentColor: _accent,
+          onBack: _backForStep(1, state, notifier),
+          onSkip: notifier.skipInboxItem,
+          // Next step is disabled until the inbox snapshot has loaded.
+          onNext: nav.isLoaded ? notifier.advanceStep : null,
+          hasMoreItems: hasMore,
+        ),
       ),
     );
   }

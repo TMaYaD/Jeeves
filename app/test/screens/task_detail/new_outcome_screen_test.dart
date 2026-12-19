@@ -245,7 +245,7 @@ void main() {
     await tester.tap(find.byKey(const Key('new_outcome_confirm')));
     await tester.pumpAndSettle();
 
-    expect(draft!.timeEstimateMinutes, 5);
+    expect(draft!.timeEstimateMinutes, 2);
   });
 
   testWidgets('a chosen due date lands in the draft', (tester) async {

@@ -11,6 +11,33 @@ import '../providers/sprint_timer_provider.dart';
 import '../models/timeboxed.dart';
 
 // ---------------------------------------------------------------------------
+// The ring's colours, shared with the two-minute timer so the two rings
+// cannot drift apart.
+// ---------------------------------------------------------------------------
+
+/// The Sprint ring's blue. The Focus screen passes its own copy of it in, so
+/// this constant sits beside that parameter rather than replacing it.
+const Color kSprintRingColor = Color(0xFF2563EB);
+
+/// The countdown's track.
+const Color kSprintCountdownTrackColor = Color(0xFFDBEAFE);
+
+/// The overtime's amber, at the start of the extra minute.
+const Color kSprintOvertimeStartColor = Color(0xFFF59E0B);
+
+/// The overtime's red, at the end of the extra minute.
+const Color kSprintOvertimeEndColor = Color(0xFFDC2626);
+
+/// The overtime's track.
+const Color kSprintOvertimeTrackColor = Color(0xFFFEF3C7);
+
+/// The overtime colour at [progress]: amber at the start of the extra minute,
+/// red at its end.
+Color sprintOvertimeColor(double progress) =>
+    Color.lerp(kSprintOvertimeStartColor, kSprintOvertimeEndColor, progress) ??
+    kSprintOvertimeEndColor;
+
+// ---------------------------------------------------------------------------
 // Sprint ring — countdown (full→empty) or overtime (empty→full, amber→red)
 // ---------------------------------------------------------------------------
 
@@ -78,20 +105,15 @@ class SprintRingState extends State<SprintRing>
 
     if (overtime) {
       final p = widget.timer.overtimeProgress;
-      ringColor = Color.lerp(
-            const Color(0xFFF59E0B),
-            const Color(0xFFDC2626),
-            p,
-          ) ??
-          const Color(0xFFDC2626);
-      trackColor = const Color(0xFFFEF3C7);
+      ringColor = sprintOvertimeColor(p);
+      trackColor = kSprintOvertimeTrackColor;
       progress = p;
       displayTime = widget.timer.overtime;
     } else {
       ringColor = widget.color;
       trackColor = widget.timer.isBreak
           ? const Color(0xFFD1FAE5)
-          : const Color(0xFFDBEAFE);
+          : kSprintCountdownTrackColor;
       progress = widget.timer.progress;
       displayTime = widget.timer.remaining;
     }

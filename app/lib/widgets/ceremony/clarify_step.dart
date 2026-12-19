@@ -221,6 +221,7 @@ class ClarifyStep extends StatefulWidget {
     this.tally,
     this.seed,
     this.onProcessingChanged,
+    this.dayEnergy,
   });
 
   /// The inbox snapshot cursor for this ceremony.
@@ -276,6 +277,13 @@ class ClarifyStep extends StatefulWidget {
   /// already left. The two ceremonies pass nothing: their exits are guarded
   /// elsewhere.
   final ValueChanged<bool>? onProcessingChanged;
+
+  /// How much energy the day has in it: low, medium or high.
+  ///
+  /// The two-minute offer is made only when the day's energy fits the step's.
+  /// Null when the host does not know — the Weekly Review and the Inbox's own
+  /// flow have no day energy to offer — and then everything fits.
+  final String? dayEnergy;
 
   @override
   State<ClarifyStep> createState() => _ClarifyStepState();
@@ -373,6 +381,7 @@ class _ClarifyStepState extends State<ClarifyStep> {
             missingCta: missingCta,
             retention: widget.retention,
             onProcessingChanged: _onProcessingChanged,
+            dayEnergy: widget.dayEnergy,
           );
         }
         return ClarifyCard.forCapture(

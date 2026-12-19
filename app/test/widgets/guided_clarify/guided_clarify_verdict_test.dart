@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
+import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/place_choice.dart';
 import 'package:jeeves/models/sublist_choice.dart';
@@ -424,5 +425,86 @@ void main() {
     final verdict = fileOutcomeVerdict(state, capture, const []);
     expect(verdict.followUp?.isRemoval, isTrue);
     expect(verdict.to, RoutingKind.waitingFor);
+  });
+
+  test('the two-minute Done files the named Outcome, with its effort',
+      () async {
+    final capture = await insertCapture('cA');
+    final state = GuidedClarifyState(
+      answers: const GuidedClarifyAnswers(
+        outcome: 'Car insurance renewed',
+        nextAction: 'Call the broker',
+        who: GuidedWho.me,
+        when: GuidedWhen.now,
+        estimateMinutes: 2,
+        energyLevel: 'low',
+      ),
+      visited: const [GuidedQuestion.twoMinuteTimer],
+    );
+    final verdict = twoMinuteDoneVerdict(state, capture, const []);
+    expect(verdict.to, RoutingKind.done);
+
+    final landed = await commitGuidedVerdict(
+      service,
+      userId: _userId,
+      captureId: 'cA',
+      verdict: verdict,
+    );
+    expect(landed, isTrue);
+
+    final outcomeId = (await db.captureDao.outcomeIdsForCapture('cA')).single;
+    final outcome = (await db.todoDao.getTodo(outcomeId))!;
+    expect(outcome.title, 'Car insurance renewed');
+    expect(outcome.doneAt, isNotNull);
+    expect(outcome.timeEstimate, 2);
+    expect(outcome.energyLevel, 'low');
+    expect(outcome.priority, isNull, reason: 'S14 was never visited');
+    expect(outcome.dueDate, isNull, reason: 'S14 was never visited');
+
+    // ADR-0023: the Capture's own text is untouched.
+    final stored = (await db.captureDao.getCapture('cA'))!;
+    expect(stored.title, 'buy insurance');
+    expect(stored.notes, 'from the broker');
+    expect(stored.clarifiedAt, isNotNull);
+  });
+
+  test('the two-minute Done keeps what S14 was asked for', () async {
+    final capture = await insertCapture('cA');
+    // The user went to S14 first, set a priority and a due date, then went
+    // back to the offer and finished the timer.
+    final state = GuidedClarifyState(
+      answers: const GuidedClarifyAnswers(
+        outcome: 'Car insurance renewed',
+        nextAction: 'Call the broker',
+        who: GuidedWho.me,
+        when: GuidedWhen.now,
+        estimateMinutes: 2,
+        energyLevel: 'low',
+        priority: OutcomePriority.high,
+      ).copyWith(dueDate: DateTime.utc(2026, 12, 21)),
+      visited: const [
+        GuidedQuestion.somethingToDo,
+        GuidedQuestion.outcome,
+        GuidedQuestion.who,
+        GuidedQuestion.rightNow,
+        GuidedQuestion.estimates,
+        GuidedQuestion.twoMinuteOffer,
+        GuidedQuestion.anythingToAdd,
+        GuidedQuestion.twoMinuteTimer,
+      ],
+    );
+    final verdict = twoMinuteDoneVerdict(state, capture, const []);
+    final landed = await commitGuidedVerdict(
+      service,
+      userId: _userId,
+      captureId: 'cA',
+      verdict: verdict,
+    );
+    expect(landed, isTrue);
+
+    final outcomeId = (await db.captureDao.outcomeIdsForCapture('cA')).single;
+    final outcome = (await db.todoDao.getTodo(outcomeId))!;
+    expect(outcome.priority, OutcomePriority.high.storedRank);
+    expect(outcome.dueDate, DateTime.utc(2026, 12, 21));
   });
 }

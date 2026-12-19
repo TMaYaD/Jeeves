@@ -206,8 +206,8 @@ void main() {
       final toggle = find.byKey(const Key('estimate_sheet_timeboxed'));
       expect(tester.widget<InkWell>(toggle).onTap, isNull);
 
-      // The ladder: 5, 10, 15, 30.
-      for (var step = 0; step < 4; step++) {
+      // The ladder: 2, 5, 10, 15, 30.
+      for (var step = 0; step < 5; step++) {
         await tester.tap(find.byKey(const Key('estimate_sheet_more')));
         await tester.pump();
       }

@@ -838,7 +838,7 @@ void main() {
         await pumpSection(tester, capture,
             viewSize: const Size(320, 4000), textScale: scale);
 
-        const labels = ['5m', '10m', '30m', '1h', '2h', '4h', '8h'];
+        const labels = ['2m', '10m', '30m', '1h', '2h', '4h', '8h'];
         final picker = find.byType(ClarifyEstimatePicker);
         expect(picker, findsOneWidget);
 

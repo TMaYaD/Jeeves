@@ -20,6 +20,7 @@ import '../../models/clarify_tally.dart';
 import '../../providers/inbox_provider.dart';
 import '../../utils/snapshot_nav.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
+import '../../widgets/guided_clarify/guided_host_footer.dart';
 import '../../widgets/guided_clarify/guided_question_back.dart';
 import '../../widgets/ceremony/clarify_step.dart';
 import '../../widgets/ceremony/wizard.dart';
@@ -263,15 +264,17 @@ class _ClarifyInboxFlowScreenState
                 subtitle: _subtitle(tally),
                 activeFraction: _activeFraction(tally),
                 body: _body(tally),
-                footer: ListItemFooter(
-                  ceremonyId: 'inbox_clarify',
-                  accentColor: _ink,
-                  nextLabel: 'Done',
-                  onBack: _back,
-                  onSkip: _skipRest,
-                  // Done is disabled until the snapshot has loaded.
-                  onNext: _nav.isLoaded ? _leave : null,
-                  hasMoreItems: _nav.isLoaded && !_nav.isComplete,
+                footer: GuidedHostFooter(
+                  child: ListItemFooter(
+                    ceremonyId: 'inbox_clarify',
+                    accentColor: _ink,
+                    nextLabel: 'Done',
+                    onBack: _back,
+                    onSkip: _skipRest,
+                    // Done is disabled until the snapshot has loaded.
+                    onNext: _nav.isLoaded ? _leave : null,
+                    hasMoreItems: _nav.isLoaded && !_nav.isComplete,
+                  ),
                 ),
               ),
             ],

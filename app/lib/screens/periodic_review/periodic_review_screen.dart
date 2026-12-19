@@ -38,6 +38,7 @@ import '../../widgets/meta_chip.dart' show formatMinutesLabel;
 import '../../widgets/clarify_shared_widgets.dart';
 import '../../utils/snapshot_nav.dart' show SnapshotNav;
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
+import '../../widgets/guided_clarify/guided_host_footer.dart';
 import '../../widgets/guided_clarify/guided_question_back.dart';
 import '../../widgets/ceremony/intro_step.dart';
 import '../../widgets/ceremony/wizard.dart';
@@ -478,24 +479,29 @@ class _PeriodicReviewScreenState
       body: body,
       activeFraction: activeFraction,
       subtitle: subtitle ?? _subtitle(state, nav, stepIndex, verb),
-      footer: ListItemFooter(
-        ceremonyId: _ceremonyId,
-        accentColor: _accent,
-        onBack: _backFor(
-          nav: nav,
-          previous: previous,
-          stepIndex: stepIndex,
-          currentStep: currentStep,
-          notifier: notifier,
+      // The footer steps aside while the guided two-minute timer runs. Only
+      // Process Inbox mounts the guided flow, so the signal is false on the
+      // other list steps.
+      footer: GuidedHostFooter(
+        child: ListItemFooter(
+          ceremonyId: _ceremonyId,
+          accentColor: _accent,
+          onBack: _backFor(
+            nav: nav,
+            previous: previous,
+            stepIndex: stepIndex,
+            currentStep: currentStep,
+            notifier: notifier,
+          ),
+          onSkip: skip,
+          // Next step is disabled while the snapshot is still loading;
+          // notifier methods are Future-returning so the discard is
+          // explicit.
+          onNext: nav.isLoaded
+              ? () => unawaited(notifier.advanceStep())
+              : null,
+          hasMoreItems: hasMore,
         ),
-        onSkip: skip,
-        // Next step is disabled while the snapshot is still loading;
-        // notifier methods are Future-returning so the discard is
-        // explicit.
-        onNext: nav.isLoaded
-            ? () => unawaited(notifier.advanceStep())
-            : null,
-        hasMoreItems: hasMore,
       ),
     );
   }
