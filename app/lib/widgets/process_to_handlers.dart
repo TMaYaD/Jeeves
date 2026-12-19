@@ -1378,6 +1378,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       reportFilingDestinationGone(messenger, 'Sublist');
       return;
     }
+    if (!mounted) return;
     if (!await _commit(RoutingKind.maybe, sublist: choice)) return;
     await _notifyAfterRoute(ProcessAction.someday);
   }

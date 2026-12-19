@@ -757,6 +757,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       );
       return;
     }
+    // The draft follows the *tap*, not the write. The hint stream comes back
+    // a frame later, so a Capture routed in between would mint its Outcome
+    // in the Folder the Capture had rather than the one just picked.
+    final previousProjectIds = _draftProjectIds(projectTags);
+    _draftReplaceOfType(t, projectTags);
     final db = ref.read(databaseProvider);
     final userId = ref.read(currentUserIdProvider);
     final filed = await fileAndReport(
@@ -768,10 +773,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       ),
       destinationIsLive: () => filingDestinationIsLive(db.tagDao, t.id),
     );
-    // The draft follows the write, not the other way round: a Folder that has
-    // gone writes nothing, and the Capture keeps the Folder it had.
-    if (!filed || !mounted) return;
-    _draftReplaceOfType(t, projectTags);
+    // A Folder that has gone writes nothing, and the Capture keeps the
+    // Folder it had — in the draft as well as in the store.
+    if (filed || !mounted) return;
+    _draftRestoreProjectIds(previousProjectIds, t, projectTags);
   }
 
   /// Takes the subject out of its Folder.
@@ -853,6 +858,40 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         ..removeAll(current.map((c) => c.id))
         ..add(t.id),
     );
+  }
+
+  /// The Folder ids the draft carries.
+  ///
+  /// The draft holds ids, not types, so the Folders among them are the ones
+  /// the card knows to be Folders: the Folders the subject is filed under.
+  Set<String> _draftProjectIds(List<Tag> projectTags) => {
+    for (final id in _draftTagIds ?? const <String>{})
+      if (projectTags.any((p) => p.id == id)) id,
+  };
+
+  /// Puts the draft's Folder back to [projectIds].
+  ///
+  /// A Folder that has gone is not filed, and the Capture keeps the Folder it
+  /// had — in the draft as well as in the store. The refused Folder leaves
+  /// the draft either way: a Folder picked while the write was in flight
+  /// stands on its own, and the draft must not carry a Folder that is not
+  /// there.
+  void _draftRestoreProjectIds(
+    Set<String> projectIds,
+    Tag t,
+    List<Tag> projectTags,
+  ) {
+    final draft = {...?_draftTagIds};
+    if (!draft.remove(t.id)) return;
+    final axis = {
+      for (final id in draft)
+        if (projectTags.any((p) => p.id == id)) id,
+    };
+    setState(() {
+      // The refused Folder was the draft's only Folder, so the Folder the
+      // Capture had comes back.
+      _draftTagIds = axis.isEmpty ? (draft..addAll(projectIds)) : draft;
+    });
   }
 
   Future<DateTime?> _pickDate(BuildContext context) {
