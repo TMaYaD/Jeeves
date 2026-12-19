@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -48,6 +50,7 @@ void main() {
   final habits = <String>[];
   String? habitToReturn;
   var afterRouteThrows = false;
+  Completer<void>? holdAfterRoute;
 
   Future<ProviderContainer> mount(
     WidgetTester tester, {
@@ -56,6 +59,7 @@ void main() {
     Duration filedDuration = const Duration(milliseconds: 30),
   }) async {
     afterRouteThrows = false;
+    holdAfterRoute = null;
     actions.clear();
     completed = 0;
     habits.clear();
@@ -74,6 +78,7 @@ void main() {
               filedDuration: filedDuration,
               onAfterRoute: (action) async {
                 if (afterRouteThrows) throw StateError('host failed');
+                await holdAfterRoute?.future;
                 actions.add(action);
               },
               onCaptureCompleted: () async => completed++,
@@ -201,6 +206,23 @@ void main() {
     await tester.pump();
     expect(find.text('Is there something to do about this?'), findsOneWidget);
     expect(back.tryGoBack(), isFalse);
+  });
+
+  testWidgets('Back is consumed on the first question while a write is '
+      'pending', (tester) async {
+    await insertCapture('c1');
+    final container = await mount(tester);
+    final back = container.read(guidedQuestionBackProvider);
+    final release = holdAfterRoute = Completer<void>();
+    await tester.tap(find.byKey(const Key('guided_s1_discard')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(back.tryGoBack(), isTrue);
+    expect(actions, isEmpty);
+    release.complete();
+    await _settle(tester);
+    expect(actions, [ProcessAction.trash]);
+    // Idle S1 Back still falls through to the host.
   });
 
   testWidgets('leaving partway stashes the question and writes nothing', (

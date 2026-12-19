@@ -143,10 +143,11 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
   }
 
   bool _goBack() {
-    if (!_state.canGoBack) return false;
     // A write in flight keeps this State mounted until its host hook runs, so
     // a host's own Back (which would move the Capture cursor) must not run.
+    // This holds on the first question too, whose stack has nothing to pop.
     if (_busy) return true;
+    if (!_state.canGoBack) return false;
     _navigationEpoch++;
     setState(() => _state = _state.back());
     return true;
