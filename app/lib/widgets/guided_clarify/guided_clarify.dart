@@ -554,18 +554,15 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 
   /// S11 "Done": the Capture, filed as Already done.
   Future<void> _fileTwoMinuteDone(Capture capture) async {
-    final List<Tag> hints;
-    try {
-      hints = await ref
-          .read(databaseProvider)
-          .captureDao
-          .tagHintsForCapture(capture.id);
-    } catch (_) {
-      _report(_kFileFailedMessage);
-      return;
-    }
     await _write(
-      twoMinuteDoneVerdict(_state, capture, hints),
+      () async => twoMinuteDoneVerdict(
+        _state,
+        capture,
+        await ref
+            .read(databaseProvider)
+            .captureDao
+            .tagHintsForCapture(capture.id),
+      ),
       filedMessage: 'Filed as Already done',
       action: ProcessAction.done,
     );
