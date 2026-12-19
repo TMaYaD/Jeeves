@@ -545,6 +545,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           step: _quote,
           startedAtUtc: startedAt,
           timeUpLine: kTwoMinuteTimeUpLines[_twoMinuteLineIndex()],
+          busy: _busy,
           onStop: _stopTwoMinuteTimer,
           onDone: () => unawaited(_fileTwoMinuteDone(capture)),
         );

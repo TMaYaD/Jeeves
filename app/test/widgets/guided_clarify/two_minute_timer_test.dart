@@ -12,6 +12,7 @@ import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_host_footer.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_two_minute_timer.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart' show ProcessAction;
 
 import '../../test_helpers.dart';
@@ -349,4 +350,40 @@ void main() {
     await tester.pump(const Duration(milliseconds: 10));
   });
 
+  testWidgets('the timer holds its buttons while the Done write runs',
+      (tester) async {
+    final container = ProviderContainer(
+      overrides: [clockProvider.overrideWithValue(() => now)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: GuidedTwoMinuteTimer(
+              step: 'Call the broker',
+              startedAtUtc: now,
+              timeUpLine: 'That is two minutes.',
+              busy: true,
+              onStop: () {},
+              onDone: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.widget<OutlinedButton>(
+        find.byKey(const Key('guided_two_minute_stop')),
+      ).onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<FilledButton>(
+        find.byKey(const Key('guided_two_minute_done')),
+      ).onPressed,
+      isNull,
+    );
+  });
 }

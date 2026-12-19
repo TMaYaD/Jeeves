@@ -26,6 +26,7 @@ class GuidedTwoMinuteTimer extends ConsumerStatefulWidget {
     required this.timeUpLine,
     required this.onStop,
     required this.onDone,
+    this.busy = false,
   });
 
   /// The step the two minutes are for.
@@ -42,6 +43,10 @@ class GuidedTwoMinuteTimer extends ConsumerStatefulWidget {
 
   /// S11 "Done": the Capture is filed as Already done.
   final VoidCallback onDone;
+
+  /// Whether a write is in flight. The buttons wait for it: a Stop tap
+  /// during the write would move the flow on behind the filed screen.
+  final bool busy;
 
   @override
   ConsumerState<GuidedTwoMinuteTimer> createState() =>
@@ -123,13 +128,18 @@ class _GuidedTwoMinuteTimerState extends ConsumerState<GuidedTwoMinuteTimer>
         const SizedBox(height: 24),
         Row(
           children: [
-            Expanded(flex: 1, child: _StopButton(onStop: widget.onStop)),
+            Expanded(
+              flex: 1,
+              child: _StopButton(
+                onStop: widget.busy ? null : widget.onStop,
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
               flex: 2,
               child: FilledButton(
                 key: const Key('guided_two_minute_done'),
-                onPressed: widget.onDone,
+                onPressed: widget.busy ? null : widget.onDone,
                 child: const Text('Done'),
               ),
             ),
@@ -145,7 +155,7 @@ class _GuidedTwoMinuteTimerState extends ConsumerState<GuidedTwoMinuteTimer>
 class _StopButton extends StatelessWidget {
   const _StopButton({required this.onStop});
 
-  final VoidCallback onStop;
+  final VoidCallback? onStop;
 
   @override
   Widget build(BuildContext context) {
