@@ -4,7 +4,12 @@ import 'dart:ui' show Size;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Widget tests draw at one physical pixel per logical pixel.
+import 'helpers/memoised_signatures.dart';
+
+/// What every test file starts with, run by itself or in a bundle.
+///
+/// Ed25519 remembers its answers (see [memoiseSignatures]), and widget tests
+/// draw at one physical pixel per logical pixel.
 ///
 /// The default test view is 800x600 logical at 3x, and `flutter_tester`
 /// rasterises every pumped frame in software, on the test thread. The logical
@@ -18,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// `Timeout.factor(1)` leaves the number to the suite, which keeps
 /// `dart_test.yaml` the one place it is written down.
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
+  memoiseSignatures();
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   if (binding is AutomatedTestWidgetsFlutterBinding) {
     binding.defaultTestTimeout = const Timeout.factor(1);
@@ -31,6 +37,10 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
         TestWidgetsFlutterBinding.instance.platformDispatcher.implicitView!;
     view.devicePixelRatio = 1;
     view.physicalSize = const Size(800, 600);
+    // A widget test's own teardown resets the view; a plain `test` sharing
+    // the process with widget tests has none, and the size it leaves behind
+    // hangs the widget test that follows.
+    addTearDown(view.reset);
   });
   await testMain();
 }

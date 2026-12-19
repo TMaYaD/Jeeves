@@ -6,6 +6,7 @@
 # Quick reference:
 #   make setup              install Flutter deps + run code generators
 #   make test               run the Flutter tests this branch needs, on this machine
+#   make test-all           run every Flutter test, as CI does
 #   make backend            start Postgres/FastAPI/Redis via podman
 #   make android            launch Android emulator and run the app on it
 #   make iphone             boot iOS Simulator and run the app on it
@@ -45,7 +46,7 @@ WEB_PORT   ?= 8787
         android seeker web macos iphone ios windows linux \
         emulator-android emulator-ios \
         detect-chromium \
-        docs-size test \
+        docs-size test test-all \
         clean
 
 help:
@@ -69,7 +70,13 @@ test: ## Run the Flutter tests this branch needs (CI runs them all)
 	 [ -n "$$files" ] || { echo "No tests selected."; exit 0; }; \
 	 echo "Running $$(echo "$$files" | wc -l | tr -d ' ') test files."; \
 	 IFS=$$'\n'; set -f; \
-	 cd $(APP_DIR) && flutter test $${JEEVES_TEST_CONCURRENCY:+--concurrency=$$JEEVES_TEST_CONCURRENCY} $$files
+	 bundles="$$(python3 tools/bundle_tests.py $$files)" || exit 1; \
+	 cd $(APP_DIR) && flutter test $${JEEVES_TEST_CONCURRENCY:+--concurrency=$$JEEVES_TEST_CONCURRENCY} $$bundles
+
+test-all: ## Run every Flutter test, as CI does
+	@bundles="$$(python3 tools/bundle_tests.py)" || exit 1; \
+	 IFS=$$'\n'; set -f; \
+	 cd $(APP_DIR) && flutter test $${JEEVES_TEST_CONCURRENCY:+--concurrency=$$JEEVES_TEST_CONCURRENCY} $$bundles
 
 docs-size: ## Report documentation word counts against their ceilings
 	python3 tools/check_doc_size.py

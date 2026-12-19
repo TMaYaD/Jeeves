@@ -1,3 +1,4 @@
+// bundle: alone — PackageInfo.setMockInitialValues cannot be undone.
 /// The Settings tile that shows this device's name, and the dialog that
 /// changes it.
 ///
