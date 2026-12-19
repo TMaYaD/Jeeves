@@ -14,9 +14,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/session_gate.dart';
 import '../../providers/folder_sync_provider.dart';
+import '../../sync/chain_verifier.dart' show IntegrityAlarmKind;
 import '../../sync/folder/folder_refusal.dart';
 import '../../sync/folder/folder_setup.dart';
+import '../../sync/folder/segment_folder.dart' show FolderSizeUnknown;
 import '../../sync/folder_sync_controller.dart';
+import '../sync_health/sync_health_copy.dart' show sentenceForAlarmCode;
 
 /// The wording the person accepts before a folder is used.
 const String folderNotEncryptedWarning =
@@ -112,6 +115,8 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
       await action();
     } on FolderSyncRefusal catch (refusal) {
       _message = refusal.message;
+    } on FolderSizeUnknown {
+      _message = sentenceForAlarmCode(IntegrityAlarmKind.folderSizeUnknown.code);
     } on Object catch (error) {
       debugPrint('folder sync: $error');
       _message = 'Something went wrong. Try again.';

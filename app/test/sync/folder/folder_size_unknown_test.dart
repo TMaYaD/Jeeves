@@ -1,0 +1,146 @@
+/// A storage provider that cannot say how long a file is: folder sync stops with
+/// one standing condition about the folder, writes nothing twice, and raises no
+/// rollback alarm. Real devices over a real directory; the only stand-in is a
+/// folder whose `length` fails the way such a provider's does.
+@TestOn('!browser')
+library;
+
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
+import 'package:jeeves/sync/folder/segment_folder.dart';
+import 'package:jeeves/sync/folder/segment_format.dart';
+import 'package:jeeves/sync/sync_database.dart';
+
+import 'folder_harness.dart';
+
+const String _userId = 'folder-size-user';
+const String _outcomeA = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
+const String _outcomeB = '4a3e2d5f-6b7c-4d9e-8f01-2b3c4d5e6f70';
+const String _outcomeC = '5b4f3e60-7c8d-4eaf-9012-3c4d5e6f7081';
+
+/// A folder whose files have no reported size: `length` is null for a missing
+/// file and [FolderSizeUnknown] for one that exists.
+class _SizelessFolder implements SegmentFolder {
+  _SizelessFolder(this._inner);
+
+  final SegmentFolder _inner;
+
+  @override
+  Future<int?> length(String path) async {
+    if (await _inner.length(path) == null) return null;
+    throw FolderSizeUnknown(path);
+  }
+
+  @override
+  Future<List<String>> listDirectories(String directory) => _inner.listDirectories(directory);
+
+  @override
+  Future<List<String>> listFiles(String directory) => _inner.listFiles(directory);
+
+  @override
+  Future<Uint8List> read(String path, {required int offset, required int maxBytes}) =>
+      _inner.read(path, offset: offset, maxBytes: maxBytes);
+
+  @override
+  Future<void> append(String path, Uint8List bytes) => _inner.append(path, bytes);
+
+  @override
+  Future<bool> createIfAbsent(String path, Uint8List bytes) =>
+      _inner.createIfAbsent(path, bytes);
+}
+
+Future<List<IntegrityAlarmRow>> _alarms(FolderDevice device) =>
+    device.device.sync.select(device.device.sync.integrityAlarms).get();
+
+Future<int> _pendingCount(FolderDevice device) async =>
+    (await device.device.sync.select(device.device.sync.folderPendingAppends).get()).length;
+
+Future<void> _attachSizeless(FolderDevice device) async {
+  device.plugin = OpLogFolderPlugin(
+    database: device.device.sync,
+    folder: _SizelessFolder(device.files),
+    keyStore: device.keyStore,
+    folderId: device.folderId,
+    isEligible: () async => true,
+    nowMs: () => device.device.wall.nowMs,
+  );
+  await device.host.attach(device.plugin!);
+}
+
+Future<({Directory directory, FolderDevice a, FolderDevice b})> _boundPair() async {
+  final directory = Directory.systemTemp.createTempSync('folder-size-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final a = await FolderDevice.open('a', directory);
+  final b = await FolderDevice.open('b', directory);
+  addTearDown(a.close);
+  addTearDown(b.close);
+  await a.bind();
+  await b.bind();
+  await a.pairWith(b);
+  await b.pairWith(a);
+  return (directory: directory, a: a, b: b);
+}
+
+void main() {
+  test('the writer stops without a rollback alarm or a second copy, and it resolves', () async {
+    final (:directory, :a, :b) = await _boundPair();
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'One', userId: _userId);
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeB, title: 'Two', userId: _userId);
+
+    await _attachSizeless(a);
+    await a.host.deliverAll();
+
+    final alarms = await _alarms(a);
+    expect(alarms.map((row) => row.kind), ['folder_size_unknown']);
+    expect(alarms.single.resolvedAt, isNull);
+    expect(alarms.single.detail, contains('test'));
+    final records = snapshotOps(directory, member: a.memberId).values
+        .expand(readRecords)
+        .toList();
+    expect(records, hasLength(1), reason: 'the second record waits, the first is not repeated');
+    expect(await _pendingCount(a), greaterThan(0));
+
+    await a.host.detach(opLogFolderPluginId);
+    await a.attach();
+    await a.host.deliverAll();
+
+    expect((await _alarms(a)).single.resolvedAt, isNotNull);
+    expect(await _pendingCount(a), 0);
+    await b.attach();
+    await propagate(a, b);
+    final titles = await b.device.domain
+        .customSelect('SELECT title FROM todos ORDER BY title')
+        .get();
+    expect([for (final row in titles) row.data['title']], ['One', 'Two']);
+  });
+
+  test('the reader leaves its cursor and raises no rollback alarm', () async {
+    final (:directory, :a, :b) = await _boundPair();
+    await a.attach();
+    await b.attach();
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'One', userId: _userId);
+    await propagate(a, b);
+
+    await b.host.detach(opLogFolderPluginId);
+    await _attachSizeless(b);
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeC, title: 'Three', userId: _userId);
+    await a.host.deliverAll();
+    await b.plugin!.scan();
+
+    final kinds = (await _alarms(b)).map((row) => row.kind).toSet();
+    expect(kinds, contains('folder_size_unknown'));
+    expect(kinds, isNot(contains('segment_rolled_back')));
+
+    await b.host.detach(opLogFolderPluginId);
+    await b.attach();
+    await b.plugin!.scan();
+    await b.host.deliverAll();
+    final titles = await b.device.domain
+        .customSelect('SELECT title FROM todos ORDER BY title')
+        .get();
+    expect([for (final row in titles) row.data['title']], ['One', 'Three']);
+  });
+}

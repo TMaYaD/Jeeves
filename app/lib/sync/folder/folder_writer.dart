@@ -147,6 +147,18 @@ class FolderWriter {
   /// after each. Stops, with an alarm, when the file is not what this device
   /// left.
   Future<void> appendPending() async {
+    try {
+      await _appendPendingRecords();
+    } on FolderSizeUnknown {
+      // The storage provider does not say how long a file is, so what this
+      // device already wrote cannot be told. Every length is read before the
+      // append in the same pass, so nothing was written and the queue is
+      // untouched. The condition is raised where the length is read.
+      return;
+    }
+  }
+
+  Future<void> _appendPendingRecords() async {
     while (true) {
       if (!await mayProceed()) return;
       final pending = await (database.select(database.folderPendingAppends)
