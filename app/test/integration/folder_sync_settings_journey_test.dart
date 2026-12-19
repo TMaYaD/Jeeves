@@ -116,6 +116,20 @@ void main() {
       );
     });
 
+    testWidgets('a folder that cannot be read still offers turning folder sync off',
+        (tester) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          folderPlatformProvider.overrideWithValue(_TestPlatform(directory)),
+          folderSyncControllerProvider.overrideWith((ref) async => controller),
+          folderSyncSummaryProvider.overrideWith((ref) async => throw StateError('unreadable')),
+        ],
+        child: const MaterialApp(home: FolderSyncScreen()),
+      ));
+      await _eventually(tester, find.byKey(const Key('folder_sync_unreadable')));
+      expect(find.byKey(const Key('folder_sync_turn_off')), findsOneWidget);
+    });
+
     testWidgets('choose a folder, pair the other device, turn it off', (tester) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [

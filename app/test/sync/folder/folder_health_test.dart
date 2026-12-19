@@ -179,6 +179,27 @@ void main() {
     await indication(SyncStatus.synced);
   });
 
+  test('changes too large for the folder show as a row, not only as an indicator', () async {
+    await bindFolder();
+    await (database.update(database.folderSyncBindings))
+        .write(const FolderSyncBindingsCompanion(oversizeSkippedCount: Value(2)));
+
+    final result = await indication(SyncStatus.worthKnowing);
+    expect(result.hasSomethingToReport, isTrue);
+
+    final rows = await conditions((list) => list.isNotEmpty);
+    expect(rows.single.code, kFolderOversizeSkippedCode);
+    expect(rows.single.occurrenceCount, 2);
+    expect(rows.single.workspaceId, _folderId);
+  });
+
+  test('a folder\'s conditions offer no decision the op-log client would carry out', () async {
+    await bindFolder();
+    await raise(IntegrityAlarmKind.authorChainRewrite);
+    final rows = await conditions((list) => list.isNotEmpty);
+    expect(rows.single.resolutions, isEmpty);
+  });
+
   test('a turned-off binding says local only again', () async {
     await bindFolder(active: false);
     await raise(IntegrityAlarmKind.segmentRolledBack);

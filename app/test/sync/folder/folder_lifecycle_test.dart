@@ -241,6 +241,27 @@ void main() {
       final segments = snapshotOps(directory).entries.where((e) => e.key.endsWith('.log'));
       expect(segments.single.value, isNotEmpty, reason: 'the change reached the file');
     });
+
+    test('a failed startup attach is tried again, and then delivers what is owed', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+      final binding = (await controller.activeBinding())!;
+      final key = (await keyStore.read(binding.folderId))!;
+      await keyStore.clear(binding.folderId);
+      await db.todoDao.insertOutcome(id: _outcomeA, title: 'While away', userId: _userId);
+      await expectLater(controller.resume(), throwsA(isA<FolderSyncRefusal>()));
+
+      // The folder (here, the key) comes back; the tick tries again by itself.
+      await keyStore.write(binding.folderId, key);
+      await controller.retryAttachIfNeeded();
+      await host.deliverAll();
+
+      final segments = snapshotOps(directory).entries.where((e) => e.key.endsWith('.log'));
+      expect(segments.single.value, isNotEmpty);
+    });
   });
 
   group('launch', () {

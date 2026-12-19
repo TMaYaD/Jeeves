@@ -148,6 +148,7 @@ final syncHealthDetailProvider =
             alarms: rows.alarms,
             refusals: rows.refusals,
             offerResolutions: false,
+            oversizeSkippedCount: rows.oversizeSkippedCount,
           );
     return;
   }

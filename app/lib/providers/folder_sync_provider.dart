@@ -131,6 +131,9 @@ final FutureProvider<void> folderSyncResumeProvider = FutureProvider<void>((ref)
   if (!settled) return;
   try {
     final controller = await ref.watch(folderSyncControllerProvider.future);
+    // The gate can flip while the controller is being built: a disposed
+    // provider must not leave an observer and a timer behind.
+    if (!ref.mounted) return;
     // Installed before the attach: if the folder is not usable at launch, coming
     // back to the app and the timer try to attach again.
     final observer = _ResumeScanObserver(controller);

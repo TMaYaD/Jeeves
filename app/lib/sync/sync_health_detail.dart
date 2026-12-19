@@ -17,6 +17,10 @@ import 'alarm_resolution.dart';
 import 'sync_condition_class.dart';
 import 'sync_database.dart';
 
+/// The code of the row a folder shows for changes too large to put in it. Not a
+/// stored refusal reason: the count lives on the folder binding.
+const String kFolderOversizeSkippedCode = 'folder_oversize_skipped';
+
 enum SyncConditionSource {
   /// A standing accusation: `integrity_alarms`.
   standingCondition,
@@ -126,8 +130,24 @@ List<SyncHealthCondition> syncHealthConditionsFor({
   /// Workspace client, which a folder has none of, so they stay visible without
   /// the actions.
   bool offerResolutions = true,
+
+  /// Changes a folder could not carry because their op was too large. Each is
+  /// gone for good, so they show as one standing row; zero shows nothing.
+  int oversizeSkippedCount = 0,
+  DateTime? oversizeSeenAt,
 }) =>
     [
+      if (oversizeSkippedCount > 0)
+        SyncHealthCondition(
+          workspaceId: workspaceId,
+          source: SyncConditionSource.refusedItem,
+          code: kFolderOversizeSkippedCode,
+          firstSeenAt: oversizeSeenAt ?? DateTime.now(),
+          lastSeenAt: oversizeSeenAt ?? DateTime.now(),
+          occurrenceCount: oversizeSkippedCount,
+          reAdmitted: false,
+          rowId: -1,
+        ),
       for (final row in alarms)
         if (row.resolvedAt == null)
           SyncHealthCondition(
