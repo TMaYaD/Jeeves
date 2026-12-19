@@ -20,6 +20,7 @@ import '../../models/clarify_tally.dart';
 import '../../providers/inbox_provider.dart';
 import '../../utils/snapshot_nav.dart';
 import '../../widgets/ceremony/ceremony_pop_scope.dart';
+import '../../widgets/guided_clarify/guided_question_back.dart';
 import '../../widgets/ceremony/clarify_step.dart';
 import '../../widgets/ceremony/wizard.dart';
 import '../../widgets/clarify_retention.dart';
@@ -165,6 +166,8 @@ class _ClarifyInboxFlowScreenState
   /// skipped from, with its draft intact.
   void _back() {
     if (_writeInFlight) return;
+    // With the guided flow mounted, Back means the previous question first.
+    if (ref.read(guidedQuestionBackProvider).tryGoBack()) return;
     if (_nav.canGoBack) {
       setState(() => _nav = _nav.previous());
       return;

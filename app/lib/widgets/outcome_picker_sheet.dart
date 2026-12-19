@@ -9,11 +9,12 @@
 /// the surface that opened it decides what becomes of it.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../providers/database_provider.dart';
+import '../services/clarification_service.dart';
 
 const _labelGray = Color(0xFF9CA3AF);
 const _textGray = Color(0xFF6B7280);
@@ -109,11 +110,15 @@ class OutcomeMatchTile extends StatelessWidget {
     required this.outcome,
     required this.onTap,
     this.enabled = true,
+    this.subtitle,
   });
 
   final Todo outcome;
   final VoidCallback onTap;
   final bool enabled;
+
+  /// A second line under the title, such as the Outcome's next action.
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -122,6 +127,9 @@ class OutcomeMatchTile extends StatelessWidget {
       dense: true,
       leading: const Icon(Icons.link, size: 18, color: _textGray),
       title: Text(outcome.title, style: const TextStyle(fontSize: 14)),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle!, style: const TextStyle(fontSize: 12)),
       enabled: enabled,
       onTap: enabled ? onTap : null,
     );
@@ -153,7 +161,7 @@ class OutcomeNewTile extends StatelessWidget {
 }
 
 /// The picker sheet: type, see the Outcomes whose title matches, tap one.
-class OutcomePickerSheet extends ConsumerStatefulWidget {
+class OutcomePickerSheet extends StatelessWidget {
   const OutcomePickerSheet({
     super.key,
     this.excludedOutcomeIds = const {},
@@ -174,10 +182,76 @@ class OutcomePickerSheet extends ConsumerStatefulWidget {
   final bool offerNewOutcome;
 
   @override
-  ConsumerState<OutcomePickerSheet> createState() => _OutcomePickerSheetState();
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+          left: 24,
+          right: 24,
+          top: 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 16),
+            Flexible(
+              child: OutcomeSearchBody(
+                excludedOutcomeIds: excludedOutcomeIds,
+                offerNewOutcome: offerNewOutcome,
+                onPicked: (match) =>
+                    Navigator.of(context).pop(PickedExistingOutcome(match)),
+                onNewOutcome: (title) =>
+                    Navigator.of(context).pop(PickedNewOutcome(title)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
+/// The search field and its matches, without a sheet around them: the sheet
+/// above and the guided clarify flow's "Which Outcome is it about?" screen
+/// both host it.
+///
+/// Writes nothing: a tap answers through [onPicked], or [onNewOutcome] for
+/// the create row.
+class OutcomeSearchBody extends ConsumerStatefulWidget {
+  const OutcomeSearchBody({
+    super.key,
+    required this.onPicked,
+    this.onNewOutcome,
+    this.excludedOutcomeIds = const {},
+    this.searchHint = "Part of the Outcome's title",
+    this.showNextAction = false,
+    this.offerNewOutcome = false,
+  });
+
+  final ValueChanged<Todo> onPicked;
+
+  /// Answers the title typed when the create row is tapped (#1350).
+  final ValueChanged<String>? onNewOutcome;
+  final Set<String> excludedOutcomeIds;
+  final String searchHint;
+
+  /// Show each match's current Action under its title.
+  final bool showNextAction;
+
+  /// Whether a title that names no Outcome is offered as a new Outcome.
+  final bool offerNewOutcome;
+
+  @override
+  ConsumerState<OutcomeSearchBody> createState() => _OutcomeSearchBodyState();
+}
+
+class _OutcomeSearchBodyState extends ConsumerState<OutcomeSearchBody> {
   final TextEditingController _search = TextEditingController();
 
   /// Matches for the current query. Empty until something is typed.
@@ -288,84 +362,94 @@ class _OutcomePickerSheetState extends ConsumerState<OutcomePickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-          left: 24,
-          right: 24,
-          top: 24,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          key: const Key('outcome_picker_search'),
+          controller: _search,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            isDense: true,
+            labelText: 'Search',
+            hintText: widget.searchHint,
+            prefixIcon: const Icon(Icons.search, size: 18),
+          ),
+          onChanged: _onQueryChanged,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        const SizedBox(height: 8),
+        if (_failed)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              "Couldn't search your Outcomes",
+              style: TextStyle(color: _labelGray),
             ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('outcome_picker_search'),
-              controller: _search,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                isDense: true,
-                labelText: 'Search',
-                hintText: 'Part of the Outcome\'s title',
-                prefixIcon: Icon(Icons.search, size: 18),
-              ),
-              onChanged: _onQueryChanged,
-            ),
-            const SizedBox(height: 8),
-            if (_failed)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  "Couldn't search your Outcomes",
-                  style: TextStyle(color: _labelGray),
-                ),
-              )
-            else
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // "No matching Outcomes" is an answer only when
-                      // there is nothing else to offer: a title that will
-                      // become an Outcome is an answer too. It is no answer
-                      // at all while the search for the query is running.
-                      if (_searched &&
-                          !_searching &&
-                          _matches.isEmpty &&
-                          !_canCreateNew)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            'No matching Outcomes',
-                            style: TextStyle(color: _labelGray),
+          )
+        else
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // "No matching Outcomes" is an answer only when
+                  // there is nothing else to offer: a title that will
+                  // become an Outcome is an answer too. It is no answer
+                  // at all while the search for the query is running.
+                  if (_searched &&
+                      !_searching &&
+                      _matches.isEmpty &&
+                      !_canCreateNew)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'No matching Outcomes',
+                        style: TextStyle(color: _labelGray),
+                      ),
+                    ),
+                  for (final match in _matches)
+                    widget.showNextAction
+                        ? _MatchWithNextAction(
+                            outcome: match,
+                            onTap: () => widget.onPicked(match),
+                          )
+                        : OutcomeMatchTile(
+                            outcome: match,
+                            onTap: () => widget.onPicked(match),
                           ),
-                        ),
-                      for (final match in _matches)
-                        OutcomeMatchTile(
-                          outcome: match,
-                          onTap: () => Navigator.of(context)
-                              .pop(PickedExistingOutcome(match)),
-                        ),
-                      if (_canCreateNew)
-                        OutcomeNewTile(
-                          title: _query,
-                          onTap: () => Navigator.of(context)
-                              .pop(PickedNewOutcome(_query)),
-                        ),
-                    ],
-                  ),
-                ),
+                  if (_canCreateNew)
+                    OutcomeNewTile(
+                      title: _query,
+                      onTap: () => widget.onNewOutcome?.call(_query),
+                    ),
+                ],
               ),
-          ],
-        ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A match row that reads the Outcome's current Action for its subtitle.
+class _MatchWithNextAction extends ConsumerWidget {
+  const _MatchWithNextAction({required this.outcome, required this.onTap});
+
+  final Todo outcome;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FutureBuilder<Action?>(
+      future: ref.read(clarificationServiceProvider).getCurrentAction(
+        outcome.id,
+      ),
+      builder: (context, snapshot) => OutcomeMatchTile(
+        outcome: outcome,
+        onTap: onTap,
+        subtitle: snapshot.data?.actionText,
       ),
     );
   }

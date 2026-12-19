@@ -629,7 +629,8 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Peek | No folder or status control | Peeking must not change pick-up state. |
 | Clarify | Outlined fields, required title, inline pickers; draft for Captures; routing sets status | Clarification is a form. |
 | Clarify due picker | Today through +365 days | A new deadline is not set in the past. |
-| Inbox clarify screen | No folder and no labels | Reads the Capture's tag hints once as draft input; no picker to edit them. [`Capture`](../CONTEXT.md#language) |
+| Inbox clarify screen | No folder and no labels in All on one screen | Reads the Capture's tag hints once as draft input; no picker to edit them. [`Capture`](../CONTEXT.md#language) |
+| Guided clarify | One question per screen, reusing the clarify view's field widgets; answers worded as answers ("It's not worth keeping" files "Capture discarded") | Clarification asked, not a form. [`Clarification`](../CONTEXT.md#language) |
 | Re-clarify screen | No Place and no time while the Outcome has no current Action | [`Place` and `Context`](../CONTEXT.md#language) |
 | n-m New Outcome form | No folder, no labels, no Place and no time on the form, and no routing bar of its own — the section's bar routes the Outcome the form carves; routing to Next with an action phrase also creates the Action, whose Place and time are set on task detail or in the re-clarify screen | [`Outcome`](../CONTEXT.md#language), [`Capture`](../CONTEXT.md#language), [`Place` and `Context`](../CONTEXT.md#language), [`Action`](../CONTEXT.md#language) |
 | Re-clarify prompt | The four verdicts and no fields | A routing prompt, not a clarify view. [`Clarification`](../CONTEXT.md#language) |
