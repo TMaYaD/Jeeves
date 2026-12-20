@@ -1,0 +1,57 @@
+name: Bug
+description: Something that worked, or should work, doesn't — steps, expected, actual.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps to Reproduce
+      description: Numbered steps from a known starting state. Someone else must be able to follow them and see the bug.
+      placeholder: |
+        1. Fresh install, sync off
+        2. Capture "Buy milk" from the inbox
+        3. Process it to Next Actions
+        4. Kill and relaunch the app
+    validations:
+      required: true
+  - type: textarea
+    id: expected-behaviour
+    attributes:
+      label: Expected Behaviour
+      description: What should happen at the end of the steps.
+      placeholder: "\"Buy milk\" is listed under Next Actions."
+    validations:
+      required: true
+  - type: textarea
+    id: actual-behaviour
+    attributes:
+      label: Actual Behaviour
+      description: What happens instead. Paste error text, logs or screenshots.
+      placeholder: "Next Actions is empty; the item is back in the inbox."
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: App version or commit, platform and OS version, sync on/off.
+      placeholder: "v1.4.2 (abc1234), Android 15 on Pixel 8, sync on"
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Checkbox list of testable conditions. Include a regression test that fails before the fix.
+      placeholder: |
+        - [ ] Following the steps above shows the expected behaviour
+        - [ ] A test reproduces the bug and passes after the fix
+    validations:
+      required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Related (optional)
+      description: Linked issues, PRs, or the change suspected of introducing it.
+    validations:
+      required: false
