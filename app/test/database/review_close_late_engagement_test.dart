@@ -149,6 +149,7 @@ void main() {
 
     // The close succeeds and writes X's fallback `leave`; the outer scope then
     // fails, so the whole unit of work (including that write) rolls back.
+    final forcedRollback = StateError('force rollback');
     await expectLater(
       db.capturing(() async {
         await db.focusSessionDao.reviewAndCloseSession(
@@ -157,11 +158,12 @@ void main() {
           now: _close,
         );
         final inside = await dispositions();
+        expect(inside, hasLength(1));
         expect(inside.single.taskId, 'X');
         expect(inside.single.disposition, 'leave');
-        throw StateError('force rollback');
+        throw forcedRollback;
       }),
-      throwsA(isA<StateError>()),
+      throwsA(same(forcedRollback)),
     );
 
     expect(await dispositions(), isEmpty);
