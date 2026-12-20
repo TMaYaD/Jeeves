@@ -57,7 +57,7 @@ void main() {
   for (final type in ['project', 'sublist']) {
     group(type, () {
       test(
-          'a link revived by the outbox drain is repaired when it drains, '
+          'a link the outbox drain revives is repaired when it drains, '
           'without another pull', () async {
         final device = HostDevice.open('skipped-$type');
         addTearDown(device.close);
@@ -68,17 +68,27 @@ void main() {
         final b = await device.domain.tagDao.findOrCreateTag('B', type, _user);
 
         // B is assigned while the host is not draining: its link waits in the
-        // outbox. A peer then files the Outcome under A, later than our
-        // assignment, and the pass removes B — locally only, because capture
-        // is detached, so the removal reaches no outbox.
+        // outbox (detaching stops the drain, not the staging). A peer then
+        // files the Outcome under A, later than our assignment; the pass reads
+        // B's clock from the outbox, removes B, and stages the removal as a
+        // second outbox row.
         device.capture.detach();
         device.wall.advance();
         await _assign(device, type, b);
         await _applyPeerLink(device, a, 10000);
+        expect(await _links(device), [a]);
+        expect(await _pendingCount(device), 2,
+            reason: 'B\'s assignment and the repair\'s removal of it');
 
-        // Attaching drains B's assignment, which merges and revives the link
-        // the repair removed: two links again, with no incoming op to run the
-        // pass. The drain must run it.
+        // Drop the removal from the outbox, as when B's assignment was merged
+        // after the ranking and nothing above it removes it. Draining now
+        // merges B's assignment and projects B back: two links again, with no
+        // incoming op to run a pass. The drain must run it.
+        await device.domain.customStatement(
+            'DELETE FROM pending_changes WHERE id <> '
+            '(SELECT MIN(id) FROM pending_changes)');
+        expect(await _pendingCount(device), 1);
+
         device.capture.attach(host);
         await host.drain().timeout(const Duration(seconds: 30),
             onTimeout: () => fail('the drain deadlocked on its own repair'));
