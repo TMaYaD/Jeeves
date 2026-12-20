@@ -123,6 +123,16 @@ void main() {
       await rig.scan();
       expect((await rig.openAlarms()).map((a) => a.kind), [IntegrityAlarmKind.authorChainGap.code]);
     });
+
+    test('a scan held by a gap is not a successful scan', () async {
+      final rig = await FilesRig.open();
+      await rig.write([rig.change(1)], using: rig.writer(rollBytes: 1));
+      expect(await rig.scan(), isTrue);
+      await rig.write([rig.change(2, entity: 1), rig.change(3, entity: 2)],
+          using: rig.writer(rollBytes: 1));
+      rig.segment(2).deleteSync();
+      expect(await rig.scan(), isFalse);
+    });
   });
 
   test('the own-file rollback of a reader is separate from a peer\'s', () async {

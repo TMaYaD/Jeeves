@@ -99,13 +99,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // the vault's offer and the account's offer are both withdrawn, and
           // while the vault is on it is not offered.
           final folderPlatformAvailable = ref.watch(folderPlatformProvider).isAvailable;
+          // The binding is read only where folder sync can exist at all. Until
+          // it is read the answer is not known, as the vault's setting is not.
+          final bindingState = ref.watch(folderBindingActiveProvider);
           final folderOffer = folderSyncOfferFor(
             gate: gate,
             platformAvailable: folderPlatformAvailable,
-            // The binding is read only where folder sync can exist at all.
-            folderOn: folderPlatformAvailable &&
-                (ref.watch(folderBindingActiveProvider).asData?.value ?? false),
-            vaultKnown: vaultKnown,
+            folderOn: folderPlatformAvailable && (bindingState.asData?.value ?? false),
+            vaultKnown: vaultKnown && (!folderPlatformAvailable || bindingState.hasValue),
             vaultOn: vaultOn,
           );
           final folderOn = folderOffer == FolderSyncOffer.manage;

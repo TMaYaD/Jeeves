@@ -214,7 +214,9 @@ class FolderReader {
     if (chained > 0 && !halted) {
       await alarms.resolve(IntegrityAlarmKind.authorChainGap, memberId);
     }
-    return true;
+    // An alarm that halted the scan leaves records unread: partial progress is
+    // kept, but the scan is not a success.
+    return !halted;
   }
 
   /// Whether the file at the cursor is still what the reader read. Raises

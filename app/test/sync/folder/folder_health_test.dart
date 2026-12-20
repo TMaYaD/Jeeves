@@ -203,6 +203,12 @@ void main() {
   test('a turned-off binding says local only again', () async {
     await bindFolder(active: false);
     await raise(IntegrityAlarmKind.segmentRolledBack);
+    // Folder health has resolved before `localOnly` is accepted, so an inactive
+    // binding wrongly counted would show as an error rather than the loading
+    // fallback.
+    final keepAlive = container.listen(folderSyncRowsProvider, (_, _) {});
+    addTearDown(keepAlive.close);
+    expect(await container.read(folderSyncRowsProvider.future), isNull);
     await indication(SyncStatus.localOnly);
   });
 

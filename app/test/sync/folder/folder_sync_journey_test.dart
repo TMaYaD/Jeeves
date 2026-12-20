@@ -41,8 +41,8 @@ Future<({Directory directory, FolderDevice a, FolderDevice b})> _pair() async {
   final directory = Directory.systemTemp.createTempSync('folder-sync-');
   addTearDown(() => directory.deleteSync(recursive: true));
   final a = await FolderDevice.open('a', directory);
-  final b = await FolderDevice.open('b', directory);
   addTearDown(a.close);
+  final b = await FolderDevice.open('b', directory);
   addTearDown(b.close);
   await a.bind();
   await b.bind();
@@ -106,10 +106,10 @@ void main() {
       final directory = Directory.systemTemp.createTempSync('folder-sync-');
       addTearDown(() => directory.deleteSync(recursive: true));
       final deviceA = HostDevice.open('a');
+      addTearDown(deviceA.close);
       await writeRowInEveryCollection(deviceA.domain);
       final a = await FolderDevice.open('a', directory, existing: deviceA);
       final b = await FolderDevice.open('b', directory);
-      addTearDown(a.close);
       addTearDown(b.close);
       await a.bind();
       await b.bind();
@@ -301,8 +301,8 @@ void main() {
       final directory = Directory.systemTemp.createTempSync('folder-sync-');
       addTearDown(() => directory.deleteSync(recursive: true));
       final a = await FolderDevice.open('a', directory);
-      final b = await FolderDevice.open('b', directory);
       addTearDown(a.close);
+      final b = await FolderDevice.open('b', directory);
       addTearDown(b.close);
       await a.bind();
       await b.bind();

@@ -99,6 +99,7 @@ class FolderSyncSetup {
             'This device has lost its key for this folder, so it cannot continue '
             'its changes there. Choose a new folder.');
       }
+      if (!await isEligible()) throw const FolderSyncRefusal(ineligibleRefusalMessage);
       await (database.update(database.folderSyncBindings)
             ..where((row) => row.folderId.equals(folderId)))
           .write(FolderSyncBindingsCompanion(
@@ -142,6 +143,7 @@ class FolderSyncSetup {
           'This folder already holds changes written by this device that this '
           'device cannot continue. Choose a new folder.');
     }
+    if (!await isEligible()) throw const FolderSyncRefusal(ineligibleRefusalMessage);
     await database.into(database.folderSyncBindings).insert(
           FolderSyncBindingsCompanion.insert(
             folderId: folderId,
@@ -299,6 +301,7 @@ class FolderSyncSetup {
       }
       return;
     }
+    if (!await isEligible()) throw const FolderSyncRefusal(ineligibleRefusalMessage);
     await database.into(database.folderPeers).insert(
           FolderPeersCompanion.insert(
             folderId: folderId,

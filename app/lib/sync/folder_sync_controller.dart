@@ -112,7 +112,15 @@ class FolderSyncController {
         deviceNodeIdHex: host.deviceNodeId,
         deviceLabel: label,
       );
-      await _attach(folderId, folder);
+      try {
+        await _attach(folderId, folder);
+        _attachNeedsRetry = false;
+      } on Object {
+        // The binding is saved and stays on; the next foreground or timer tick
+        // attaches it again, with the cursor and queued records kept.
+        _attachNeedsRetry = true;
+        rethrow;
+      }
     });
     onBindingChanged?.call();
   }
@@ -195,6 +203,12 @@ class FolderSyncController {
   }
 
   Future<void> _attach(String folderId, SegmentFolder folder) async {
+    // A plugin still attached from an earlier attempt is stopped first, so the
+    // host's registration and `_plugin` always name the same one.
+    if (_plugin != null) {
+      _plugin = null;
+      await host.detach(opLogFolderPluginId);
+    }
     final plugin = OpLogFolderPlugin(
       database: database,
       folder: folder,
