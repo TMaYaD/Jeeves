@@ -82,6 +82,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
 
   String? _deviceNodeId;
   bool _reconcileRetryRequired = false;
+
+  /// Counts failed drain- or seed-triggered repairs. A remote reconcile that
+  /// started before one failed must not clear [_reconcileRetryRequired] on
+  /// return, or the failure's retry request is lost.
+  int _exclusiveRepairFailureCount = 0;
   Future<void> _drainTail = Future<void>.value();
   final Map<String, SyncPlugin> _plugins = <String, SyncPlugin>{};
   final Map<String, Future<void>> _deliveryTails = <String, Future<void>>{};
@@ -204,6 +209,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
         } on Object catch (error) {
           debugPrint('sync host: exclusive-link repair failed, will retry — $error');
           _reconcileRetryRequired = true;
+          _exclusiveRepairFailureCount++;
         }
       } while (_exclusivePassRequested);
     } finally {
@@ -412,9 +418,12 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// failure and re-arming — the passes detect from durable state, so a retry is
   /// safe (the rule `SyncClient._reconcileProjected` follows).
   Future<void> _reconcileProjected(Set<String> groups) async {
+    final failureCountBefore = _exclusiveRepairFailureCount;
     try {
       await reconciler.reconcile(groups, force: _reconcileRetryRequired);
-      _reconcileRetryRequired = false;
+      if (_exclusiveRepairFailureCount == failureCountBefore) {
+        _reconcileRetryRequired = false;
+      }
     } on Object {
       _reconcileRetryRequired = true;
     }
