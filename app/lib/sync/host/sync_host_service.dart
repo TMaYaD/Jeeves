@@ -177,9 +177,21 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // The pass runs after the serialised drain, never inside it: its removal
     // writes through the capture, which drains again, and a drain waiting on
     // the tail it is part of would never finish.
-    return run.then((linksChanged) async {
-      if (linksChanged) await _resolveExclusiveLinks();
+    // A drain that projected links and then failed on a later row still owes
+    // the pass: the signal is kept in [_exclusiveRepairPending], and the drain
+    // error is rethrown unchanged after the repair.
+    return run.then<void>((_) => _repairIfPending(), onError: (Object error, StackTrace stack) async {
+      await _repairIfPending();
+      Error.throwWithStackTrace(error, stack);
     });
+  }
+
+  bool _exclusiveRepairPending = false;
+
+  Future<void> _repairIfPending() async {
+    if (!_exclusiveRepairPending) return;
+    _exclusiveRepairPending = false;
+    await _resolveExclusiveLinks();
   }
 
   bool _exclusivePassRunning = false;
@@ -288,6 +300,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // recorded and not handed over.
     await _handUnauthoredToBridge();
     if (merged.isNotEmpty) _deliverInBackground();
+    if (linksChanged) _exclusiveRepairPending = true;
     if (storageError != null) throw storageError;
     return linksChanged;
   }
@@ -401,14 +414,15 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       final highest = change.highestClock;
       if (highest != null) _clock.receive(highest);
     }
-    if (touched.isNotEmpty) {
+    // An armed retry runs on any apply, even one that merged nothing.
+    if (touched.isNotEmpty || _reconcileRetryRequired) {
       try {
         final groups = await projector.project(touched);
         await _reconcileProjected(groups);
       } on Object catch (error) {
         storageError ??= error;
       }
-      _deliverInBackground();
+      if (touched.isNotEmpty) _deliverInBackground();
     }
     if (storageError != null) throw storageError;
     return refused;
