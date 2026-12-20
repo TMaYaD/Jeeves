@@ -75,7 +75,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     storeDirectory =
-        await Directory.systemTemp.createTemp('sublist-frequency-');
+        await Directory.systemTemp.createTemp('two-sublists-');
     db =
         GtdDatabase(NativeDatabase(File('${storeDirectory.path}/review.sqlite')));
     container = ProviderContainer(overrides: [
@@ -181,8 +181,12 @@ void main() {
   }
 
   /// Walks the Someday/Maybe step past the Outcome it shows, and returns the
-  /// titles the step held, in the order it held them.
-  Future<List<String>> walkSomedayStep(WidgetTester tester) async {
+  /// titles the step held, in the order it held them. [listNameShown] collects
+  /// the text of each card's rendered list-name row, keyed by Outcome id.
+  Future<List<String>> walkSomedayStep(
+    WidgetTester tester,
+    Map<String, String> listNameShown,
+  ) async {
     final titles = <String>[];
     for (var attempt = 0; attempt < 60; attempt++) {
       final nav = container.read(periodicReviewProvider).somedayNav;
@@ -194,6 +198,11 @@ void main() {
         await settleWithRealAsync(tester);
       }
       titles.add(current.title);
+      final row = find.byKey(Key('someday-list-name_${current.id}'));
+      final text = find.descendant(of: row, matching: find.byType(Text));
+      if (text.evaluate().isNotEmpty) {
+        listNameShown[current.id] = tester.widget<Text>(text.first).data ?? '';
+      }
       final skip = find.byKey(const Key('periodic_review_skip'));
       if (skip.evaluate().isEmpty) {
         await settleWithRealAsync(tester);
@@ -218,11 +227,11 @@ void main() {
       await crossToNextStep(tester);
     }
 
-    final titles = await walkSomedayStep(tester);
+    final listNameShown = <String, String>{};
+    final titles = await walkSomedayStep(tester, listNameShown);
 
     expect(titles, ['Read the atlas'], reason: 'the Outcome is shown once');
-    expect(
-        container.read(periodicReviewProvider).somedaySublistNames['atlas'],
-        'Books, Trips');
+    expect(listNameShown['atlas'], 'Books, Trips',
+        reason: 'the card names both Sublists');
   });
 }

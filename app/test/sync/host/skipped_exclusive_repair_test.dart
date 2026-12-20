@@ -57,7 +57,7 @@ void main() {
   for (final type in ['project', 'sublist']) {
     group(type, () {
       test(
-          'a link still in the outbox is repaired when the outbox drains, '
+          'a link revived by the outbox drain is repaired when it drains, '
           'without another pull', () async {
         final device = HostDevice.open('skipped-$type');
         addTearDown(device.close);
@@ -68,19 +68,17 @@ void main() {
         final b = await device.domain.tagDao.findOrCreateTag('B', type, _user);
 
         // B is assigned while the host is not draining: its link waits in the
-        // outbox, so merge state has no clock for it.
+        // outbox. A peer then files the Outcome under A, later than our
+        // assignment, and the pass removes B — locally only, because capture
+        // is detached, so the removal reaches no outbox.
         device.capture.detach();
         device.wall.advance();
         await _assign(device, type, b);
-        // A peer files the Outcome under A, later than our assignment.
         await _applyPeerLink(device, a, 10000);
-        expect(
-          (await device.domain.tagDao.outcomesWithMultipleLinksOfType(type))
-              .keys,
-          [_outcome],
-          reason: 'the pass skipped the Outcome: the link to B has no clock',
-        );
 
+        // Attaching drains B's assignment, which merges and revives the link
+        // the repair removed: two links again, with no incoming op to run the
+        // pass. The drain must run it.
         device.capture.attach(host);
         await host.drain().timeout(const Duration(seconds: 30),
             onTimeout: () => fail('the drain deadlocked on its own repair'));
