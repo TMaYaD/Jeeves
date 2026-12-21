@@ -143,20 +143,20 @@ Strictly follow Semantic Versioning.
 
 ## Creating GitHub Issues
 
-All issues must follow the project's issue template (`.github/ISSUE_TEMPLATE/`).
-The GitHub UI enforces this on humans; agents creating issues via the API must
-match it manually.
+All issues must follow one of the project's issue templates
+(`.github/ISSUE_TEMPLATE/`). The GitHub UI enforces this on humans; agents
+creating issues via the API must pick the matching template, use its section
+headings in order, and apply the label it sets.
 
-Required sections, in order:
+| Template | Label | Required sections, in order |
+|----------|-------|-----------------------------|
+| Feature | `feature` | **User Story** (`As a <persona>, I want <capability>, so I can <outcome>.`), **Scope**, **Acceptance Criteria** |
+| Bug | `bug` | **Steps to Reproduce**, **Expected Behaviour**, **Actual Behaviour**, **Environment**, **Acceptance Criteria** |
+| Chore | `chore` | **Motivation**, **Scope**, **Acceptance Criteria** |
+| Refactor | `tech-debt` | **Current Shape**, **Target Shape**, **Scope**, **Behaviour Preserved** |
 
-- **User Story** — `As a <persona>, I want <capability>, so I can <outcome>.`
-- **Scope** — bullet list of what's in scope.
-- **Acceptance Criteria** — checkbox list of testable conditions.
-
-Optional sections (include when they add value):
-
-- **Out of Scope** — what is explicitly NOT covered.
-- **Related** — linked issues, PRs, docs, proposals.
+Optional: **Related** on every template, **Out of Scope** on all but Bug.
+A refactor that has to change behaviour is a Feature or a Bug.
 
 Do not open issues that skip the required sections.
 

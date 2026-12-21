@@ -1,0 +1,46 @@
+name: Chore
+description: Maintenance with no change to what the user sees — dependencies, CI, tooling, infra, docs.
+labels: ["chore"]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: Why this needs doing, and what it costs to leave it.
+      placeholder: "The Flutter pin is two minors behind; freezed stable needs Dart 3.13, so we ride -dev prereleases."
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Bullet list of what is in scope. Keep it concrete and bounded.
+      placeholder: |
+        - Bump the Flutter pin in .fvmrc
+        - Move freezed back to a stable release
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Checkbox list of verifiable conditions — how we'll know it's done.
+      placeholder: |
+        - [ ] CI is green on the new pin
+        - [ ] No -dev versions remain in pubspec.lock
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of Scope (optional)
+      description: Anything explicitly NOT covered by this issue.
+    validations:
+      required: false
+  - type: textarea
+    id: related
+    attributes:
+      label: Related (optional)
+      description: Linked issues, PRs, docs, or upstream releases.
+    validations:
+      required: false
