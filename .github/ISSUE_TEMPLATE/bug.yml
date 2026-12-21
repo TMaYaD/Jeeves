@@ -6,7 +6,12 @@ body:
     id: steps-to-reproduce
     attributes:
       label: Steps to Reproduce
-      description: Numbered steps from a known starting state. Someone else must be able to follow them and see the bug.
+      description: >-
+        Numbered steps from a known starting state. Someone else must be able to
+        follow them and see the bug. If it was found by reading the code rather
+        than by using the app (a race, a fault path), give the triggering
+        sequence instead: the order of events that leads to it, and say that it
+        was found in the code.
       placeholder: |
         1. Fresh install, sync off
         2. Capture "Buy milk" from the inbox
@@ -34,10 +39,19 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: App version or commit, platform and OS version, sync on/off.
+      description: >-
+        App version or commit, platform and OS version, sync on/off. For a bug
+        found in the code, the commit you read and the conditions it needs.
       placeholder: "v1.4.2 (abc1234), Android 15 on Pixel 8, sync on"
     validations:
       required: true
+  - type: textarea
+    id: cause
+    attributes:
+      label: Cause (optional)
+      description: Where the defect lives and the likely fix, if known.
+    validations:
+      required: false
   - type: textarea
     id: acceptance-criteria
     attributes:
