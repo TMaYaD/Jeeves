@@ -110,6 +110,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             vaultOn: vaultOn,
           );
           final folderOn = folderOffer == FolderSyncOffer.manage;
+          // The competing activations (vault folder, sign-in) are offered only
+          // once the binding has been read and found inactive where folder sync
+          // can exist. Loading or an error is not "off": an active binding whose
+          // read is pending must not let the person start the other plugin.
+          final competingOffersAllowed = !folderOn &&
+              (!folderPlatformAvailable ||
+                  (bindingState.asData != null && !bindingState.asData!.value));
           return ListView(
         children: [
           const SystemTrustSection(),
@@ -140,7 +147,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // The vault: one plugin at a time (#914). It is offered where the op
           // log's own door is not — a device that has not enrolled for the op
           // log — and it is not offered where there is no folder to pick.
-          if (!folderOn)
+          if (competingOffersAllowed)
             ..._vaultRows(
               context,
               ref,
@@ -148,7 +155,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               vaultSetting,
             ),
           if (folderOffer != FolderSyncOffer.none) _folderSyncTile(context, folderOffer),
-          if (!isAuthenticated && !folderOn) ...[
+          if (!isAuthenticated && competingOffersAllowed) ...[
             ListTile(
               key: const Key('sign_in_to_sync_tile'),
               leading: const Icon(Icons.cloud_upload_outlined,
