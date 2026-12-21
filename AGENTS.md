@@ -155,8 +155,14 @@ headings in order, and apply the label it sets.
 | Chore | `chore` | **Motivation**, **Scope**, **Acceptance Criteria** |
 | Refactor | `tech-debt` | **Current Shape**, **Target Shape**, **Scope**, **Behaviour Preserved** |
 
-Optional: **Related** on every template, **Out of Scope** on all but Bug.
-A refactor that has to change behaviour is a Feature or a Bug.
+Optional: **Related** on every template, **Out of Scope** on all but Bug,
+**Cause** on Bug. A refactor that has to change behaviour is a Feature or a Bug.
+
+- **Epics and `[Design]` issues use the Feature template.** An epic's User
+  Story is the outcome its children add up to; its Scope lists the child issues.
+- **A bug found by reading the code** gives the triggering sequence under Steps
+  to Reproduce, says it was found in the code, and names the commit read under
+  Environment. Never invent app steps nobody has run.
 
 Do not open issues that skip the required sections.
 

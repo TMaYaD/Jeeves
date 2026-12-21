@@ -5,8 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        For new user value. See #58 for a worked example. Broken behaviour is a
-        Bug; maintenance is a Chore; restructuring without behaviour change is a
+        For new user value, including epics and [Design] issues. See #58 for a
+        worked example. An epic's User Story is the outcome its children add up
+        to, and its Scope lists the child issues. Broken behaviour is a Bug;
+        maintenance is a Chore; restructuring without behaviour change is a
         Refactor.
   - type: textarea
     id: user-story
