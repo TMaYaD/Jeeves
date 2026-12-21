@@ -64,6 +64,10 @@ Future<_VaultDevice> _open(String label, Directory root, {String? folderName}) a
   final device = HostDevice.open(label);
   addTearDown(device.close);
   final host = await device.startHost();
+  // Runs before `device.close` (teardowns run last-in, first-out): a delivery
+  // still writing a page when the test ends must finish before the database
+  // closes and the folder is removed.
+  addTearDown(host.deliverAll);
   final directory = Directory('${root.path}/${folderName ?? label}')
     ..createSync(recursive: true);
   final plugin = VaultPlugin(folder: DirectoryVaultFolder(directory), sync: device.sync);
