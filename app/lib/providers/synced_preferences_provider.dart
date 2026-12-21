@@ -181,6 +181,25 @@ class SyncedPreferencesNotifier
     });
     ref.onDispose(sub.cancel);
 
+    // Rows can arrive under another user id after this build: a vault folder
+    // chosen on a fresh install restores the rows under the id that wrote
+    // them. Carry them into this user's copy as they arrive. The carry writes
+    // only this user's rows, so it does not trigger this stream again.
+    //
+    // The first emission is the rows already read above, which the carry at
+    // the top of this build has handled, so it is skipped.
+    final otherUsersSub =
+        dao.watchOtherUsersRows(userId).skip(1).listen((_) async {
+      if (!ref.mounted) return;
+      try {
+        await dao.carryNewestPreferencesInto(userId);
+      } catch (_) {
+        // The store closed or the provider was disposed mid-carry; the next
+        // build carries again.
+      }
+    });
+    ref.onDispose(otherUsersSub.cancel);
+
     return SyncedPreferences(decoded);
   }
 

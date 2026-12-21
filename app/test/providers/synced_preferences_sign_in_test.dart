@@ -125,6 +125,41 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  group('SyncedPreferences when rows arrive under another user id', () {
+    test(
+        'a row restored under an account id shows while the device is signed out',
+        () async {
+      final db = GtdDatabase(NativeDatabase.memory());
+      final container = _container(db);
+      addTearDown(container.dispose);
+      addTearDown(db.close);
+
+      // The provider has built, signed out, before the folder is chosen.
+      await container.read(syncedPreferencesProvider.future);
+      expect(container.read(currentUserIdProvider), _signedOutUserId);
+
+      // A vault restore writes the row under the id that wrote the page.
+      await db.userPreferencesDao.set(_accountId, _sprintDurationKey, '50');
+
+      await _waitUntil(
+        () async =>
+            container
+                .read(syncedPreferencesProvider)
+                .asData
+                ?.value
+                .get<int>(_sprintDurationKey) ==
+            50,
+        'the restored setting to show for the signed-out user',
+      );
+      expect(container.read(focusSettingsProvider).sprintDurationMinutes, 50);
+      // The account's own row keeps its identity.
+      expect(
+        await db.userPreferencesDao.get(_accountId, _sprintDurationKey),
+        '50',
+      );
+    });
+  });
+
   group('SyncedPreferences across a user-id change', () {
     test('a setting changed while signed out is still there after signing in',
         () async {
