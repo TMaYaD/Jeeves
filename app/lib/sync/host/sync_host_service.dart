@@ -838,6 +838,12 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// Waits for the seeding pass first, so the [snapshot] a plugin reads holds the
   /// whole local dataset. If the pass fails, attaching fails and no cursor is
   /// recorded.
+  ///
+  /// Callers run attach and detach for one plugin id one at a time. A detach that
+  /// arrives while this attach is still waiting for seeding finds nothing to stop,
+  /// and the cursor this attach then records outlives it, holding back pruning.
+  /// `FolderSyncController` and the vault's attachment each queue their lifecycle
+  /// for this reason.
   Future<void> attach(SyncPlugin plugin) async {
     await ensureMergeStateSeeded();
     _plugins[plugin.id] = plugin;
