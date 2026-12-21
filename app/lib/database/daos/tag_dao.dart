@@ -713,8 +713,16 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// column is derived deterministically from (todoId, tagId) via
   /// [todoTagIdFor] so repeated calls collapse onto one row instead of
   /// accumulating.
+  ///
+  /// A link names a Tag that exists: a Tag deleted before the write leaves
+  /// nothing to link, and nothing is written or sent to peers. This is the
+  /// rule [enforceSingleProject] follows.
   Future<void> assignTag(String todoId, String tagId, String userId) {
     return attachedDatabase.capturing(() async {
+      // The Tag is read inside the write's own transaction, so a Tag deleted
+      // between the caller's read and this write is refused here rather than
+      // linked as a row that points at nothing.
+      if (await _tagOfTypeOrNull(tagId) == null) return;
       await into(todoTags).insert(
         TodoTagsCompanion(
           id: Value(todoTagIdFor(todoId, tagId)),

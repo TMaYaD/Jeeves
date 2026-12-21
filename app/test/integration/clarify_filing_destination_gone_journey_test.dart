@@ -24,6 +24,10 @@ import 'package:jeeves/widgets/process_to_handlers.dart' show ProcessAction;
 import 'package:jeeves/widgets/project_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
+import 'package:jeeves/sync/domain_op_capture.dart'
+    show RecordingDomainOpCapture;
+
 import '../helpers/clarify_card.dart' show tapClarifyCardButton;
 import '../test_helpers.dart';
 
@@ -85,11 +89,16 @@ void main() {
 
   late GtdDatabase db;
   late _HoldHintWrite hintGate;
+  late RecordingDomainOpCapture opCapture;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     hintGate = _HoldHintWrite();
-    db = GtdDatabase(NativeDatabase.memory().interceptWith(hintGate));
+    opCapture = RecordingDomainOpCapture();
+    db = GtdDatabase(
+      NativeDatabase.memory().interceptWith(hintGate),
+      opCapture: opCapture,
+    );
   });
   tearDown(() {
     // A held write keeps its transaction open, so the gate opens before the
@@ -633,6 +642,69 @@ void main() {
       expect(routed, isEmpty, reason: 'nothing was routed');
       expect(await _real(tester, () => intentOfOutcome('o1')), 'next');
       expect(await _real(tester, () => sublistOfOutcome('o1')), 's1');
+    } finally {
+      await finish(tester);
+    }
+  });
+
+  testWidgets('a Folder hint deleted while the card is open is dropped, and '
+      'the Outcome is made with no Folder', (tester) async {
+    await insertCapture();
+    await insertTag('folder-a', 'project');
+    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await pumpCaptureClarifyCard(tester, height: 3000);
+    try {
+      // The Folder is deleted while the card is open — a sync from another
+      // Device does it. The card's draft still names it.
+      await _real(tester, () => db.tagDao.deleteTag('folder-a'));
+
+      await tapClarifyCardButton(tester, 'Next Action');
+      await _settle(tester);
+      await tester.tap(find.text('Save'));
+      await _settle(tester);
+
+      final outcomeId = await _real(tester, outcomeMintedFromCapture);
+      expect(
+        await _real(tester, () => foldersOfOutcome(outcomeId)),
+        isEmpty,
+        reason: 'the Outcome is made with no Folder',
+      );
+      expect(
+        opCapture
+            .forCollection(todoTagsCollection)
+            .where((op) => op.fields['tag_id'] == 'folder-a'),
+        isEmpty,
+        reason: 'no op names the Folder that has gone',
+      );
+    } finally {
+      await finish(tester);
+    }
+  });
+
+  testWidgets('a live Folder hint still files the new Outcome in it',
+      (tester) async {
+    await insertCapture();
+    await insertTag('folder-a', 'project');
+    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await pumpCaptureClarifyCard(tester, height: 3000);
+    try {
+      await tapClarifyCardButton(tester, 'Next Action');
+      await _settle(tester);
+      await tester.tap(find.text('Save'));
+      await _settle(tester);
+
+      final outcomeId = await _real(tester, outcomeMintedFromCapture);
+      expect(
+        await _real(tester, () => foldersOfOutcome(outcomeId)),
+        {'folder-a'},
+      );
+      expect(
+        opCapture
+            .forCollection(todoTagsCollection)
+            .where((op) => op.fields['tag_id'] == 'folder-a'),
+        hasLength(1),
+        reason: 'the link travels to the peers',
+      );
     } finally {
       await finish(tester);
     }

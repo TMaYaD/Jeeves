@@ -513,10 +513,16 @@ void main() {
 
       // The revival half. The junction entity was tombstoned, so re-assigning
       // the same pair has to bring the row back on both devices rather than
-      // losing to the tombstone. The merged-away tag row itself is gone — the
-      // junction is dangling by the same tolerance the TimeLog case above
-      // relies on, and it is the junction entity's revival being asserted.
+      // losing to the tombstone. A link names a Tag that exists (#1428), so
+      // the Tag comes back first — the merged-away Tag row is gone, and a
+      // link to a Tag that is not there is not written at all.
       a.clock.advance(1000);
+      await a.domain.tagDao.upsertTag(TagsCompanion(
+        id: Value(tagId),
+        name: const Value('errand'),
+        type: const Value('context'),
+        userId: Value(_userId),
+      ));
       await a.domain.tagDao.assignTag(id, tagId, _userId);
       await workspace.syncAll();
       for (final device in [a, b]) {
