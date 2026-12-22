@@ -117,9 +117,27 @@ class TaskStatusRow extends ConsumerWidget {
       currentFollowUpDate: followUpDateOf(currentAction),
     );
     if (picked == null) return;
-    await notifier.routeToWaitingFor(picked.people, followUp: picked.followUp);
+    // The picker has closed by the time the route is written, so nothing on
+    // screen is left to report a write that fails here: an uncaught failure
+    // would lose the chosen Person and date without a word. Say the save did
+    // not land, as the routing bar does; the Outcome is left as it was, so
+    // the user can choose again.
+    try {
+      await notifier.routeToWaitingFor(picked.people, followUp: picked.followUp);
+    } catch (e) {
+      debugPrint('TaskStatusRow: routing to Waiting For failed: $e');
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text(_kWriteFailedMessage)),
+      );
+    }
   }
 }
+
+/// Shown when the Waiting For route fails to save. The routing bar's words for
+/// a write that did not land, so every Waiting For route reports a failure the
+/// same way.
+const _kWriteFailedMessage = 'Operation failed. Please try again.';
 
 /// What the status sheet hands back to the row that opened it.
 ///

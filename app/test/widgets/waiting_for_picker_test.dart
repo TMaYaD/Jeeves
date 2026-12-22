@@ -222,8 +222,14 @@ void main() {
       ));
       await _openPicker(tester);
 
-      expect(find.byKey(const Key('follow-up-from')), findsOneWidget);
-      expect(find.textContaining('Follow up from '), findsOneWidget);
+      // The row carries the date the Outcome already had, not just any date.
+      final row = find.byKey(const Key('follow-up-from'));
+      expect(row, findsOneWidget);
+      final localizations = MaterialLocalizations.of(tester.element(row));
+      expect(
+        find.text('Follow up from ${localizations.formatShortMonthDay(existing)}'),
+        findsOneWidget,
+      );
 
       // The date the Outcome already carried is left alone, so the result
       // carries no change.

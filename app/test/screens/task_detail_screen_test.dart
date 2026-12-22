@@ -576,6 +576,85 @@ void main() {
         DateTime(today.year, today.month, today.day),
       );
     });
+
+    testWidgets('the picker opens on the follow-up date the Outcome carries',
+        (tester) async {
+      await _insertAt(db, id: 'wf6', title: 'Chase the invoice');
+      await seedCurrentAction(db,
+          outcomeId: 'wf6', text: 'Chase', userId: _userId);
+      final day = DateTime(2026, 12, 24);
+      await db.actionDao
+          .setTimeContext('action-wf6', TimeContext.create(fromDate: day));
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf6',
+          initialTodo: (await db.todoDao.getTodo('wf6'))!,
+          personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf6');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      // The row starts from the date the current Action already carries, not
+      // from an empty one.
+      final row = find.byKey(const Key('follow-up-from'));
+      expect(row, findsOneWidget);
+      final localizations = MaterialLocalizations.of(tester.element(row));
+      expect(
+        find.text('Follow up from ${localizations.formatShortMonthDay(day)}'),
+        findsOneWidget,
+      );
+
+      // Clearing it and confirming takes the date off the Action.
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final action = await db.actionDao.getCurrentAction('wf6');
+      expect(action, isNotNull);
+      expect(TimeContext.tryParse(action!.timeContext)?.fromDate, isNull);
+    });
+
+    testWidgets('a Waiting For save that fails says so and changes nothing',
+        (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf7', title: 'Chase the invoice', intent: 'maybe');
+      final alice = await seedAlice();
+      // Every write to the Outcome fails from here on.
+      await db.customStatement(
+          'CREATE TRIGGER todos_route_fails BEFORE UPDATE ON todos '
+          "BEGIN SELECT RAISE(ABORT, 'todos is unwritable'); END");
+
+      final (widget, router) = _buildScreen(db, 'wf7',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf7');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      // The picker has closed by the time the route is written, so the row
+      // has to be the one that says the save did not land.
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+
+      // Nothing was written: the Outcome is still on Someday, waiting on
+      // nobody.
+      final after = (await db.todoDao.getTodo('wf7'))!;
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf7'), isEmpty);
+    });
     // -------------------------------------------------------------------------
     // Ad-hoc engagement (issue #180, D1): the task detail screen carries a
     // "Start focus" affordance that works without an open FocusSession —

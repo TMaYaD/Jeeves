@@ -20,8 +20,7 @@ import 'person_tag_picker.dart';
 /// Asks who the Outcome(s) will wait on, for a route to Waiting For.
 ///
 /// [currentPeople] are the People already on the Outcome; they are listed and
-/// pre-ticked, so a Person the user did not mean to drop stays dropped only
-/// when they untick it.
+/// pre-ticked, so a Person is dropped only when the user unticks them.
 ///
 /// [currentFollowUpDate] is the follow-up date the Outcome's current Action
 /// already carries; the row starts from it, so an unchanged date is reported
