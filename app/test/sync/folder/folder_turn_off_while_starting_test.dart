@@ -1,0 +1,136 @@
+/// Turning folder sync off while the plugin is still starting: nothing is written
+/// to the folder, nothing is read from it, and the cut-short start reports no error.
+///
+/// Two real devices — both stores, real DAOs, real host — sharing one real
+/// temporary directory. Device B's start is held at an eligibility answer, and
+/// Turn Off lands there.
+@TestOn('!browser')
+library;
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
+
+import '../host/host_harness.dart';
+import 'folder_harness.dart';
+
+const String _userId = 'folder-turn-off-user';
+const String _outcomeA = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
+const String _outcomeB = '4a3e2d5f-6b7c-4d9e-8f01-2b3c4d5e6f70';
+
+Future<List<String>> _todoIds(HostDevice device) async {
+  final rows = await device.domain.customSelect('SELECT id FROM todos ORDER BY id').get();
+  return [for (final row in rows) row.data['id']! as String];
+}
+
+typedef _Gate = ({Completer<void> reached, Completer<void> release});
+
+_Gate _gate() => (reached: Completer<void>(), release: Completer<void>());
+
+class _Rig {
+  _Rig(this.directory, this.a, this.b, this.before);
+
+  final Directory directory;
+  final FolderDevice a;
+  final FolderDevice b;
+
+  /// B's files in the folder before B starts.
+  final Map<String, Uint8List> before;
+
+  void expectNothingWrittenOrRead() {
+    final after = snapshotOps(directory, member: b.memberId);
+    expect(after.keys.toSet(), before.keys.toSet(), reason: 'B wrote no new file');
+    for (final path in before.keys) {
+      expect(after[path], before[path], reason: '$path is unchanged');
+    }
+  }
+
+  Future<void> expectAOutcomeNotTakenIn() async =>
+      expect(await _todoIds(b.device), isNot(contains(_outcomeA)));
+}
+
+/// A has written its snapshot to the folder; B is paired and has its own outcome
+/// but has not started.
+Future<_Rig> _setUp() async {
+  final directory = Directory.systemTemp.createTempSync('folder-turn-off-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final a = await FolderDevice.open('a', directory);
+  addTearDown(a.close);
+  final b = await FolderDevice.open('b', directory);
+  addTearDown(b.close);
+  await a.bind();
+  await b.bind();
+  await a.pairWith(b);
+  await b.pairWith(a);
+  await a.attach();
+  await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'From A', userId: _userId);
+  await a.host.deliverAll();
+  await b.device.domain.todoDao.insertOutcome(id: _outcomeB, title: 'From B', userId: _userId);
+  return _Rig(directory, a, b, snapshotOps(directory, member: b.memberId));
+}
+
+void main() {
+  group('the plugin on its own', () {
+    test('turning off after start-up has read the binding writes nothing and reads nothing',
+        () async {
+      final rig = await _setUp();
+      final b = rig.b;
+      final gate = _gate();
+      // Call 0 is start()'s first eligibility answer, asked before the binding is read.
+      b.armEligibilityHook((call) async {
+        if (call != 0) return;
+        gate.reached.complete();
+        await gate.release.future;
+      });
+
+      final attaching = b.attach();
+      await gate.reached.future;
+      await b.host.detach(opLogFolderPluginId, forgetCursor: true);
+      gate.release.complete();
+      await attaching;
+      await b.setup.unbind(b.folderId);
+
+      rig.expectNothingWrittenOrRead();
+      await rig.expectAOutcomeNotTakenIn();
+    });
+
+    test('turning off before start-up reads the binding ends the start quietly', () async {
+      final rig = await _setUp();
+      final b = rig.b;
+      final gate = _gate();
+      b.armEligibilityHook((call) async {
+        if (call != 0) return;
+        gate.reached.complete();
+        await gate.release.future;
+      });
+
+      final attaching = b.attach();
+      await gate.reached.future;
+      // The whole Turn Off, in the controller's order: detach, then unbind.
+      await b.host.detach(opLogFolderPluginId, forgetCursor: true);
+      await b.setup.unbind(b.folderId);
+      gate.release.complete();
+      await expectLater(attaching, completes);
+
+      expect(await b.host.cursorOf(opLogFolderPluginId), isNull);
+      rig.expectNothingWrittenOrRead();
+      await rig.expectAOutcomeNotTakenIn();
+    });
+
+    test('turning on normally still writes the snapshot and reads the paired device',
+        () async {
+      final rig = await _setUp();
+      final b = rig.b;
+
+      await b.attach();
+      addTearDown(() => b.host.detach(opLogFolderPluginId));
+
+      expect(snapshotOps(rig.directory, member: b.memberId).keys.toSet(),
+          isNot(rig.before.keys.toSet()));
+      expect(await _todoIds(b.device), contains(_outcomeA));
+    });
+  });
+}

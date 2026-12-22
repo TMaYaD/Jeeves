@@ -95,6 +95,9 @@ class OpLogFolderPlugin implements SyncPlugin {
     _host = host;
     final binding = await _binding();
     if (!binding.isActive) {
+      // Turned off while starting: stop() has already run, so this start ends
+      // quietly. Turning off on purpose is not a failure.
+      if (_stopped) return;
       throw const FolderSyncRefusal('Folder sync is turned off for this folder.');
     }
     final signer = await readFolderSigner(keyStore, folderId);
@@ -124,8 +127,10 @@ class OpLogFolderPlugin implements SyncPlugin {
       nowMs: nowMs,
       mayProceed: _mayProceed,
     );
-    _stopped = false;
     await _locked(() async {
+      // Turned off before the first pass began: stop() found the lock idle and
+      // returned, so nothing may be written or read now.
+      if (_stopped) return;
       // The eligibility check again, before the first write: enrolling can finish
       // while this device is starting, and a signed-in device writes nothing.
       await _refuseIfIneligible();
