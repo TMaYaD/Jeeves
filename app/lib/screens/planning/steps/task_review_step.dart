@@ -105,6 +105,10 @@ class TaskReviewStep extends ConsumerWidget {
     return OutcomeReviewCard(
       key: ValueKey(task.id),
       todo: task,
+      // The Person the Outcome waits on, as chips — the same way the Weekly
+      // Review's Waiting For step shows them. The banner keeps naming them
+      // too; the chip is what makes the two ceremonies agree.
+      personTags: personTags,
       banner: OutcomeReviewBanner(
         icon: badgeIcon,
         text: badgeText,
