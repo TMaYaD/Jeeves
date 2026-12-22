@@ -6,6 +6,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/envelope.dart'
@@ -59,6 +61,20 @@ Future<Hlc?> _tombstoneOf(StackPhone phone, String entityId) async {
     row.read<int>('counter'),
     row.read<String>('member_id_hex'),
   );
+}
+
+/// The value the merge state holds for a field, as it was reduced.
+Future<Object?> _reducedField(
+    StackPhone phone, String entityId, String field) async {
+  final row = await phone.syncStore
+      .customSelect(
+        'SELECT value_json FROM reduced_fields '
+        "WHERE collection = 'todos' AND entity_id = ? AND field = ?",
+        variables: [Variable<String>(entityId), Variable<String>(field)],
+      )
+      .getSingleOrNull();
+  if (row == null) return null;
+  return jsonDecode(row.read<String>('value_json'));
 }
 
 /// The op the log holds that carries the removal of [entityId].
@@ -332,6 +348,77 @@ void main() {
     expect(await witness.activate(), SyncActivation.active);
     expect(await _tombstoneOf(witness, _deletedId), deletionClock,
         reason: 'the removal reached the log at the clock it was made at');
+  });
+
+  test('a removal re-asserted at a link clock reaches the log at that clock',
+      () async {
+    final phone = await phoneNamed('A');
+    await phone.enrolAsFirstDevice(passphrase: _passphrase);
+    expect(await phone.activate(), SyncActivation.active);
+    await insert(phone, _editedId, _userId);
+    await flush(phone);
+    // The clock of a link asserted on this device while nobody was signed in.
+    // A removal re-asserted at that clock is about the link, so it travels at
+    // that clock and not at a fresh one.
+    final linkClock = Hlc(clock.nowMs, 0, phone.host!.deviceNodeId);
+
+    await runSignedOutUpload(
+      readChanges: () async => [
+        Change(
+          collection: 'todos',
+          entityId: _editedId,
+          tombstone: linkClock,
+        ),
+      ],
+      mintClock: phone.host!.clockForMember(phone.stack.identity.memberIdHex).send,
+      gtdClient: phone.stack.defaultClient,
+      preferencesClient: await phone.preferencesClient,
+      userId: _userId,
+    );
+    await flush(phone);
+
+    final removal = _removalOpFor(server, _editedId);
+    expect(removal, isNotNull, reason: 'the removal reached the log');
+    final payload =
+        OpPayload.decode(parseBody(splitEnvelope(removal!.envelope).body));
+    expect(payload.tombstoneHlc, linkClock,
+        reason: 'the removal travels at the clock of the link it removes, whole '
+            '— wall time, counter and the device node id');
+  });
+
+  test('a write made after a signed-out deletion survives the merge', () async {
+    final phone = await signedOutPhone();
+    // The deletion, made while nobody was signed in: clocked under the device.
+    clock.advance(1000);
+    await phone.domain.todoDao.deleteOutcome(_editedId);
+    final deletionClock = await _deviceTombstoneClock(phone, _editedId);
+    expect(deletionClock, isNotNull,
+        reason: 'a deletion made signed out is clocked under the device');
+
+    // A peer that enrolled after the fact holds the Outcome, and writes to it
+    // after the deletion was made.
+    final witness = await phoneNamed('B');
+    await witness.enrolWithPassphrase(_passphrase);
+    expect(await witness.activate(), SyncActivation.active);
+    clock.advance(1000);
+    await witness.domain.todoDao
+        .updateFields(_editedId, title: 'Edited remotely');
+    await flush(witness);
+
+    expect(await phone.activate(), SyncActivation.active);
+    await flush(phone);
+
+    final reloaded = await phoneNamed('C');
+    await reloaded.enrolWithPassphrase(_passphrase);
+    expect(await reloaded.activate(), SyncActivation.active);
+
+    for (final device in [phone, witness, reloaded]) {
+      expect(await _tombstoneOf(device, _editedId), deletionClock,
+          reason: 'the removal reaches every device at the clock it was made '
+              'at');
+      expect(await _reducedField(device, _editedId, 'title'), 'Edited remotely',
+          reason: 'a write made after the removal wins the merge against it');
+    }
   });
 
   test('an Outcome another device deleted is not revived by a signed-out edit',
