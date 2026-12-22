@@ -2970,7 +2970,7 @@ void main() {
       expect(energyShown(tester), 'low');
     });
 
-    testWidgets('an estimate stored off the chips selects none and is kept',
+    testWidgets('an estimate stored off the chips selects it and is kept',
         (tester) async {
       await _insertInboxTodo(db, id: 't');
       await db.todoDao.updateFields('t', timeEstimate: 45);
@@ -2984,19 +2984,19 @@ void main() {
       feed.add(todo);
       await _pumpFrames(tester, frames: 5);
 
-      // 45 is not one of the options, so no chip is selected.
+      // 45 is not one of the presets, so the picker draws a chip for it, and
+      // that chip is the chosen one (#1504).
       expect(
         tester
             .widget<ClarifyEstimatePicker>(find.byType(ClarifyEstimatePicker))
             .selectedMinutes,
         45,
       );
-      expect(
-        tester
-            .widgetList<ClarifyEstimateChip>(find.byType(ClarifyEstimateChip))
-            .any((chip) => chip.selected),
-        isFalse,
-      );
+      final chosen = tester
+          .widgetList<ClarifyEstimateChip>(find.byType(ClarifyEstimateChip))
+          .where((chip) => chip.selected)
+          .map((chip) => chip.label);
+      expect(chosen, ['45m']);
 
       // Opening and closing the picker without a tap keeps the value.
       await tester.pumpWidget(const SizedBox());

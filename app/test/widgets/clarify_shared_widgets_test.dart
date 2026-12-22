@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/meta_chip.dart' show formatMinutesLabel;
+import 'package:jeeves/widgets/timeboxed_glyph.dart';
 
 void main() {
   testWidgets('estimate picker selects and clears the same option', (
@@ -154,6 +155,364 @@ void main() {
       );
       expect(tester.takeException(), isNull,
           reason: 'the seven options overflow at $scale× text');
+    }
+  });
+
+  testWidgets('an estimate that is not a preset shows as the chosen one', (
+    tester,
+  ) async {
+    int? selected = 45;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => ClarifyEstimatePicker(
+              selectedMinutes: selected,
+              onSelect: (minutes) => setState(() => selected = minutes),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // The seven presets and the stored estimate.
+    expect(find.byType(ClarifyEstimateChip), findsNWidgets(8));
+
+    // The stored estimate sits among the presets, in order.
+    final chip = find.widgetWithText(ClarifyEstimateChip, '45m');
+    expect(chip, findsOneWidget);
+    expect(
+      tester.getRect(chip).left,
+      greaterThan(
+        tester.getRect(find.widgetWithText(ClarifyEstimateChip, '30m')).right,
+      ),
+      reason: '45m comes after 30m',
+    );
+    expect(
+      tester.getRect(chip).right,
+      lessThan(
+        tester.getRect(find.widgetWithText(ClarifyEstimateChip, '1h')).left,
+      ),
+      reason: '45m comes before 1h',
+    );
+
+    // It is the only chosen chip, so the estimate reads as set.
+    final chosen = tester
+        .widgetList<ClarifyEstimateChip>(find.byType(ClarifyEstimateChip))
+        .where((chip) => chip.selected)
+        .map((chip) => chip.label);
+    expect(chosen, ['45m']);
+  });
+
+  testWidgets('the stored estimate is cleared by a tap and replaced by a '
+      'preset', (tester) async {
+    int? selected = 45;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => ClarifyEstimatePicker(
+              selectedMinutes: selected,
+              onSelect: (minutes) => setState(() => selected = minutes),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Tapping the chosen estimate clears it, as tapping any chosen option
+    // does, and the extra chip goes with the value.
+    await tester.tap(find.text('45m'));
+    await tester.pumpAndSettle();
+    expect(selected, isNull, reason: 'tapping the chosen estimate clears it');
+    expect(
+      find.byType(ClarifyEstimateChip),
+      findsNWidgets(7),
+      reason: 'the extra chip goes with the value',
+    );
+
+    // A preset replaces it, and there is no extra chip any more.
+    await tester.tap(find.text('30m'));
+    await tester.pumpAndSettle();
+    expect(selected, 30);
+    expect(find.byType(ClarifyEstimateChip), findsNWidgets(7));
+  });
+
+  testWidgets('an estimate off the ladder shows as the chosen one too', (
+    tester,
+  ) async {
+    int? selected = 25;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => ClarifyEstimatePicker(
+              selectedMinutes: selected,
+              onSelect: (minutes) => setState(() => selected = minutes),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final chip = find.widgetWithText(ClarifyEstimateChip, '25m');
+    expect(chip, findsOneWidget);
+    expect(
+      tester.getRect(chip).left,
+      greaterThan(
+        tester.getRect(find.widgetWithText(ClarifyEstimateChip, '10m')).right,
+      ),
+      reason: '25m comes after 10m',
+    );
+    expect(
+      tester.getRect(chip).right,
+      lessThan(
+        tester.getRect(find.widgetWithText(ClarifyEstimateChip, '30m')).left,
+      ),
+      reason: '25m comes before 30m',
+    );
+    final chosen = tester
+        .widgetList<ClarifyEstimateChip>(find.byType(ClarifyEstimateChip))
+        .where((chip) => chip.selected)
+        .map((chip) => chip.label);
+    expect(chosen, ['25m']);
+  });
+
+  testWidgets('a preset estimate draws no extra chip', (tester) async {
+    int? selected = 60;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => ClarifyEstimatePicker(
+              selectedMinutes: selected,
+              onSelect: (minutes) => setState(() => selected = minutes),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(ClarifyEstimateChip), findsNWidgets(7));
+  });
+
+  testWidgets('the eight estimate options share one row at 320dp', (
+    tester,
+  ) async {
+    const labels = ['2m', '10m', '30m', '1h', '2h', '4h', '8h', '9h 30m'];
+
+    for (final scale in [1.0, 2.0]) {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              // The picker sits in a column, as it does on every real
+              // surface, so the chips are laid out at their own height rather
+              // than stretched to the height of the screen.
+              child: Column(
+                children: [
+                  ClarifyEstimatePicker(
+                    selectedMinutes: 570,
+                    onSelect: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double? top;
+      var left = -1.0;
+      double? height;
+      for (final label in labels) {
+        final rect = tester.getRect(
+          find.widgetWithText(ClarifyEstimateChip, label),
+        );
+        if (top != null) {
+          expect(rect.top, top,
+              reason: '$label shares the row of the options before it '
+                  'at $scale× text');
+        }
+        expect(rect.left, greaterThan(left),
+            reason: '$label comes after the option before it at $scale× text');
+        if (height != null) {
+          expect(rect.height, height,
+              reason: '$label is as tall as the option before it at '
+                  '$scale× text');
+        }
+        top = rect.top;
+        left = rect.left;
+        height = rect.height;
+      }
+      expect(height, isNotNull, reason: 'the chips were measured');
+      expect(height!, lessThan(80),
+          reason: 'the chips are laid out at their own height, not stretched '
+              'to the height of the screen, at $scale× text');
+      for (final label in labels) {
+        final chip = tester.getRect(
+          find.widgetWithText(ClarifyEstimateChip, label),
+        );
+        final text = tester.getRect(find.text(label));
+        expect(text.center.dy, closeTo(chip.center.dy, 0.5),
+            reason: '$label sits in the middle of its chip at $scale× text');
+      }
+      expect(
+        tester
+            .getRect(find.widgetWithText(ClarifyEstimateChip, '9h 30m'))
+            .right,
+        lessThanOrEqualTo(304),
+        reason: 'the row stays inside the 16dp margins at $scale× text',
+      );
+      expect(tester.takeException(), isNull,
+          reason: 'the eight options overflow at $scale× text');
+    }
+  });
+
+  testWidgets('a Timeboxed estimate is marked on its chip', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClarifyEstimatePicker(
+            selectedMinutes: 45,
+            timeboxed: true,
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    // One mark, and it is on the chosen chip.
+    expect(find.byType(TimeboxedGlyph), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ClarifyEstimateChip, '45m'),
+        matching: find.byType(TimeboxedGlyph),
+      ),
+      findsOneWidget,
+    );
+
+    // A reader is told that the estimate is a limit.
+    final semantics = tester.getSemantics(
+      find.bySemanticsLabel('45m, Timeboxed'),
+    );
+    expect(semantics.label, '45m, Timeboxed');
+    handle.dispose();
+  });
+
+  testWidgets('no estimate means no Timeboxed mark', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClarifyEstimatePicker(
+            selectedMinutes: null,
+            timeboxed: true,
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(TimeboxedGlyph), findsNothing);
+  });
+
+  testWidgets('an estimate that is not a limit carries no Timeboxed mark', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClarifyEstimatePicker(
+            selectedMinutes: 30,
+            timeboxed: false,
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(TimeboxedGlyph), findsNothing);
+  });
+
+  testWidgets('the eight estimate options share one row at 320dp when one is '
+      'a limit', (tester) async {
+    const labels = ['2m', '10m', '30m', '1h', '2h', '4h', '8h', '9h 30m'];
+
+    for (final scale in [1.0, 2.0]) {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                children: [
+                  ClarifyEstimatePicker(
+                    selectedMinutes: 570,
+                    timeboxed: true,
+                    onSelect: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double? top;
+      var left = -1.0;
+      double? height;
+      for (final label in labels) {
+        final rect = tester.getRect(
+          find.widgetWithText(ClarifyEstimateChip, label),
+        );
+        if (top != null) {
+          expect(rect.top, top,
+              reason: '$label shares the row of the options before it '
+                  'at $scale× text');
+        }
+        expect(rect.left, greaterThan(left),
+            reason: '$label comes after the option before it at $scale× text');
+        if (height != null) {
+          expect(rect.height, height,
+              reason: '$label is as tall as the option before it at '
+                  '$scale× text');
+        }
+        top = rect.top;
+        left = rect.left;
+        height = rect.height;
+      }
+      expect(height, isNotNull, reason: 'the chips were measured');
+      expect(
+        find.byType(TimeboxedGlyph),
+        findsOneWidget,
+        reason: 'the chosen estimate carries the mark',
+      );
+      expect(tester.takeException(), isNull,
+          reason: 'the eight options overflow at $scale× text');
     }
   });
 
@@ -453,6 +812,48 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(chosen, 'low');
+    });
+
+    testWidgets('estimate: the focus stays on the estimate when the extra '
+        'chip goes', (tester) async {
+      int? chosen = 45;
+      await pump(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => ClarifyEstimatePicker(
+            selectedMinutes: chosen,
+            onSelect: (value) => setState(() => chosen = value),
+          ),
+        ),
+      );
+
+      // Tab to the 1h option: 2m, 10m, 30m, 45m, 1h.
+      for (final label in ['2m', '10m', '30m', '45m', '1h']) {
+        await tab(tester);
+        expect(
+          find.descendant(of: option(label), matching: ring()),
+          findsOneWidget,
+          reason: 'Tab reaches $label',
+        );
+      }
+
+      // Enter chooses 1h. The stored 45m is one of the presets now, so the
+      // extra chip that held it goes.
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(chosen, 60, reason: 'Enter chooses the focused estimate');
+
+      // The focus stays on the 1h option, which moved along the row when
+      // the extra chip left it.
+      expect(
+        find.descendant(of: option('1h'), matching: ring()),
+        findsOneWidget,
+        reason: 'the focus stays on the same estimate',
+      );
+
+      // Enter again clears the estimate it just chose, rather than choosing
+      // the estimate that took the extra chip's place.
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(chosen, isNull, reason: 'Enter clears the focused estimate');
     });
   });
 }

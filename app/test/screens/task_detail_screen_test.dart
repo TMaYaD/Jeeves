@@ -1495,7 +1495,8 @@ void main() {
         findsOneWidget,
       );
 
-      // The sheet offers no chip for it: 45 is not one of the options.
+      // The sheet offers a chip for it: the stored 45m is the chosen one
+      // (#1504).
       final rowFinder = find.byKey(Key('planned_action_$rowId'));
       await tester.ensureVisible(rowFinder);
       await tester.pumpAndSettle();
@@ -1512,8 +1513,9 @@ void main() {
             ),
           )
           .where((chip) => chip.selected)
-          .length;
-      expect(selected, 0);
+          .map((chip) => chip.label)
+          .toList();
+      expect(selected, ['45m']);
 
       // Dismissing the sheet changes nothing.
       await tester.binding.handlePopRoute();
