@@ -127,13 +127,13 @@ void main() {
     setUp(() => db = _openInMemory());
     tearDown(() async => db.close());
 
-    testWidgets('tapping "Next Action…" opens NextActionDialog',
+    testWidgets('tapping "Set next action…" opens NextActionDialog',
         (tester) async {
       await _insertWaitingForTodo(db, id: 'wf1');
       await _enterStep(tester, db);
 
-      expect(find.text('Next Action…'), findsOneWidget);
-      await tester.tap(find.text('Next Action…'));
+      expect(find.text('Set next action…'), findsOneWidget);
+      await tester.tap(find.text('Set next action…'));
       await tester.pumpAndSettle();
 
       expect(find.byType(NextActionDialog), findsOneWidget);
@@ -145,7 +145,7 @@ void main() {
       await _insertWaitingForTodo(db, id: 'wf1');
       final container = await _enterStep(tester, db);
 
-      await tester.tap(find.text('Next Action…'));
+      await tester.tap(find.text('Set next action…'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(
@@ -185,7 +185,7 @@ void main() {
       await _insertWaitingForTodo(db, id: 'wf1', title: 'Chase the invoice');
       final container = await _enterStep(tester, db);
 
-      await tester.tap(find.text('Next Action…'));
+      await tester.tap(find.text('Set next action…'));
       await tester.pumpAndSettle();
       // Save without typing anything — the title stands in as the action.
       await tester.tap(find.text('Save'));
@@ -221,7 +221,7 @@ void main() {
       await _insertWaitingForTodo(db, id: 'wf1');
       final container = await _enterStep(tester, db);
 
-      await tester.tap(find.text('Next Action…'));
+      await tester.tap(find.text('Set next action…'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();

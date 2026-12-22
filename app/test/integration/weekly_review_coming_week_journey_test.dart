@@ -285,7 +285,7 @@ void main() {
 
       // The line is plain text: it names the day, it does not book it.
       await _expectNoTapTarget(tester);
-      expect(find.text('Keep'), findsOneWidget);
+      expect(find.text('Still relevant'), findsOneWidget);
       expect(find.text('Re-clarify…'), findsOneWidget);
 
       // The second card: a one-time time, with no window name.
@@ -447,7 +447,7 @@ void main() {
 
 /// Taps the Keep action, which advances the step's cursor to the next item.
 Future<void> _tapKeep(WidgetTester tester) async {
-  final keep = find.text('Keep');
+  final keep = find.text('Still relevant');
   await tester.ensureVisible(keep);
   await tester.tap(keep);
   // Keep writes to the store, and the cursor advances once the write has

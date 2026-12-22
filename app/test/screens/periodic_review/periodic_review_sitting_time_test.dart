@@ -121,7 +121,7 @@ void main() {
   Future<void> reachSummary(WidgetTester tester) async {
     await tapKey(tester, const Key('periodic_review_next_step'));
     await tapKey(tester, const Key('periodic_review_next_step'));
-    await tapText(tester, 'Keep');
+    await tapText(tester, 'Still relevant');
     await tapKey(tester, const Key('periodic_review_next_step'));
     await tapKey(tester, const Key('periodic_review_next_step'));
   }
