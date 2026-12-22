@@ -103,8 +103,10 @@ class GuidedDeferQuestion extends StatelessWidget {
     required this.onSomeday,
   });
 
-  /// The clock reading the date picker's bounds are counted from.
-  final DateTime now;
+  /// Reads the clock when the date picker opens, so the bounds are counted
+  /// from the day the picker opens on and not from the day the screen was
+  /// built.
+  final DateTime Function() now;
 
   final DateTime planningDay;
   final ValueChanged<DateTime> onDate;
@@ -113,6 +115,7 @@ class GuidedDeferQuestion extends StatelessWidget {
   // SCAFFOLD(#1384): no "Later today" row on S6. Remove when #1384 lands.
 
   Future<void> _pickDate(BuildContext context) async {
+    final now = this.now();
     final today = DateTime(now.year, now.month, now.day);
     final picked = await pickFutureDay(
       context,

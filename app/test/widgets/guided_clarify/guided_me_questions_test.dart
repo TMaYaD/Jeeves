@@ -59,6 +59,7 @@ void main() {
   Future<ProviderContainer> mountAtRightNow(
     WidgetTester tester, {
     DateTime? now,
+    DateTime Function()? clock,
     String? dayEnergy,
     Random? random,
   }) async {
@@ -98,7 +99,7 @@ void main() {
       overrides: [
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(
-          () => now ?? DateTime(2026, 12, 17, 12),
+          clock ?? () => now ?? DateTime(2026, 12, 17, 12),
         ),
       ],
     );
@@ -196,6 +197,25 @@ void main() {
         .toList();
     expect(find.text('Select date'), findsOneWidget,
         reason: 'dialog texts: $texts');
+  });
+
+  testWidgets('S6 "Pick a date" counts from the day the picker opens', (
+    tester,
+  ) async {
+    // The screen is built late on 17 December and the picker is opened after
+    // midnight: the bounds start on 18 December, not on the day the screen was
+    // built.
+    var now = DateTime(2026, 12, 17, 23);
+    await mountAtRightNow(tester, clock: () => now);
+    await tester.tap(find.byKey(const Key('guided_when_later')));
+    await tester.pump();
+    now = DateTime(2026, 12, 18, 0, 30);
+    await tester.tap(find.byKey(const Key('guided_defer_pick')));
+    await tester.pumpAndSettle();
+    final dialog =
+        tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(dialog.firstDate, DateTime(2026, 12, 18));
+    expect(dialog.lastDate, DateTime(2027, 12, 18));
   });
 
   testWidgets('S6 Someday skips S9 and files to Someday', (tester) async {

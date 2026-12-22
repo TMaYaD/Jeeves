@@ -143,8 +143,10 @@ class GuidedFollowUpQuestion extends StatelessWidget {
 
   final String quote;
 
-  /// The clock reading the date picker's bounds are counted from.
-  final DateTime now;
+  /// Reads the clock when the date picker opens, so the bounds are counted
+  /// from the day the picker opens on and not from the day the screen was
+  /// built.
+  final DateTime Function() now;
 
   final DateTime planningDay;
 
@@ -152,6 +154,7 @@ class GuidedFollowUpQuestion extends StatelessWidget {
   final ValueChanged<DateTime?> onAnswer;
 
   Future<void> _pickDate(BuildContext context) async {
+    final now = this.now();
     final today = DateTime(now.year, now.month, now.day);
     final picked = await pickFutureDay(
       context,

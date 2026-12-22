@@ -41,6 +41,7 @@ void main() {
       who: GuidedWho.someoneElse,
     ),
     DateTime? now,
+    DateTime Function()? clock,
   }) async {
     final ts = DateTime.now();
     await db.captureDao.insertCapture(
@@ -73,7 +74,7 @@ void main() {
       overrides: [
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(
-          () => now ?? DateTime(2026, 12, 17, 12),
+          clock ?? () => now ?? DateTime(2026, 12, 17, 12),
         ),
       ],
     );
@@ -208,6 +209,33 @@ void main() {
         .toList();
     expect(find.text('Select date'), findsOneWidget,
         reason: 'dialog texts: $texts');
+  });
+
+  testWidgets('S13 "Pick a date" counts from the day the picker opens', (
+    tester,
+  ) async {
+    // The screen is built late on 17 December and the picker is opened after
+    // midnight: the bounds start on 18 December, not on the day the screen was
+    // built.
+    var now = DateTime(2026, 12, 17, 23);
+    await mountAtWho(
+      tester,
+      at: GuidedQuestion.followUp,
+      answers: const GuidedClarifyAnswers(
+        outcome: 'Quote received',
+        nextAction: 'Ask for a quote',
+        who: GuidedWho.someoneElse,
+        personTagIds: ['p1'],
+      ),
+      clock: () => now,
+    );
+    now = DateTime(2026, 12, 18, 0, 30);
+    await tester.tap(find.byKey(const Key('guided_follow_up_pick')));
+    await tester.pumpAndSettle();
+    final dialog =
+        tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(dialog.firstDate, DateTime(2026, 12, 18));
+    expect(dialog.lastDate, DateTime(2027, 12, 18));
   });
 
   testWidgets("Don't remind me answers with no date", (tester) async {
