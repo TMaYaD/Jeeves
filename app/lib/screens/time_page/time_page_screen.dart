@@ -7,6 +7,7 @@ import '../../providers/time_page_provider.dart';
 import '../../widgets/active_filter_bar.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
+import '../place_page/place_page_screen.dart' show PlaceMarker;
 
 /// What Jeeves says when nothing carries a time. One of the pool is picked at
 /// random, so the app does not repeat itself.
@@ -170,8 +171,12 @@ class _GroupHeader extends StatelessWidget {
   }
 }
 
-/// The marker under a row's title: when the Outcome can be done, or when its
+/// The marker under a row's title: where the Outcome stands, or when its
 /// time opens. The glyph and the words carry it, never a colour.
+///
+/// "On Next" and "Elsewhere" are the Places page's own marker, so the two
+/// pages cannot drift apart; the clock is this page's, for an Outcome whose
+/// time is closed.
 class _TimeMarker extends StatelessWidget {
   const _TimeMarker({required this.row});
 
@@ -179,16 +184,19 @@ class _TimeMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (row.isOnNext) return const PlaceMarker(isOnNext: true);
+    final opensMarker = row.opensMarker;
+    if (opensMarker == null) return const PlaceMarker(isOnNext: false);
     return Row(
       children: [
-        Icon(
-          row.isOnNext ? Icons.check_circle_outline : Icons.schedule_outlined,
+        const Icon(
+          Icons.schedule_outlined,
           size: 14,
-          color: const Color(0xFF9CA3AF),
+          color: Color(0xFF9CA3AF),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 4),
         Text(
-          row.marker,
+          opensMarker,
           style: const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
         ),
       ],

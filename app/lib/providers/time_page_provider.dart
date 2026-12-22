@@ -5,17 +5,21 @@ import '../database/gtd_database.dart' show Todo;
 import '../models/action_place_and_time_window.dart';
 import '../models/time_context.dart';
 import 'clock_provider.dart';
-import 'gtd_lists_provider.dart' show nextBeforeHidingProvider;
+import 'gtd_lists_provider.dart' show nextBeforeHidingProvider, nextProvider;
 import 'place_hours_provider.dart';
 import 'time_context_provider.dart';
 import 'time_window_provider.dart';
 
-/// One Outcome on the time page, with the marker that says when it can be
-/// done: "On Next" when its time is satisfied now, otherwise when it opens.
+/// One Outcome on the time page, with the marker that says where it stands.
+///
+/// [isOnNext] is the Next list's own answer. [opensMarker] says when the time
+/// opens, and is null while the time is open now: an Outcome whose time is
+/// open but which Next hides because the user is away from its Place is
+/// neither on Next nor waiting for a time.
 typedef TimePageRow = ({
   Todo todo,
   bool isOnNext,
-  String marker,
+  String? opensMarker,
 });
 
 /// A group of Outcomes that share a time: one named window, or the one-time
@@ -34,9 +38,16 @@ typedef TimePageGroup = ({
 /// The list is read **before** the time hides anything, so an Outcome whose
 /// window is closed is here rather than gone: the page is where the user sees
 /// what the clock is holding back.
+///
+/// Whether a row is on Next is the Next list's own answer (#1515), as it is
+/// on the Places page: Next hides by where the user is as well as by the
+/// time, and a row must not say "On Next" about an Outcome Next is hiding.
+/// When the time is open and Next hides the Outcome, the row says where it
+/// stands ("Elsewhere"); when the time is closed, it says when it opens.
 final timePageGroupsProvider =
     Provider<AsyncValue<List<TimePageGroup>>>((ref) {
   final next = ref.watch(nextBeforeHidingProvider);
+  final onNext = ref.watch(nextProvider);
   final windows = ref.watch(currentTimeWindowsProvider);
   final contexts = ref.watch(currentTimeContextsProvider);
   final placeHours = ref.watch(currentPlaceHoursProvider);
@@ -45,11 +56,18 @@ final timePageGroupsProvider =
   ref.watch(timeWindowBoundaryTickProvider);
   ref.watch(timeContextBoundaryTickProvider);
   final now = ref.watch(clockProvider)();
+  // Until the Next list has answered, no row may be called hidden by its
+  // Place: every open row would read as "Elsewhere" for that moment.
+  if (!onNext.hasValue && !onNext.hasError) return const AsyncLoading();
+  final onNextIds = {
+    for (final todo in onNext.value ?? const <Todo>[]) todo.id,
+  };
   return next.whenData((todos) => _grouped(
         todos,
         windows.value ?? const <String, ActionTimeWindow>{},
         contexts.value ?? const <String, TimeContext>{},
         placeHours,
+        onNextIds,
         now,
       ));
 });
@@ -65,6 +83,7 @@ List<TimePageGroup> _grouped(
   Map<String, ActionTimeWindow> windows,
   Map<String, TimeContext> contexts,
   Map<String, ActionPlaceHours> placeHours,
+  Set<String> onNextIds,
   DateTime now,
 ) {
   final byWindow = <String, List<TimePageRow>>{};
@@ -73,12 +92,12 @@ List<TimePageGroup> _grouped(
   for (final todo in todos) {
     final window = windows[todo.id];
     if (window != null) {
-      (byWindow[window.id] ??= []).add(_windowRow(todo, window, now));
+      (byWindow[window.id] ??= []).add(_windowRow(todo, window, onNextIds, now));
       continue;
     }
     final context = contexts[todo.id];
     if (context != null) {
-      oneTime.add(_contextRow(todo, context, now));
+      oneTime.add(_contextRow(todo, context, onNextIds, now));
       continue;
     }
     final place = placeHours[todo.id];
@@ -88,7 +107,7 @@ List<TimePageGroup> _grouped(
       if (existing == null) {
         byPlace[key] = (place.placeName, place.hours, []);
       }
-      byPlace[key]!.$3.add(_placeHoursRow(todo, place.hours, now));
+      byPlace[key]!.$3.add(_placeHoursRow(todo, place.hours, onNextIds, now));
     }
   }
 
@@ -135,62 +154,78 @@ List<TimePageGroup> _grouped(
 TimePageRow _windowRow(
   Todo todo,
   ActionTimeWindow window,
+  Set<String> onNextIds,
   DateTime now,
 ) {
+  final isOnNext = onNextIds.contains(todo.id);
   if (window.hours.isOpenAt(now)) {
-    return (todo: todo, isOnNext: true, marker: 'On Next');
+    return (todo: todo, isOnNext: isOnNext, opensMarker: null);
   }
   final next = window.hours.nextTransitionAfter(now);
   return (
     todo: todo,
-    isOnNext: false,
-    marker: next == null ? 'opens later' : 'opens ${_when(next, now)}',
+    isOnNext: isOnNext,
+    opensMarker: next == null ? 'opens later' : 'opens ${_when(next, now)}',
   );
 }
 
 /// A row for an Outcome whose current Action carries a one-time Time context.
-TimePageRow _contextRow(Todo todo, TimeContext context, DateTime now) {
+TimePageRow _contextRow(
+  Todo todo,
+  TimeContext context,
+  Set<String> onNextIds,
+  DateTime now,
+) {
+  final isOnNext = onNextIds.contains(todo.id);
   if (context.isSatisfiedAt(now)) {
-    return (todo: todo, isOnNext: true, marker: 'On Next');
+    return (todo: todo, isOnNext: isOnNext, opensMarker: null);
   }
   final today = DateTime(now.year, now.month, now.day);
   final from = context.fromDate;
   if (from != null && from.isAfter(today)) {
     return (
       todo: todo,
-      isOnNext: false,
-      marker: 'after ${_monthNames[from.month - 1]} ${from.day}',
+      isOnNext: isOnNext,
+      opensMarker: 'after ${_monthNames[from.month - 1]} ${from.day}',
     );
   }
   final next = context.nextTransitionAfter(now);
   if (next == null) {
-    return (todo: todo, isOnNext: false, marker: 'opens later');
+    return (todo: todo, isOnNext: isOnNext, opensMarker: 'opens later');
   }
   // A weekly window without hours is open for the whole day it names.
   if (context.startMinute == null) {
     return (
       todo: todo,
-      isOnNext: false,
-      marker: 'opens ${_dayNames[next.toLocal().weekday - 1]}',
+      isOnNext: isOnNext,
+      opensMarker: 'opens ${_dayNames[next.toLocal().weekday - 1]}',
     );
   }
   return (
     todo: todo,
-    isOnNext: false,
-    marker: 'opens ${_when(next, now)}',
+    isOnNext: isOnNext,
+    opensMarker: 'opens ${_when(next, now)}',
   );
 }
 
 /// A row for an Outcome whose place carries hours and the Action has no own time.
-TimePageRow _placeHoursRow(Todo todo, PlaceHours hours, DateTime now) {
+TimePageRow _placeHoursRow(
+  Todo todo,
+  PlaceHours hours,
+  Set<String> onNextIds,
+  DateTime now,
+) {
+  final isOnNext = onNextIds.contains(todo.id);
   if (hours.hours.isOpenAt(now, location: hours.location)) {
-    return (todo: todo, isOnNext: true, marker: 'On Next');
+    return (todo: todo, isOnNext: isOnNext, opensMarker: null);
   }
   final next = hours.hours.nextTransitionAfter(now, location: hours.location);
   return (
     todo: todo,
-    isOnNext: false,
-    marker: next == null ? 'opens later' : 'opens ${_whenOnLocation(next, now, hours.location)}',
+    isOnNext: isOnNext,
+    opensMarker: next == null
+        ? 'opens later'
+        : 'opens ${_whenOnLocation(next, now, hours.location)}',
   );
 }
 

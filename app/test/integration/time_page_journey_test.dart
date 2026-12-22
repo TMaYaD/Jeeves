@@ -18,14 +18,29 @@ import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
+import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
+import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
 import 'package:jeeves/screens/time_page/time_page_screen.dart';
 
+import '../helpers/fake_location_source.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
+
+/// The point of the Places the away Outcomes are at.
+const GeoPoint _place = (
+  latitudeDegrees: 52.3702,
+  longitudeDegrees: 4.8952,
+);
+
+/// A point about 50 km from it — nowhere near those Places.
+const GeoPoint _elsewhere = (
+  latitudeDegrees: 52.0800,
+  longitudeDegrees: 4.3000,
+);
 
 final _workHours = <int, DayHours>{
   for (var day = 1; day <= 5; day++)
@@ -79,22 +94,29 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   late GtdDatabase db;
+  late FakeLocationSource location;
   late ProviderContainer container;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
+    // No location unless a test says otherwise: nothing is hidden by place.
+    location = FakeLocationSource();
     // Wednesday 2026-11-11, 10:00: "Work hours" is open, "Store hours" is
     // not.
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
+      locationSourceProvider.overrideWithValue(location),
       clockProvider.overrideWith((ref) => () => DateTime(2026, 11, 11, 10)),
       nudgeBoundaryTickProvider.overrideWithValue(0),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
     ]);
   });
 
-  tearDown(() async => db.close());
+  tearDown(() async {
+    await location.dispose();
+    await db.close();
+  });
 
   testWidgets('every Outcome with a time is listed, hidden or not',
       (tester) async {
@@ -282,6 +304,105 @@ void main() {
 
       // The place is closed now (10:00 is before 11:00), so marker shows opening.
       expect(find.text('opens 11:00'), findsOneWidget);
+    } finally {
+      container.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
+  testWidgets(
+      'an Outcome at another Place is not marked On Next until the user arrives',
+      (tester) async {
+    // Two named Places at one point: one with no hours, one whose own hours
+    // are open now.
+    final placeId = await db.placeDao.createNamedPlace(
+      name: 'Hardware store',
+      latitudeDegrees: _place.latitudeDegrees,
+      longitudeDegrees: _place.longitudeDegrees,
+      radiusMeters: 150,
+      userId: _userId,
+    );
+    final hoursPlaceId = await db.placeDao.createNamedPlace(
+      name: 'Workshop',
+      latitudeDegrees: _place.latitudeDegrees,
+      longitudeDegrees: _place.longitudeDegrees,
+      radiusMeters: 150,
+      userId: _userId,
+    );
+    expect(placeId, isNotNull);
+    expect(hoursPlaceId, isNotNull);
+    await db.placeDao.setPlaceHours(
+      placeId: hoursPlaceId!,
+      hours: TimeWindowHours.create(_workHours),
+    );
+
+    final workId = await db.timeWindowDao.createTimeWindow(
+      name: 'Work hours',
+      hours: _workHours,
+      userId: _userId,
+    );
+    final storeId = await db.timeWindowDao.createTimeWindow(
+      name: 'Store hours',
+      hours: _storeHours,
+      userId: _userId,
+    );
+    expect(workId, isNotNull);
+    expect(storeId, isNotNull);
+
+    // Open now, at no Place: on Next wherever the user is.
+    final hereAction = await _seedOutcome(db, 'here');
+    await db.actionDao.setTimeWindow(hereAction, workId);
+    // Open now, at a Place the user is away from.
+    final awayOpenAction = await _seedOutcome(db, 'away-open');
+    await db.actionDao.setTimeWindow(awayOpenAction, workId);
+    await db.actionDao.setNamedPlace(awayOpenAction, placeId);
+    // Closed now, at the same Place: the time holds it back.
+    final awayClosedAction = await _seedOutcome(db, 'away-closed');
+    await db.actionDao.setTimeWindow(awayClosedAction, storeId);
+    await db.actionDao.setNamedPlace(awayClosedAction, placeId);
+    // No time of its own: the hours of its Place are open now.
+    final awayPlaceHoursAction = await _seedOutcome(db, 'away-place-hours');
+    await db.actionDao.setNamedPlace(awayPlaceHoursAction, hoursPlaceId);
+
+    // The user is 50 km away, and the phone lets Jeeves read where they are.
+    location.permissionState = LocationPermission.whileInUse;
+    location.freshPoint = _elsewhere;
+
+    final router = GoRouter(
+      initialLocation: '/time',
+      routes: [
+        GoRoute(path: '/time', builder: (_, _) => const TimePageScreen()),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // Away from the Places: only the Outcome with no Place is on Next. The
+      // two whose time is open are hidden by where the user is, so the page
+      // says where they stand; the closed one still says when it opens.
+      expect(find.text('On Next'), findsOneWidget);
+      expect(find.text('Elsewhere'), findsNWidgets(2));
+      expect(find.text('opens 11:00'), findsOneWidget);
+      expect(await _nextIds(tester, container), {'here'});
+
+      // The user arrives at the Place: the rows change without the page being
+      // reopened.
+      expect(location.calls, contains('whileOpen'));
+      location.moveTo(_place);
+      await _settle(tester);
+
+      expect(find.text('On Next'), findsNWidgets(3));
+      expect(find.text('Elsewhere'), findsNothing);
+      expect(find.text('opens 11:00'), findsOneWidget);
+      expect(await _nextIds(tester, container),
+          {'here', 'away-open', 'away-place-hours'});
     } finally {
       container.dispose();
       await tester.pumpWidget(const SizedBox.shrink());
