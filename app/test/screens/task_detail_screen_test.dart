@@ -326,9 +326,9 @@ void main() {
       await tester.tap(find.byKey(const Key('status_pill')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Next'), findsOneWidget);
+      expect(find.text('Next Action'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ListTile, 'Next'));
+      await tester.tap(find.widgetWithText(ListTile, 'Next Action'));
       await tester.pumpAndSettle();
       await drainRealAsync(tester);
       final updated = await db.todoDao.getTodo('maybe1');
@@ -343,7 +343,10 @@ void main() {
       await tester.tap(find.byKey(const Key('status_pill')));
       await tester.pumpAndSettle();
 
-      expect(find.descendant(of: find.byType(ListTile), matching: find.text('Next')), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byType(ListTile), matching: find.text('Next Action')),
+          findsNothing);
     });
 
     // -------------------------------------------------------------------------

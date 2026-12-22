@@ -1,11 +1,11 @@
-import 'package:flutter/material.dart' hide Intent;
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
-import '../models/intent.dart';
 import '../models/routing_kind.dart';
 import '../providers/task_detail_provider.dart';
 import 'person_tag_picker.dart';
+import 'routing_destination_style.dart';
 
 /// Tappable status pill for the task detail header.
 ///
@@ -84,11 +84,18 @@ class TaskStatusRow extends ConsumerWidget {
   }
 
   Color _dotColor(List<Tag> personTags) {
-    if (todo.intent == 'trash') return const Color(0xFFEF4444);
-    if (todo.doneAt != null) return const Color(0xFF6B7280);
-    if (todo.intent == 'maybe') return const Color(0xFFF59E0B);
-    if (personTags.isNotEmpty) return const Color(0xFFF59E0B);
-    return const Color(0xFF10B981);
+    // The dot carries the destination's colour — the same colour the routing
+    // bar and the bulk sheet draw that destination with.
+    final kind = todo.intent == 'trash'
+        ? RoutingKind.trash
+        : todo.doneAt != null
+            ? RoutingKind.done
+            : todo.intent == 'maybe'
+                ? RoutingKind.maybe
+                : personTags.isNotEmpty
+                    ? RoutingKind.waitingFor
+                    : RoutingKind.nextAction;
+    return kind.destinationStyle.color;
   }
 
   void _showStatusMenu(
@@ -121,6 +128,15 @@ class _StatusMenuSheet extends ConsumerWidget {
     final isMaybe = todo.intent == 'maybe';
     final isWaiting = personTags.isNotEmpty;
 
+    // Every destination tile reads the one routing-destination table, so the
+    // status menu names and draws a destination exactly as the routing bar
+    // and the bulk status sheet do.
+    final next = RoutingKind.nextAction.destinationStyle;
+    final waitingFor = RoutingKind.waitingFor.destinationStyle;
+    final someday = RoutingKind.maybe.destinationStyle;
+    final done = RoutingKind.done.destinationStyle;
+    final trash = RoutingKind.trash.destinationStyle;
+
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -141,9 +157,8 @@ class _StatusMenuSheet extends ConsumerWidget {
             // Next — only shown when currently waiting
             if (isWaiting)
               ListTile(
-                leading: const Icon(Icons.check_circle_outline,
-                    color: Color(0xFF10B981)),
-                title: const Text('Next'),
+                leading: Icon(next.icon, color: next.color),
+                title: Text(next.label),
                 onTap: () async {
                   Navigator.pop(context);
                   await notifier.clearAllPersonTags();
@@ -152,19 +167,17 @@ class _StatusMenuSheet extends ConsumerWidget {
             // Next — only shown when currently in Someday/Maybe
             if (isMaybe)
               ListTile(
-                leading: const Icon(Icons.check_circle_outline,
-                    color: Color(0xFF10B981)),
-                title: const Text('Next'),
+                leading: Icon(next.icon, color: next.color),
+                title: Text(next.label),
                 onTap: () async {
                   Navigator.pop(context);
-                  await notifier.setIntent(Intent.next);
+                  await notifier.routeTo(RoutingKind.nextAction);
                 },
               ),
             // Waiting For >
             ListTile(
-              leading: const Icon(Icons.hourglass_empty_outlined,
-                  color: Color(0xFFF59E0B)),
-              title: const Text('Waiting For ›'),
+              leading: Icon(waitingFor.icon, color: waitingFor.color),
+              title: Text('${waitingFor.label} ›'),
               onTap: () {
                 Navigator.pop(context);
                 showPersonTagPicker(
@@ -179,34 +192,31 @@ class _StatusMenuSheet extends ConsumerWidget {
             // Someday — not shown when already someday/done/trashed
             if (!isMaybe && !isDone && !isTrashed)
               ListTile(
-                leading: const Icon(Icons.wb_sunny_outlined,
-                    color: Color(0xFFF59E0B)),
-                title: const Text('Someday'),
+                leading: Icon(someday.icon, color: someday.color),
+                title: Text(someday.label),
                 onTap: () async {
                   Navigator.pop(context);
-                  await notifier.setIntent(Intent.maybe);
+                  await notifier.routeTo(RoutingKind.maybe);
                 },
               ),
             // Done — not shown when already done
             if (!isDone)
               ListTile(
-                leading: const Icon(Icons.task_alt,
-                    color: Color(0xFF10B981)),
-                title: const Text('Done'),
+                leading: Icon(done.icon, color: done.color),
+                title: Text(done.label),
                 onTap: () async {
                   Navigator.pop(context);
-                  await notifier.markDone();
+                  await notifier.routeTo(RoutingKind.done);
                 },
               ),
             // Trash — not shown when already trashed
             if (!isTrashed)
               ListTile(
-                leading:
-                    const Icon(Icons.delete_outline, color: Color(0xFFEF4444)),
-                title: const Text('Trash'),
+                leading: Icon(trash.icon, color: trash.color),
+                title: Text(trash.label),
                 onTap: () async {
                   Navigator.pop(context);
-                  await notifier.setIntent(Intent.trash);
+                  await notifier.routeTo(RoutingKind.trash);
                 },
               ),
             // Restore — a trashed Outcome chooses the Intent to return to
@@ -219,7 +229,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 title: const Text('Restore to Next'),
                 onTap: () async {
                   Navigator.pop(context);
-                  await notifier.restoreTo(RoutingKind.nextAction);
+                  await notifier.routeTo(RoutingKind.nextAction);
                 },
               ),
               ListTile(
@@ -227,7 +237,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 title: const Text('Restore to Someday/Maybe'),
                 onTap: () async {
                   Navigator.pop(context);
-                  await notifier.restoreTo(RoutingKind.maybe);
+                  await notifier.routeTo(RoutingKind.maybe);
                 },
               ),
             ] else if (isDone)
@@ -236,7 +246,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 title: const Text('Restore'),
                 onTap: () async {
                   Navigator.pop(context);
-                  await notifier.restoreTo(RoutingKind.nextAction);
+                  await notifier.routeTo(RoutingKind.nextAction);
                 },
               ),
           ],

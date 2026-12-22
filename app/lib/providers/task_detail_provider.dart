@@ -9,7 +9,6 @@ import '../models/action_draft.dart';
 import '../models/outcome_priority.dart';
 import '../models/place_area.dart';
 import '../models/time_context.dart';
-import '../models/intent.dart';
 import '../models/organising_outcome.dart';
 import '../models/routing_kind.dart';
 import 'auth_provider.dart';
@@ -620,17 +619,15 @@ class TaskDetailNotifier {
   Future<bool> abandonCurrentAction() =>
       _ifOutcomePresent(() => _db.actionDao.clearCurrentAction(_todoId));
 
-  Future<bool> markDone() =>
-      _ifOutcomePresent(() => _db.todoDao.markDone(_todoId));
-
-  Future<bool> setIntent(Intent intent) =>
-      _ifOutcomePresent(() => _db.todoDao.setIntent(_todoId, intent));
-
-  /// Restores a done or trashed Outcome to the Intent named by [to]
-  /// (`nextAction` or `maybe`) via [TodoDao.applyRouting]: sets the intent,
-  /// clears `done_at` (cleanup invariant), and stamps `last_clarified_at`.
+  /// Routes this Outcome to the destination named by [to] via
+  /// [TodoDao.applyRouting] — every status-menu route goes through here.
+  ///
+  /// One write path for every destination: the intent, the `done_at` cleanup
+  /// invariant and the `last_clarified_at` stamp land in the same transaction,
+  /// and the routing write notifies the views that read the Outcome. Done
+  /// terminates the current Action, as the routing path has always done.
   /// Person tags survive (orthogonality invariant).
-  Future<bool> restoreTo(RoutingKind to) =>
+  Future<bool> routeTo(RoutingKind to) =>
       _ifOutcomePresent(() => _db.todoDao.applyRouting(_todoId, to: to));
 
   /// Watch all tag associations for this todo (returns Drift [Tag] rows),

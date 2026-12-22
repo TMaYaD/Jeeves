@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_draft.dart';
-import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
@@ -96,9 +95,9 @@ void main() {
       expect(await notifier.addPlannedAction(const ActionDraft(text: 'Call')), isFalse);
 
       // The remaining writes behind the task detail sheets and dialogs (#781).
-      expect(await notifier.setIntent(Intent.maybe), isFalse);
-      expect(await notifier.markDone(), isFalse);
-      expect(await notifier.restoreTo(RoutingKind.nextAction), isFalse);
+      expect(await notifier.routeTo(RoutingKind.maybe), isFalse);
+      expect(await notifier.routeTo(RoutingKind.done), isFalse);
+      expect(await notifier.routeTo(RoutingKind.nextAction), isFalse);
       expect(await notifier.clearAllPersonTags(), isFalse);
       expect(await notifier.assignContextTag(contextTagId), isFalse);
       expect(await notifier.removeContextTag(contextTagId), isFalse);

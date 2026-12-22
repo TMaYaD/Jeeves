@@ -24,7 +24,9 @@ import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/widgets/outcome_multi_select.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:jeeves/widgets/routing_destination_style.dart';
+import 'package:jeeves/widgets/task_status_row.dart';
 
+import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
@@ -116,6 +118,39 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Inserts an Outcome and returns it.
+  Future<Todo> insertOutcome(
+    String id, {
+    String intent = 'next',
+    String title = 'Outcome o1',
+  }) async {
+    final now = DateTime.now();
+    await db.into(db.todos).insert(TodosCompanion(
+          id: Value(id),
+          title: Value(title),
+          intent: Value(intent),
+          userId: const Value(_userId),
+          createdAt: Value(now),
+          updatedAt: Value(now),
+        ));
+    return (await db.todoDao.getTodo(id))!;
+  }
+
+  /// Pumps the task detail status pill for [todo] and opens its menu.
+  Future<void> pumpStatusMenu(WidgetTester tester, Todo todo) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: MaterialApp(
+        home: Scaffold(
+          body: TaskStatusRow(todo: todo, tags: const <Tag>[]),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('status_pill')));
+    await tester.pumpAndSettle();
+  }
+
   Future<void> pumpBulkStatusSheet(WidgetTester tester) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
@@ -196,6 +231,123 @@ void main() {
         expect(icon!.color, style.color,
             reason: 'the $kind row draws the table\'s colour');
       }
+    });
+  });
+
+  group('the task detail status menu', () {
+    testWidgets('every destination reads the table', (tester) async {
+      // A Next Outcome offers Waiting For, Someday, Done and Trash; a Someday
+      // one adds Next Action. Together the menu covers all five.
+      final next = await insertOutcome('o1');
+      await pumpStatusMenu(tester, next);
+
+      for (final kind in const [
+        RoutingKind.waitingFor,
+        RoutingKind.maybe,
+        RoutingKind.done,
+        RoutingKind.trash,
+      ]) {
+        final style = kind.destinationStyle;
+        // Waiting For keeps its chevron; the rest are the bare name.
+        final label = kind == RoutingKind.waitingFor
+            ? '${style.label} ›'
+            : style.label;
+        final tile = find.widgetWithText(ListTile, label);
+        expect(tile, findsOneWidget,
+            reason: 'the menu has a row for $kind');
+
+        final icon = iconDrawing(iconsIn(tile), style.icon);
+        expect(icon, isNotNull,
+            reason: 'the $kind row draws the table\'s glyph');
+        expect(icon!.color, style.color,
+            reason: 'the $kind row draws the table\'s colour');
+      }
+
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      final someday = await insertOutcome('o2', intent: 'maybe');
+      await pumpStatusMenu(tester, someday);
+
+      final nextStyle = RoutingKind.nextAction.destinationStyle;
+      final nextTile = find.widgetWithText(ListTile, nextStyle.label);
+      expect(nextTile, findsOneWidget, reason: 'the menu offers Next Action');
+      final nextIcon = iconDrawing(iconsIn(nextTile), nextStyle.icon);
+      expect(nextIcon, isNotNull,
+          reason: 'the Next Action row draws the table\'s glyph');
+      expect(nextIcon!.color, nextStyle.color,
+          reason: 'the Next Action row draws the table\'s colour');
+    });
+
+    testWidgets('the pill dot carries the destination colour',
+        (tester) async {
+      final todo = await insertOutcome('o1');
+      await tester.pumpWidget(ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: TaskStatusRow(todo: todo, tags: const <Tag>[]),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final dot = tester.widget<DecoratedBox>(find.descendant(
+        of: find.byKey(const Key('status_pill')),
+        matching: find.byWidgetPredicate((w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).shape == BoxShape.circle),
+      ));
+      expect(
+        (dot.decoration as BoxDecoration).color,
+        RoutingKind.nextAction.destinationStyle.color,
+      );
+    });
+
+    testWidgets('Someday routes through applyRouting', (tester) async {
+      final todo = await insertOutcome('o1');
+      await pumpStatusMenu(tester, todo);
+
+      await tester.tap(find.widgetWithText(ListTile, 'Someday'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final updated = await db.todoDao.getTodo('o1');
+      expect(updated!.intent, 'maybe');
+    });
+
+    testWidgets('Trash routes through applyRouting', (tester) async {
+      final todo = await insertOutcome('o1');
+      await pumpStatusMenu(tester, todo);
+
+      await tester.tap(find.widgetWithText(ListTile, 'Trash'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final updated = await db.todoDao.getTodo('o1');
+      expect(updated!.intent, 'trash');
+    });
+
+    testWidgets('Done routes through applyRouting and ends the Action',
+        (tester) async {
+      final todo = await insertOutcome('o1');
+      await db.actionDao.setCurrentAction('o1', 'Do the thing',
+          now: DateTime.now());
+      await pumpStatusMenu(tester, todo);
+
+      await tester.tap(find.widgetWithText(ListTile, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final updated = await db.todoDao.getTodo('o1');
+      expect(updated!.doneAt, isNotNull);
+
+      final action = await db.actionDao.getCurrentAction('o1');
+      expect(action, isNull,
+          reason: 'the current Action is terminated, not left current');
+      final terminated = await db.actionDao.getTerminatedActions('o1');
+      expect(terminated.single.action.role, 'done');
     });
   });
 }
