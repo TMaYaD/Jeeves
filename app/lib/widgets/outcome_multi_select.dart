@@ -13,9 +13,10 @@ import '../providers/task_detail_provider.dart';
 import 'context_tag_picker.dart';
 import 'filing_report.dart';
 import 'outcome_row.dart';
-import 'person_tag_picker.dart';
+import 'person_tag_picker.dart' show PersonPickerResult;
 import 'project_picker.dart';
 import 'select_all_checkbox.dart';
+import 'waiting_for_picker.dart';
 
 /// An [OutcomeRow] that follows the list multi-select convention: out of
 /// selection mode a tap opens the Outcome and a long-press enters the mode with
@@ -347,11 +348,12 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     ),
   );
   if (choice == null || !context.mounted) return;
-  Set<String>? people;
+  PersonPickerResult? picked;
   if (choice == RoutingKind.waitingFor) {
-    people = await showPersonTagPicker(context,
-        assignedPersonTagIds: const {}, requireSelection: true);
-    if (people == null) return; // cancelled: nothing is written
+    // The one Waiting For picker: a Person is required, and the follow-up
+    // date is on offer.
+    picked = await showWaitingForPicker(context);
+    if (picked == null) return; // cancelled: nothing is written
     if (!context.mounted) return;
   }
   final dao = database.todoDao;
@@ -364,9 +366,10 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
       // pill reads the chosen status afterwards; the other routes keep them.
       personTagIds: switch (choice) {
         RoutingKind.nextAction => const <String>{},
-        RoutingKind.waitingFor => people,
+        RoutingKind.waitingFor => picked!.people,
         _ => null,
       },
+      followUp: picked?.followUp,
       userId: userId,
     );
   } on StalePersonSelectionException {

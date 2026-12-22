@@ -1884,13 +1884,23 @@ AND ${nextPersonArmSql('todos')}''';
   /// [applyRouting] instead would notify before the batch commits.
   ///
   /// Returns the ids the routing landed on.
+  ///
+  /// [followUp] puts a date to come back on the current Action of every
+  /// Outcome that lands, minting the Action from the title when there is
+  /// none — the same fallback the routing bar gets. Like [applyRouting], it
+  /// is only valid with [RoutingKind.waitingFor].
   Future<Set<String>> applyRoutingToOutcomes(
     Set<String> outcomeIds, {
     required RoutingKind to,
     Set<String>? personTagIds,
+    FollowUpChange? followUp,
     String? userId,
     DateTime? now,
   }) async {
+    if (followUp != null && to != RoutingKind.waitingFor) {
+      throw ArgumentError.value(
+          to, 'to', 'followUp is only valid for waitingFor');
+    }
     if (outcomeIds.isEmpty) return <String>{};
     final ts = (now ?? DateTime.now()).toUtc();
     final effects = _RoutingEffects();
@@ -1917,6 +1927,7 @@ AND ${nextPersonArmSql('todos')}''';
           ts: ts,
           effects: effects,
           personTagIds: personTagIds,
+          followUp: followUp,
           userId: userId,
         );
         if (landed) landedIds.add(id);

@@ -11,8 +11,10 @@ import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/daos/todo_dao.dart'
     show StalePersonSelectionException;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 
@@ -395,6 +397,52 @@ void main() {
       await expectLater(
         db.todoDao.applyRoutingToOutcomes({'a', 'b'},
             to: RoutingKind.waitingFor, personTagIds: {sam}, userId: null,
+            now: _bulkTs),
+        throwsArgumentError,
+      );
+
+      expect((await row('a')).intent, before.intent);
+      expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('a follow-up date lands on the current Action of every Outcome',
+        () async {
+      await seed(['a', 'b']);
+      // 'a' already has a current Action; 'b' is Actionless.
+      await seedCurrentAction(db, outcomeId: 'a', text: 'A', userId: _userId);
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+      final day = DateTime(2026, 7, 30);
+
+      final landed = await db.todoDao.applyRoutingToOutcomes({'a', 'b'},
+          to: RoutingKind.waitingFor,
+          personTagIds: {sam},
+          followUp: FollowUpChange.set(day),
+          userId: _userId,
+          now: _bulkTs);
+
+      expect(landed, {'a', 'b'});
+      for (final id in ['a', 'b']) {
+        final action = await db.actionDao.getCurrentAction(id);
+        expect(action, isNotNull, reason: id);
+        expect(TimeContext.tryParse(action!.timeContext)?.fromDate, day,
+            reason: id);
+      }
+      // The Actionless Outcome minted its Action from its title.
+      expect((await db.actionDao.getCurrentAction('b'))!.actionText, 'b');
+    });
+
+    test('a follow-up date with another destination is refused', () async {
+      await seed(['a']);
+      final before = await row('a');
+      capture.clear();
+
+      await expectLater(
+        db.todoDao.applyRoutingToOutcomes({'a'},
+            to: RoutingKind.maybe,
+            followUp: FollowUpChange.set(DateTime(2026, 7, 30)),
+            userId: _userId,
             now: _bulkTs),
         throwsArgumentError,
       );
