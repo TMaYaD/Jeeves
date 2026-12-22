@@ -49,6 +49,7 @@ import '../models/organising_outcome.dart';
 import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
+import '../models/timeboxed.dart';
 import '../providers/auth_provider.dart';
 import '../providers/clarify_mode_provider.dart';
 import '../providers/database_provider.dart';
@@ -930,6 +931,13 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       context,
       todoId,
       showPlaceAndTime: action != null,
+      // The limit is the Action's own estimate — that is what the limit is
+      // derived from — so the mark follows the Action, not the Outcome's
+      // mirror. The same rule Task detail and Peek read by.
+      timeboxed: isTimeboxedAction(
+        timeboxed: action?.timeboxed,
+        timeEstimate: action?.timeEstimate,
+      ),
     );
   }
 
@@ -977,6 +985,8 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           tags: hints,
           subject: CaptureSubject(capture: capture, draft: () => _draft(hints)),
           showPlaceAndTime: true,
+          // A Capture has no current Action, so there is no limit to show.
+          timeboxed: false,
         );
       },
     );
@@ -986,6 +996,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     BuildContext context,
     String todoId, {
     required bool showPlaceAndTime,
+    required bool timeboxed,
   }) {
     // See [_buildForCapture] for why reconciliation happens in the listener.
     ref.listen<AsyncValue<Todo?>>(taskDetailTodoProvider(todoId), (_, next) {
@@ -1028,6 +1039,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           tags: tags,
           subject: OutcomeSubject(todo),
           showPlaceAndTime: showPlaceAndTime,
+          timeboxed: timeboxed,
         );
       },
     );
@@ -1056,6 +1068,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     required List<Tag> tags,
     required ClarifySubject subject,
     required bool showPlaceAndTime,
+    required bool timeboxed,
   }) {
     // Tags are watched live so the pickers re-render on DB change; keeping a
     // local mirror would go stale across the async write. Person tags are
@@ -1236,6 +1249,10 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         const SizedBox(height: 8),
         ClarifyEstimatePicker(
           selectedMinutes: _timeEstimateMinutes.shown,
+          // The estimate is a limit when the Outcome's current Action says so
+          // — the mark is the same one Task detail and Peek put after the
+          // estimate, so the same Outcome reads the same on every surface.
+          timeboxed: timeboxed,
           onSelect: (newValue) => _pick(
             _timeEstimateMinutes,
             'time estimate',
