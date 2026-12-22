@@ -182,6 +182,12 @@ Future<void> _openReclarify(WidgetTester tester, _Scenario scenario) async {
   expect(find.byType(ClarifyCard), findsOneWidget);
 }
 
+/// Every estimate chip the card shows.
+Finder _chips() => find.descendant(
+      of: find.byType(ClarifyCard),
+      matching: find.byType(ClarifyEstimateChip),
+    );
+
 /// The estimate chip the card shows for [label].
 Finder _chip(String label) => find.descendant(
       of: find.byType(ClarifyCard),
@@ -250,6 +256,17 @@ void main() {
         tester.widget<ClarifyEstimateChip>(_chip('45m')).selected,
         isTrue,
         reason: 'the stored estimate is the chosen chip',
+      );
+
+      // And no other chip is chosen: the row reads one estimate, not two.
+      expect(
+        tester
+            .widgetList<ClarifyEstimateChip>(_chips())
+            .where((chip) => chip.selected)
+            .map((chip) => chip.label)
+            .toList(),
+        ['45m'],
+        reason: 'the stored estimate is the only chosen chip',
       );
 
       // And the mark says the estimate is a limit rather than a guess.
