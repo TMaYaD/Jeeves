@@ -242,7 +242,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
           // The shared DUE DATE field, as the clarify card and the New
           // Outcome form draw it: the date in the shared format, and a ×
           // that clears it.
-          trailing: ClarifyDueDateField(
+          below: ClarifyDueDateField(
             dueDate: _answers.dueDate,
             onPick: _pickDueDate,
             onClear: () => widget.onChanged(_answers.copyWith(dueDate: null)),
@@ -277,14 +277,15 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
 
   /// One optional row of S14.
   ///
-  /// [value] is what the row shows at its end; [trailing] replaces it with a
-  /// control of its own, as the Due date row's shared field. Exactly one of
-  /// the two is given.
+  /// The row shows [value] at its end, or `Add` while none is set. A row
+  /// that draws a control of its own passes it as [below] instead, and the
+  /// control sits under the label: at a phone's width a control at the row's
+  /// end leaves the label no room.
   Widget _row(
     String key,
     String label, {
     String? value,
-    Widget? trailing,
+    Widget? below,
     VoidCallback? onTap,
   }) {
     return Padding(
@@ -296,7 +297,8 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
           key: Key(key),
           leading: Icon(_rowIcon(label)),
           title: Text(label),
-          trailing: trailing ?? Text(value ?? 'Add'),
+          subtitle: below,
+          trailing: below == null ? Text(value ?? 'Add') : null,
           onTap: onTap,
         ),
       ),

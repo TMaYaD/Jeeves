@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,7 +25,14 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
-  setUpAll(configureSqliteForTests);
+  setUpAll(() async {
+    configureSqliteForTests();
+    // The app's own font. The default test font draws every glyph wider than
+    // Manrope does, so a row that fits in it says nothing about a phone.
+    final manrope = FontLoader('Manrope')
+      ..addFont(rootBundle.load('assets/fonts/Manrope-VariableFont_wght.ttf'));
+    await manrope.load();
+  });
 
   late GtdDatabase db;
   late ClarifyRetention retention;
@@ -36,10 +44,13 @@ void main() {
   });
   tearDown(() => db.close());
 
+  /// Mounts S14 at [size] logical pixels, with the OS text size [textScale].
   Future<void> mountAtFiling(
     WidgetTester tester,
-    GuidedClarifyAnswers answers,
-  ) async {
+    GuidedClarifyAnswers answers, {
+    Size size = const Size(900, 1800),
+    double textScale = 1.0,
+  }) async {
     final ts = DateTime.now();
     await db.captureDao.insertCapture(
       CapturesCompanion(
@@ -64,7 +75,7 @@ void main() {
         ],
       ),
     );
-    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     final container = ProviderContainer(
@@ -78,6 +89,14 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          // The app's font family, so text measures as it does on a phone.
+          theme: ThemeData(fontFamily: 'Manrope'),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
           home: Scaffold(
             body: GuidedClarify(
               captureId: 'c1',
@@ -90,6 +109,48 @@ void main() {
       ),
     );
     await _settle(tester);
+  }
+
+  /// Fails unless the Due date row fits the width it was mounted at: the
+  /// label on one line, the date button and the × inside the row, and
+  /// nothing failing to lay out.
+  ///
+  /// Measured, not inferred from an exception: a label squeezed to no width
+  /// at all lays out without one.
+  void expectDueDateRowIntact(WidgetTester tester) {
+    final row = tester.getRect(find.byKey(const Key('guided_row_due')));
+
+    final label = tester.renderObject<RenderBox>(find.text('Due date'));
+    // The width the label needs on a single line: laid out any narrower, it
+    // has been broken over several.
+    final oneLineWidth = label.getMaxIntrinsicWidth(double.infinity);
+    expect(
+      label.size.width,
+      greaterThanOrEqualTo(oneLineWidth - 0.5),
+      reason: 'the "Due date" label is laid out on one line',
+    );
+
+    void expectInside(String what, Finder finder) {
+      final rect = tester.getRect(finder);
+      expect(
+        rect.left >= row.left &&
+            rect.top >= row.top &&
+            rect.right <= row.right &&
+            rect.bottom <= row.bottom,
+        isTrue,
+        reason: '$what is inside the row: $rect within $row',
+      );
+    }
+
+    expectInside(
+      'the date button',
+      find.ancestor(
+        of: find.text('Dec 20, 2026'),
+        matching: find.byWidgetPredicate((w) => w is OutlinedButton),
+      ),
+    );
+    expectInside('the ×', find.byTooltip('Clear date'));
+    expect(tester.takeException(), isNull, reason: 'the row lays out');
   }
 
   Future<void> fileIt(WidgetTester tester, String message) async {
@@ -123,10 +184,7 @@ void main() {
   testWidgets('a due date picked on S14 can be cleared before filing', (
     tester,
   ) async {
-    await mountAtFiling(
-      tester,
-      next.copyWith(dueDate: DateTime(2026, 12, 20)),
-    );
+    await mountAtFiling(tester, next.copyWith(dueDate: DateTime(2026, 12, 20)));
 
     expect(
       find.descendant(
@@ -153,11 +211,42 @@ void main() {
     );
   });
 
-  testWidgets('a due date on S14 lands on the Outcome', (tester) async {
+  testWidgets('the Due date row keeps its label on a 320dp screen', (
+    tester,
+  ) async {
     await mountAtFiling(
       tester,
       next.copyWith(dueDate: DateTime(2026, 12, 20)),
+      size: const Size(320, 1800),
     );
+    expectDueDateRowIntact(tester);
+  });
+
+  testWidgets('the Due date row keeps its label on a 360dp screen', (
+    tester,
+  ) async {
+    await mountAtFiling(
+      tester,
+      next.copyWith(dueDate: DateTime(2026, 12, 20)),
+      size: const Size(360, 1800),
+    );
+    expectDueDateRowIntact(tester);
+  });
+
+  testWidgets('the Due date row lays out on a 320dp screen at double text', (
+    tester,
+  ) async {
+    await mountAtFiling(
+      tester,
+      next.copyWith(dueDate: DateTime(2026, 12, 20)),
+      size: const Size(320, 1800),
+      textScale: 2.0,
+    );
+    expectDueDateRowIntact(tester);
+  });
+
+  testWidgets('a due date on S14 lands on the Outcome', (tester) async {
+    await mountAtFiling(tester, next.copyWith(dueDate: DateTime(2026, 12, 20)));
     expect(find.text('Dec 20, 2026'), findsOneWidget);
 
     await fileIt(tester, 'Filed to Next Action');
