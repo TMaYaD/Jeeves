@@ -24,11 +24,8 @@ import '../database/gtd_database.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'outcome_attribute_strip.dart';
-import 'outcome_attribute_editors.dart';
 import 'outcome_plan_section.dart';
-import 'person_tag_picker.dart';
-import 'dotted_add_button.dart';
-import 'tag_list.dart';
+import 'outcome_labels_and_people.dart';
 
 /// One-shot read of the ceiling-rounded minutes logged against [taskId],
 /// summed from the `time_logs` rows. Resolved fresh each time the sheet
@@ -160,15 +157,11 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
     ref.listen(taskDetailTodoProvider(todoId), (_, next) {
       _reconcileWithRow(next.asData?.value);
     });
-    final tags = ref.watch(taskTagsProvider(todoId)).asData?.value ??
-        const <Tag>[];
     final timeLogged = ref.watch(outcomePeekTimeLoggedProvider(todoId));
 
     // Deleted while open: the stream has resolved to "no row".
     final isMissing = todoAsync.hasValue && todoAsync.value == null;
     final todo = todoAsync.asData?.value ?? widget.todo;
-    final contextTags = tags.where((t) => t.type == 'context').toList();
-    final personTags = tags.where((t) => t.type == 'person').toList();
 
     return Semantics(
       label: 'Outcome details',
@@ -253,46 +246,12 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
                             timeLoggedMinutes: timeLogged,
                           ),
                           const SizedBox(height: 16),
-                          const _FieldLabel('Labels'),
-                          const SizedBox(height: 6),
-                          TagList(
-                            tags: contextTags,
-                            spacing: 12,
-                            runSpacing: 8,
-                            onTap: (_) =>
-                                showOutcomeContextTagEditor(context, todoId),
-                            trailing: DottedAddButton(
-                              key: const Key('outcome_peek_add_context'),
-                              onTap: () =>
-                                  showOutcomeContextTagEditor(context, todoId),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          const _FieldLabel('Waiting for'),
-                          const SizedBox(height: 6),
-                          InkWell(
-                            key: const Key('outcome_peek_delegates'),
-                            onTap: () => showPersonTagPicker(
-                              context,
-                              todoId: todoId,
-                              assignedPersonTagIds:
-                                  personTags.map((t) => t.id).toSet(),
-                              assignedPersonTags: personTags,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Text(
-                                personTags.isEmpty
-                                    ? 'Nobody'
-                                    : personTags.map((t) => t.name).join(', '),
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: personTags.isEmpty
-                                      ? const Color(0xFF9CA3AF)
-                                      : const Color(0xFF374151),
-                                ),
-                              ),
-                            ),
+                          // The Labels and the people this Outcome waits on,
+                          // drawn by the one block the Task detail screen
+                          // draws too, so the two surfaces cannot drift apart.
+                          OutcomeLabelsAndPeople(
+                            outcomeId: todoId,
+                            keyPrefix: 'outcome_peek',
                           ),
                           const SizedBox(height: 16),
                           OutcomePlanSection(outcomeId: todoId),
