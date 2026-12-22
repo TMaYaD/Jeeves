@@ -20,6 +20,7 @@ import '../providers/time_window_provider.dart';
 import '../utils/failed_save_message.dart';
 import 'date_and_time_pickers.dart';
 import 'meta_chip.dart';
+import 'time_of_day_picker.dart';
 import 'time_window_editor_sheet.dart';
 
 /// Chip showing the current Action's time — a named window's name, a Time
@@ -199,10 +200,9 @@ class _TimeContextSheetState extends ConsumerState<_TimeContextSheet> {
         endMinute: _endMinute,
       );
 
-  String _clock(int? minuteOfDay) => minuteOfDay == null
-      ? '—'
-      : '${(minuteOfDay ~/ 60).toString().padLeft(2, '0')}:'
-          '${(minuteOfDay % 60).toString().padLeft(2, '0')}';
+  /// The text on a time button: the clock, or a dash when the time is unset.
+  String _timeText(int? minuteOfDay) =>
+      minuteOfDay == null ? '—' : formatClock(minuteOfDay);
 
   Future<void> _pickFrom() async {
     final picked = await pickFutureDay(
@@ -215,26 +215,19 @@ class _TimeContextSheetState extends ConsumerState<_TimeContextSheet> {
 
   Future<void> _pickTime({required bool isStart}) async {
     final minuteOfDay = isStart ? _startMinute : _endMinute;
-    // An end of 24:00 (end of day) is valid for the value but not for
-    // TimeOfDay, whose hour is 0–23: show 23:59 in the picker.
-    final initialMinute =
-        (minuteOfDay ?? (isStart ? 9 * 60 : 17 * 60)).clamp(0, 24 * 60 - 1);
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: initialMinute ~/ 60,
-        minute: initialMinute % 60,
-      ),
+    final initialMinute = minuteOfDay ?? (isStart ? 9 * 60 : 17 * 60);
+    final picked = await pickMinuteOfDay(
+      context,
+      initialMinuteOfDay: initialMinute,
     );
     if (picked == null) return;
     setState(() {
-      final picked24 = picked.hour * 60 + picked.minute;
       if (isStart) {
-        _startMinute = picked24;
-        _endMinute ??= (picked24 + 60).clamp(0, 24 * 60).toInt();
+        _startMinute = picked;
+        _endMinute ??= (picked + 60).clamp(0, 24 * 60).toInt();
       } else {
-        _endMinute = picked24;
-        _startMinute ??= (picked24 - 60).clamp(0, 24 * 60).toInt();
+        _endMinute = picked;
+        _startMinute ??= (picked - 60).clamp(0, 24 * 60).toInt();
       }
       // A time window needs weekdays: default to every day.
       if (_days.isEmpty) _days.addAll(const [1, 2, 3, 4, 5, 6, 7]);
@@ -393,13 +386,13 @@ class _TimeContextSheetState extends ConsumerState<_TimeContextSheet> {
                     TextButton(
                       key: const Key('time_context_start'),
                       onPressed: () => _pickTime(isStart: true),
-                      child: Text(_clock(_startMinute)),
+                      child: Text(_timeText(_startMinute)),
                     ),
                     const Text('and'),
                     TextButton(
                       key: const Key('time_context_end'),
                       onPressed: () => _pickTime(isStart: false),
-                      child: Text(_clock(_endMinute)),
+                      child: Text(_timeText(_endMinute)),
                     ),
                     if (hasWindow)
                       IconButton(
