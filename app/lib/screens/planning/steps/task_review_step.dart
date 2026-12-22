@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../widgets/process_to_handlers.dart';
 import '../../../widgets/outcome_review_card.dart';
+import '../../../widgets/review_choice_labels.dart';
 
 // ---------------------------------------------------------------------------
 // Hint enum — derived from task state
@@ -76,7 +77,6 @@ class TaskReviewStep extends ConsumerWidget {
       currentActionText: currentActionText,
     );
     final isActionless = hint == ReclarifyHint.noNextAction;
-    final isWaitingFor = hint == ReclarifyHint.staleWaitingFor;
 
     final badgeBg = isActionless
         ? const Color(0xFFFEF3C7)
@@ -105,6 +105,10 @@ class TaskReviewStep extends ConsumerWidget {
     return OutcomeReviewCard(
       key: ValueKey(task.id),
       todo: task,
+      // The Person the Outcome waits on, as chips — the same way the Weekly
+      // Review's Waiting For step shows them. The banner keeps naming them
+      // too; the chip is what makes the two ceremonies agree.
+      personTags: personTags,
       banner: OutcomeReviewBanner(
         icon: badgeIcon,
         text: badgeText,
@@ -123,19 +127,17 @@ class TaskReviewStep extends ConsumerWidget {
           ProcessToHandlers(
             subject: OutcomeSubject(task, currentActionText: currentActionText),
             include: {ProcessAction.keep},
-            labels: {
-              ProcessAction.keep: isWaitingFor
-                  ? 'Still waiting'
-                  : 'Still relevant',
-              // "Update" only when there is a current Action to update; an
-              // Actionless card is *setting* the first one. Matches the dialog's
-              // own "Update next action" / "Set next action" split.
-              ProcessAction.next:
-                  (currentActionText != null &&
-                      currentActionText.trim().isNotEmpty)
-                  ? 'Update next action…'
-                  : 'Set next action…',
-            },
+            // The same words the Weekly Review uses for the same list (#1522):
+            // a Person-blocked Outcome is on Waiting For, and everything else
+            // this queue can hold is on Next. The queue only admits a
+            // person-tagged Outcome through the Stale branch with a due
+            // Follow-up, so this is the same set the stale hint names.
+            labels: reviewChoiceLabels(
+              personTags.isNotEmpty
+                  ? ReviewedList.waitingFor
+                  : ReviewedList.next,
+              currentActionText: currentActionText,
+            ),
             lastAction: _toProcessAction(previousAction?.kind),
             onAfterRoute: (action) async {
               final notifier = ref.read(focusSessionPlanningProvider.notifier);

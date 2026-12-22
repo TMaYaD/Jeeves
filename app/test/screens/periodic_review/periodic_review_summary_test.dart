@@ -195,7 +195,7 @@ void main() {
     await mount(tester);
     await startReview(tester);
     await reachNextStep(tester);
-    await applyVerdicts(tester, List.filled(15, 'Keep'));
+    await applyVerdicts(tester, List.filled(15, 'Still relevant'));
     await tapKey(tester, const Key('periodic_review_next_step'));
     await tapKey(tester, const Key('periodic_review_next_step'));
 
@@ -220,7 +220,7 @@ void main() {
     await reachNextStep(tester);
     await applyVerdicts(
       tester,
-      ['Keep', 'Keep', 'Keep', 'Done', 'Someday', 'Skip'],
+      ['Still relevant', 'Still relevant', 'Still relevant', 'Done', 'Someday', 'Skip'],
     );
     await tapKey(tester, const Key('periodic_review_next_step'));
     await tapKey(tester, const Key('periodic_review_next_step'));
@@ -238,7 +238,7 @@ void main() {
     // Move it, go back, and keep it: the move stands.
     await tapText(tester, 'Someday');
     await tapKey(tester, const Key('periodic_review_back'));
-    await tapText(tester, 'Keep');
+    await tapText(tester, 'Still relevant');
 
     await tapKey(tester, const Key('periodic_review_next_step'));
     await tapKey(tester, const Key('periodic_review_next_step'));
@@ -274,7 +274,7 @@ void main() {
       await startReview(tester);
       now = now.add(elapsed);
       await reachNextStep(tester);
-      await applyVerdicts(tester, ['Keep']);
+      await applyVerdicts(tester, ['Still relevant']);
       await tapKey(tester, const Key('periodic_review_next_step'));
       await tapKey(tester, const Key('periodic_review_next_step'));
       return sittingLine(tester);
