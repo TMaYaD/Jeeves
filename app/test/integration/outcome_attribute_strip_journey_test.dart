@@ -83,6 +83,7 @@ void main() {
         'report',
       );
       expect(find.byType(OutcomeAttributeStrip), findsOneWidget);
+      expect(find.byType(BoundOutcomeAttributeStrip), findsOneWidget);
       final detail = find.byType(TaskDetailScreen);
       final chips = find.descendant(
         of: detail,

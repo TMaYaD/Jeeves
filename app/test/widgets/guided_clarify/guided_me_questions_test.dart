@@ -12,6 +12,7 @@ import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
+import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
@@ -26,6 +27,18 @@ Future<void> _settle(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
+
+/// The estimate option with this label, inside the shared estimate picker.
+Finder _estimate(String label) => find.descendant(
+  of: find.byType(ClarifyEstimatePicker),
+  matching: find.text(label),
+);
+
+/// The energy option with this label, inside the shared energy picker.
+Finder _energy(String label) => find.descendant(
+  of: find.byType(ClarifyEnergyPicker),
+  matching: find.text(label),
+);
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -46,6 +59,7 @@ void main() {
   Future<ProviderContainer> mountAtRightNow(
     WidgetTester tester, {
     DateTime? now,
+    DateTime Function()? clock,
     String? dayEnergy,
     Random? random,
   }) async {
@@ -85,7 +99,7 @@ void main() {
       overrides: [
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(
-          () => now ?? DateTime(2026, 12, 17, 12),
+          clock ?? () => now ?? DateTime(2026, 12, 17, 12),
         ),
       ],
     );
@@ -162,6 +176,46 @@ void main() {
     await tester.tap(find.byKey(const Key('guided_defer_Tomorrow')));
     await tester.pump();
     expect((await leave(tester)).answers.deferDate, DateTime(2026, 12, 17));
+  });
+
+  testWidgets('S6 "Pick a date" offers today, not yesterday', (tester) async {
+    // Two in the morning, before the day's planning time: the planning day is
+    // still yesterday, but the picker must offer today.
+    await mountAtRightNow(tester, now: DateTime(2026, 12, 17, 2));
+    await tester.tap(find.byKey(const Key('guided_when_later')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_defer_pick')));
+    await tester.pumpAndSettle();
+    final dialog =
+        tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(dialog.firstDate, DateTime(2026, 12, 17));
+    expect(dialog.lastDate, DateTime(2027, 12, 17));
+    final texts = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((text) => text.data)
+        .whereType<String>()
+        .toList();
+    expect(find.text('Select date'), findsOneWidget,
+        reason: 'dialog texts: $texts');
+  });
+
+  testWidgets('S6 "Pick a date" counts from the day the picker opens', (
+    tester,
+  ) async {
+    // The screen is built late on 17 December and the picker is opened after
+    // midnight: the bounds start on 18 December, not on the day the screen was
+    // built.
+    var now = DateTime(2026, 12, 17, 23);
+    await mountAtRightNow(tester, clock: () => now);
+    await tester.tap(find.byKey(const Key('guided_when_later')));
+    await tester.pump();
+    now = DateTime(2026, 12, 18, 0, 30);
+    await tester.tap(find.byKey(const Key('guided_defer_pick')));
+    await tester.pumpAndSettle();
+    final dialog =
+        tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(dialog.firstDate, DateTime(2026, 12, 18));
+    expect(dialog.lastDate, DateTime(2027, 12, 18));
   });
 
   testWidgets('S6 Someday skips S9 and files to Someday', (tester) async {
@@ -261,14 +315,25 @@ void main() {
     expect(state.answers.place, NamedPlaceDraft(placeId!, 'Broker'));
   });
 
+  testWidgets('S9 uses the clarify view\'s estimate and energy pickers', (
+    tester,
+  ) async {
+    await mountAtRightNow(tester);
+    await tester.tap(find.byKey(const Key('guided_when_now')));
+    await tester.pump();
+    expect(find.byType(ClarifyEstimatePicker), findsOneWidget);
+    expect(find.byType(ClarifyEnergyPicker), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+  });
+
   testWidgets('S9 stores the picks; neither is required', (tester) async {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
     expect(find.text('TIME IT WILL TAKE'), findsOneWidget);
     expect(find.text('ENERGY IT NEEDS'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('guided_estimate_30')));
-    await tester.tap(find.byKey(const Key('guided_energy_low')));
+    await tester.tap(_estimate('30m'));
+    await tester.tap(_energy('Low'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -283,7 +348,7 @@ void main() {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_10')));
+    await tester.tap(_estimate('10m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -319,7 +384,7 @@ void main() {
     await mountAtRightNow(tester, random: Random(7));
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(_estimate('2m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -339,8 +404,8 @@ void main() {
     await mountAtRightNow(tester, dayEnergy: 'low');
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
-    await tester.tap(find.byKey(const Key('guided_energy_high')));
+    await tester.tap(_estimate('2m'));
+    await tester.tap(_energy('High'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -351,7 +416,7 @@ void main() {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(_estimate('2m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -372,7 +437,7 @@ void main() {
     final container = await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(_estimate('2m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -385,8 +450,11 @@ void main() {
       find.text('How long will this take, and how much energy will it need?'),
       findsOneWidget,
     );
-    final chip = tester.widget<ChoiceChip>(
-      find.byKey(const Key('guided_estimate_2')),
+    final chip = tester.widget<ClarifyEstimateChip>(
+      find.ancestor(
+        of: _estimate('2m'),
+        matching: find.byType(ClarifyEstimateChip),
+      ),
     );
     expect(chip.selected, isTrue);
   });
@@ -395,7 +463,7 @@ void main() {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(_estimate('2m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();

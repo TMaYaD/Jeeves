@@ -518,6 +518,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
         return GuidedRightNowQuestion(quote: _quote, onAnswer: _answerRightNow);
       case GuidedQuestion.deferUntil:
         return GuidedDeferQuestion(
+          now: ref.read(clockProvider),
           planningDay: _planningDay(),
           onDate: (date) => advance(
             _state.answers.copyWith(deferDate: date, someday: false),
@@ -567,6 +568,7 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
       case GuidedQuestion.followUp:
         return GuidedFollowUpQuestion(
           quote: _quote,
+          now: ref.read(clockProvider),
           planningDay: _planningDay(),
           onAnswer: (date) => advance(
             _state.answers.copyWith(followUpDate: date, followUpAnswered: true),

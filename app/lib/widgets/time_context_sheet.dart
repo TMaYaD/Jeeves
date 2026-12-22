@@ -13,10 +13,12 @@ import '../models/action_place_and_time_window.dart';
 import '../models/time_choice.dart';
 import '../models/time_context.dart';
 import '../models/time_window_hours.dart';
+import '../providers/clock_provider.dart';
 import '../providers/place_hours_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
 import '../utils/failed_save_message.dart';
+import 'date_and_time_pickers.dart';
 import 'meta_chip.dart';
 import 'time_window_editor_sheet.dart';
 
@@ -203,20 +205,10 @@ class _TimeContextSheetState extends ConsumerState<_TimeContextSheet> {
           '${(minuteOfDay % 60).toString().padLeft(2, '0')}';
 
   Future<void> _pickFrom() async {
-    final today = DateTime.now();
-    final startOfToday = DateTime(today.year, today.month, today.day);
-    final lastDate = startOfToday.add(const Duration(days: 365));
-    // A stored From date can lie outside [today, today + 365 days] (set
-    // earlier, or the device clock moved back); showDatePicker asserts
-    // initialDate is in range, so clamp only what the picker opens on.
-    var initialDate = _fromDate ?? startOfToday;
-    if (initialDate.isBefore(startOfToday)) initialDate = startOfToday;
-    if (initialDate.isAfter(lastDate)) initialDate = lastDate;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: startOfToday,
-      lastDate: lastDate,
+    final picked = await pickFutureDay(
+      context,
+      now: ref.read(clockProvider)(),
+      initialDay: _fromDate,
     );
     if (picked != null) setState(() => _fromDate = picked);
   }

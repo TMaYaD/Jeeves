@@ -167,6 +167,19 @@ class UserPreferencesDao {
         .watch();
   }
 
+  /// Stream of how many rows are stored under user ids other than [userId],
+  /// re-emitted whenever one of those rows changes. A restore from a vault folder or a pull can bring rows
+  /// in under another user id after the provider has built, and the provider
+  /// uses this to carry them into the active user's copy.
+  Stream<int> watchOtherUsersRowCount(String userId) {
+    return _db.customSelect(
+      'SELECT user_id, "key", value, updated_at FROM user_preferences '
+      'WHERE user_id <> ?',
+      variables: [Variable(userId)],
+      readsFrom: {_db.userPreferences},
+    ).watch().map((rows) => rows.length);
+  }
+
   /// Upserts multiple entries in a single transaction.
   Future<void> setAll(String userId, Map<String, String?> entries) async {
     if (entries.isEmpty) return;
