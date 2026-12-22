@@ -2,9 +2,13 @@
 /// (issue #1506).
 ///
 /// The Outcome's Place chip, the Outcome's Time context chip and the
-/// clarify card's draft chips are one view each: the same words and the
-/// same colour, whichever surface draws them. These tests read the views
-/// themselves, so a chip cannot drift between the two surfaces.
+/// clarify card's draft chips are one view each: the same words, whichever
+/// surface draws them. These tests read the views themselves, so a chip
+/// cannot drift between the two surfaces.
+///
+/// The words a chip reads are what these tests hold. How a chip is painted
+/// is not: docs/TESTING.md says a test never asserts on visual styling, and
+/// a colour assert only restates the palette.
 library;
 
 import 'package:flutter/material.dart';
@@ -22,15 +26,6 @@ final _storeHours = TimeWindowHours.create({
     day: (startMinute: 11 * 60, endMinute: 20 * 60),
 })!;
 
-/// The colour of a chip that carries a time.
-const _teal = Color(0xFF0F766E);
-
-/// The colour of a chip that carries none.
-const _grey = Color(0xFF9CA3AF);
-
-/// The colour of a chip that carries a Place.
-const _greyBlue = Color(0xFF4A5568);
-
 /// The chip a view drew.
 MetaChip _chip(WidgetTester tester) =>
     tester.widget<MetaChip>(find.byType(MetaChip));
@@ -41,22 +36,19 @@ Future<void> _pump(WidgetTester tester, Widget child) async {
 
 void main() {
   group('TimeContextChipView', () {
-    testWidgets('a chip with no time says Time context, in grey',
-        (tester) async {
+    testWidgets('a chip with no time says Time context', (tester) async {
       await _pump(tester, TimeContextChipView(onTap: () {}));
 
       expect(_chip(tester).label, 'Time context');
-      expect(_chip(tester).color, _grey);
     });
 
-    testWidgets('a named window names the chip, in teal', (tester) async {
+    testWidgets('a named window names the chip', (tester) async {
       await _pump(
         tester,
         TimeContextChipView(windowName: 'Work hours', onTap: () {}),
       );
 
       expect(_chip(tester).label, 'Work hours');
-      expect(_chip(tester).color, _teal);
     });
 
     testWidgets('a one-time time describes itself', (tester) async {
@@ -67,7 +59,6 @@ void main() {
       );
 
       expect(_chip(tester).label, context.describe());
-      expect(_chip(tester).color, _teal);
     });
 
     testWidgets("a Place's hours say what they are and where they come from",
@@ -81,7 +72,6 @@ void main() {
       );
 
       expect(_chip(tester).label, 'Mon–Fri 11:00–20:00 · from Hardware store');
-      expect(_chip(tester).color, _teal);
     });
 
     testWidgets("a time of the Action's own wins over the Place's hours",
@@ -124,21 +114,19 @@ void main() {
   });
 
   group('PlaceChipView', () {
-    testWidgets('a chip with no Place says Place, in grey', (tester) async {
+    testWidgets('a chip with no Place says Place', (tester) async {
       await _pump(tester, PlaceChipView(isSet: false, onTap: () {}));
 
       expect(_chip(tester).label, 'Place');
-      expect(_chip(tester).color, _grey);
     });
 
-    testWidgets('a Place names the chip, in grey-blue', (tester) async {
+    testWidgets('a Place names the chip', (tester) async {
       await _pump(
         tester,
         PlaceChipView(isSet: true, placeName: 'Hardware store', onTap: () {}),
       );
 
       expect(_chip(tester).label, 'Hardware store');
-      expect(_chip(tester).color, _greyBlue);
     });
 
     testWidgets('a one-time pin without a name of its own reads Pin',
@@ -146,7 +134,6 @@ void main() {
       await _pump(tester, PlaceChipView(isSet: true, onTap: () {}));
 
       expect(_chip(tester).label, 'Pin');
-      expect(_chip(tester).color, _greyBlue);
     });
 
     testWidgets('the chip is the tap target', (tester) async {

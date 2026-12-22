@@ -45,7 +45,6 @@ import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
-import 'package:jeeves/widgets/meta_chip.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 
 import '../helpers/settle.dart';
@@ -53,12 +52,6 @@ import '../test_helpers.dart';
 import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
-
-/// The colour of a chip that carries a time.
-const _teal = Color(0xFF0F766E);
-
-/// The colour of a chip that carries none.
-const _grey = Color(0xFF9CA3AF);
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
 
@@ -243,14 +236,6 @@ NamedPlaceWithUse _hardwareStoreWithoutHours() => (
       hoursLabel: null,
       hours: (timeWindowId: null, ownHoursText: null, timeZone: null),
       resolvedHours: null,
-    );
-
-/// The time chip the card drew.
-MetaChip _timeChip(WidgetTester tester) => tester.widget<MetaChip>(
-      find.descendant(
-        of: find.byKey(const Key('clarify_time_chip')),
-        matching: find.byType(MetaChip),
-      ),
     );
 
 /// A Capture card in whichever configuration a test is exercising.
@@ -525,7 +510,6 @@ void main() {
 
     expect(find.text(TimeContext.create(days: {1})!.describe()), findsOneWidget);
     expect(find.text('Mon–Fri 11:00–20:00 · from Hardware store'), findsNothing);
-    expect(_timeChip(tester).color, _teal);
 
     await _closeCard(tester);
   });
@@ -550,7 +534,6 @@ void main() {
     // draft has no time to show.
     expect(find.text('Hardware store'), findsOneWidget);
     expect(find.text('Time context'), findsOneWidget);
-    expect(_timeChip(tester).color, _grey);
 
     await _closeCard(tester);
   });
@@ -578,7 +561,6 @@ void main() {
     // time to show.
     expect(find.text('Pin'), findsOneWidget);
     expect(find.text('Time context'), findsOneWidget);
-    expect(_timeChip(tester).color, _grey);
 
     await _closeCard(tester);
   });
