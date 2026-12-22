@@ -475,6 +475,10 @@ class PlaceDao extends DatabaseAccessor<GtdDatabase> with _$PlaceDaoMixin {
   /// hours of its own. A Place whose hours the app cannot read has no label:
   /// a value the app cannot read never hides anything, and it says nothing
   /// either.
+  ///
+  /// The hours themselves, once resolved, are in
+  /// [NamedPlaceWithUse.resolvedHours] — resolved by the one rule every
+  /// surface reads them by, so no surface has to resolve them a second way.
   Stream<List<NamedPlaceWithUse>> watchNamedPlacesWithUseCount() {
     return customSelect(
       'SELECT places.id AS id, places.name AS name, '
@@ -539,6 +543,7 @@ class PlaceDao extends DatabaseAccessor<GtdDatabase> with _$PlaceDaoMixin {
             ownHoursText: ownHoursText,
             timeZone: timeZone,
           ),
+          resolvedHours: resolved,
         ));
       }
       return result;
@@ -569,6 +574,13 @@ typedef NamedPlaceWithUse = ({
   String? hoursLabel,
   /// The hours the Place carries, as stored.
   StoredPlaceHours hours,
+  /// The hours the Place resolves to, or null when it has none the app can
+  /// read.
+  ///
+  /// Resolved from [hours] by the one rule in `resolvePlaceHours`, so a
+  /// surface that shows a Place's hours shows the hours the Place really
+  /// has.
+  PlaceHours? resolvedHours,
 });
 
 /// The hours a named Place carries, as stored (issue #1074).

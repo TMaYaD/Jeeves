@@ -28,6 +28,7 @@ import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/place_choice.dart';
 import 'package:jeeves/models/sublist_choice.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_permission_flow.dart';
 import 'package:jeeves/providers/places_provider.dart';
@@ -206,6 +207,37 @@ NamedPlaceWithUse _hardwareStore() => (
       useCount: 0,
       hoursLabel: null,
       hours: (timeWindowId: null, ownHoursText: null, timeZone: null),
+      resolvedHours: null,
+    );
+
+/// The hours the store keeps: open on the weekdays, 11:00 to 20:00.
+final _storeHours = TimeWindowHours.create({
+  for (var day = 1; day <= 5; day++)
+    day: (startMinute: 11 * 60, endMinute: 20 * 60),
+})!;
+
+/// The named Place the picker offers, with the hours it keeps.
+NamedPlaceWithUse _hardwareStoreWithHours() => (
+      id: 'p1',
+      name: 'Hardware store',
+      area: PlaceArea.create(
+        latitudeDegrees: 52.3702,
+        longitudeDegrees: 4.8952,
+        radiusMeters: 150,
+      )!,
+      useCount: 0,
+      hoursLabel: _storeHours.describe(),
+      hours: (
+        timeWindowId: null,
+        ownHoursText: _storeHours.encode(),
+        timeZone: null,
+      ),
+      resolvedHours: (
+        timeWindowId: null,
+        timeWindowName: null,
+        hours: _storeHours,
+        location: null,
+      ),
     );
 
 /// A Capture card in whichever configuration a test is exercising.
@@ -410,6 +442,34 @@ void main() {
 
     expect(find.text('Place'), findsOneWidget);
     expect(find.text('Hardware store'), findsNothing);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets("a Place with hours gives the draft's time chip those hours",
+      (tester) async {
+    _useTallViewport(tester);
+    final capture = await _insertCapture(db, id: 'x');
+
+    await tester.pumpWidget(
+      _captureCard(db, capture: capture, namedPlaces: [_hardwareStoreWithHours()]),
+    );
+    await _pumpFrames(tester);
+
+    // No Place yet, so the draft has no time of its own to show.
+    expect(find.byKey(const Key('clarify_time_chip')), findsOneWidget);
+    expect(find.text('Time context'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('clarify_place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('place_picker_place_p1')));
+    await _pumpFrames(tester);
+
+    // The Place's hours stand in for the draft's own time, and say where
+    // they come from — the same hours the Outcome's chip shows.
+    expect(find.text('Mon–Fri 11:00–20:00 · from Hardware store'),
+        findsOneWidget);
+    expect(find.text('Time context'), findsNothing);
 
     await _closeCard(tester);
   });

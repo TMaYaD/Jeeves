@@ -43,6 +43,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/daos/place_dao.dart' show NamedPlaceWithUse;
 import '../database/gtd_database.dart';
 import '../models/clarify_mode.dart';
 import '../models/organising_outcome.dart';
@@ -50,12 +51,14 @@ import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 import '../models/time_context.dart';
+import '../models/time_window_hours.dart';
 import '../models/timeboxed.dart';
 import '../providers/auth_provider.dart';
 import '../providers/clarify_mode_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/location_permission_flow.dart';
 import '../providers/location_source_provider.dart';
+import '../providers/places_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
 import '../utils/failed_save_message.dart';
@@ -1437,16 +1440,22 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// named window ("Time window" while the list has not loaded it); the
   /// one-time value's description otherwise.
   ///
+  /// A draft at a named Place with hours has no time of its own, so the
+  /// Place's hours stand in for it — the same hours the Outcome's chip shows
+  /// for the Action it draws.
+  ///
   /// The Outcome shape shows [TimeContextChip] instead — the current
   /// Action's own time, read and written the way Task detail and Peek do it.
   Widget _timeChip() {
     final time = _time;
     final String? windowName;
     final TimeContext? timeContext;
+    final ({String placeName, TimeWindowHours hours})? placeHours;
     switch (time) {
       case null:
         windowName = null;
         timeContext = null;
+        placeHours = _draftPlaceHours();
       case TimeWindowDraft(:final windowId):
         // Only a named window needs the list; a card with no time or a
         // one-time time must not open the live query.
@@ -1457,16 +1466,40 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             if (w.id == windowId) w.name,
         ].firstOrNull ?? 'Time window';
         timeContext = null;
+        placeHours = null;
       case OneTimeDraft(:final value):
         windowName = null;
         timeContext = value;
+        placeHours = null;
     }
     return TimeContextChipView(
       key: const Key('clarify_time_chip'),
       windowName: windowName,
       timeContext: timeContext,
+      placeHours: placeHours,
       onTap: _chooseTime,
     );
+  }
+
+  /// The hours the draft's Place gives, when the draft is at a named Place
+  /// that carries hours.
+  ///
+  /// Read from the named-Places list the picker itself shows, so the hours
+  /// are the ones the Place resolves to and no query is opened for them
+  /// alone.
+  ({String placeName, TimeWindowHours hours})? _draftPlaceHours() {
+    final place = _place;
+    if (place is! NamedPlaceDraft) return null;
+    final namedPlaces = ref.watch(namedPlacesWithUseCountProvider).asData?.value ??
+        const <NamedPlaceWithUse>[];
+    for (final named in namedPlaces) {
+      if (named.id != place.placeId) continue;
+      final resolved = named.resolvedHours;
+      if (resolved == null) return null;
+      // The Place's own name, the name the Place chip beside it shows.
+      return (placeName: place.name, hours: resolved.hours);
+    }
+    return null;
   }
 
   /// Opens the time sheet and applies the choice to the draft. The sheet
