@@ -597,10 +597,13 @@ class ProcessToHandlers extends ConsumerStatefulWidget {
   /// `trash`, resolved automatically from the subject (see
   /// [_kCaptureLabels]). An override
   /// is only justified when the surface needs context the canonical label
-  /// can't carry — e.g. `keep` becoming "Keep waiting" / "Keep on Someday" /
-  /// "Still relevant" because plain "Keep" is ambiguous, or `next` becoming
+  /// can't carry — e.g. `keep` becoming "Still waiting" / "Still relevant" /
+  /// "Keep on Someday" because plain "Keep" is ambiguous, or `next` becoming
   /// "Update next action…" to signal that [ProcessAction.nextActionDialog]
-  /// is included and the button opens a dialog.
+  /// is included and the button opens a dialog. The review ceremonies do not
+  /// spell those out per callsite: they take them from the shared
+  /// `reviewChoiceLabels` map (widgets/review_choice_labels.dart), so the same
+  /// choice cannot read differently in two ceremonies.
   ///
   /// Verb-prefixed synonyms of a canonical destination ("Promote to Next",
   /// "Send to Someday", "Mark done") are drift, not context — drop them.

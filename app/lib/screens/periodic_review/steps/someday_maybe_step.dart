@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/periodic_review_provider.dart';
 import '../../../widgets/process_to_handlers.dart';
+import '../../../widgets/review_choice_labels.dart';
 import 'list_review_step.dart';
 
 class SomedayMaybeStep extends ConsumerWidget {
@@ -51,10 +52,7 @@ class SomedayMaybeStep extends ConsumerWidget {
         ProcessAction.waitingFor,
         ProcessAction.someday,
       },
-      processLabels: const {
-        ProcessAction.keep: 'Keep on Someday',
-        ProcessAction.next: 'Next Action…',
-      },
+      processLabels: reviewChoiceLabels(ReviewedList.somedayMaybe),
       emptyState: const ListReviewEmpty(
         icon: Icons.star_border,
         title: 'Someday/Maybe is empty',
