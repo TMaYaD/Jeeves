@@ -14,6 +14,7 @@
 ///   await ref.read(syncedPreferencesProvider.notifier).remove('my_key');
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -187,18 +188,33 @@ class SyncedPreferencesNotifier
     // only this user's rows, so it does not trigger this stream again.
     //
     // The first emission is the rows already read above, which the carry at
-    // the top of this build has handled, so it is skipped.
-    final otherUsersSub =
-        dao.watchOtherUsersRows(userId).skip(1).listen((_) async {
-      if (!ref.mounted) return;
-      try {
-        await dao.carryNewestPreferencesInto(userId);
-      } catch (_) {
-        // The store closed or the provider was disposed mid-carry; the next
-        // build carries again.
-      }
-    });
+    // the top of this build has handled, so it only releases the wait below.
+    //
+    // Build waits for that first read before it returns. A watch whose first
+    // read is still outstanding when build returns stalls a store write the
+    // caller awaits next (seen in widget-test bodies).
+    final firstReadDone = Completer<void>();
+    final otherUsersSub = dao.watchOtherUsersRows(userId).listen(
+      (_) async {
+        if (!firstReadDone.isCompleted) {
+          firstReadDone.complete();
+          return;
+        }
+        if (!ref.mounted) return;
+        try {
+          await dao.carryNewestPreferencesInto(userId);
+        } catch (_) {
+          // The store closed or the provider was disposed mid-carry; the next
+          // build carries again.
+        }
+      },
+      onError: (Object _) {
+        if (!firstReadDone.isCompleted) firstReadDone.complete();
+      },
+    );
     ref.onDispose(otherUsersSub.cancel);
+    await firstReadDone.future;
+    if (!ref.mounted) return const SyncedPreferences({});
 
     return SyncedPreferences(decoded);
   }
