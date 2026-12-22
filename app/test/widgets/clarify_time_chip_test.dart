@@ -5,6 +5,11 @@
 /// the current Action's time instead — the same chip Task detail and Peek
 /// use, so the time is read and written the same way wherever it is edited.
 ///
+/// A draft at a named Place that keeps hours has no time of its own, so the
+/// Place's hours stand in for it — the same hours the Outcome's chip shows.
+/// A time of the draft's own replaces them: only a named Place carries
+/// hours, and a Place without hours the app can read gives the draft none.
+///
 /// **Its own file, deliberately.** The card's live subject binding and the
 /// tag pickers behind it read drift streams, and a watch left open when the
 /// tree goes leaves a timer pending that the *next* test pays for. A file of
@@ -18,20 +23,27 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jeeves/database/daos/place_dao.dart' show NamedPlaceWithUse;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/follow_up_change.dart';
+import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/location_permission_flow.dart';
+import 'package:jeeves/providers/places_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
+import 'package:jeeves/widgets/meta_chip.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 
 import '../helpers/settle.dart';
@@ -39,6 +51,12 @@ import '../test_helpers.dart';
 import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
+
+/// The colour of a chip that carries a time.
+const _teal = Color(0xFF0F766E);
+
+/// The colour of a chip that carries none.
+const _grey = Color(0xFF9CA3AF);
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
 
@@ -180,11 +198,65 @@ class _RecordingClarificationService extends DaoClarificationService {
   }
 }
 
+/// The hours the store keeps: open on the weekdays, 11:00 to 20:00.
+final _storeHours = TimeWindowHours.create({
+  for (var day = 1; day <= 5; day++)
+    day: (startMinute: 11 * 60, endMinute: 20 * 60),
+})!;
+
+/// The named Place the picker offers, with the hours it keeps.
+NamedPlaceWithUse _hardwareStoreWithHours() => (
+      id: 'p1',
+      name: 'Hardware store',
+      area: PlaceArea.create(
+        latitudeDegrees: 52.3702,
+        longitudeDegrees: 4.8952,
+        radiusMeters: 150,
+      )!,
+      useCount: 0,
+      hoursLabel: _storeHours.describe(),
+      hours: (
+        timeWindowId: null,
+        ownHoursText: _storeHours.encode(),
+        timeZone: null,
+      ),
+      resolvedHours: (
+        timeWindowId: null,
+        timeWindowName: null,
+        hours: _storeHours,
+        location: null,
+      ),
+    );
+
+/// The named Place the picker offers, without hours the app can read.
+NamedPlaceWithUse _hardwareStoreWithoutHours() => (
+      id: 'p1',
+      name: 'Hardware store',
+      area: PlaceArea.create(
+        latitudeDegrees: 52.3702,
+        longitudeDegrees: 4.8952,
+        radiusMeters: 150,
+      )!,
+      useCount: 0,
+      hoursLabel: null,
+      hours: (timeWindowId: null, ownHoursText: null, timeZone: null),
+      resolvedHours: null,
+    );
+
+/// The time chip the card drew.
+MetaChip _timeChip(WidgetTester tester) => tester.widget<MetaChip>(
+      find.descendant(
+        of: find.byKey(const Key('clarify_time_chip')),
+        matching: find.byType(MetaChip),
+      ),
+    );
+
 /// A Capture card in whichever configuration a test is exercising.
 Widget _captureCard(
   GtdDatabase db, {
   required Capture capture,
   List<TimeWindow> windows = const <TimeWindow>[],
+  List<NamedPlaceWithUse> namedPlaces = const <NamedPlaceWithUse>[],
   ClarificationService? clarificationService,
 }) {
   return ProviderScope(
@@ -198,6 +270,8 @@ Widget _captureCard(
       captureTagHintsProvider(capture.id)
           .overrideWith((_) => Stream.value(const <Tag>[])),
       timeWindowsProvider.overrideWith((_) => Stream.value(windows)),
+      namedPlacesWithUseCountProvider
+          .overrideWith((_) => Stream.value(namedPlaces)),
       personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsWithCountProvider
@@ -261,6 +335,9 @@ void main() {
   late GtdDatabase db;
 
   setUp(() {
+    // The location was asked for on this device already, so a pin does not
+    // raise a dialog the card has no business raising.
+    SharedPreferences.setMockInitialValues({locationPermissionAskedKey: true});
     db = _openInMemory();
   });
   tearDown(() async => db.close());
@@ -405,6 +482,99 @@ void main() {
     await tester.tap(find.byKey(const Key('time_context_clear')));
     await _pumpFrames(tester);
     expect(find.text('Time context'), findsOneWidget);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets("a time of the draft's own replaces the Place's hours",
+      (tester) async {
+    _useTallViewport(tester);
+    final capture = await _insertCapture(db, id: 'x');
+
+    await tester.pumpWidget(_captureCard(
+      db,
+      capture: capture,
+      namedPlaces: [_hardwareStoreWithHours()],
+    ));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('clarify_place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('place_picker_place_p1')));
+    await _pumpFrames(tester);
+
+    // The Place's hours stand in for the draft's own time, and say where
+    // they come from.
+    expect(find.text('Mon–Fri 11:00–20:00 · from Hardware store'),
+        findsOneWidget);
+
+    // A time of the draft's own replaces them: the draft's own time is what
+    // the chip reads now, and the Place's hours are gone.
+    await tester.tap(find.byKey(const Key('clarify_time_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('time_context_choice_one_time')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('time_context_day_1')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('time_context_save')));
+    await _pumpFrames(tester);
+
+    expect(find.text(TimeContext.create(days: {1})!.describe()), findsOneWidget);
+    expect(find.text('Mon–Fri 11:00–20:00 · from Hardware store'), findsNothing);
+    expect(_timeChip(tester).color, _teal);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('a Place without hours leaves the chip quiet', (tester) async {
+    _useTallViewport(tester);
+    final capture = await _insertCapture(db, id: 'x');
+
+    await tester.pumpWidget(_captureCard(
+      db,
+      capture: capture,
+      namedPlaces: [_hardwareStoreWithoutHours()],
+    ));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('clarify_place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('place_picker_place_p1')));
+    await _pumpFrames(tester);
+
+    // The Place is chosen, but it keeps no hours the app can read, so the
+    // draft has no time to show.
+    expect(find.text('Hardware store'), findsOneWidget);
+    expect(find.text('Time context'), findsOneWidget);
+    expect(_timeChip(tester).color, _grey);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets('a pin leaves the chip quiet', (tester) async {
+    _useTallViewport(tester);
+    final capture = await _insertCapture(db, id: 'x');
+
+    await tester.pumpWidget(_captureCard(db, capture: capture));
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('clarify_place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('place_picker_drop_pin')));
+    await _pumpFrames(tester);
+    await tester.enterText(
+      find.byKey(const Key('place_point_coordinates')),
+      '52.3702, 4.8952',
+    );
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('place_pin_save')));
+    await _pumpFrames(tester);
+
+    // A pin is a Place of its own, and it keeps no hours: the draft has no
+    // time to show.
+    expect(find.text('Pin'), findsOneWidget);
+    expect(find.text('Time context'), findsOneWidget);
+    expect(_timeChip(tester).color, _grey);
 
     await _closeCard(tester);
   });
