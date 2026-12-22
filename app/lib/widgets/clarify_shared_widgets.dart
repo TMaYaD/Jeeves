@@ -150,6 +150,67 @@ class ClarifyFieldLabel extends StatelessWidget {
   }
 }
 
+/// The DUE DATE field of the clarify surfaces: a button that shows the date
+/// in the shared format — `Nov 9, 2026` — or `Set date`, and a × that clears
+/// it while one is set.
+///
+/// One widget for the clarify card and the New Outcome form, so the two read
+/// the same way: a date that looked one way on one surface and another on the
+/// other was two surfaces drifting apart, which is what this field exists to
+/// prevent.
+///
+/// The host opens its own picker and holds the value: the field only says
+/// what is set and asks for a change. The picker is therefore free to change
+/// without this field changing with it.
+class ClarifyDueDateField extends StatelessWidget {
+  const ClarifyDueDateField({
+    super.key,
+    required this.dueDate,
+    required this.onPick,
+    required this.onClear,
+    this.enabled = true,
+  });
+
+  /// The date that is set, or null while none is.
+  final DateTime? dueDate;
+
+  /// Asks the host to open its picker.
+  final VoidCallback onPick;
+
+  /// Asks the host to clear the date.
+  final VoidCallback onClear;
+
+  /// False disables both buttons — the New Outcome form while it is locked
+  /// for a write.
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasDate = dueDate != null;
+    return Row(
+      children: [
+        OutlinedButton.icon(
+          onPressed: enabled ? onPick : null,
+          icon: const Icon(Icons.calendar_today_outlined, size: 16),
+          label: Text(hasDate ? formatDueDateLabel(dueDate!) : 'Set date'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: hasDate ? _chipBlue : _textGray,
+          ),
+        ),
+        if (hasDate) ...[
+          const SizedBox(width: 8),
+          IconButton(
+            icon: const Icon(Icons.close, size: 18),
+            color: _labelGray,
+            tooltip: 'Clear date',
+            onPressed: enabled ? onClear : null,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class ClarifyEnergyPicker extends StatelessWidget {
   const ClarifyEnergyPicker({
     super.key,

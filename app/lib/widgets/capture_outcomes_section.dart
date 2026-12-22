@@ -859,32 +859,11 @@ class _NewOutcomeForm extends StatelessWidget {
         const SizedBox(height: 20),
         const ClarifyFieldLabel('DUE DATE'),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            OutlinedButton.icon(
-              onPressed: enabled ? onPickDate : null,
-              icon: const Icon(Icons.calendar_today_outlined, size: 16),
-              label: Text(
-                dueDate != null
-                    ? '${dueDate!.year}-'
-                        '${dueDate!.month.toString().padLeft(2, '0')}-'
-                        '${dueDate!.day.toString().padLeft(2, '0')}'
-                    : 'Set date',
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: dueDate != null ? _accentBlue : _textGray,
-              ),
-            ),
-            if (dueDate != null) ...[
-              const SizedBox(width: 8),
-              IconButton(
-                icon: const Icon(Icons.close, size: 18),
-                color: _labelGray,
-                tooltip: 'Clear date',
-                onPressed: enabled ? onClearDate : null,
-              ),
-            ],
-          ],
+        ClarifyDueDateField(
+          dueDate: dueDate,
+          onPick: onPickDate,
+          onClear: onClearDate,
+          enabled: enabled,
         ),
         if (titleIsBlank) ...[
           const SizedBox(height: 8),
