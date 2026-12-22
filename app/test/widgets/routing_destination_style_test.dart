@@ -119,16 +119,21 @@ void main() {
   }
 
   /// Inserts an Outcome and returns it.
+  ///
+  /// [doneAt] is the stored ISO-8601 UTC string; null leaves the Outcome
+  /// open.
   Future<Todo> insertOutcome(
     String id, {
     String intent = 'next',
     String title = 'Outcome o1',
+    String? doneAt,
   }) async {
     final now = DateTime.now();
     await db.into(db.todos).insert(TodosCompanion(
           id: Value(id),
           title: Value(title),
           intent: Value(intent),
+          doneAt: Value(doneAt),
           userId: const Value(_userId),
           createdAt: Value(now),
           updatedAt: Value(now),
@@ -279,33 +284,96 @@ void main() {
           reason: 'the Next Action row draws the table\'s colour');
     });
 
-    testWidgets('the pill dot carries the destination colour',
+    testWidgets('the pill dot carries the colour of the state it shows',
         (tester) async {
-      final todo = await insertOutcome('o1');
-      await tester.pumpWidget(ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: TaskStatusRow(todo: todo, tags: const <Tag>[]),
-          ),
-        ),
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('alice'),
+        name: const Value('Alice'),
+        type: const Value('person'),
+        userId: const Value(_userId),
       ));
-      await tester.pumpAndSettle();
+      final alice = (await db.select(db.tags).get()).single;
 
-      final dot = tester.widget<DecoratedBox>(find.descendant(
-        of: find.byKey(const Key('status_pill')),
-        matching: find.byWidgetPredicate((w) =>
-            w is DecoratedBox &&
-            w.decoration is BoxDecoration &&
-            (w.decoration as BoxDecoration).shape == BoxShape.circle),
-      ));
-      expect(
-        (dot.decoration as BoxDecoration).color,
-        RoutingKind.nextAction.destinationStyle.color,
-      );
+      // Every state `_dotColor` tells apart, in its own order of precedence:
+      // Trash wins over Done, Done over Someday, Someday over Waiting For.
+      final doneAt = DateTime.now().toUtc().toIso8601String();
+      final states = <({
+        String id,
+        String intent,
+        String? doneAt,
+        List<Tag> tags,
+        RoutingKind shown,
+      })>[
+        (
+          id: 'o1',
+          intent: 'trash',
+          doneAt: null,
+          tags: const <Tag>[],
+          shown: RoutingKind.trash,
+        ),
+        (
+          id: 'o2',
+          intent: 'next',
+          doneAt: doneAt,
+          tags: const <Tag>[],
+          shown: RoutingKind.done,
+        ),
+        (
+          id: 'o3',
+          intent: 'maybe',
+          doneAt: null,
+          tags: const <Tag>[],
+          shown: RoutingKind.maybe,
+        ),
+        (
+          id: 'o4',
+          intent: 'next',
+          doneAt: null,
+          tags: [alice],
+          shown: RoutingKind.waitingFor,
+        ),
+        (
+          id: 'o5',
+          intent: 'next',
+          doneAt: null,
+          tags: const <Tag>[],
+          shown: RoutingKind.nextAction,
+        ),
+      ];
+
+      for (final state in states) {
+        final todo = await insertOutcome(state.id,
+            intent: state.intent, doneAt: state.doneAt);
+        await tester.pumpWidget(ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TaskStatusRow(todo: todo, tags: state.tags),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+
+        final dot = tester.widget<DecoratedBox>(find.descendant(
+          of: find.byKey(const Key('status_pill')),
+          matching: find.byWidgetPredicate((w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).shape == BoxShape.circle),
+        ));
+        expect(
+          (dot.decoration as BoxDecoration).color,
+          state.shown.destinationStyle.color,
+          reason: 'the pill shows ${state.shown} in the table\'s colour',
+        );
+      }
     });
 
-    testWidgets('Someday routes through applyRouting', (tester) async {
+    // The three routes below land the same columns whichever write path the
+    // menu uses, so they pin the stored result, not the path. The one after
+    // them is the case that tells `applyRouting` from a bare intent write.
+
+    testWidgets('Someday stores the maybe intent', (tester) async {
       final todo = await insertOutcome('o1');
       await pumpStatusMenu(tester, todo);
 
@@ -317,7 +385,7 @@ void main() {
       expect(updated!.intent, 'maybe');
     });
 
-    testWidgets('Trash routes through applyRouting', (tester) async {
+    testWidgets('Trash stores the trash intent', (tester) async {
       final todo = await insertOutcome('o1');
       await pumpStatusMenu(tester, todo);
 
@@ -329,7 +397,7 @@ void main() {
       expect(updated!.intent, 'trash');
     });
 
-    testWidgets('Done routes through applyRouting and ends the Action',
+    testWidgets('Done marks the Outcome done and ends the current Action',
         (tester) async {
       final todo = await insertOutcome('o1');
       await db.actionDao.setCurrentAction('o1', 'Do the thing',
@@ -348,6 +416,30 @@ void main() {
           reason: 'the current Action is terminated, not left current');
       final terminated = await db.actionDao.getTerminatedActions('o1');
       expect(terminated.single.action.role, 'done');
+    });
+
+    testWidgets('Next Action reopens a Someday Outcome that was marked Done',
+        (tester) async {
+      // Marking a Someday Outcome Done leaves its intent at `maybe`, so its
+      // menu still offers Next Action. Routing to Next Action clears
+      // `done_at` with the intent, so the Outcome is reopened; a bare intent
+      // write would leave it Done. This is the case that tells the routing
+      // path from a column write.
+      final todo = await insertOutcome('o1',
+          intent: 'maybe', doneAt: DateTime.now().toUtc().toIso8601String());
+      await pumpStatusMenu(tester, todo);
+
+      final nextAction = find.widgetWithText(ListTile, 'Next Action');
+      expect(nextAction, findsOneWidget,
+          reason: 'a Someday Outcome offers Next Action even when Done');
+      await tester.tap(nextAction);
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final updated = await db.todoDao.getTodo('o1');
+      expect(updated!.intent, 'next');
+      expect(updated.doneAt, isNull,
+          reason: 'the route reopens the Outcome instead of leaving it Done');
     });
   });
 }
