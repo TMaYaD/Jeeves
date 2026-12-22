@@ -13,6 +13,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
+import 'package:jeeves/sync/folder_sync_controller.dart';
 
 import '../host/host_harness.dart';
 import 'folder_harness.dart';
@@ -131,6 +132,46 @@ void main() {
       expect(snapshotOps(rig.directory, member: b.memberId).keys.toSet(),
           isNot(rig.before.keys.toSet()));
       expect(await _todoIds(b.device), contains(_outcomeA));
+    });
+  });
+
+  group('through the controller', () {
+    test('turning off while the launch attach is starting writes nothing and reports no error',
+        () async {
+      final rig = await _setUp();
+      final b = rig.b;
+      final gate = _gate();
+      var eligibilityCalls = 0;
+      // Call 0 is resume()'s own check and answers at once. Call 1 is the plugin's
+      // first check inside start(), before its first pass: hold that one.
+      Future<bool> gatedEligible() async {
+        if (eligibilityCalls++ == 1) {
+          gate.reached.complete();
+          await gate.release.future;
+        }
+        return true;
+      }
+
+      final controller = FolderSyncController(
+        host: b.host,
+        database: b.device.sync,
+        keyStore: b.keyStore,
+        openFolder: (_) => b.files,
+        isEligible: gatedEligible,
+        nowMs: () => b.device.wall.nowMs,
+      );
+
+      final resuming = controller.resume();
+      await gate.reached.future;
+      final turningOff = controller.turnOff();
+      gate.release.complete();
+      await expectLater(resuming, completes);
+      await turningOff;
+
+      expect(await controller.activeBinding(), isNull);
+      expect(await b.host.cursorOf(opLogFolderPluginId), isNull);
+      rig.expectNothingWrittenOrRead();
+      await rig.expectAOutcomeNotTakenIn();
     });
   });
 }
