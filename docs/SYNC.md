@@ -137,14 +137,14 @@ member id takes over as the tie-break so the wire is unchanged. Clocks stamped u
 the device node id are never ops: the enrolment upload does not skip them, a
 rebuild from the log carries them across, and an account's later sign-in authors
 those made since its upload completed — creates, edits, deletes and carried
-settings, except a removal not newer than the entity's newest field clock: one
-re-asserted at a link's clock, or one a later assignment has overtaken. A change
+settings. A removal stamped under the device node id is published at the clock it
+carries, whole, as a class-4 op, so a write made after it still wins the merge. A
+change
 stamped under a member id that is then never authored — a write made before session
 restore answered "signed out" — has its clock handed back to the device node id, so
-the three paths cover it, except a removal re-asserted at a link's clock, whose clock
-is kept whole: the upload will not find it, so the rebuild carries the removal
-across when no op carries it and the link stays hidden there; where an op does
-carry it, the replay's verdict decides. A change
+the three paths cover it, except a removal re-asserted at a member's link clock,
+whose clock is kept whole: the upload will not find it, so the rebuild carries it
+across when no op carries it; where an op does, the replay decides. A change
 merged under a member id is kept in the sync store until the op-log bridge has
 authored it, refused it for good, or handed it back, so a process killed in
 between authors it next launch.
