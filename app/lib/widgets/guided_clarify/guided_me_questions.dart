@@ -12,6 +12,7 @@ import '../../providers/places_provider.dart';
 import '../../providers/time_window_provider.dart';
 import '../../providers/location_permission_flow.dart';
 import '../clarify_shared_widgets.dart';
+import '../date_and_time_pickers.dart';
 import '../place_picker_sheet.dart';
 import '../time_context_sheet.dart';
 import 'guided_clarify.dart' show GuidedChoiceRow;
@@ -96,10 +97,14 @@ class GuidedRightNowQuestion extends StatelessWidget {
 class GuidedDeferQuestion extends StatelessWidget {
   const GuidedDeferQuestion({
     super.key,
+    required this.now,
     required this.planningDay,
     required this.onDate,
     required this.onSomeday,
   });
+
+  /// The clock reading the date picker's bounds are counted from.
+  final DateTime now;
 
   final DateTime planningDay;
   final ValueChanged<DateTime> onDate;
@@ -108,18 +113,14 @@ class GuidedDeferQuestion extends StatelessWidget {
   // SCAFFOLD(#1384): no "Later today" row on S6. Remove when #1384 lands.
 
   Future<void> _pickDate(BuildContext context) async {
-    final first = DateTime(
-      planningDay.year,
-      planningDay.month,
-      planningDay.day,
+    final today = DateTime(now.year, now.month, now.day);
+    final picked = await pickFutureDay(
+      context,
+      now: now,
+      // Tomorrow is the day a defer answers; today stays selectable.
+      initialDay: DateTime(today.year, today.month, today.day + 1),
     );
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: first.add(const Duration(days: 1)),
-      firstDate: first,
-      lastDate: first.add(const Duration(days: 365)),
-    );
-    if (picked != null) onDate(DateTime(picked.year, picked.month, picked.day));
+    if (picked != null) onDate(picked);
   }
 
   @override

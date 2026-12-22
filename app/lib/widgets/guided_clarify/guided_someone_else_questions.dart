@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../database/gtd_database.dart' show Tag;
 import '../../providers/database_provider.dart';
+import '../date_and_time_pickers.dart';
 import '../person_tag_picker.dart';
 import 'guided_clarify.dart' show GuidedChoiceRow;
 import 'guided_clarify_dates.dart';
@@ -135,31 +136,30 @@ class GuidedFollowUpQuestion extends StatelessWidget {
   const GuidedFollowUpQuestion({
     super.key,
     required this.quote,
+    required this.now,
     required this.planningDay,
     required this.onAnswer,
   });
 
   final String quote;
+
+  /// The clock reading the date picker's bounds are counted from.
+  final DateTime now;
+
   final DateTime planningDay;
 
   /// A date, or null for "Don't remind me".
   final ValueChanged<DateTime?> onAnswer;
 
   Future<void> _pickDate(BuildContext context) async {
-    final first = DateTime(
-      planningDay.year,
-      planningDay.month,
-      planningDay.day,
+    final today = DateTime(now.year, now.month, now.day);
+    final picked = await pickFutureDay(
+      context,
+      now: now,
+      // Tomorrow is the day a follow-up answers; today stays selectable.
+      initialDay: DateTime(today.year, today.month, today.day + 1),
     );
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: first.add(const Duration(days: 1)),
-      firstDate: first,
-      lastDate: first.add(const Duration(days: 365)),
-    );
-    if (picked != null) {
-      onAnswer(DateTime(picked.year, picked.month, picked.day));
-    }
+    if (picked != null) onAnswer(picked);
   }
 
   @override
