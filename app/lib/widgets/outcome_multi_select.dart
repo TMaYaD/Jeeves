@@ -15,6 +15,7 @@ import 'filing_report.dart';
 import 'outcome_row.dart';
 import 'person_tag_picker.dart';
 import 'project_picker.dart';
+import 'routing_destination_style.dart';
 import 'select_all_checkbox.dart';
 
 /// An [OutcomeRow] that follows the list multi-select convention: out of
@@ -330,16 +331,17 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final (kind, label, icon) in const [
-            (RoutingKind.nextAction, 'Next', Icons.play_arrow_outlined),
-            (RoutingKind.waitingFor, 'Waiting For', Icons.people_outline),
-            (RoutingKind.maybe, 'Someday/Maybe', Icons.cloud_outlined),
-            (RoutingKind.done, 'Done', Icons.check_circle_outline),
-            (RoutingKind.trash, 'Trash', Icons.delete_outline),
+          for (final kind in const [
+            RoutingKind.nextAction,
+            RoutingKind.waitingFor,
+            RoutingKind.maybe,
+            RoutingKind.done,
+            RoutingKind.trash,
           ])
             ListTile(
-              leading: Icon(icon),
-              title: Text(label),
+              leading: Icon(kind.destinationStyle.icon,
+                  color: kind.destinationStyle.color),
+              title: Text(kind.destinationStyle.label),
               onTap: () => Navigator.of(ctx).pop(kind),
             ),
         ],

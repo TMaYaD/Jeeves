@@ -195,7 +195,7 @@ void main() {
     capture.clear();
     await tester.tap(find.text('Status'));
     await _settle(tester);
-    await tester.tap(find.text('Someday/Maybe'));
+    await tester.tap(find.text('Someday'));
     await _settle(tester);
     expect((await row(tester, 'o1')).intent, 'maybe');
     expect((await row(tester, 'o2')).intent, 'maybe');
@@ -342,7 +342,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Status'));
     await _settle(tester);
-    await tester.tap(find.text('Someday/Maybe'));
+    await tester.tap(find.text('Someday'));
     await tester.pump();
     GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/done');
     await _settle(tester);
