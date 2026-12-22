@@ -314,6 +314,12 @@ class ClarifyEstimatePicker extends StatelessWidget {
           // clear of the next chip.
           if (index > 0) const SizedBox(width: 6),
           Expanded(
+            // Each chip is keyed by the estimate it holds. The extra chip
+            // for a stored estimate comes and goes, and the chips that stay
+            // move along the row when it goes. Keyed by the estimate, they
+            // keep their own state — the keyboard focus and the chosen chip's
+            // fill — instead of taking over the state of the chip that left.
+            key: ValueKey(minutes),
             child: ClarifyEstimateChip(
               compact: true,
               label: formatMinutesLabel(minutes),

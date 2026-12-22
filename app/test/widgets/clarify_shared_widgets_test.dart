@@ -813,5 +813,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(chosen, 'low');
     });
+
+    testWidgets('estimate: the focus stays on the estimate when the extra '
+        'chip goes', (tester) async {
+      int? chosen = 45;
+      await pump(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => ClarifyEstimatePicker(
+            selectedMinutes: chosen,
+            onSelect: (value) => setState(() => chosen = value),
+          ),
+        ),
+      );
+
+      // Tab to the 1h option: 2m, 10m, 30m, 45m, 1h.
+      for (final label in ['2m', '10m', '30m', '45m', '1h']) {
+        await tab(tester);
+        expect(
+          find.descendant(of: option(label), matching: ring()),
+          findsOneWidget,
+          reason: 'Tab reaches $label',
+        );
+      }
+
+      // Enter chooses 1h. The stored 45m is one of the presets now, so the
+      // extra chip that held it goes.
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(chosen, 60, reason: 'Enter chooses the focused estimate');
+
+      // The focus stays on the 1h option, which moved along the row when
+      // the extra chip left it.
+      expect(
+        find.descendant(of: option('1h'), matching: ring()),
+        findsOneWidget,
+        reason: 'the focus stays on the same estimate',
+      );
+
+      // Enter again clears the estimate it just chose, rather than choosing
+      // the estimate that took the extra chip's place.
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(chosen, isNull, reason: 'Enter clears the focused estimate');
+    });
   });
 }
