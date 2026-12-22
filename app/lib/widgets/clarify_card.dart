@@ -1423,12 +1423,18 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// Drawn through [PlaceChipView], the same view the Outcome's Place chip
   /// uses: a quiet "Place" while none is chosen, the Place's own name once
   /// one is, and "Pin" for a one-time pin that carries no name of its own.
+  ///
+  /// A named Place is named as the Place list names it now, not as the
+  /// draft remembers it: a Place renamed while the card is open reads by its
+  /// new name, as the Outcome it becomes does.
   Widget _placeChip() {
     final place = _place;
     return PlaceChipView(
       key: const Key('clarify_place_chip'),
       isSet: place != null,
-      placeName: place == null ? null : placeDraftName(place),
+      placeName: place == null
+          ? null
+          : (_namedPlaceRow()?.name ?? placeDraftName(place)),
       onTap: _choosePlace,
     );
   }
@@ -1488,16 +1494,27 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// are the ones the Place resolves to and no query is opened for them
   /// alone.
   ({String placeName, TimeWindowHours hours})? _draftPlaceHours() {
+    final named = _namedPlaceRow();
+    if (named == null) return null;
+    final resolved = named.resolvedHours;
+    if (resolved == null) return null;
+    // The Place's own name, as the Place list holds it now: the name the
+    // Place chip beside it shows, and the name the Outcome shows.
+    return (placeName: named.name, hours: resolved.hours);
+  }
+
+  /// The named Place the draft is at, as the Place list holds it now.
+  ///
+  /// Null when the draft is not at a named Place — a pin is a Place of its
+  /// own and keeps no hours — and when the list does not hold it, which is
+  /// a Place that was deleted or a list that has not loaded yet.
+  NamedPlaceWithUse? _namedPlaceRow() {
     final place = _place;
     if (place is! NamedPlaceDraft) return null;
     final namedPlaces = ref.watch(namedPlacesWithUseCountProvider).asData?.value ??
         const <NamedPlaceWithUse>[];
     for (final named in namedPlaces) {
-      if (named.id != place.placeId) continue;
-      final resolved = named.resolvedHours;
-      if (resolved == null) return null;
-      // The Place's own name, the name the Place chip beside it shows.
-      return (placeName: place.name, hours: resolved.hours);
+      if (named.id == place.placeId) return named;
     }
     return null;
   }

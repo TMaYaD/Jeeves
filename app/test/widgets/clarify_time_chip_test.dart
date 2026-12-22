@@ -18,6 +18,8 @@
 /// done, so it leaves nothing behind either (docs/TESTING.md).
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -205,9 +207,9 @@ final _storeHours = TimeWindowHours.create({
 })!;
 
 /// The named Place the picker offers, with the hours it keeps.
-NamedPlaceWithUse _hardwareStoreWithHours() => (
+NamedPlaceWithUse _hardwareStoreWithHours({String name = 'Hardware store'}) => (
       id: 'p1',
-      name: 'Hardware store',
+      name: name,
       area: PlaceArea.create(
         latitudeDegrees: 52.3702,
         longitudeDegrees: 4.8952,
@@ -257,6 +259,7 @@ Widget _captureCard(
   required Capture capture,
   List<TimeWindow> windows = const <TimeWindow>[],
   List<NamedPlaceWithUse> namedPlaces = const <NamedPlaceWithUse>[],
+  Stream<List<NamedPlaceWithUse>>? namedPlacesStream,
   ClarificationService? clarificationService,
 }) {
   return ProviderScope(
@@ -270,8 +273,9 @@ Widget _captureCard(
       captureTagHintsProvider(capture.id)
           .overrideWith((_) => Stream.value(const <Tag>[])),
       timeWindowsProvider.overrideWith((_) => Stream.value(windows)),
-      namedPlacesWithUseCountProvider
-          .overrideWith((_) => Stream.value(namedPlaces)),
+      namedPlacesWithUseCountProvider.overrideWith(
+        (_) => namedPlacesStream ?? Stream.value(namedPlaces),
+      ),
       personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       contextTagsWithCountProvider
@@ -575,6 +579,52 @@ void main() {
     expect(find.text('Pin'), findsOneWidget);
     expect(find.text('Time context'), findsOneWidget);
     expect(_timeChip(tester).color, _grey);
+
+    await _closeCard(tester);
+  });
+
+  testWidgets("the hours name the Place as it is now, not as it was chosen",
+      (tester) async {
+    _useTallViewport(tester);
+    final capture = await _insertCapture(db, id: 'x');
+    // The Place list itself, so a Place can be renamed while the card is
+    // open.
+    final places = StreamController<List<NamedPlaceWithUse>>();
+    addTearDown(places.close);
+
+    await tester.pumpWidget(_captureCard(
+      db,
+      capture: capture,
+      namedPlacesStream: places.stream,
+    ));
+    await _pumpFrames(tester);
+
+    places.add([_hardwareStoreWithHours()]);
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byKey(const Key('clarify_place_chip')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('place_picker_place_p1')));
+    await _pumpFrames(tester);
+
+    expect(find.text('Mon–Fri 11:00–20:00 · from Hardware store'),
+        findsOneWidget);
+
+    // The Place is renamed while the card is open. The hours come from the
+    // Place as it is now, so they say where they come from by its new name —
+    // the name the Place chip beside them shows, and the name the Outcome
+    // shows once the Capture is routed.
+    places.add([
+      _hardwareStoreWithHours(name: 'Hardware store, main street'),
+    ]);
+    await _pumpFrames(tester);
+
+    expect(
+      find.text('Mon–Fri 11:00–20:00 · from Hardware store, main street'),
+      findsOneWidget,
+    );
+    expect(find.text('Mon–Fri 11:00–20:00 · from Hardware store'), findsNothing);
+    expect(find.text('Hardware store, main street'), findsOneWidget);
 
     await _closeCard(tester);
   });
