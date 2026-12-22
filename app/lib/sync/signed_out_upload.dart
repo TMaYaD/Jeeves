@@ -7,6 +7,11 @@
 /// reading state rather than remembering a run: `SyncClient.capture` re-stamps what
 /// it authors under the member id, so a second pass finds nothing device-stamped.
 ///
+/// **A removal is the exception, and it travels at its own clock.** The clock the
+/// deletion was made at is the clock it keeps on the log, member id and all, so a
+/// peer's write made after that deletion wins by last-write-wins instead of being
+/// buried by a stamp minted for this pass.
+///
 /// Source and filters are `SyncHostService.visibleChangesStampedByDeviceAfter`.
 /// The account's upload completion time is the cut-off: older device-stamped state
 /// is what that upload deliberately left off the log.
@@ -41,10 +46,21 @@ class SignedOutUploadReport {
 /// Author [readChanges]'s result through [gtdClient], and the preferences among
 /// them through [preferencesClient].
 ///
-/// Both clocks are minted **before** the read: a write the user makes during the
-/// pass is stamped later than they are and so wins over the older value read. The
-/// field clock is minted after the tombstone clock, so a delete-then-re-add made
-/// signed out ends visible.
+/// **A removal travels at its own clock.** The clock the deletion was made at is
+/// the clock it keeps on the log — wall time, counter and member id — so a peer's
+/// write made after that deletion wins the merge by last-write-wins instead of
+/// being buried by a stamp minted for this pass.
+///
+/// **A field write travels at the pass's clock.** The field clock is minted
+/// before the read, so a write the user makes during the pass is stamped later
+/// than they are and so wins over the older value read. A delete-then-re-add made
+/// signed out ends visible: the re-added fields, at the pass clock, are newer
+/// than the removal's own clock.
+///
+/// The pass still decides by reading state rather than remembering a run, but a
+/// removal published at its own clock is *equal* to the removal the merge state
+/// holds, so it stays device-stamped and a later pass finds it again. The outbox
+/// is what tells the two apart: it is this device's record of what it authored.
 Future<SignedOutUploadReport> runSignedOutUpload({
   required Future<List<Change>> Function() readChanges,
   required Hlc Function() mintClock,
@@ -52,10 +68,17 @@ Future<SignedOutUploadReport> runSignedOutUpload({
   required SyncClient preferencesClient,
   required String userId,
 }) async {
-  final tombstoneClock = mintClock();
   final fieldClock = mintClock();
   var authored = 0;
   var refused = 0;
+  // The removals each client's outbox already carries. Read lazily, once per
+  // client, and only when this pass has a removal to publish: a pass with no
+  // removal never pays for the scan.
+  final publishedRemovals = <String, Future<Set<(String, String, Hlc)>>>{};
+  Future<Set<(String, String, Hlc)>> removalsCarriedBy(SyncClient client) =>
+      publishedRemovals.putIfAbsent(
+          client.workspaceId, () => client.removalsCarriedByOutbox());
+
   for (final change in await readChanges()) {
     final isPreference = change.collection == userPreferencesCollection;
     // A preference the account does not hold is skipped, not refused: there is
@@ -66,14 +89,20 @@ Future<SignedOutUploadReport> runSignedOutUpload({
     }
     final client = isPreference ? preferencesClient : gtdClient;
     try {
-      if (change.tombstone != null) {
-        await client.capture(
-          collection: change.collection,
-          entityId: change.entityId,
-          tombstone: true,
-          clock: tombstoneClock,
-        );
-        authored++;
+      final tombstone = change.tombstone;
+      if (tombstone != null) {
+        // A removal this device already published stays where it is. The outbox
+        // holds the op, and the merge state holds the removal at the very same
+        // clock, so a second pass would publish it a second time.
+        final carried = await removalsCarriedBy(client);
+        if (!carried.contains((change.collection, change.entityId, tombstone))) {
+          await client.captureReassertedTombstone(
+            collection: change.collection,
+            entityId: change.entityId,
+            tombstoneClock: tombstone,
+          );
+          authored++;
+        }
       }
       if (change.fields.isNotEmpty) {
         await client.capture(

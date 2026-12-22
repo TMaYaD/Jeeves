@@ -8,11 +8,14 @@ library;
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jeeves/sync/envelope.dart' show opClassContent;
+import 'package:jeeves/sync/envelope.dart'
+    show opClassCompaction, opClassContent, parseBody, splitEnvelope;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/op_payload.dart' show OpPayload;
 import 'package:jeeves/sync/signed_out_upload.dart';
 import 'package:jeeves/sync/sync_lifecycle.dart';
+import 'package:jeeves/sync/sync_rejection.dart' show SyncRejection;
 
 import '../../test_helpers.dart';
 import '../harness/fake_sync_server.dart';
@@ -29,6 +32,49 @@ const String _createdId = '63333333-3333-4333-8333-333333333333';
 int _contentOpCount(FakeSyncServer server) => server.storedOps
     .where((op) => op.header?.opClass == opClassContent)
     .length;
+
+/// The clock the device stamped a removal with, as the device's own merge state
+/// holds it — the clock the deletion was made at.
+Future<Hlc?> _deviceTombstoneClock(StackPhone phone, String entityId) async {
+  for (final change in await phone.host!.visibleChangesStampedByDeviceAfter(0)) {
+    if (change.entityId == entityId && change.tombstone != null) {
+      return change.tombstone;
+    }
+  }
+  return null;
+}
+
+/// The tombstone a device's merge state holds for an entity.
+Future<Hlc?> _tombstoneOf(StackPhone phone, String entityId) async {
+  final row = await phone.syncStore
+      .customSelect(
+        'SELECT wall_ms, counter, member_id_hex FROM row_tombstones '
+        "WHERE collection = 'todos' AND entity_id = ?",
+        variables: [Variable<String>(entityId)],
+      )
+      .getSingleOrNull();
+  if (row == null) return null;
+  return Hlc(
+    row.read<int>('wall_ms'),
+    row.read<int>('counter'),
+    row.read<String>('member_id_hex'),
+  );
+}
+
+/// The op the log holds that carries the removal of [entityId].
+StoredOp? _removalOpFor(FakeSyncServer server, String entityId) {
+  for (final op in server.storedOps) {
+    if (op.header?.opClass != opClassCompaction) continue;
+    final OpPayload payload;
+    try {
+      payload = OpPayload.decode(parseBody(splitEnvelope(op.envelope).body));
+    } on SyncRejection catch (_) {
+      continue;
+    }
+    if (payload.tombstone && payload.entityId == entityId) return op;
+  }
+  return null;
+}
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -234,6 +280,8 @@ void main() {
   test('a second activation authors nothing further', () async {
     final phone = await signedOutPhone();
     await phone.domain.userPreferencesDao.set(_userId, 'theme', '"dark"');
+    clock.advance(1000);
+    await phone.domain.todoDao.deleteOutcome(_deletedId);
     final preferences = await phone.preferencesClient;
 
     expect(await phone.activate(), SyncActivation.active);
@@ -247,7 +295,43 @@ void main() {
     await flush(phone);
     await preferences.flushOutbox();
 
-    expect(server.storedOps.length, opsAfterFirst);
+    expect(server.storedOps.length, opsAfterFirst,
+        reason: 'the removal is published at its own clock, so the merge state '
+            'still holds it device-stamped and a second pass finds it again; '
+            'the outbox is what says this device already published it');
+  });
+
+  test('a deletion made signed out reaches the log at the clock it was made at',
+      () async {
+    final phone = await signedOutPhone();
+    await writeSignedOut(phone);
+    // The clock the deletion was made at, as the device's own merge state holds
+    // it while it is still device-stamped.
+    final deletionClock = await _deviceTombstoneClock(phone, _deletedId);
+    expect(deletionClock, isNotNull,
+        reason: 'a deletion made signed out is clocked under the device');
+
+    expect(await phone.activate(), SyncActivation.active);
+    await flush(phone);
+
+    final removal = _removalOpFor(server, _deletedId);
+    expect(removal, isNotNull, reason: 'the removal reached the log');
+    expect(removal!.header!.opClass, opClassCompaction,
+        reason: 'only a class-4 op carries a removal clock, so a removal that '
+            'keeps the clock it was made at travels as one');
+    final payload =
+        OpPayload.decode(parseBody(splitEnvelope(removal.envelope).body));
+    expect(payload.tombstone, isTrue);
+    expect(payload.tombstoneHlc, deletionClock,
+        reason: 'the removal travels at the clock the deletion was made at, '
+            'whole — wall time, counter and the device node id');
+
+    // A device that enrols after the fact pulls the removal at that clock.
+    final witness = await phoneNamed('B');
+    await witness.enrolWithPassphrase(_passphrase);
+    expect(await witness.activate(), SyncActivation.active);
+    expect(await _tombstoneOf(witness, _deletedId), deletionClock,
+        reason: 'the removal reached the log at the clock it was made at');
   });
 
   test('an Outcome another device deleted is not revived by a signed-out edit',
