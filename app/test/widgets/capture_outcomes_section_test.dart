@@ -727,25 +727,29 @@ void main() {
       final capture = await _insertCapture(db, 'c1');
       await pumpSection(tester, capture);
 
-      // The picker's own initial date, computed before the tap: the picker
-      // opens on tomorrow and confirming it accepts that date.
-      final now = DateTime.now();
-      final tomorrow = DateTime(now.year, now.month, now.day + 1);
-
       await tester.tap(find.text('Set date'));
       await _pumpFrames(tester, frames: 10);
       expect(find.byType(DatePickerDialog), findsOneWidget);
+      // The date the picker itself opens on, read from the open dialog: the
+      // picker starts at now + 24 hours and keeps only the calendar day, so
+      // that day is not always tomorrow — on the day a daylight-saving hour
+      // is repeated, 24 hours later is still today. Reading the dialog's own
+      // date keeps the expectation equal to what the picker selects, in
+      // every timezone.
+      final picked = tester
+          .widget<DatePickerDialog>(find.byType(DatePickerDialog))
+          .initialDate!;
       await tester.tap(find.text('OK'));
       await _pumpFrames(tester, frames: 10);
 
       // The same words the clarify card's DUE DATE row shows.
-      expect(find.text(formatDueDateLabel(tomorrow)), findsOneWidget);
+      expect(find.text(formatDueDateLabel(picked)), findsOneWidget);
       // The hand-made ISO date is gone: it read as 2026-11-09, not as a date
       // a person would say.
       expect(
-        find.text('${tomorrow.year}-'
-            '${tomorrow.month.toString().padLeft(2, '0')}-'
-            '${tomorrow.day.toString().padLeft(2, '0')}'),
+        find.text('${picked.year}-'
+            '${picked.month.toString().padLeft(2, '0')}-'
+            '${picked.day.toString().padLeft(2, '0')}'),
         findsNothing,
       );
       expect(find.byType(ClarifyDueDateField), findsOneWidget,
