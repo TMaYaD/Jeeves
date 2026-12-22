@@ -914,7 +914,7 @@ void main() {
     });
 
     testWidgets(
-        'status pill shows Trashed for a completed-then-trashed Outcome '
+        'status pill shows Trash for a completed-then-trashed Outcome '
         '(Trash stance wins over the Completion fact)', (tester) async {
       // Completed-then-trashed via the production transitions, in that order.
       await _insertAt(db, id: 'rt5', title: 'Discarded idea');
@@ -925,7 +925,7 @@ void main() {
       final (widget, router) = _buildScreen(db, 'rt5', initialTodo: todo);
       await _showTaskDetail(tester, widget, router, 'rt5');
 
-      expect(find.text('Trashed'), findsOneWidget);
+      expect(find.text('Trash'), findsOneWidget);
       expect(find.text('Done'), findsNothing);
     });
 
