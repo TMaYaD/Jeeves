@@ -5,7 +5,9 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/models/outcome_filter.dart';
+import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/search_query.dart';
 import 'package:jeeves/models/search_result.dart';
 import '../test_helpers.dart';
@@ -635,6 +637,70 @@ void main() {
       // column for (ADR-0006), so filtering on one is a question a Capture
       // cannot answer — it drops out rather than matching vacuously.
       expect(results.map((r) => r.id), ['t1']);
+    });
+  });
+
+  group('SearchDao — Trash (issue #1514)', () {
+    late GtdDatabase db;
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    test('search leaves out a trashed Outcome', () async {
+      await _insertTodo(db, id: 'a', title: 'Renew the passport');
+      await db.todoDao.setIntent('a', Intent.trash);
+      await _insertTodo(db, id: 'b', title: 'Renew the passport card');
+
+      final results = await db.searchDao
+          .search(const SearchQuery(text: 'passport'))
+          .first;
+
+      expect(results.map((r) => r.id), ['b']);
+    });
+
+    test('search leaves out a completed-then-trashed Outcome, Include Done on',
+        () async {
+      await _insertTodo(db, id: 'a', title: 'Renew the passport');
+      await db.todoDao.markDone('a');
+      await db.todoDao.setIntent('a', Intent.trash);
+
+      final results = await db.searchDao
+          .search(const SearchQuery(text: 'passport', includeDone: true))
+          .first;
+
+      expect(results, isEmpty);
+    });
+
+    test('an Outcome restored from Trash is found again', () async {
+      await _insertTodo(db, id: 'a', title: 'Renew the passport');
+      await db.todoDao.setIntent('a', Intent.trash);
+
+      expect(
+        await db.todoDao.applyRouting('a', to: RoutingKind.nextAction),
+        isTrue,
+      );
+
+      final results = await db.searchDao
+          .search(const SearchQuery(text: 'passport'))
+          .first;
+
+      expect(results.map((r) => r.id), ['a']);
+    });
+
+    test('countDoneOnlyMatches does not count a completed-then-trashed Outcome',
+        () async {
+      await _insertTodo(db, id: 'a', title: 'Reported passport');
+      await db.todoDao.markDone('a');
+      await db.todoDao.setIntent('a', Intent.trash);
+      await _insertTodo(db, id: 'b', title: 'Renewed passport');
+      await db.todoDao.markDone('b');
+
+      final count = await db.searchDao
+          .countDoneOnlyMatches(const SearchQuery(text: 'passport'))
+          .first;
+
+      // The hint promises rows Include Done would show; a trashed Outcome is
+      // never one of them.
+      expect(count, 1);
     });
   });
 }
