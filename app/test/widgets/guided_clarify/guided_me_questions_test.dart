@@ -12,6 +12,7 @@ import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
+import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
@@ -26,6 +27,18 @@ Future<void> _settle(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
+
+/// The estimate option with this label, inside the shared estimate picker.
+Finder _estimate(String label) => find.descendant(
+  of: find.byType(ClarifyEstimatePicker),
+  matching: find.text(label),
+);
+
+/// The energy option with this label, inside the shared energy picker.
+Finder _energy(String label) => find.descendant(
+  of: find.byType(ClarifyEnergyPicker),
+  matching: find.text(label),
+);
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -261,14 +274,25 @@ void main() {
     expect(state.answers.place, NamedPlaceDraft(placeId!, 'Broker'));
   });
 
+  testWidgets('S9 uses the clarify view\'s estimate and energy pickers', (
+    tester,
+  ) async {
+    await mountAtRightNow(tester);
+    await tester.tap(find.byKey(const Key('guided_when_now')));
+    await tester.pump();
+    expect(find.byType(ClarifyEstimatePicker), findsOneWidget);
+    expect(find.byType(ClarifyEnergyPicker), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+  });
+
   testWidgets('S9 stores the picks; neither is required', (tester) async {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
     expect(find.text('TIME IT WILL TAKE'), findsOneWidget);
     expect(find.text('ENERGY IT NEEDS'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('guided_estimate_30')));
-    await tester.tap(find.byKey(const Key('guided_energy_low')));
+    await tester.tap(_estimate('30m'));
+    await tester.tap(_energy('Low'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -283,7 +307,7 @@ void main() {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_10')));
+    await tester.tap(_estimate('10m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -319,7 +343,7 @@ void main() {
     await mountAtRightNow(tester, random: Random(7));
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(_estimate('2m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -339,8 +363,8 @@ void main() {
     await mountAtRightNow(tester, dayEnergy: 'low');
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
-    await tester.tap(find.byKey(const Key('guided_energy_high')));
+    await tester.tap(_estimate('2m'));
+    await tester.tap(_energy('High'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -351,7 +375,7 @@ void main() {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(_estimate('2m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -372,7 +396,7 @@ void main() {
     final container = await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(_estimate('2m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
@@ -385,8 +409,11 @@ void main() {
       find.text('How long will this take, and how much energy will it need?'),
       findsOneWidget,
     );
-    final chip = tester.widget<ChoiceChip>(
-      find.byKey(const Key('guided_estimate_2')),
+    final chip = tester.widget<ClarifyEstimateChip>(
+      find.ancestor(
+        of: _estimate('2m'),
+        matching: find.byType(ClarifyEstimateChip),
+      ),
     );
     expect(chip.selected, isTrue);
   });
@@ -395,7 +422,7 @@ void main() {
     await mountAtRightNow(tester);
     await tester.tap(find.byKey(const Key('guided_when_now')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('guided_estimate_2')));
+    await tester.tap(_estimate('2m'));
     await tester.pump();
     await tester.tap(find.byKey(const Key('guided_continue')));
     await tester.pump();
