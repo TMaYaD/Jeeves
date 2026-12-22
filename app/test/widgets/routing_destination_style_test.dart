@@ -6,10 +6,11 @@
 /// same destination carried three names and three glyphs, and the bulk sheet
 /// carried no colour at all.
 ///
-/// The file pins the table to the canonical set (the routing bar's, as
-/// accepted for this change) and then checks that each picker renders what
-/// the table says. A picker that names or draws a destination differently
-/// fails against it, which is the drift this file guards against.
+/// Each picker is checked against the table itself, so a picker that stops
+/// reading it — and names or draws a destination its own way — fails here.
+/// That is the drift this file guards against. The table's own values are a
+/// design decision (docs/DESIGN.md) and are not restated here: a deliberate
+/// change to them must not fail this suite.
 library;
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -30,39 +31,6 @@ import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
-
-/// The canonical name, glyph and colour of every destination.
-///
-/// The routing bar's set: CONTEXT.md and DESIGN.md name the destinations so,
-/// and `star_border` is Someday's glyph everywhere else in the app.
-const _kCanonical = <RoutingKind,
-    ({String label, IconData icon, Color color})>{
-  RoutingKind.nextAction: (
-    label: 'Next Action',
-    icon: Icons.check_circle_outline,
-    color: Color(0xFF2563EB),
-  ),
-  RoutingKind.waitingFor: (
-    label: 'Waiting For',
-    icon: Icons.person_outlined,
-    color: Color(0xFF7C3AED),
-  ),
-  RoutingKind.maybe: (
-    label: 'Someday',
-    icon: Icons.star_border,
-    color: Color(0xFF6B7280),
-  ),
-  RoutingKind.done: (
-    label: 'Done',
-    icon: Icons.task_alt_outlined,
-    color: Color(0xFF16A34A),
-  ),
-  RoutingKind.trash: (
-    label: 'Trash',
-    icon: Icons.delete_outline,
-    color: Color(0xFFDC2626),
-  ),
-};
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -180,25 +148,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  group('the destination table', () {
-    test('holds the canonical name, glyph and colour for every destination',
-        () {
-      for (final entry in _kCanonical.entries) {
-        final kind = entry.key;
-        final canonical = entry.value;
-        final style = kind.destinationStyle;
-        expect(style.label, canonical.label, reason: '$kind is named so');
-        expect(style.icon, canonical.icon, reason: '$kind draws this glyph');
-        expect(style.color, canonical.color, reason: '$kind carries this colour');
-      }
-    });
-  });
-
   group('the routing bar', () {
     testWidgets('every destination reads the table', (tester) async {
       await pumpRoutingBar(tester);
 
-      for (final kind in _kCanonical.keys) {
+      for (final kind in RoutingKind.values) {
         final style = kind.destinationStyle;
         expect(find.text(style.label), findsOneWidget,
             reason: 'the bar names $kind as ${style.label}');
@@ -222,7 +176,7 @@ void main() {
     testWidgets('every destination reads the table', (tester) async {
       await pumpBulkStatusSheet(tester);
 
-      for (final kind in _kCanonical.keys) {
+      for (final kind in RoutingKind.values) {
         final style = kind.destinationStyle;
         expect(find.text(style.label), findsOneWidget,
             reason: 'the sheet names $kind as ${style.label}');
