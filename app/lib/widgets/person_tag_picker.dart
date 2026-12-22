@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart' show Tag;
 import '../models/follow_up_change.dart';
 import '../providers/auth_provider.dart';
+import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/tags_provider.dart';
 import '../providers/task_detail_provider.dart';
+import 'date_and_time_pickers.dart';
 
 /// What the sheet hands back: the chosen people and, when the sheet offered a
 /// follow-up date and the user changed it, that change. [followUp] is null when
@@ -202,24 +204,13 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
   }
 
   Future<void> _pickFollowUpDate() async {
-    final today = DateTime.now();
-    final startOfToday = DateTime(today.year, today.month, today.day);
-    final lastDate = startOfToday.add(const Duration(days: 365));
-    // Same bounds as the Time context sheet's From picker. A stored date can lie
-    // outside them, and showDatePicker asserts initialDate is in range, so clamp
-    // only what the picker opens on.
-    var initialDate = _followUpDate ?? startOfToday;
-    if (initialDate.isBefore(startOfToday)) initialDate = startOfToday;
-    if (initialDate.isAfter(lastDate)) initialDate = lastDate;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: startOfToday,
-      lastDate: lastDate,
+    final picked = await pickFutureDay(
+      context,
+      now: ref.read(clockProvider)(),
+      initialDay: _followUpDate,
     );
     if (picked != null && mounted) {
-      setState(() =>
-          _followUpDate = DateTime(picked.year, picked.month, picked.day));
+      setState(() => _followUpDate = picked);
     }
   }
 
