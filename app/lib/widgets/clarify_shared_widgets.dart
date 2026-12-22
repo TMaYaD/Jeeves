@@ -16,6 +16,7 @@ import '../models/outcome_priority.dart';
 import 'meta_chip.dart';
 import 'priority_label.dart';
 import 'state_surfaces.dart';
+import 'timeboxed_glyph.dart';
 
 export '../models/estimate.dart' show kEstimateOptionsMinutes;
 
@@ -278,10 +279,19 @@ class ClarifyEstimatePicker extends StatelessWidget {
     super.key,
     required this.selectedMinutes,
     required this.onSelect,
+    this.timeboxed = false,
   });
 
   final int? selectedMinutes;
   final ValueChanged<int?> onSelect;
+
+  /// Whether the stored estimate is a limit: the Outcome's current Action is
+  /// Timeboxed.
+  ///
+  /// The chosen chip then carries the Timeboxed mark, the same one Task
+  /// detail and Peek put after the estimate. Clarify shows the limit; it does
+  /// not switch it — the estimate sheet on Task detail and Peek does that.
+  final bool timeboxed;
 
   @override
   Widget build(BuildContext context) {
@@ -308,6 +318,8 @@ class ClarifyEstimatePicker extends StatelessWidget {
               compact: true,
               label: formatMinutesLabel(minutes),
               selected: selectedMinutes == minutes,
+              // Only the chosen estimate is the limit, so only it is marked.
+              timeboxed: timeboxed && selectedMinutes == minutes,
               onTap: () => onSelect(selectedMinutes == minutes ? null : minutes),
             ),
           ),
@@ -324,6 +336,7 @@ class ClarifyEstimateChip extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.compact = false,
+    this.timeboxed = false,
   });
 
   final String label;
@@ -339,6 +352,14 @@ class ClarifyEstimateChip extends StatelessWidget {
   /// not compact keeps its own padding and its label's natural size.
   final bool compact;
 
+  /// Whether this estimate is a limit rather than a guess.
+  ///
+  /// The chip then wears the Timeboxed mark after its label, the same one
+  /// Task detail and Peek put after the estimate: an estimate that is a limit
+  /// is not a guess, and the line under the clock is the whole of the
+  /// difference.
+  final bool timeboxed;
+
   @override
   Widget build(BuildContext context) {
     final scaledFontSize = MediaQuery.textScalerOf(context).scale(13);
@@ -350,6 +371,24 @@ class ClarifyEstimateChip extends StatelessWidget {
         color: selected ? Colors.white : _textGray,
       ),
     );
+    // The mark sits inside the chip's own label, so a compact chip shrinks it
+    // with the label it belongs to.
+    final labelContent = timeboxed
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              text,
+              const SizedBox(width: 4),
+              TimeboxedGlyph(
+                size: 12,
+                color: selected ? Colors.white : _chipBlue,
+                // The chip's own semantics node says what the estimate is, so
+                // the mark needs no label of its own.
+                semanticLabel: null,
+              ),
+            ],
+          )
+        : text;
     final labelBox = compact
         ? SizedBox(
             // A fixed height for the label box. A label that had to shrink to
@@ -360,11 +399,11 @@ class ClarifyEstimateChip extends StatelessWidget {
             height: scaledFontSize * _compactLabelHeightFactor,
             // The FittedBox fills the box and centres the label in it, so the
             // label sits in the middle of the chip.
-            child: FittedBox(fit: BoxFit.scaleDown, child: text),
+            child: FittedBox(fit: BoxFit.scaleDown, child: labelContent),
           )
-        : text;
+        : labelContent;
     return _ClarifyOption(
-      semanticsLabel: label,
+      semanticsLabel: timeboxed ? '$label, Timeboxed' : label,
       selected: selected,
       onTap: onTap,
       child: AnimatedContainer(

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/meta_chip.dart' show formatMinutesLabel;
+import 'package:jeeves/widgets/timeboxed_glyph.dart';
 
 void main() {
   testWidgets('estimate picker selects and clears the same option', (
@@ -374,6 +375,141 @@ void main() {
             .right,
         lessThanOrEqualTo(304),
         reason: 'the row stays inside the 16dp margins at $scale× text',
+      );
+      expect(tester.takeException(), isNull,
+          reason: 'the eight options overflow at $scale× text');
+    }
+  });
+
+  testWidgets('a Timeboxed estimate is marked on its chip', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClarifyEstimatePicker(
+            selectedMinutes: 45,
+            timeboxed: true,
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    // One mark, and it is on the chosen chip.
+    expect(find.byType(TimeboxedGlyph), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ClarifyEstimateChip, '45m'),
+        matching: find.byType(TimeboxedGlyph),
+      ),
+      findsOneWidget,
+    );
+
+    // A reader is told that the estimate is a limit.
+    final semantics = tester.getSemantics(
+      find.bySemanticsLabel('45m, Timeboxed'),
+    );
+    expect(semantics.label, '45m, Timeboxed');
+    handle.dispose();
+  });
+
+  testWidgets('no estimate means no Timeboxed mark', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClarifyEstimatePicker(
+            selectedMinutes: null,
+            timeboxed: true,
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(TimeboxedGlyph), findsNothing);
+  });
+
+  testWidgets('an estimate that is not a limit carries no Timeboxed mark', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClarifyEstimatePicker(
+            selectedMinutes: 30,
+            timeboxed: false,
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(TimeboxedGlyph), findsNothing);
+  });
+
+  testWidgets('the eight estimate options share one row at 320dp when one is '
+      'a limit', (tester) async {
+    const labels = ['2m', '10m', '30m', '1h', '2h', '4h', '8h', '9h 30m'];
+
+    for (final scale in [1.0, 2.0]) {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                children: [
+                  ClarifyEstimatePicker(
+                    selectedMinutes: 570,
+                    timeboxed: true,
+                    onSelect: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double? top;
+      var left = -1.0;
+      double? height;
+      for (final label in labels) {
+        final rect = tester.getRect(
+          find.widgetWithText(ClarifyEstimateChip, label),
+        );
+        if (top != null) {
+          expect(rect.top, top,
+              reason: '$label shares the row of the options before it '
+                  'at $scale× text');
+        }
+        expect(rect.left, greaterThan(left),
+            reason: '$label comes after the option before it at $scale× text');
+        if (height != null) {
+          expect(rect.height, height,
+              reason: '$label is as tall as the option before it at '
+                  '$scale× text');
+        }
+        top = rect.top;
+        left = rect.left;
+        height = rect.height;
+      }
+      expect(height, isNotNull, reason: 'the chips were measured');
+      expect(
+        find.byType(TimeboxedGlyph),
+        findsOneWidget,
+        reason: 'the chosen estimate carries the mark',
       );
       expect(tester.takeException(), isNull,
           reason: 'the eight options overflow at $scale× text');
