@@ -157,7 +157,7 @@ void _expectWaitingForChoices(WidgetTester tester, String ceremony) {
   expect(find.text('Update next action…'), findsOneWidget,
       reason: '$ceremony should word the next choice "Update next action…" '
           'while the Outcome has a current Action');
-  expect(find.text('Trixy'), findsOneWidget,
+  expect(find.byKey(const ValueKey('person-chip-Trixy')), findsOneWidget,
       reason: '$ceremony should show the Person it waits on as a chip');
   expect(find.text('Keep waiting'), findsNothing,
       reason: '$ceremony must not use the old keep wording');

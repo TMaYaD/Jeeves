@@ -205,9 +205,10 @@ void main() {
       expect(find.textContaining('still waiting?'), findsOneWidget,
           reason: 'badge should pose the keep prompt');
       // The Person is also a chip on the card, as it is in the Weekly
-      // Review's Waiting For step. The exact match finds only the chip: the
-      // banner is the longer string above.
-      expect(find.text('Trixy'), findsOneWidget,
+      // Review's Waiting For step. The chip's key finds the chip itself: a
+      // bare text match would also pass if the name were drawn as plain
+      // text, and the banner is the longer string above.
+      expect(find.byKey(const ValueKey('person-chip-Trixy')), findsOneWidget,
           reason: 'the delegate should be shown as a chip, not only in the '
               'banner');
 
@@ -306,9 +307,9 @@ void main() {
 
       expect(find.textContaining('Waiting for Alice, Bob'), findsOneWidget);
       // One chip per Person, matching the banner's two names.
-      expect(find.text('Alice'), findsOneWidget,
+      expect(find.byKey(const ValueKey('person-chip-Alice')), findsOneWidget,
           reason: 'each delegate should be shown as its own chip');
-      expect(find.text('Bob'), findsOneWidget,
+      expect(find.byKey(const ValueKey('person-chip-Bob')), findsOneWidget,
           reason: 'each delegate should be shown as its own chip');
     });
 
