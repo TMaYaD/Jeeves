@@ -6,6 +6,7 @@ import '../database/daos/action_dao.dart' show TerminatedAction;
 import '../database/daos/capture_dao.dart' show CarvedOutcome;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
+import '../models/follow_up_change.dart';
 import '../models/outcome_priority.dart';
 import '../models/place_area.dart';
 import '../models/time_context.dart';
@@ -528,6 +529,27 @@ class TaskDetailNotifier {
   /// rather than with the ones this device still had.
   Future<bool> clearAllPersonTags() =>
       _db.todoDao.setPersonTagsAndStamp(_todoId, const <String>{}, _userId);
+
+  /// Routes this Outcome to Waiting For, waiting on the People in [people].
+  ///
+  /// [followUp] carries the date to come back on, when the user moved it; a
+  /// null means "leave the date as it was". The route, the People and the
+  /// date land in one transaction, so an Outcome is never Waiting For without
+  /// the Person it waits on.
+  ///
+  /// Returns whether the route landed: an Outcome that has gone from local
+  /// storage writes nothing.
+  Future<bool> routeToWaitingFor(
+    Set<String> people, {
+    FollowUpChange? followUp,
+  }) =>
+      _db.todoDao.applyRouting(
+        _todoId,
+        to: RoutingKind.waitingFor,
+        personTagIds: people,
+        followUp: followUp,
+        userId: _userId,
+      );
 
   // --- Planned queue (ADR-0004 story 5, issue #475) ---
 

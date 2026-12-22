@@ -4,8 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart';
 import '../models/intent.dart';
 import '../models/routing_kind.dart';
+import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
-import 'person_tag_picker.dart';
+import 'waiting_for_picker.dart';
 
 /// Tappable status pill for the task detail header.
 ///
@@ -91,9 +92,13 @@ class TaskStatusRow extends ConsumerWidget {
     return const Color(0xFF10B981);
   }
 
-  void _showStatusMenu(
-      BuildContext context, WidgetRef ref, List<Tag> personTags) {
-    showModalBottomSheet(
+  Future<void> _showStatusMenu(
+      BuildContext context, WidgetRef ref, List<Tag> personTags) async {
+    // Read before the first await: the notifier holds its own database and
+    // user id, so it stays usable once the sheet has closed.
+    final db = ref.read(databaseProvider);
+    final notifier = ref.read(taskDetailNotifierProvider(todo.id));
+    final choice = await showModalBottomSheet<_StatusChoice>(
       context: context,
       backgroundColor: Colors.white,
       builder: (ctx) => _StatusMenuSheet(
@@ -101,8 +106,27 @@ class TaskStatusRow extends ConsumerWidget {
         personTags: personTags,
       ),
     );
+    if (choice != _StatusChoice.waitingFor) return;
+    // The sheet is gone; the row's own context is what opens the picker.
+    if (!context.mounted) return;
+    final currentAction = await db.actionDao.getCurrentAction(todo.id);
+    if (!context.mounted) return;
+    final picked = await showWaitingForPicker(
+      context,
+      currentPeople: personTags,
+      currentFollowUpDate: followUpDateOf(currentAction),
+    );
+    if (picked == null) return;
+    await notifier.routeToWaitingFor(picked.people, followUp: picked.followUp);
   }
 }
+
+/// What the status sheet hands back to the row that opened it.
+///
+/// Only Waiting For needs the row to act: the sheet closes first, and the
+/// row then asks who the Outcome waits on. Every other tile writes inside the
+/// sheet and closes with nothing.
+enum _StatusChoice { waitingFor }
 
 class _StatusMenuSheet extends ConsumerWidget {
   const _StatusMenuSheet({
@@ -166,14 +190,9 @@ class _StatusMenuSheet extends ConsumerWidget {
                   color: Color(0xFFF59E0B)),
               title: const Text('Waiting For ›'),
               onTap: () {
-                Navigator.pop(context);
-                showPersonTagPicker(
-                  context,
-                  todoId: todo.id,
-                  assignedPersonTagIds:
-                      personTags.map((t) => t.id).toSet(),
-                  assignedPersonTags: personTags,
-                );
+                // The sheet closes first: the row then opens the Person
+                // picker on its own context and routes the Outcome.
+                Navigator.pop(context, _StatusChoice.waitingFor);
               },
             ),
             // Someday — not shown when already someday/done/trashed
