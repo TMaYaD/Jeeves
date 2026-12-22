@@ -20,13 +20,10 @@ import '../../widgets/capture/capture_source_link.dart';
 import '../../widgets/filing_report.dart';
 import '../../widgets/async_subject.dart';
 import '../../widgets/meta_chip.dart';
-import '../../widgets/outcome_attribute_editors.dart';
 import '../../widgets/outcome_attribute_strip.dart';
 import '../../widgets/outcome_plan_section.dart';
-import '../../widgets/person_tag_picker.dart';
+import '../../widgets/outcome_labels_and_people.dart';
 import '../../widgets/project_picker.dart';
-import '../../widgets/dotted_add_button.dart';
-import '../../widgets/tag_list.dart';
 import '../../widgets/timeboxed_gate.dart';
 import '../../widgets/task_status_row.dart';
 
@@ -248,9 +245,6 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           final tags = tagsAsync.asData?.value ?? [];
           final projectTag = tags.where((t) => t.type == 'project').firstOrNull;
           final sublistTag = tags.where((t) => t.type == 'sublist').firstOrNull;
-          final contextTags = tags.where((t) => t.type == 'context').toList();
-          final personTags = tags.where((t) => t.type == 'person').toList();
-
           return Scaffold(
             backgroundColor: Colors.white,
             appBar: _buildTitleBar(todo, projectTag),
@@ -339,7 +333,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                           isDense: true,
                           contentPadding: EdgeInsets.zero,
                           border: InputBorder.none,
-                          hintText: 'Task Title',
+                          hintText: 'Title',
                           hintStyle: TextStyle(color: Color(0xFFD1D5DB)),
                         ),
                         maxLines: null,
@@ -350,52 +344,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         keyPrefix: 'outcome_attribute',
                       ),
                       const SizedBox(height: 16),
-                      // Context Tags
-                      TagList(
-                        tags: contextTags,
-                        spacing: 12,
-                        runSpacing: 8,
-                        onTap: (_) => showOutcomeContextTagEditor(context, widget.todoId),
-                        trailing: DottedAddButton(
-                          onTap: () => showOutcomeContextTagEditor(context, widget.todoId),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'WAITING FOR',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                          color: Color(0xFF9CA3AF),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      InkWell(
-                        key: const Key('task_detail_delegates'),
-                        onTap: () => showPersonTagPicker(
-                          context,
-                          todoId: widget.todoId,
-                          assignedPersonTagIds:
-                              personTags.map((t) => t.id).toSet(),
-                          assignedPersonTags: personTags,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Text(
-                            personTags.isEmpty
-                                ? 'Nobody'
-                                : (personTags.map((t) => t.name).toList()
-                                      ..sort())
-                                    .join(', '),
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: personTags.isEmpty
-                                  ? const Color(0xFF9CA3AF)
-                                  : const Color(0xFF374151),
-                            ),
-                          ),
-                        ),
+                      // The Labels and the people this Outcome waits on,
+                      // drawn by the one block the Daily Planning peek draws
+                      // too, so the two surfaces cannot drift apart.
+                      OutcomeLabelsAndPeople(
+                        outcomeId: widget.todoId,
+                        keyPrefix: 'task_detail',
                       ),
                       const SizedBox(height: 20),
                       const SizedBox(height: 8),
