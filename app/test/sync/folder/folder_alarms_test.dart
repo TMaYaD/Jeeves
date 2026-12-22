@@ -133,6 +133,18 @@ void main() {
       rig.segment(2).deleteSync();
       expect(await rig.scan(), isFalse);
     });
+
+    test('a later scan that reads nothing new is still not a success while the gap stands',
+        () async {
+      final rig = await FilesRig.open();
+      await rig.write([rig.change(1)], using: rig.writer(rollBytes: 1));
+      expect(await rig.scan(), isTrue);
+      await rig.write([rig.change(2, entity: 1), rig.change(3, entity: 2)],
+          using: rig.writer(rollBytes: 1));
+      rig.segment(2).deleteSync();
+      expect(await rig.scan(), isFalse);
+      expect(await rig.scan(), isFalse);
+    });
   });
 
   test('the own-file rollback of a reader is separate from a peer\'s', () async {

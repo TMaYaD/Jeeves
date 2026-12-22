@@ -215,8 +215,9 @@ class FolderReader {
       await alarms.resolve(IntegrityAlarmKind.authorChainGap, memberId);
     }
     // An alarm that halted the scan leaves records unread: partial progress is
-    // kept, but the scan is not a success.
-    return !halted;
+    // kept, but the scan is not a success. Nor is a later scan that finds nothing new
+    // while the gap alarm from an earlier one still stands.
+    return !halted && !await alarms.isRaised(IntegrityAlarmKind.authorChainGap, memberId);
   }
 
   /// Whether the file at the cursor is still what the reader read. Raises
