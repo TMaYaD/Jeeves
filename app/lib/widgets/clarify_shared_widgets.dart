@@ -189,6 +189,9 @@ class ClarifyDueDateField extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasDate = dueDate != null;
     return Row(
+      // The field takes only the width its children need, so it can sit in a
+      // list row's trailing slot without filling it.
+      mainAxisSize: MainAxisSize.min,
       children: [
         OutlinedButton.icon(
           onPressed: enabled ? onPick : null,

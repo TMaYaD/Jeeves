@@ -9,6 +9,7 @@ import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/clarify_retention.dart';
+import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart' show ProcessAction;
@@ -107,15 +108,63 @@ void main() {
     estimateMinutes: 30,
   );
 
-  testWidgets('S14 offers the optional rows, each reading Add', (tester) async {
+  testWidgets('S14 offers the optional rows, each empty', (tester) async {
     await mountAtFiling(tester, next);
     expect(find.text('Anything to add?'), findsOneWidget);
     expect(find.text('All optional.'), findsOneWidget);
     for (final key in ['priority', 'due', 'folder_labels']) {
       expect(find.byKey(Key('guided_row_$key')), findsOneWidget);
     }
-    expect(find.text('Add'), findsNWidgets(3));
+    expect(find.text('Add'), findsNWidgets(2));
+    expect(find.text('Set date'), findsOneWidget);
     expect(find.byKey(const Key('guided_row_sublist')), findsNothing);
+  });
+
+  testWidgets('a due date picked on S14 can be cleared before filing', (
+    tester,
+  ) async {
+    await mountAtFiling(
+      tester,
+      next.copyWith(dueDate: DateTime(2026, 12, 20)),
+    );
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('guided_row_due')),
+        matching: find.byType(ClarifyDueDateField),
+      ),
+      findsOneWidget,
+      reason: 'the row uses the shared due-date field',
+    );
+    expect(find.text('Dec 20, 2026'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear date'));
+    await _settle(tester);
+
+    expect(find.text('Set date'), findsOneWidget);
+    expect(find.text('Dec 20, 2026'), findsNothing);
+    expect(find.byTooltip('Clear date'), findsNothing);
+
+    await fileIt(tester, 'Filed to Next Action');
+    expect(
+      (await db.select(db.todos).get()).single.dueDate,
+      isNull,
+      reason: 'the Outcome is filed with no due date',
+    );
+  });
+
+  testWidgets('a due date on S14 lands on the Outcome', (tester) async {
+    await mountAtFiling(
+      tester,
+      next.copyWith(dueDate: DateTime(2026, 12, 20)),
+    );
+    expect(find.text('Dec 20, 2026'), findsOneWidget);
+
+    await fileIt(tester, 'Filed to Next Action');
+    final dueDate = (await db.select(db.todos).get()).single.dueDate!;
+    expect(dueDate.year, 2026);
+    expect(dueDate.month, 12);
+    expect(dueDate.day, 20);
   });
 
   testWidgets('File it on Next files the Outcome and its Action', (
