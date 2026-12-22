@@ -137,14 +137,17 @@ class SyncedPreferencesNotifier
       if (!ref.mounted) return const SyncedPreferences({});
     }
 
+    Future<Map<String, dynamic>> readSnapshot() async {
+      final rows = await dao.getAll(userId);
+      final rowKeys = await dao.getRowKeys(userId);
+      return {
+        ...await _legacyFallback(rowKeys),
+        ..._decode(rows),
+      };
+    }
+
     // Load initial snapshot.
-    final initial = await dao.getAll(userId);
-    final initialRowKeys = await dao.getRowKeys(userId);
-    if (!ref.mounted) return const SyncedPreferences({});
-    final decoded = {
-      ...await _legacyFallback(initialRowKeys),
-      ..._decode(initial),
-    };
+    var decoded = await readSnapshot();
     if (!ref.mounted) return const SyncedPreferences({});
 
     // Subscribe to future changes, including another device's write reduced in
@@ -187,25 +190,31 @@ class SyncedPreferencesNotifier
     // them. Carry them into this user's copy as they arrive. The carry writes
     // only this user's rows, so it does not trigger this stream again.
     //
-    // The first emission is the rows already read above, which the carry at
-    // the top of this build has handled, so it only releases the wait below.
+    // The first emission can hold rows that arrived after the carry at the top
+    // of this build, so it carries too. Build then re-reads this user's rows
+    // before it returns, so a carried value is not lost to the older snapshot.
     //
     // Build waits for that first read before it returns. A watch whose first
     // read is still outstanding when build returns stalls a store write the
     // caller awaits next (seen in widget-test bodies).
     final firstReadDone = Completer<void>();
-    final otherUsersSub = dao.watchOtherUsersRows(userId).listen(
-      (_) async {
+    var firstReadHeldOtherUsersRows = false;
+    final otherUsersSub = dao.watchOtherUsersRowCount(userId).listen(
+      (otherUsersRowCount) async {
         if (!firstReadDone.isCompleted) {
-          firstReadDone.complete();
+          firstReadHeldOtherUsersRows = otherUsersRowCount > 0;
+        }
+        if (!ref.mounted) {
+          if (!firstReadDone.isCompleted) firstReadDone.complete();
           return;
         }
-        if (!ref.mounted) return;
         try {
           await dao.carryNewestPreferencesInto(userId);
         } catch (_) {
           // The store closed or the provider was disposed mid-carry; the next
           // build carries again.
+        } finally {
+          if (!firstReadDone.isCompleted) firstReadDone.complete();
         }
       },
       onError: (Object _) {
@@ -215,6 +224,12 @@ class SyncedPreferencesNotifier
     ref.onDispose(otherUsersSub.cancel);
     await firstReadDone.future;
     if (!ref.mounted) return const SyncedPreferences({});
+    // Only a first read that held other users' rows can have carried anything
+    // new into this user's copy since the snapshot above.
+    if (firstReadHeldOtherUsersRows) {
+      decoded = await readSnapshot();
+      if (!ref.mounted) return const SyncedPreferences({});
+    }
 
     return SyncedPreferences(decoded);
   }
