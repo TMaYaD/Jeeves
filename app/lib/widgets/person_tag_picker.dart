@@ -62,8 +62,8 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
     this.initialFollowUpDate,
   });
 
-  /// Shows the optional "Follow up from" date row. Only the routing bar to
-  /// Waiting For asks for it.
+  /// Shows the optional "Follow up from" date row. Waiting For routes ask for
+  /// it through `showWaitingForPicker`, which every such route goes through.
   final bool offerFollowUp;
 
   /// The follow-up date the Outcome already carries, if any. Shown on the row;
