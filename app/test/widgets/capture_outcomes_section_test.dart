@@ -35,6 +35,7 @@ import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
+import 'package:jeeves/widgets/meta_chip.dart' show formatDueDateLabel;
 import 'package:jeeves/widgets/outcome_row.dart';
 import 'package:jeeves/widgets/priority_label.dart';
 import 'package:jeeves/models/sublist_choice.dart';
@@ -721,6 +722,40 @@ void main() {
   });
 
   group('the form carries the whole clarify draft', () {
+    testWidgets('a due date picked on the form reads in the shared format',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await pumpSection(tester, capture);
+
+      await tester.tap(find.text('Set date'));
+      await _pumpFrames(tester, frames: 10);
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      // The date the picker itself opens on, read from the open dialog: the
+      // picker starts at now + 24 hours and keeps only the calendar day, so
+      // that day is not always tomorrow — on the day a daylight-saving hour
+      // is repeated, 24 hours later is still today. Reading the dialog's own
+      // date keeps the expectation equal to what the picker selects, in
+      // every timezone.
+      final picked = tester
+          .widget<DatePickerDialog>(find.byType(DatePickerDialog))
+          .initialDate!;
+      await tester.tap(find.text('OK'));
+      await _pumpFrames(tester, frames: 10);
+
+      // The same words the clarify card's DUE DATE row shows.
+      expect(find.text(formatDueDateLabel(picked)), findsOneWidget);
+      // The hand-made ISO date is gone: it read as 2026-11-09, not as a date
+      // a person would say.
+      expect(
+        find.text('${picked.year}-'
+            '${picked.month.toString().padLeft(2, '0')}-'
+            '${picked.day.toString().padLeft(2, '0')}'),
+        findsNothing,
+      );
+      expect(find.byType(ClarifyDueDateField), findsOneWidget,
+          reason: 'the form renders the shared due-date field');
+    });
+
     testWidgets('a Priority picked on the form lands on the carve, and the '
         'next form starts empty', (tester) async {
       final capture = await _insertCapture(db, 'c1');

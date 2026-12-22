@@ -3,7 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
-import 'package:jeeves/widgets/meta_chip.dart' show formatMinutesLabel;
+import 'package:jeeves/widgets/meta_chip.dart'
+    show formatDueDateLabel, formatMinutesLabel;
 import 'package:jeeves/widgets/timeboxed_glyph.dart';
 
 void main() {
@@ -854,6 +855,83 @@ void main() {
       // the estimate that took the extra chip's place.
       await press(tester, LogicalKeyboardKey.enter);
       expect(chosen, isNull, reason: 'Enter clears the focused estimate');
+    });
+  });
+
+  // The DUE DATE row of the clarify surfaces. One widget, so the card and
+  // the New Outcome form cannot drift apart again: the date reads the same
+  // way on both, and only the host's own picker differs.
+  group('the due-date field', () {
+    testWidgets('with no date it offers to set one', (tester) async {
+      int picks = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ClarifyDueDateField(
+              dueDate: null,
+              onPick: () => picks++,
+              onClear: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Set date'), findsOneWidget);
+      expect(find.byTooltip('Clear date'), findsNothing,
+          reason: 'there is nothing to clear while no date is set');
+
+      await tester.tap(find.text('Set date'));
+      await tester.pumpAndSettle();
+      expect(picks, 1, reason: 'the host opens its own picker');
+    });
+
+    testWidgets('with a date it reads in the shared format and clears it',
+        (tester) async {
+      int clears = 0;
+      final dueDate = DateTime(2026, 11, 9);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ClarifyDueDateField(
+              dueDate: dueDate,
+              onPick: () {},
+              onClear: () => clears++,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text(formatDueDateLabel(dueDate)), findsOneWidget);
+      expect(find.text('Nov 9, 2026'), findsOneWidget);
+      expect(find.text('2026-11-09'), findsNothing,
+          reason: 'the hand-made ISO date is gone');
+
+      await tester.tap(find.byTooltip('Clear date'));
+      await tester.pumpAndSettle();
+      expect(clears, 1);
+    });
+
+    testWidgets('a locked field does nothing', (tester) async {
+      int picks = 0;
+      int clears = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ClarifyDueDateField(
+              dueDate: DateTime(2026, 11, 9),
+              onPick: () => picks++,
+              onClear: () => clears++,
+              enabled: false,
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Nov 9, 2026'), warnIfMissed: false);
+      await tester.tap(find.byTooltip('Clear date'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(picks, 0, reason: 'a locked field opens no picker');
+      expect(clears, 0, reason: 'a locked field clears nothing');
     });
   });
 }

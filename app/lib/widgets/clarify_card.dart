@@ -65,7 +65,7 @@ import 'capture_note_draft_screen.dart';
 import 'capture_outcomes_section.dart';
 import 'clarify_retention.dart';
 import 'clarify_shared_widgets.dart';
-import 'meta_chip.dart' show MetaChip, formatDueDateLabel;
+import 'meta_chip.dart' show MetaChip;
 import 'context_tag_picker.dart';
 import 'filing_report.dart';
 import 'outcome_picker_sheet.dart';
@@ -1264,47 +1264,25 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
 
         const ClarifyFieldLabel('DUE DATE'),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            OutlinedButton.icon(
-              onPressed: () async {
-                final picked = await _pickDate(context);
-                if (picked != null && context.mounted) {
-                  _pick(
-                    _dueDate,
-                    'due date',
-                    picked,
-                    () => _tagNotifier.updateDueDate(picked, clear: false),
-                  );
-                }
-              },
-              icon: const Icon(Icons.calendar_today_outlined, size: 16),
-              label: Text(
-                _dueDate.shown != null
-                    ? formatDueDateLabel(_dueDate.shown!)
-                    : 'Set date',
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _dueDate.shown != null
-                    ? const Color(0xFF2563EB)
-                    : const Color(0xFF6B7280),
-              ),
-            ),
-            if (_dueDate.shown != null) ...[
-              const SizedBox(width: 8),
-              IconButton(
-                icon: const Icon(Icons.close, size: 18),
-                color: Colors.grey[400],
-                tooltip: 'Clear date',
-                onPressed: () => _pick(
-                  _dueDate,
-                  'due date',
-                  null,
-                  () => _tagNotifier.updateDueDate(null, clear: true),
-                ),
-              ),
-            ],
-          ],
+        ClarifyDueDateField(
+          dueDate: _dueDate.shown,
+          onPick: () async {
+            final picked = await _pickDate(context);
+            if (picked != null && context.mounted) {
+              _pick(
+                _dueDate,
+                'due date',
+                picked,
+                () => _tagNotifier.updateDueDate(picked, clear: false),
+              );
+            }
+          },
+          onClear: () => _pick(
+            _dueDate,
+            'due date',
+            null,
+            () => _tagNotifier.updateDueDate(null, clear: true),
+          ),
         ),
         if (showPlaceAndTime) ...[
           const SizedBox(height: 20),

@@ -3095,6 +3095,8 @@ void main() {
       expect(find.text(formatDueDateLabel(stored)), findsOneWidget,
           reason: 'the seeded date must reach the button, or clearing it below '
               'is not a clear');
+      expect(find.byType(ClarifyDueDateField), findsOneWidget,
+          reason: 'the card renders the shared due-date field');
 
       await failWritesTo('due_date');
       final clear = find.byTooltip('Clear date');
