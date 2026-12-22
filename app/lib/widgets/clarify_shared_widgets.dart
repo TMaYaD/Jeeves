@@ -265,7 +265,12 @@ class ClarifyPriorityPicker extends StatelessWidget {
 
 /// The shared estimate picker: the coarse options in one row.
 ///
-/// All seven options share one row at every width: each chip takes an equal
+/// The seven coarse presets, plus the stored estimate when it is not one of
+/// them. An estimate set with Task detail's stepper — 45m, say — reads as
+/// set here too, rather than as no estimate at all, so every surface that
+/// edits an estimate shows the same value for the same Outcome.
+///
+/// All the options share one row at every width: each chip takes an equal
 /// share of the row and its label shrinks to fit rather than wrapping, so the
 /// picker cannot overflow on a narrow screen.
 class ClarifyEstimatePicker extends StatelessWidget {
@@ -279,26 +284,37 @@ class ClarifyEstimatePicker extends StatelessWidget {
   final ValueChanged<int?> onSelect;
 
   @override
-  Widget build(BuildContext context) => Row(
-    // The chips are aligned to the top of the row. Every chip has the same
-    // height, because a compact chip's label sits in a box of a fixed height.
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      for (final (index, minutes) in kEstimateOptionsMinutes.indexed) ...[
-        // The gap keeps the focus ring, which extends 4dp outside a chip,
-        // clear of the next chip.
-        if (index > 0) const SizedBox(width: 6),
-        Expanded(
-          child: ClarifyEstimateChip(
-            compact: true,
-            label: formatMinutesLabel(minutes),
-            selected: selectedMinutes == minutes,
-            onTap: () => onSelect(selectedMinutes == minutes ? null : minutes),
+  Widget build(BuildContext context) {
+    // The presets, plus the stored estimate when it is not one of them. The
+    // extra chip sits among the presets in order, so the row still reads as
+    // one ascending ladder.
+    final stored = selectedMinutes;
+    final options = <int>[
+      ...kEstimateOptionsMinutes,
+      if (stored != null && !kEstimateOptionsMinutes.contains(stored)) stored,
+    ]..sort();
+
+    return Row(
+      // The chips are aligned to the top of the row. Every chip has the same
+      // height, because a compact chip's label sits in a box of a fixed height.
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (index, minutes) in options.indexed) ...[
+          // The gap keeps the focus ring, which extends 4dp outside a chip,
+          // clear of the next chip.
+          if (index > 0) const SizedBox(width: 6),
+          Expanded(
+            child: ClarifyEstimateChip(
+              compact: true,
+              label: formatMinutesLabel(minutes),
+              selected: selectedMinutes == minutes,
+              onTap: () => onSelect(selectedMinutes == minutes ? null : minutes),
+            ),
           ),
-        ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 class ClarifyEstimateChip extends StatelessWidget {
