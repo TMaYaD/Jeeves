@@ -22,6 +22,71 @@ import 'date_and_time_pickers.dart';
 import 'meta_chip.dart';
 import 'time_window_editor_sheet.dart';
 
+/// The chip that shows a time (issue #1506).
+///
+/// One view for every surface that shows a time: the Outcome's Time context
+/// chip and the clarify card's draft chip draw through this, so the two
+/// cannot disagree about what a time reads as.
+///
+/// What it says, in the order the times are ranked:
+/// - the named window's name;
+/// - the Time context's own description;
+/// - the hours a Place gives, and the Place they come from;
+/// - "Unreadable" for a stored Time context the app cannot read;
+/// - a quiet "Time context" when there is no time at all.
+class TimeContextChipView extends StatelessWidget {
+  const TimeContextChipView({
+    super.key,
+    this.windowName,
+    this.timeContext,
+    this.hasUnreadableTime = false,
+    this.placeHours,
+    required this.onTap,
+  });
+
+  /// The name of the named time window the Action or the draft carries.
+  final String? windowName;
+
+  /// The one-time Time context, already read.
+  final TimeContext? timeContext;
+
+  /// Whether a stored Time context is there but cannot be read.
+  final bool hasUnreadableTime;
+
+  /// The hours a named Place gives, and the Place they come from.
+  final ({String placeName, TimeWindowHours hours})? placeHours;
+
+  /// What the tap does: the sheet, or the choice the draft is holding.
+  final VoidCallback onTap;
+
+  /// Whether there is a time to show: the chip is teal when there is one and
+  /// grey when there is none.
+  bool get isSet =>
+      windowName != null ||
+      timeContext != null ||
+      hasUnreadableTime ||
+      placeHours != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final hours = placeHours;
+    final label = windowName ??
+        timeContext?.describe() ??
+        (hours != null
+            ? '${hours.hours.describe()} · from ${hours.placeName}'
+            : (hasUnreadableTime ? 'Unreadable' : 'Time context'));
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: onTap,
+      child: MetaChip(
+        icon: Icons.event_repeat_outlined,
+        label: label,
+        color: isSet ? const Color(0xFF0F766E) : const Color(0xFF9CA3AF),
+      ),
+    );
+  }
+}
+
 /// Chip showing the current Action's time — a named window's name, a Time
 /// context's description, or a quiet "Time context". Renders nothing for an
 /// Actionless Outcome. A stored value the app cannot parse shows as
@@ -46,15 +111,18 @@ class TimeContextChip extends ConsumerWidget {
     final actionPlaceHours =
         candidatePlaceHours?.actionId == action.id ? candidatePlaceHours : null;
 
-    final label = window?.name ??
-        parsed?.describe() ??
-        (actionPlaceHours != null
-            ? '${actionPlaceHours.hours.hours.describe()} · from ${actionPlaceHours.placeName}'
-            : (hasContext ? 'Unreadable' : 'Time context'));
     final isSet = window != null || hasContext || actionPlaceHours != null;
-    return InkWell(
+    return TimeContextChipView(
       key: const Key('time_context_chip'),
-      borderRadius: BorderRadius.circular(4),
+      windowName: window?.name,
+      timeContext: parsed,
+      hasUnreadableTime: hasContext && parsed == null,
+      placeHours: actionPlaceHours == null
+          ? null
+          : (
+              placeName: actionPlaceHours.placeName,
+              hours: actionPlaceHours.hours.hours,
+            ),
       onTap: () async {
         // The sheet writes nothing; the choice is applied to the Action the
         // chip was showing when it was tapped.
@@ -90,11 +158,6 @@ class TimeContextChip extends ConsumerWidget {
             );
         }
       },
-      child: MetaChip(
-        icon: Icons.event_repeat_outlined,
-        label: label,
-        color: isSet ? const Color(0xFF0F766E) : const Color(0xFF9CA3AF),
-      ),
     );
   }
 

@@ -17,6 +17,46 @@ import '../utils/failed_save_message.dart';
 import 'meta_chip.dart';
 import 'place_picker_sheet.dart';
 
+/// The chip that shows a Place (issue #1506).
+///
+/// One view for every surface that shows a Place: the Outcome's Place chip
+/// and the clarify card's draft chip draw through this, so the two cannot
+/// disagree about what a Place reads as — its own name, or "Pin" for a
+/// one-time pin that carries none.
+///
+/// A quiet "Place" when there is no Place at all; the Place's own name when
+/// there is one.
+class PlaceChipView extends StatelessWidget {
+  const PlaceChipView({
+    super.key,
+    required this.isSet,
+    this.placeName,
+    required this.onTap,
+  });
+
+  /// Whether a Place is there at all.
+  final bool isSet;
+
+  /// The Place's own name; null or blank for a one-time pin without one.
+  final String? placeName;
+
+  /// What the tap does: the picker, or the choice the draft is holding.
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: onTap,
+      child: MetaChip(
+        icon: Icons.place_outlined,
+        label: isSet ? placeNameLabel(placeName) : 'Place',
+        color: isSet ? const Color(0xFF4A5568) : const Color(0xFF9CA3AF),
+      ),
+    );
+  }
+}
+
 /// The Place chip of an Outcome.
 class PlaceChip extends ConsumerWidget {
   const PlaceChip({super.key, required this.outcomeId});
@@ -33,7 +73,7 @@ class PlaceChip extends ConsumerWidget {
     return _PlaceChipButton(
       outcomeId: outcomeId,
       actionId: action.id,
-      label: place == null ? 'Place' : placeDisplayName(place),
+      placeName: place?.name,
       isSet: place != null,
     );
   }
@@ -49,13 +89,16 @@ class _PlaceChipButton extends ConsumerStatefulWidget {
   const _PlaceChipButton({
     required this.outcomeId,
     required this.actionId,
-    required this.label,
+    required this.placeName,
     required this.isSet,
   });
 
   final String outcomeId;
   final String actionId;
-  final String label;
+
+  /// The Place's own name; null when the Action carries no Place.
+  final String? placeName;
+
   final bool isSet;
 
   @override
@@ -151,17 +194,11 @@ class _PlaceChipButtonState extends ConsumerState<_PlaceChipButton> {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return PlaceChipView(
       key: const Key('place_chip'),
-      borderRadius: BorderRadius.circular(4),
+      isSet: widget.isSet,
+      placeName: widget.placeName,
       onTap: _choosePlace,
-      child: MetaChip(
-        icon: Icons.place_outlined,
-        label: widget.label,
-        color: widget.isSet
-            ? const Color(0xFF4A5568)
-            : const Color(0xFF9CA3AF),
-      ),
     );
   }
 }

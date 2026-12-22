@@ -49,6 +49,7 @@ import '../models/organising_outcome.dart';
 import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
+import '../models/time_context.dart';
 import '../models/timeboxed.dart';
 import '../providers/auth_provider.dart';
 import '../providers/clarify_mode_provider.dart';
@@ -65,7 +66,7 @@ import 'capture_note_draft_screen.dart';
 import 'capture_outcomes_section.dart';
 import 'clarify_retention.dart';
 import 'clarify_shared_widgets.dart';
-import 'meta_chip.dart' show MetaChip, formatDueDateLabel;
+import 'meta_chip.dart' show formatDueDateLabel;
 import 'context_tag_picker.dart';
 import 'filing_report.dart';
 import 'outcome_picker_sheet.dart';
@@ -1416,26 +1417,16 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// The Place chip on the Capture shape: the Place the Action this
   /// clarification will create happens at.
   ///
-  /// Styled like the Outcome's Place chip — the same chip, one word apart —
-  /// and it reads the same way: a quiet "Place" while none is chosen, the
-  /// Place's own name once one is, and "Pin" for a one-time pin that carries
-  /// no name of its own.
-  ///
-  /// The chip is the target: [MetaChip] holds no gesture of its own, so the
-  /// [InkWell] around it is what the user taps.
+  /// Drawn through [PlaceChipView], the same view the Outcome's Place chip
+  /// uses: a quiet "Place" while none is chosen, the Place's own name once
+  /// one is, and "Pin" for a one-time pin that carries no name of its own.
   Widget _placeChip() {
     final place = _place;
-    return InkWell(
+    return PlaceChipView(
       key: const Key('clarify_place_chip'),
-      borderRadius: BorderRadius.circular(4),
+      isSet: place != null,
+      placeName: place == null ? null : placeDraftName(place),
       onTap: _choosePlace,
-      child: MetaChip(
-        icon: Icons.place_outlined,
-        label: place == null ? 'Place' : placeDraftLabel(place),
-        color: place == null
-            ? const Color(0xFF9CA3AF)
-            : const Color(0xFF4A5568),
-      ),
     );
   }
 
@@ -1450,33 +1441,31 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// Action's own time, read and written the way Task detail and Peek do it.
   Widget _timeChip() {
     final time = _time;
-    final String label;
+    final String? windowName;
+    final TimeContext? timeContext;
     switch (time) {
       case null:
-        label = 'Time context';
+        windowName = null;
+        timeContext = null;
       case TimeWindowDraft(:final windowId):
         // Only a named window needs the list; a card with no time or a
         // one-time time must not open the live query.
         final windows = ref.watch(timeWindowsProvider).asData?.value ??
             const <TimeWindow>[];
-        label = [
+        windowName = [
           for (final w in windows)
             if (w.id == windowId) w.name,
         ].firstOrNull ?? 'Time window';
+        timeContext = null;
       case OneTimeDraft(:final value):
-        label = value.describe();
+        windowName = null;
+        timeContext = value;
     }
-    return InkWell(
+    return TimeContextChipView(
       key: const Key('clarify_time_chip'),
-      borderRadius: BorderRadius.circular(4),
+      windowName: windowName,
+      timeContext: timeContext,
       onTap: _chooseTime,
-      child: MetaChip(
-        icon: Icons.event_repeat_outlined,
-        label: label,
-        color: time == null
-            ? const Color(0xFF9CA3AF)
-            : const Color(0xFF0F766E),
-      ),
     );
   }
 
