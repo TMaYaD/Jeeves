@@ -5,13 +5,13 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/estimate.dart';
 import '../../models/place_choice.dart';
 import '../../models/time_choice.dart';
 import '../../providers/location_source_provider.dart';
 import '../../providers/places_provider.dart';
 import '../../providers/time_window_provider.dart';
 import '../../providers/location_permission_flow.dart';
+import '../clarify_shared_widgets.dart';
 import '../place_picker_sheet.dart';
 import '../time_context_sheet.dart';
 import 'guided_clarify.dart' show GuidedChoiceRow;
@@ -307,9 +307,6 @@ IconData _deferIcon(String label) => switch (label) {
   _ => Icons.calendar_month_outlined,
 };
 
-String _estimateLabel(int minutes) =>
-    minutes % 60 == 0 ? '${minutes ~/ 60}h' : '${minutes}m';
-
 /// S9: "How long will this take, and how much energy will it need?"
 class GuidedEstimatesQuestion extends StatefulWidget {
   const GuidedEstimatesQuestion({
@@ -342,7 +339,6 @@ class _GuidedEstimatesQuestionState extends State<GuidedEstimatesQuestion> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -351,40 +347,26 @@ class _GuidedEstimatesQuestionState extends State<GuidedEstimatesQuestion> {
           'How long will this take, and how much energy will it need?',
           quote: widget.quote,
         ),
-        Text('TIME IT WILL TAKE', style: theme.textTheme.labelSmall),
+        const ClarifyFieldLabel('TIME IT WILL TAKE'),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final minutes in kEstimateOptionsMinutes)
-              ChoiceChip(
-                key: Key('guided_estimate_$minutes'),
-                label: Text(_estimateLabel(minutes)),
-                selected: _minutes == minutes,
-                onSelected: (on) {
-                  setState(() => _minutes = on ? minutes : null);
-                  _publishDraft();
-                },
-              ),
-          ],
+        ClarifyEstimatePicker(
+          key: const Key('guided_estimate_picker'),
+          selectedMinutes: _minutes,
+          onSelect: (minutes) {
+            setState(() => _minutes = minutes);
+            _publishDraft();
+          },
         ),
         const SizedBox(height: 16),
-        Text('ENERGY IT NEEDS', style: theme.textTheme.labelSmall),
+        const ClarifyFieldLabel('ENERGY IT NEEDS'),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final level in const ['low', 'medium', 'high'])
-              ChoiceChip(
-                key: Key('guided_energy_$level'),
-                label: Text('${level[0].toUpperCase()}${level.substring(1)}'),
-                selected: _energy == level,
-                onSelected: (on) {
-                  setState(() => _energy = on ? level : null);
-                  _publishDraft();
-                },
-              ),
-          ],
+        ClarifyEnergyPicker(
+          key: const Key('guided_energy_picker'),
+          selected: _energy,
+          onSelect: (level) {
+            setState(() => _energy = level);
+            _publishDraft();
+          },
         ),
         const SizedBox(height: 24),
         FilledButton.icon(
