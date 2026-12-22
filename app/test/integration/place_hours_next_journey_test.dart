@@ -26,6 +26,7 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -364,7 +365,7 @@ void main() {
     expect(upNext.value!.map((t) => t.id), contains('o1'));
 
     final planned = await eventually(
-      plannedDayTimeProvider,
+      timeGateProvider(TimeGateMode.plannedDay),
       (v) => v.opensLaterAt.containsKey('o1'),
     );
     expect(planned.opensLaterAt['o1'], DateTime(2026, 1, 14, 11));

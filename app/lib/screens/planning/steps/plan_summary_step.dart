@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../providers/focus_session_planning_settings_provider.dart';
 import '../../../providers/place_gate_provider.dart';
+import '../../../providers/time_gate_provider.dart';
 import '../../../widgets/active_filter_bar.dart';
 import '../../../widgets/capacity_bar.dart';
 import '../../../widgets/meta_chip.dart';
@@ -130,8 +131,8 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
 
     // When each Outcome's time opens in the day being planned, so an Up Next
     // row can say when its window opens.
-    final opensLaterAt =
-        ref.watch(plannedDayTimeProvider.select((t) => t.opensLaterAt));
+    final opensLaterAt = ref.watch(timeGateProvider(TimeGateMode.plannedDay)
+        .select((t) => t.opensLaterAt));
     // The Place each Outcome is at, so an Up Next row says where it can be done.
     final placeNames = ref.watch(currentPlaceNamesProvider);
 
