@@ -72,6 +72,7 @@ void main() {
       await tester.tap(find.text('Write the report'));
       await _pumpFor(tester);
       expect(find.byType(OutcomeAttributeStrip), findsOneWidget);
+      expect(find.byType(BoundOutcomeAttributeStrip), findsOneWidget);
       expect(find.text('Mar 15, 2030'), findsOneWidget);
       await tester.tap(find.byTooltip('Close'));
       await _pumpFor(tester);

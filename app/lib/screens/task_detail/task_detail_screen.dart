@@ -11,8 +11,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../database/daos/action_dao.dart' show ActionDao, TerminatedAction;
 import '../../database/gtd_database.dart';
-import '../../models/outcome_priority.dart';
-import '../../models/timeboxed.dart';
 import '../../providers/focus_session_provider.dart';
 import '../../providers/sprint_timer_provider.dart' show sprintTimerProvider;
 import '../../providers/task_detail_provider.dart';
@@ -24,13 +22,11 @@ import '../../widgets/async_subject.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_attribute_editors.dart';
 import '../../widgets/outcome_attribute_strip.dart';
-import '../../widgets/place_chip.dart';
 import '../../widgets/outcome_plan_section.dart';
 import '../../widgets/person_tag_picker.dart';
 import '../../widgets/project_picker.dart';
 import '../../widgets/dotted_add_button.dart';
 import '../../widgets/tag_list.dart';
-import '../../widgets/time_context_sheet.dart';
 import '../../widgets/timeboxed_gate.dart';
 import '../../widgets/task_status_row.dart';
 
@@ -210,9 +206,6 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     // creation before they call back, and the screen may be gone by then.
     // The notifier holds no ref of its own, so it still writes safely.
     final notifier = _notifier;
-    // The Timeboxed switch lives on the Action, not the Outcome (issue #923),
-    // so the mark on the estimate tag is read from the current Action.
-    final action = ref.watch(currentActionProvider(widget.todoId)).value;
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
@@ -352,66 +345,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         maxLines: null,
                       ),
                       const SizedBox(height: 16),
-                      OutcomeAttributeStrip(
-                        energyLevel: todo.energyLevel,
-                        priority: todo.priority,
-                        timeEstimateMinutes: todo.timeEstimate,
-                        // The limit is the Action's own estimate — that is
-                        // what the limit is derived from — so the mark
-                        // follows the Action, not the Outcome's mirror.
-                        timeboxed: isTimeboxedAction(
-                          timeboxed: action?.timeboxed,
-                          timeEstimate: action?.timeEstimate,
-                        ),
-                        dueDate: todo.dueDate,
-                        timeContextChip:
-                            TimeContextChip(outcomeId: widget.todoId),
-                        placeChip: PlaceChip(outcomeId: widget.todoId),
-                        onPriorityTap: () {
-                          // Captured now so the open sheet keeps writing to
-                          // the task it displays.
-                          final notifier = _notifier;
-                          showOutcomePrioritySheet(
-                            context,
-                            onSelect: (level) =>
-                                notifier.updatePriority(level).ignore(),
-                            current:
-                                OutcomePriority.fromStoredRank(todo.priority),
-                          );
-                        },
-                        onEnergyTap: () {
-                          // Captured now so the open sheet keeps writing to
-                          // the task it displays.
-                          final notifier = _notifier;
-                          showOutcomeEnergyLevelSheet(
-                            context,
-                            onSet: (level) => notifier.setEnergyLevel(level).ignore(),
-                            onClear: () => notifier.clearEnergyLevel().ignore(),
-                            current: todo.energyLevel,
-                          );
-                        },
-                        onEstimateTap: () => showOutcomeTimeEstimateSheet(
-                          context,
-                          // Captured now so the open sheet keeps writing to
-                          // the task it displays.
-                          _notifier,
-                          current: todo.timeEstimate,
-                          actionText: action?.actionText ?? todo.title,
-                          actionId: action?.id,
-                          // The switch reads as the limit does: on only
-                          // when there is an estimate to limit.
-                          timeboxed: isTimeboxedAction(
-                            timeboxed: action?.timeboxed,
-                            timeEstimate: action?.timeEstimate,
-                          ),
-                        ),
-                        onDueTap: () async {
-                          final picked = await pickOutcomeDueDate(context, todo.dueDate);
-                          if (picked != null) {
-                            unawaited(_notifier.setDueDate(picked));
-                          }
-                        },
-                        onClearDue: () => unawaited(_notifier.clearDueDate()),
+                      BoundOutcomeAttributeStrip(
+                        outcome: todo,
+                        keyPrefix: 'outcome_attribute',
                       ),
                       const SizedBox(height: 16),
                       // Context Tags
