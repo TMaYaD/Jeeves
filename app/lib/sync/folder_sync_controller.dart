@@ -66,7 +66,8 @@ class FolderSyncController {
   /// This device's name as the person gave it, if they did.
   final Future<String?> Function()? ownDeviceName;
 
-  /// Told after turning on, resuming or turning off, so what reads the binding
+  /// Told after turning on, resuming or turning off — and whenever the binding
+  /// changed even though the operation then failed — so what reads the binding
   /// (the vault, the screens) reads it again.
   final void Function()? onBindingChanged;
 
@@ -120,9 +121,10 @@ class FolderSyncController {
         // attaches it again, with the cursor and queued records kept.
         _attachNeedsRetry = true;
         rethrow;
+      } finally {
+        onBindingChanged?.call();
       }
     });
-    onBindingChanged?.call();
   }
 
   /// Bring the binding that is still turned on back at launch. A device that may
@@ -132,9 +134,7 @@ class FolderSyncController {
     await _inLifecycle(() async {
       final binding = await activeBinding();
       if (binding == null) {
-        // A turn-off that was cut short can leave its cursor behind, which would
-        // hold the change sequence back from pruning.
-        await host.detach(opLogFolderPluginId, forgetCursor: true);
+        await _forgetCursor();
         return;
       }
       if (!await isEligible()) {
@@ -268,14 +268,18 @@ class FolderSyncController {
   }
 
   /// Turn folder sync off. Files already in the folder stay there.
-  Future<void> turnOff() async {
-    await _inLifecycle(() async {
-      final binding = await activeBinding();
-      if (binding == null) return;
-      await _turnOffBinding(binding);
-    });
-    onBindingChanged?.call();
-  }
+  Future<void> turnOff() => _inLifecycle(() async {
+        final binding = await activeBinding();
+        if (binding == null) {
+          await _forgetCursor();
+          return;
+        }
+        await _turnOffBinding(binding);
+      });
+
+  /// With no folder on, a cursor still on record is what a turn-off that was cut
+  /// short left behind; it would hold the change sequence back from pruning.
+  Future<void> _forgetCursor() => host.detach(opLogFolderPluginId, forgetCursor: true);
 
   Future<void> _turnOffBinding(FolderSyncBindingRow binding) async {
     _plugin = null;
@@ -285,7 +289,18 @@ class FolderSyncController {
     // between the two leaves a cursor nothing reads; the other order leaves a
     // binding that is on and has lost its place, and what it still owed is
     // skipped.
-    await _setupFor(openFolder(binding.folderLocation)).unbind(binding.folderId);
-    await host.detach(opLogFolderPluginId, forgetCursor: true);
+    try {
+      await _setupFor(openFolder(binding.folderLocation)).unbind(binding.folderId);
+    } on Object {
+      // The folder is still on with its plugin stopped: the next foreground or
+      // timer tick attaches it again.
+      _attachNeedsRetry = true;
+      rethrow;
+    }
+    try {
+      await _forgetCursor();
+    } finally {
+      onBindingChanged?.call();
+    }
   }
 }

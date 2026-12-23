@@ -93,6 +93,56 @@ void main() {
           File('${directory.path}/ops/${second.memberId}/member.json').existsSync(), isTrue);
     });
 
+    test('finishes a member.json that was cut off part way through', () async {
+      final directory = _tempFolder();
+      final first = await FolderDevice.open('first', directory);
+      final second = await FolderDevice.open('second', directory);
+      addTearDown(first.close);
+      addTearDown(second.close);
+      await first.bind();
+      final signer = await createFolderSigner(second.keyStore, first.folderId, second.memberId);
+      final expected = MemberFile(
+        folderId: first.folderId,
+        memberId: second.memberId,
+        signPublicKey: signer.signPublicKey,
+        deviceLabel: 'second',
+      ).encode();
+      Directory('${directory.path}/ops/${second.memberId}').createSync(recursive: true);
+      final file = File('${directory.path}/ops/${second.memberId}/member.json')
+        ..writeAsBytesSync(expected.sublist(0, expected.length ~/ 2));
+
+      await second.bind();
+
+      expect(file.readAsBytesSync(), expected);
+      final bindings =
+          await second.device.sync.select(second.device.sync.folderSyncBindings).get();
+      expect(bindings.single.isActive, isTrue);
+    });
+
+    test('refuses a cut-off member.json that is not the start of its own', () async {
+      final directory = _tempFolder();
+      final first = await FolderDevice.open('first', directory);
+      final second = await FolderDevice.open('second', directory);
+      addTearDown(first.close);
+      addTearDown(second.close);
+      await first.bind();
+      await createFolderSigner(second.keyStore, first.folderId, second.memberId);
+      final other = MemberFile(
+        folderId: first.folderId,
+        memberId: second.memberId,
+        signPublicKey: Uint8List(32),
+        deviceLabel: 'second',
+      ).encode();
+      Directory('${directory.path}/ops/${second.memberId}').createSync(recursive: true);
+      final cut = other.sublist(0, other.length - 5);
+      final file = File('${directory.path}/ops/${second.memberId}/member.json')
+        ..writeAsBytesSync(cut);
+
+      await expectLater(second.bind(), throwsA(isA<FolderSyncRefusal>()));
+
+      expect(file.readAsBytesSync(), cut);
+    });
+
     test('still refuses a member directory that holds segments', () async {
       final directory = _tempFolder();
       final first = await FolderDevice.open('first', directory);

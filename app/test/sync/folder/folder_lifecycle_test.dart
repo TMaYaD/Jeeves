@@ -23,6 +23,7 @@ import 'package:jeeves/sync/folder/folder_refusal.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_folder_io.dart';
+import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
 import '../../test_helpers.dart';
@@ -257,6 +258,64 @@ void main() {
             location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
       }
       await host.deliverAll();
+
+      final written = envelopesOf(directory, memberId).map(latin1.decode).join();
+      expect(written, contains(_outcomeA));
+    });
+  });
+
+  group('a turn-off that fails while the app stays open', () {
+    Future<void> turnOn(FolderSyncController controller) => controller.turnOn(
+        location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+
+    Future<void> refuseForgettingTheCursor() => syncDb.customStatement(
+        'CREATE TRIGGER cursor_kept BEFORE DELETE ON plugin_cursors '
+        "WHEN OLD.plugin_id = '$opLogFolderPluginId' "
+        "BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+
+    test('after the binding went off, what reads the binding is still told', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await turnOn(controller);
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+      expect(await bindingActive(), isTrue);
+      await refuseForgettingTheCursor();
+
+      // The launch of a device that has signed in since.
+      sessionGateNotifier.value = SessionGate.signedInNotEnrolled;
+      await expectLater(controller.resume(), throwsA(anything));
+
+      // Read without invalidating it here: the controller has to have done so.
+      expect(await container.read(folderBindingActiveProvider.future), isFalse);
+    });
+
+    test('turning it off again forgets the cursor left behind', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await turnOn(controller);
+      await refuseForgettingTheCursor();
+      await expectLater(controller.turnOff(), throwsA(anything));
+      await syncDb.customStatement('DROP TRIGGER cursor_kept');
+      expect(await cursor(), isNotNull);
+
+      await controller.turnOff();
+
+      expect(await cursor(), isNull);
+    });
+
+    test('before the binding went off, the plugin is attached again', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await turnOn(controller);
+      final memberId = snapshotOps(directory).keys.single.split('/')[1];
+      await syncDb.customStatement(
+          'CREATE TRIGGER binding_kept BEFORE UPDATE OF is_active ON folder_sync_bindings '
+          "WHEN NEW.is_active = 0 BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+      await expectLater(controller.turnOff(), throwsA(anything));
+      await syncDb.customStatement('DROP TRIGGER binding_kept');
+      expect(await bindingActive(), isTrue);
+
+      // The next tick.
+      await controller.retryAttachIfNeeded();
+      await addOutcome(_outcomeA, 'After the failed turn-off');
 
       final written = envelopesOf(directory, memberId).map(latin1.decode).join();
       expect(written, contains(_outcomeA));

@@ -167,9 +167,9 @@ class FolderSyncSetup {
   }
 
   /// Whether the only thing this device left in its member directory is its own
-  /// `member.json`, possibly cut short by a write that failed: then setup picks up
-  /// where it stopped. Anything else — segments, or a member file naming another
-  /// key — is a chain this device cannot continue.
+  /// `member.json`, possibly cut short by a write that failed or an app that died:
+  /// then setup picks up where it stopped. Anything else — segments, or a member
+  /// file naming another key — is a chain this device cannot continue.
   Future<bool> _finishInterruptedMemberFile(
     List<String> ownFiles,
     String memberPath,
@@ -180,15 +180,17 @@ class FolderSyncSetup {
   ) async {
     if (ownFiles.length != 1 || ownFiles.single != memberFileName) return false;
     final length = await folder.length(memberPath);
-    if (length == null) return false;
-    if (length == 0) {
-      await folder.append(memberPath, memberBytes);
+    if (length == null || length > maxMetadataFileBytes) return false;
+    final present = await folder.read(memberPath, offset: 0, maxBytes: maxMetadataFileBytes);
+    // The start of the very file this setup writes, or nothing at all: the write
+    // was cut off, and the rest of it is added.
+    if (present.length < memberBytes.length &&
+        sameBytes(present, Uint8List.sublistView(memberBytes, 0, present.length))) {
+      await folder.append(memberPath, Uint8List.sublistView(memberBytes, present.length));
       return true;
     }
-    if (length > maxMetadataFileBytes) return false;
     try {
-      final found = MemberFile.parse(
-          await folder.read(memberPath, offset: 0, maxBytes: maxMetadataFileBytes));
+      final found = MemberFile.parse(present);
       return found.folderId == folderId &&
           found.memberId == memberId &&
           sameBytes(found.signPublicKey, signPublicKey);
