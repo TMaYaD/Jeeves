@@ -7,6 +7,8 @@ import '../../../database/gtd_database.dart';
 import '../../../services/clarification_service.dart';
 import '../../../models/time_choice.dart';
 import '../../../models/time_context.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../providers/database_provider.dart';
 import '../../../providers/evening_shutdown_provider.dart';
 import '../../../providers/place_hours_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart';
@@ -14,6 +16,7 @@ import '../../../widgets/defer_chooser_sheet.dart';
 import '../../../widgets/logged_time_field.dart';
 import '../../../widgets/process_to_handlers.dart';
 import '../../../widgets/reclarify_prompt_sheet.dart';
+import '../../../widgets/sublist_chooser_sheet.dart';
 import '../../../widgets/time_context_sheet.dart';
 import '../../../widgets/added_during_the_day_tag.dart';
 import '../../../widgets/meta_chip.dart';
@@ -387,12 +390,23 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       final notifier = ref.read(eveningShutdownProvider.notifier);
 
       if (choice == DeferChoice.someday) {
+        final answer = await askSublistForSomeday(
+          context,
+          database: ref.read(databaseProvider),
+          userId: ref.read(currentUserIdProvider),
+          messenger: ScaffoldMessenger.of(context),
+          outcomeId: todo.id,
+        );
+        if (!mounted) return;
+        if (answer == null) return; // nothing held — the card stays
+        if (!_isCurrentOutcome(todo)) return;
         // The minutes are read here, at the commit: the dialogs above may
         // have taken time, and the field holds what the user typed for this
         // Outcome.
         notifier.deferTask(
           todo.id,
           loggedMinutes: _loggedTimeController.minutesOf(),
+          sublist: answer.sublist,
         );
         return;
       }

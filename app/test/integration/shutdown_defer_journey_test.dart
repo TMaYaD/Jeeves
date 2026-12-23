@@ -17,7 +17,7 @@ library;
 
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Variable;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jeeves/database/daos/tag_dao.dart' show sublistTagType;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -743,6 +744,82 @@ void main() {
         expect((await tester.runAsync(() => db.todoDao.getTodo(_first)))!.intent,
             'maybe');
         expect(await disposition(tester, _first), 'maybe');
+      } finally {
+        await unmount(tester);
+      }
+    });
+  });
+
+  group('Defer → Someday/Maybe with a Sublist (#1521)', () {
+    setUp(() async {
+      await stage([_first, _second]);
+      await db.tagDao.upsertTag(
+        const TagsCompanion(
+          id: Value('sub-books'),
+          name: Value('Books to read'),
+          type: Value(sublistTagType),
+          userId: Value(_userId),
+        ),
+      );
+    });
+    tearDown(() async => db.close());
+
+    /// Defer → Someday/Maybe on the current card, up to the open chooser.
+    Future<void> deferToSomeday(WidgetTester tester) async {
+      await tapCard(tester, 'Defer');
+      await tapChooser(tester, 'defer_chooser_someday');
+      await drainRealAsync(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Move to Sublist'), findsOneWidget);
+    }
+
+    Future<String?> sublistOf(WidgetTester tester, String outcomeId) async {
+      final links = await tester
+          .runAsync(() => db.tagDao.sublistOfOutcomes({outcomeId}));
+      return links![outcomeId];
+    }
+
+    testWidgets('the chosen Sublist is held until Close Day and written there',
+        (tester) async {
+      try {
+        await mount(tester);
+
+        await deferToSomeday(tester);
+        await tester.tap(find.byKey(const Key('sublist_chooser_sub-books')));
+        await settleWithRealAsync(tester);
+
+        // The card moved on, and nothing is written yet.
+        expect(find.text('the next move for $_second'), findsOneWidget);
+        expect((await tester.runAsync(() => db.todoDao.getTodo(_first)))!.intent,
+            'next');
+        expect(await sublistOf(tester, _first), isNull);
+
+        await tapCard(tester, 'Return to Next');
+        await closeDay(tester);
+
+        expect((await tester.runAsync(() => db.todoDao.getTodo(_first)))!.intent,
+            'maybe');
+        expect(await sublistOf(tester, _first), 'sub-books');
+        expect(await disposition(tester, _first), 'maybe');
+      } finally {
+        await unmount(tester);
+      }
+    });
+
+    testWidgets('dismissing the chooser holds nothing and keeps the card',
+        (tester) async {
+      try {
+        await mount(tester);
+
+        await deferToSomeday(tester);
+        await tester.tapAt(const Offset(10, 10));
+        await settleWithRealAsync(tester);
+
+        expect(find.text('Move to Sublist'), findsNothing);
+        expect(container.read(eveningShutdownProvider).dispositions, isEmpty);
+        expect(takesTap(tester, 'Defer'), isTrue);
+        await scrollCardToTop(tester);
+        expect(find.text('the next move for $_first'), findsOneWidget);
       } finally {
         await unmount(tester);
       }

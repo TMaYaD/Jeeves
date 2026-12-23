@@ -10,6 +10,7 @@ import '../../sync/collection_codecs.dart';
 import '../../sync/ids.dart' show focusSessionTaskIdFor;
 import '../../models/new_outcome_draft.dart';
 import '../../models/routing_kind.dart';
+import '../../models/sublist_choice.dart';
 import '../../models/time_choice.dart';
 import '../../models/time_context.dart';
 import '../gtd_database.dart';
@@ -1020,6 +1021,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///
   /// Side effects:
   /// - Each 'maybe' task has its intent updated to 'maybe' on [todos].
+  /// - A 'maybe' task with an entry in [sublistChoices] is filed under that
+  ///   Sublist, with `applyRouting`'s rules: the default list clears the link,
+  ///   and a Sublist that has gone lands it in the default list. A choice
+  ///   needs [userId].
   /// - Disposition values are persisted by membership class: Plan members to
   ///   [focus_session_tasks], off-Plan engaged Outcomes to
   ///   [focus_session_dispositions]. The Plan never auto-grows from
@@ -1053,9 +1058,14 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     Map<String, DeferredActionTime> deferredTimes = const {},
     Map<String, int> loggedMinutes = const {},
     Map<String, int> offPlanLoggedMinutes = const {},
+    Map<String, SublistChoice> sublistChoices = const {},
+    String? userId,
     bool requireCompletedSurface = false,
     DateTime? now,
   }) async {
+    if (sublistChoices.isNotEmpty && userId == null) {
+      throw ArgumentError('a Sublist write needs the user id');
+    }
     final tsInstant = (now ?? DateTime.now()).toUtc();
     final ts = tsInstant.toIso8601String();
     // `todos.updated_at` and `last_clarified_at` are `FieldKind.instant`, so their wire form is the millisecond-truncated
@@ -1206,6 +1216,17 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
               'last_clarified_at': encodeInstant(tsInstant),
             },
           );
+          final sublist = sublistChoices[entry.key];
+          if (sublist != null) {
+            final chosen = sublist.sublistTagId;
+            final live =
+                await attachedDatabase.tagDao.isLiveSublistTag(chosen);
+            await attachedDatabase.tagDao.setSublistOfOutcome(
+              entry.key,
+              userId!,
+              live ? chosen : null,
+            );
+          }
         }
       }
 

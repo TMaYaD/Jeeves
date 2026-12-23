@@ -25,6 +25,7 @@ import '../models/action_place_and_time_window.dart';
 import '../models/habit_commitment.dart' show habitDayKey;
 import '../models/planned_day.dart';
 import '../models/routing_kind.dart';
+import '../models/sublist_choice.dart';
 import '../models/time_choice.dart';
 import '../models/time_context.dart';
 import '../models/time_opens_on_day.dart';
@@ -331,6 +332,7 @@ class EveningShutdownState {
     this.currentStep = 0,
     this.dispositions = const {},
     this.deferredTimes = const {},
+    this.heldSublistByOutcomeId = const {},
     this.heldLoggedMinutesByOutcomeId = const {},
     this.moreWorkVerdictOutcomeIds = const {},
     this.unfinishedNav = const SnapshotNav<Todo>(),
@@ -422,6 +424,15 @@ class EveningShutdownState {
   /// was never written.
   final Map<String, DeferredActionTime> deferredTimes;
 
+  /// The Sublists chosen with a Defer to Someday/Maybe, keyed by Outcome id.
+  ///
+  /// Held in memory: [EveningShutdownNotifier.closeDay] writes them, in the
+  /// same transaction as the `maybe` Intent they belong to. An id is present
+  /// only while its Disposition is that Defer and a Sublist was asked for —
+  /// with no Sublist in existence nothing is held, and the membership is left
+  /// alone.
+  final Map<String, SublistChoice> heldSublistByOutcomeId;
+
   /// The durations typed with a Disposition, keyed by Outcome id.
   ///
   /// Held in memory: [EveningShutdownNotifier.closeDay] writes them, in the
@@ -459,6 +470,7 @@ class EveningShutdownState {
     int? currentStep,
     Map<String, String>? dispositions,
     Map<String, DeferredActionTime>? deferredTimes,
+    Map<String, SublistChoice>? heldSublistByOutcomeId,
     Map<String, int>? heldLoggedMinutesByOutcomeId,
     Set<String>? moreWorkVerdictOutcomeIds,
     SnapshotNav<Todo>? unfinishedNav,
@@ -486,6 +498,8 @@ class EveningShutdownState {
         currentStep: currentStep ?? this.currentStep,
         dispositions: dispositions ?? this.dispositions,
         deferredTimes: deferredTimes ?? this.deferredTimes,
+        heldSublistByOutcomeId:
+            heldSublistByOutcomeId ?? this.heldSublistByOutcomeId,
         heldLoggedMinutesByOutcomeId:
             heldLoggedMinutesByOutcomeId ?? this.heldLoggedMinutesByOutcomeId,
         moreWorkVerdictOutcomeIds:
@@ -852,9 +866,15 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// Marks [id] to defer to Someday/Maybe and advances the index.
   ///
   /// [loggedMinutes] is the time the user typed with this choice; it is held
-  /// with the Disposition and written at Close Day.
-  void deferTask(String id, {int? loggedMinutes}) {
-    _setDisposition(id, _kDispMaybe, loggedMinutes: loggedMinutes);
+  /// with the Disposition and written at Close Day. [sublist] is the Sublist
+  /// the user chose for it, held and written the same way.
+  void deferTask(String id, {int? loggedMinutes, SublistChoice? sublist}) {
+    _setDisposition(
+      id,
+      _kDispMaybe,
+      loggedMinutes: loggedMinutes,
+      sublist: sublist,
+    );
     nextUnfinishedTask();
   }
 
@@ -903,6 +923,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     if (disposition != null) dispositions[id] = disposition;
     // The verdict answers for the Outcome, so a time held for it goes with it.
     final deferredTimes = {...state.deferredTimes}..remove(id);
+    final sublists = {...state.heldSublistByOutcomeId}..remove(id);
     // A duration typed with a held Disposition goes with it too: Done logs
     // its own time at once, so it holds none.
     final loggedMinutes = {...state.heldLoggedMinutesByOutcomeId}..remove(id);
@@ -924,6 +945,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     state = state.copyWith(
       dispositions: dispositions,
       deferredTimes: deferredTimes,
+      heldSublistByOutcomeId: sublists,
       heldLoggedMinutesByOutcomeId: loggedMinutes,
       moreWorkVerdictOutcomeIds: moreWork,
       unfinishedNav: nav.copyWith(items: items, index: index),
@@ -936,6 +958,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     String disposition, {
     DeferredActionTime? deferredTime,
     int? loggedMinutes,
+    SublistChoice? sublist,
   }) {
     // A Disposition the user tapped is theirs: it leaves the set of held
     // "more work later" verdicts, so Close Day never changes it.
@@ -945,6 +968,9 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     // Nothing has to be undone — the time was never written.
     final deferred = {...state.deferredTimes}..remove(id);
     if (deferredTime != null) deferred[id] = deferredTime;
+    // The Sublist goes the same way: only the choice that holds one keeps it.
+    final sublists = {...state.heldSublistByOutcomeId}..remove(id);
+    if (sublist != null) sublists[id] = sublist;
     // The duration typed with this choice is held the same way, so going back
     // and choosing again leaves nothing behind.
     final held = {...state.heldLoggedMinutesByOutcomeId}..remove(id);
@@ -952,6 +978,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     state = state.copyWith(
       dispositions: {...state.dispositions, id: disposition},
       deferredTimes: deferred,
+      heldSublistByOutcomeId: sublists,
       heldLoggedMinutesByOutcomeId: held,
       moreWorkVerdictOutcomeIds: moreWork,
     );
@@ -1084,6 +1111,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final launchedByPlanning = ref.read(shutdownThenPlanProvider);
     final shutdownTime = ref.read(shutdownSettingsProvider).shutdownTime;
     final instant = now ?? ref.read(clockProvider)();
+    final userId = ref.read(currentUserIdProvider);
 
     // The session this performance is for: the one that was open when the
     // performance started, which is the session the ritual reviewed.
@@ -1219,6 +1247,14 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
           // The times chosen with those Dispositions, written in the same
           // transaction as the Dispositions themselves.
           deferredTimes: state.deferredTimes,
+          // The Sublists chosen with a Defer to Someday/Maybe, written in the
+          // same transaction as the Intent they belong to.
+          sublistChoices: {
+            for (final entry in state.heldSublistByOutcomeId.entries)
+              if (state.dispositions[entry.key] == _kDispMaybe)
+                entry.key: entry.value,
+          },
+          userId: userId,
           // The durations typed with those Dispositions, written the same
           // way.
           loggedMinutes: chosenLoggedMinutes,
@@ -1323,6 +1359,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
         clearSnapshotSessionId: true,
         dispositions: const {},
         deferredTimes: const {},
+        heldSublistByOutcomeId: const {},
         unfinishedNav: state.unfinishedNav.copyWith(clearItems: true),
       );
       // The screen has the report now.
