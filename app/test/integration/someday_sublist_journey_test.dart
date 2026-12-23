@@ -229,12 +229,20 @@ void main() {
       await _settle(tester);
       expect(find.text('Read a book'), findsNothing);
 
-      // Back to Someday/Maybe: it is in its Sublist again.
+      // Back to Someday/Maybe: the status menu asks which Sublist, with the
+      // one it was in preselected (issue #1521).
       router.go('/task/o1');
       await _settle(tester);
       await tester.tap(find.byKey(const Key('status_pill')));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Someday'));
+      await _settle(tester);
+      final heldSublist = find.byKey(Key('sublist_chooser_$sublistId'));
+      expect(
+        find.descendant(of: heldSublist, matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+      );
+      await tester.tap(heldSublist);
       await _settle(tester);
 
       router.go('/sublists/$sublistId');
