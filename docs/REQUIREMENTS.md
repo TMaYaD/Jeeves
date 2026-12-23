@@ -111,10 +111,11 @@ To build a hybrid productivity application that merges the rigid organizational 
 **Goal:** Reduce the friction of organizing the Inbox.
 * **Auto-Triage:** LLM parses raw inbox text and suggests Folder, Context, Energy and Duration.
 * **Human-in-the-Loop:** User must explicitly approve/modify AI suggestions before committing to the inventory.
+* **Outcome Phrasing:** Clarifying a Capture offers an Outcome title from the phone's built-in model, written only if used. Its text never leaves the device; without the model, nothing shows.
 * **Conversational Capture:** Audio interface for brain-dumping, where the system prompts the user verbally to define GTD parameters.
-* **Interactive Verbal Clarifier:** Structured verbal Q&A that prompts the user through GTD clarification questions for a single task, distinct from the passive conversational brain dump.
-* **AI-Powered Tag Summary:** On-demand AI-generated summary of all tasks under a given tag — task count, completion status, overdue highlights, next actions.
-* **Graceful AI Degradation:** Every AI-powered feature falls back when the AI service is unavailable; core GTD workflows stay functional without them.
+* **Interactive Verbal Clarifier:** Verbal Q&A through the GTD clarification questions for one Capture.
+* **AI-Powered Tag Summary:** On-demand summary of a tag's Outcomes: count, completion, overdue, next Actions.
+* **Graceful AI Degradation:** Core GTD workflows work without any AI feature.
 
 ### Epic 9: Habit Tracking
 **Goal:** Support recurring behavioral commitments that don't fit the "complete and forget" model of a GTD task. Design: TMaYaD/Jeeves#400.
