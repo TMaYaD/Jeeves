@@ -15,6 +15,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import '../../models/outcome_filter.dart';
 import '../../models/search_query.dart';
 import '../../models/search_result.dart';
 import '../gtd_database.dart';
@@ -60,21 +61,35 @@ class SearchDao {
     );
   }
 
+  /// The shared Outcome filter fragment ([TodoDao.outcomeFilterSql]) as a
+  /// Drift expression, for the builder queries Search runs.
+  ///
+  /// The fragment alone decides what the sidebar's Labels, energy levels and
+  /// ceiling mean; this only carries it into a `WHERE` clause with its values
+  /// bound.
+  Expression<bool> _outcomeFilterCondition(OutcomeFilter filter) {
+    final sql = TodoDao.outcomeFilterSql(filter);
+    return _BoundSqlCondition(
+      sql.condition,
+      sql.variables,
+      [_db.actions, _db.todoTags],
+    );
+  }
+
   /// The Inbox-Capture leg of [search].
   ///
   /// Captures carry no energy level, time estimate or due date — those are
   /// Outcome attributes (ADR-0006) — so any structured attribute filter
-  /// excludes them entirely rather than matching them vacuously. A selected
-  /// Label excludes them too: a Capture has no Labels, only tag *hints*, so
-  /// it cannot carry the selected ones. Text and tag-hint search are
-  /// unaffected when no Label is selected, which is what keeps an unclarified
-  /// thought findable. `includeDone` is irrelevant: a Capture is never done.
+  /// excludes them entirely rather than matching them vacuously. An active
+  /// [OutcomeFilter] excludes them too: a Capture has no Labels, only tag
+  /// *hints*, so it cannot carry the selected ones, and it has no energy level
+  /// or estimate to be under. Text and tag-hint search are unaffected when
+  /// nothing is selected, which is what keeps an unclarified thought findable.
+  /// `includeDone` is irrelevant: a Capture is never done.
   Stream<List<TypedResult>> _captureRows(SearchQuery query) {
-    final excludesCaptures = query.energyLevels.isNotEmpty ||
+    final excludesCaptures = query.outcomeFilter.isActive ||
         query.dueDateAfter != null ||
-        query.dueDateBefore != null ||
-        query.timeEstimateMaxMinutes != null ||
-        query.tagIds.isNotEmpty;
+        query.dueDateBefore != null;
     if (excludesCaptures) return Stream.value(const []);
 
     final q = _db.select(_db.captures).join([
@@ -131,10 +146,6 @@ class SearchDao {
       where = where & _db.todos.doneAt.isNull();
     }
 
-    if (query.energyLevels.isNotEmpty) {
-      where = where & _effectiveEnergyLevel.isIn(query.energyLevels.toList());
-    }
-
     if (query.dueDateAfter != null) {
       where = where &
           _db.todos.dueDate.isBiggerOrEqualValue(query.dueDateAfter!);
@@ -144,10 +155,11 @@ class SearchDao {
           _db.todos.dueDate.isSmallerOrEqualValue(query.dueDateBefore!);
     }
 
-    if (query.timeEstimateMaxMinutes != null) {
-      where = where &
-          _effectiveTimeEstimate
-              .isSmallerOrEqualValue(query.timeEstimateMaxMinutes!);
+    // The sidebar's Labels, energy levels and ceiling, through the one
+    // fragment every filtered list uses — last, so its variables come after
+    // the query's own.
+    if (query.outcomeFilter.isActive) {
+      where = where & _outcomeFilterCondition(query.outcomeFilter);
     }
 
     q.where(where);
@@ -190,10 +202,6 @@ class SearchDao {
 
     Expression<bool> where = _db.todos.doneAt.isNotNull();
 
-    if (query.energyLevels.isNotEmpty) {
-      where = where & _effectiveEnergyLevel.isIn(query.energyLevels.toList());
-    }
-
     if (query.dueDateAfter != null) {
       where =
           where & _db.todos.dueDate.isBiggerOrEqualValue(query.dueDateAfter!);
@@ -203,16 +211,15 @@ class SearchDao {
           _db.todos.dueDate.isSmallerOrEqualValue(query.dueDateBefore!);
     }
 
-    if (query.timeEstimateMaxMinutes != null) {
-      where = where &
-          _effectiveTimeEstimate
-              .isSmallerOrEqualValue(query.timeEstimateMaxMinutes!);
+    // The same fragment as the results, so the hint counts what they count.
+    if (query.outcomeFilter.isActive) {
+      where = where & _outcomeFilterCondition(query.outcomeFilter);
     }
 
     q.where(where);
 
     // Count only — no hydration needed; _groupAndFilter reads the raw todo for
-    // the text/tag filter, which the effective columns don't affect.
+    // the text filter, which the effective columns don't affect.
     return q.watch().map((rows) => _groupAndFilter(rows, doneQuery).length);
   }
 
@@ -220,8 +227,8 @@ class SearchDao {
   // Row processing
   // ---------------------------------------------------------------------------
 
-  /// Groups [rows] by todo id and applies the Dart-side text + tag-scope
-  /// filter. Returns [_TodoWithTags] entries that pass all filters.
+  /// Groups [rows] by todo id and applies the Dart-side text filter. Returns
+  /// [_TodoWithTags] entries that pass it.
   List<_TodoWithTags> _groupAndFilter(
     List<TypedResult> rows,
     SearchQuery query, {
@@ -259,13 +266,6 @@ class SearchDao {
       final entry = grouped[id]!;
       final todo = entry.todo;
       final tags = entry.tags;
-
-      // Label filter: only Outcomes carrying **every** selected Label, as the
-      // filtered lists do — not any of them.
-      if (query.tagIds.isNotEmpty) {
-        final todoTagIds = tags.map((t) => t.id).toSet();
-        if (!todoTagIds.containsAll(query.tagIds)) continue;
-      }
 
       // Text filter applied in Dart so the SQL query stays simple — there is no
       // FTS index to consult (see the class doc).
@@ -480,4 +480,59 @@ class _TodoWithTags {
   _TodoWithTags({required this.todo, required this.tags});
   final Todo todo;
   final List<Tag> tags;
+}
+
+/// SQL text whose values are bound, as one Drift expression.
+///
+/// Drift's `CustomExpression` writes its content verbatim, so it cannot carry
+/// the value a `?` placeholder stands for. This writes each placeholder as the
+/// variable it stands for: every value is bound by the database driver and
+/// none of them reaches the SQL text.
+class _BoundSqlCondition extends Expression<bool> {
+  _BoundSqlCondition(this._condition, this._variables, this._watchedTables);
+
+  /// The SQL, with one `?` per entry of [_variables], in order.
+  final String _condition;
+  final List<Variable<Object>> _variables;
+
+  /// The tables the SQL reads, so a stream query re-emits when one changes.
+  final List<ResultSetImplementation> _watchedTables;
+
+  @override
+  Precedence get precedence => Precedence.primary;
+
+  @override
+  void writeInto(GenerationContext context) {
+    final parts = _condition.split('?');
+    assert(
+      parts.length - 1 == _variables.length,
+      'one bound variable per placeholder',
+    );
+
+    context.buffer.write('(');
+    for (var i = 0; i < parts.length; i++) {
+      context.buffer.write(parts[i]);
+      if (i < _variables.length) _variables[i].writeInto(context);
+    }
+    context.buffer.write(')');
+
+    context.watchedTables.addAll(_watchedTables);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _BoundSqlCondition) return false;
+    if (other._condition != _condition) return false;
+    if (other._variables.length != _variables.length) return false;
+    for (var i = 0; i < _variables.length; i++) {
+      if (other._variables[i].value != _variables[i].value) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        _condition,
+        Object.hashAll(_variables.map((variable) => variable.value)),
+      );
 }

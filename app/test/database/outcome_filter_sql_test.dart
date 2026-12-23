@@ -6,7 +6,7 @@
 /// filtered list answers from the same fragment, so the same filter gives the
 /// same rows everywhere: one table of filters and the shapes each one lets
 /// through is run against each list query, over that list's own copy of the
-/// shapes.
+/// shapes — Search included.
 ///
 /// The rules the table pins:
 /// * Labels are AND — an Outcome has to carry every selected Label.
@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/outcome_filter.dart';
+import 'package:jeeves/models/search_query.dart';
 
 import '../test_helpers.dart';
 
@@ -129,6 +130,16 @@ Future<void> _insertTag(
 /// [waitingOnPerson] gives every Outcome a Person of its own, [sublistTagId]
 /// puts it in that Sublist, [done] completes it, and a `trash` [intent]
 /// trashes it.
+Future<void> _insertCapture(GtdDatabase db, String id) async {
+  await db.captureDao.insertCapture(CapturesCompanion(
+    id: Value(id),
+    title: Value(id),
+    userId: const Value(_userId),
+    createdAt: Value(_epoch),
+    updatedAt: Value(_epoch),
+  ));
+}
+
 Future<Map<String, String>> _seedShapes(
   GtdDatabase db, {
   required String prefix,
@@ -311,6 +322,66 @@ void main() {
         [for (final shape in shapes) ids[shape]!],
         reason: 'filter: $name',
       );
+    }
+  });
+
+  test('Search answers every filter', () async {
+    // Every seeded title carries the term, so the text search lets the whole
+    // table of shapes through and only the filter narrows the hits.
+    final ids = await _seedShapes(db, prefix: 'search-', intent: 'next');
+    await _insertCapture(db, 'search-capture');
+    await db.captureDao.assignTagHint('search-capture', 'home', _userId);
+
+    for (final (name, filter, shapes) in _cases) {
+      final hits = await db.searchDao
+          .search(SearchQuery(text: 'search-', outcomeFilter: filter))
+          .first;
+      // Search reads most-recently-updated first, so the shapes come back in
+      // reverse; the filter decides which of them, not the order.
+      expect(
+        hits.where((hit) => hit.todo != null).map((hit) => hit.id).toSet(),
+        {for (final shape in shapes) ids[shape]!},
+        reason: 'filter: $name',
+      );
+      // A Capture has no Labels, only hints, and no energy level or time
+      // estimate at all, so it cannot answer an Outcome filter: it is findable
+      // unfiltered and drops out under any of the three.
+      expect(
+        hits.where((hit) => hit.isCapture).map((hit) => hit.id),
+        filter.isActive ? isEmpty : ['search-capture'],
+        reason: 'filter: $name',
+      );
+    }
+  });
+
+  test('a Search hit found under one Label still lists every Label', () async {
+    final ids = await _seedShapes(db, prefix: 'searchtags-', intent: 'next');
+
+    final hits = await db.searchDao
+        .search(const SearchQuery(
+          text: 'searchtags-',
+          outcomeFilter: OutcomeFilter(labelTagIds: {'home'}),
+        ))
+        .first;
+
+    // The filter picks the Outcome by its Labels; it does not decide which of
+    // them the hit is shown with.
+    final both = hits.firstWhere((hit) => hit.id == ids['both-low-30']);
+    expect(both.tags.map((tag) => tag.id), containsAll(['home', 'work']));
+  });
+
+  test('the hidden done-match count answers every filter', () async {
+    await _seedShapes(db, prefix: 'searchdone-', intent: 'next', done: true);
+
+    for (final (name, filter, shapes) in _cases) {
+      final count = await db.searchDao
+          .countDoneOnlyMatches(
+            SearchQuery(text: 'searchdone-', outcomeFilter: filter),
+          )
+          .first;
+      // The hint counts under the same filter as the results, so it never
+      // promises rows that Include Done then hides.
+      expect(count, shapes.length, reason: 'filter: $name');
     }
   });
 }

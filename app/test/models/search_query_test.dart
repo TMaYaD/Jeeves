@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/models/outcome_filter.dart';
 import 'package:jeeves/models/search_query.dart';
 
 void main() {
@@ -16,12 +17,32 @@ void main() {
       expect(const SearchQuery(includeDone: true).isEmpty, isFalse);
     });
 
-    test('non-empty energyLevels makes it not empty', () {
-      expect(const SearchQuery(energyLevels: {'low'}).isEmpty, isFalse);
+    test('an active Outcome filter makes it not empty', () {
+      expect(
+        const SearchQuery(
+          outcomeFilter: OutcomeFilter(energyLevels: {'low'}),
+        ).isEmpty,
+        isFalse,
+      );
+      expect(
+        const SearchQuery(
+          outcomeFilter: OutcomeFilter(timeEstimateCeilingMinutes: 30),
+        ).isEmpty,
+        isFalse,
+      );
+      expect(
+        const SearchQuery(
+          outcomeFilter: OutcomeFilter(labelTagIds: {'home'}),
+        ).isEmpty,
+        isFalse,
+      );
     });
 
-    test('timeEstimateMaxMinutes set makes it not empty', () {
-      expect(const SearchQuery(timeEstimateMaxMinutes: 30).isEmpty, isFalse);
+    test('an inactive Outcome filter leaves it empty', () {
+      expect(
+        const SearchQuery(outcomeFilter: OutcomeFilter.none).isEmpty,
+        isTrue,
+      );
     });
   });
 
@@ -29,19 +50,25 @@ void main() {
     test('changes the named field and preserves the rest', () {
       final original = SearchQuery(
         text: 'original',
-        energyLevels: const {'low'},
+        outcomeFilter: const OutcomeFilter(energyLevels: {'low'}),
         includeDone: true,
       );
       final updated = original.copyWith(text: 'updated');
       expect(updated.text, 'updated');
-      expect(updated.energyLevels, {'low'});
+      expect(updated.outcomeFilter.energyLevels, {'low'});
       expect(updated.includeDone, isTrue);
     });
 
-    test('clears timeEstimateMaxMinutes', () {
-      final q = const SearchQuery(timeEstimateMaxMinutes: 60)
-          .copyWith(clearTimeEstimate: true);
-      expect(q.timeEstimateMaxMinutes, isNull);
+    test('replaces the Outcome filter whole', () {
+      // The filter is one value: a copy that took a Label, an energy level and
+      // a ceiling separately could leave a stale selection behind.
+      final q = const SearchQuery(
+        outcomeFilter: OutcomeFilter(energyLevels: {'low'}),
+      ).copyWith(
+        outcomeFilter: const OutcomeFilter(timeEstimateCeilingMinutes: 30),
+      );
+      expect(q.outcomeFilter.energyLevels, isEmpty);
+      expect(q.outcomeFilter.timeEstimateCeilingMinutes, 30);
     });
 
     test('clears dueDateBefore', () {
