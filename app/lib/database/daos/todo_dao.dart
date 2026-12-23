@@ -2009,16 +2009,28 @@ AND ${nextPersonArmSql('todos')}''';
           effects.promotedPlannedAction || effect.changed;
       effects.logChanged = effects.logChanged || effect.logChanged;
     }
+    // A move must not undo a completion this device has not received yet. The
+    // wire is per field and last-write-wins on the HLC, so asserting `done_at:
+    // null` for an Outcome that is not done would let a later move here erase
+    // a completion another Device authored while this one was offline. Only a
+    // route that really reopens a done Outcome says so on the wire; every
+    // other move says nothing about `done_at`. Read inside this transaction,
+    // so the answer and the write that follows it are one decision.
+    final storedDoneAt =
+        await (select(todos)..where((t) => t.id.equals(todoId)))
+            .map((t) => t.doneAt)
+            .getSingleOrNull();
+    final reopensDoneOutcome = storedDoneAt != null;
     final captured = switch (to) {
       RoutingKind.nextAction || RoutingKind.waitingFor => <String, Object?>{
             'intent': 'next',
-          'done_at': null,
+            if (reopensDoneOutcome) 'done_at': null,
           'last_clarified_at': encodeInstant(ts),
           'updated_at': encodeInstant(ts),
         },
       RoutingKind.maybe => <String, Object?>{
             'intent': 'maybe',
-          'done_at': null,
+            if (reopensDoneOutcome) 'done_at': null,
           'last_clarified_at': encodeInstant(ts),
           'updated_at': encodeInstant(ts),
         },

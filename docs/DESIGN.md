@@ -152,15 +152,15 @@ We maintain a **normal (2)** level of spacing, balancing information density wit
 
 ### Icon vocabulary
 A handful of glyphs carry a fixed meaning across the app. They are reserved: a
-screen that wants one of these meanings uses the glyph, and a screen that wants
-a different meaning uses a different glyph.
+screen wanting one of these meanings uses the glyph, and a screen wanting a
+different meaning uses a different glyph.
 
 *   **`+` / `Icons.add`** — **reserved** for *add to the list or context I am
-    currently looking at*. The genuine sites: add a planned Action and add a
-    context tag on task detail (`task_detail_screen.dart`), carve and merge an
-    Outcome in the clarify surface (`capture_outcomes_section.dart`), and the
-    folder and person-tag pickers. Never for capture — capture is global, and a
-    `+` in the title bar reads as "add an item *here*".
+    currently looking at*: task detail's planned Action and context tag
+    (`task_detail_screen.dart`), the clarify surface's carve and merge
+    (`capture_outcomes_section.dart`), and the folder and person-tag pickers.
+    Never for capture — capture is global, and a `+` in the title bar reads as
+    "add an item *here*".
 *   **`Icons.move_to_inbox`** (filled) — the global **Capture** action, pinned in
     the title bar (`capture_action.dart`). The glyph names the destination: a
     tray with an arrow going into it is Capture → Inbox.
@@ -172,13 +172,15 @@ a different meaning uses a different glyph.
     one is.
 *   **`Icons.bolt` / `Icons.bolt_outlined`** — **energy**, wherever an energy
     level is shown or set.
+*   **Routing destinations** — Next Action, Waiting For, Someday, Done and Trash
+    take their label, glyph and colour from
+    `routing_destination_style.dart`; every picker reads it.
 
 The rule that generates these: **in the title bar and drawer, an outlined glyph
-names a place and a filled one names an act** — hence outlined Inbox for the
+names a place and a filled one names an act** — outlined Inbox for the
 destination against filled `move_to_inbox` for the action, and filled
-`Icons.play_arrow_rounded` for task detail's Start focus. Filled-versus-outlined
-is a real signal here because it reads with no colour at all (cf. § Sync health,
-where the same distinction carries meaning independently of hue).
+`Icons.play_arrow_rounded` for task detail's Start focus. The distinction reads
+with no colour at all (cf. § Sync health).
 
 ### Wizard footers — one forward affordance at a time
 The Weekly Review and Daily Planning Ritual footers expose a single forward

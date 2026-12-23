@@ -216,7 +216,7 @@ void main() {
       await _settle(tester);
       await tester.tap(find.byKey(const Key('status_pill')));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Next'));
+      await tester.tap(find.widgetWithText(ListTile, 'Next Action'));
       await _settle(tester);
 
       router.go('/next');

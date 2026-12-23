@@ -40,6 +40,7 @@ import 'filing_report.dart';
 import 'next_action_dialog.dart';
 import 'person_tag_picker.dart';
 import 'replace_current_action_sheet.dart';
+import 'routing_destination_style.dart';
 import 'sublist_chooser_sheet.dart';
 import 'time_context_sheet.dart';
 
@@ -480,16 +481,15 @@ const _kRenderOrder = <ProcessAction>[
 ];
 
 /// Default user-visible labels for each renderable action, on an
-/// [OutcomeSubject]. [_kCaptureLabels] overrides the ones that read
-/// differently on a Capture.
+/// [OutcomeSubject].
+///
+/// The five destinations are deliberately absent: they read from the one
+/// routing-destination table ([RoutingKindDestinationStyle.destinationStyle]),
+/// so this bar cannot drift from the other pickers. [_kCaptureLabels]
+/// overrides the ones that read differently on a Capture.
 const _kDefaultLabels = <ProcessAction, String>{
   ProcessAction.keep: 'Keep',
   ProcessAction.reclarify: 'Re-clarify…',
-  ProcessAction.next: 'Next Action',
-  ProcessAction.waitingFor: 'Waiting For',
-  ProcessAction.someday: 'Someday',
-  ProcessAction.done: 'Done',
-  ProcessAction.trash: 'Trash',
   ProcessAction.completeCapture: 'Done with this Capture',
 };
 
@@ -533,22 +533,12 @@ const _kDefaultIcons = <ProcessAction, IconData>{
   // both (Keep + Next) reads unambiguously.
   ProcessAction.keep: Icons.bookmark_outline,
   ProcessAction.reclarify: Symbols.sweep,
-  ProcessAction.next: Icons.check_circle_outline,
-  ProcessAction.waitingFor: Icons.person_outlined,
-  ProcessAction.someday: Icons.star_border,
-  ProcessAction.done: Icons.task_alt_outlined,
-  ProcessAction.trash: Icons.delete_outline,
   ProcessAction.completeCapture: Icons.task_alt_outlined,
 };
 
 const _kDefaultColors = <ProcessAction, Color>{
   ProcessAction.keep: Color(0xFF2563EB),
   ProcessAction.reclarify: Color(0xFF6B7280),
-  ProcessAction.next: Color(0xFF2563EB),
-  ProcessAction.waitingFor: Color(0xFF7C3AED),
-  ProcessAction.someday: Color(0xFF6B7280),
-  ProcessAction.done: Color(0xFF16A34A),
-  ProcessAction.trash: Color(0xFFDC2626),
   // Deliberately the same green as `done`: both mean the same thing at
   // Capture scope — this is finished.
   ProcessAction.completeCapture: Color(0xFF16A34A),
@@ -808,10 +798,21 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   }
 
   /// The canonical label for [a] against the current subject — the
-  /// [_kCaptureLabels] override on a Capture, else [_kDefaultLabels].
-  String _labelFor(ProcessAction a) =>
-      (widget.subject is CaptureSubject ? _kCaptureLabels[a] : null) ??
-      _kDefaultLabels[a]!;
+  /// [_kCaptureLabels] override on a Capture, else this bar's own entry, else
+  /// the routing-destination table.
+  String _labelFor(ProcessAction a) {
+    final captureLabel =
+        widget.subject is CaptureSubject ? _kCaptureLabels[a] : null;
+    if (captureLabel != null) return captureLabel;
+    final ownLabel = _kDefaultLabels[a];
+    if (ownLabel != null) return ownLabel;
+    return _destinationStyleFor(a)!.label;
+  }
+
+  /// The routing-destination table's entry for [a] — null for an action that
+  /// is not a destination (Keep, Re-clarify…, the Capture verdict).
+  RoutingDestinationStyle? _destinationStyleFor(ProcessAction a) =>
+      a.toRoutingKind()?.destinationStyle;
 
   Future<void> _onTap(ProcessAction action) async {
     switch (action) {
@@ -1513,8 +1514,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
         buttons.add(
           _ActionButton(
             label: widget.labels[action] ?? _labelFor(action),
-            icon: _kDefaultIcons[action]!,
-            color: _kDefaultColors[action]!,
+            icon: _kDefaultIcons[action] ?? _destinationStyleFor(action)!.icon,
+            color:
+                _kDefaultColors[action] ?? _destinationStyleFor(action)!.color,
             enabled: !_processing && !widget.disabled.contains(action),
             isPreviouslySelected:
                 widget.lastAction == action ||

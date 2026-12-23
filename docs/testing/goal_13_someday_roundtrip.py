@@ -15,8 +15,8 @@ Flow:
   4. Back out of planning. Open drawer → "Someday/Maybe" inventory.
   5. ASSERT: "RoundtripTask_G13" is visible in the Someday/Maybe list.
   6. Tap the task to open task detail. Tap the status pill.
-  7. In the status sheet, tap "Next" (or whichever affordance restores the
-     intent to next).  This is the resurrection step.
+  7. In the status sheet, tap "Next Action" (or whichever affordance
+     restores the intent to next).  This is the resurrection step.
   8. Open drawer → Next.
   9. ASSERT: "RoundtripTask_G13" is visible in Next.
 
@@ -94,11 +94,11 @@ def main():
     d(description="Someday").click()  # status pill label for Maybe items
     time.sleep(0.8)
 
-    # 7. Resurrect: tap Next (currently missing — see top-of-file note)
-    assert d(description="Next").exists, \
+    # 7. Resurrect: tap Next Action (currently missing — see top-of-file note)
+    assert d(description="Next Action").exists, \
         "RESURRECTION AFFORDANCE MISSING: status sheet for Maybe item " \
-        "exposes Waiting For/Done/Trash but no Next/Restore tile"
-    d(description="Next").click()
+        "exposes Waiting For/Done/Trash but no Next Action/Restore tile"
+    d(description="Next Action").click()
     time.sleep(1)
 
     # 8. Drawer → Next
