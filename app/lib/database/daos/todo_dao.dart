@@ -1768,6 +1768,14 @@ AND ${nextPersonArmSql('todos')}''';
   ///
   /// A route whose Outcome is gone is refused for nothing it carries: there is
   /// no write left to refuse, so it writes nothing and returns `false`.
+  ///
+  /// [followUpRemovalActionId] binds a [followUp] removal to the Action whose
+  /// date the sheet showed. The sheet reads the Outcome's current Action when
+  /// it opens, and a peer can make another one current before the route
+  /// commits; a removal offered on an Action that is no longer the Outcome's
+  /// current one throws [StaleFollowUpActionException] and writes nothing, so
+  /// clearing a date never takes the date off an Action the user never saw. It
+  /// is ignored for a date being set.
   Future<bool> applyRouting(
     String todoId, {
     required RoutingKind to,
@@ -1779,6 +1787,7 @@ AND ${nextPersonArmSql('todos')}''';
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    String? followUpRemovalActionId,
     SublistChoice? sublist,
     String? userId,
     DateTime? now,
@@ -1872,6 +1881,7 @@ AND ${nextPersonArmSql('todos')}''';
         time: time,
         personTagIds: personTagIds,
         followUp: followUp,
+        followUpRemovalActionId: followUpRemovalActionId,
         userId: userId,
       );
       if (!landed) return false;
@@ -2011,10 +2021,26 @@ AND ${nextPersonArmSql('todos')}''';
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    String? followUpRemovalActionId,
     String? userId,
   }) async {
     final tsIso = ts.toIso8601String();
     if (!await _todoRowExists(todoId)) return false;
+    if (followUp != null &&
+        followUp.isRemoval &&
+        followUpRemovalActionId != null) {
+      // The sheet showed this Action's date. When another Action has become
+      // current since — a peer's write, a promote, a supersede — the removal
+      // would take the date off a row the user never saw, so it is refused
+      // here, before anything is written. A date being set is not bound this
+      // way: it lands on whatever Action is current, which is what the user
+      // asked for.
+      final current =
+          await attachedDatabase.actionDao.getCurrentAction(todoId);
+      if (current?.id != followUpRemovalActionId) {
+        throw StaleFollowUpActionException(todoId, followUpRemovalActionId);
+      }
+    }
     if (promotePlannedActionId != null && stopAtLimitActionId != null) {
       // The promote must be viable before anything is written. With a stop at
       // the limit in front of it, "the route did not land" has to mean
@@ -2752,4 +2778,23 @@ class FollowUpDateNotApplicableException implements Exception {
   @override
   String toString() =>
       'No Action to carry the follow-up date on Outcome $outcomeId';
+}
+
+/// Thrown by [TodoDao.applyRouting] when a follow-up removal is bound to an
+/// Action that is no longer the Outcome's current one: the sheet showed that
+/// Action's date, and another Action has become current since. The whole write
+/// is rolled back; nothing was written, and the Action now current keeps the
+/// date it carries.
+class StaleFollowUpActionException implements Exception {
+  const StaleFollowUpActionException(this.outcomeId, this.actionId);
+
+  /// The Outcome whose follow-up date was to be removed.
+  final String outcomeId;
+
+  /// The Action whose date the sheet showed.
+  final String actionId;
+
+  @override
+  String toString() => 'The Action $actionId whose follow-up date was offered '
+      'is no longer current on Outcome $outcomeId';
 }

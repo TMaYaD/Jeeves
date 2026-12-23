@@ -125,8 +125,12 @@ class TaskStatusRow extends ConsumerWidget {
         currentFollowUpDate: followUpDateOf(currentAction),
       );
       if (picked == null) return;
+      // The picker showed the date this Action carried when it opened, so a
+      // removal is bound to it: another Action becoming current meanwhile must
+      // not have its own date taken off by a × the user never saw on it.
       await notifier.routeToWaitingFor(picked.people,
-          followUp: picked.followUp);
+          followUp: picked.followUp,
+          followUpRemovalActionId: currentAction?.id);
     } catch (e) {
       debugPrint('TaskStatusRow: routing to Waiting For failed: $e');
       if (!context.mounted) return;

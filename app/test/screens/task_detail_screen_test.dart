@@ -621,6 +621,62 @@ void main() {
       expect(TimeContext.tryParse(action!.timeContext)?.fromDate, isNull);
     });
 
+    testWidgets(
+        'clearing a date whose Action was replaced says the save failed and '
+        'changes nothing', (tester) async {
+      await _insertAt(db,
+          id: 'wf10', title: 'Chase the invoice', intent: 'maybe');
+      await seedCurrentAction(db,
+          outcomeId: 'wf10', text: 'Chase', userId: _userId);
+      await db.actionDao.setTimeContext(
+          'action-wf10', TimeContext.create(fromDate: DateTime(2026, 12, 24)));
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf10',
+          initialTodo: (await db.todoDao.getTodo('wf10'))!,
+          personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf10');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      // The sheet shows the date the current Action carries, so × is on offer.
+      expect(find.byKey(const Key('follow-up-clear')), findsOneWidget);
+
+      // A peer makes another Action current, carrying a date of its own, while
+      // the sheet is open.
+      await _real(tester, () async {
+        await db.actionDao
+            .supersedeCurrentAction('wf10', newActionText: 'Chase again');
+        final replacement = (await db.actionDao.getCurrentAction('wf10'))!;
+        await db.actionDao.setTimeContext(replacement.id,
+            TimeContext.create(fromDate: DateTime(2026, 12, 31)));
+      });
+
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+
+      // Nothing was written: the Outcome is still on Someday, waiting on
+      // nobody, and the replacement Action keeps the date its own editor set.
+      final after = (await db.todoDao.getTodo('wf10'))!;
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf10'), isEmpty);
+      final action = await db.actionDao.getCurrentAction('wf10');
+      expect(
+        TimeContext.tryParse(action!.timeContext)?.fromDate,
+        DateTime(2026, 12, 31),
+      );
+    });
+
     testWidgets('a Waiting For save that fails says so and changes nothing',
         (tester) async {
       final todo = await _insertAt(db,

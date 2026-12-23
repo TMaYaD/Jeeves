@@ -537,17 +537,24 @@ class TaskDetailNotifier {
   /// date land in one transaction, so an Outcome is never Waiting For without
   /// the Person it waits on.
   ///
+  /// [followUpRemovalActionId] is the Action whose date the sheet showed. A
+  /// removal is refused when that Action is no longer current, so clearing a
+  /// date cannot take the date off an Action that replaced it while the sheet
+  /// was open.
+  ///
   /// Returns whether the route landed: an Outcome that has gone from local
   /// storage writes nothing.
   Future<bool> routeToWaitingFor(
     Set<String> people, {
     FollowUpChange? followUp,
+    String? followUpRemovalActionId,
   }) =>
       _db.todoDao.applyRouting(
         _todoId,
         to: RoutingKind.waitingFor,
         personTagIds: people,
         followUp: followUp,
+        followUpRemovalActionId: followUpRemovalActionId,
         userId: _userId,
       );
 
