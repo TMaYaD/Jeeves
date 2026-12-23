@@ -10,8 +10,7 @@ import '../../services/bulk_add_service.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/outcome_multi_select.dart';
 import '../../widgets/select_all_checkbox.dart';
-import '../common/filter_sidebar.dart';
-import '../common/tag_cloud.dart';
+import '../common/filtered_scaffold.dart';
 
 /// The bulk add page: every open Outcome in one searchable, filterable list,
 /// ticked and added to a Folder or a Label in one action.
@@ -340,32 +339,27 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
         // caller's page.
         if (didPop) _left = true;
       },
-      child: Scaffold(
-        key: _scaffoldKey,
-        // The sidebar filters narrow the list, so the sidebar belongs here.
-        endDrawer: const FilterSidebar(),
-        onEndDrawerChanged: (isOpen) {
-          if (!isOpen) {
-            ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
-            if (_leavingAfterSidebarCloses) {
-              _leavingAfterSidebarCloses = false;
-              // The sidebar has closed, so the pop now reaches the page.
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _leave();
-              });
-            }
+      child: FilteredScaffold(
+        scaffoldKey: _scaffoldKey,
+        // The page waits for the sidebar to close before it leaves, because a
+        // pop with the sidebar open closes the sidebar only.
+        onFilterSidebarClosed: () {
+          if (_leavingAfterSidebarCloses) {
+            _leavingAfterSidebarCloses = false;
+            // The sidebar has closed, so the pop now reaches the page.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _leave();
+            });
           }
         },
-        appBar: AppTitleBar(
+        appBarBuilder: (filter) => AppTitleBar(
           title: 'Add to $targetName',
           // Back leaves through the same exit as a confirm, so a page opened
           // directly (with nothing to pop) goes to the Inbox.
           onLeadingPressed: _leave,
-          filter: AppTitleBarFilter(
-            active: ref.watch(outcomeFilterActiveProvider),
-          ),
+          filter: filter,
         ),
-        body: SafeArea(
+        bodyBuilder: (context, activeFilterBar) => SafeArea(
           child: Column(
             children: [
               Padding(
@@ -391,6 +385,9 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
                   ),
                 ),
               ),
+              // The strip sits directly above the rows the filters narrow,
+              // under the search field.
+              activeFilterBar,
               _BulkAddBar(
                 count: _selectedIds.length,
                 // The rows on show that can be ticked. A row already in the

@@ -21,6 +21,7 @@ import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/outcome_filter_provider.dart';
+import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/services/bulk_add_service.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/bulk_add/bulk_add_screen.dart';
@@ -28,6 +29,7 @@ import 'package:jeeves/screens/project/project_screen.dart';
 import 'package:jeeves/screens/tag_management/tag_management_screen.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
+import 'package:jeeves/widgets/active_filter_bar.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 import '../test_helpers.dart';
@@ -204,6 +206,16 @@ void main() {
         matching: find.byType(Checkbox),
       );
 
+  /// The text [text] inside the active-filter strip.
+  ///
+  /// A Label's chip carries the key `tag_chip_<id>` in the sidebar and in the
+  /// strip alike, so the strip is named by its widget rather than by a key the
+  /// two share.
+  Finder inStrip(String text) => find.descendant(
+        of: find.byType(ActiveFilterBar),
+        matching: find.text(text),
+      );
+
   testWidgets('only the open Outcomes are listed', (tester) async {
     await openPage(tester);
     expect(find.text('Paint the fence'), findsOneWidget);
@@ -275,6 +287,36 @@ void main() {
     expect(find.text('Paint the fence'), findsOneWidget);
     expect(find.text('Order the seeds'), findsNothing);
     expect(find.text('1 selected'), findsOneWidget);
+  });
+
+  testWidgets('the strip names the Label that narrows the list, and Clear '
+      'all brings the hidden tick back', (tester) async {
+    await openPage(tester);
+    await tester.tap(find.text('Paint the fence'));
+    await _settle(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+
+    // The Label is set the way another screen sets it, so the sidebar never
+    // opens here and the strip is the only place the Label shows.
+    container.read(tagFilterProvider.notifier).toggle('home');
+    await _settle(tester);
+
+    // The strip names the Label; the ticked row the Label hides keeps its
+    // tick.
+    expect(inStrip('@Home'), findsOneWidget);
+    expect(find.text('Paint the fence'), findsNothing);
+    expect(find.text('1 selected'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+    await _settle(tester);
+
+    expect(find.text('Paint the fence'), findsOneWidget,
+        reason: 'the row the Label hid is back');
+    expect(tester.widget<Checkbox>(rowBox('o1')).value, isTrue,
+        reason: 'and it is still ticked');
+    expect(find.byKey(const Key('active_filter_clear_all')), findsNothing,
+        reason: 'the strip is gone with the filter');
+    expect(inStrip('@Home'), findsNothing);
   });
 
   testWidgets('back writes nothing', (tester) async {
