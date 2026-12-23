@@ -68,6 +68,7 @@ import 'clarify_shared_widgets.dart';
 import 'meta_chip.dart' show MetaChip;
 import 'context_tag_picker.dart';
 import 'filing_report.dart';
+import 'outcome_attribute_editors.dart';
 import 'outcome_picker_sheet.dart';
 import 'place_chip.dart';
 import 'place_picker_sheet.dart';
@@ -904,19 +905,6 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     });
   }
 
-  Future<DateTime?> _pickDate(BuildContext context) {
-    final now = DateTime.now();
-    final candidate = _dueDate.shown ?? now.add(const Duration(days: 1));
-    final initial = candidate.isBefore(now) ? now : candidate;
-    return showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 365)),
-      helpText: 'Set due date',
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final captureId = widget.captureId;
@@ -1267,7 +1255,11 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         ClarifyDueDateField(
           dueDate: _dueDate.shown,
           onPick: () async {
-            final picked = await _pickDate(context);
+            final picked = await pickOutcomeDueDate(
+              context,
+              _dueDate.shown,
+              clarifyBounds: true,
+            );
             if (picked != null && context.mounted) {
               _pick(
                 _dueDate,
