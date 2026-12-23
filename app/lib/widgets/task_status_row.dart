@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
+import '../providers/auth_provider.dart';
+import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'person_tag_picker.dart';
 import 'routing_destination_style.dart';
+import 'sublist_chooser_sheet.dart';
 
 /// Tappable status pill for the task detail header.
 ///
@@ -137,6 +140,21 @@ class _StatusMenuSheet extends ConsumerWidget {
     final done = RoutingKind.done.destinationStyle;
     final trash = RoutingKind.trash.destinationStyle;
 
+    // Someday/Maybe asks for the Sublist over the still-open menu, so a
+    // dismissed chooser leaves the user where they were (issue #1521).
+    Future<void> routeToSomeday() async {
+      final answer = await askSublistForSomeday(
+        context,
+        database: ref.read(databaseProvider),
+        userId: ref.read(currentUserIdProvider),
+        messenger: ScaffoldMessenger.maybeOf(context),
+        outcomeId: todo.id,
+      );
+      if (answer == null || !context.mounted) return; // nothing written
+      Navigator.pop(context);
+      await notifier.routeTo(RoutingKind.maybe, sublist: answer.sublist);
+    }
+
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -194,10 +212,7 @@ class _StatusMenuSheet extends ConsumerWidget {
               ListTile(
                 leading: Icon(someday.icon, color: someday.color),
                 title: Text(someday.label),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await notifier.routeTo(RoutingKind.maybe);
-                },
+                onTap: routeToSomeday,
               ),
             // Done — not shown when already done
             if (!isDone)
@@ -235,10 +250,7 @@ class _StatusMenuSheet extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
                 title: const Text('Restore to Someday/Maybe'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await notifier.routeTo(RoutingKind.maybe);
-                },
+                onTap: routeToSomeday,
               ),
             ] else if (isDone)
               ListTile(

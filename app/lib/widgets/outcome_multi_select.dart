@@ -7,6 +7,7 @@ import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/daos/todo_dao.dart' show StalePersonSelectionException;
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
+import '../models/sublist_choice.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
@@ -17,6 +18,7 @@ import 'person_tag_picker.dart';
 import 'project_picker.dart';
 import 'routing_destination_style.dart';
 import 'select_all_checkbox.dart';
+import 'sublist_chooser_sheet.dart';
 
 /// An [OutcomeRow] that follows the list multi-select convention: out of
 /// selection mode a tap opens the Outcome and a long-press enters the mode with
@@ -309,7 +311,7 @@ List<Tag> _labelsOnEvery(WidgetRef ref, Set<String> ids) {
 }
 
 Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
-    String? userId, Set<String> ids, VoidCallback onDone) async {
+    String userId, Set<String> ids, VoidCallback onDone) async {
   final choice = await showModalBottomSheet<RoutingKind>(
     context: context,
     builder: (ctx) => SafeArea(
@@ -334,6 +336,7 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     ),
   );
   if (choice == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
   Set<String>? people;
   if (choice == RoutingKind.waitingFor) {
     people = await showPersonTagPicker(context,
@@ -341,8 +344,20 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     if (people == null) return; // cancelled: nothing is written
     if (!context.mounted) return;
   }
+  SublistChoice? sublist;
+  if (choice == RoutingKind.maybe) {
+    // Nothing is preselected: the Outcomes may sit in different Sublists.
+    final answer = await askSublistForSomeday(
+      context,
+      database: database,
+      userId: userId,
+      messenger: messenger,
+      markCurrent: false,
+    );
+    if (answer == null) return; // nothing is written; the selection stays
+    sublist = answer.sublist;
+  }
   final dao = database.todoDao;
-  final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     await dao.applyRoutingToOutcomes(
       ids,
@@ -354,6 +369,7 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
         RoutingKind.waitingFor => people,
         _ => null,
       },
+      sublist: sublist,
       userId: userId,
     );
   } on StalePersonSelectionException {

@@ -1896,14 +1896,23 @@ AND ${nextPersonArmSql('todos')}''';
   /// View notifications fire once, after the commit; looping the public
   /// [applyRouting] instead would notify before the batch commits.
   ///
+  /// [sublist] files every routed Outcome under the chosen Sublist, in the
+  /// same transaction and with [applyRouting]'s rules: a Sublist that has gone
+  /// lands them in the default list, and an absent choice leaves each
+  /// membership alone. A choice needs [userId].
+  ///
   /// Returns the ids the routing landed on.
   Future<Set<String>> applyRoutingToOutcomes(
     Set<String> outcomeIds, {
     required RoutingKind to,
     Set<String>? personTagIds,
+    SublistChoice? sublist,
     String? userId,
     DateTime? now,
   }) async {
+    if (sublist != null && userId == null) {
+      throw ArgumentError('a Sublist write needs the user id');
+    }
     if (outcomeIds.isEmpty) return <String>{};
     final ts = (now ?? DateTime.now()).toUtc();
     final effects = _RoutingEffects();
@@ -1933,6 +1942,17 @@ AND ${nextPersonArmSql('todos')}''';
           userId: userId,
         );
         if (landed) landedIds.add(id);
+      }
+      if (sublist != null) {
+        final chosen = sublist.sublistTagId;
+        final live = await attachedDatabase.tagDao.isLiveSublistTag(chosen);
+        for (final id in landedIds) {
+          await attachedDatabase.tagDao.setSublistOfOutcome(
+            id,
+            userId!,
+            live ? chosen : null,
+          );
+        }
       }
     });
     if (landedIds.isEmpty) return landedIds;

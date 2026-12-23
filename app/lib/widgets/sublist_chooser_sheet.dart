@@ -28,11 +28,14 @@ import 'filing_report.dart';
 ///
 /// [sublists] are the Sublists to offer, in the order the user put them in.
 /// [currentSublistId] is the Sublist the Outcome is in now, if any; it is
-/// preselected.
+/// preselected, and with none the default list is. [markCurrent] is false when
+/// the choice is for several Outcomes at once: they have no one current
+/// Sublist, so no row is preselected.
 Future<SublistChoice?> showSublistChooser(
   BuildContext context, {
   required List<Tag> sublists,
   String? currentSublistId,
+  bool markCurrent = true,
 }) {
   return showModalBottomSheet<SublistChoice>(
     context: context,
@@ -45,6 +48,7 @@ Future<SublistChoice?> showSublistChooser(
     builder: (_) => SublistChooserSheet(
       sublists: sublists,
       currentSublistId: currentSublistId,
+      markCurrent: markCurrent,
     ),
   );
 }
@@ -57,7 +61,8 @@ Future<SublistChoice?> showSublistChooser(
 ///   Someday without a Sublist; membership is left alone.
 /// - `(sublist: choice)`: the user chose. Pass it to the routing write.
 ///
-/// [outcomeId] preselects that Outcome's current Sublist. Bulk passes none.
+/// [outcomeId] preselects that Outcome's current Sublist; a Capture passes
+/// none. Bulk passes `markCurrent: false`, see [showSublistChooser].
 ///
 /// The Sublists are read once, here, rather than watched: the asking surface
 /// holds no query open. [database] and [userId] are passed in because that
@@ -68,6 +73,7 @@ Future<({SublistChoice? sublist})?> askSublistForSomeday(
   required String userId,
   ScaffoldMessengerState? messenger,
   String? outcomeId,
+  bool markCurrent = true,
 }) async {
   final sublists = await readOrderedSublistsFrom(database, userId);
   if (sublists.isEmpty) return (sublist: null);
@@ -76,11 +82,17 @@ Future<({SublistChoice? sublist})?> askSublistForSomeday(
     final links = await database.tagDao.sublistOfOutcomes({outcomeId});
     currentSublistId = links[outcomeId];
   }
-  if (!context.mounted) return null;
+  // The surface may have gone while the Sublists were read, or a second tap
+  // may have opened the chooser already: ask once, over the surface that
+  // asked.
+  if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) {
+    return null;
+  }
   final choice = await showSublistChooser(
     context,
     sublists: sublists,
     currentSublistId: currentSublistId,
+    markCurrent: markCurrent,
   );
   if (choice == null || !context.mounted) return null; // dismissed
   // A Sublist deleted while the chooser was open cannot hold the Outcome:
@@ -102,6 +114,7 @@ class SublistChooserSheet extends ConsumerStatefulWidget {
     super.key,
     required this.sublists,
     this.currentSublistId,
+    this.markCurrent = true,
   });
 
   /// The Sublists to offer, in the order the user put them in.
@@ -109,6 +122,9 @@ class SublistChooserSheet extends ConsumerStatefulWidget {
 
   /// The Sublist the Outcome is in now, if any. Preselected.
   final String? currentSublistId;
+
+  /// Whether a row is preselected at all.
+  final bool markCurrent;
 
   @override
   ConsumerState<SublistChooserSheet> createState() =>
@@ -210,7 +226,7 @@ class _SublistChooserSheetState extends ConsumerState<SublistChooserSheet> {
                 color: const Color(0xFF6B7280),
                 label: 'Someday/Maybe',
                 subtitle: 'No Sublist',
-                selected: widget.currentSublistId == null,
+                selected: widget.markCurrent && widget.currentSublistId == null,
                 onTap: () => Navigator.of(
                   context,
                 ).pop(const SublistChoice.defaultList()),
@@ -222,7 +238,7 @@ class _SublistChooserSheetState extends ConsumerState<SublistChooserSheet> {
                   icon: Icons.bookmark,
                   color: const Color(0xFF0F766E),
                   label: sublist.name,
-                  selected: widget.currentSublistId == sublist.id,
+                  selected: widget.markCurrent && widget.currentSublistId == sublist.id,
                   onTap: () => Navigator.of(
                     context,
                   ).pop(SublistChoice.sublist(sublist.id)),
