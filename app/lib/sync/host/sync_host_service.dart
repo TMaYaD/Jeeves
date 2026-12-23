@@ -229,12 +229,13 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     }
   }
 
-  /// Returns whether the drain's projection changed `todo_tags` or `tags`.
-  Future<bool> _drainOnce() async {
+  /// Asks for the exclusive-link pass through [_exclusiveRepairPending] when
+  /// its projection changed `todo_tags` or `tags`, or may have.
+  Future<void> _drainOnce() async {
     final rows = await _domain
         .customSelect('SELECT id, change_id, change_json FROM pending_changes ORDER BY id')
         .get();
-    if (rows.isEmpty) return false;
+    if (rows.isEmpty) return;
     final touched = <AffectedEntity>{};
     final merged = <Change>[];
     Object? storageError;
@@ -285,13 +286,17 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // Whatever merged and left the outbox is notified and delivered even when
     // the projection or a later row failed — its outbox row is gone, so nothing
     // else would hand it to the bridge.
-    var linksChanged = false;
     if (touched.isNotEmpty) {
       try {
         final groups = await projector.project(touched);
-        linksChanged = groups.contains(todoTagsCollection) ||
-            groups.contains(tagsCollection);
+        if (groups.contains(todoTagsCollection) ||
+            groups.contains(tagsCollection)) {
+          _exclusiveRepairPending = true;
+        }
       } on Object catch (error) {
+        // The projection commits in chunks and a failure returns no groups, so
+        // a link may have landed: ask for the pass, which reads what is there.
+        _exclusiveRepairPending = true;
         storageError ??= error;
       }
     }
@@ -300,9 +305,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // recorded and not handed over.
     await _handUnauthoredToBridge();
     if (merged.isNotEmpty) _deliverInBackground();
-    if (linksChanged) _exclusiveRepairPending = true;
     if (storageError != null) throw storageError;
-    return linksChanged;
   }
 
   void _deliverInBackground() {

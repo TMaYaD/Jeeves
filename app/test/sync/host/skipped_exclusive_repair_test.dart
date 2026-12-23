@@ -12,6 +12,8 @@ library;
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
+import 'package:jeeves/sync/domain_projector.dart'
+    show projectionChunkEntityCount;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 
@@ -53,6 +55,36 @@ Future<int> _pendingCount(HostDevice device) async =>
     (await device.domain.customSelect('SELECT id FROM pending_changes').get())
         .length;
 
+/// Leave [device] one `drain` away from two links: the Outcome is under A, and
+/// the outbox holds an assignment to B that projects B back when it merges, with
+/// no incoming op to run a pass. Capture stays detached.
+Future<({String a, String b})> _linkTheNextDrainRevives(
+    HostDevice device, String type) async {
+  await device.domain.todoDao
+      .insertOutcome(id: _outcome, title: 'Outcome', userId: _user);
+  final a = await device.domain.tagDao.findOrCreateTag('A', type, _user);
+  final b = await device.domain.tagDao.findOrCreateTag('B', type, _user);
+
+  // B is assigned while the host is not draining: its link waits in the outbox
+  // (detaching stops the drain, not the staging). A peer then files the Outcome
+  // under A, later than our assignment; the pass reads B's clock from the
+  // outbox, removes B, and stages the removal as a second outbox row.
+  device.capture.detach();
+  device.wall.advance();
+  await _assign(device, type, b);
+  await _applyPeerLink(device, a, 10000);
+  expect(await _links(device), [a]);
+  expect(await _pendingCount(device), 2,
+      reason: 'B\'s assignment and the repair\'s removal of it');
+
+  // Drop the removal from the outbox, as when B's assignment was merged after
+  // the ranking and nothing above it removes it.
+  await device.domain.customStatement('DELETE FROM pending_changes WHERE id <> '
+      '(SELECT MIN(id) FROM pending_changes)');
+  expect(await _pendingCount(device), 1);
+  return (a: a, b: b);
+}
+
 void main() {
   for (final type in ['project', 'sublist']) {
     group(type, () {
@@ -62,32 +94,7 @@ void main() {
         final device = HostDevice.open('skipped-$type');
         addTearDown(device.close);
         final host = await device.startHost();
-        await device.domain.todoDao
-            .insertOutcome(id: _outcome, title: 'Outcome', userId: _user);
-        final a = await device.domain.tagDao.findOrCreateTag('A', type, _user);
-        final b = await device.domain.tagDao.findOrCreateTag('B', type, _user);
-
-        // B is assigned while the host is not draining: its link waits in the
-        // outbox (detaching stops the drain, not the staging). A peer then
-        // files the Outcome under A, later than our assignment; the pass reads
-        // B's clock from the outbox, removes B, and stages the removal as a
-        // second outbox row.
-        device.capture.detach();
-        device.wall.advance();
-        await _assign(device, type, b);
-        await _applyPeerLink(device, a, 10000);
-        expect(await _links(device), [a]);
-        expect(await _pendingCount(device), 2,
-            reason: 'B\'s assignment and the repair\'s removal of it');
-
-        // Drop the removal from the outbox, as when B's assignment was merged
-        // after the ranking and nothing above it removes it. Draining now
-        // merges B's assignment and projects B back: two links again, with no
-        // incoming op to run a pass. The drain must run it.
-        await device.domain.customStatement(
-            'DELETE FROM pending_changes WHERE id <> '
-            '(SELECT MIN(id) FROM pending_changes)');
-        expect(await _pendingCount(device), 1);
+        final (:a, b: _) = await _linkTheNextDrainRevives(device, type);
 
         device.capture.attach(host);
         await host.drain().timeout(const Duration(seconds: 30),
@@ -100,6 +107,49 @@ void main() {
         await host.drain();
         expect(await _pendingCount(device), 0,
             reason: 'a second drain has nothing left to author');
+      });
+
+      test('a drain that fails handing changes to the bridge still repairs',
+          () async {
+        final device = HostDevice.open('handoff-$type');
+        addTearDown(device.close);
+        final host = await device.startHost();
+        final (:a, b: _) = await _linkTheNextDrainRevives(device, type);
+        host.localChangeListener = (_) async {};
+        await device.sync.customStatement(
+            'ALTER TABLE unauthored_changes RENAME TO unauthored_changes_gone');
+
+        device.capture.attach(host);
+        await expectLater(host.drain(), throwsA(anything));
+
+        expect(await _links(device), [a]);
+      });
+
+      test('a drain whose projection fails after landing a link still repairs',
+          () async {
+        final device = HostDevice.open('partial-$type');
+        addTearDown(device.close);
+        final host = await device.startHost();
+        final (:a, b: _) = await _linkTheNextDrainRevives(device, type);
+
+        // Enough further writes to push the last one into a second projection
+        // chunk, so the link commits with the first before the projection fails.
+        var last = '';
+        for (var i = 0; i < projectionChunkEntityCount; i++) {
+          last = await device.domain.tagDao
+              .findOrCreateTag('Extra $i', 'context', _user);
+        }
+        await device.domain
+            .customStatement("DELETE FROM tags WHERE id = '$last'");
+        await device.domain.customStatement(
+            'CREATE TRIGGER refuse_last_tag BEFORE INSERT ON tags '
+            "WHEN NEW.id = '$last' "
+            "BEGIN SELECT RAISE(ABORT, 'storage failure'); END");
+
+        device.capture.attach(host);
+        await expectLater(host.drain(), throwsA(anything));
+
+        expect(await _links(device), [a]);
       });
 
       test('an ordinary local assignment authors nothing extra', () async {
