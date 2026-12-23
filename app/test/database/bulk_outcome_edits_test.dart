@@ -505,25 +505,41 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
 
-    test('removing a follow-up date on an Actionless Outcome is a no-op',
-        () async {
+    test('a follow-up removal is refused at the batch boundary', () async {
+      // The bulk sheet opens with no date, so it can only keep what each
+      // Outcome carries or set one date for all of them. Nothing in a batch
+      // shows which Action's date a removal would take off, so the batch route
+      // does not accept one.
       await seed(['a']);
-      await (db.update(db.todos)..where((t) => t.id.equals('a')))
-          .write(const TodosCompanion(title: Value('')));
+      await seedCurrentAction(db, outcomeId: 'a', text: 'A', userId: _userId);
+      final action = (await db.actionDao.getCurrentAction('a'))!;
+      final day = DateTime(2026, 7, 30);
+      await db.actionDao
+          .setTimeContext(action.id, TimeContext.create(fromDate: day));
       final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
       capture.clear();
+      final before = await row('a');
 
-      final landed = await db.todoDao.applyRoutingToOutcomes({'a'},
-          to: RoutingKind.waitingFor,
-          personTagIds: {sam},
-          followUp: const FollowUpChange.remove(),
-          userId: _userId,
-          now: _bulkTs);
+      await expectLater(
+        db.todoDao.applyRoutingToOutcomes({'a'},
+            to: RoutingKind.waitingFor,
+            personTagIds: {sam},
+            followUp: const FollowUpChange.remove(),
+            userId: _userId,
+            now: _bulkTs),
+        throwsArgumentError,
+      );
 
-      expect(landed, {'a'});
-      expect(await tagIdsOf('a'), {sam});
-      expect(await db.actionDao.getCurrentAction('a'), isNull,
-          reason: 'removing a date never mints an Action');
+      expect((await row('a')).intent, before.intent);
+      expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect(await tagIdsOf('a'), isEmpty);
+      expect(
+          TimeContext.tryParse(
+                  (await db.actionDao.getCurrentAction('a'))!.timeContext)
+              ?.fromDate,
+          day,
+          reason: 'a date nobody in the batch was shown is left alone');
+      expect(capture.recorded, isEmpty);
     });
   });
 }
