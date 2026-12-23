@@ -286,10 +286,9 @@ enum OffUpNextReason {
   someday('Someday'),
   waitingFor('Waiting For'),
   aboveEnergy('Above today\'s energy'),
-  outsideTimeContext('Outside its time context'),
   /// The Outcome's time does not open in the day being planned, so it is not
-  /// in Up Next. Daily Planning's search says so in its own words; Add to Plan
-  /// keeps [outsideTimeContext], whose rule is the one it applies.
+  /// in Up Next. The reason search gives on every surface that judges the day
+  /// being planned.
   notOpenBeforeShutdown('Not open before Evening Shutdown');
 
   const OffUpNextReason(this.label);
