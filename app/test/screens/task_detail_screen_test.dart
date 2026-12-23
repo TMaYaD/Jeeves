@@ -1067,6 +1067,52 @@ void main() {
 
       expect(await storedDueDate(tester), isNull);
     });
+
+    testWidgets(
+        'the due-date picker reads "Set due date", uses the app theme and '
+        'opens on tomorrow', (tester) async {
+      // Calendar arithmetic, so a daylight-saving change overnight cannot
+      // move the day this expects.
+      final now = DateTime.now();
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+
+      await _insertAt(db, id: 'due2', title: 'No due date');
+      final todo = (await tester.runAsync(() => db.todoDao.getTodo('due2')))!;
+      final (widget, router) = _buildScreen(db, 'due2', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'due2');
+
+      final dueChip = find.byKey(const Key('outcome_attribute_due'));
+      await tester.scrollUntilVisible(dueChip, 200,
+          scrollable: find.byType(Scrollable).first);
+      // The theme the surface itself runs under, read before the picker
+      // covers it.
+      final appPrimary = Theme.of(tester.element(dueChip)).colorScheme.primary;
+
+      await tester.tap(find.descendant(of: dueChip, matching: find.text('Due')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      expect(find.text('Set due date'), findsOneWidget);
+      expect(
+        Theme.of(tester.element(find.byType(DatePickerDialog)))
+            .colorScheme
+            .primary,
+        appPrimary,
+        reason: 'the picker takes the app theme, as every other date picker '
+            'in the app does',
+      );
+
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+
+      final stored =
+          (await tester.runAsync(() => db.todoDao.getTodo('due2')))!.dueDate;
+      expect(stored, isNotNull);
+      expect(DateUtils.dateOnly(stored!.toLocal()), tomorrow,
+          reason: 'with no date set the picker opens on tomorrow');
+    });
   });
 
   // ---------------------------------------------------------------------------

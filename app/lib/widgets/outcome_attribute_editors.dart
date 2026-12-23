@@ -631,19 +631,45 @@ Future<void> showOutcomePrioritySheet(
 }
 
 
-/// Opens the due-date picker. Returns the picked date, or null when dismissed
-/// (which means "no change", not "clear the date").
-Future<DateTime?> pickOutcomeDueDate(BuildContext context, DateTime? current) {
+/// Opens the due-date picker every Outcome surface shares (issue #1508).
+///
+/// The dialog reads "Set due date" and takes the app theme. It opens on
+/// [current] when there is one, and on tomorrow when there is not: a new
+/// deadline is a day out, not today.
+///
+/// [clarifyBounds] narrows the offer to today through a year ahead, which is
+/// what a clarify surface allows. Without it the picker offers any date from
+/// 2000 to 2100. Either way the opening day is clamped into the bounds, so a
+/// due date set elsewhere — in the past, or further ahead than the bounds
+/// reach — opens the dialog on the nearest allowed day instead of tripping
+/// its asserts.
+///
+/// Returns the picked date, or null when dismissed (which means "no change",
+/// not "clear the date").
+Future<DateTime?> pickOutcomeDueDate(
+  BuildContext context,
+  DateTime? current, {
+  bool clarifyBounds = false,
+}) {
+  final today = DateUtils.dateOnly(DateTime.now());
+  final firstDate = clarifyBounds ? today : DateTime(2000);
+  final lastDate = clarifyBounds
+      ? DateTime(today.year, today.month, today.day + 365)
+      : DateTime(2100);
+
+  // Every day here is a midnight, so the comparisons below are by calendar
+  // day — a stored due date's time of day cannot move it across a bound.
+  final wanted = DateUtils.dateOnly(current?.toLocal() ??
+      DateTime(today.year, today.month, today.day + 1));
+  final initialDate = wanted.isBefore(firstDate)
+      ? firstDate
+      : (wanted.isAfter(lastDate) ? lastDate : wanted);
+
   return showDatePicker(
     context: context,
-    initialDate: current?.toLocal() ?? DateTime.now(),
-    firstDate: DateTime(2000),
-    lastDate: DateTime(2100),
-    builder: (ctx, child) => Theme(
-      data: ThemeData.light().copyWith(
-        colorScheme: const ColorScheme.light(primary: Color(0xFF2563EB)),
-      ),
-      child: child!,
-    ),
+    initialDate: initialDate,
+    firstDate: firstDate,
+    lastDate: lastDate,
+    helpText: 'Set due date',
   );
 }

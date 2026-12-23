@@ -3128,6 +3128,51 @@ void main() {
     });
   });
 
+  // The clarify due picker offers today through a year ahead, so it has to
+  // open on a day inside those bounds (#1508). An Outcome whose due date was
+  // set elsewhere to more than a year ahead must still be editable here.
+  group('ClarifyCard — the due-date picker opens inside its bounds (#1508)',
+      () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    testWidgets(
+        'a due date beyond a year ahead opens the picker on the last allowed '
+        'day', (tester) async {
+      // Calendar arithmetic, so a daylight-saving change inside the span
+      // cannot move the day this expects.
+      final now = DateTime.now();
+      final beyond = DateTime(now.year, now.month, now.day + 400);
+      final lastAllowed = DateTime(now.year, now.month, now.day + 365);
+
+      final seeded =
+          (await tester.runAsync(() => _insertInboxTodo(db, id: 't')))!;
+      await tester.runAsync(
+          () => db.todoDao.updateFields('t', dueDate: beyond));
+      final todo =
+          (await tester.runAsync(() => db.todoDao.getTodo('t'))) ?? seeded;
+      await tester.pumpWidget(_harness(db, todo: todo));
+      await _pumpFrames(tester, frames: 5);
+
+      await _scrollAndTap(tester, formatDueDateLabel(beyond));
+      await _pumpFrames(tester, frames: 10);
+
+      expect(tester.takeException(), isNull,
+          reason: 'a stored date outside the bounds must not trip the picker');
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+
+      await tester.tap(find.text('OK'));
+      await _pumpFrames(tester, frames: 10);
+      await tester.runAsync(() => pumpEventQueue());
+
+      final stored = (await tester.runAsync(() => _rawTodoRow(db, 't')))?.dueDate;
+      expect(stored, isNotNull);
+      expect(DateUtils.dateOnly(stored!.toLocal()), lastAllowed);
+    });
+  });
+
   // A value chosen in a picker that was opened before the subject went must not
   // land (#447). The row is really deleted while the modal is up; confirming it
   // then reaches the write seam, which finds the subject gone.

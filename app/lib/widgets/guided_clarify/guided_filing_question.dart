@@ -16,6 +16,7 @@ import '../../providers/database_provider.dart';
 import '../../providers/tags_provider.dart';
 import '../clarify_shared_widgets.dart';
 import '../context_tag_picker.dart';
+import '../outcome_attribute_editors.dart';
 import '../project_picker.dart';
 import '../sublist_chooser_sheet.dart';
 import 'guided_clarify_flow.dart';
@@ -122,14 +123,10 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
   }
 
   Future<void> _pickDueDate() async {
-    final now = DateTime.now();
-    final candidate = _answers.dueDate ?? now.add(const Duration(days: 1));
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: candidate.isBefore(now) ? now : candidate,
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 365)),
-      helpText: 'Set due date',
+    final picked = await pickOutcomeDueDate(
+      context,
+      _answers.dueDate,
+      clarifyBounds: true,
     );
     if (picked != null && mounted && !widget.busy) {
       widget.onChanged(_answers.copyWith(dueDate: picked));
