@@ -25,6 +25,7 @@ import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/outcome_suggestion_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
@@ -43,8 +44,12 @@ import 'package:jeeves/models/sublist_choice.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
 import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
+import '../helpers/fake_on_device_model.dart';
 
 const _userId = 'local';
+
+/// What the phone's built-in model answers with in the tests below (#1433).
+const _suggestion = 'Teeth cleaned and checked for the year';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
 
@@ -301,6 +306,12 @@ void main() {
     bool seedLinks = true,
     Size viewSize = const Size(1200, 4000),
     double textScale = 1,
+    // The phone's built-in model, standing in for the one this host has not
+    // got. Left null, the surface asks the real provider, which answers
+    // "no model" on a test host.
+    FakeOnDeviceModel? model,
+    // A lock the host holds over the whole surface, read when an action runs.
+    bool Function()? isHostLocked,
   }) async {
     tester.view.physicalSize = viewSize;
     tester.view.devicePixelRatio = 1.0;
@@ -312,6 +323,7 @@ void main() {
         carvedOutcomesProvider(capture.id).overrideWith((_) => carved.stream),
         if (service != null)
           clarificationServiceProvider.overrideWithValue(service),
+        if (model != null) onDeviceModelProvider.overrideWithValue(model),
         personTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       ],
       child: MaterialApp(
@@ -327,6 +339,7 @@ void main() {
               tagIds: tagIds,
               onCompleted: () async => onCompleted?.call(),
               onBusyChanged: onBusyChanged,
+              isHostLocked: isHostLocked,
             ),
           ),
         ),
@@ -2298,6 +2311,92 @@ void main() {
       expect(find.byKey(const Key('capture_text')), findsOneWidget);
       expect(find.byKey(const Key('outcome_title')), findsOneWidget);
       expect(find.text('Discard Capture'), findsOneWidget);
+    });
+  });
+
+  // The suggested Outcome title from the phone's built-in model (#1433). The
+  // suggestion is for the Capture's *first* Outcome, so it belongs to the form
+  // only while the Capture has yielded none.
+  group('the suggested Outcome (#1433)', () {
+    String titleText(WidgetTester tester) => tester
+        .widget<TextField>(find.byKey(const Key('outcome_title')))
+        .controller!
+        .text;
+
+    OutlinedButton nextAction(WidgetTester tester) => tester.widget(
+          find.ancestor(
+            of: find.text('Next Action'),
+            matching: find.byType(OutlinedButton),
+          ),
+        );
+
+    testWidgets(
+        'Use names the Outcome, opens the destinations and refreshes the '
+        'matches', (tester) async {
+      final capture = await _insertCapture(db, 'c1', title: 'call dentist');
+      // An Outcome nobody has claimed, whose title is what the model answers:
+      // the merge suggestions must follow the suggestion into the field.
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: _suggestion, userId: _userId);
+      await pumpSection(
+        tester,
+        capture,
+        model: FakeOnDeviceModel(answer: _suggestion),
+      );
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsOneWidget);
+      expect(nextAction(tester).onPressed, isNull,
+          reason: 'nothing is named yet, so nothing may be routed');
+
+      await tester.tap(find.byKey(const Key('outcome_suggestion_use')));
+      await settle(tester);
+
+      expect(titleText(tester), _suggestion);
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing);
+      expect(nextAction(tester).onPressed, isNotNull,
+          reason: 'the suggestion names the Outcome');
+      expect(find.byKey(const Key('outcome_match_o1')), findsOneWidget,
+          reason: 'the matches are searched for what the field now holds');
+    });
+
+    testWidgets('a Capture that already has an Outcome gets no suggestion',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1', title: 'call dentist');
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Teeth cleaned', userId: _userId);
+      await db.captureDao.linkOutcome('c1', 'o1', _userId);
+      final model = FakeOnDeviceModel(answer: _suggestion);
+
+      await pumpSection(tester, capture, model: model);
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing);
+      expect(model.prompts, isEmpty,
+          reason: 'the model is not asked for an Outcome that already exists');
+    });
+
+    // The accepted correction: the row hands the title to the host and goes
+    // only when the host says it set the field. A host lock is not part of
+    // the row's own `enabled`, so a tap can land while the host is locked.
+    testWidgets(
+        'a locked host leaves the field alone and the suggestion on screen',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1', title: 'call dentist');
+      await pumpSection(
+        tester,
+        capture,
+        model: FakeOnDeviceModel(answer: _suggestion),
+        isHostLocked: () => true,
+      );
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('outcome_suggestion_use')));
+      await settle(tester);
+
+      expect(titleText(tester), '',
+          reason: 'a locked host writes nothing');
+      expect(find.byKey(const Key('outcome_suggestion')), findsOneWidget,
+          reason: 'the suggestion stays until it has been used');
     });
   });
 }

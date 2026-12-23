@@ -13,10 +13,15 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/clarify_layout.dart';
+import 'package:jeeves/models/clarify_mode.dart';
+import 'package:jeeves/providers/clarify_layout_provider.dart';
+import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
@@ -25,11 +30,24 @@ import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/router.dart';
 import 'package:jeeves/services/notification_service.dart';
 
+import '../helpers/clarify_card.dart'
+    show FixedClarifyLayout, tapClarifyCardButton;
 import '../helpers/fake_on_device_model.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
 const _suggestion = 'Teeth cleaned and checked for the year';
+
+/// The clarify mode a test pins, so the n-m body can be reached through the
+/// real router.
+class _FixedClarifyMode extends ClarifyModeNotifier {
+  _FixedClarifyMode(this.mode);
+
+  final ClarifyMode mode;
+
+  @override
+  ClarifyMode build() => mode;
+}
 
 Future<void> _settle(WidgetTester tester, [int frames = 8]) async {
   for (var i = 0; i < frames; i++) {
@@ -67,21 +85,39 @@ void main() {
     );
   }
 
+  List<Override> overrides() => [
+        databaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        activeSessionProvider.overrideWith((_) => Stream.value(null)),
+        onDeviceModelProvider.overrideWithValue(model),
+      ];
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
     model = FakeOnDeviceModel(answer: _suggestion);
     containerDisposed = false;
-    container = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      clockProvider.overrideWithValue(() => now),
-      notificationServiceProvider.overrideWithValue(StubNotificationService()),
-      activeSessionProvider.overrideWith((_) => Stream.value(null)),
-      onDeviceModelProvider.overrideWithValue(model),
-    ]);
+    container = ProviderContainer(overrides: overrides());
     addTearDown(disposeContainer);
     await container.read(syncedPreferencesProvider.future);
   });
+
+  /// Rebuilds the container with the one-screen card pinned in [mode], so a
+  /// journey can reach the 1-1 body and the n-m body through the real router.
+  Future<void> pinCard(ClarifyMode mode) async {
+    disposeContainer();
+    containerDisposed = false;
+    container = ProviderContainer(overrides: [
+      ...overrides(),
+      clarifyLayoutProvider.overrideWith(
+        () => FixedClarifyLayout(ClarifyLayout.allOnOneScreen),
+      ),
+      clarifyModeProvider.overrideWith(() => _FixedClarifyMode(mode)),
+    ]);
+    await container.read(syncedPreferencesProvider.future);
+  }
 
   tearDown(() async => db.close());
 
@@ -227,6 +263,58 @@ void main() {
 
     final outcome = (await db.select(db.todos).get()).single;
     expect(outcome.title, 'Teeth cleaned');
+
+    await closeApp(tester);
+  });
+
+  testWidgets('the one-screen card files the suggested Outcome to Next',
+      (tester) async {
+    await seedCapture('c1', 'call dentist', notes: 'ask about the crown');
+    await pinCard(ClarifyMode.oneToOne);
+    await openApp(tester, '/inbox/c1/clarify');
+
+    expect(find.byKey(const Key('outcome_suggestion')), findsOneWidget);
+    await tapKey(tester, 'outcome_suggestion_use');
+    expect(fieldText(tester, 'clarify_title'), _suggestion);
+
+    await tapClarifyCardButton(tester, 'Next Action');
+    await _settle(tester);
+    await tester.tap(find.text('Save'));
+    await _settle(tester);
+
+    final outcome = (await db.select(db.todos).get()).single;
+    expect(outcome.title, _suggestion);
+    final capture = (await db.captureDao.getCapture('c1'))!;
+    expect(capture.title, 'call dentist');
+    expect(capture.notes, 'ask about the crown');
+    expect(capture.clarifiedAt, isNotNull);
+
+    await closeApp(tester);
+  });
+
+  testWidgets('the n-m card carves the suggested Outcome and keeps the Capture',
+      (tester) async {
+    await seedCapture('c1', 'call dentist', notes: 'ask about the crown');
+    await pinCard(ClarifyMode.nToM);
+    await openApp(tester, '/inbox/c1/clarify');
+
+    expect(find.byKey(const Key('outcome_suggestion')), findsOneWidget);
+    await tapKey(tester, 'outcome_suggestion_use');
+    expect(fieldText(tester, 'outcome_title'), _suggestion);
+
+    await tapClarifyCardButton(tester, 'Next Action');
+    await _settle(tester);
+    await tester.tap(find.text('Save'));
+    await _settle(tester);
+
+    final outcome = (await db.select(db.todos).get()).single;
+    expect(outcome.title, _suggestion);
+    expect(await db.captureDao.outcomeIdsForCapture('c1'), hasLength(1));
+    final capture = (await db.captureDao.getCapture('c1'))!;
+    expect(capture.title, 'call dentist');
+    expect(capture.notes, 'ask about the crown');
+    expect(capture.clarifiedAt, isNull,
+        reason: 'n-m leaves the Capture until the user completes it');
 
     await closeApp(tester);
   });
