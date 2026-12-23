@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/outcome_filter.dart';
 import '../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -441,7 +442,7 @@ void main() {
       await _assignTag(db, t2, 'ctx2');
 
       final results = await db.todoDao
-          .watchNext(tagIds: {'ctx1'}).first;
+          .watchNext(filter: const OutcomeFilter(labelTagIds: {'ctx1'})).first;
       expect(results, hasLength(1));
       expect(results.first.id, t1);
     });
@@ -459,7 +460,9 @@ void main() {
       await _assignTag(db, t2, 'ctx1');
 
       final results = await db.todoDao
-          .watchNext(tagIds: {'ctx1', 'ctx2'}).first;
+          .watchNext(
+              filter: const OutcomeFilter(labelTagIds: {'ctx1', 'ctx2'}))
+          .first;
       expect(results, hasLength(1));
       expect(results.first.id, t1);
     });

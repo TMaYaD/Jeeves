@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/place_dao.dart' show pinPlaceKind;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/outcome_filter.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/routing_kind.dart';
@@ -1248,7 +1249,9 @@ void main() {
       await db.tagDao.assignTag('q13', ctxTagId, _userId);
 
       final ids = (await db.todoDao
-              .watchNext(tagIds: {ctxTagId}, followUpDay: day)
+              .watchNext(
+                  filter: OutcomeFilter(labelTagIds: {ctxTagId}),
+                  followUpDay: day)
               .first)
           .map((t) => t.id)
           .toSet();
@@ -1424,7 +1427,9 @@ void main() {
       await db.tagDao.assignTag('tnt2', tagId, _userId);
       await db.todoDao.setIntent('tnt2', Intent.trash);
 
-      final items = await db.todoDao.watchNext(tagIds: {tagId}).first;
+      final items = await db.todoDao
+          .watchNext(filter: const OutcomeFilter(labelTagIds: {tagId}))
+          .first;
       expect(items.map((t) => t.id), ['tnt1']);
     });
 

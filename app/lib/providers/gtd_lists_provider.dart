@@ -13,10 +13,9 @@ export '../database/gtd_database.dart' show Capture, Todo;
 
 /// Stream of next-action todos.
 ///
-/// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
-/// the sidebar's energy and time-estimate filters (an Outcome shows if its
-/// energy is any selected level and its estimate is at or under the ceiling).
+/// Automatically filtered by [outcomeFilterProvider], the filter sidebar's
+/// selection: every selected Label (AND semantics), any selected energy level,
+/// and a time estimate at or under the ceiling.
 ///
 /// Outcomes whose current Action's time is not open right now — a Time context
 /// that is not satisfied, a named time window that is closed, or a named Place
@@ -37,12 +36,12 @@ export '../database/gtd_database.dart' show Capture, Todo;
 /// list already had (#1313).
 final nextProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
+  final filter = ref.watch(outcomeFilterProvider);
   final followUpDay = ref.watch(followUpDayProvider);
-  final narrow = watchOutcomeFilter(ref);
   final hidden = _hiddenOutcomeIds(ref);
-  return db.todoDao.watchNext(tagIds: tagIds, followUpDay: followUpDay).map((all) {
-    final visible = narrow(all);
+  return db.todoDao
+      .watchNext(filter: filter, followUpDay: followUpDay)
+      .map((visible) {
     final kept = hidden.isEmpty
         ? visible
         : visible.where((t) => !hidden.contains(t.id)).toList();
@@ -73,12 +72,11 @@ Set<String> _hiddenOutcomeIds(Ref ref) => {
 /// that order.
 final nextBeforeHidingProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
+  final filter = ref.watch(outcomeFilterProvider);
   final followUpDay = ref.watch(followUpDayProvider);
-  final narrow = watchOutcomeFilter(ref);
   return db.todoDao
-      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
-      .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
+      .watchNext(filter: filter, followUpDay: followUpDay)
+      .map((visible) => sortedByPriorityThenDue(visible, (todo) => todo));
 });
 
 /// Whether every Outcome on Next is hidden by time or by place (#1076).

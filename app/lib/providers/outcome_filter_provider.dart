@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart' show Todo;
+import '../models/outcome_filter.dart';
 import 'tag_filter_provider.dart';
 
 /// The energy levels the filter sidebar offers, lowest first.
@@ -54,12 +55,25 @@ class TimeEstimateCeilingNotifier extends Notifier<int?> {
   void clear() => state = null;
 }
 
+/// The filter sidebar's selections as one value: the Labels, the energy levels
+/// and the time-estimate ceiling together.
+///
+/// Every filtered list and Search watch this one provider and hand the value
+/// to their query, which applies it with [TodoDao.outcomeFilterSql]. A list
+/// that watched the three selections separately could apply one and forget
+/// another.
+final outcomeFilterProvider = Provider<OutcomeFilter>(
+  (ref) => OutcomeFilter(
+    labelTagIds: ref.watch(tagFilterProvider),
+    energyLevels: ref.watch(energyFilterProvider),
+    timeEstimateCeilingMinutes: ref.watch(timeEstimateCeilingMinutesProvider),
+  ),
+);
+
 /// Whether any filter of the filter sidebar is set: a Label, an energy level,
 /// a time-estimate ceiling, or any mix.
-final outcomeFilterActiveProvider = Provider<bool>((ref) =>
-    ref.watch(tagFilterProvider).isNotEmpty ||
-    ref.watch(energyFilterProvider).isNotEmpty ||
-    ref.watch(timeEstimateCeilingMinutesProvider) != null);
+final outcomeFilterActiveProvider =
+    Provider<bool>((ref) => ref.watch(outcomeFilterProvider).isActive);
 
 /// Clears every filter of the filter sidebar: the Labels, the energy levels
 /// and the time-estimate ceiling together.
