@@ -19,6 +19,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/time_context_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
@@ -217,7 +218,7 @@ void main() {
     await tester.pumpAndSettle();
     // Daily Planning's timers live as long as the container does.
     container
-      ..invalidate(plannedDayTimeProvider)
+      ..invalidate(timeGateProvider)
       ..invalidate(timeWindowBoundaryTickProvider)
       ..invalidate(timeContextBoundaryTickProvider);
   }

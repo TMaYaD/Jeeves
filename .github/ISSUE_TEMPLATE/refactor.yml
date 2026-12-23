@@ -1,0 +1,54 @@
+name: Refactor
+description: Restructure code without changing its behaviour — current shape, target shape, how behaviour is held.
+labels: ["tech-debt"]
+body:
+  - type: textarea
+    id: current-shape
+    attributes:
+      label: Current Shape
+      description: How the code is structured today, and what that makes hard (the cost we're paying).
+      placeholder: "Three review screens each implement their own one-at-a-time navigation; every fix has to land three times."
+    validations:
+      required: true
+  - type: textarea
+    id: target-shape
+    attributes:
+      label: Target Shape
+      description: The structure we want instead. Name the modules, seams or types that change.
+      placeholder: "One reusable snapshot-navigation component consumed by all three screens."
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Bullet list of what moves. Keep it concrete and bounded.
+      placeholder: |
+        - Extract the component
+        - Migrate the three consumers
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour-preserved
+    attributes:
+      label: Behaviour Preserved
+      description: What must not change, and the tests that prove it. If behaviour has to change, it's a Feature or a Bug, not a Refactor.
+      placeholder: |
+        - [ ] Existing journey tests for all three screens pass unchanged
+        - [ ] No user-visible change in navigation or copy
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of Scope (optional)
+      description: Anything explicitly NOT covered by this issue.
+    validations:
+      required: false
+  - type: textarea
+    id: related
+    attributes:
+      label: Related (optional)
+      description: Linked issues, PRs, docs, or ADRs.
+    validations:
+      required: false

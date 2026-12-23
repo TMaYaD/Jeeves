@@ -13,6 +13,8 @@ import '../models/time_window_hours.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
 
+import 'time_of_day_picker.dart';
+
 /// Opens the editor for [window] — a new one when it is null — and returns the
 /// id of the saved window, or null when the user backed out.
 Future<String?> showTimeWindowEditorSheet(
@@ -159,26 +161,16 @@ class _TimeWindowEditorSheetState extends ConsumerState<_TimeWindowEditorSheet> 
     return TimeWindowHours.create(Map.of(_hours));
   }
 
-  String _clock(int minuteOfDay) =>
-      '${(minuteOfDay ~/ 60).toString().padLeft(2, '0')}:'
-      '${(minuteOfDay % 60).toString().padLeft(2, '0')}';
-
   Future<void> _pickTime({
     required int initialMinute,
     required void Function(int minute) onPicked,
   }) async {
-    // An end of 24:00 (the end of the day) is a valid value but not a
-    // TimeOfDay, whose hour is 0–23: the picker opens on 23:59.
-    final initial = initialMinute.clamp(0, 24 * 60 - 1);
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: initial ~/ 60,
-        minute: initial % 60,
-      ),
+    final picked = await pickMinuteOfDay(
+      context,
+      initialMinuteOfDay: initialMinute,
     );
     if (picked == null) return;
-    onPicked(picked.hour * 60 + picked.minute);
+    onPicked(picked);
   }
 
   /// The From/To pair of one day, written back through [onChanged].
@@ -208,7 +200,7 @@ class _TimeWindowEditorSheetState extends ConsumerState<_TimeWindowEditorSheet> 
                 initialMinute: startMinute,
                 onPicked: (picked) => onChanged(picked, endMinute),
               ),
-              child: Text(_clock(startMinute)),
+              child: Text(formatClock(startMinute)),
             ),
             const Text('and'),
             TextButton(
@@ -217,7 +209,7 @@ class _TimeWindowEditorSheetState extends ConsumerState<_TimeWindowEditorSheet> 
                 initialMinute: endMinute,
                 onPicked: (picked) => onChanged(startMinute, picked),
               ),
-              child: Text(_clock(endMinute)),
+              child: Text(formatClock(endMinute)),
             ),
             if (overnight)
               const Text(

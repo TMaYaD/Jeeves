@@ -16,6 +16,7 @@ import '../models/outcome_priority.dart';
 import 'meta_chip.dart';
 import 'priority_label.dart';
 import 'state_surfaces.dart';
+import 'timeboxed_glyph.dart';
 
 export '../models/estimate.dart' show kEstimateOptionsMinutes;
 
@@ -150,6 +151,73 @@ class ClarifyFieldLabel extends StatelessWidget {
   }
 }
 
+/// The DUE DATE field of the clarify surfaces: a button that shows the date
+/// in the shared format — `Nov 9, 2026` — or `Set date`, and a × that clears
+/// it while one is set.
+///
+/// One widget for the clarify card, the New Outcome form and guided
+/// clarify's last question, so the three read the same way: a date that
+/// looked one way on one surface and another on the other was surfaces
+/// drifting apart, which is what this field exists to prevent.
+///
+/// The host opens its own picker and holds the value: the field only says
+/// what is set and asks for a change. The picker is therefore free to change
+/// without this field changing with it.
+class ClarifyDueDateField extends StatelessWidget {
+  const ClarifyDueDateField({
+    super.key,
+    required this.dueDate,
+    required this.onPick,
+    required this.onClear,
+    this.enabled = true,
+  });
+
+  /// The date that is set, or null while none is.
+  final DateTime? dueDate;
+
+  /// Asks the host to open its picker.
+  final VoidCallback onPick;
+
+  /// Asks the host to clear the date.
+  final VoidCallback onClear;
+
+  /// False disables both buttons — the New Outcome form while it is locked
+  /// for a write.
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasDate = dueDate != null;
+    return Row(
+      // The field takes only the width its children need, so a host that
+      // starts it at its left keeps it there; the button gives way when the
+      // host is narrower than that, rather than pushing the × out of it.
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: OutlinedButton.icon(
+            onPressed: enabled ? onPick : null,
+            icon: const Icon(Icons.calendar_today_outlined, size: 16),
+            label: Text(hasDate ? formatDueDateLabel(dueDate!) : 'Set date'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: hasDate ? _chipBlue : _textGray,
+            ),
+          ),
+        ),
+        if (hasDate) ...[
+          const SizedBox(width: 8),
+          IconButton(
+            icon: const Icon(Icons.close, size: 18),
+            color: _labelGray,
+            tooltip: 'Clear date',
+            onPressed: enabled ? onClear : null,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class ClarifyEnergyPicker extends StatelessWidget {
   const ClarifyEnergyPicker({
     super.key,
@@ -265,7 +333,12 @@ class ClarifyPriorityPicker extends StatelessWidget {
 
 /// The shared estimate picker: the coarse options in one row.
 ///
-/// All seven options share one row at every width: each chip takes an equal
+/// The seven coarse presets, plus the stored estimate when it is not one of
+/// them. An estimate set with Task detail's stepper — 45m, say — reads as
+/// set here too, rather than as no estimate at all, so every surface that
+/// edits an estimate shows the same value for the same Outcome.
+///
+/// All the options share one row at every width: each chip takes an equal
 /// share of the row and its label shrinks to fit rather than wrapping, so the
 /// picker cannot overflow on a narrow screen.
 class ClarifyEstimatePicker extends StatelessWidget {
@@ -273,32 +346,60 @@ class ClarifyEstimatePicker extends StatelessWidget {
     super.key,
     required this.selectedMinutes,
     required this.onSelect,
+    this.timeboxed = false,
   });
 
   final int? selectedMinutes;
   final ValueChanged<int?> onSelect;
 
+  /// Whether the stored estimate is a limit: the Outcome's current Action is
+  /// Timeboxed.
+  ///
+  /// The chosen chip then carries the Timeboxed mark, the same one Task
+  /// detail and Peek put after the estimate. Clarify shows the limit; it does
+  /// not switch it — the estimate sheet on Task detail and Peek does that.
+  final bool timeboxed;
+
   @override
-  Widget build(BuildContext context) => Row(
-    // The chips are aligned to the top of the row. Every chip has the same
-    // height, because a compact chip's label sits in a box of a fixed height.
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      for (final (index, minutes) in kEstimateOptionsMinutes.indexed) ...[
-        // The gap keeps the focus ring, which extends 4dp outside a chip,
-        // clear of the next chip.
-        if (index > 0) const SizedBox(width: 6),
-        Expanded(
-          child: ClarifyEstimateChip(
-            compact: true,
-            label: formatMinutesLabel(minutes),
-            selected: selectedMinutes == minutes,
-            onTap: () => onSelect(selectedMinutes == minutes ? null : minutes),
+  Widget build(BuildContext context) {
+    // The presets, plus the stored estimate when it is not one of them. The
+    // extra chip sits among the presets in order, so the row still reads as
+    // one ascending ladder.
+    final stored = selectedMinutes;
+    final options = <int>[
+      ...kEstimateOptionsMinutes,
+      if (stored != null && !kEstimateOptionsMinutes.contains(stored)) stored,
+    ]..sort();
+
+    return Row(
+      // The chips are aligned to the top of the row. Every chip has the same
+      // height, because a compact chip's label sits in a box of a fixed height.
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (index, minutes) in options.indexed) ...[
+          // The gap keeps the focus ring, which extends 4dp outside a chip,
+          // clear of the next chip.
+          if (index > 0) const SizedBox(width: 6),
+          Expanded(
+            // Each chip is keyed by the estimate it holds. The extra chip
+            // for a stored estimate comes and goes, and the chips that stay
+            // move along the row when it goes. Keyed by the estimate, they
+            // keep their own state — the keyboard focus and the chosen chip's
+            // fill — instead of taking over the state of the chip that left.
+            key: ValueKey(minutes),
+            child: ClarifyEstimateChip(
+              compact: true,
+              label: formatMinutesLabel(minutes),
+              selected: selectedMinutes == minutes,
+              // Only the chosen estimate is the limit, so only it is marked.
+              timeboxed: timeboxed && selectedMinutes == minutes,
+              onTap: () => onSelect(selectedMinutes == minutes ? null : minutes),
+            ),
           ),
-        ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 class ClarifyEstimateChip extends StatelessWidget {
@@ -308,6 +409,7 @@ class ClarifyEstimateChip extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.compact = false,
+    this.timeboxed = false,
   });
 
   final String label;
@@ -323,6 +425,14 @@ class ClarifyEstimateChip extends StatelessWidget {
   /// not compact keeps its own padding and its label's natural size.
   final bool compact;
 
+  /// Whether this estimate is a limit rather than a guess.
+  ///
+  /// The chip then wears the Timeboxed mark after its label, the same one
+  /// Task detail and Peek put after the estimate: an estimate that is a limit
+  /// is not a guess, and the line under the clock is the whole of the
+  /// difference.
+  final bool timeboxed;
+
   @override
   Widget build(BuildContext context) {
     final scaledFontSize = MediaQuery.textScalerOf(context).scale(13);
@@ -334,6 +444,24 @@ class ClarifyEstimateChip extends StatelessWidget {
         color: selected ? Colors.white : _textGray,
       ),
     );
+    // The mark sits inside the chip's own label, so a compact chip shrinks it
+    // with the label it belongs to.
+    final labelContent = timeboxed
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              text,
+              const SizedBox(width: 4),
+              TimeboxedGlyph(
+                size: 12,
+                color: selected ? Colors.white : _chipBlue,
+                // The chip's own semantics node says what the estimate is, so
+                // the mark needs no label of its own.
+                semanticLabel: null,
+              ),
+            ],
+          )
+        : text;
     final labelBox = compact
         ? SizedBox(
             // A fixed height for the label box. A label that had to shrink to
@@ -344,11 +472,11 @@ class ClarifyEstimateChip extends StatelessWidget {
             height: scaledFontSize * _compactLabelHeightFactor,
             // The FittedBox fills the box and centres the label in it, so the
             // label sits in the middle of the chip.
-            child: FittedBox(fit: BoxFit.scaleDown, child: text),
+            child: FittedBox(fit: BoxFit.scaleDown, child: labelContent),
           )
-        : text;
+        : labelContent;
     return _ClarifyOption(
-      semanticsLabel: label,
+      semanticsLabel: timeboxed ? '$label, Timeboxed' : label,
       selected: selected,
       onTap: onTap,
       child: AnimatedContainer(

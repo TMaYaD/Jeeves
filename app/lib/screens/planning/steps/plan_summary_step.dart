@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../models/outcome_title_match.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../providers/focus_session_planning_settings_provider.dart';
 import '../../../providers/place_gate_provider.dart';
+import '../../../providers/time_gate_provider.dart';
 import '../../../widgets/active_filter_bar.dart';
 import '../../../widgets/capacity_bar.dart';
 import '../../../widgets/meta_chip.dart';
@@ -27,9 +29,9 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
   final Set<String> _selectedIds = {};
   final TextEditingController _searchController = TextEditingController();
 
-  /// Trimmed, lower-cased search text. Lives in widget state: the query
-  /// belongs to this visit of the step.
-  String get _query => _searchController.text.trim().toLowerCase();
+  /// Trimmed search text. Lives in widget state: the query belongs to this
+  /// visit of the step.
+  String get _query => _searchController.text.trim();
 
   @override
   void dispose() {
@@ -37,7 +39,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
     super.dispose();
   }
 
-  bool _matchesQuery(Todo t) => t.title.toLowerCase().contains(_query);
+  bool _matchesQuery(Todo t) => outcomeTitleMatches(t.title, _query);
 
   void _toggleSelection(String id) {
     setState(() {
@@ -130,8 +132,8 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
 
     // When each Outcome's time opens in the day being planned, so an Up Next
     // row can say when its window opens.
-    final opensLaterAt =
-        ref.watch(plannedDayTimeProvider.select((t) => t.opensLaterAt));
+    final opensLaterAt = ref.watch(timeGateProvider(TimeGateMode.plannedDay)
+        .select((t) => t.opensLaterAt));
     // The Place each Outcome is at, so an Up Next row says where it can be done.
     final placeNames = ref.watch(currentPlaceNamesProvider);
 
@@ -622,12 +624,7 @@ Widget _planOutcomeRow({
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (opensAt != null)
-          MetaChip(
-            icon: Icons.schedule,
-            label: 'from ${_formatClockTime(opensAt)}',
-            color: const Color(0xFF6B7280),
-          ),
+        if (opensAt != null) OpensLaterChip(opensAt: opensAt),
         if (offUpNextReason != null)
           MetaChip(
             icon: Icons.inbox_outlined,
@@ -683,17 +680,6 @@ Widget _planOutcomeRow({
             ),
           ),
   );
-}
-
-/// The clock of an instant on the wall, zero-padded and 24-hour: `09:05`.
-///
-/// The instant already carries the clock to show: the phone's for an Action's
-/// own time, and the Place's for a Place's hours. Converting it to the local
-/// clock would move a Place's opening time to another hour.
-String _formatClockTime(DateTime time) {
-  final hour = time.hour.toString().padLeft(2, '0');
-  final minute = time.minute.toString().padLeft(2, '0');
-  return '$hour:$minute';
 }
 
 class _SearchField extends StatelessWidget {

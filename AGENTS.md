@@ -143,20 +143,26 @@ Strictly follow Semantic Versioning.
 
 ## Creating GitHub Issues
 
-All issues must follow the project's issue template (`.github/ISSUE_TEMPLATE/`).
-The GitHub UI enforces this on humans; agents creating issues via the API must
-match it manually.
+All issues must follow one of the project's issue templates
+(`.github/ISSUE_TEMPLATE/`). The GitHub UI enforces this on humans; agents
+creating issues via the API must pick the matching template, use its section
+headings in order, and apply the label it sets.
 
-Required sections, in order:
+| Template | Label | Required sections, in order |
+|----------|-------|-----------------------------|
+| Feature | `feature` | **User Story** (`As a <persona>, I want <capability>, so I can <outcome>.`), **Scope**, **Acceptance Criteria** |
+| Bug | `bug` | **Steps to Reproduce**, **Expected Behaviour**, **Actual Behaviour**, **Environment**, **Acceptance Criteria** |
+| Chore | `chore` | **Motivation**, **Scope**, **Acceptance Criteria** |
+| Refactor | `tech-debt` | **Current Shape**, **Target Shape**, **Scope**, **Behaviour Preserved** |
 
-- **User Story** — `As a <persona>, I want <capability>, so I can <outcome>.`
-- **Scope** — bullet list of what's in scope.
-- **Acceptance Criteria** — checkbox list of testable conditions.
+Optional: **Related** on every template, **Out of Scope** on all but Bug,
+**Cause** on Bug. A refactor that has to change behaviour is a Feature or a Bug.
 
-Optional sections (include when they add value):
-
-- **Out of Scope** — what is explicitly NOT covered.
-- **Related** — linked issues, PRs, docs, proposals.
+- **Epics and `[Design]` issues use the Feature template.** An epic's User
+  Story is the outcome its children add up to; its Scope lists the child issues.
+- **A bug found by reading the code** gives the triggering sequence under Steps
+  to Reproduce, says it was found in the code, and names the commit read under
+  Environment. Never invent app steps nobody has run.
 
 Do not open issues that skip the required sections.
 

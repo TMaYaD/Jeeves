@@ -833,6 +833,62 @@ class SyncClient {
     return _clock.send();
   }
 
+  /// The removals this device's own outbox already carries.
+  ///
+  /// The outbox is this device's record of what it authored: a row is kept
+  /// after the server acknowledges it, and only a lost founding race deletes
+  /// one — and then the op never reached the log, so the removal it carried
+  /// was never published either, and publishing it again is right.
+  ///
+  /// **The merge state cannot answer this.** A removal published at its own
+  /// clock is *equal* to the removal the merge state holds, so it stays
+  /// device-stamped there — exactly like a removal that was never published.
+  /// A second pass finds both, and only this read tells them apart.
+  ///
+  /// The key is `(collection, entity id, the removal's own clock)`: the clock
+  /// is kept whole, because that is what the published op carries.
+  Future<Set<(String, String, Hlc)>> removalsCarriedByOutbox() async {
+    final rows = await (_db.select(_db.outbox)
+          ..where((row) => row.workspaceId.equals(workspaceId)))
+        .get();
+    final removals = <(String, String, Hlc)>{};
+    for (final row in rows) {
+      final OpPayload payload;
+      try {
+        final parts = splitEnvelope(row.envelope);
+        final header = OpHeader.parse(parts.header);
+        // Only a class-4 op can carry a removal's clock of its own: a class-1
+        // op has one clock for the whole op, and a control or a prune op
+        // carries no content at all.
+        if (header.opClass != opClassCompaction) continue;
+        // The **same** dispatch the rebuild uses, and not a second decode.
+        payload = await _decodeContentPayload(header, parts.header, parts.body);
+        guardOpClassShape(payload, opClass: header.opClass);
+      } on SyncRejection {
+        // A row this device cannot read — a missing epoch key, most likely —
+        // names no removal this read can vouch for. It stays as the evidence
+        // it is.
+        continue;
+      }
+      final removal = _removalCarriedBy(payload);
+      if (removal != null) removals.add(removal);
+    }
+    return removals;
+  }
+
+  /// The removal this op carries, when it carries one.
+  ///
+  /// A removal the log carries is the replay's to decide: the op names the
+  /// clock of the removal it carries, and the verdict on that op — applied or
+  /// refused — settles whether the removal survives the rebuild. The question
+  /// is the same in both places: does this op carry a removal, and at which
+  /// clock?
+  (String, String, Hlc)? _removalCarriedBy(OpPayload payload) {
+    final removal = payload.tombstoneHlc;
+    if (!payload.tombstone || removal == null) return null;
+    return (payload.collection, payload.entityId, removal);
+  }
+
   /// Author this Workspace's former-key writes again under this device's key.
   ///
   /// A device that enrolled again under a new key holds two authors' rows in
@@ -2340,11 +2396,8 @@ class SyncClient {
 
       // The op names the clock of the removal it carries, whatever the verdict
       // on the op turns out to be.
-      final removal = payload.tombstoneHlc;
-      if (payload.tombstone && removal != null) {
-        removalsCarriedByOps.add(
-            (payload.collection, payload.entityId, removal));
-      }
+      final removal = _removalCarriedBy(payload);
+      if (removal != null) removalsCarriedByOps.add(removal);
 
       final refused = row.refusedReason;
       if (refused != null && refused != SyncRejectionReason.noLiveGrant.code) {

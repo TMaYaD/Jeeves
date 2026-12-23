@@ -14,6 +14,7 @@
 ///   await ref.read(syncedPreferencesProvider.notifier).remove('my_key');
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -180,6 +181,42 @@ class SyncedPreferencesNotifier
       }
     });
     ref.onDispose(sub.cancel);
+
+    // Rows can arrive under another user id after this build: a vault folder
+    // chosen on a fresh install restores the rows under the id that wrote
+    // them. Carry them into this user's copy as they arrive. The carry writes
+    // only this user's rows, so it does not trigger this stream again.
+    //
+    // The first emission can hold rows that arrived after the carry at the top
+    // of this build, so when it holds any it carries too. Build does not wait
+    // for that carry: the carry writes this user's rows, and the stream above
+    // then publishes them.
+    //
+    // Build waits for the first read before it returns. A watch whose first
+    // read is still outstanding when build returns stalls a store write the
+    // caller awaits next (seen in widget-test bodies). Waiting for more than
+    // the read stalls a build under a fake clock, so nothing else is awaited.
+    final firstReadDone = Completer<void>();
+    final otherUsersSub = dao.watchOtherUsersRowCount(userId).listen(
+      (otherUsersRowCount) async {
+        final isFirstRead = !firstReadDone.isCompleted;
+        if (isFirstRead) firstReadDone.complete();
+        if (isFirstRead && otherUsersRowCount == 0) return;
+        if (!ref.mounted) return;
+        try {
+          await dao.carryNewestPreferencesInto(userId);
+        } catch (_) {
+          // The store closed or the provider was disposed mid-carry; the next
+          // build carries again.
+        }
+      },
+      onError: (Object _) {
+        if (!firstReadDone.isCompleted) firstReadDone.complete();
+      },
+    );
+    ref.onDispose(otherUsersSub.cancel);
+    await firstReadDone.future;
+    if (!ref.mounted) return const SyncedPreferences({});
 
     return SyncedPreferences(decoded);
   }

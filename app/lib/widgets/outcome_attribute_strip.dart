@@ -1,9 +1,20 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+// The Drift `Action` row type (issue #475) collides with Material's
+// `Action<Intent>` widget class; this file uses no Material `Action`, so hide
+// it and keep the domain type.
+import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/gtd_database.dart';
 import '../models/outcome_priority.dart';
+import '../models/timeboxed.dart';
+import '../providers/task_detail_provider.dart';
 import 'meta_chip.dart';
+import 'outcome_attribute_editors.dart';
+import 'place_chip.dart';
 import 'priority_label.dart';
+import 'time_context_sheet.dart';
 import 'timeboxed_glyph.dart';
 
 /// Editable Outcome metadata in Priority, energy, estimate, logged time, due
@@ -169,6 +180,109 @@ class _TimeLoggedChip extends StatelessWidget {
       icon: Icons.history_toggle_off_outlined,
       label: label,
       color: color,
+    );
+  }
+}
+
+/// The attribute strip bound to a stored Outcome: it reads the Outcome's
+/// current Action, opens the shared editors and writes through
+/// [TaskDetailNotifier].
+///
+/// Task detail and Peek both build this, so the two surfaces cannot drift
+/// apart (issue #1524). [OutcomeAttributeStrip] stays presentational for the
+/// surfaces with no stored Outcome to bind to — a draft, say.
+class BoundOutcomeAttributeStrip extends ConsumerWidget {
+  const BoundOutcomeAttributeStrip({
+    super.key,
+    required this.outcome,
+    required this.keyPrefix,
+    this.timeLoggedMinutes,
+  });
+
+  /// The row the caller already holds. Peek passes its first-frame row until
+  /// the stream resolves, so the strip never flashes empty prompts.
+  final Todo outcome;
+
+  /// 'outcome_attribute' on Task detail, 'outcome_peek' on Peek; keeps the
+  /// test keys of the surface that builds the strip.
+  final String keyPrefix;
+
+  /// Shown only when given. Peek passes its time-logged read; Task detail
+  /// passes none.
+  final AsyncValue<int>? timeLoggedMinutes;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // The Timeboxed switch lives on the Action, not the Outcome (issue #923),
+    // so the mark on the estimate tag is read from the current Action.
+    final action = ref.watch(currentActionProvider(outcome.id)).value;
+    // The limit is the Action's own estimate — that is what the limit is
+    // derived from — so the mark follows the Action, not the Outcome's
+    // mirror.
+    final timeboxed = isTimeboxedAction(
+      timeboxed: action?.timeboxed,
+      timeEstimate: action?.timeEstimate,
+    );
+
+    return OutcomeAttributeStrip(
+      energyLevel: outcome.energyLevel,
+      priority: outcome.priority,
+      timeEstimateMinutes: outcome.timeEstimate,
+      timeboxed: timeboxed,
+      dueDate: outcome.dueDate,
+      timeLoggedMinutes: timeLoggedMinutes,
+      timeContextChip: TimeContextChip(outcomeId: outcome.id),
+      placeChip: PlaceChip(outcomeId: outcome.id),
+      keyPrefix: keyPrefix,
+      onPriorityTap: () {
+        // Captured now so the open sheet keeps writing to the Outcome it
+        // displays.
+        final notifier = ref.read(taskDetailNotifierProvider(outcome.id));
+        showOutcomePrioritySheet(
+          context,
+          onSelect: (level) => notifier.updatePriority(level).ignore(),
+          current: OutcomePriority.fromStoredRank(outcome.priority),
+        );
+      },
+      onEnergyTap: () {
+        // Captured now so the open sheet keeps writing to the Outcome it
+        // displays.
+        final notifier = ref.read(taskDetailNotifierProvider(outcome.id));
+        showOutcomeEnergyLevelSheet(
+          context,
+          onSet: (level) => notifier.setEnergyLevel(level).ignore(),
+          onClear: () => notifier.clearEnergyLevel().ignore(),
+          current: outcome.energyLevel,
+        );
+      },
+      onEstimateTap: () {
+        // Captured now so the open sheet keeps writing to the Outcome it
+        // displays.
+        final notifier = ref.read(taskDetailNotifierProvider(outcome.id));
+        showOutcomeTimeEstimateSheet(
+          context,
+          notifier,
+          current: outcome.timeEstimate,
+          actionText: action?.actionText ?? outcome.title,
+          actionId: action?.id,
+          // The switch reads as the limit does: on only when there is an
+          // estimate to limit.
+          timeboxed: timeboxed,
+        );
+      },
+      onDueTap: () async {
+        // The notifier is read before the picker opens: the sheet it opens
+        // must keep writing to the Outcome it displays.
+        final notifier = ref.read(taskDetailNotifierProvider(outcome.id));
+        final picked = await pickOutcomeDueDate(context, outcome.dueDate);
+        if (picked != null) {
+          unawaited(notifier.setDueDate(picked));
+        }
+      },
+      onClearDue: () {
+        final notifier = ref.read(taskDetailNotifierProvider(outcome.id));
+        unawaited(notifier.clearDueDate());
+      },
     );
   }
 }

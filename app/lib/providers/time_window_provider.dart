@@ -98,21 +98,6 @@ class TimeWindowBoundaryTick extends Notifier<int> {
   }
 }
 
-/// Outcome ids whose current Action's named time window is closed right now.
-///
-/// The Next List hides these. Daily Planning's Up Next applies its own rule —
-/// the day being planned — so a window that opens later today keeps the
-/// Outcome in Up Next.
-final outsideTimeWindowOutcomeIdsProvider = Provider<Set<String>>((ref) {
-  ref.watch(timeWindowBoundaryTickProvider);
-  final now = ref.watch(clockProvider)();
-  final windows = ref.watch(currentTimeWindowsProvider).value ?? const {};
-  return {
-    for (final e in windows.entries)
-      if (!e.value.hours.isOpenAt(now)) e.key,
-  };
-});
-
 /// Re-arms the time boundary when the app comes back to the foreground.
 ///
 /// A phone can change its time zone while Jeeves is in the background, and a

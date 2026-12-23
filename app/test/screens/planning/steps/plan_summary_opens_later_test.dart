@@ -4,7 +4,7 @@
 /// Next, though it cannot be done yet. The row says when its window opens.
 ///
 /// The harness mirrors `plan_summary_search_test.dart`: the list providers and
-/// [plannedDayTimeProvider] are overridden with values, so no live Drift
+/// [timeGateProvider] are overridden with values, so no live Drift
 /// `watch()` runs under fake time (TESTING.md).
 library;
 
@@ -20,6 +20,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/habit_progress_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/screens/planning/steps/plan_summary_step.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
 
@@ -68,8 +69,8 @@ Widget _harness(
       habitStackChainsProvider.overrideWithValue(const []),
       databaseProvider.overrideWithValue(db),
       currentPlaceNamesProvider.overrideWithValue(const <String, String>{}),
-      plannedDayTimeProvider.overrideWithValue((
-        notInPlannedDay: const <String>{},
+      timeGateProvider(TimeGateMode.plannedDay).overrideWithValue((
+        notOpenOutcomeIds: const <String>{},
         opensLaterAt: opensLaterAt,
       )),
       nextForFocusSessionPlanningProvider

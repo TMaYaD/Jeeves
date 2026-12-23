@@ -28,9 +28,10 @@ class OutcomeReviewCard extends StatelessWidget {
   /// the Next step to surface the Outcome's current Action.
   final String? currentActionText;
 
-  /// Person tags rendered as small chips above the title. The Waiting For
-  /// step passes the delegate(s) attached to the item so reviewers can see
-  /// who they're waiting on without leaving the card.
+  /// Person tags rendered as small chips above the title. The Weekly
+  /// Review's Waiting For step and Daily Planning's Review Tasks step pass
+  /// the delegate(s) attached to the item so reviewers can see who they're
+  /// waiting on without leaving the card.
   final List<Tag> personTags;
 
   @override
@@ -128,7 +129,10 @@ class OutcomeReviewCard extends StatelessWidget {
 }
 
 class _PersonTagChip extends StatelessWidget {
-  const _PersonTagChip({required this.name});
+  // The key identifies the chip itself, so a test can assert that a Person is
+  // drawn as a chip and not as plain text somewhere else on the card.
+  _PersonTagChip({required this.name})
+      : super(key: ValueKey('person-chip-$name'));
 
   final String name;
 

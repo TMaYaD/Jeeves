@@ -272,6 +272,18 @@ void main() {
     await _dispose(tester);
   });
 
+  testWidgets('the search finds an Outcome whose title differs in case '
+      'outside ASCII', (tester) async {
+    await _insertOutcome(db, 'Über', estimate: 25);
+    await _openAddScreen(tester, db, now: _sessionStart);
+
+    await tester.enterText(find.byKey(const Key('add_to_plan_search')), 'über');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('add_to_plan_row_Über')), findsOneWidget);
+
+    await _dispose(tester);
+  });
+
   testWidgets('the note totals every ticked estimate', (tester) async {
     await _insertOutcome(db, 'third', estimate: 25);
     await _insertOutcome(db, 'dream', intent: 'maybe');

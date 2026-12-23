@@ -80,6 +80,12 @@ latch "subject missing" themselves: a focus-loss save, a dispose flush, a
 debounce timer or a sheet opened before the delete simply finds nothing to write
 to.
 
+**A link names a Tag that exists.** A write that links an Outcome to a Tag
+checks the Tag inside its own transaction (`TagDao.assignTag`), so a Tag deleted
+since the user picked it leaves nothing behind: no junction row, and no op for a
+peer to receive. A link to a Tag that is not there describes nothing, so there
+is nothing to write and nothing to send.
+
 **Reads are streams.** Surfaces watch Drift queries and rebuild when the tables
 they name change. A write that mutates a table its own query does not name must
 notify explicitly, or the surface will not refresh.

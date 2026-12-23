@@ -137,14 +137,14 @@ member id takes over as the tie-break so the wire is unchanged. Clocks stamped u
 the device node id are never ops: the enrolment upload does not skip them, a
 rebuild from the log carries them across, and an account's later sign-in authors
 those made since its upload completed — creates, edits, deletes and carried
-settings, except a removal not newer than the entity's newest field clock: one
-re-asserted at a link's clock, or one a later assignment has overtaken. A change
+settings. A removal stamped under the device node id is published at the clock it
+carries, whole, as a class-4 op, so a write made after it still wins the merge. A
+change
 stamped under a member id that is then never authored — a write made before session
 restore answered "signed out" — has its clock handed back to the device node id, so
-the three paths cover it, except a removal re-asserted at a link's clock, whose clock
-is kept whole: the upload will not find it, so the rebuild carries the removal
-across when no op carries it and the link stays hidden there; where an op does
-carry it, the replay's verdict decides. A change
+the three paths cover it, except a removal re-asserted at a member's link clock,
+whose clock is kept whole: the upload will not find it, so the rebuild carries it
+across when no op carries it; where an op does, the replay decides. A change
 merged under a member id is kept in the sync store until the op-log bridge has
 authored it, refused it for good, or handed it back, so a process killed in
 between authors it next launch.
@@ -168,7 +168,7 @@ The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plu
 
 **It is a carrier, like any plugin.** It turns a page into changes and writes the host's merged state back as a page. It never chooses between two values and never writes a value the host did not give it; the one thing it authors is a clock for a hand edit, minted with `SyncHost.mintClock()`.
 
-**What is on a page.** One page per Outcome (`Outcomes/`), one sheet per FocusSession (`Sessions/`), one per Capture (`Inbox/`). A sheet's name carries the session's UTC date and id, so sittings never collide. A page's identity is the `id` in its frontmatter, never its path. **What a person can edit is what a page shows**: an Outcome's title, intent, due date and notes, its Actions as a checklist, a Capture's clarification stamp, and the Labels and Area the page shows. The rest of a page is the app's to write.
+**What is on a page.** One page per Outcome (`Outcomes/`), one sheet per FocusSession (`Sessions/`), one per Capture (`Inbox/`), and read-only `Jeeves/` pages for preferences, Tags and Sprints. A sheet's name carries the session's UTC date and id, so sittings never collide. A page's identity is the `id` in its frontmatter, never its path. **What a person can edit is what a page shows**: an Outcome's title, intent, due date and notes, its Actions as a checklist, a Capture's clarification stamp, and the Labels and Area the page shows. The rest of a page is the app's to write.
 
 **A page is a pure function of merged state**: the same state always renders the same bytes, in the same order and in UTC, so two devices in the same state write the same file and a file syncer never sees a conflict between them. The readable part is frontmatter, notes, and a final `## Actions` heading that is always written; everything between the frontmatter and that heading is the notes, byte for byte.
 
@@ -180,7 +180,7 @@ The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plu
 
 **Hand edits bypass the app's own write rules.** A hand edit writes the fields the page shows and no more; it does not run the DAOs, so it stamps no `last_clarified_at` and the app's re-clarification offers still apply. An entity a hand edit creates gets an id derived from what was typed, so two devices reading the same edit create one entity (`app/lib/sync/ids.dart`).
 
-**What the vault does not carry:** preferences, places, time windows, and Tags no page names — an Area with no Outcomes has no page. They stay here.
+**What the vault does not carry:** places, time windows and device-local settings. They stay on the device.
 
 **Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back the next pass makes, and it is counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
 

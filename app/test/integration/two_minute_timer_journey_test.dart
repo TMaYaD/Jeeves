@@ -23,6 +23,7 @@ import 'package:jeeves/router.dart';
 import 'package:jeeves/screens/periodic_review/periodic_review_screen.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 
 import '../test_helpers.dart';
@@ -91,6 +92,14 @@ void main() {
     await _settle(tester, 3);
   }
 
+  /// Taps the option with this label inside the picker of this type.
+  Future<void> tapIn(WidgetTester tester, Type picker, String label) async {
+    await tester.tap(
+      find.descendant(of: find.byType(picker), matching: find.text(label)),
+    );
+    await _settle(tester, 3);
+  }
+
   Future<void> typeKey(WidgetTester tester, String key, String text) async {
     await tester.enterText(find.byKey(Key(key)), text);
     await tester.pump();
@@ -111,7 +120,7 @@ void main() {
     await tapKey(tester, 'guided_continue');
     await tapKey(tester, 'guided_who_me');
     await tapKey(tester, 'guided_when_now');
-    await tapKey(tester, 'guided_estimate_2');
+    await tapIn(tester, ClarifyEstimatePicker, '2m');
     await tapKey(tester, 'guided_continue');
     await tapKey(tester, 'guided_two_minute_start');
   }
@@ -167,6 +176,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     appRouter.go('/inbox/clarify');
+    // `appRouter` is the app's one global router, so where this file leaves
+    // it is where the next file in the same process starts — and a bundle
+    // runs many files in one process (`test/bundle/test_file.dart` puts back
+    // only what it knows about). A file that mounts the app afterwards would
+    // open on this flow instead of the home route. So the home route is put
+    // back when the test ends, whatever happens to the test.
+    addTearDown(() => appRouter.go('/inbox'));
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -289,8 +305,8 @@ void main() {
     await tapKey(tester, 'guided_continue');
     await tapKey(tester, 'guided_who_me');
     await tapKey(tester, 'guided_when_now');
-    await tapKey(tester, 'guided_estimate_2');
-    await tapKey(tester, 'guided_energy_high');
+    await tapIn(tester, ClarifyEstimatePicker, '2m');
+    await tapIn(tester, ClarifyEnergyPicker, 'High');
     await tapKey(tester, 'guided_continue');
     expect(find.byKey(const Key('guided_two_minute_start')), findsNothing);
     expect(find.text('Anything to add?'), findsOneWidget);
@@ -308,8 +324,8 @@ void main() {
     await tapKey(tester, 'guided_continue');
     await tapKey(tester, 'guided_who_me');
     await tapKey(tester, 'guided_when_now');
-    await tapKey(tester, 'guided_estimate_2');
-    await tapKey(tester, 'guided_energy_high');
+    await tapIn(tester, ClarifyEstimatePicker, '2m');
+    await tapIn(tester, ClarifyEnergyPicker, 'High');
     await tapKey(tester, 'guided_continue');
     expect(find.byKey(const Key('guided_two_minute_start')), findsOneWidget);
 

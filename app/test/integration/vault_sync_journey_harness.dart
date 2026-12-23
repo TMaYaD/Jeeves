@@ -46,6 +46,7 @@ import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/vault/page_codec.dart';
 import 'package:jeeves/sync/vault/vault_folder.dart';
 import 'package:jeeves/sync/vault/vault_folder_factory.dart';
+import 'package:jeeves/sync/vault/vault_plugin.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
@@ -202,6 +203,7 @@ class VaultJourney {
       container: container,
       child: MaterialApp.router(routerConfig: router),
     ));
+    VaultPlugin? attachedPlugin;
     try {
       await _settle(tester, clock);
 
@@ -221,9 +223,13 @@ class VaultJourney {
       // The plugin attaches: the vault is running, not merely configured.
       Object? pluginError;
       var pluginAttached = false;
+      attachedPlugin = null;
       unawaited(
         container.read(vaultPluginProvider.future).then(
-          (plugin) => pluginAttached = plugin != null,
+          (plugin) {
+            attachedPlugin = plugin;
+            pluginAttached = plugin != null;
+          },
           onError: (Object error) => pluginError = error,
         ),
       );
@@ -311,6 +317,21 @@ class VaultJourney {
       expect(rewrittenEntry.hlc, isNot(writtenEntry.hlc),
           reason: 'the hand edit carries a clock of its own');
     } finally {
+      // The last wait returns when the page is on disk, which is before the
+      // pass that wrote it is over; that pass runs on this test's clock. Step
+      // the clock until the plugin's queue is idle, or the teardown's `stop`
+      // waits forever and holds the vault lifecycle queue for every later
+      // vault in this process.
+      final plugin = attachedPlugin;
+      if (plugin != null) {
+        var idle = false;
+        unawaited(plugin.stop().then((_) => idle = true,
+            onError: (Object _) => idle = true));
+        final waitStarted = DateTime.now();
+        while (!idle && DateTime.now().difference(waitStarted) < _waitDeadline) {
+          await _step(tester, clock);
+        }
+      }
       // The tree comes down first, so the watchers let go of the store, and the
       // container goes in the real zone, where the vault's own teardown can
       // finish.

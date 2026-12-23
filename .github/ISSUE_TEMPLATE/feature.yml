@@ -1,13 +1,15 @@
-name: Feature / Task
-description: Standard issue format — user story, scope, acceptance criteria.
-title: "Short, imperative summary of the change"
+name: Feature
+description: New user-facing capability — user story, scope, acceptance criteria.
+labels: ["feature"]
 body:
   - type: markdown
     attributes:
       value: |
-        Use this template for all new issues (features, bugs, refactors, infra).
-        See #58 for a worked example. Fill out every section — sections left blank
-        will block triage.
+        For new user value, including epics and [Design] issues. See #58 for a
+        worked example. An epic's User Story is the outcome its children add up
+        to, and its Scope lists the child issues. Broken behaviour is a Bug;
+        maintenance is a Chore; restructuring without behaviour change is a
+        Refactor.
   - type: textarea
     id: user-story
     attributes:

@@ -21,7 +21,7 @@ import 'package:jeeves/screens/trash/trash_screen.dart';
 import 'package:jeeves/screens/waiting_for/waiting_for_screen.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/widgets/dotted_add_button.dart';
-import 'package:jeeves/widgets/tag_list.dart';
+import 'package:jeeves/widgets/tag_text.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 
 import '../test_helpers.dart';
@@ -37,6 +37,11 @@ Future<void> _settle(WidgetTester tester) async {
 /// never ticks (docs/TESTING.md), so reads go through a real-async turn.
 Future<T> _real<T>(WidgetTester tester, Future<T> Function() body) async =>
     (await tester.runAsync(body)) as T;
+
+/// The `home` chip inside the Labels sheet's tag cloud.
+final _homeChipInCloud = find.descendant(
+    of: find.byKey(const Key('context_tag_picker_cloud')),
+    matching: find.byKey(const Key('tag_chip_home')));
 
 /// The state of the selection bar's own box: unchecked, the dash or ticked.
 bool? _barBoxValue(WidgetTester tester) => tester
@@ -168,19 +173,19 @@ void main() {
     // Add a Tag, then remove it.
     await tester.tap(find.text('Labels'));
     await _settle(tester);
-    // The + opens the cloud; tapping a Tag there applies it to every selected
-    // Outcome, and it then shows as an applied chip (tap removes it).
-    await tester.tap(find.byType(DottedAddButton));
-    await _settle(tester);
-    await tester.tap(find.descendant(
-        of: find.byKey(const Key('context_tag_picker_cloud')),
-        matching: find.byKey(const Key('tag_chip_home'))));
+    // The same sheet as for one Outcome: it opens straight onto the
+    // searchable cloud, with no dotted + to tap first, under the one title.
+    expect(find.text('Edit Labels'), findsOneWidget);
+    expect(find.byKey(const Key('context_tag_picker_cloud')), findsOneWidget);
+    expect(find.byKey(const Key('tag_cloud_find_field')), findsOneWidget);
+    expect(find.byType(DottedAddButton), findsNothing);
+    // Tapping a Tag in the cloud applies it to every selected Outcome; a
+    // second tap there removes it.
+    await tester.tap(_homeChipInCloud);
     await _settle(tester);
     expect(await tagIdsOf(tester, 'o1'), {'proj', 'home'});
     expect(await tagIdsOf(tester, 'o2'), {'proj', 'home'});
-    await tester.tap(find.descendant(
-        of: find.byType(TagList).first,
-        matching: find.byKey(const Key('tag_chip_home'))));
+    await tester.tap(_homeChipInCloud);
     await _settle(tester);
     expect(await tagIdsOf(tester, 'o1'), {'proj'});
     final tombstone = capture
@@ -293,6 +298,57 @@ void main() {
     expect(find.text('3 selected'), findsOneWidget);
     expect(find.text('Deselect all'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a Label on one selected Outcome only is not shown as applied',
+      (tester) async {
+    await db.tagDao.assignTag('o1', 'home', 'local');
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    await tester.tap(find.text('Labels'));
+    await _settle(tester);
+    expect(find.text('Edit Labels'), findsOneWidget);
+
+    bool homeChipSelected() => tester.widget<TagText>(_homeChipInCloud).selected;
+
+    // o1 carries the Label and o2 does not, so it is not on every selected
+    // Outcome and the cloud does not show it as applied.
+    expect(homeChipSelected(), isFalse);
+
+    // One tap gives it to both; the chip then shows as applied.
+    await tester.tap(_homeChipInCloud);
+    await _settle(tester);
+    expect(await tagIdsOf(tester, 'o1'), {'home'});
+    expect(await tagIdsOf(tester, 'o2'), {'home'});
+    expect(homeChipSelected(), isTrue);
+
+    // A second tap takes it from both.
+    await tester.tap(_homeChipInCloud);
+    await _settle(tester);
+    expect(await tagIdsOf(tester, 'o1'), isEmpty);
+    expect(await tagIdsOf(tester, 'o2'), isEmpty);
+    expect(homeChipSelected(), isFalse);
+  });
+
+  testWidgets('a Labels sheet outliving its selection writes nothing',
+      (tester) async {
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Labels'));
+    await _settle(tester);
+    // Sync removes the only selected Outcome underneath the open sheet.
+    await _real(tester, () => db.todoDao.deleteOutcome('o1'));
+    await _settle(tester);
+    capture.clear();
+    await tester.tap(_homeChipInCloud);
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(await tagIdsOf(tester, 'o1'), isEmpty);
+    expect(capture.recorded, isEmpty);
   });
 
   testWidgets('a Project picker outliving its selection writes nothing',

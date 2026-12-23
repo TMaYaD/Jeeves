@@ -2,8 +2,10 @@
 ///
 /// Two minutes replaced five as the smallest pick, but an estimate already in
 /// the database is still that estimate: it shows as "5m", and opening a picker
-/// does not change it. No picker offers a 5m chip any more, so a stored 5m
-/// lights no chip and writes nothing until the user taps one.
+/// does not change it. No picker offers a 5m *preset* any more, so the
+/// clarify pickers draw a chip for the stored value itself and light it
+/// (#1504), while Task detail and Peek read the stored value as "5m" on the
+/// stepper. Nothing is written until the user taps a chip.
 ///
 /// The reads run against a real in-memory drift database — no mocks.
 library;
@@ -94,7 +96,7 @@ void main() {
     setUp(() => db = _openInMemory());
     tearDown(() async => db.close());
 
-    testWidgets('the planned-action sheet lights no chip for a stored five',
+    testWidgets('the planned-action sheet lights a chip for a stored five',
         (tester) async {
       await _insertTodo(db, _todo(id: 't1', timeEstimate: 5));
       await seedPlannedAction(
@@ -129,7 +131,8 @@ void main() {
       await tester.tap(find.text('Call the broker'));
       await tester.pumpAndSettle();
 
-      // The picker offers 2m to 8h, so the stored 5m lights nothing.
+      // The picker offers 2m to 8h plus the stored 5m, and the stored one is
+      // the chosen chip (#1504).
       final chips = tester
           .widgetList<ClarifyEstimateChip>(
             find.descendant(
@@ -138,14 +141,17 @@ void main() {
             ),
           )
           .toList();
-      expect(chips, hasLength(7));
-      expect(chips.where((chip) => chip.selected), isEmpty);
+      expect(chips, hasLength(8));
+      expect(
+        chips.where((chip) => chip.selected).map((chip) => chip.label),
+        ['5m'],
+      );
       expect(
         find.descendant(
           of: find.byKey(const Key('plan_action_estimate')),
           matching: find.text('5m'),
         ),
-        findsNothing,
+        findsOneWidget,
       );
 
       // Dismissing the sheet writes nothing.

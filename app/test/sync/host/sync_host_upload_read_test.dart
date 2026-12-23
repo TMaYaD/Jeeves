@@ -1,18 +1,17 @@
-/// What the signed-out upload reads is not every device-stamped change.
+/// What the signed-out upload reads is every device-stamped change, and a
+/// removal is one of them.
 ///
 /// A removal this device made carries a clock of its own, newer than every
-/// field it hides, and the upload publishes it at a fresh clock: that is a
+/// field it hides, and the upload publishes it at that clock whole: that is a
 /// deletion, and it is what the upload is for.
 ///
-/// A tombstone that is not newer than every field of the entity is not that. A
-/// removal re-asserted at the clock of the link it removes carries the link's
-/// clock whole — the removal and the link are two views of one clock — and a
-/// link assigned again after that carries a newer clock still. Publishing
-/// either at a fresh clock would say "this link is gone and nothing happened
-/// after this", and bury an assignment of that link made after it. The upload
-/// read leaves them alone: the repair's own op, a class-4 op carrying the
-/// link's clock, is what reaches the log, and every device that holds both
-/// links makes the same repair and authors its own removal.
+/// A removal re-asserted at the clock of the link it removes carries the
+/// link's clock whole — the removal and the link are two views of one clock —
+/// and the upload publishes that removal at that clock too. A link assigned
+/// again after that carries a newer clock, and it wins the merge against the
+/// removal it hides. Publishing either at a fresh clock would say "this link is
+/// gone and nothing happened after this", and bury an assignment of that link
+/// made after it.
 @TestOn('!browser')
 library;
 
@@ -61,8 +60,8 @@ void main() {
             'publishes deletions');
   });
 
-  test('a removal re-asserted at the clock of the link it removes is not',
-      () async {
+  test('a removal re-asserted at the clock of the link it removes is offered '
+      'with that clock whole', () async {
     final device = HostDevice.open('a');
     addTearDown(device.close);
     final host = await device.startHost();
@@ -87,13 +86,18 @@ void main() {
       ),
     ]);
 
-    expect(await host.visibleChangesStampedByDeviceAfter(0), isEmpty,
-        reason: 'publishing this removal at a fresh clock would bury an '
-            'assignment of the link made after it');
+    final changes = await host.visibleChangesStampedByDeviceAfter(0);
+    expect(changes.length, 1);
+    expect(changes.single.entityId, 'probe-1');
+    expect(changes.single.tombstone, linkClock,
+        reason: 'the removal travels at the clock of the link it removes, '
+            'whole — wall time, counter and the device node id');
+    expect(changes.single.fields, isEmpty,
+        reason: 'the link it hides is not newer than the removal');
   });
 
-  test('a removal re-asserted at a link clock is not offered again after a '
-      'later assignment', () async {
+  test('a removal re-asserted at a link clock is still offered after a later '
+      'assignment', () async {
     final device = HostDevice.open('a');
     addTearDown(device.close);
     final host = await device.startHost();
@@ -119,8 +123,8 @@ void main() {
     ]);
 
     // The link is assigned again, later, by a member. The assignment is newer
-    // than the removal, so the removal has to stay off the upload: published
-    // at a fresh clock it would bury the assignment that came after it.
+    // than the removal, so it wins the merge against it — but the removal
+    // still belongs on the log, at the clock it carries.
     final laterClock = Hlc(
       device.wall.nowMs + 1000,
       0,
@@ -134,8 +138,13 @@ void main() {
       ),
     ]);
 
-    expect(await host.visibleChangesStampedByDeviceAfter(0), isEmpty,
-        reason: 'the removal is older than the assignment made after it, and '
-            'the upload would publish it at a fresh clock');
+    final changes = await host.visibleChangesStampedByDeviceAfter(0);
+    expect(changes.length, 1);
+    expect(changes.single.tombstone, linkClock,
+        reason: 'the removal keeps the clock of the link it removes, so the '
+            'assignment made after it wins the merge against it');
+    expect(changes.single.fields, isEmpty,
+        reason: 'the assignment was made by a member, so it is not this '
+            'device\'s to publish');
   });
 }

@@ -21,18 +21,11 @@ import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
-import '../models/outcome_priority.dart';
-import '../models/timeboxed.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'outcome_attribute_strip.dart';
-import 'place_chip.dart';
-import 'outcome_attribute_editors.dart';
-import 'time_context_sheet.dart';
 import 'outcome_plan_section.dart';
-import 'person_tag_picker.dart';
-import 'dotted_add_button.dart';
-import 'tag_list.dart';
+import 'outcome_labels_and_people.dart';
 
 /// One-shot read of the ceiling-rounded minutes logged against [taskId],
 /// summed from the `time_logs` rows. Resolved fresh each time the sheet
@@ -164,20 +157,11 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
     ref.listen(taskDetailTodoProvider(todoId), (_, next) {
       _reconcileWithRow(next.asData?.value);
     });
-    final tags = ref.watch(taskTagsProvider(todoId)).asData?.value ??
-        const <Tag>[];
     final timeLogged = ref.watch(outcomePeekTimeLoggedProvider(todoId));
-    // The Timeboxed switch lives on the Action, not the Outcome (issue #923).
-    final action = ref.watch(currentActionProvider(todoId)).value;
 
     // Deleted while open: the stream has resolved to "no row".
     final isMissing = todoAsync.hasValue && todoAsync.value == null;
     final todo = todoAsync.asData?.value ?? widget.todo;
-    final contextTags = tags.where((t) => t.type == 'context').toList();
-    final personTags = tags.where((t) => t.type == 'person').toList();
-    final dueDate = todo.dueDate;
-    final energyLevel = todo.energyLevel;
-    final timeEstimate = todo.timeEstimate;
 
     return Semantics(
       label: 'Outcome details',
@@ -256,95 +240,18 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
                           // Meta chips: energy, time estimate, due date are
                           // tappable (the gesture sits on the ancestor, per
                           // MetaChip); time logged is derived and read-only.
-                          OutcomeAttributeStrip(
+                          BoundOutcomeAttributeStrip(
+                            outcome: todo,
                             keyPrefix: 'outcome_peek',
-                            energyLevel: energyLevel,
-                            priority: todo.priority,
-                            timeEstimateMinutes: timeEstimate,
-                            timeboxed: isTimeboxedAction(
-                              timeboxed: action?.timeboxed,
-                              timeEstimate: action?.timeEstimate,
-                            ),
                             timeLoggedMinutes: timeLogged,
-                            dueDate: dueDate,
-                            timeContextChip:
-                                TimeContextChip(outcomeId: widget.todo.id),
-                            placeChip: PlaceChip(outcomeId: widget.todo.id),
-                            onPriorityTap: () => showOutcomePrioritySheet(
-                              context,
-                              onSelect: (level) =>
-                                  _notifier.updatePriority(level).ignore(),
-                              current:
-                                  OutcomePriority.fromStoredRank(todo.priority),
-                            ),
-                            onEnergyTap: () => showOutcomeEnergyLevelSheet(
-                              context,
-                              onSet: (level) => _notifier.setEnergyLevel(level).ignore(),
-                              onClear: () => _notifier.clearEnergyLevel().ignore(),
-                              current: energyLevel,
-                            ),
-                            onEstimateTap: () => showOutcomeTimeEstimateSheet(
-                              context,
-                              _notifier,
-                              current: timeEstimate,
-                              actionText: action?.actionText ?? todo.title,
-                              actionId: action?.id,
-                              // The switch reads as the limit does: on only
-                              // when there is an estimate to limit.
-                              timeboxed: isTimeboxedAction(
-                                timeboxed: action?.timeboxed,
-                                timeEstimate: action?.timeEstimate,
-                              ),
-                            ),
-                            onDueTap: () async {
-                              final picked = await pickOutcomeDueDate(context, dueDate);
-                              if (picked != null) {
-                                unawaited(_notifier.setDueDate(picked));
-                              }
-                            },
-                            onClearDue: () => unawaited(_notifier.clearDueDate()),
                           ),
                           const SizedBox(height: 16),
-                          const _FieldLabel('Labels'),
-                          const SizedBox(height: 6),
-                          TagList(
-                            tags: contextTags,
-                            spacing: 12,
-                            runSpacing: 8,
-                            onTap: (_) =>
-                                showOutcomeContextTagEditor(context, todoId),
-                            trailing: DottedAddButton(
-                              key: const Key('outcome_peek_add_context'),
-                              onTap: () =>
-                                  showOutcomeContextTagEditor(context, todoId),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          const _FieldLabel('Waiting for'),
-                          const SizedBox(height: 6),
-                          InkWell(
-                            key: const Key('outcome_peek_delegates'),
-                            onTap: () => showPersonTagPicker(
-                              context,
-                              todoId: todoId,
-                              assignedPersonTagIds:
-                                  personTags.map((t) => t.id).toSet(),
-                              assignedPersonTags: personTags,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Text(
-                                personTags.isEmpty
-                                    ? 'Nobody'
-                                    : personTags.map((t) => t.name).join(', '),
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: personTags.isEmpty
-                                      ? const Color(0xFF9CA3AF)
-                                      : const Color(0xFF374151),
-                                ),
-                              ),
-                            ),
+                          // The Labels and the people this Outcome waits on,
+                          // drawn by the one block the Task detail screen
+                          // draws too, so the two surfaces cannot drift apart.
+                          OutcomeLabelsAndPeople(
+                            outcomeId: todoId,
+                            keyPrefix: 'outcome_peek',
                           ),
                           const SizedBox(height: 16),
                           OutcomePlanSection(outcomeId: todoId),

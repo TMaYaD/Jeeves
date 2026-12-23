@@ -7,6 +7,8 @@ import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart' show HabitRepeatKind;
 import 'package:jeeves/models/organising_outcome.dart';
+import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
+import 'package:jeeves/sync/domain_op_capture.dart' show RecordingDomainOpCapture;
 import '../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -194,6 +196,29 @@ void main() {
           .get();
       expect(rows.length, 1);
       expect(rows.first.id, todoTagIdFor('todo-idem', 'ctx-idem'));
+    });
+
+    test('assignTag writes nothing and authors no op for a Tag that does not '
+        'exist', () async {
+      // A separate database, so the op the write would author can be seen.
+      final capture = RecordingDomainOpCapture();
+      final opDb = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
+      addTearDown(opDb.close);
+      final now = DateTime.now();
+      await opDb.into(opDb.todos).insert(TodosCompanion(
+        id: const Value('todo-gone'),
+        title: const Value('Outcome'),
+        userId: const Value(_userId),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ));
+
+      await opDb.tagDao.assignTag('todo-gone', 'no-such-tag', _userId);
+
+      expect(await opDb.select(opDb.todoTags).get(), isEmpty,
+          reason: 'a link names a Tag that exists — there is none here');
+      expect(capture.forCollection(todoTagsCollection), isEmpty,
+          reason: 'nothing is sent to the peers either');
     });
 
     test('upsertTag no longer deletes a tag that occupies the same (name, type)',

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/periodic_review_provider.dart';
 import '../../../widgets/process_to_handlers.dart';
+import '../../../widgets/review_choice_labels.dart';
 import 'list_review_step.dart';
 
 class WaitingForStep extends ConsumerWidget {
@@ -26,6 +27,8 @@ class WaitingForStep extends ConsumerWidget {
     final personTags = ref.watch(
         periodicReviewProvider.select((s) => s.waitingForPersonTags));
     final notifier = ref.read(periodicReviewProvider.notifier);
+    // Null before the snapshot loads and past the end of the list.
+    final current = nav.current;
 
     return ListReviewStep<Todo>(
       nav: nav,
@@ -35,18 +38,20 @@ class WaitingForStep extends ConsumerWidget {
       // Action (ADR-0001 story 3).
       currentActionTextFor: (todo) => actionTexts[todo.id],
       headline: 'Still waiting on this?',
-      // Hide Waiting For — re-confirming is the Keep button. Keep gets a
-      // callsite-specific label so the user knows what state is being
-      // preserved. Promoting to Next uses the default-on `nextActionDialog`
-      // modifier (left active by omitting it from `processExcept`) so the
-      // freshly-promoted task lands on the Next list with a defined
-      // action — the ellipsis label signals it.
+      // Hide Waiting For — re-confirming is the Keep button, worded "Still
+      // waiting" so the user knows what state is being preserved. Promoting
+      // to Next uses the default-on `nextActionDialog` modifier (left active
+      // by omitting it from `processExcept`) so the freshly-promoted task
+      // lands on the Next list with a defined action — the ellipsis label
+      // signals it.
       processInclude: const {ProcessAction.keep, ProcessAction.reclarify},
       processExcept: const {ProcessAction.waitingFor},
-      processLabels: const {
-        ProcessAction.keep: 'Keep waiting',
-        ProcessAction.next: 'Next Action…',
-      },
+      // Shared with Daily Planning (#1522): the same list reads the same in
+      // both ceremonies.
+      processLabels: reviewChoiceLabels(
+        ReviewedList.waitingFor,
+        currentActionText: current == null ? null : actionTexts[current.id],
+      ),
       emptyState: const ListReviewEmpty(
         icon: Icons.hourglass_empty,
         title: 'No waiting-for items',

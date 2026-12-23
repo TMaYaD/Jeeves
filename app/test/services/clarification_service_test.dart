@@ -28,7 +28,8 @@ import 'package:jeeves/sync/collection_codecs.dart'
         captureOutcomesCollection,
         capturesCollection,
         placesCollection,
-        todosCollection;
+        todosCollection,
+        todoTagsCollection;
 import 'package:jeeves/sync/domain_op_capture.dart'
     show RecordingDomainOpCapture;
 import '../test_helpers.dart';
@@ -1079,6 +1080,93 @@ void main() {
           reason: 'a rolled-back write is never signed');
       expect(await captureDb.select(captureDb.captureOutcomes).get(), isEmpty,
           reason: 'no link row survives the rollback');
+    });
+  });
+
+  // A Folder the user picked before it was deleted elsewhere — the hint the
+  // caller hands over names a Tag that is gone (issue #1428). The write must
+  // drop the hint rather than link the Outcome to a Folder that is not there.
+  group('a hint that names a Tag that has gone', () {
+    late RecordingDomainOpCapture capture;
+    late GtdDatabase goneDb;
+    late ClarificationService goneService;
+
+    setUp(() {
+      capture = RecordingDomainOpCapture();
+      goneDb = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
+      goneService = DaoClarificationService(goneDb);
+    });
+    tearDown(() => goneDb.close());
+
+    test('clarifyCaptureToOutcome drops a hint whose Folder has gone',
+        () async {
+      await goneDb.captureDao.insertCapture(
+        _captureRow(id: 'c1', title: 'Draft'),
+      );
+
+      final outcomeId = await goneService.clarifyCaptureToOutcome(
+        'c1',
+        to: RoutingKind.nextAction,
+        userId: _userId,
+        title: 'Draft outline',
+        tagIds: {'gone-folder'},
+      );
+
+      expect((await _row(goneDb, outcomeId)).id, outcomeId,
+          reason: 'the Outcome is still made');
+      expect(await goneDb.select(goneDb.todoTags).get(), isEmpty,
+          reason: 'the Outcome carries no Folder link');
+      expect(capture.forCollection(todoTagsCollection), isEmpty,
+          reason: 'no op names the missing Folder');
+    });
+
+    test('clarifyCaptureToOutcome files the Outcome in a live Folder',
+        () async {
+      await goneDb.captureDao.insertCapture(
+        _captureRow(id: 'c1', title: 'Draft'),
+      );
+      await goneDb.tagDao.upsertTag(TagsCompanion(
+        id: const Value('live-folder'),
+        name: const Value('Work'),
+        type: const Value('project'),
+        userId: const Value(_userId),
+      ));
+
+      final outcomeId = await goneService.clarifyCaptureToOutcome(
+        'c1',
+        to: RoutingKind.nextAction,
+        userId: _userId,
+        title: 'Draft outline',
+        tagIds: {'live-folder'},
+      );
+
+      final rows = await (goneDb.select(goneDb.todoTags)
+            ..where((tt) => tt.todoId.equals(outcomeId)))
+          .get();
+      expect(rows.map((r) => r.tagId), ['live-folder']);
+      expect(capture.forCollection(todoTagsCollection), hasLength(1),
+          reason: 'the link travels to the peers');
+    });
+
+    test('carveOutcome drops a hint whose Folder has gone', () async {
+      await goneDb.captureDao.insertCapture(
+        _captureRow(id: 'c1', title: 'Draft'),
+      );
+
+      final outcomeId = await goneService.carveOutcome(
+        'c1',
+        userId: _userId,
+        title: 'Draft outline',
+        to: RoutingKind.nextAction,
+        tagIds: {'gone-folder'},
+      );
+
+      expect((await _row(goneDb, outcomeId)).id, outcomeId,
+          reason: 'the carved Outcome is still made');
+      expect(await goneDb.select(goneDb.todoTags).get(), isEmpty,
+          reason: 'the carved Outcome carries no Folder link');
+      expect(capture.forCollection(todoTagsCollection), isEmpty,
+          reason: 'no op names the missing Folder');
     });
   });
 }
