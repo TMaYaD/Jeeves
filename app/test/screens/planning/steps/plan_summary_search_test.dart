@@ -46,6 +46,8 @@ final _offUpNext = <OffUpNextCandidate>[
       reason: OffUpNextReason.waitingFor),
   (todo: _todo('s2', 'Learn the banjo', intent: 'maybe'),
       reason: OffUpNextReason.someday),
+  (todo: _todo('s3', 'Über receipts', intent: 'maybe'),
+      reason: OffUpNextReason.someday),
 ];
 
 Widget _harness(
@@ -150,6 +152,16 @@ void main() {
     final upNextY = tester.getTopLeft(find.text('Write report')).dy;
     final groupY = tester.getTopLeft(find.text('NOT IN UP NEXT (2)')).dy;
     expect(upNextY, lessThan(groupY));
+  });
+
+  testWidgets('finds a title whose case differs outside ASCII',
+      (tester) async {
+    await _pump(tester, db);
+    await _search(tester, 'über');
+
+    expect(find.text('Über receipts'), findsOneWidget);
+    expect(find.text('NOT IN UP NEXT (1)'), findsOneWidget);
+    expect(find.text('Someday'), findsOneWidget);
   });
 
   testWidgets('second-group rows offer Select but no Skip', (tester) async {

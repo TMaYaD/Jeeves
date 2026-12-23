@@ -91,9 +91,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 10));
   }
 
-  /// Taps the card's destination, searches for the Outcome and picks it, so
-  /// the draft page is on screen.
-  Future<void> openDraftFor(WidgetTester tester, String query) async {
+  /// Taps the card's destination and searches for an Outcome, leaving the
+  /// matches on screen.
+  Future<void> searchOutcomes(WidgetTester tester, String query) async {
     await tester.scrollUntilVisible(
       find.text('Add to an existing Outcome'),
       200,
@@ -109,6 +109,11 @@ void main() {
       query,
     );
     await settle(tester);
+  }
+
+  /// Searches for the Outcome and picks it, so the draft page is on screen.
+  Future<void> openDraftFor(WidgetTester tester, String query) async {
+    await searchOutcomes(tester, query);
     await tester.tap(find.byKey(const Key('outcome_match_o1')));
     await settle(tester);
   }
@@ -171,6 +176,28 @@ void main() {
       await tester.tap(section);
       await settle(tester);
       expect(find.text('Try the cork underlay'), findsWidgets);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('the picker finds an Outcome whose title differs in case '
+      'outside ASCII', (tester) async {
+    // Seeded here, not in setUp: the journey above counts every Outcome.
+    await db.todoDao.insertOutcome(
+      id: 'o2',
+      title: 'Über receipts',
+      userId: _userId,
+      now: _seededAt,
+    );
+    await openInbox(tester);
+    try {
+      await tester.tap(find.text('Try the cork underlay'));
+      await settle(tester);
+
+      await searchOutcomes(tester, 'über');
+
+      expect(find.byKey(const Key('outcome_match_o2')), findsOneWidget);
     } finally {
       await closeApp(tester);
     }
