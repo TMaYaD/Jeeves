@@ -1106,6 +1106,16 @@ EXISTS (
       await (select(todos)..where((t) => t.id.equals(todoId))).getSingleOrNull() !=
       null;
 
+  /// Whether any of [todoIds] still has a `todos` row. The batch route uses it
+  /// to tell a batch with nothing left to route from a route that must be
+  /// refused for what it carries.
+  Future<bool> _anyTodoRowExists(Set<String> todoIds) async {
+    final present = await (select(todos)..where((t) => t.id.isIn(todoIds)))
+        .map((t) => t.id)
+        .get();
+    return present.isNotEmpty;
+  }
+
   // ---------------------------------------------------------------------------
   // Intent mutations (orthogonal to GTD state)
   // ---------------------------------------------------------------------------
@@ -1755,6 +1765,9 @@ AND ${nextPersonArmSql('todos')}''';
   /// [StalePersonSelectionException], and a [followUp] date with no Action to
   /// carry it throws [FollowUpDateNotApplicableException]. Both throw inside
   /// the transaction, so the Outcome is left as it was.
+  ///
+  /// A route whose Outcome is gone is refused for nothing it carries: there is
+  /// no write left to refuse, so it writes nothing and returns `false`.
   Future<bool> applyRouting(
     String todoId, {
     required RoutingKind to,
@@ -1838,6 +1851,10 @@ AND ${nextPersonArmSql('todos')}''';
           actionText != null,
     );
     final landed = await attachedDatabase.capturing(() async {
+      // An Outcome that is gone writes nothing and reports false, whatever
+      // else the route carried: there is no write left to refuse. So its
+      // presence is settled before anything the route carries is judged.
+      if (!await _todoRowExists(todoId)) return false;
       // A Person picked in a modal may have been sync-deleted since. Routing
       // would then drop the old PersonBlockers and add none, so refuse the
       // route before any write.
@@ -1856,7 +1873,7 @@ AND ${nextPersonArmSql('todos')}''';
         personTagIds: personTagIds,
         followUp: followUp,
         userId: userId,
-    );
+      );
       if (!landed) return false;
       // The Sublist rides on the route's own transaction, so the Outcome is
       // never routed without the Sublist it was filed under. The default
@@ -1905,6 +1922,10 @@ AND ${nextPersonArmSql('todos')}''';
   /// exists throws [StalePersonSelectionException], and a [followUp] date with
   /// no Action to carry it throws [FollowUpDateNotApplicableException]. Either
   /// throw rolls the whole batch back, so nothing is written.
+  ///
+  /// A batch whose Outcomes are all gone is refused for nothing it carries:
+  /// there is no route left to refuse, so it writes nothing and returns the
+  /// empty set.
   Future<Set<String>> applyRoutingToOutcomes(
     Set<String> outcomeIds, {
     required RoutingKind to,
@@ -1922,6 +1943,10 @@ AND ${nextPersonArmSql('todos')}''';
     final effects = _RoutingEffects();
     final landedIds = <String>{};
     await attachedDatabase.capturing(() async {
+      // A batch whose Outcomes are all gone writes nothing and lands on
+      // nothing, whatever it carries — there is no route left to refuse. A
+      // batch with an Outcome still to route is refused as a whole below.
+      if (!await _anyTodoRowExists(outcomeIds)) return;
       // A Person picked in a modal may have been sync-deleted since. Routing
       // would then drop the old PersonBlockers and add none, so refuse the
       // whole batch before any write.
@@ -1946,7 +1971,7 @@ AND ${nextPersonArmSql('todos')}''';
 
   /// Refuses a Waiting For route whose [personTagIds] names a Person who no
   /// longer exists. Must run inside the route's `capturing` scope, before any
-  /// write.
+  /// write, and only for a route that still has an Outcome to land on.
   ///
   /// A Person picked in a modal may have been sync-deleted since. Routing
   /// would then drop the old PersonBlockers and add none, so the Outcome would

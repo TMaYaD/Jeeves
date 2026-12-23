@@ -387,6 +387,23 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
 
+    test('a batch whose Outcomes are all gone is not refused for its Person',
+        () async {
+      final kim = await db.tagDao.findOrCreateTag('Kim', 'person', _userId);
+      await db.tagDao.deleteTag(kim);
+      capture.clear();
+
+      final landed = await db.todoDao.applyRoutingToOutcomes({'gone'},
+          to: RoutingKind.waitingFor,
+          personTagIds: {kim},
+          userId: _userId,
+          now: _bulkTs);
+
+      expect(landed, isEmpty,
+          reason: 'a batch with nothing left to route writes nothing');
+      expect(capture.recorded, isEmpty);
+    });
+
     test('a failure part-way rolls the whole batch back and authors no ops',
         () async {
       await seed(['a', 'b']);

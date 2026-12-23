@@ -2260,9 +2260,10 @@ void main() {
   });
 
   // A Waiting For route is only reported as landed when what the user chose
-  // was written. Both of these would otherwise commit a route that dropped a
-  // choice silently: a Person who no longer exists, and a follow-up date with
-  // no Action to carry it.
+  // was written. Each refusal here would otherwise commit a route that dropped
+  // a choice silently: a Person who no longer exists, and a follow-up date with
+  // no Action to carry it. A route whose Outcome is gone is neither — there is
+  // nothing to write, so it reports false.
   group('TodoDao — applyRouting (Waiting For lands what was chosen)', () {
     late GtdDatabase db;
 
@@ -2334,6 +2335,24 @@ void main() {
       expect(await db.todoDao.getPersonTagIdsForTodo('w3'), {'alice'});
       expect(await db.actionDao.getCurrentAction('w3'), isNull,
           reason: 'removing a date never mints an Action');
+    });
+
+    test('an Outcome that is gone is a no-write false, even when its Person is',
+        () async {
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      // Both are gone by the time the route commits: the Outcome was
+      // hard-deleted, and so was the Person the picker returned.
+      await db.tagDao.deleteTag('alice');
+
+      final landed = await db.todoDao.applyRouting('gone',
+          to: RoutingKind.waitingFor,
+          personTagIds: {'alice'},
+          userId: _userId);
+
+      expect(landed, isFalse,
+          reason: 'a vanished subject writes nothing; it is not a refusal');
+      expect(await db.select(db.actions).get(), isEmpty);
+      expect(await db.select(db.todoTags).get(), isEmpty);
     });
   });
 }
