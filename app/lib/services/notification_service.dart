@@ -28,6 +28,7 @@ import 'habit_notifications.dart'
         HabitNotificationAction,
         HabitNotificationsOnDevice,
         kHabitNotificationPayloadPrefix;
+import 'platform_features.dart';
 
 // Stable notification IDs.
 const _kFocusSessionPlanningNotificationId = 0;
@@ -201,6 +202,7 @@ class NotificationService {
   /// [requestPermissions] this never prompts, so it can be re-read on resume
   /// after the user changes the setting in system settings.
   Future<bool> areNotificationsAllowed() async {
+    if (!localNotificationsSupported) return false;
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     if (android != null) {
@@ -220,6 +222,7 @@ class NotificationService {
   }
 
   Future<bool> requestPermissions() async {
+    if (!localNotificationsSupported) return false;
     final android = instance._plugin
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
@@ -566,6 +569,7 @@ class NotificationService {
     required DateTime endTime,
     required String taskTitle,
   }) async {
+    if (!localNotificationsSupported) return;
     await _plugin.cancel(id: _kSprintEndNotificationId);
     final scheduled = tz.TZDateTime.from(endTime, tz.local);
     final android = _plugin.resolvePlatformSpecificImplementation<
@@ -603,6 +607,7 @@ class NotificationService {
     required DateTime endTime,
     required int durationMinutes,
   }) async {
+    if (!localNotificationsSupported) return;
     await _plugin.cancel(id: _kBreakEndNotificationId);
     final scheduled = tz.TZDateTime.from(endTime, tz.local);
     final android = _plugin.resolvePlatformSpecificImplementation<
@@ -634,6 +639,7 @@ class NotificationService {
 
   /// Cancels both sprint-related notifications.
   Future<void> cancelSprintNotifications() async {
+    if (!localNotificationsSupported) return;
     await _plugin.cancel(id: _kSprintEndNotificationId);
     await _plugin.cancel(id: _kBreakEndNotificationId);
   }
@@ -641,6 +647,7 @@ class NotificationService {
   /// Cancels only the Break-end reminder, leaving a Sprint-end reminder that
   /// was scheduled for the next Sprint in place.
   Future<void> cancelBreakEndNotification() async {
+    if (!localNotificationsSupported) return;
     await _plugin.cancel(id: _kBreakEndNotificationId);
   }
 
@@ -655,6 +662,7 @@ class NotificationService {
     required String title,
     required String body,
   }) async {
+    if (!localNotificationsSupported) return;
     const android = AndroidNotificationDetails(
       'focus_mode',
       'Focus Mode',
@@ -678,6 +686,7 @@ class NotificationService {
 
   /// Cancels the active focus session notification.
   Future<void> cancelFocusNotification() async {
+    if (!localNotificationsSupported) return;
     await _plugin.cancel(id: _kFocusId);
   }
 

@@ -36,6 +36,7 @@ import 'services/legacy_sprint_prefs_cleanup.dart';
 import 'services/notification_background_entry_point.dart';
 import 'services/notification_service.dart';
 import 'services/nudge_notification_scheduler.dart';
+import 'services/platform_features.dart';
 import 'services/ritual_notification_response_handler.dart';
 
 Future<void> main() async {
@@ -75,10 +76,10 @@ Future<LocalStoreVersions> prepareStartup() async {
   // once per launch.
   final storeVersions = await readLocalStoreVersions();
 
-  // flutter_local_notifications uses platform channels unavailable on web.
-  // Skip the entire notification stack on web; push notifications are a
-  // separate feature (PWA Web Push) tracked outside this issue.
-  if (!kIsWeb) {
+  // Where there are no notifications, the whole stack is skipped: the plugin
+  // has no web implementation, and on macOS it refuses to initialise without
+  // settings, which stops the app before its first frame.
+  if (localNotificationsSupported) {
     await registerNotificationCallbacks(storeVersions: storeVersions);
   }
 
