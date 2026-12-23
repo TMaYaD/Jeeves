@@ -43,7 +43,7 @@ Future<void> _clarifyToNext(WidgetTester tester) async {
   await tapKey(tester, 'guided_when_now');
   await tapKey(tester, 'guided_continue'); // Estimates, all optional.
   await tapKey(tester, 'guided_file_it');
-  await tapKey(tester, 'guided_filed_screen');
+  // The "filed" message closes by itself and leaves the user on the Inbox.
   await waitFor(tester, titleBar('Inbox'));
 }
 
@@ -67,8 +67,18 @@ Future<void> _openDailyPlanning(WidgetTester tester) async {
 /// Sets every remaining item of a list step aside, then moves on.
 Future<void> _passListStep(WidgetTester tester, String title) async {
   await waitFor(tester, find.text(title));
-  await letRun(tester, const Duration(seconds: 1));
   final skip = find.byKey(const Key('planning_skip'));
+  // Until the step has loaded, its button is there but does nothing.
+  await waitFor(
+    tester,
+    find.byWidgetPredicate(
+      (widget) =>
+          widget.key == const Key('planning_skip') ||
+          (widget is FilledButton &&
+              widget.key == const Key('planning_next_step') &&
+              widget.onPressed != null),
+    ),
+  );
   while (skip.evaluate().isNotEmpty) {
     await tapWhenReady(tester, skip);
   }

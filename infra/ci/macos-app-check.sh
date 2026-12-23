@@ -237,6 +237,10 @@ echo "CHECK: no unhandled exception and no sandbox denial"
 log show --start "$log_start" --style syslog --info \
   --predicate "process == \"${process_name}\" OR ((process == \"kernel\" OR process == \"sandboxd\") AND eventMessage CONTAINS \"${process_name}\")" \
   >"$work_dir/system.log" || fail "Could not read the system log."
+# Nor is a log with nothing of the app's in it: that would pass whatever the
+# app did.
+grep -q -F "${process_name}[" "$work_dir/system.log" ||
+  fail "The system log holds nothing from ${process_name}, so it proves nothing."
 exceptions="$(grep -h -i -E 'Unhandled exception|EXCEPTION CAUGHT BY' \
   "$work_dir"/output-* "$work_dir/system.log" || true)"
 [ -z "$exceptions" ] || fail "The app raised an exception: ${exceptions}"
