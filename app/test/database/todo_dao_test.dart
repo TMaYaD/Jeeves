@@ -1454,7 +1454,9 @@ void main() {
       await db.todoDao.markDone('wdt2');
       await db.tagDao.assignTag('wdt1', 'ctx1', _userId);
 
-      final items = await db.todoDao.watchDone(tagIds: {'ctx1'}).first;
+      final items = await db.todoDao
+          .watchDone(filter: const OutcomeFilter(labelTagIds: {'ctx1'}))
+          .first;
       expect(items.map((t) => t.id), ['wdt1']);
     });
 
@@ -1469,8 +1471,10 @@ void main() {
       await db.tagDao.assignTag('wdt3', 'ctx2', _userId);
       await db.tagDao.assignTag('wdt4', 'ctx1', _userId);
 
-      final items =
-          await db.todoDao.watchDone(tagIds: {'ctx1', 'ctx2'}).first;
+      final items = await db.todoDao
+          .watchDone(
+              filter: const OutcomeFilter(labelTagIds: {'ctx1', 'ctx2'}))
+          .first;
       expect(items.map((t) => t.id), ['wdt3']);
     });
 
@@ -1486,7 +1490,9 @@ void main() {
       await db.tagDao.assignTag('wdt5', 'ctx1', _userId);
       await db.tagDao.assignTag('wdt6', 'ctx1', _userId);
 
-      final items = await db.todoDao.watchDone(tagIds: {'ctx1'}).first;
+      final items = await db.todoDao
+          .watchDone(filter: const OutcomeFilter(labelTagIds: {'ctx1'}))
+          .first;
       expect(items.map((t) => t.id).toList(), ['wdt6', 'wdt5']);
     });
 
@@ -1498,7 +1504,7 @@ void main() {
       // One subscription: two `.first` calls would build fresh streams and
       // hide any reactivity bug.
       final ids = db.todoDao
-          .watchDone(tagIds: {'ctx1'})
+          .watchDone(filter: const OutcomeFilter(labelTagIds: {'ctx1'}))
           .map((rows) => rows.map((t) => t.id).toList());
       final expectation = expectLater(ids, emitsInOrder([<String>[], ['wdt7']]));
 
@@ -1586,7 +1592,9 @@ void main() {
       await db.todoDao.setIntent('trt2', Intent.trash);
       await db.tagDao.assignTag('trt1', 'ctx1', _userId);
 
-      final items = await db.todoDao.watchTrash(tagIds: {'ctx1'}).first;
+      final items = await db.todoDao
+          .watchTrash(filter: const OutcomeFilter(labelTagIds: {'ctx1'}))
+          .first;
       expect(items.map((t) => t.id), ['trt1']);
     });
 
@@ -1601,8 +1609,10 @@ void main() {
       await db.tagDao.assignTag('trt3', 'ctx2', _userId);
       await db.tagDao.assignTag('trt4', 'ctx1', _userId);
 
-      final items =
-          await db.todoDao.watchTrash(tagIds: {'ctx1', 'ctx2'}).first;
+      final items = await db.todoDao
+          .watchTrash(
+              filter: const OutcomeFilter(labelTagIds: {'ctx1', 'ctx2'}))
+          .first;
       expect(items.map((t) => t.id), ['trt3']);
     });
 
@@ -1618,7 +1628,9 @@ void main() {
       await db.tagDao.assignTag('trt5', 'ctx1', _userId);
       await db.tagDao.assignTag('trt6', 'ctx1', _userId);
 
-      final items = await db.todoDao.watchTrash(tagIds: {'ctx1'}).first;
+      final items = await db.todoDao
+          .watchTrash(filter: const OutcomeFilter(labelTagIds: {'ctx1'}))
+          .first;
       expect(items.map((t) => t.id).toList(), ['trt6', 'trt5']);
     });
 
@@ -1630,7 +1642,7 @@ void main() {
       // One subscription: two `.first` calls would build fresh streams and
       // hide any reactivity bug.
       final ids = db.todoDao
-          .watchTrash(tagIds: {'ctx1'})
+          .watchTrash(filter: const OutcomeFilter(labelTagIds: {'ctx1'}))
           .map((rows) => rows.map((t) => t.id).toList());
       final expectation = expectLater(ids, emitsInOrder([<String>[], ['trt7']]));
 

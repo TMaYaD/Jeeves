@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/outcome_filter.dart';
 
 import '../test_helpers.dart';
 
@@ -134,8 +135,8 @@ void main() {
     await db.tagDao.assignTag('o2', 'work', _userId);
     await db.tagDao.assignTag('o3', 'work', _userId);
 
-    final candidates = await _first(db.todoDao
-        .watchBulkAddCandidates('proj', labelTagIds: {'home', 'work'}));
+    final candidates = await _first(db.todoDao.watchBulkAddCandidates('proj',
+        filter: const OutcomeFilter(labelTagIds: {'home', 'work'})));
 
     // Only the Outcome that carries both Labels is offered. o1 carries one
     // and o3 the other, so a filter that kept either would offer them too.

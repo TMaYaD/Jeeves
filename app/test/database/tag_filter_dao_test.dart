@@ -480,7 +480,9 @@ void main() {
       await _assignTag(db, 't1', 'ctx1');
 
       final results = await db.todoDao
-          .watchPersonTagged(tagIds: {'ctx1'}).first;
+          .watchPersonTagged(
+              filter: const OutcomeFilter(labelTagIds: {'ctx1'}))
+          .first;
       expect(results, hasLength(1));
       expect(results.first.id, 't1');
     });
@@ -500,11 +502,15 @@ void main() {
       await _assignTag(db, 't2', 'ctx1');
 
       final one = await db.todoDao
-          .watchPersonTaggedGrouped(tagIds: {'ctx1'}).first;
+          .watchPersonTaggedGrouped(
+              filter: const OutcomeFilter(labelTagIds: {'ctx1'}))
+          .first;
       expect(one.keys.map((t) => t.name), ['Alice', 'Bob']);
 
       final both = await db.todoDao
-          .watchPersonTaggedGrouped(tagIds: {'ctx1', 'ctx2'}).first;
+          .watchPersonTaggedGrouped(
+              filter: const OutcomeFilter(labelTagIds: {'ctx1', 'ctx2'}))
+          .first;
       expect(both.keys.map((t) => t.name), ['Alice']);
       expect(both.values.single.map((t) => t.id), ['t1']);
 

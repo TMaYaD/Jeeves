@@ -5,7 +5,6 @@ import '../models/outcome_list_order.dart';
 import 'database_provider.dart';
 import 'outcome_filter_provider.dart';
 import 'place_gate_provider.dart';
-import 'tag_filter_provider.dart';
 import 'time_context_provider.dart';
 import 'time_gate_provider.dart';
 
@@ -93,18 +92,17 @@ final nextAllHiddenProvider = Provider<bool>((ref) {
 
 /// Stream of waiting-for todos (todos with at least one person-typed tag).
 ///
-/// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
-/// the sidebar's energy and time-estimate filters.
+/// Automatically filtered by [outcomeFilterProvider], the filter sidebar's
+/// selection: every selected Label (AND semantics), any selected energy level,
+/// and a time estimate at or under the ceiling.
 ///
 /// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
 final waitingForProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
+  final filter = ref.watch(outcomeFilterProvider);
   return db.todoDao
-      .watchPersonTagged(tagIds: tagIds)
-      .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
+      .watchPersonTagged(filter: filter)
+      .map((all) => sortedByPriorityThenDue(all, (todo) => todo));
 });
 
 /// Stream of waiting-for todos grouped by person-tag.
@@ -114,31 +112,23 @@ final waitingForProvider = StreamProvider<List<Todo>>((ref) {
 /// Tags are ordered alphabetically; todos within each group are ordered by
 /// Priority, then by the earliest due date (#1313).
 ///
-/// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
-/// the sidebar's energy and time-estimate filters. A person whose Outcomes
-/// are all filtered out by the sidebar filters has no group at all.
+/// Automatically filtered by [outcomeFilterProvider], the filter sidebar's
+/// selection. A person whose Outcomes are all filtered out has no group at
+/// all.
 final waitingListGroupedProvider = StreamProvider<Map<Tag, List<Todo>>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
-  return db.todoDao.watchPersonTaggedGrouped(tagIds: tagIds).map((grouped) {
-    final narrowed = <Tag, List<Todo>>{};
-    grouped.forEach((person, todos) {
-      final kept = narrow(todos);
-      if (kept.isNotEmpty) {
-        narrowed[person] = sortedByPriorityThenDue(kept, (todo) => todo);
-      }
-    });
-    return narrowed;
-  });
+  final filter = ref.watch(outcomeFilterProvider);
+  return db.todoDao.watchPersonTaggedGrouped(filter: filter).map(
+        (grouped) => grouped.map((person, todos) =>
+            MapEntry(person, sortedByPriorityThenDue(todos, (todo) => todo))),
+      );
 });
 
 /// Stream of the Someday/Maybe Outcomes in the **default list**: the `maybe`
 /// Outcomes in no Sublist.
 ///
-/// Automatically filtered by the sidebar's Labels ([tagFilterProvider]) and by
-/// the sidebar's energy and time-estimate filters.
+/// Automatically filtered by [outcomeFilterProvider], the filter sidebar's
+/// selection.
 ///
 /// Someday/Maybe is the default list, so an Outcome in a Sublist is not on it:
 /// that Outcome is on its Sublist's own list ([sublistOutcomesProvider]).
@@ -146,36 +136,33 @@ final waitingListGroupedProvider = StreamProvider<Map<Tag, List<Todo>>>((ref) {
 /// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
 final somedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
+  final filter = ref.watch(outcomeFilterProvider);
   return db.todoDao
-      .watchSomedayDefaultList(tagIds: tagIds)
-      .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
+      .watchSomedayDefaultList(filter: filter)
+      .map((all) => sortedByPriorityThenDue(all, (todo) => todo));
 });
 
 /// Stream of the Outcomes in the Sublist [sublistTagId].
 ///
-/// Automatically filtered by the sidebar's Labels ([tagFilterProvider]) and by
-/// the sidebar's energy and time-estimate filters, exactly as Someday/Maybe
-/// is.
+/// Automatically filtered by [outcomeFilterProvider], the filter sidebar's
+/// selection, exactly as Someday/Maybe is.
 ///
 /// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
 final sublistOutcomesProvider =
     StreamProvider.family<List<Todo>, String>((ref, sublistTagId) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
+  final filter = ref.watch(outcomeFilterProvider);
   return db.todoDao
-      .watchSublistOutcomes(sublistTagId, tagIds: tagIds)
-      .map((all) => sortedByPriorityThenDue(narrow(all), (todo) => todo));
+      .watchSublistOutcomes(sublistTagId, filter: filter)
+      .map((all) => sortedByPriorityThenDue(all, (todo) => todo));
 });
 
 /// Stream of every active Outcome tagged with the Project [projectTagId],
 /// whether it is on the Next List, Waiting For or Maybe.
 ///
-/// Deliberately ignores [tagFilterProvider] and the sidebar's energy and
-/// time-estimate filters: the Project page is a place of its own, not a
-/// filtered view of Next.
+/// Deliberately ignores [outcomeFilterProvider], the filter sidebar's
+/// selection: the Project page is a place of its own, not a filtered view of
+/// Next.
 ///
 /// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
 final projectOutcomesProvider =
@@ -188,38 +175,29 @@ final projectOutcomesProvider =
 
 /// Stream of completed todos ordered by done_at descending.
 ///
-/// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
-/// the sidebar's energy and time-estimate filters.
+/// Automatically filtered by [outcomeFilterProvider], the filter sidebar's
+/// selection.
 final doneProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
-  return db.todoDao
-      .watchDone(tagIds: tagIds)
-      .map((all) => narrow(all));
+  final filter = ref.watch(outcomeFilterProvider);
+  return db.todoDao.watchDone(filter: filter);
 });
 
 /// Stream of trashed Outcomes (intent = 'trash'), newest-trashed first.
 ///
-/// Automatically filtered by the active context tag set from
-/// [tagFilterProvider] (AND semantics when multiple tags are selected) and by
-/// the sidebar's energy and time-estimate filters.
+/// Automatically filtered by [outcomeFilterProvider], the filter sidebar's
+/// selection.
 final trashProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
-  return db.todoDao
-      .watchTrash(tagIds: tagIds)
-      .map((all) => narrow(all));
+  final filter = ref.watch(outcomeFilterProvider);
+  return db.todoDao.watchTrash(filter: filter);
 });
 
 /// Stream of next-action todos — no sidebar filter.
 ///
-/// Unlike [nextProvider], this ignores [tagFilterProvider] and the sidebar's
-/// energy and time-estimate filters so it covers the user's full next-action
-/// list. Used by the Daily Planning Cadence Trigger to
-/// decide whether there is anything to plan.
+/// Unlike [nextProvider], this ignores [outcomeFilterProvider] so it covers
+/// the user's full next-action list. Used by the Daily Planning Cadence
+/// Trigger to decide whether there is anything to plan.
 final unfilteredNextProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final followUpDay = ref.watch(followUpDayProvider);
@@ -228,10 +206,10 @@ final unfilteredNextProvider = StreamProvider<List<Todo>>((ref) {
 
 /// Stream of waiting-for todos — no sidebar filter.
 ///
-/// Unlike [waitingForProvider], this ignores [tagFilterProvider] and
-/// the sidebar's energy and time-estimate filters so it covers
-/// the user's full waiting-for list. Used by the Weekly Review Content-state Trigger to decide
-/// whether the empty-actionable trigger should fire.
+/// Unlike [waitingForProvider], this ignores [outcomeFilterProvider] so it
+/// covers the user's full waiting-for list. Used by the Weekly Review
+/// Content-state Trigger to decide whether the empty-actionable trigger should
+/// fire.
 final unfilteredWaitingForProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   return db.todoDao.watchPersonTagged();
@@ -239,10 +217,10 @@ final unfilteredWaitingForProvider = StreamProvider<List<Todo>>((ref) {
 
 /// Stream of maybe-intent todos — no sidebar filter.
 ///
-/// Unlike [somedayMaybeProvider], this ignores [tagFilterProvider] and
-/// the sidebar's energy and time-estimate filters so it covers the
-/// user's full someday/maybe list. Used by the Weekly Review Content-state Trigger to decide
-/// whether the empty-actionable trigger should fire.
+/// Unlike [somedayMaybeProvider], this ignores [outcomeFilterProvider] so it
+/// covers the user's full someday/maybe list. Used by the Weekly Review
+/// Content-state Trigger to decide whether the empty-actionable trigger should
+/// fire.
 final unfilteredSomedayMaybeProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   return db.todoDao.watchSomedayMaybe();
