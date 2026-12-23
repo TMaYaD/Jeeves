@@ -1927,7 +1927,11 @@ AND ${nextPersonArmSql('todos')}''';
   /// [followUp] puts a date to come back on the current Action of every
   /// Outcome that lands, minting the Action from the title when there is
   /// none — the same fallback the routing bar gets. Like [applyRouting], it
-  /// is only valid with [RoutingKind.waitingFor].
+  /// is only valid with [RoutingKind.waitingFor]. A removal is not valid here
+  /// and throws [ArgumentError]: the bulk sheet opens with no date, so no one
+  /// has been shown a date for any of these Outcomes, and the batch route has
+  /// no per-Outcome sheet to bind a removal to. Clearing a follow-up date is a
+  /// Task detail action.
   ///
   /// Like [applyRouting], a route that cannot write what the user chose is
   /// refused rather than landed: [personTagIds] naming a Person who no longer
@@ -1949,6 +1953,14 @@ AND ${nextPersonArmSql('todos')}''';
     if (followUp != null && to != RoutingKind.waitingFor) {
       throw ArgumentError.value(
           to, 'to', 'followUp is only valid for waitingFor');
+    }
+    if (followUp != null && followUp.isRemoval) {
+      // Clearing a date takes off the date a sheet showed on a particular
+      // Action. A batch is not bound to any of those: it would clear whatever
+      // each Outcome's current Action carries at commit, dates nobody was
+      // shown. Nothing can ask for that, so it is refused before any write.
+      throw ArgumentError.value(
+          followUp, 'followUp', 'a batch cannot remove a follow-up date');
     }
     if (outcomeIds.isEmpty) return <String>{};
     final ts = (now ?? DateTime.now()).toUtc();
