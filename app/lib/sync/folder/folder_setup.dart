@@ -5,10 +5,10 @@
 /// folder. The seed stays behind [DeviceKeyStore]; nothing here writes it, logs it
 /// or puts it next to the folder.
 ///
-/// The no-downgrade rule: a device that is signed in, enrolled with the sync
-/// server or running another plugin never binds or attaches a folder, so a folder
-/// never holds a plaintext copy of data that is, or could become, encrypted under
-/// a Workspace key.
+/// The no-downgrade rule: a device that is signed in, has ever set up sync with
+/// an account, or is running another plugin never binds or attaches a folder, so
+/// a folder never holds a plaintext copy of data that is encrypted under a
+/// Workspace key.
 library;
 
 import 'dart:math';
@@ -64,8 +64,8 @@ class FolderSyncSetup {
   final SyncDatabase database;
   final SegmentFolder folder;
   final DeviceKeyStore keyStore;
-  /// Whether this device may use a folder at all: signed out, not enrolled, and
-  /// not running another plugin.
+  /// Whether this device may use a folder at all: signed out, never enrolled,
+  /// and not running another plugin.
   final FolderEligibility isEligible;
   final int Function() nowMs;
   final Random _random;
@@ -99,7 +99,7 @@ class FolderSyncSetup {
       if (existing.memberId != memberId) {
         throw const FolderSyncRefusal('This device is already set up in this folder.');
       }
-      if ((await keyStore.read(folderId)) == null) {
+      if ((await readFolderKeys(keyStore, folderId)) == null) {
         throw const FolderSyncRefusal(
             'This device has lost its key for this folder, so it cannot continue '
             'its changes there. Choose a new folder.');
@@ -137,13 +137,13 @@ class FolderSyncSetup {
 
     if (ownFiles.isEmpty) {
       if (!await folder.createIfAbsent(memberPath, memberBytes)) {
-        if (storedSigner == null) await keyStore.clear(folderId);
+        if (storedSigner == null) await clearFolderKeys(keyStore, folderId);
         throw const FolderSyncRefusal(
             'This folder already holds files for this device. Choose a new folder.');
       }
     } else if (!await _finishInterruptedMemberFile(
         ownFiles, memberPath, memberBytes, folderId, memberId, signer.signPublicKey)) {
-      if (storedSigner == null) await keyStore.clear(folderId);
+      if (storedSigner == null) await clearFolderKeys(keyStore, folderId);
       throw const FolderSyncRefusal(
           'This folder already holds changes written by this device that this '
           'device cannot continue. Choose a new folder.');
@@ -333,7 +333,7 @@ class FolderSyncSetup {
 
   /// This device's own key fingerprint in [folderId], for the person to compare.
   Future<String> ownFingerprint(String folderId) async {
-    final keys = await keyStore.read(folderId);
+    final keys = await readFolderKeys(keyStore, folderId);
     if (keys == null) {
       throw const FolderSyncRefusal('This device has no key for this folder.');
     }

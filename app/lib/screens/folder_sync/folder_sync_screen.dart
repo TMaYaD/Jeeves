@@ -46,20 +46,21 @@ enum FolderSyncOffer {
 
 /// What Settings shows for folder sync, and — by the same inputs — what it hides.
 ///
-/// Folder sync runs on a device that is signed out and not running the vault, so
-/// it is offered only there. While it is on, the screen is reachable whatever
+/// Folder sync runs on a device that is signed out, has never enrolled and is not
+/// running the vault, so it is offered only there. While it is on, the screen is reachable whatever
 /// else has happened, because it is where it is turned off. The caller hides the
 /// vault tile and the sign-in tile while the result is [FolderSyncOffer.manage].
 FolderSyncOffer folderSyncOfferFor({
   required SessionGate gate,
   required bool platformAvailable,
   required bool folderOn,
+  required bool neverEnrolled,
   required bool vaultKnown,
   required bool vaultOn,
 }) {
   if (!platformAvailable) return FolderSyncOffer.none;
   if (folderOn) return FolderSyncOffer.manage;
-  if (gate != SessionGate.signedOut) return FolderSyncOffer.none;
+  if (gate != SessionGate.signedOut || !neverEnrolled) return FolderSyncOffer.none;
   if (!vaultKnown || vaultOn) return FolderSyncOffer.none;
   return FolderSyncOffer.offer;
 }

@@ -14,5 +14,5 @@ class FolderSyncRefusal implements Exception {
 /// Said when a signed-in or enrolled device is asked to use a folder, or is
 /// found using one.
 const String ineligibleRefusalMessage =
-    'Folder sync is for devices that are not signed in. Sign out, or turn folder '
-    'sync off, to use this.';
+    'Folder sync is only for a signed-out device that has never set up sync with '
+    'an account and is not syncing through a folder of pages.';

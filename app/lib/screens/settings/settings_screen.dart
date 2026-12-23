@@ -102,10 +102,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // The binding is read only where folder sync can exist at all. Until
           // it is read the answer is not known, as the vault's setting is not.
           final bindingState = ref.watch(folderBindingActiveProvider);
+          // A device that has ever set up sync with an account is not offered
+          // a folder, and nor is one where that is not known yet.
+          final enrolledState = ref.watch(deviceHasEnrolledProvider);
           final folderOffer = folderSyncOfferFor(
             gate: gate,
             platformAvailable: folderPlatformAvailable,
             folderOn: folderPlatformAvailable && (bindingState.asData?.value ?? false),
+            neverEnrolled: enrolledState.asData?.value == false,
             vaultKnown: vaultKnown && (!folderPlatformAvailable || bindingState.hasValue),
             vaultOn: vaultOn,
           );

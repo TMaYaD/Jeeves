@@ -157,7 +157,7 @@ void main() {
       await a.attach();
       await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'From A', userId: _userId);
       await a.host.deliverAll();
-      final seed = (await a.keyStore.read(a.folderId))!.signSeed;
+      final seed = (await readFolderKeys(a.keyStore, a.folderId))!.signSeed;
       var scanned = 0;
       for (final entity in directory.listSync(recursive: true)) {
         if (entity is! File) continue;

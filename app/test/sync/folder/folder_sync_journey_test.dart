@@ -511,7 +511,7 @@ void main() {
           .insertOutcome(id: _outcomeA, title: 'From A', userId: _userId);
       await _exchange(a, b);
       for (final device in [a, b]) {
-        final seed = (await device.keyStore.read(device.folderId))!.signSeed;
+        final seed = (await readFolderKeys(device.keyStore, device.folderId))!.signSeed;
         final encoded = base64Encode(seed);
         final hex = seed.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
         var scanned = 0;

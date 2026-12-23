@@ -19,6 +19,7 @@ import 'package:jeeves/providers/folder_sync_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
 import 'package:jeeves/sync/device_key_store.dart';
+import 'package:jeeves/sync/folder/folder_metadata.dart';
 import 'package:jeeves/sync/folder/folder_refusal.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
@@ -494,15 +495,15 @@ void main() {
       // This device cannot start the plugin (its key is not there to read), and a
       // change is made meanwhile.
       final binding = (await controller.activeBinding())!;
-      final key = (await keyStore.read(binding.folderId))!;
-      await keyStore.clear(binding.folderId);
+      final key = (await readFolderKeys(keyStore, binding.folderId))!;
+      await clearFolderKeys(keyStore, binding.folderId);
       await db.todoDao.insertOutcome(id: _outcomeA, title: 'While away', userId: _userId);
       await expectLater(controller.resume(), throwsA(isA<FolderSyncRefusal>()));
 
       expect(await cursor(), isNotNull, reason: 'a failed attach does not forget the cursor');
       await host.deliverAll(); // nothing registered: nothing is taken, nothing breaks
 
-      await keyStore.write(binding.folderId, key);
+      await keyStore.write(folderKeySlot(binding.folderId), key);
       await controller.resume();
       await host.deliverAll();
 
@@ -517,13 +518,13 @@ void main() {
       final host = await container.read(syncHostProvider.future);
       await host.detach(opLogFolderPluginId);
       final binding = (await controller.activeBinding())!;
-      final key = (await keyStore.read(binding.folderId))!;
-      await keyStore.clear(binding.folderId);
+      final key = (await readFolderKeys(keyStore, binding.folderId))!;
+      await clearFolderKeys(keyStore, binding.folderId);
       await db.todoDao.insertOutcome(id: _outcomeA, title: 'While away', userId: _userId);
       await expectLater(controller.resume(), throwsA(isA<FolderSyncRefusal>()));
 
       // The folder (here, the key) comes back; the tick tries again by itself.
-      await keyStore.write(binding.folderId, key);
+      await keyStore.write(folderKeySlot(binding.folderId), key);
       await controller.retryAttachIfNeeded();
       await host.deliverAll();
 

@@ -3,8 +3,8 @@
 /// on.
 ///
 /// **One plugin at a time** (#914). Folder sync is offered to, and runs on, a
-/// device that is signed out, not enrolled, and not running the vault. The
-/// controller's eligibility says so from all three sources, and the plugin and the
+/// device that is signed out, has never enrolled, and is not running the vault.
+/// The controller's eligibility says so from all three sources, and the plugin and the
 /// setup refuse on it independently of what any screen shows. The vault in turn
 /// does not attach while a folder binding is active.
 library;
@@ -24,6 +24,7 @@ import '../sync/folder/segment_folder.dart';
 import '../sync/folder/segment_folder_factory.dart';
 import '../sync/folder_sync_controller.dart';
 import '../sync/host/hosted_capture.dart';
+import '../sync/sync_database.dart';
 import '../sync/sync_health.dart';
 import 'database_provider.dart';
 import 'device_names_provider.dart';
@@ -88,15 +89,30 @@ final FutureProvider<bool> folderBindingActiveProvider = FutureProvider<bool>((r
   return row != null;
 });
 
+/// Whether this device has ever set up sync, for any account, finished or not.
+///
+/// The pinned Root is the record of it: written as soon as enrolment claims or
+/// opens the recovery escrow, and kept through sign-out.
+Future<bool> _hasEnrolled(SyncDatabase database) async =>
+    await (database.select(database.rootPins)..limit(1)).getSingleOrNull() != null;
+
+/// [_hasEnrolled], for Settings. Read again when the session gate moves: an
+/// enrolment only happens signed in.
+final FutureProvider<bool> deviceHasEnrolledProvider = FutureProvider<bool>((ref) async {
+  ref.watch(sessionGateProvider);
+  return _hasEnrolled(await ref.watch(syncDatabaseProvider.future));
+});
+
 final FutureProvider<FolderSyncController> folderSyncControllerProvider =
     FutureProvider<FolderSyncController>((ref) async {
   ref.keepAlive();
   final platform = ref.watch(folderPlatformProvider);
   final domain = ref.read(databaseProvider);
   final host = await ref.watch(syncHostProvider.future);
+  final database = await ref.watch(syncDatabaseProvider.future);
   return FolderSyncController(
     host: host,
-    database: await ref.watch(syncDatabaseProvider.future),
+    database: database,
     keyStore: ref.watch(deviceKeyStoreProvider),
     openFolder: platform.open,
     isEligible: () async {
@@ -104,7 +120,8 @@ final FutureProvider<FolderSyncController> folderSyncControllerProvider =
       if (ref.read(sessionGateProvider) != SessionGate.signedOut) return false;
       // Not running the vault: one plugin at a time.
       if (await ref.read(vaultFolderProvider.future) != null) return false;
-      final notEnrolled = (await readClockIdentity(domain)).enrolledMemberIdHex == null;
+      final notEnrolled = (await readClockIdentity(domain)).enrolledMemberIdHex == null &&
+          !await _hasEnrolled(database);
       // Signing in can finish during the reads above: look at the gate again.
       return notEnrolled && ref.read(sessionGateProvider) == SessionGate.signedOut;
     },

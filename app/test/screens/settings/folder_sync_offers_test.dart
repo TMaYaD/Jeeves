@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -14,11 +15,13 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/folder_sync_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
+import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
 import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
+import 'package:jeeves/sync/sync_database.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../test_helpers.dart';
@@ -51,8 +54,9 @@ const _folderTile = Key('folder_sync_tile');
 
 Future<void> _pump(
   WidgetTester tester,
-  Future<bool> Function() readBinding,
-) async {
+  Future<bool> Function() readBinding, {
+  bool hasEnrolled = false,
+}) async {
   tester.view.physicalSize = const Size(1200, 6000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -61,6 +65,18 @@ Future<void> _pump(
 
   final db = GtdDatabase(NativeDatabase.memory());
   addTearDown(db.close);
+  final syncDb = SyncDatabase(NativeDatabase.memory());
+  addTearDown(syncDb.close);
+  if (hasEnrolled) {
+    // What enrolment leaves behind, signed out or not: the pinned Root.
+    await syncDb.into(syncDb.rootPins).insert(RootPinsCompanion.insert(
+          workspaceId: 'workspace',
+          userId: 'user',
+          rootPk: Uint8List(32),
+          highestEscrowVersionSeen: 1,
+          pinnedAt: DateTime.utc(2026),
+        ));
+  }
   final container = ProviderContainer(
     overrides: [
       nudgeBoundaryTickProvider.overrideWithValue(0),
@@ -69,6 +85,7 @@ Future<void> _pump(
       vaultFolderSettingProvider.overrideWithValue(_EmptyVaultSetting()),
       vaultFolderPickerAvailableProvider.overrideWithValue(true),
       folderPlatformProvider.overrideWithValue(_Platform()),
+      syncDatabaseProvider.overrideWith((ref) async => syncDb),
       folderBindingActiveProvider.overrideWith((ref) => readBinding()),
     ],
   );
@@ -115,6 +132,15 @@ void main() {
     expect(find.byKey(_vaultTile), findsOneWidget);
     expect(find.byKey(_signInTile), findsOneWidget);
     expect(find.byKey(_folderTile), findsOneWidget);
+  });
+
+  testWidgets('a device that has enrolled is not offered folder sync', (tester) async {
+    await _pump(tester, () async => false, hasEnrolled: true);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(_folderTile), findsNothing);
+    expect(find.byKey(_vaultTile), findsOneWidget);
+    expect(find.byKey(_signInTile), findsOneWidget);
   });
 
   testWidgets('a binding that cannot be read is not taken to be off', (tester) async {

@@ -98,7 +98,7 @@ class OpLogFolderPlugin implements SyncPlugin {
       throw const FolderSyncRefusal('Folder sync is turned off for this folder.');
     }
     final signer = await readFolderSigner(keyStore, folderId);
-    final keys = await keyStore.read(folderId);
+    final keys = await readFolderKeys(keyStore, folderId);
     if (signer == null || keys == null || keys.memberId != binding.memberId) {
       throw const FolderSyncRefusal('This device has no key for this folder.');
     }

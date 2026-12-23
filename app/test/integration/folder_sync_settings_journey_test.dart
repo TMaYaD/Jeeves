@@ -52,6 +52,7 @@ void main() {
       SessionGate gate = SessionGate.signedOut,
       bool platformAvailable = true,
       bool folderOn = false,
+      bool neverEnrolled = true,
       bool vaultKnown = true,
       bool vaultOn = false,
     }) =>
@@ -59,6 +60,7 @@ void main() {
           gate: gate,
           platformAvailable: platformAvailable,
           folderOn: folderOn,
+          neverEnrolled: neverEnrolled,
           vaultKnown: vaultKnown,
           vaultOn: vaultOn,
         );
@@ -76,6 +78,10 @@ void main() {
     test('a device running the vault, or not yet known to be free of it, is not offered it', () {
       expect(offer(vaultOn: true), FolderSyncOffer.none);
       expect(offer(vaultKnown: false), FolderSyncOffer.none);
+    });
+
+    test('a device that has enrolled, or not yet known not to have, is not offered it', () {
+      expect(offer(neverEnrolled: false), FolderSyncOffer.none);
     });
 
     test('a platform with no folder picker is offered nothing', () {

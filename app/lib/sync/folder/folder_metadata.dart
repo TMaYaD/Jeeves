@@ -158,12 +158,24 @@ String keyFingerprint(Uint8List signPublicKey) {
   return [for (var i = 0; i < hex.length; i += 4) hex.substring(i, i + 4)].join(' ');
 }
 
+/// The [DeviceKeyStore] slot a folder's key is held in: folders have their own
+/// names in the store, apart from the slots account keys use.
+String folderKeySlot(String folderId) => 'folder:$folderId';
+
+/// The keys this device holds for [folderId], or null if it has none.
+Future<StoredDeviceKeys?> readFolderKeys(DeviceKeyStore keyStore, String folderId) =>
+    keyStore.read(folderKeySlot(folderId));
+
+/// Forget this device's key for [folderId].
+Future<void> clearFolderKeys(DeviceKeyStore keyStore, String folderId) =>
+    keyStore.clear(folderKeySlot(folderId));
+
 /// The signing key this device holds for [folderId], or null if it has none.
 ///
-/// The seed lives behind [DeviceKeyStore], in the slot named by the folder id.
-/// It is never written to the folder: only the public half is, in `member.json`.
+/// The seed lives behind [DeviceKeyStore], in [folderKeySlot]. It is never
+/// written to the folder: only the public half is, in `member.json`.
 Future<EnvelopeSigner?> readFolderSigner(DeviceKeyStore keyStore, String folderId) async {
-  final keys = await keyStore.read(folderId);
+  final keys = await readFolderKeys(keyStore, folderId);
   if (keys == null) return null;
   return EnvelopeSigner.fromSeed(keys.signSeed);
 }
@@ -177,13 +189,13 @@ Future<EnvelopeSigner> createFolderSigner(
   String memberId, {
   Random? random,
 }) async {
-  if (await keyStore.read(folderId) != null) {
+  if (await readFolderKeys(keyStore, folderId) != null) {
     throw StateError('this device already holds a key for folder $folderId');
   }
   final source = random ?? Random.secure();
   final seed = Uint8List.fromList(List<int>.generate(32, (_) => source.nextInt(256)));
   await keyStore.write(
-    folderId,
+    folderKeySlot(folderId),
     StoredDeviceKeys(memberId: memberId, signSeed: seed, kexSeed: Uint8List(32)),
   );
   return EnvelopeSigner.fromSeed(seed);
