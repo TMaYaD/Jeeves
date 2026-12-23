@@ -61,7 +61,7 @@ Future<void> _exchange(FolderDevice a, FolderDevice b) async {
 }
 
 void main() {
-  group('a deleted entity is uploaded as its deletion alone', () {
+  group('what was deleted is not uploaded', () {
     test('turning folder sync on writes none of the text of what was deleted', () async {
       final directory = Directory.systemTemp.createTempSync('folder-sync-');
       addTearDown(() => directory.deleteSync(recursive: true));
@@ -85,6 +85,58 @@ void main() {
       expect(written, isNot(contains('Pawn the heirloom')));
       expect(written, isNot(contains('combination 4471')));
       expect(written, isNot(contains('secret-errand')));
+    });
+
+    test('an item deleted and then edited uploads none of the values older than the deletion',
+        () async {
+      final directory = Directory.systemTemp.createTempSync('folder-sync-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final a = await FolderDevice.open('a', directory);
+      addTearDown(a.close);
+      final dao = a.device.domain.todoDao;
+      await dao.insertOutcome(
+          id: _outcomeA, title: 'Pawn the heirloom', notes: 'combination 4471', userId: _userId);
+      a.device.wall.advance();
+      await dao.deleteOutcome(_outcomeA);
+      a.device.wall.advance();
+      // A screen still showing the deleted Outcome writes another field.
+      await dao.updateFields(_outcomeA, energyLevel: 'low');
+
+      await a.bind();
+      await a.attach();
+      await a.host.deliverAll();
+
+      final written = snapshotOps(directory).values.map(latin1.decode).join();
+      expect(written, contains('energy_level'), reason: 'the later edit is uploaded');
+      expect(written, isNot(contains('Pawn the heirloom')));
+      expect(written, isNot(contains('combination 4471')));
+    });
+
+    test('a peer that holds the older values converges on merge state for a deletion and '
+        'a later edit', () async {
+      final (:directory, :a, :b) = await _pair();
+      final dao = a.device.domain.todoDao;
+      await dao.insertOutcome(
+          id: _outcomeA, title: 'Deleted then edited', notes: 'old notes', userId: _userId);
+      await _exchange(a, b);
+      expect(await _todoRows(b.device), hasLength(1));
+
+      await a.host.detach(opLogFolderPluginId, forgetCursor: true);
+      await a.setup.unbind(a.folderId);
+      a.device.wall.advance();
+      await dao.deleteOutcome(_outcomeA);
+      a.device.wall.advance();
+      await dao.updateFields(_outcomeA, energyLevel: 'low');
+      await a.bind();
+      await a.attach();
+      await _exchange(a, b);
+
+      // Merge state only. The rows still differ: the projector leaves b's row
+      // standing when the live fields cannot build one, with or without folder
+      // sync (https://github.com/TMaYaD/Jeeves/issues/1584).
+      expect(await canonicalReducedState(b.device.sync),
+          await canonicalReducedState(a.device.sync));
+      expect(await _alarms(b), isEmpty);
     });
 
     test('a peer that already holds them still applies the deletions', () async {

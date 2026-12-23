@@ -129,7 +129,7 @@ class OpLogFolderPlugin implements SyncPlugin {
       // The eligibility check again, before the first write: enrolling can finish
       // while this device is starting, and a signed-in device writes nothing.
       await _refuseIfIneligible();
-      await _writer.enqueueSnapshotOnce(_host.snapshot);
+      await _writer.enqueueSnapshotOnce(_host.uploadSnapshot);
       await _writer.appendPending();
       await _scanPeers();
     });

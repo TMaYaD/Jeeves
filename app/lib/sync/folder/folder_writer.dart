@@ -86,8 +86,9 @@ class FolderWriter {
   }
 
   /// Turn the merged state into ops once per binding, in one transaction with
-  /// the marker that says it was done. A deleted entity goes as its deletion
-  /// alone.
+  /// the marker that says it was done. [snapshot] is the host's upload read, so
+  /// no value older than an entity's deletion is in it: the folder is not
+  /// encrypted.
   Future<void> enqueueSnapshotOnce(Stream<Change> Function() snapshot) async {
     if ((await _binding()).snapshotEnqueued) return;
     final entries = await snapshot().toList();
@@ -98,24 +99,12 @@ class FolderWriter {
       final state = await _AuthorState.load(this);
       if (state.snapshotEnqueued) return;
       for (final change in entries) {
-        await _enqueue(
-            state, _withoutDeletedValues(change), 'snapshot:$memberId:${state.nextAuthorSeq}');
+        await _enqueue(state, change, 'snapshot:$memberId:${state.nextAuthorSeq}');
       }
       state.snapshotEnqueued = true;
       await state.save(this);
     });
   }
-
-  /// The host's snapshot holds every value of a deleted entity, and the folder
-  /// is not encrypted, so only the deletion is uploaded. A peer that holds the
-  /// entity needs nothing else: it finds the row from its own merged state.
-  static Change _withoutDeletedValues(Change change) => change.tombstone == null
-      ? change
-      : Change(
-          collection: change.collection,
-          entityId: change.entityId,
-          tombstone: change.tombstone,
-        );
 
   Future<void> _enqueue(_AuthorState state, Change change, String opName) async {
     final opId = const Uuid().v5(folderId, opName);
