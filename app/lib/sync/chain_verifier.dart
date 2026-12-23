@@ -160,7 +160,14 @@ enum IntegrityAlarmKind {
   /// append refuses rather than overwrites, because the log is evidence and
   /// evidence is not edited. The op is skipped and this accusation raised, so one
   /// poisoned position cannot stall the rest of a pull.
-  authorChainSlotCollision('author_chain_slot_collision');
+  authorChainSlotCollision('author_chain_slot_collision'),
+
+  /// A segment in an op-log folder is shorter than a writer or reader already
+  /// went, or has gone: the file syncer rolled it back, or something replaced it.
+  /// Detected against the device's own record of the file (its own segment) or
+  /// the reader's cursor (a paired device's); resolves when the file is whole
+  /// again.
+  segmentRolledBack('segment_rolled_back');
 
   const IntegrityAlarmKind(this.code);
 

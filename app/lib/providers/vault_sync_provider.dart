@@ -29,6 +29,7 @@ import '../sync/vault/android_vault_folder.dart';
 import '../sync/vault/vault_folder.dart';
 import '../sync/vault/vault_folder_factory.dart';
 import '../sync/vault/vault_plugin.dart';
+import 'folder_sync_provider.dart';
 import 'sync_stack_provider.dart';
 
 /// The device-local key of the vault's folder reference.
@@ -202,6 +203,11 @@ final vaultPluginProvider = FutureProvider<VaultPlugin?>((ref) async {
 
   final reference = await ref.watch(vaultFolderProvider.future);
   if (reference == null) return null; // no folder: the vault is off
+  if (stopped) return null;
+
+  // One plugin at a time (#914): while folder sync is on, the vault does not
+  // attach.
+  if (await ref.watch(folderBindingActiveProvider.future)) return null;
   if (stopped) return null;
 
   final host = await ref.watch(syncHostProvider.future);

@@ -20,6 +20,7 @@ import '../../providers/device_names_provider.dart';
 import '../../providers/dev_options_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/focus_settings_provider.dart';
+import '../../providers/folder_sync_provider.dart';
 import '../../providers/notification_permission_provider.dart';
 import '../../providers/periodic_review_provider.dart';
 import '../../providers/periodic_review_settings_provider.dart';
@@ -30,6 +31,7 @@ import '../../services/export_service.dart';
 import '../../sync/device_names.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../enrolment/enrolment_ceremony_screen.dart';
+import '../folder_sync/folder_sync_screen.dart';
 import '../tag_management/tag_management_screen.dart';
 import '../time_window_management/time_window_management_screen.dart';
 import 'system_trust_section.dart';
@@ -93,6 +95,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           final vaultSetting = ref.watch(vaultFolderProvider);
           final vaultOn = vaultSetting.asData?.value != null;
           final vaultKnown = vaultSetting.asData != null;
+          // Folder sync is the other plugin: one at a time (#914). While it is on
+          // the vault's offer and the account's offer are both withdrawn, and
+          // while the vault is on it is not offered.
+          final folderPlatformAvailable = ref.watch(folderPlatformProvider).isAvailable;
+          // The binding is read only where folder sync can exist at all. Until
+          // it is read the answer is not known, as the vault's setting is not.
+          final bindingState = ref.watch(folderBindingActiveProvider);
+          // A device that has ever set up sync with an account is not offered
+          // a folder, and nor is one where that is not known yet.
+          final enrolledState = ref.watch(deviceHasEnrolledProvider);
+          final folderOffer = folderSyncOfferFor(
+            gate: gate,
+            platformAvailable: folderPlatformAvailable,
+            folderOn: folderPlatformAvailable && (bindingState.asData?.value ?? false),
+            neverEnrolled: enrolledState.asData?.value == false,
+            vaultKnown: vaultKnown && (!folderPlatformAvailable || bindingState.hasValue),
+            vaultOn: vaultOn,
+          );
+          final folderOn = folderOffer == FolderSyncOffer.manage;
+          // The competing activations (vault folder, sign-in) are offered only
+          // once the binding has been read and found inactive where folder sync
+          // can exist. Loading or an error is not "off": an active binding whose
+          // read is pending must not let the person start the other plugin.
+          final competingOffersAllowed = !folderOn &&
+              (!folderPlatformAvailable ||
+                  (bindingState.asData != null && !bindingState.asData!.value));
           return ListView(
         children: [
           const SystemTrustSection(),
@@ -123,13 +151,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // The vault: one plugin at a time (#914). It is offered where the op
           // log's own door is not — a device that has not enrolled for the op
           // log — and it is not offered where there is no folder to pick.
-          ..._vaultRows(
-            context,
-            ref,
-            gate,
-            vaultSetting,
-          ),
-          if (!isAuthenticated) ...[
+          if (competingOffersAllowed)
+            ..._vaultRows(
+              context,
+              ref,
+              gate,
+              vaultSetting,
+            ),
+          if (folderOffer != FolderSyncOffer.none) _folderSyncTile(context, folderOffer),
+          if (!isAuthenticated && competingOffersAllowed) ...[
             ListTile(
               key: const Key('sign_in_to_sync_tile'),
               leading: const Icon(Icons.cloud_upload_outlined,
@@ -147,7 +177,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               onTap: () => context.push('/login'),
             ),
-          ] else ...[
+          ] else if (isAuthenticated) ...[
             // The only door into the enrolment ceremony. `push`, not `go`: the
             // user is choosing to look at it and must be able to back out with
             // the app bar's own arrow.
@@ -512,6 +542,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           color: Color(0xFF9CA3AF),
         ),
       ),
+    );
+  }
+
+  /// The row for sync through a folder of files: the offer, or the way back into
+  /// the screen where it is turned off.
+  Widget _folderSyncTile(BuildContext context, FolderSyncOffer offer) {
+    final on = offer == FolderSyncOffer.manage;
+    return ListTile(
+      key: const Key('folder_sync_tile'),
+      leading: const Icon(Icons.folder_shared_outlined, color: Color(0xFF2563EB)),
+      title: Text(
+        on ? 'Folder sync is on' : 'Sync through a folder',
+        style: const TextStyle(
+          fontWeight: FontWeight.w500,
+          color: Color(0xFF2563EB),
+        ),
+      ),
+      subtitle: Text(
+        on
+            ? 'Pair other devices, or turn it off.'
+            : 'Use a folder your file sync app carries. No account or server '
+                'needed.',
+        style: const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+      ),
+      onTap: () => context.push(FolderSyncScreen.routePath),
     );
   }
 

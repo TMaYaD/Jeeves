@@ -213,6 +213,7 @@ const List<IntegrityAlarmKind> _kindsThatNeverNameADevice = [
   IntegrityAlarmKind.ownWritesRollback,
   IntegrityAlarmKind.ownWriteRefusedPermanently,
   IntegrityAlarmKind.ownWritesDivergence,
+  IntegrityAlarmKind.segmentRolledBack,
   IntegrityAlarmKind.controlChainFork,
   IntegrityAlarmKind.epochKeySetUnpublishable,
 ];
