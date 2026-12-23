@@ -90,5 +90,18 @@ void main() {
       expect(find.byKey(exportTile), findsOneWidget);
       expect(find.text('DEVELOPER OPTIONS'), findsOneWidget);
     });
+
+    testWidgets('the Outcome suggestion check is hidden until unlocked',
+        (tester) async {
+      const checkTile = Key('outcome_suggestion_check_tile');
+      await _pumpSettings(tester);
+      expect(find.byKey(checkTile), findsNothing);
+
+      await _tapJeeves(tester, 7);
+
+      await tester.scrollUntilVisible(find.byKey(checkTile), 200);
+      expect(find.byKey(checkTile), findsOneWidget);
+      expect(find.text('Check Outcome suggestions'), findsOneWidget);
+    });
   });
 }
