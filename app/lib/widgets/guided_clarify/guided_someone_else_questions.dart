@@ -53,6 +53,9 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
   // Bumped with every check, so a read a later check has superseded cannot
   // drop a Person chosen since.
   int _existenceCheck = 0;
+  // Set when the user answers: no check started after that may edit the
+  // question, whose answer the parent already holds.
+  bool _answered = false;
 
   @override
   void initState() {
@@ -72,7 +75,11 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
   /// Filing refuses an id that is no longer a Person's row, and a Person who
   /// is gone is no longer listed, so a choice holding one can neither be
   /// filed nor unticked here.
+  ///
+  /// Nothing starts once the user has answered: the question is on its way
+  /// out, and its answer is already the parent's.
   Future<void> _checkExistingPeople() async {
+    if (_answered) return;
     final check = ++_existenceCheck;
     final checked = _selected.toSet();
     if (checked.isEmpty) return;
@@ -143,8 +150,9 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
     );
   }
 
-  /// Hands the answer on, and stops a check still in flight from editing the
-  /// question being left.
+  /// Hands the answer on, and stops any check from editing the question
+  /// being left — one still in flight, or one that starts before the next
+  /// frame has replaced the question.
   ///
   /// A read that lands after Continue belongs to a question the user has
   /// already answered: dropping a Person from it would empty the choice the
@@ -152,6 +160,7 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
   /// nobody. Filing refuses a Person who is gone, and Back offers this
   /// question again with the choice still on show.
   void _continue() {
+    _answered = true;
     _existenceCheck++;
     widget.onContinue(
       widget.answers.copyWith(

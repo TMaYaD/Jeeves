@@ -32,6 +32,10 @@ class _GatedTagDao extends TagDao {
 
   Completer<void>? _held;
   Completer<void>? _arrived;
+  bool _started = false;
+
+  /// Whether a held read has reached the store.
+  bool get readStarted => _started;
 
   /// Holds every following read of the Person rows until [release].
   void hold() {
@@ -52,6 +56,7 @@ class _GatedTagDao extends TagDao {
   Future<List<Tag>> getTagsByIds(Set<String> ids) async {
     final held = _held;
     if (held != null) {
+      _started = true;
       final arrived = _arrived;
       if (arrived != null && !arrived.isCompleted) arrived.complete();
       await held.future;
@@ -262,6 +267,53 @@ void main() {
     final state = await leave(tester);
     expect(state.current, GuidedQuestion.followUp);
     expect(state.answers.personTagIds, [sam, bob]);
+  });
+
+  testWidgets(
+      'a check that starts after Continue leaves the answered question alone',
+      (tester) async {
+    final gated = _GatedDatabase(NativeDatabase.memory());
+    addTearDown(() => gated.close());
+    final gate = gated.tagDao as _GatedTagDao;
+    final sam = await gated.tagDao.createPersonTag('Sam', 'local');
+    await mountAtWho(tester, store: gated);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+    await _settle(tester);
+
+    // The user answers. The frame that replaces the question with the next
+    // one is not built yet, so the question is still mounted.
+    gate.hold();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+
+    // Sam's row goes in that frame, as sync would do it. The notification
+    // reaches the question that is still showing, and the check it starts is
+    // held open at the store, then lands — all before the next frame.
+    await tester.runAsync(() => gated.tagDao.deleteTag(sam));
+    for (var i = 0; i < 40 && !gate.readStarted; i++) {
+      await tester.idle();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)));
+    }
+    await tester.runAsync(() async {
+      gate.release();
+      await pumpEventQueue();
+    });
+    for (var i = 0; i < 5; i++) {
+      await tester.idle();
+    }
+    await tester.pump();
+    expect(find.text('When do you want to follow up?'), findsOneWidget);
+
+    // The answer the user gave stands. A check that began after Continue
+    // belongs to a question the user has answered as surely as one that was
+    // in flight when they tapped it: dropping a Person from it would empty
+    // the choice the draft carries into filing, and route the Outcome to
+    // Waiting For on nobody. Filing refuses a Person who is gone, and Back
+    // offers this question again with the choice still on show.
+    final state = await leave(tester);
+    expect(state.current, GuidedQuestion.followUp);
+    expect(state.answers.personTagIds, [sam]);
   });
 
   testWidgets('Back to Who? drops a chosen Person whose row is gone', (
