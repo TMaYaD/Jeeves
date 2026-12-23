@@ -7,6 +7,7 @@ import '../../models/estimate_accuracy.dart';
 import '../../models/follow_up_change.dart';
 import '../../models/intent.dart';
 import '../../models/outcome_priority.dart';
+import '../../models/outcome_title_match.dart';
 import '../../models/time_choice.dart';
 import '../../models/time_context.dart';
 import '../../models/routing_kind.dart';
@@ -1331,11 +1332,19 @@ AND ${nextPersonArmSql('todos')}''';
   /// offers the same rows in the same order; [limit] keeps the suggestion list
   /// short enough to scan.
   ///
+  /// The case is folded the way the app folds it everywhere else, by
+  /// [outcomeTitleMatches] — the same rule Daily Planning and Add to Today's
+  /// Plan match by, so a title one of them finds is a title this finds.
+  /// SQLite folds the case of ASCII letters only, so the candidates are
+  /// fetched with [_titleLikePattern] and the match is decided here.
+  ///
   /// [excludedIds] are Outcomes the caller will not accept — the ones the
   /// Capture already claims. They are excluded **in the query**, before
   /// [limit] applies: excluding them afterwards would let a handful of
   /// already-claimed rows fill the whole page and hide every eligible match
-  /// behind them.
+  /// behind them. [limit] is applied here too, after the candidates are
+  /// decided — the pattern also fetches titles that are not matches, and a
+  /// cap in the query would spend the page on those.
   Future<List<Todo>> searchOutcomesByTitle(
     String query, {
     int limit = 8,
@@ -1343,10 +1352,6 @@ AND ${nextPersonArmSql('todos')}''';
   }) {
     final term = query.trim();
     if (term.isEmpty) return Future.value(const []);
-    // Escape the LIKE wildcards so a user typing `%` or `_` searches for that
-    // character rather than matching everything.
-    final escaped =
-        term.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
     final excluded = excludedIds.toList(growable: false);
     final exclusionClause = excluded.isEmpty
         ? ''
@@ -1357,15 +1362,19 @@ AND ${nextPersonArmSql('todos')}''';
       'AND todos.done_at IS NULL '
       "AND (todos.intent IS NULL OR todos.intent != 'trash') "
       '$exclusionClause'
-      'ORDER BY todos.title '
-      'LIMIT ?',
+      'ORDER BY todos.title',
       variables: [
-        Variable('%$escaped%'),
+        Variable(_titleLikePattern(term)),
         for (final id in excluded) Variable<String>(id),
-        Variable<int>(limit),
       ],
       readsFrom: {todos, actions},
-    ).get().then((rows) => rows.map((r) => todos.map(r.data)).toList());
+    ).get().then(
+          (rows) => rows
+              .map((r) => todos.map(r.data))
+              .where((t) => outcomeTitleMatches(t.title, term))
+              .take(limit)
+              .toList(),
+        );
   }
 
   /// The open Outcome whose title is exactly [title] — ignoring case and outer
@@ -1415,6 +1424,10 @@ AND ${nextPersonArmSql('todos')}''';
   }
 
   /// The LIKE pattern that finds the titles [term] can be the same title as.
+  ///
+  /// Both title lookups fetch their candidates with it: [openOutcomeTitled],
+  /// which then asks for the exact title, and [searchOutcomesByTitle], which
+  /// then asks for the titles that contain the term.
   ///
   /// SQLite's LIKE folds the case of ASCII letters and matches `%` and `_`
   /// as wildcards, so the pattern keeps the ASCII letters as they are, stands

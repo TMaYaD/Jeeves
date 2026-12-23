@@ -221,7 +221,6 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final loc = MaterialLocalizations.of(context);
     final folderAndLabels = _tags.map((t) => t.name).join(', ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -233,29 +232,37 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
         _row(
           'guided_row_priority',
           'Priority',
-          _answers.priority?.label,
-          widget.busy ? null : _pickPriority,
+          value: _answers.priority?.label,
+          onTap: widget.busy ? null : _pickPriority,
         ),
         _row(
           'guided_row_due',
           'Due date',
-          _answers.dueDate == null
-              ? null
-              : loc.formatMediumDate(_answers.dueDate!),
-          widget.busy ? null : _pickDueDate,
+          onTap: widget.busy ? null : _pickDueDate,
+          // The shared DUE DATE field, as the clarify card and the New
+          // Outcome form draw it: the date in the shared format, and a ×
+          // that clears it.
+          below: ClarifyDueDateField(
+            dueDate: _answers.dueDate,
+            onPick: _pickDueDate,
+            onClear: () => widget.onChanged(_answers.copyWith(dueDate: null)),
+            enabled: !widget.busy,
+          ),
         ),
         _row(
           'guided_row_folder_labels',
           'Folder and Labels',
-          folderAndLabels.isEmpty ? null : folderAndLabels,
-          _seeded && !widget.busy ? _pickFolderAndLabels : null,
+          value: folderAndLabels.isEmpty ? null : folderAndLabels,
+          onTap: _seeded && !widget.busy ? _pickFolderAndLabels : null,
         ),
         if (widget.toSomeday && _sublists.isNotEmpty)
           _row(
             'guided_row_sublist',
             'Sublist',
-            _answers.sublist == null ? null : _sublistLabel(_answers.sublist!),
-            widget.busy ? null : _pickSublist,
+            value: _answers.sublist == null
+                ? null
+                : _sublistLabel(_answers.sublist!),
+            onTap: widget.busy ? null : _pickSublist,
           ),
         const SizedBox(height: 16),
         FilledButton.icon(
@@ -268,7 +275,19 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
     );
   }
 
-  Widget _row(String key, String label, String? value, VoidCallback? onTap) {
+  /// One optional row of S14.
+  ///
+  /// The row shows [value] at its end, or `Add` while none is set. A row
+  /// that draws a control of its own passes it as [below] instead, and the
+  /// control sits under the label: at a phone's width a control at the row's
+  /// end leaves the label no room.
+  Widget _row(
+    String key,
+    String label, {
+    String? value,
+    Widget? below,
+    VoidCallback? onTap,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -278,7 +297,8 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
           key: Key(key),
           leading: Icon(_rowIcon(label)),
           title: Text(label),
-          trailing: Text(value ?? 'Add'),
+          subtitle: below,
+          trailing: below == null ? Text(value ?? 'Add') : null,
           onTap: onTap,
         ),
       ),

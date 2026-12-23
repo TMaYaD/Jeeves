@@ -475,5 +475,61 @@ void main() {
 
       expect([for (final t in found) t.id], ['o1']);
     });
+
+    test('matches a title whose case differs outside ASCII', () async {
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: 'Über receipts', userId: _userId);
+
+      expect(
+        [for (final t in await db.todoDao.searchOutcomesByTitle('über')) t.id],
+        ['o1'],
+      );
+      expect(
+        [for (final t in await db.todoDao.searchOutcomesByTitle('ÜBER')) t.id],
+        ['o1'],
+      );
+    });
+
+    test('matches a title that starts with the Kelvin sign', () async {
+      await db.todoDao
+          .insertOutcome(id: 'o1', title: '\u{212A}elvin', userId: _userId);
+
+      final found = await db.todoDao.searchOutcomesByTitle('kelvin');
+
+      expect([for (final t in found) t.id], ['o1']);
+    });
+
+    test('keeps a match the candidate pattern only fetched by accident',
+        () async {
+      // The pattern for 'über' stands a wildcard in for every character
+      // SQLite cannot fold, so it fetches these nine 'Aber' titles too. They
+      // sort before the match, so a cap applied to the fetched page would
+      // spend the whole page on them and drop the Outcome the user typed for.
+      for (var i = 1; i <= 9; i++) {
+        await db.todoDao
+            .insertOutcome(id: 'aber$i', title: 'Aber $i', userId: _userId);
+      }
+      await db.todoDao
+          .insertOutcome(id: 'ueber', title: 'Über receipts', userId: _userId);
+
+      final found = await db.todoDao.searchOutcomesByTitle('über');
+
+      expect([for (final t in found) t.id], ['ueber']);
+    });
+
+    test('returns at most eight matches, in title order', () async {
+      for (var i = 1; i <= 9; i++) {
+        await db.todoDao
+            .insertOutcome(id: 'r$i', title: 'Report $i', userId: _userId);
+      }
+
+      final found = await db.todoDao.searchOutcomesByTitle('report');
+
+      expect(
+        [for (final t in found) t.title],
+        ['Report 1', 'Report 2', 'Report 3', 'Report 4', 'Report 5',
+          'Report 6', 'Report 7', 'Report 8'],
+      );
+    });
   });
 }

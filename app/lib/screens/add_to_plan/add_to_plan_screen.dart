@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/new_outcome_draft.dart';
+import '../../models/outcome_title_match.dart';
 import '../../models/plan_capacity.dart';
 import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
@@ -52,7 +53,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     super.dispose();
   }
 
-  bool _matches(Todo t) => t.title.toLowerCase().contains(_query);
+  bool _matches(Todo t) => outcomeTitleMatches(t.title, _query);
 
   void _toggle(String id) {
     setState(() {
@@ -240,9 +241,6 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final filteredOffNextPool =
         ref.watch(addToPlanFilteredOffNextPoolProvider).value ?? const <Todo>[];
     final searching = _query.isNotEmpty;
-    // The term as the user typed it: trimmed, and with its case kept. The
-    // search query is lowercased, so it cannot carry the label.
-    final searchTerm = _searchController.text.trim();
     final nextRows = filteredNextPool
         .where((t) =>
             !planIds.contains(t.id) &&
@@ -355,7 +353,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     Widget createRow(FocusSession session) {
       return OutcomeRow(
         key: const Key('add_to_plan_create_row'),
-        title: 'Create "$searchTerm"',
+        title: 'Create "$_query"',
         priority: null,
         framed: true,
         borderColor: const Color(0xFF2563EB),
@@ -408,8 +406,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                     key: const Key('add_to_plan_search'),
                     controller: _searchController,
                     textInputAction: TextInputAction.search,
-                    onChanged: (v) =>
-                        setState(() => _query = v.trim().toLowerCase()),
+                    onChanged: (v) => setState(() => _query = v.trim()),
                     decoration: const InputDecoration(
                       hintText: 'Search tasks',
                       prefixIcon: Icon(Icons.search, size: 20),

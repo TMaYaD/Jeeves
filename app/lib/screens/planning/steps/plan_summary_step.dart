@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../models/outcome_title_match.dart';
 import '../../../providers/focus_session_planning_provider.dart';
 import '../../../providers/focus_session_planning_settings_provider.dart';
 import '../../../providers/place_gate_provider.dart';
@@ -27,9 +28,9 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
   final Set<String> _selectedIds = {};
   final TextEditingController _searchController = TextEditingController();
 
-  /// Trimmed, lower-cased search text. Lives in widget state: the query
-  /// belongs to this visit of the step.
-  String get _query => _searchController.text.trim().toLowerCase();
+  /// Trimmed search text. Lives in widget state: the query belongs to this
+  /// visit of the step.
+  String get _query => _searchController.text.trim();
 
   @override
   void dispose() {
@@ -37,7 +38,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
     super.dispose();
   }
 
-  bool _matchesQuery(Todo t) => t.title.toLowerCase().contains(_query);
+  bool _matchesQuery(Todo t) => outcomeTitleMatches(t.title, _query);
 
   void _toggleSelection(String id) {
     setState(() {
