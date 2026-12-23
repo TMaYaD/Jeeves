@@ -97,20 +97,6 @@ final followUpDayProvider = Provider<DateTime>((ref) {
 DateTime localDayOf(DateTime instant) =>
     DateTime(instant.year, instant.month, instant.day);
 
-/// Outcome ids whose current Action's TimeContext is not satisfied right now.
-/// The Next List and Add to Plan hide these; every other surface ignores this
-/// set (the Outcome stays on Next, only the surfaces hide it).
-final outsideTimeContextOutcomeIdsProvider = Provider<Set<String>>((ref) {
-  ref.watch(timeContextBoundaryTickProvider);
-  final now = ref.watch(clockProvider)();
-  final contexts =
-      ref.watch(currentTimeContextsProvider).value ?? const {};
-  return {
-    for (final e in contexts.entries)
-      if (!e.value.isSatisfiedAt(now)) e.key,
-  };
-});
-
 /// Converts time-named context tags into TimeContexts, once per store, until a
 /// device-local completion marker exists (issue #238). Eagerly watched from
 /// `main.dart`.

@@ -176,6 +176,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     appRouter.go('/inbox/clarify');
+    // `appRouter` is the app's one global router, so where this file leaves
+    // it is where the next file in the same process starts — and a bundle
+    // runs many files in one process (`test/bundle/test_file.dart` puts back
+    // only what it knows about). A file that mounts the app afterwards would
+    // open on this flow instead of the home route. So the home route is put
+    // back when the test ends, whatever happens to the test.
+    addTearDown(() => appRouter.go('/inbox'));
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,

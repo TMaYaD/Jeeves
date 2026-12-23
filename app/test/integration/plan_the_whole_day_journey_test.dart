@@ -26,6 +26,7 @@ import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/place_hours_provider.dart';
 import 'package:jeeves/providers/shutdown_settings_provider.dart';
 import 'package:jeeves/providers/time_context_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -231,7 +232,7 @@ void main() {
     );
     // A provider that watches a stream is recomputed on the next read once
     // the stream has delivered, so the rule sees the windows.
-    container.read(plannedDayTimeProvider);
+    container.read(timeGateProvider(TimeGateMode.plannedDay));
   }
 
   /// The Up Next Outcome ids, once the planned-day rule has been applied.
@@ -249,12 +250,12 @@ void main() {
     await awaitContextsLoaded();
 
     final planned = await eventually(
-      plannedDayTimeProvider,
+      timeGateProvider(TimeGateMode.plannedDay),
       (v) => v.opensLaterAt.containsKey('later'),
     );
     expect(planned.opensLaterAt['later'], DateTime(2026, 11, 23, 11));
     expect(planned.opensLaterAt.keys.toSet(), {'later'});
-    expect(planned.notInPlannedDay, {'wednesday', 'late', 'closed'});
+    expect(planned.notOpenOutcomeIds, {'wednesday', 'late', 'closed'});
 
     expect(await settledUpNextIds(), {'later', 'plain'});
 
@@ -314,21 +315,21 @@ void main() {
     // ends at 18:00, so a time that opens at 19:00 does not open in it.
     clock = () => DateTime(2026, 11, 23, 17, 59, 59, 500);
     await awaitContextsLoaded();
-    container.read(plannedDayTimeProvider);
+    container.read(timeGateProvider(TimeGateMode.plannedDay));
 
-    final before = container.read(plannedDayTimeProvider);
-    expect(before.notInPlannedDay, {'late'});
+    final before = container.read(timeGateProvider(TimeGateMode.plannedDay));
+    expect(before.notOpenOutcomeIds, {'late'});
     expect(before.opensLaterAt, isEmpty);
 
     // The Evening Shutdown time passes: the day being planned runs on to the
     // next midnight, and the time opens inside it.
     clock = () => DateTime(2026, 11, 23, 18, 0, 0, 10);
     final after = await eventually(
-      plannedDayTimeProvider,
+      timeGateProvider(TimeGateMode.plannedDay),
       (v) => v.opensLaterAt.containsKey('late'),
     );
     expect(after.opensLaterAt['late'], DateTime(2026, 11, 23, 19));
-    expect(after.notInPlannedDay, isEmpty);
+    expect(after.notOpenOutcomeIds, isEmpty);
   });
 
   test('an Outcome with no time is in Up Next with no mark', () async {
@@ -336,7 +337,7 @@ void main() {
     await awaitContextsLoaded();
 
     final planned = await eventually(
-      plannedDayTimeProvider,
+      timeGateProvider(TimeGateMode.plannedDay),
       (v) => v.opensLaterAt.containsKey('later'),
     );
     expect(planned.opensLaterAt.containsKey('plain'), isFalse);
@@ -372,12 +373,12 @@ void main() {
       await awaitWindowsLoaded();
 
       final planned = await eventually(
-        plannedDayTimeProvider,
+        timeGateProvider(TimeGateMode.plannedDay),
         (v) => v.opensLaterAt.containsKey('later'),
       );
       expect(planned.opensLaterAt['later'], DateTime(2026, 11, 23, 11));
       expect(planned.opensLaterAt.keys.toSet(), {'later'});
-      expect(planned.notInPlannedDay, isEmpty);
+      expect(planned.notOpenOutcomeIds, isEmpty);
 
       expect(await upNextIds((ids) => ids.contains('later')), {'later', 'plain'});
 
@@ -394,10 +395,10 @@ void main() {
       await awaitWindowsLoaded();
 
       final planned = await eventually(
-        plannedDayTimeProvider,
-        (v) => v.notInPlannedDay.contains('wednesday'),
+        timeGateProvider(TimeGateMode.plannedDay),
+        (v) => v.notOpenOutcomeIds.contains('wednesday'),
       );
-      expect(planned.notInPlannedDay, {'wednesday'});
+      expect(planned.notOpenOutcomeIds, {'wednesday'});
       expect(planned.opensLaterAt, isEmpty);
 
       expect(await upNextIds((ids) => !ids.contains('wednesday')), {'plain'});
@@ -421,10 +422,10 @@ void main() {
       await awaitWindowsLoaded();
 
       final planned = await eventually(
-        plannedDayTimeProvider,
-        (v) => v.notInPlannedDay.contains('night'),
+        timeGateProvider(TimeGateMode.plannedDay),
+        (v) => v.notOpenOutcomeIds.contains('night'),
       );
-      expect(planned.notInPlannedDay, {'night'});
+      expect(planned.notOpenOutcomeIds, {'night'});
       expect(planned.opensLaterAt, isEmpty);
 
       expect(await upNextIds((ids) => !ids.contains('night')), {'plain'});
@@ -448,8 +449,8 @@ void main() {
         DateTime(2026, 11, 24, 18),
       );
 
-      final planned = container.read(plannedDayTimeProvider);
-      expect(planned.notInPlannedDay, isEmpty);
+      final planned = container.read(timeGateProvider(TimeGateMode.plannedDay));
+      expect(planned.notOpenOutcomeIds, isEmpty);
       expect(planned.opensLaterAt, isEmpty);
 
       expect(await upNextIds((ids) => ids.contains('night')), {'night', 'plain'});
@@ -465,7 +466,7 @@ void main() {
       await awaitWindowsLoaded();
 
       final before = await eventually(
-        plannedDayTimeProvider,
+        timeGateProvider(TimeGateMode.plannedDay),
         (v) => v.opensLaterAt.containsKey('later'),
       );
       expect(before.opensLaterAt['later'], DateTime(2026, 11, 23, 11));
@@ -478,11 +479,11 @@ void main() {
       );
 
       final after = await eventually(
-        plannedDayTimeProvider,
+        timeGateProvider(TimeGateMode.plannedDay),
         (v) => !v.opensLaterAt.containsKey('later'),
       );
       expect(after.opensLaterAt.containsKey('later'), isFalse);
-      expect(after.notInPlannedDay.contains('later'), isFalse);
+      expect(after.notOpenOutcomeIds.contains('later'), isFalse);
 
       expect(await upNextIds((ids) => ids.contains('later')), {'later', 'plain'});
     });
@@ -533,7 +534,7 @@ void main() {
         currentPlaceHoursProvider,
         (v) => v.isNotEmpty,
       );
-      container.read(plannedDayTimeProvider);
+      container.read(timeGateProvider(TimeGateMode.plannedDay));
     }
 
     test('a Place that opens later today is in Up Next, marked', () async {
@@ -545,12 +546,12 @@ void main() {
       await awaitPlaceHoursLoaded();
 
       final planned = await eventually(
-        plannedDayTimeProvider,
+        timeGateProvider(TimeGateMode.plannedDay),
         (v) => v.opensLaterAt.containsKey('errand'),
       );
       expect(planned.opensLaterAt['errand'], DateTime(2026, 11, 23, 11));
       expect(planned.opensLaterAt.keys.toSet(), {'errand'});
-      expect(planned.notInPlannedDay, isEmpty);
+      expect(planned.notOpenOutcomeIds, isEmpty);
 
       expect(await upNextIds((ids) => ids.contains('errand')), {'errand', 'plain'});
     });
@@ -567,10 +568,10 @@ void main() {
       await awaitPlaceHoursLoaded();
 
       final planned = await eventually(
-        plannedDayTimeProvider,
-        (v) => v.notInPlannedDay.contains('errand'),
+        timeGateProvider(TimeGateMode.plannedDay),
+        (v) => v.notOpenOutcomeIds.contains('errand'),
       );
-      expect(planned.notInPlannedDay, {'errand'});
+      expect(planned.notOpenOutcomeIds, {'errand'});
       expect(planned.opensLaterAt, isEmpty);
 
       expect(await upNextIds((ids) => !ids.contains('errand')), {'plain'});
@@ -600,11 +601,11 @@ void main() {
       await awaitWindowsLoaded();
 
       final planned = await eventually(
-        plannedDayTimeProvider,
+        timeGateProvider(TimeGateMode.plannedDay),
         (v) => v.opensLaterAt.containsKey('errand'),
       );
       expect(planned.opensLaterAt['errand'], DateTime(2026, 11, 28, 9));
-      expect(planned.notInPlannedDay, isEmpty);
+      expect(planned.notOpenOutcomeIds, isEmpty);
 
       expect(await upNextIds((ids) => ids.contains('errand')), {'errand', 'plain'});
     });
@@ -624,10 +625,10 @@ void main() {
       await awaitWindowsLoaded();
 
       final planned = await eventually(
-        plannedDayTimeProvider,
-        (v) => v.notInPlannedDay.contains('errand'),
+        timeGateProvider(TimeGateMode.plannedDay),
+        (v) => v.notOpenOutcomeIds.contains('errand'),
       );
-      expect(planned.notInPlannedDay, {'errand'});
+      expect(planned.notOpenOutcomeIds, {'errand'});
       expect(planned.opensLaterAt, isEmpty);
     });
 
@@ -643,10 +644,10 @@ void main() {
       await awaitPlaceHoursLoaded();
 
       final planned = await eventually(
-        plannedDayTimeProvider,
-        (v) => v.notInPlannedDay.contains('shut'),
+        timeGateProvider(TimeGateMode.plannedDay),
+        (v) => v.notOpenOutcomeIds.contains('shut'),
       );
-      expect(planned.notInPlannedDay, {'shut'});
+      expect(planned.notOpenOutcomeIds, {'shut'});
       expect(planned.opensLaterAt, isEmpty);
 
       expect(await upNextIds((ids) => ids.contains('errand')), {'errand'});
@@ -678,7 +679,7 @@ void main() {
         dayEnd: DateTime.utc(2026, 11, 22, 23, 59),
       );
 
-      expect(result.notInPlannedDay, isEmpty);
+      expect(result.notOpenOutcomeIds, isEmpty);
       final opens = result.opensLaterAt['errand'];
       expect(opens, isNotNull);
       expect(opens!.isAtSameMomentAs(DateTime.utc(2026, 11, 22, 22)), isTrue);
@@ -712,7 +713,7 @@ void main() {
         dayEnd: DateTime(2026, 11, 23, 18),
       );
 
-      expect(result.notInPlannedDay, isEmpty);
+      expect(result.notOpenOutcomeIds, isEmpty);
       expect(result.opensLaterAt, isEmpty);
     });
   });
