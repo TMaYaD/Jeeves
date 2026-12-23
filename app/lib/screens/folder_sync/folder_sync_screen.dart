@@ -23,7 +23,8 @@ const String folderNotEncryptedWarning =
     'Jeeves does not encrypt this folder. Anyone who can open it can read your '
     'tasks and notes: other apps with storage access, the company that runs your '
     'file sync service, or anyone who gets a copy. Jeeves can tell if someone '
-    'changes them, but cannot stop them reading them.';
+    'changes them, but cannot stop them reading them. Things you delete later '
+    'stay readable in its files.';
 
 const String folderTurnOffNotice =
     'The files already in the folder stay there, and on every device your file '

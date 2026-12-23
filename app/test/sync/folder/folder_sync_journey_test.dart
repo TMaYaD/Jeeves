@@ -13,6 +13,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/folder/folder_metadata.dart';
+import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/sync_database.dart';
@@ -60,6 +61,68 @@ Future<void> _exchange(FolderDevice a, FolderDevice b) async {
 }
 
 void main() {
+  group('a deleted entity is uploaded as its deletion alone', () {
+    test('turning folder sync on writes none of the text of what was deleted', () async {
+      final directory = Directory.systemTemp.createTempSync('folder-sync-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final a = await FolderDevice.open('a', directory);
+      addTearDown(a.close);
+      final dao = a.device.domain;
+      await dao.todoDao.insertOutcome(
+          id: _outcomeA, title: 'Pawn the heirloom', notes: 'combination 4471', userId: _userId);
+      final tagId = await dao.tagDao.findOrCreateTag('secret-errand', 'context', _userId);
+      await dao.tagDao.assignTag(_outcomeA, tagId, _userId);
+      a.device.wall.advance();
+      await dao.todoDao.deleteOutcome(_outcomeA);
+      await dao.tagDao.deleteTag(tagId);
+
+      await a.bind();
+      await a.attach();
+      await a.host.deliverAll();
+
+      final written = snapshotOps(directory).values.map(latin1.decode).join();
+      expect(written, contains(_outcomeA), reason: 'the deletion itself is uploaded');
+      expect(written, isNot(contains('Pawn the heirloom')));
+      expect(written, isNot(contains('combination 4471')));
+      expect(written, isNot(contains('secret-errand')));
+    });
+
+    test('a peer that already holds them still applies the deletions', () async {
+      final (:directory, :a, :b) = await _pair();
+      final dao = a.device.domain;
+      await dao.todoDao.insertOutcome(id: _outcomeA, title: 'To delete', userId: _userId);
+      await dao.todoDao.insertOutcome(id: _outcomeB, title: 'To unlabel', userId: _userId);
+      final tagId = await dao.tagDao.findOrCreateTag('errand', 'context', _userId);
+      await dao.tagDao.assignTag(_outcomeA, tagId, _userId);
+      await dao.tagDao.assignTag(_outcomeB, tagId, _userId);
+      await _exchange(a, b);
+      Future<List<Object?>> linked() async => [
+            for (final row in await b.device.domain
+                .customSelect('SELECT todo_id FROM todo_tags ORDER BY todo_id')
+                .get())
+              row.data['todo_id'],
+          ];
+      expect(await linked(), [_outcomeA, _outcomeB]);
+
+      // A turns folder sync off, deletes, and turns it on again: what it
+      // uploads then is its merged state.
+      await a.host.detach(opLogFolderPluginId, forgetCursor: true);
+      await a.setup.unbind(a.folderId);
+      a.device.wall.advance();
+      await dao.todoDao.deleteOutcome(_outcomeA);
+      await dao.capturing(() => dao.tagDao.unassignTag(_outcomeB, tagId));
+      await a.bind();
+      await a.attach();
+      await _exchange(a, b);
+
+      expect([for (final row in await _todoRows(b.device)) row['id']], [_outcomeB]);
+      expect(await linked(), isEmpty);
+      expect(await canonicalReducedState(b.device.sync),
+          await canonicalReducedState(a.device.sync));
+      expect(await _alarms(b), isEmpty);
+    });
+  });
+
   group('criterion 2: two devices converge with no server running', () {
     test('creates, concurrent edits, a deletion and a non-LWW preference', () async {
       final (:directory, :a, :b) = await _pair();
