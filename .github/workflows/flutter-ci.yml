@@ -462,12 +462,16 @@ jobs:
         run: flutter build macos --release
 
 
-      # Two runs of the real app over the real store, in this order: the second
-      # finds what the first left behind. The runner is thrown away afterwards,
-      # which is what makes its store safe to write to.
+      # The real app over the real store, in this order. The script drives the
+      # release app's menus and quits it with a real ⌘Q, and the last step
+      # finds that what the first one left behind survived that. The runner is
+      # thrown away afterwards, which is what makes its store safe to write to.
       - name: Use the app for the first time
         working-directory: app
         run: flutter test integration_test/macos_first_launch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Check the menu bar, quitting and the sandbox
+        run: ./infra/ci/macos-app-check.sh app/build/macos/Build/Products/Release/Jeeves.app
 
       - name: Open the app again
         working-directory: app
