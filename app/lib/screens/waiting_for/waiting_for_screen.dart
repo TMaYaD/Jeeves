@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../database/gtd_database.dart';
 import '../../providers/gtd_lists_provider.dart';
-import '../../widgets/active_filter_bar.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
 
@@ -62,7 +61,6 @@ class _WaitingForScreenState extends ConsumerState<WaitingForScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const ActiveFilterBar(),
             if (selectionActive)
               OutcomeSelectionBar(
                 selectedIds: _selectedIds,

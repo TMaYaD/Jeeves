@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/ritual.dart';
-import '../providers/outcome_filter_provider.dart';
 import '../providers/focus_session_planning_provider.dart';
 import '../providers/inbox_provider.dart';
 import '../providers/gtd_lists_provider.dart';
@@ -15,8 +14,7 @@ import '../widgets/app_title_bar/app_title_bar.dart';
 import '../widgets/capture/capture_action.dart';
 import '../widgets/jeeves_logo.dart';
 import '../widgets/nudge_banner.dart';
-import 'common/filter_sidebar.dart';
-import 'common/tag_cloud.dart';
+import 'common/filtered_scaffold.dart';
 import 'inbox/clarify_inbox_flow_screen.dart';
 import 'statistics/statistics_screen.dart';
 import 'sync_health/sync_health_copy.dart';
@@ -120,9 +118,8 @@ class AppShell extends ConsumerWidget {
         projectName ?? sublistName ?? shellRouteTitles[location] ?? '';
 
     // The sidebar filters narrow these routes' lists, so these are the routes
-    // that carry the funnel and the filter sidebar.
+    // that carry the funnel, the filter sidebar and the active-filter strip.
     final isFiltered = isFilteredShellRoute(location);
-    final filterActive = ref.watch(outcomeFilterActiveProvider);
 
     // The Inbox route carries the unprocessed-capture count as a typed badge;
     // every other shell route shows none. Null at zero preserves the prior
@@ -233,15 +230,10 @@ class AppShell extends ConsumerWidget {
             },
           ),
         },
-        child: Scaffold(
+        child: FilteredScaffold(
+          filtered: isFiltered,
           drawer: const CustomDrawer(),
-          endDrawer: isFiltered ? const FilterSidebar() : null,
-          onEndDrawerChanged: (isOpen) {
-            if (!isOpen) {
-              ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
-            }
-          },
-          appBar: AppTitleBar(
+          appBarBuilder: (filter) => AppTitleBar(
             title: title,
             badge: badge,
             pageActions: pageActions,
@@ -253,13 +245,16 @@ class AppShell extends ConsumerWidget {
             pinnedAction: location == '/inbox' ? null : captureAction(context),
             // The pinned filter slot, right of capture, on the routes the
             // sidebar filters narrow.
-            filter: isFiltered ? AppTitleBarFilter(active: filterActive) : null,
+            filter: filter,
           ),
-          body: Column(
+          bodyBuilder: (context, activeFilterBar) => Column(
             children: [
               // The Now screen carries its nudge in the Today's Tasks empty
               // state instead of a Banner.
               if (location != '/focus') const NudgeBanner(),
+              // The strip names the filters narrowing the route's list; the
+              // routes that are not filtered get no strip at all.
+              activeFilterBar,
               Expanded(child: child),
             ],
           ),

@@ -27,7 +27,6 @@ class ProjectScreen extends ConsumerWidget {
     }
     return GtdListScreen(
       provider: projectOutcomesProvider(projectTagId),
-      showFilterBar: false,
       emptyIcon: Icons.folder_outlined,
       emptyTitle: 'No Outcomes in this folder',
       emptySubtitle: 'Assign an Outcome to this folder to see it here.',

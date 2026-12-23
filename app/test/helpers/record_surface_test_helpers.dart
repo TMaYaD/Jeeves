@@ -6,7 +6,9 @@
 /// stub task-detail route for tap-through asserts).
 library;
 
-import 'package:drift/drift.dart';
+// `Value` only: drift's DSL also exports a `Column`, which would make the
+// Flutter one below ambiguous.
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
+import 'package:jeeves/screens/common/filtered_scaffold.dart';
 
 const _userId = 'local';
 
@@ -66,6 +69,11 @@ Future<void> insertContextTag(
 /// Builds a record-surface [screen] hosted at [path], with a stub
 /// `/task/:id` route that renders `Detail <id>` for tap-through asserts.
 ///
+/// The surface is hosted in the shell's own page frame, [FilteredScaffold], so
+/// the active-filter strip comes from the frame the shell gives it rather
+/// than from a strip the screen draws itself. [filtered] is false for the
+/// Folder page, which the shell hosts unfiltered.
+///
 /// [selectedTagIds] seeds the Label filter, so the surface under test starts
 /// with those Labels narrowing its list.
 Widget buildRecordSurfaceApp(
@@ -73,13 +81,20 @@ Widget buildRecordSurfaceApp(
   required String path,
   required Widget screen,
   Set<String> selectedTagIds = const {},
+  bool filtered = true,
 }) {
   final router = GoRouter(
     initialLocation: path,
     routes: [
       GoRoute(
         path: path,
-        builder: (_, _) => screen,
+        builder: (_, _) => FilteredScaffold(
+          filtered: filtered,
+          appBarBuilder: (_) => AppBar(),
+          bodyBuilder: (context, activeFilterBar) => Column(
+            children: [activeFilterBar, Expanded(child: screen)],
+          ),
+        ),
       ),
       GoRoute(
         path: '/task/:id',
