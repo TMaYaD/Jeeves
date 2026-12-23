@@ -38,6 +38,7 @@ import 'services/notification_service.dart';
 import 'services/nudge_notification_scheduler.dart';
 import 'services/platform_features.dart';
 import 'services/ritual_notification_response_handler.dart';
+import 'widgets/mac_menu_bar.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -169,10 +170,12 @@ class JeevesApp extends ConsumerWidget {
     // what happened instead of showing an empty or broken home screen.
     final refusal = storeVersions.refusal;
     if (refusal != null) {
-      return MaterialApp(
-        title: 'Jeeves',
-        theme: _jeevesTheme,
-        home: StoreBlockedScreen(copy: _blockingCopyFor(refusal)),
+      return MacMenuBar(
+        child: MaterialApp(
+          title: 'Jeeves',
+          theme: _jeevesTheme,
+          home: StoreBlockedScreen(copy: _blockingCopyFor(refusal)),
+        ),
       );
     }
 
@@ -242,15 +245,17 @@ class JeevesApp extends ConsumerWidget {
     // a time zone change while the app was away applies on return. Nothing
     // else reads it.
     ref.watch(timeBoundaryResumeProvider);
-    return MaterialApp.router(
-      title: 'Jeeves',
-      theme: _jeevesTheme,
-      routerConfig: appRouter,
-      // Only Android has a share-sheet receiver that queues shares.
-      builder: (context, child) =>
-          !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-              ? ShareInboxHost(child: child ?? const SizedBox.shrink())
-              : child ?? const SizedBox.shrink(),
+    return MacMenuBar(
+      child: MaterialApp.router(
+        title: 'Jeeves',
+        theme: _jeevesTheme,
+        routerConfig: appRouter,
+        // Only Android has a share-sheet receiver that queues shares.
+        builder: (context, child) =>
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                ? ShareInboxHost(child: child ?? const SizedBox.shrink())
+                : child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }
