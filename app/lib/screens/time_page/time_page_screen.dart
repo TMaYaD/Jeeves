@@ -177,6 +177,11 @@ class _GroupHeader extends StatelessWidget {
 /// "On Next" and "Elsewhere" are the Places page's own marker, so the two
 /// pages cannot drift apart; the clock is this page's, for an Outcome whose
 /// time is closed.
+///
+/// A closed time says when it opens, whatever the Next list last said: the
+/// row's [TimePageRow.opensMarker] is worked out here from the clock, while
+/// [TimePageRow.isOnNext] is the Next list's answer and can be a moment
+/// behind. An open time takes Next's answer.
 class _TimeMarker extends StatelessWidget {
   const _TimeMarker({required this.row});
 
@@ -184,9 +189,8 @@ class _TimeMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (row.isOnNext) return const PlaceMarker(isOnNext: true);
     final opensMarker = row.opensMarker;
-    if (opensMarker == null) return const PlaceMarker(isOnNext: false);
+    if (opensMarker == null) return PlaceMarker(isOnNext: row.isOnNext);
     return Row(
       children: [
         const Icon(

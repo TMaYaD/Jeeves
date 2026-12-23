@@ -4,6 +4,8 @@
 /// Outcomes the clock is holding back are off Next, and here they are not.
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +22,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
+import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
@@ -405,6 +408,83 @@ void main() {
           {'here', 'away-open', 'away-place-hours'});
     } finally {
       container.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
+  testWidgets('a row whose time has just closed says when it opens',
+      (tester) async {
+    final workId = await db.timeWindowDao.createTimeWindow(
+      name: 'Work hours',
+      hours: _workHours,
+      userId: _userId,
+    );
+    expect(workId, isNotNull);
+    final action = await _seedOutcome(db, 'o1');
+    await db.actionDao.setTimeWindow(action, workId);
+
+    // One minute before the window closes.
+    var now = DateTime(2026, 11, 11, 16, 59);
+
+    // Next's answers, handed over by hand. This pins the state the page is in
+    // while Next has not answered again since a time closed: Next re-reads by
+    // filtering a stream the database has already answered, so its new answer
+    // lands before the next frame and cannot be held open from the outside.
+    final nextAnswers = StreamController<List<Todo>>.broadcast();
+    container.dispose();
+    container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      locationSourceProvider.overrideWithValue(location),
+      clockProvider.overrideWith((ref) => () => now),
+      nudgeBoundaryTickProvider.overrideWithValue(0),
+      notificationServiceProvider.overrideWithValue(StubNotificationService()),
+      nextProvider.overrideWith((_) => nextAnswers.stream),
+    ]);
+
+    final router = GoRouter(
+      initialLocation: '/time',
+      routes: [
+        GoRoute(path: '/time', builder: (_, _) => const TimePageScreen()),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+      // Next's answer from before the time closed, read from the store.
+      final before =
+          container.read(nextBeforeHidingProvider).value ?? const <Todo>[];
+      expect(before.map((t) => t.id), ['o1']);
+      nextAnswers.add(before);
+      await _settle(tester);
+      expect(find.text('On Next'), findsOneWidget);
+
+      // The clock passes the window's close while the page is open: the
+      // boundary signal fires, as its timer does in the app, and the page
+      // re-reads the time. Next has not answered again.
+      now = DateTime(2026, 11, 11, 17);
+      container.invalidate(timeWindowBoundaryTickProvider);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('opens Thu 09:00'), findsOneWidget,
+          reason: 'a closed time says when it opens, whatever Next last said');
+      expect(find.text('On Next'), findsNothing);
+
+      // Next answers: the Outcome is off it, and the row still says when its
+      // time opens.
+      nextAnswers.add(const []);
+      await _settle(tester);
+      expect(find.text('opens Thu 09:00'), findsOneWidget);
+      expect(find.text('On Next'), findsNothing);
+    } finally {
+      container.dispose();
+      await nextAnswers.close();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     }
