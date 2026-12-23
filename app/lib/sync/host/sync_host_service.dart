@@ -373,15 +373,39 @@ class SyncHostService implements SyncHost, OutboxDrainer {
 
   @override
   Stream<Change> snapshot() async* {
-    final entities = (await reducedEntities(_sync)).toList()
-      ..sort((a, b) {
-        final byCollection = a.collection.compareTo(b.collection);
-        return byCollection != 0 ? byCollection : a.entityId.compareTo(b.entityId);
-      });
-    for (final entity in entities) {
+    for (final entity in await _entitiesInSnapshotOrder()) {
       yield await mergedEntity(entity.collection, entity.entityId);
     }
   }
+
+  @override
+  Stream<Change> uploadSnapshot() async* {
+    // A local write still waiting to be merged is part of what this device
+    // holds. Left waiting, a deleted text would be read here as live.
+    await drain();
+    for (final entity in await _entitiesInSnapshotOrder()) {
+      final state = await _readState(entity.collection, entity.entityId);
+      final tombstone = state.tombstone;
+      yield Change(
+        collection: entity.collection,
+        entityId: entity.entityId,
+        // The merge core's rule: a field is live only if its clock is newer than
+        // the deletion's.
+        fields: {
+          for (final field in state.fields.entries)
+            if (tombstone == null || field.value.hlc > tombstone) field.key: field.value,
+        },
+        tombstone: tombstone,
+      );
+    }
+  }
+
+  Future<List<AffectedEntity>> _entitiesInSnapshotOrder() async =>
+      (await reducedEntities(_sync)).toList()
+        ..sort((a, b) {
+          final byCollection = a.collection.compareTo(b.collection);
+          return byCollection != 0 ? byCollection : a.entityId.compareTo(b.entityId);
+        });
 
   @override
   Future<Change> mergedEntity(String collection, String entityId) async {

@@ -38,6 +38,7 @@ import '../../sync/chain_verifier.dart';
 import '../../sync/hlc.dart';
 import '../../sync/ids.dart';
 import '../../sync/sync_condition_class.dart';
+import '../../sync/sync_health_detail.dart' show kFolderOversizeSkippedCode;
 import '../../sync/sync_health_devices.dart';
 
 /// The screen's own strings.
@@ -83,6 +84,9 @@ String sentenceForAlarmCode(String code, {ConditionDevice? device}) {
     IntegrityAlarmKind.ownWriteRefusedPermanently =>
       "Something you did on this device can't be sent, and newer changes are "
           'stuck behind it.',
+    IntegrityAlarmKind.segmentRolledBack =>
+      'A file in your sync folder went back to an older version. Some changes '
+          'may not sync until the file is restored.',
     IntegrityAlarmKind.epochKeySetUnpublishable =>
       "This device couldn't finish moving your data onto a new encryption key.",
 
@@ -187,6 +191,9 @@ String? _sentenceNamingDevice(
     IntegrityAlarmKind.ownWriteRefusedPermanently => null,
     IntegrityAlarmKind.ownWritesDivergence => null,
 
+    // A file went back, which says nothing about who wrote it.
+    IntegrityAlarmKind.segmentRolledBack => null,
+
     // No author on the row at all.
     IntegrityAlarmKind.controlChainFork => null,
     IntegrityAlarmKind.epochKeySetUnpublishable => null,
@@ -234,12 +241,16 @@ const String syncHealthUnknownConditionSentence =
 /// and the accusation it raised are the same event from either side, so they
 /// name the same device or neither does.
 String sentenceForRefusalCode(String code, {ConditionDevice? device}) {
+  if (code == kFolderOversizeSkippedCode) return syncHealthFolderOversizeSentence;
   final reason = syncRejectionReasonByCodeOrNull(code);
   if (reason == null) return syncHealthUnknownConditionSentence;
   final kind = alarmForRejection(reason);
   if (kind != null) return sentenceForAlarmCode(kind.code, device: device);
   return syncHealthUnreadableRefusalSentence;
 }
+
+const String syncHealthFolderOversizeSentence =
+    "Some changes on this device are too large to put in the folder, so your other devices won't get them.";
 
 const String syncHealthUnreadableRefusalSentence =
     "Some changes couldn't be read by this app, so they weren't applied.";

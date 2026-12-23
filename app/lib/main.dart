@@ -22,6 +22,7 @@ import 'providers/sync_stack_provider.dart';
 import 'providers/tags_provider.dart' show labelTagTypeFoldProvider;
 import 'providers/vacation_provider.dart'
     show vacationSilenceCacheWriterProvider;
+import 'providers/folder_sync_provider.dart';
 import 'providers/vault_sync_provider.dart';
 import 'router.dart';
 import 'screens/store_blocked/store_blocked_copy.dart';
@@ -237,6 +238,9 @@ class JeevesApp extends ConsumerWidget {
     // it, and without this watch the vault would only run while a screen that
     // reads it was open.
     ref.watch(vaultPluginProvider);
+    // Brings folder sync back when this device has it turned on, and turns it
+    // off on a device that has since signed in. Nothing else reads it.
+    ref.watch(folderSyncResumeProvider);
     // Re-arms the time boundary when the app comes back to the foreground, so
     // a time zone change while the app was away applies on return. Nothing
     // else reads it.

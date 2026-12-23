@@ -27,6 +27,17 @@ abstract interface class SyncHost {
   /// visibility [mergedEntity] reports.
   Stream<Change> snapshot();
 
+  /// What a plugin whose medium keeps a record of changes uploads first: every
+  /// entity of [snapshot], with its **stored** deletion, if it has one, and only
+  /// the fields whose clock is newer than that deletion. An entity that was never
+  /// deleted comes with all its fields. Local writes still waiting to be merged
+  /// are merged first, and the read fails if they cannot be.
+  ///
+  /// The deletion is there for a revived entity too, unlike [mergedEntity]: a
+  /// receiver that holds the older values needs it to hide them, and no value
+  /// older than the deletion leaves this device.
+  Stream<Change> uploadSnapshot();
+
   /// One entity's merged state — every field the host holds with its clock, and
   /// its tombstone — as the host holds it right now. What a plugin whose medium
   /// shows state (rather than changes) renders from; [deliver] is then only the

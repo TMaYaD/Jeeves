@@ -83,4 +83,11 @@ Future<void> dropColumnsAddedAfter(SyncDatabase database, int version) async {
   if (version < 20) {
     await database.customStatement('DROP TABLE IF EXISTS founding_intents');
   }
+  // v23 added the op-log folder plugin's three tables; a store from before it
+  // does not hold them, and the upgrade would fail on tables that already exist.
+  if (version < 23) {
+    await database.customStatement('DROP TABLE IF EXISTS folder_sync_bindings');
+    await database.customStatement('DROP TABLE IF EXISTS folder_pending_appends');
+    await database.customStatement('DROP TABLE IF EXISTS folder_peers');
+  }
 }

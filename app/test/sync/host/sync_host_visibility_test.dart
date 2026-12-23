@@ -9,6 +9,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 
 import 'host_harness.dart';
@@ -120,5 +121,52 @@ void main() {
     expect(snapshot.tombstone, isNull,
         reason: 'the snapshot holds the same effective visibility');
     expect(snapshot.fields.keys.toSet(), {'title', 'notes'});
+  });
+
+  test('the upload read holds nothing older than an entity\'s deletion', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final older = host.mintClock();
+    final deletion = host.mintClock();
+    final newer = host.mintClock();
+    Change write(String id, Map<String, Hlc> fields) => Change(
+          collection: _probeCollection,
+          entityId: id,
+          fields: {
+            for (final field in fields.entries)
+              field.key: ClockedValue('the ${field.key}', field.value),
+          },
+        );
+    Change delete(String id) =>
+        Change(collection: _probeCollection, entityId: id, tombstone: deletion);
+
+    await host.applyRemote('peer', [
+      write('never-deleted', {'title': older, 'notes': newer}),
+      write('deleted', {'title': older, 'notes': older}),
+      delete('deleted'),
+      write('edited-after', {'title': older, 'notes': older}),
+      delete('edited-after'),
+      write('edited-after', {'notes': newer, 'at-the-deletion': deletion}),
+    ]);
+
+    final upload = {
+      for (final change in await host.uploadSnapshot().toList())
+        change.entityId: (fields: change.fields.keys.toSet(), tombstone: change.tombstone),
+    };
+
+    expect(upload.keys, {'never-deleted', 'deleted', 'edited-after'});
+    expect(upload['never-deleted']!.fields, {'title', 'notes'});
+    expect(upload['never-deleted']!.tombstone, isNull);
+    expect(upload['deleted']!.fields, isEmpty);
+    expect(upload['deleted']!.tombstone, deletion);
+    expect(upload['edited-after']!.fields, {'notes'},
+        reason: 'a field with the same clock as the deletion is hidden by it');
+    expect(upload['edited-after']!.tombstone, deletion,
+        reason: 'the deletion goes with the newer fields');
+
+    final merged = await host.mergedEntity(_probeCollection, 'edited-after');
+    expect(merged.tombstone, isNull, reason: 'the merged entity is unchanged');
+    expect(merged.fields.keys.toSet(), {'title', 'notes', 'at-the-deletion'});
   });
 }

@@ -463,6 +463,11 @@ class _PassphraseDialogState extends State<_PassphraseDialog> {
 /// out of order" and "withheld and still missing" is exactly what someone
 /// reading this page is trying to establish (#584 AC-2).
 String _whenLine(SyncHealthCondition condition) {
+  // The oversize row is one standing count with no event time of its own.
+  if (condition.code == kFolderOversizeSkippedCode) {
+    return '${condition.occurrenceCount} '
+        '${condition.occurrenceCount == 1 ? 'change' : 'changes'} skipped';
+  }
   final parts = <String>[];
   if (condition.reAdmitted) {
     parts.add('Applied later, on ${_date(condition.lastSeenAt)}');
