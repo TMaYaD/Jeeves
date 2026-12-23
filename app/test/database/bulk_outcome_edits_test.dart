@@ -404,6 +404,30 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
 
+    test('a selection too large for one statement still routes what is there',
+        () async {
+      // SQLite refuses a statement that binds more variables than its ceiling,
+      // so the presence check cannot bind a whole large selection at once.
+      await seed(['present']);
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+      final ids = {
+        for (var i = 0; i < 40000; i++) 'gone-$i',
+        'present',
+      };
+
+      final landed = await db.todoDao.applyRoutingToOutcomes(ids,
+          to: RoutingKind.waitingFor,
+          personTagIds: {sam},
+          userId: _userId,
+          now: _bulkTs);
+
+      expect(landed, {'present'});
+      expect(await tagIdsOf('present'), {sam});
+      expect(capture.recorded, isNotEmpty,
+          reason: 'the Outcome that was there is routed');
+    });
+
     test('a failure part-way rolls the whole batch back and authors no ops',
         () async {
       await seed(['a', 'b']);

@@ -1110,11 +1110,19 @@ EXISTS (
   /// Whether any of [todoIds] still has a `todos` row. The batch route uses it
   /// to tell a batch with nothing left to route from a route that must be
   /// refused for what it carries.
+  ///
+  /// The ids go in chunks, and the first chunk with a row answers: SQLite
+  /// binds one variable per id, so a long selection bound in one statement
+  /// would exceed the bound-variable ceiling and fail before the batch
+  /// routes.
   Future<bool> _anyTodoRowExists(Set<String> todoIds) async {
-    final present = await (select(todos)..where((t) => t.id.isIn(todoIds)))
-        .map((t) => t.id)
-        .get();
-    return present.isNotEmpty;
+    for (final chunk in idChunks(todoIds)) {
+      final present = await (select(todos)..where((t) => t.id.isIn(chunk)))
+          .map((t) => t.id)
+          .get();
+      if (present.isNotEmpty) return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------------------
