@@ -73,6 +73,7 @@ class FolderSyncSetup {
   /// Bind this device to [folder]: read `folder.json`, or create the folder's
   /// metadata when the folder is empty; write this device's `member.json`; mint its
   /// signing key. Idempotent for a device that is already bound to the same folder.
+  /// While one folder is on, any other is refused before anything is written to it.
   ///
   /// [folderLocation] is what the app stores to find the folder again.
   Future<String> bind({
@@ -85,7 +86,11 @@ class FolderSyncSetup {
       throw const FolderSyncRefusal('Give this device a short name.');
     }
     final memberId = memberUuidFromNodeId(deviceNodeIdHex);
-    final folderId = await _readOrCreateFolderFile();
+    final active = await (database.select(database.folderSyncBindings)
+          ..where((row) => row.isActive.equals(true))
+          ..limit(1))
+        .getSingleOrNull();
+    final folderId = await _readOrCreateFolderFile(onlyFolderId: active?.folderId);
 
     final existing = await (database.select(database.folderSyncBindings)
           ..where((row) => row.folderId.equals(folderId)))
@@ -192,7 +197,9 @@ class FolderSyncSetup {
     }
   }
 
-  Future<String> _readOrCreateFolderFile() async {
+  /// [onlyFolderId] is the folder that is on, if one is: nothing but that folder
+  /// is accepted then, and no `folder.json` is created.
+  Future<String> _readOrCreateFolderFile({String? onlyFolderId}) async {
     Future<String?> read() async {
       final length = await folder.length(folderFileName);
       if (length == null) return null;
@@ -208,6 +215,10 @@ class FolderSyncSetup {
     }
 
     final found = await read();
+    if (onlyFolderId != null && found != onlyFolderId) {
+      throw const FolderSyncRefusal(
+          'Folder sync is already on with another folder. Turn it off first.');
+    }
     if (found != null) return found;
     if ((await folder.listDirectories('')).contains(opsDirectoryName)) {
       throw const FolderSyncRefusal(

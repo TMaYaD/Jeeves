@@ -5,6 +5,7 @@
 @TestOn('!browser')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -25,7 +26,7 @@ import 'package:jeeves/sync/folder/segment_folder_io.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
 import '../../test_helpers.dart';
-import 'folder_harness.dart' show snapshotOps;
+import 'folder_harness.dart' show envelopesOf, snapshotOps;
 
 const String _userId = 'folder-lifecycle-user';
 const String _outcomeA = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
@@ -46,7 +47,8 @@ class _TestPlatform implements FolderPlatform {
   Future<String?> pickFolder() async => directory.path;
 
   @override
-  SegmentFolder open(String location) => _SwitchableFolder(this, DirectorySegmentFolder(directory));
+  SegmentFolder open(String location) =>
+      _SwitchableFolder(this, DirectorySegmentFolder(Directory(location)));
 }
 
 class _SwitchableFolder implements SegmentFolder {
@@ -210,6 +212,117 @@ void main() {
       expect(await cursor(), isNull);
       expect(snapshotOps(directory).keys, unorderedEquals(before.keys));
       expect(await controller.summary(), isNull);
+    });
+  });
+
+  group('a turn-off cut short', () {
+    // Turning off writes twice: the binding goes off and the cursor is forgotten.
+    // These refuse whichever write comes second, as if the app died between them.
+    Future<void> dieBetweenTheTwoWrites() async {
+      await syncDb.customStatement(
+          'CREATE TRIGGER died_before_off BEFORE UPDATE OF is_active ON folder_sync_bindings '
+          'WHEN NEW.is_active = 0 AND NOT EXISTS (SELECT 1 FROM plugin_cursors '
+          "WHERE plugin_id = '$opLogFolderPluginId') "
+          "BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+      await syncDb.customStatement(
+          'CREATE TRIGGER died_before_forget BEFORE DELETE ON plugin_cursors '
+          "WHEN OLD.plugin_id = '$opLogFolderPluginId' AND NOT EXISTS "
+          '(SELECT 1 FROM folder_sync_bindings WHERE is_active = 1) '
+          "BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+    }
+
+    test('does not lose a change still owed to the folder', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      final memberId = snapshotOps(directory).keys.single.split('/')[1];
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId); // the app is closed; the cursor stays
+      await db.todoDao.insertOutcome(id: _outcomeA, title: 'Still owed', userId: _userId);
+
+      await dieBetweenTheTwoWrites();
+      await expectLater(controller.turnOff(), throwsA(anything));
+      await syncDb.customStatement('DROP TRIGGER died_before_off');
+      await syncDb.customStatement('DROP TRIGGER died_before_forget');
+
+      // The next launch.
+      container.invalidate(folderSyncControllerProvider);
+      final relaunched = await container.read(folderSyncControllerProvider.future);
+      await relaunched.resume();
+      // If it comes back off, the person turns the same folder on again.
+      if (!await bindingActive()) {
+        expect(await cursor(), isNull,
+            reason: 'a cursor left behind would hold the change sequence back from pruning');
+        await relaunched.turnOn(
+            location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      }
+      await host.deliverAll();
+
+      final written = envelopesOf(directory, memberId).map(latin1.decode).join();
+      expect(written, contains(_outcomeA));
+    });
+  });
+
+  group('one folder at a time', () {
+    late Directory other;
+
+    setUp(() => other = Directory.systemTemp.createTempSync('folder-lifecycle-other-'));
+    tearDown(() => other.deleteSync(recursive: true));
+
+    Future<List<FolderSyncBindingRow>> activeBindings() =>
+        (syncDb.select(syncDb.folderSyncBindings)..where((row) => row.isActive.equals(true))).get();
+
+    test('two overlapping turn-ons leave one folder on, named by the plugin and Settings',
+        () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      Future<void> turnOn(Directory folder) => controller.turnOn(
+          location: folder.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+
+      final first = turnOn(directory);
+      final refused = expectLater(turnOn(other), throwsA(isA<FolderSyncRefusal>()));
+      await first;
+      await refused;
+
+      expect(other.listSync(), isEmpty, reason: 'nothing is written to the refused folder');
+      final active = (await activeBindings()).single;
+      expect(active.folderLocation, directory.path);
+      expect((await controller.summary())!.folderId, active.folderId);
+      await addOutcome(_outcomeA, 'One');
+      expect(snapshotOps(directory).keys.where((path) => path.endsWith('.log')), hasLength(1));
+      expect(snapshotOps(other), isEmpty);
+    });
+
+    test('a folder another device set up is refused too, with nothing written to it', () async {
+      const otherFolderFile = '{"format":"jeeves-op-log-folder","version":1,'
+          '"folder_id":"7c1e9a52-3b4d-4f6a-8c2b-1d0e9f8a7b6c"}';
+      File('${other.path}/folder.json').writeAsStringSync(otherFolderFile);
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+
+      await expectLater(
+        controller.turnOn(
+            location: other.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true),
+        throwsA(isA<FolderSyncRefusal>()),
+      );
+
+      expect(other.listSync(recursive: true), hasLength(1));
+      expect((await activeBindings()).single.folderLocation, directory.path);
+    });
+
+    test('turning the same folder on again still works, and so does another one after turning off',
+        () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      Future<void> turnOn(Directory folder) => controller.turnOn(
+          location: folder.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+
+      await turnOn(directory);
+      await turnOn(directory);
+      expect((await activeBindings()).single.folderLocation, directory.path);
+
+      await controller.turnOff();
+      await turnOn(other);
+      expect((await activeBindings()).single.folderLocation, other.path);
     });
   });
 

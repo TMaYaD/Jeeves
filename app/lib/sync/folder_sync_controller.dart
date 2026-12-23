@@ -131,7 +131,12 @@ class FolderSyncController {
   Future<void> resume() async {
     await _inLifecycle(() async {
       final binding = await activeBinding();
-      if (binding == null) return;
+      if (binding == null) {
+        // A turn-off that was cut short can leave its cursor behind, which would
+        // hold the change sequence back from pruning.
+        await host.detach(opLogFolderPluginId, forgetCursor: true);
+        return;
+      }
       if (!await isEligible()) {
         await _turnOffBinding(binding);
         return;
@@ -275,7 +280,12 @@ class FolderSyncController {
   Future<void> _turnOffBinding(FolderSyncBindingRow binding) async {
     _plugin = null;
     _attachNeedsRetry = false;
-    await host.detach(opLogFolderPluginId, forgetCursor: true);
+    await host.detach(opLogFolderPluginId);
+    // The binding goes off first and the cursor is forgotten second. Stopping
+    // between the two leaves a cursor nothing reads; the other order leaves a
+    // binding that is on and has lost its place, and what it still owed is
+    // skipped.
     await _setupFor(openFolder(binding.folderLocation)).unbind(binding.folderId);
+    await host.detach(opLogFolderPluginId, forgetCursor: true);
   }
 }
