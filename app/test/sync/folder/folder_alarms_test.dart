@@ -143,6 +143,10 @@ void main() {
           using: rig.writer(rollBytes: 1));
       rig.segment(2).deleteSync();
       expect(await rig.scan(), isFalse);
+
+      // Without the later segment the next scan cannot see the gap again: only
+      // the alarm still standing keeps it from counting as a success.
+      rig.segment(3).deleteSync();
       expect(await rig.scan(), isFalse);
     });
   });
