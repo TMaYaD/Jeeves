@@ -23,6 +23,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/providers/time_page_provider.dart';
 import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/router.dart';
@@ -264,12 +265,12 @@ void main() {
       clockNow = DateTime(2026, 11, 14, 12);
       container.invalidate(timeWindowBoundaryTickProvider);
 
-      final hiddenIds = await eventually<Set<String>>(
+      final hiddenIds = await eventually<TimeGate>(
         tester,
-        outsideTimeWindowOutcomeIdsProvider,
-        (v) => v.contains(id),
+        timeGateProvider(TimeGateMode.now),
+        (v) => v.notOpenOutcomeIds.contains(id),
       );
-      expect(hiddenIds, contains(id),
+      expect(hiddenIds.notOpenOutcomeIds, contains(id),
           reason: 'the closed window hides the Outcome');
 
       final nextWhileClosed = await eventually<AsyncValue<List<Todo>>>(

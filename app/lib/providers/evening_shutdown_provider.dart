@@ -36,14 +36,12 @@ import 'clock_provider.dart';
 import 'current_action_provider.dart';
 import 'database_provider.dart';
 import 'focus_session_planning_provider.dart'
-    show
-        planningToday,
-        plannedDayTimesFor,
-        shutdownThenPlanProvider;
+    show planningToday, shutdownThenPlanProvider;
 import 'place_hours_provider.dart' show placeHoursProvider;
 import 'shutdown_settings_provider.dart' show shutdownSettingsProvider;
 import 'synced_preferences_provider.dart';
 import 'time_context_provider.dart' show timeContextBoundaryTickProvider;
+import 'time_gate_provider.dart' show plannedDayTimesFor;
 import 'time_window_provider.dart' show timeWindowBoundaryTickProvider;
 
 // Re-export Todo so UI consumers (e.g. unfinished_tasks_step.dart) can use
@@ -1144,7 +1142,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
               placeHours: placeHours,
               now: instant,
               dayEnd: plannedDayEnd(now: instant, shutdownTime: shutdownTime),
-            ).notInPlannedDay
+            ).notOpenOutcomeIds
           : outcomeIdsNotOpenOnAnyOf(
               windows: times.windows,
               contexts: times.contexts,
@@ -1655,7 +1653,7 @@ final rolloverTimeNotOpenOutcomeIdsProvider =
         placeHours: placeHours,
         now: now,
         dayEnd: dayEnd,
-      ).notInPlannedDay,
+      ).notOpenOutcomeIds,
     );
   }
   final closingDayAsync = ref.watch(shutdownClosingDayProvider);

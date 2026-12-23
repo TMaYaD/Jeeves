@@ -32,6 +32,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/habit_progress_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/screens/planning/steps/plan_summary_step.dart';
 
 import '../../../test_helpers.dart';
@@ -94,8 +95,8 @@ Widget _harness(GtdDatabase db, List<Todo> todos) {
       // drift's Time contexts, so stub it rather than hold a live watch
       // (TESTING.md).
       currentPlaceNamesProvider.overrideWithValue(const <String, String>{}),
-      plannedDayTimeProvider.overrideWithValue((
-        notInPlannedDay: const <String>{},
+      timeGateProvider(TimeGateMode.plannedDay).overrideWithValue((
+        notOpenOutcomeIds: const <String>{},
         opensLaterAt: const <String, DateTime>{},
       )),
       _testTodosProvider.overrideWith((_) => todos),

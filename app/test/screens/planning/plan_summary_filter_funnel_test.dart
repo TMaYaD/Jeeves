@@ -26,6 +26,7 @@ import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/ceremony/wizard.dart';
@@ -87,8 +88,8 @@ Widget _harness(
       habitStackChainsProvider.overrideWithValue(const []),
       // When each Outcome's time opens, and where it can be done: both read
       // live Drift streams.
-      plannedDayTimeProvider.overrideWithValue((
-        notInPlannedDay: const <String>{},
+      timeGateProvider(TimeGateMode.plannedDay).overrideWithValue((
+        notOpenOutcomeIds: const <String>{},
         opensLaterAt: const <String, DateTime>{},
       )),
       currentPlaceNamesProvider.overrideWithValue(const <String, String>{}),
