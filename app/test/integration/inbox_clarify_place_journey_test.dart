@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/action_place_and_time_window.dart';
+import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/current_location_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
@@ -51,6 +52,12 @@ const GeoPoint _elsewhere = (
   latitudeDegrees: 52.0800,
   longitudeDegrees: 4.3000,
 );
+
+/// The hours the store keeps: open on the weekdays, 11:00 to 20:00.
+final _storeHours = TimeWindowHours.create({
+  for (var day = 1; day <= 5; day++)
+    day: (startMinute: 11 * 60, endMinute: 20 * 60),
+})!;
 
 /// Settles the tree and lets real async work finish.
 ///
@@ -165,6 +172,23 @@ void main() {
     await _settle(tester);
   }
 
+  /// Scrolls the Time chip into view.
+  ///
+  /// The chip sits below the Place chip and a ListView builds its children
+  /// lazily, so the drag comes first: the chip has to exist before it can be
+  /// read.
+  Future<void> openTimeChip(WidgetTester tester) async {
+    final chip = find.byKey(const Key('clarify_time_chip'));
+    for (var i = 0; i < 15 && chip.evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -200));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(chip, findsOneWidget,
+        reason: 'the Time chip never came into view');
+    await tester.ensureVisible(chip);
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+
   /// Routes the Capture to Next, accepting the dialog's seeded phrase.
   Future<void> routeToNext(WidgetTester tester) async {
     await tester.scrollUntilVisible(
@@ -249,6 +273,42 @@ void main() {
       expect(action.placeId, storePlaceId,
           reason: 'the Action the clarification created is at that Place');
       await expectCaptureUntouched(tester);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('a Place with hours shows its hours on the clarify card\'s '
+      'time chip, as on the Outcome', (tester) async {
+    // The store opens on the weekdays, 11:00 to 20:00.
+    await tester.runAsync(() async {
+      await db.placeDao.setPlaceHours(
+        placeId: storePlaceId,
+        hours: _storeHours,
+      );
+    });
+
+    await openClarify(tester);
+    try {
+      await openPlaceChip(tester);
+      await tester.tap(find.byKey(Key('place_picker_place_$storePlaceId')));
+      await _settle(tester);
+      await openTimeChip(tester);
+
+      // The chip says what the Place's hours are, and where they come from.
+      expect(find.text('Mon–Fri 11:00–20:00 · from Hardware store'),
+          findsOneWidget,
+          reason: 'the Place\'s hours stand in for the draft\'s own time');
+
+      await routeToNext(tester);
+
+      // The Action the clarification created is at that Place, so it
+      // resolves to the very same hours.
+      final id = await outcomeId(tester);
+      final hours = await tester.runAsync(
+        () => db.actionDao.getCurrentPlaceHours(),
+      );
+      expect(hours![id]!.hours.hours.describe(), 'Mon–Fri 11:00–20:00');
     } finally {
       await closeApp(tester);
     }

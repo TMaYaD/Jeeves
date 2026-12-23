@@ -93,9 +93,14 @@ String placeNameLabel(String? name) {
 
 /// The label to show for the Place a user chose: a named Place by its name, a
 /// one-time pin by the short name it may carry, or "Pin" when it has none.
-String placeDraftLabel(ActionPlaceDraft place) => placeNameLabel(
-      switch (place) {
-        NamedPlaceDraft(:final name) => name,
-        PinDraft(:final name) => name,
-      },
-    );
+String placeDraftLabel(ActionPlaceDraft place) =>
+    placeNameLabel(placeDraftName(place));
+
+/// The name the Place a user chose carries: a named Place by its name, a
+/// one-time pin by the short name it may carry.
+///
+/// Null when a one-time pin carries no name of its own.
+String? placeDraftName(ActionPlaceDraft place) => switch (place) {
+      NamedPlaceDraft(:final name) => name,
+      PinDraft(:final name) => name,
+    };

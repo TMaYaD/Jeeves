@@ -43,18 +43,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/daos/place_dao.dart' show NamedPlaceWithUse;
 import '../database/gtd_database.dart';
 import '../models/clarify_mode.dart';
 import '../models/organising_outcome.dart';
 import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
+import '../models/time_context.dart';
+import '../models/time_window_hours.dart';
 import '../models/timeboxed.dart';
 import '../providers/auth_provider.dart';
 import '../providers/clarify_mode_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/location_permission_flow.dart';
 import '../providers/location_source_provider.dart';
+import '../providers/places_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../providers/time_window_provider.dart';
 import '../utils/failed_save_message.dart';
@@ -65,7 +69,6 @@ import 'capture_note_draft_screen.dart';
 import 'capture_outcomes_section.dart';
 import 'clarify_retention.dart';
 import 'clarify_shared_widgets.dart';
-import 'meta_chip.dart' show MetaChip;
 import 'context_tag_picker.dart';
 import 'filing_report.dart';
 import 'outcome_attribute_editors.dart';
@@ -1386,26 +1389,22 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// The Place chip on the Capture shape: the Place the Action this
   /// clarification will create happens at.
   ///
-  /// Styled like the Outcome's Place chip — the same chip, one word apart —
-  /// and it reads the same way: a quiet "Place" while none is chosen, the
-  /// Place's own name once one is, and "Pin" for a one-time pin that carries
-  /// no name of its own.
+  /// Drawn through [PlaceChipView], the same view the Outcome's Place chip
+  /// uses: a quiet "Place" while none is chosen, the Place's own name once
+  /// one is, and "Pin" for a one-time pin that carries no name of its own.
   ///
-  /// The chip is the target: [MetaChip] holds no gesture of its own, so the
-  /// [InkWell] around it is what the user taps.
+  /// A named Place is named as the Place list names it now, not as the
+  /// draft remembers it: a Place renamed while the card is open reads by its
+  /// new name, as the Outcome it becomes does.
   Widget _placeChip() {
     final place = _place;
-    return InkWell(
+    return PlaceChipView(
       key: const Key('clarify_place_chip'),
-      borderRadius: BorderRadius.circular(4),
+      isSet: place != null,
+      placeName: place == null
+          ? null
+          : (_namedPlaceRow()?.name ?? placeDraftName(place)),
       onTap: _choosePlace,
-      child: MetaChip(
-        icon: Icons.place_outlined,
-        label: place == null ? 'Place' : placeDraftLabel(place),
-        color: place == null
-            ? const Color(0xFF9CA3AF)
-            : const Color(0xFF4A5568),
-      ),
     );
   }
 
@@ -1416,38 +1415,77 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// named window ("Time window" while the list has not loaded it); the
   /// one-time value's description otherwise.
   ///
+  /// A draft at a named Place with hours has no time of its own, so the
+  /// Place's hours stand in for it — the same hours the Outcome's chip shows
+  /// for the Action it draws.
+  ///
   /// The Outcome shape shows [TimeContextChip] instead — the current
   /// Action's own time, read and written the way Task detail and Peek do it.
   Widget _timeChip() {
     final time = _time;
-    final String label;
+    final String? windowName;
+    final TimeContext? timeContext;
+    final ({String placeName, TimeWindowHours hours})? placeHours;
     switch (time) {
       case null:
-        label = 'Time context';
+        windowName = null;
+        timeContext = null;
+        placeHours = _draftPlaceHours();
       case TimeWindowDraft(:final windowId):
         // Only a named window needs the list; a card with no time or a
         // one-time time must not open the live query.
         final windows = ref.watch(timeWindowsProvider).asData?.value ??
             const <TimeWindow>[];
-        label = [
+        windowName = [
           for (final w in windows)
             if (w.id == windowId) w.name,
         ].firstOrNull ?? 'Time window';
+        timeContext = null;
+        placeHours = null;
       case OneTimeDraft(:final value):
-        label = value.describe();
+        windowName = null;
+        timeContext = value;
+        placeHours = null;
     }
-    return InkWell(
+    return TimeContextChipView(
       key: const Key('clarify_time_chip'),
-      borderRadius: BorderRadius.circular(4),
+      windowName: windowName,
+      timeContext: timeContext,
+      placeHours: placeHours,
       onTap: _chooseTime,
-      child: MetaChip(
-        icon: Icons.event_repeat_outlined,
-        label: label,
-        color: time == null
-            ? const Color(0xFF9CA3AF)
-            : const Color(0xFF0F766E),
-      ),
     );
+  }
+
+  /// The hours the draft's Place gives, when the draft is at a named Place
+  /// that carries hours.
+  ///
+  /// Read from the named-Places list the picker itself shows, so the hours
+  /// are the ones the Place resolves to and no query is opened for them
+  /// alone.
+  ({String placeName, TimeWindowHours hours})? _draftPlaceHours() {
+    final named = _namedPlaceRow();
+    if (named == null) return null;
+    final resolved = named.resolvedHours;
+    if (resolved == null) return null;
+    // The Place's own name, as the Place list holds it now: the name the
+    // Place chip beside it shows, and the name the Outcome shows.
+    return (placeName: named.name, hours: resolved.hours);
+  }
+
+  /// The named Place the draft is at, as the Place list holds it now.
+  ///
+  /// Null when the draft is not at a named Place — a pin is a Place of its
+  /// own and keeps no hours — and when the list does not hold it, which is
+  /// a Place that was deleted or a list that has not loaded yet.
+  NamedPlaceWithUse? _namedPlaceRow() {
+    final place = _place;
+    if (place is! NamedPlaceDraft) return null;
+    final namedPlaces = ref.watch(namedPlacesWithUseCountProvider).asData?.value ??
+        const <NamedPlaceWithUse>[];
+    for (final named in namedPlaces) {
+      if (named.id == place.placeId) return named;
+    }
+    return null;
   }
 
   /// Opens the time sheet and applies the choice to the draft. The sheet
