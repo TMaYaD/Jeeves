@@ -11,11 +11,12 @@ import '../models/routing_kind.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
-import 'context_tag_picker.dart';
 import 'filing_report.dart';
+import 'outcome_attribute_editors.dart';
 import 'outcome_row.dart';
 import 'person_tag_picker.dart' show PersonPickerResult;
 import 'project_picker.dart';
+import 'routing_destination_style.dart';
 import 'select_all_checkbox.dart';
 import 'waiting_for_picker.dart';
 
@@ -155,7 +156,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
                   ),
                   InkWell(
                     borderRadius: BorderRadius.circular(8),
-                    onTap: () => _showTagsSheet(context, selectedIds),
+                    onTap: () => _showLabelsSheet(context, selectedIds),
                     child: const _BarButton(
                         icon: Icons.sell_outlined, label: 'Labels'),
                   ),
@@ -269,59 +270,44 @@ class _BarButton extends StatelessWidget {
   }
 }
 
-Future<void> _showTagsSheet(BuildContext context, Set<String> ids) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-          left: 24,
-          right: 24,
-          top: 24),
-      child: _BulkTagsSheet(ids: ids),
-    ),
+/// Opens the Labels sheet for the selected Outcomes: the same sheet one
+/// Outcome opens, straight onto the searchable tag cloud.
+void _showLabelsSheet(BuildContext context, Set<String> ids) {
+  showLabelEditorSheet(
+    context,
+    cloudOnly: true,
+    watchAssignedTags: (ref) => _labelsOnEvery(ref, ids),
+    // The sheet's own ref, not the selection bar's: sync can drop the last
+    // selected Outcome (unmounting the bar) while the sheet is open.
+    onAssign: (ref, tag) => ref
+        .read(databaseProvider)
+        .tagDao
+        .assignTagToOutcomes(ids, tag.id, ref.read(currentUserIdProvider))
+        .ignore(),
+    onRemove: (ref, tag) => ref
+        .read(databaseProvider)
+        .tagDao
+        .removeTagFromOutcomes(ids, tag.id)
+        .ignore(),
   );
 }
 
-/// Hosts the context-tag picker. A Tag shows ticked only when **every**
-/// selected Outcome carries it; one tap on an unticked Tag applies it to all.
-class _BulkTagsSheet extends ConsumerWidget {
-  const _BulkTagsSheet({required this.ids});
-  final Set<String> ids;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    Set<String>? common;
-    final byId = <String, Tag>{};
-    for (final id in ids) {
-      final tags = ref.watch(taskTagsProvider(id)).asData?.value ?? const <Tag>[];
-      final contextTags = tags.where((t) => t.type == 'context');
-      for (final t in contextTags) {
-        byId[t.id] = t;
-      }
-      final idsHere = {for (final t in contextTags) t.id};
-      common = common == null ? idsHere : common.intersection(idsHere);
+/// The Labels every one of the selected Outcomes carries. A Tag shows ticked
+/// only when **every** selected Outcome carries it; one tap on an unticked Tag
+/// applies it to all.
+List<Tag> _labelsOnEvery(WidgetRef ref, Set<String> ids) {
+  Set<String>? common;
+  final byId = <String, Tag>{};
+  for (final id in ids) {
+    final tags = ref.watch(taskTagsProvider(id)).asData?.value ?? const <Tag>[];
+    final contextTags = tags.where((t) => t.type == 'context');
+    for (final t in contextTags) {
+      byId[t.id] = t;
     }
-    final assigned = [for (final id in common ?? <String>{}) byId[id]!];
-    final tagDao = ref.read(databaseProvider).tagDao;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Labels for ${ids.length} selected',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 16),
-        ContextTagPickerWidget(
-          assignedTags: assigned,
-          onAssign: (tag) => tagDao
-              .assignTagToOutcomes(ids, tag.id, ref.read(currentUserIdProvider))
-              .ignore(),
-          onRemove: (tag) => tagDao.removeTagFromOutcomes(ids, tag.id).ignore(),
-        ),
-      ],
-    );
+    final idsHere = {for (final t in contextTags) t.id};
+    common = common == null ? idsHere : common.intersection(idsHere);
   }
+  return [for (final id in common ?? <String>{}) byId[id]!];
 }
 
 Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
@@ -332,16 +318,17 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final (kind, label, icon) in const [
-            (RoutingKind.nextAction, 'Next', Icons.play_arrow_outlined),
-            (RoutingKind.waitingFor, 'Waiting For', Icons.people_outline),
-            (RoutingKind.maybe, 'Someday/Maybe', Icons.cloud_outlined),
-            (RoutingKind.done, 'Done', Icons.check_circle_outline),
-            (RoutingKind.trash, 'Trash', Icons.delete_outline),
+          for (final kind in const [
+            RoutingKind.nextAction,
+            RoutingKind.waitingFor,
+            RoutingKind.maybe,
+            RoutingKind.done,
+            RoutingKind.trash,
           ])
             ListTile(
-              leading: Icon(icon),
-              title: Text(label),
+              leading: Icon(kind.destinationStyle.icon,
+                  color: kind.destinationStyle.color),
+              title: Text(kind.destinationStyle.label),
               onTap: () => Navigator.of(ctx).pop(kind),
             ),
         ],

@@ -15,10 +15,8 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/action_place_and_time_window.dart';
-import 'clock_provider.dart';
 import 'current_action_provider.dart';
 import 'database_provider.dart';
-import 'time_window_provider.dart';
 
 /// The hours of the Place every current Action is at, keyed by Outcome id.
 ///
@@ -52,25 +50,3 @@ final currentPlaceHoursProvider = Provider<Map<String, ActionPlaceHours>>((ref) 
   };
 });
 
-/// Outcome ids whose Place's hours are closed right now.
-///
-/// The Next List hides these. Up Next does not read this set: it applies the
-/// Place's hours to the day being planned, so a Place that opens later that
-/// day keeps the Outcome in Up Next.
-///
-/// The gate does not read the location: the Place's hours hide the Outcome
-/// whether the user is at the Place or somewhere else. The hours are read on
-/// the Place's own clock.
-final outsidePlaceHoursOutcomeIdsProvider = Provider<Set<String>>((ref) {
-  ref.watch(timeWindowBoundaryTickProvider);
-  final now = ref.watch(clockProvider)();
-  final placeHours = ref.watch(currentPlaceHoursProvider);
-  return {
-    for (final entry in placeHours.entries)
-      if (!entry.value.hours.hours.isOpenAt(
-        now,
-        location: entry.value.hours.location,
-      ))
-        entry.key,
-  };
-});

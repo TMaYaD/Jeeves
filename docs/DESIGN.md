@@ -152,15 +152,15 @@ We maintain a **normal (2)** level of spacing, balancing information density wit
 
 ### Icon vocabulary
 A handful of glyphs carry a fixed meaning across the app. They are reserved: a
-screen that wants one of these meanings uses the glyph, and a screen that wants
-a different meaning uses a different glyph.
+screen wanting one of these meanings uses the glyph, and a screen wanting a
+different meaning uses a different glyph.
 
 *   **`+` / `Icons.add`** — **reserved** for *add to the list or context I am
-    currently looking at*. The genuine sites: add a planned Action and add a
-    context tag on task detail (`task_detail_screen.dart`), carve and merge an
-    Outcome in the clarify surface (`capture_outcomes_section.dart`), and the
-    folder and person-tag pickers. Never for capture — capture is global, and a
-    `+` in the title bar reads as "add an item *here*".
+    currently looking at*: task detail's planned Action and context tag
+    (`task_detail_screen.dart`), the clarify surface's carve and merge
+    (`capture_outcomes_section.dart`), and the folder and person-tag pickers.
+    Never for capture — capture is global, and a `+` in the title bar reads as
+    "add an item *here*".
 *   **`Icons.move_to_inbox`** (filled) — the global **Capture** action, pinned in
     the title bar (`capture_action.dart`). The glyph names the destination: a
     tray with an arrow going into it is Capture → Inbox.
@@ -172,13 +172,15 @@ a different meaning uses a different glyph.
     one is.
 *   **`Icons.bolt` / `Icons.bolt_outlined`** — **energy**, wherever an energy
     level is shown or set.
+*   **Routing destinations** — Next Action, Waiting For, Someday, Done and Trash
+    take their label, glyph and colour from
+    `routing_destination_style.dart`; every picker reads it.
 
 The rule that generates these: **in the title bar and drawer, an outlined glyph
-names a place and a filled one names an act** — hence outlined Inbox for the
+names a place and a filled one names an act** — outlined Inbox for the
 destination against filled `move_to_inbox` for the action, and filled
-`Icons.play_arrow_rounded` for task detail's Start focus. Filled-versus-outlined
-is a real signal here because it reads with no colour at all (cf. § Sync health,
-where the same distinction carries meaning independently of hue).
+`Icons.play_arrow_rounded` for task detail's Start focus. The distinction reads
+with no colour at all (cf. § Sync health).
 
 ### Wizard footers — one forward affordance at a time
 The Weekly Review and Daily Planning Ritual footers expose a single forward
@@ -412,8 +414,8 @@ Settings → Manage lists the user's named time windows beside the label, folder
 | Manage list | One row per window: its name, its hours in words ("Mon–Fri 09:00–17:00"), and the number of actions using it. The title bar's New action makes one; tapping a row edits it. An empty list says so in Jeeves's voice, from a pool. |
 | Editor | A name, and the hours of each day: the same on chosen days, or day by day. An end before the start is the next day, and is labelled so. |
 | Save and Delete | Save stays disabled until the name and the hours are acceptable. Delete asks how many actions and places lose the window; the places lose their hours, and the window goes. |
-| Chip | The Time context chip reads the window's name, or "from <place>" when the Action's place supplies the hours, and its sheet offers the user's windows beside the one-time time. Picking a window attaches it; a one-time time replaces it. The clarify card's Capture shape has the same chip (TIME field) and sheet; its Outcome shape shows the current Action's time through that chip, and drops the field when the Outcome has no current Action. |
-| Time page | A drawer page, in the Waiting For idiom: one group per named window, its hours in the header, then a "One-time" group. Each row says "On Next", or when its time opens — the glyph and the words carry it, never a colour. |
+| Chip | The Time context chip reads the window's name, or "from <place>" when the Action's place supplies the hours, and its sheet offers the user's windows beside the one-time time. Picking a window attaches it; a one-time time replaces it. The clarify card's Capture shape has the same chip (TIME field) and sheet, drawn through the same view: a draft at a named Place with hours and no time of its own shows those hours, as the Outcome's chip does for the Action's Place. Its Outcome shape shows the current Action's time through that chip, and drops the field when the Outcome has no current Action. |
+| Time page | A drawer page, in the Waiting For idiom: one group per named window, its hours in the header, then a "One-time" group. Each row says "On Next", "Elsewhere", or when its time opens — glyph and words carry it, never a colour. |
 
 ### Ceremony back navigation
 System back inside a ceremony mirrors the footer Back affordance — it invokes
@@ -429,7 +431,7 @@ deep-link). Implemented by `CeremonyPopScope`
 ceremony screen.
 
 ### Filter sidebar
-A right-side end drawer headed Filter, with Clear all beside it. Energy: bolt heading, Low, Medium and High chips, purple when selected. Time estimate: timer heading, one single-select `≤` chip per option, blue. Labels: the cloud. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for an unknown name. The Edit Context Tags sheet is that cloud alone; the Clarify card and multi-select Tags sheet list applied tags with a dotted-circle `+` that opens it.
+A right-side end drawer headed Filter, with Clear all beside it. Energy: bolt heading, Low, Medium and High chips, purple when selected. Time estimate: timer heading, one single-select `≤` chip per option, blue. Labels: the cloud. Tags render as `@`-text in three size steps (12/13/15 sp) by count relative to the busiest visible tag, in alphabetical order ignoring case; every eligible tag shows. A selected tag is a badge: its text in bold on its tag colour at 15% opacity, 4px radius. The Outcome context-tag editor reuses the cloud with unused tags included, `Find…` always shown and `Add "name"` for an unknown name. For one Outcome, several or a Habit, the Edit Labels sheet is that cloud alone; Clarify lists applied Labels with a dotted-circle `+` that opens it.
 
 ### Long-press multi-select
 Batchable lists enter multi-select on **long-press**. A **contextual bar** shows above the list (not in the app bar, which the shared title bar owns): the selected count, a per-batch preview where relevant (total planned time), Select all, Clear (×) and a primary commit button. Cards swap trailing actions for a leading checkbox; a tap toggles. Deselecting the last item exits the mode. Each toggle fires a light haptic.
@@ -458,7 +460,7 @@ A Plan entry's suggested time, drawn at the day's scale: 1.2 px a minute in the 
 | Sprint count | The meta line ends with the Outcome's Sprints and their time: "2 sprints · 46m". A running Sprint counts the time since it started. A tile too short for a meta line shows the count beside its title, and drops it when the tile is too narrow for the count and the title both; the title keeps its room at the text size in force, so the count gives way first. |
 
 ### Outcome peek sheet
-On the Daily Planning Plan Summary step, a plain **tap** on any card (Today's Plan, Up Next, or Skipped) opens the **Outcome peek** — a bottom sheet (`OutcomePeekSheet`, `app/lib/widgets/outcome_peek_sheet.dart`) that reads as a viewer and edits in place. Title and notes are borderless fields saved on focus loss and flushed on dismissal; energy, time estimate and due date are tappable chips; below them sit the context tags, the Waiting For people and the Plan. The sheet reuses the Task Detail editors (`outcome_attribute_editors.dart`, `outcome_plan_section.dart`) and writes through `TaskDetailNotifier`, so stamping and the deleted-Outcome guard behave as on the detail screen. The **Time context** chip (`time_context_sheet.dart`, also at the end of the Task Detail attribute strip) shows the current Action's time — a named window's name, or a quiet `Time context`; it opens a sheet offering the user's named windows beside the one-time From date, day chips and Between range, with a Save disabled while the value is invalid and `Clear time context`. Time logged stays read-only, summed from `time_logs`. Status changes and folder assignment are not offered, and Areas and Labels have no editor yet.
+On the Daily Planning Plan Summary step, a plain **tap** on any card (Today's Plan, Up Next, or Skipped) opens the **Outcome peek** — a bottom sheet (`OutcomePeekSheet`, `app/lib/widgets/outcome_peek_sheet.dart`) that reads as a viewer and edits in place. Title and notes are borderless fields saved on focus loss and flushed on dismissal; energy, time estimate and due date are tappable chips; below them sit the Labels, the people it waits on and the Plan. The sheet reuses the Task Detail editors (`outcome_attribute_editors.dart`, `outcome_plan_section.dart`) and writes through `TaskDetailNotifier`, so stamping and the deleted-Outcome guard behave as on the detail screen. The **Time context** chip (`time_context_sheet.dart`, also at the end of the Task Detail attribute strip) shows the current Action's time — a named window's name, or a quiet `Time context`; it opens a sheet offering the user's named windows beside the one-time From date, day chips and Between range, with a Save disabled while the value is invalid and `Clear time context`. Time logged stays read-only, summed from `time_logs`. Status changes and folder assignment are not offered, and Areas have no editor yet.
 
 Opening, editing or dismissing never selects, skips or touches the pick-up state, and an unedited open writes nothing. An edit can change what Up Next shows — a higher energy than the day's level, or a delegate on an Outcome with no current Action, drops it from the pool — without changing any selection. The modal sits over the never-unmounted list, so scroll and selection are preserved.
 
@@ -571,14 +573,15 @@ are listed with their reasons.
 | [`OutcomeRow`](../app/lib/widgets/outcome_row.dart) | Optional leading slot, title (normal, muted or struck), secondary line, metadata (default `OutcomeMetaLine`, preceded by the `PriorityLabel` when the Outcome has a Priority), optional trailing slot. Flat or framed with r12 border and h16/v12 padding. | Whole-row tap and long-press callbacks. No ink or chevron when no tap callback exists. |
 | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Banner (icon, text, tone), people chips, title, the `PriorityLabel` under the title when the Outcome has a Priority, current Action, notes, optional metadata and actions. Absent Action and notes are omitted. | Injected `ProcessToHandlers` or resolution buttons. |
 | [`LoggedTimeField`](../app/lib/widgets/logged_time_field.dart) | Digits only, labelled "Time spent (optional)", a `min` suffix, quick picks at 15m, 30m and 1h, an error past 600 minutes (10h), and a line for the caller's own words about the value. The caller's controller holds the value, so the caller can empty it when the card moves on. | The field on the Evening Shutdown disposition card, above Done. |
-| Outcome detail / [`OutcomeAttributeStrip`](../app/lib/widgets/outcome_attribute_strip.dart) | Title → editable attribute strip → contexts → people → Plan → notes. Strip uses the metadata order with shared attribute editors, and starts with Priority. | Each editable chip has an ancestor tap target; logged time stays read-only. |
-| [`PlaceChip`](../app/lib/widgets/place_chip.dart) | Quiet "Place", or the Place's name — "Pin" for a one-time pin without one. Grey-blue `#4A5568` when set, grey `#9CA3AF` when not. The clarify card's Capture shape has a draft chip of its own; its Outcome shape shows the current Action's Place through this chip, and drops the field when the Outcome has no current Action. | Opens the place picker; the chip is the target. |
+| Outcome detail / [`OutcomeAttributeStrip`](../app/lib/widgets/outcome_attribute_strip.dart), [`OutcomeLabelsAndPeople`](../app/lib/widgets/outcome_labels_and_people.dart) | Title → editable attribute strip → Labels → people → Plan → notes. The strip uses the metadata order with shared attribute editors, and starts with Priority; the Labels and the people it waits on are the one block Task detail and Peek both draw, with the people sorted by name, ignoring case. | Each editable chip has an ancestor tap target; logged time stays read-only. |
+| [`PlaceChip`](../app/lib/widgets/place_chip.dart) | Quiet "Place", or the Place's name — "Pin" for a one-time pin without one. Grey-blue `#4A5568` when set, grey `#9CA3AF` when not. The clarify card's Capture shape has a draft chip of its own, drawn through the same `PlaceChipView`, so the two cannot drift apart in their words or their colour; its Outcome shape shows the current Action's Place through this chip, and drops the field when the Outcome has no current Action. | Opens the place picker; the chip is the target. |
 | Place picker — [`place_picker_sheet.dart`](../app/lib/widgets/place_picker_sheet.dart) | The user's named places, most recently used first, with a name search; "New place…", "Drop a pin…", "Clear place". | Chooses a Place: for the current Action, or for the Action a clarified Capture will create. |
 | Place editor — [`place_editor_sheet.dart`](../app/lib/widgets/place_editor_sheet.dart) | Name, point, area, and optional Hours: a time window or hours of its own, with a time zone that starts as the phone's. The area runs 50 m – 2 km in 50 m steps and is shown in metres. | Saves a named Place; the point comes from "Use where I am", an address or coordinates. The coordinate field is the point: a pair that is one makes the Place saveable, and one that is not leaves it without a point. Delete says how many Actions and Habits lose the Place. |
 | Arrival switch and sheet — [`arrival_permission_flow.dart`](../app/lib/providers/arrival_permission_flow.dart) | In the editor of a saved Place: a "Tell me when I arrive" switch; and, when the phone does not allow the location for arrivals, the line that says how to allow it, with an "Open settings" button — "All the time" when the background permission is missing, the precise location when the phone allows the location at all times but only approximately. The Places list says "Tells you on arrival" under a Place whose switch is on. | Turning the switch on opens the explanation sheet — one line from a pool, then "Not now" / "Continue". The phone is asked only after "Continue". The switch shows on only while the phone allows the location at all times and to the precision an arrival needs. |
 | [`CaptureSourceLink`](../app/lib/widgets/capture/capture_source_link.dart) | "From <sender>" over the link, one line, where the sender is the name Android gave the verified package; "Original item" when there is none. Absent with no link. | Own tap target: opens the original. An inline message under the row when nothing can open it or the link breaks the link rules. |
 | Make it a Habit sheet — [`make_habit_from_capture_sheet.dart`](../app/lib/screens/habits/make_habit_from_capture_sheet.dart) | Title and notes prefilled from the Capture, then Check-in, Repeat and Anchor rows, each opening the Habit detail's own sheet. The Capture's Area and Labels come from its hints. | Confirm creates the Habit and clarifies the Capture, then the wizard advances; Cancel, the barrier and system back write nothing. |
 | [`HabitCheckInMark`](../app/lib/widgets/habit_check_in_mark.dart) | 28px circle in a 48px tap target, theme colours: `primary` ring (open), filled with `onPrimary` check (done), ring with `add` (measurable, below target), dashed `outline` ring with `remove` (not due), `outline` ring on `surfaceContainerHighest` with `pause` (paused). | Tap on open, done and add-amount; none when not due or paused. |
+| [`FilteredScaffold`](../app/lib/screens/common/filtered_scaffold.dart) | The page frame of every screen with the filter sidebar. It owns the funnel, the sidebar and the active-filter strip, and hands the strip to the page, which places it directly above what the filters narrow, under any search field. | The strip's × clears one filter; Clear all clears them all. |
 
 Clarify options mark keyboard focus with an INK ring outside the border.
 
@@ -595,13 +598,13 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 
 | Surface / source | Fields | Layout / representation contract | Interactions |
 |---|---|---|---|
-| Task detail — `screens/task_detail/task_detail_screen.dart` | Folder, status, title, attributes, contexts, people, Plan, History, notes, reminders, captured-from | Full Outcome detail | Autosave edits; status menu; attribute editors |
-| Peek — `widgets/outcome_peek_sheet.dart` | Title, Priority, energy, estimate, logged time, due, contexts, people, Plan, notes | Bottom-sheet Outcome detail | Edit in place; close |
-| Clarify — `widgets/clarify_card.dart` | Title, notes, folder, labels, Priority, energy, estimate, due, Place, time, process-to | Outlined form; shared labels and estimate picker; the Place and the time ride the draft on a Capture and the current Action on an Outcome | Capture draft or Outcome autosave, reporting failed saves; process-to routing |
-| DPR plan summary — `screens/planning/steps/plan_summary_step.dart` | Title, off-Up-Next reason ("Not open before Evening Shutdown" for a time-gated Outcome), estimate, energy | Framed `OutcomeRow`; Up Next rows carry a `schedule` glyph with "from HH:MM" when the time opens later today; checkbox and selection controls | Peek, long-press selection, Select/Skip/Undo |
-| Estimate note — `screens/planning/steps/estimate_note.dart` | Jeeves-speak pair, `history_toggle_off` glyph | Neutral grey row under the capacity summary; never a status colour, never above the bar | Swipe or the Dismiss action hides it for the rest of the local day on this device |
+| Task detail — `screens/task_detail/task_detail_screen.dart` | Folder, status, title, attributes, Labels, people, Plan, History, notes, reminders, captured-from | Full Outcome detail; the title field hints `Title`, and the Labels and people come from the shared `outcome_labels_and_people.dart` block | Autosave edits; status menu; attribute editors |
+| Peek — `widgets/outcome_peek_sheet.dart` | Title, Priority, energy, estimate, logged time, due, Labels, people, Plan, notes | Bottom-sheet Outcome detail; the Labels and people come from the same shared block | Edit in place; close |
+| Clarify — `widgets/clarify_card.dart` | Title, notes, folder, labels, Priority, energy, estimate, due, Place, time, process-to | Outlined form; shared labels and estimate picker; the Place and the time ride the draft on a Capture and the current Action on an Outcome; a Capture's time field shows the hours its Place gives while the draft carries no time of its own | Capture draft or Outcome autosave, reporting failed saves; process-to routing |
+| DPR plan summary — `screens/planning/steps/plan_summary_step.dart` | Title, off-Up-Next reason ("Not open before Evening Shutdown" when time-gated), estimate, energy | Framed `OutcomeRow`; Up Next rows carry a `schedule` glyph with "from HH:MM" when the time opens later today; Add to Today's Plan shares mark and reason; checkbox and selection controls | Peek, long-press selection, Select/Skip/Undo |
+| Estimate note — `screens/planning/steps/estimate_note.dart` | Jeeves-speak pair, `history_toggle_off` glyph | Neutral grey row under the capacity summary; never a status colour, never above the bar | Swipe or Dismiss hides it for the local day on this device |
 | Re-clarify prompt — `widgets/reclarify_prompt_sheet.dart` | Heading, lead, four verdicts (Outcome achieved / More to do… / Waiting on someone… / Defer) | Bottom sheet; the shared `ProcessToHandlers` bar | Defer opens the chooser (`widgets/defer_chooser_sheet.dart`); More to do… opens the next-action dialog |
-| DPR re-clarify — `screens/planning/steps/task_review_step.dart` | Hint, title, Priority, notes, current Action | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | `ProcessToHandlers` |
+| DPR re-clarify — `screens/planning/steps/task_review_step.dart` | Hint, people, title, Priority, notes, current Action | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | `ProcessToHandlers` |
 | DPR scheduled — `screens/planning/steps/scheduled_review_step.dart` | Title, due, estimate | Framed `OutcomeRow` | None |
 | Calendar offer — `screens/planning/steps/calendar_offer_row.dart` | One line on reading the calendar for today's time and the read-only note; after a refusal, the refusal and where to allow it | In the Time Check's agenda box in place of "No calendar connected", only where a calendar exists, while the switch is off and until "Don't ask again" | Grant (asks the OS, then turns the switch on) / Ask again / Don't ask again (device-local; turning the switch on clears it) |
 | ES settled — `screens/shutdown/steps/settled_review_step.dart` | Group heading and icon, title, estimate vs actual, added-during-the-day tag | Framed `OutcomeRow` | None |
@@ -610,7 +613,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Focus — `screens/focus_screen.dart` | Title, due, estimate, sprint hint, added-during-the-day tag; carried-over: muted title, estimate | Flat `OutcomeRow`, trailing Start/status | Open detail; Start/Resume |
 | Search — `screens/search/widgets/search_result_tile.dart` | Title, snippet, match hint, status | Flat `OutcomeRow` | Capture → clarify; Outcome → detail |
 | GTD lists / Folder / Waiting For (grouped by person) — `screens/common/gtd_list_screen.dart` | Title, energy, estimate, due when set; Next adds the Place name | Flat `OutcomeRow` | Open detail; long-press multi-selects |
-| Time page — `screens/time_page/time_page_screen.dart` | Title, marker (On Next, or when the time opens) | Grouped `OutcomeRow`, one group per named window then one-time | Open detail; long-press multi-selects |
+| Time page — `screens/time_page/time_page_screen.dart` | Title, marker (On Next, Elsewhere, or when the time opens) | Grouped `OutcomeRow`, one group per named window then one-time | Open detail; long-press multi-selects |
 | Places — `screens/place_page/place_page_screen.dart` | Place name, Outcome or Habit, and a marker: "On Next", "Elsewhere" or "Habit"; a "Near each other" line over a group of two or more | Grouped by the Places that are near each other; inside a group, the Places in name order, then the pins, each under its own name | Open detail; long-press multi-selects |
 | Location-unknown line — [`location_unknown_line.dart`](../app/lib/widgets/location_unknown_line.dart) | One calm line from a pool, drawn once, and "Allow location" only where the permission is refused | Above the Next list, only when an Outcome on Next has a Place | Ask again, or open the app's settings where the OS will not ask |
 | Next all-hidden empty state — [`next_empty_state.dart`](../app/lib/screens/next/next_empty_state.dart) | Jeeves pair from a pool, drawn once; Time and Places links | Replaces Next's empty state only when Next has Outcomes and time or place hides every one | Go to the time page or the place page |
@@ -647,6 +650,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | DPR re-clarify | Hint banner | Explains why the Outcome is queued. |
 | ES disposition | Four resolution buttons (Done floats the session verdict sheet) with previous choice | Records the unfinished Outcome's disposition. |
 | Habit rows | The Place's name leads the row's second line — Daily Planning, the Habits list, Evening Shutdown | A Place says where a Habit is; it never hides one. |
+| Outcome picker and n-m title suggestions | At most 8 matches, in title order; Daily Planning and Add to Today's Plan list every match in their own order | Finds one Outcome; not a list to work through. |
 
 `TaskStatusRow` is a status control, and `CaptureListItem` represents Captures;
 neither is an Outcome representation. Blank-title handling and the energy

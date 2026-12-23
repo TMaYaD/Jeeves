@@ -63,6 +63,7 @@ import 'async_list.dart';
 import 'capture/capture_source_link.dart';
 import 'capture_note_draft_screen.dart';
 import 'clarify_shared_widgets.dart';
+import 'outcome_attribute_editors.dart';
 import 'outcome_picker_sheet.dart'
     show OutcomeMatchTile, showOutcomePickerSheet;
 import 'outcome_row.dart';
@@ -419,17 +420,6 @@ class _CaptureOutcomesSectionState
     );
   }
 
-  Future<DateTime?> _pickDate() {
-    final now = DateTime.now();
-    return showDatePicker(
-      context: context,
-      initialDate: _dueDate ?? now.add(const Duration(days: 1)),
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 365)),
-      helpText: 'Set due date',
-    );
-  }
-
   /// Records the Outcome the routing just carved as this session's, so
   /// retracting it deletes rather than detaches, and collapses the form.
   Future<void> _onCarved() async {
@@ -547,7 +537,11 @@ class _CaptureOutcomesSectionState
             dueDate: _dueDate,
             onPickDate: () async {
               if (_formLocked) return;
-              final picked = await _pickDate();
+              final picked = await pickOutcomeDueDate(
+                context,
+                _dueDate,
+                clarifyBounds: true,
+              );
               if (picked != null && mounted) {
                 setState(() => _dueDate = picked);
               }
@@ -859,32 +853,11 @@ class _NewOutcomeForm extends StatelessWidget {
         const SizedBox(height: 20),
         const ClarifyFieldLabel('DUE DATE'),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            OutlinedButton.icon(
-              onPressed: enabled ? onPickDate : null,
-              icon: const Icon(Icons.calendar_today_outlined, size: 16),
-              label: Text(
-                dueDate != null
-                    ? '${dueDate!.year}-'
-                        '${dueDate!.month.toString().padLeft(2, '0')}-'
-                        '${dueDate!.day.toString().padLeft(2, '0')}'
-                    : 'Set date',
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: dueDate != null ? _accentBlue : _textGray,
-              ),
-            ),
-            if (dueDate != null) ...[
-              const SizedBox(width: 8),
-              IconButton(
-                icon: const Icon(Icons.close, size: 18),
-                color: _labelGray,
-                tooltip: 'Clear date',
-                onPressed: enabled ? onClearDate : null,
-              ),
-            ],
-          ],
+        ClarifyDueDateField(
+          dueDate: dueDate,
+          onPick: onPickDate,
+          onClear: onClearDate,
+          enabled: enabled,
         ),
         if (titleIsBlank) ...[
           const SizedBox(height: 8),

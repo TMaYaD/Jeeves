@@ -15,6 +15,7 @@ import '../../../providers/coming_week_time_provider.dart';
 import '../../../providers/current_action_provider.dart';
 import '../../../providers/periodic_review_provider.dart';
 import '../../../widgets/process_to_handlers.dart';
+import '../../../widgets/review_choice_labels.dart';
 import 'list_review_step.dart';
 
 class NextStep extends ConsumerWidget {
@@ -31,6 +32,8 @@ class NextStep extends ConsumerWidget {
     final currentActions = ref.watch(currentActionsProvider).value ?? const {};
     final comingWeekLines = ref.watch(comingWeekTimeLinesProvider);
     final notifier = ref.read(periodicReviewProvider.notifier);
+    // Null before the snapshot loads and past the end of the list.
+    final current = nav.current;
 
     return ListReviewStep<Todo>(
       nav: nav,
@@ -46,7 +49,14 @@ class NextStep extends ConsumerWidget {
         ProcessAction.next,
         ProcessAction.nextActionDialog,
       },
-      processLabels: const {},
+      // Shared with Daily Planning (#1522): the same list reads the same in
+      // both ceremonies. Its next label never renders — the Next button is
+      // excepted above.
+      processLabels: reviewChoiceLabels(
+        ReviewedList.next,
+        currentActionText:
+            current == null ? null : currentActions[current.id]?.actionText,
+      ),
       emptyState: const ListReviewEmpty(
         icon: Icons.task_alt_outlined,
         title: 'Nothing on Next to review',

@@ -17,6 +17,7 @@ import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/habit_progress_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/screens/planning/steps/plan_summary_step.dart';
 import 'package:jeeves/widgets/outcome_peek_sheet.dart';
 
@@ -46,6 +47,8 @@ final _offUpNext = <OffUpNextCandidate>[
       reason: OffUpNextReason.waitingFor),
   (todo: _todo('s2', 'Learn the banjo', intent: 'maybe'),
       reason: OffUpNextReason.someday),
+  (todo: _todo('s3', 'Über receipts', intent: 'maybe'),
+      reason: OffUpNextReason.someday),
 ];
 
 Widget _harness(
@@ -65,8 +68,8 @@ Widget _harness(
       // drift's Time contexts, so stub it rather than hold a live watch
       // (TESTING.md).
       currentPlaceNamesProvider.overrideWithValue(placeNames),
-      plannedDayTimeProvider.overrideWithValue((
-        notInPlannedDay: const <String>{},
+      timeGateProvider(TimeGateMode.plannedDay).overrideWithValue((
+        notOpenOutcomeIds: const <String>{},
         opensLaterAt: const <String, DateTime>{},
       )),
       // The peek watches its Outcome live; a real Drift watch hangs
@@ -150,6 +153,16 @@ void main() {
     final upNextY = tester.getTopLeft(find.text('Write report')).dy;
     final groupY = tester.getTopLeft(find.text('NOT IN UP NEXT (2)')).dy;
     expect(upNextY, lessThan(groupY));
+  });
+
+  testWidgets('finds a title whose case differs outside ASCII',
+      (tester) async {
+    await _pump(tester, db);
+    await _search(tester, 'über');
+
+    expect(find.text('Über receipts'), findsOneWidget);
+    expect(find.text('NOT IN UP NEXT (1)'), findsOneWidget);
+    expect(find.text('Someday'), findsOneWidget);
   });
 
   testWidgets('second-group rows offer Select but no Skip', (tester) async {
@@ -236,8 +249,8 @@ void main() {
         // watches drift's Time contexts, so stub it rather than hold a live
         // watch (TESTING.md).
         currentPlaceNamesProvider.overrideWithValue(const <String, String>{}),
-        plannedDayTimeProvider.overrideWithValue((
-          notInPlannedDay: const <String>{},
+        timeGateProvider(TimeGateMode.plannedDay).overrideWithValue((
+          notOpenOutcomeIds: const <String>{},
           opensLaterAt: const <String, DateTime>{},
         )),
         nextForFocusSessionPlanningProvider

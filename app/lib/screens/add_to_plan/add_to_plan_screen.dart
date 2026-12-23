@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/new_outcome_draft.dart';
+import '../../models/outcome_title_match.dart';
 import '../../models/plan_capacity.dart';
 import '../../providers/add_to_plan_provider.dart';
 import '../../providers/clock_provider.dart';
@@ -10,14 +11,12 @@ import '../../providers/focus_session_actions_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
-import '../../providers/outcome_filter_provider.dart';
-import '../../providers/time_context_provider.dart';
+import '../../providers/time_gate_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_row.dart';
 import '../../widgets/select_all_checkbox.dart';
-import '../common/filter_sidebar.dart';
-import '../common/tag_cloud.dart';
+import '../common/filtered_scaffold.dart';
 import '../task_detail/new_outcome_screen.dart';
 
 /// "Add to Today's Plan": the deliberate way to put one or more Outcomes on the
@@ -52,7 +51,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     super.dispose();
   }
 
-  bool _matches(Todo t) => t.title.toLowerCase().contains(_query);
+  bool _matches(Todo t) => outcomeTitleMatches(t.title, _query);
 
   void _toggle(String id) {
     setState(() {
@@ -225,7 +224,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final session = ref.watch(activeSessionProvider).value;
     final plan = ref.watch(activeSessionTasksProvider).value ?? const <Todo>[];
     final planIds = plan.map((t) => t.id).toSet();
-    final outsideTimeContext = ref.watch(outsideTimeContextOutcomeIdsProvider);
+    // The same gate Daily Planning's Up Next reads, so the two answer "can I
+    // do this today?" the same way.
+    final timeGate = ref.watch(timeGateProvider(TimeGateMode.plannedDay));
     final nextPool =
         ref.watch(addToPlanNextPoolProvider).value ?? const <Todo>[];
     // Watched whatever the search says, so a ticked Someday or Waiting For
@@ -240,14 +241,11 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     final filteredOffNextPool =
         ref.watch(addToPlanFilteredOffNextPoolProvider).value ?? const <Todo>[];
     final searching = _query.isNotEmpty;
-    // The term as the user typed it: trimmed, and with its case kept. The
-    // search query is lowercased, so it cannot carry the label.
-    final searchTerm = _searchController.text.trim();
     final nextRows = filteredNextPool
         .where((t) =>
             !planIds.contains(t.id) &&
             t.doneAt == null &&
-            !outsideTimeContext.contains(t.id))
+            !timeGate.notOpenOutcomeIds.contains(t.id))
         .where((t) => !searching || _matches(t))
         .toList();
     final offNext = !searching
@@ -264,9 +262,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
             for (final t in filteredNextPool)
               if (!planIds.contains(t.id) &&
                   t.doneAt == null &&
-                  outsideTimeContext.contains(t.id) &&
+                  timeGate.notOpenOutcomeIds.contains(t.id) &&
                   _matches(t))
-                (todo: t, reason: OffUpNextReason.outsideTimeContext),
+                (todo: t, reason: OffUpNextReason.notOpenBeforeShutdown),
           ];
 
     // The Outcomes on show, in the order they are shown. Select all and
@@ -322,7 +320,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
       }
     }
 
-    Widget row(Todo t, {String? reasonLabel}) {
+    /// [opensAt] is set for an Outcome whose time opens later in the day being
+    /// planned: its row carries the mark Up Next's rows carry.
+    Widget row(Todo t, {String? reasonLabel, DateTime? opensAt}) {
       final isSelected = _selectedIds.contains(t.id);
       return OutcomeRow(
         key: ValueKey('add_to_plan_row_${t.id}'),
@@ -339,6 +339,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
           spacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (opensAt != null) OpensLaterChip(opensAt: opensAt),
             OutcomeMetaLine(timeEstimateMinutes: t.timeEstimate),
             if (reasonLabel != null)
               Text(reasonLabel,
@@ -355,7 +356,7 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
     Widget createRow(FocusSession session) {
       return OutcomeRow(
         key: const Key('add_to_plan_create_row'),
-        title: 'Create "$searchTerm"',
+        title: 'Create "$_query"',
         priority: null,
         framed: true,
         borderColor: const Color(0xFF2563EB),
@@ -372,25 +373,17 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
             ? 'Add $selectionCount'
             : 'Add $selectionCount anyway';
 
-    return Scaffold(
-      // The sidebar's filters narrow the rows below, so the sidebar belongs
-      // on this screen.
-      endDrawer: const FilterSidebar(),
-      onEndDrawerChanged: (isOpen) {
-        if (!isOpen) {
-          ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
-        }
-      },
-      appBar: AppTitleBar(
+    return FilteredScaffold(
+      appBarBuilder: (filter) => AppTitleBar(
         title: "Add to Today's Plan",
         // The way out says what it does: it leaves the screen for Now.
         leadingTooltip: 'Cancel',
         onLeadingPressed: () => context.pop(),
-        filter: AppTitleBarFilter(
-          active: ref.watch(outcomeFilterActiveProvider),
-        ),
+        filter: filter,
       ),
-      body: session == null
+      bodyBuilder: (context, activeFilterBar) => session == null
+          // No session, so no list: there is nothing for the filters to
+          // narrow, and so nothing for the strip to sit above.
           ? const Center(child: Text('No session is open.'))
           : Column(
               children: [
@@ -408,14 +401,16 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                     key: const Key('add_to_plan_search'),
                     controller: _searchController,
                     textInputAction: TextInputAction.search,
-                    onChanged: (v) =>
-                        setState(() => _query = v.trim().toLowerCase()),
+                    onChanged: (v) => setState(() => _query = v.trim()),
                     decoration: const InputDecoration(
                       hintText: 'Search tasks',
                       prefixIcon: Icon(Icons.search, size: 20),
                     ),
                   ),
                 ),
+                // The strip sits directly above the rows the filters narrow,
+                // under the search field.
+                activeFilterBar,
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
                   child: Align(
@@ -438,7 +433,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                           padding: EdgeInsets.symmetric(vertical: 24),
                           child: Text('Nothing else to add.'),
                         ),
-                      ...nextRows.map(row),
+                      ...nextRows.map(
+                        (t) => row(t, opensAt: timeGate.opensLaterAt[t.id]),
+                      ),
                       if (offNext.isNotEmpty) ...[
                         const Padding(
                           padding: EdgeInsets.only(top: 16, bottom: 8),

@@ -183,7 +183,7 @@ void main() {
     final keptIds = <String>[];
     for (var index = 0; index < 2; index++) {
       keptIds.add(container.read(periodicReviewProvider).nextNav.current!.id);
-      await tap(tester, find.text('Keep'));
+      await tap(tester, find.text('Still relevant'));
     }
     final skippedId = container.read(periodicReviewProvider).nextNav.current!.id;
     await skipToSummary(tester);

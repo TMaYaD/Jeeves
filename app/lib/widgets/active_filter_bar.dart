@@ -32,6 +32,9 @@ class ActiveFilterBar extends ConsumerWidget {
         allTags.where((t) => selectedIds.contains(t.id)).toList();
 
     return Container(
+      // The strip fills the width, so its chips start at the left edge under
+      // the title instead of being centred by the page's Column.
+      width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: Color(0xFFF3F4F6))),

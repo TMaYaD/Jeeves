@@ -20,7 +20,73 @@ import '../providers/time_window_provider.dart';
 import '../utils/failed_save_message.dart';
 import 'date_and_time_pickers.dart';
 import 'meta_chip.dart';
+import 'time_of_day_picker.dart';
 import 'time_window_editor_sheet.dart';
+
+/// The chip that shows a time (issue #1506).
+///
+/// One view for every surface that shows a time: the Outcome's Time context
+/// chip and the clarify card's draft chip draw through this, so the two
+/// cannot disagree about what a time reads as.
+///
+/// What it says, in the order the times are ranked:
+/// - the named window's name;
+/// - the Time context's own description;
+/// - the hours a Place gives, and the Place they come from;
+/// - "Unreadable" for a stored Time context the app cannot read;
+/// - a quiet "Time context" when there is no time at all.
+class TimeContextChipView extends StatelessWidget {
+  const TimeContextChipView({
+    super.key,
+    this.windowName,
+    this.timeContext,
+    this.hasUnreadableTime = false,
+    this.placeHours,
+    required this.onTap,
+  });
+
+  /// The name of the named time window the Action or the draft carries.
+  final String? windowName;
+
+  /// The one-time Time context, already read.
+  final TimeContext? timeContext;
+
+  /// Whether a stored Time context is there but cannot be read.
+  final bool hasUnreadableTime;
+
+  /// The hours a named Place gives, and the Place they come from.
+  final ({String placeName, TimeWindowHours hours})? placeHours;
+
+  /// What the tap does: the sheet, or the choice the draft is holding.
+  final VoidCallback onTap;
+
+  /// Whether there is a time to show: the chip is teal when there is one and
+  /// grey when there is none.
+  bool get isSet =>
+      windowName != null ||
+      timeContext != null ||
+      hasUnreadableTime ||
+      placeHours != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final hours = placeHours;
+    final label = windowName ??
+        timeContext?.describe() ??
+        (hours != null
+            ? '${hours.hours.describe()} · from ${hours.placeName}'
+            : (hasUnreadableTime ? 'Unreadable' : 'Time context'));
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: onTap,
+      child: MetaChip(
+        icon: Icons.event_repeat_outlined,
+        label: label,
+        color: isSet ? const Color(0xFF0F766E) : const Color(0xFF9CA3AF),
+      ),
+    );
+  }
+}
 
 /// Chip showing the current Action's time — a named window's name, a Time
 /// context's description, or a quiet "Time context". Renders nothing for an
@@ -46,15 +112,18 @@ class TimeContextChip extends ConsumerWidget {
     final actionPlaceHours =
         candidatePlaceHours?.actionId == action.id ? candidatePlaceHours : null;
 
-    final label = window?.name ??
-        parsed?.describe() ??
-        (actionPlaceHours != null
-            ? '${actionPlaceHours.hours.hours.describe()} · from ${actionPlaceHours.placeName}'
-            : (hasContext ? 'Unreadable' : 'Time context'));
     final isSet = window != null || hasContext || actionPlaceHours != null;
-    return InkWell(
+    return TimeContextChipView(
       key: const Key('time_context_chip'),
-      borderRadius: BorderRadius.circular(4),
+      windowName: window?.name,
+      timeContext: parsed,
+      hasUnreadableTime: hasContext && parsed == null,
+      placeHours: actionPlaceHours == null
+          ? null
+          : (
+              placeName: actionPlaceHours.placeName,
+              hours: actionPlaceHours.hours.hours,
+            ),
       onTap: () async {
         // The sheet writes nothing; the choice is applied to the Action the
         // chip was showing when it was tapped.
@@ -90,11 +159,6 @@ class TimeContextChip extends ConsumerWidget {
             );
         }
       },
-      child: MetaChip(
-        icon: Icons.event_repeat_outlined,
-        label: label,
-        color: isSet ? const Color(0xFF0F766E) : const Color(0xFF9CA3AF),
-      ),
     );
   }
 
@@ -199,10 +263,9 @@ class _TimeContextSheetState extends ConsumerState<_TimeContextSheet> {
         endMinute: _endMinute,
       );
 
-  String _clock(int? minuteOfDay) => minuteOfDay == null
-      ? '—'
-      : '${(minuteOfDay ~/ 60).toString().padLeft(2, '0')}:'
-          '${(minuteOfDay % 60).toString().padLeft(2, '0')}';
+  /// The text on a time button: the clock, or a dash when the time is unset.
+  String _timeText(int? minuteOfDay) =>
+      minuteOfDay == null ? '—' : formatClock(minuteOfDay);
 
   Future<void> _pickFrom() async {
     final picked = await pickFutureDay(
@@ -215,26 +278,19 @@ class _TimeContextSheetState extends ConsumerState<_TimeContextSheet> {
 
   Future<void> _pickTime({required bool isStart}) async {
     final minuteOfDay = isStart ? _startMinute : _endMinute;
-    // An end of 24:00 (end of day) is valid for the value but not for
-    // TimeOfDay, whose hour is 0–23: show 23:59 in the picker.
-    final initialMinute =
-        (minuteOfDay ?? (isStart ? 9 * 60 : 17 * 60)).clamp(0, 24 * 60 - 1);
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: initialMinute ~/ 60,
-        minute: initialMinute % 60,
-      ),
+    final initialMinute = minuteOfDay ?? (isStart ? 9 * 60 : 17 * 60);
+    final picked = await pickMinuteOfDay(
+      context,
+      initialMinuteOfDay: initialMinute,
     );
     if (picked == null) return;
     setState(() {
-      final picked24 = picked.hour * 60 + picked.minute;
       if (isStart) {
-        _startMinute = picked24;
-        _endMinute ??= (picked24 + 60).clamp(0, 24 * 60).toInt();
+        _startMinute = picked;
+        _endMinute ??= (picked + 60).clamp(0, 24 * 60).toInt();
       } else {
-        _endMinute = picked24;
-        _startMinute ??= (picked24 - 60).clamp(0, 24 * 60).toInt();
+        _endMinute = picked;
+        _startMinute ??= (picked - 60).clamp(0, 24 * 60).toInt();
       }
       // A time window needs weekdays: default to every day.
       if (_days.isEmpty) _days.addAll(const [1, 2, 3, 4, 5, 6, 7]);
@@ -393,13 +449,13 @@ class _TimeContextSheetState extends ConsumerState<_TimeContextSheet> {
                     TextButton(
                       key: const Key('time_context_start'),
                       onPressed: () => _pickTime(isStart: true),
-                      child: Text(_clock(_startMinute)),
+                      child: Text(_timeText(_startMinute)),
                     ),
                     const Text('and'),
                     TextButton(
                       key: const Key('time_context_end'),
                       onPressed: () => _pickTime(isStart: false),
-                      child: Text(_clock(_endMinute)),
+                      child: Text(_timeText(_endMinute)),
                     ),
                     if (hasWindow)
                       IconButton(

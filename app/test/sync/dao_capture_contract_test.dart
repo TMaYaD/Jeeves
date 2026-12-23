@@ -180,6 +180,47 @@ void main() {
       expect(op.fields['done_at'], isNull);
     });
 
+    // A move must not undo a completion this device has not received yet. The
+    // wire is per field and last-write-wins on the HLC, so a route that
+    // asserts `done_at: null` for an Outcome that is not done is a later write
+    // that erases a completion another Device authored while this one was
+    // offline. Only a route that really reopens a done Outcome may say so;
+    // every other move says nothing about `done_at`. `containsKey`, because a
+    // missing key reads as null.
+    for (final kind in [
+      RoutingKind.nextAction,
+      RoutingKind.waitingFor,
+      RoutingKind.maybe,
+    ]) {
+      test('applyRouting(${kind.name}) on an Outcome that is not done sends '
+          'no done_at', () async {
+        final id = await seedOutcome();
+        capture.clear();
+
+        await db.todoDao.applyRouting(id, to: kind, now: _ts);
+
+        final op = only(todosCollection);
+        expect(op.fields.containsKey('done_at'), isFalse,
+            reason: 'a move that reopens nothing must not assert a completion '
+                'this device never saw');
+      });
+
+      test('applyRouting(${kind.name}) on a done Outcome sends done_at: null',
+          () async {
+        final id = await seedOutcome();
+        await db.todoDao.markDone(id, now: _ts);
+        capture.clear();
+
+        await db.todoDao.applyRouting(id, to: kind, now: _ts);
+
+        final op = only(todosCollection);
+        expect(op.fields.containsKey('done_at'), isTrue);
+        expect(op.fields['done_at'], isNull,
+            reason: 'reopening a done Outcome is a real change a peer has to '
+                'learn about');
+      });
+    }
+
     test('markDone captures done_at and the Action completion', () async {
       final id = await seedOutcome();
       await db.todoDao.setCurrentActionText(id, 'Draft the memo', now: _ts);

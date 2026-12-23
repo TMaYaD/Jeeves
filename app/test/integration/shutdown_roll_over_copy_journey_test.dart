@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
@@ -161,7 +162,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     // Daily Planning's day-end timer lives as long as the container does.
-    container.invalidate(plannedDayTimeProvider);
+    container.invalidate(timeGateProvider);
   }
 
   testWidgets('forgotten shutdown launched by Daily Planning says "Roll Over"',

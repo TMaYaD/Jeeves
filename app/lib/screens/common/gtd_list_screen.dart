@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../database/gtd_database.dart';
 import '../../providers/place_gate_provider.dart';
-import '../../widgets/active_filter_bar.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
 
@@ -21,7 +20,6 @@ class GtdListScreen extends ConsumerStatefulWidget {
     this.emptyIcon = Icons.inbox_outlined,
     this.emptyTitle = 'Nothing here yet',
     this.emptySubtitle,
-    this.showFilterBar = true,
     this.selectable = true,
     this.showPlaceName = false,
     this.header,
@@ -33,11 +31,6 @@ class GtdListScreen extends ConsumerStatefulWidget {
   final IconData? emptyIcon;
   final String emptyTitle;
   final String? emptySubtitle;
-
-  /// Whether to render the [ActiveFilterBar]. The Project page passes false:
-  /// its stream ignores the context-tag filter, so showing a filter bar the
-  /// list doesn't apply would lie to the user.
-  final bool showFilterBar;
 
   /// Whether long-press enters multi-select. Done and Trash are read-oriented
   /// record surfaces and pass false.
@@ -116,7 +109,6 @@ class _GtdListScreenState extends ConsumerState<GtdListScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (widget.showFilterBar) const ActiveFilterBar(),
               if (selectionActive)
                 OutcomeSelectionBar(
                   selectedIds: _selectedIds,

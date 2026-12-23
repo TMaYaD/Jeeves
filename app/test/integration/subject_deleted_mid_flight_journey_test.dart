@@ -223,7 +223,7 @@ void main() {
         },
         sheetMarker: find.text('Set Status'),
         confirm: (tester) async =>
-            tester.tap(find.widgetWithText(ListTile, 'Next')),
+            tester.tap(find.widgetWithText(ListTile, 'Next Action')),
       ),
       _DeletedMidFlightScenario(
         name: 'status menu → Someday',
@@ -252,7 +252,7 @@ void main() {
         open: _openStatusMenu,
         sheetMarker: find.text('Set Status'),
         confirm: (tester) async =>
-            tester.tap(find.widgetWithText(ListTile, 'Next')),
+            tester.tap(find.widgetWithText(ListTile, 'Next Action')),
       ),
       _DeletedMidFlightScenario(
         name: 'status menu → Restore (from Trash)',

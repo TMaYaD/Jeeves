@@ -149,6 +149,11 @@ Widget _buildShellOnly({
                             body: Text('Project body ${state.pathParameters['id']}')),
                       ),
                       GoRoute(
+                        path: '/sublists/:id',
+                        builder: (_, state) => Scaffold(
+                            body: Text('Sublist body ${state.pathParameters['id']}')),
+                      ),
+                      GoRoute(
                         path: '/waiting-for',
                         builder: (_, _) => const Scaffold(body: Text('Waiting For body')),
                       ),
@@ -586,6 +591,7 @@ void main() {
   group('pinned filter slot', () {
     const captureKey = Key('capture_action');
     const sidebarKey = Key('filter_sidebar');
+    const activeFilterEnergyKey = Key('active_filter_energy');
 
     testWidgets('is present on every route the sidebar filters narrow',
         (tester) async {
@@ -635,6 +641,75 @@ void main() {
 
         expect(find.byKey(appTitleBarFilterKey), findsNothing,
             reason: '$path should not carry the funnel');
+      }
+    });
+
+    testWidgets(
+        'the strip names the active filter exactly once on every route the '
+        'sidebar filters narrow', (tester) async {
+      for (final path in filteredShellRoutes) {
+        late WidgetRef capturedRef;
+        await tester.pumpWidget(_buildShellOnly(
+          initialLocation: path,
+          captureRef: (ref) => capturedRef = ref,
+        ));
+        await tester.pump();
+
+        // Set, rather than toggle: the provider scope survives each pump, so
+        // the previous route's filter is still set when this one is pumped.
+        final energy = capturedRef.read(energyFilterProvider.notifier);
+        energy.clear();
+        energy.toggle('low');
+        await tester.pump();
+
+        expect(find.byKey(activeFilterEnergyKey), findsOneWidget,
+            reason: '$path should name the active energy filter once');
+      }
+    });
+
+    testWidgets(
+        'a Sublist page names the active filter exactly once, like the shell '
+        'lists', (tester) async {
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(_buildShellOnly(
+        initialLocation: '/sublists/s1',
+        captureRef: (ref) => capturedRef = ref,
+      ));
+      await tester.pump();
+
+      final energy = capturedRef.read(energyFilterProvider.notifier);
+      energy.clear();
+      energy.toggle('low');
+      await tester.pump();
+
+      expect(find.byKey(appTitleBarFilterKey), findsOneWidget);
+      expect(find.byKey(activeFilterEnergyKey), findsOneWidget);
+    });
+
+    testWidgets('the strip is absent on the routes the filter does not narrow',
+        (tester) async {
+      for (final path in const [
+        '/inbox',
+        '/focus',
+        '/habits',
+        '/projects/p1',
+      ]) {
+        late WidgetRef capturedRef;
+        await tester.pumpWidget(_buildShellOnly(
+          initialLocation: path,
+          captureRef: (ref) => capturedRef = ref,
+        ));
+        await tester.pump();
+
+        // Set, rather than toggle: the provider scope survives each pump, so
+        // the previous route's filter is still set when this one is pumped.
+        final energy = capturedRef.read(energyFilterProvider.notifier);
+        energy.clear();
+        energy.toggle('low');
+        await tester.pump();
+
+        expect(find.byKey(activeFilterEnergyKey), findsNothing,
+            reason: '$path has no filtered list to name filters for');
       }
     });
 

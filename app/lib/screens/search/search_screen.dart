@@ -4,14 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/search_result.dart';
-import '../../providers/outcome_filter_provider.dart';
 import '../../providers/search_provider.dart';
-import '../../widgets/active_filter_bar.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
 import '../../widgets/async_list.dart';
-import '../common/filter_sidebar.dart';
-import '../common/tag_cloud.dart';
+import '../common/filtered_scaffold.dart';
 import 'widgets/recent_searches_list.dart';
 import 'widgets/search_filter_bar.dart';
 import 'widgets/search_result_tile.dart';
@@ -87,23 +84,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final resultsAsync = ref.watch(searchResultsProvider);
     final recentSearches = ref.watch(recentSearchesProvider);
 
-    return Scaffold(
-      // The sidebar filters narrow the search results, so the funnel and the
-      // filter sidebar belong on this screen too.
-      endDrawer: const FilterSidebar(),
-      onEndDrawerChanged: (isOpen) {
-        if (!isOpen) {
-          ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
-        }
-      },
-      appBar: AppTitleBar(
+    return FilteredScaffold(
+      appBarBuilder: (filter) => AppTitleBar(
         title: 'Search',
         pinnedAction: captureAction(context),
-        filter: AppTitleBarFilter(
-          active: ref.watch(outcomeFilterActiveProvider),
-        ),
+        filter: filter,
       ),
-      body: SafeArea(
+      bodyBuilder: (context, activeFilterBar) => SafeArea(
         child: Column(
           children: [
             _SearchBar(
@@ -116,7 +103,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ),
             SearchFilterBar(query: query),
             const Divider(height: 1, color: Color(0xFFF3F4F6)),
-            const ActiveFilterBar(),
+            activeFilterBar,
             Expanded(
               child: query.isEmpty
                   ? RecentSearchesList(

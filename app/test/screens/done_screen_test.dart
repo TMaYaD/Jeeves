@@ -73,7 +73,13 @@ void main() {
       expect(find.text('Carrying nothing'), findsNothing,
           reason: 'a completed Outcome without the Label is hidden');
       expect(find.byType(ActiveFilterBar), findsOneWidget);
-      expect(find.text('Clear all'), findsOneWidget);
+      // The frame's sidebar has a Clear all of its own, so the strip's is
+      // the one inside the strip.
+      expect(
+          find.descendant(
+              of: find.byType(ActiveFilterBar),
+              matching: find.text('Clear all')),
+          findsOneWidget);
 
       // Clearing the filter restores the whole list.
       await tester.tap(find.byKey(const Key('active_filter_clear_all')));

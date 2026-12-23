@@ -99,6 +99,36 @@ class OutcomeMetaLine extends StatelessWidget {
   );
 }
 
+/// The "from HH:MM" mark on an Outcome whose time opens later in the day
+/// being planned.
+///
+/// One chip for every surface that offers such an Outcome — Up Next and
+/// "Add to Today's Plan" — so the mark cannot differ between them.
+class OpensLaterChip extends StatelessWidget {
+  const OpensLaterChip({super.key, required this.opensAt});
+
+  /// The instant the Outcome's time opens.
+  final DateTime opensAt;
+
+  @override
+  Widget build(BuildContext context) => MetaChip(
+    icon: Icons.schedule,
+    label: 'from ${_formatClockTime(opensAt)}',
+    color: const Color(0xFF6B7280),
+  );
+}
+
+/// The clock of an instant on the wall, zero-padded and 24-hour: `09:05`.
+///
+/// The instant already carries the clock to show: the phone's for an Action's
+/// own time, and the Place's for a Place's hours. Converting it to the local
+/// clock would move a Place's opening time to another hour.
+String _formatClockTime(DateTime time) {
+  final hour = time.hour.toString().padLeft(2, '0');
+  final minute = time.minute.toString().padLeft(2, '0');
+  return '$hour:$minute';
+}
+
 /// A small read-only attribute chip: an icon, a label, and a tinted background
 /// in the attribute's colour.
 ///

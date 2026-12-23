@@ -32,6 +32,7 @@ import 'package:jeeves/providers/evening_shutdown_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/time_context_provider.dart';
+import 'package:jeeves/providers/time_gate_provider.dart';
 import 'package:jeeves/screens/shutdown/shutdown_ritual_screen.dart';
 import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
@@ -450,7 +451,7 @@ void main() {
         // On Thursday its time opens and it is back.
         clock = _thursday;
         container.invalidate(timeContextBoundaryTickProvider);
-        container.invalidate(plannedDayTimeProvider);
+        container.invalidate(timeGateProvider);
         final backIds = await tester.runAsync(
           () => _idsOf(container, nextProvider,
               done: (ids) => ids.contains(_first)),
@@ -631,7 +632,7 @@ void main() {
         // On Thursday its time opens and it is back.
         clock = _thursday;
         container.invalidate(timeContextBoundaryTickProvider);
-        container.invalidate(plannedDayTimeProvider);
+        container.invalidate(timeGateProvider);
         final backIds = await tester.runAsync(
           () => _idsOf(container, nextProvider,
               done: (ids) => ids.contains(_first)),

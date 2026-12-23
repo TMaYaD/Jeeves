@@ -204,6 +204,13 @@ void main() {
           reason: 'badge should name the delegate');
       expect(find.textContaining('still waiting?'), findsOneWidget,
           reason: 'badge should pose the keep prompt');
+      // The Person is also a chip on the card, as it is in the Weekly
+      // Review's Waiting For step. The chip's key finds the chip itself: a
+      // bare text match would also pass if the name were drawn as plain
+      // text, and the banner is the longer string above.
+      expect(find.byKey(const ValueKey('person-chip-Trixy')), findsOneWidget,
+          reason: 'the delegate should be shown as a chip, not only in the '
+              'banner');
 
       // Keep button is relabelled "Still waiting" for the delegated variant.
       expect(find.text('Still waiting'), findsOneWidget);
@@ -299,6 +306,11 @@ void main() {
       await _enterReviewStep(tester, db);
 
       expect(find.textContaining('Waiting for Alice, Bob'), findsOneWidget);
+      // One chip per Person, matching the banner's two names.
+      expect(find.byKey(const ValueKey('person-chip-Alice')), findsOneWidget,
+          reason: 'each delegate should be shown as its own chip');
+      expect(find.byKey(const ValueKey('person-chip-Bob')), findsOneWidget,
+          reason: 'each delegate should be shown as its own chip');
     });
 
     testWidgets(

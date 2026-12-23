@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/daos/place_dao.dart' show NamedPlaceWithUse;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/action_place_and_time_window.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/place_choice.dart';
 import 'package:jeeves/models/time_window_hours.dart';
@@ -55,6 +56,7 @@ NamedPlaceWithUse _aPlace() => (
       useCount: 0,
       hoursLabel: null,
       hours: (timeWindowId: null, ownHoursText: null, timeZone: null),
+      resolvedHours: null,
     );
 
 void main() {
@@ -154,6 +156,13 @@ void main() {
                   timeWindowId: null,
                   ownHoursText: hours.encode(),
                   timeZone: 'Europe/Berlin',
+                ),
+                resolvedHours: resolvePlaceHours(
+                  timeWindowId: null,
+                  timeWindowName: null,
+                  timeWindowHoursText: null,
+                  ownHoursText: hours.encode(),
+                  timeZoneName: 'Europe/Berlin',
                 ),
               ),
             ),
@@ -279,6 +288,7 @@ void main() {
         useCount: 0,
         hoursLabel: null,
         hours: (timeWindowId: null, ownHoursText: null, timeZone: null),
+        resolvedHours: null,
       );
 
   /// Opens the picker from a button, over the given named Places.
