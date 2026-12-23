@@ -30,13 +30,11 @@ import '../models/sublist_choice.dart';
 import '../models/time_context.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
-import '../providers/tags_provider.dart';
 import '../services/clarification_service.dart';
 import 'app_title_bar/app_title_bar.dart';
 import 'capture/capture_action.dart';
 import 'clarify_card.dart';
 import 'defer_chooser_sheet.dart';
-import 'filing_report.dart';
 import 'next_action_dialog.dart';
 import 'person_tag_picker.dart';
 import 'replace_current_action_sheet.dart';
@@ -91,12 +89,13 @@ enum ProcessAction {
   /// that records the verdict knows which of the two the user chose.
   deferUntilTime,
 
-  /// Choose the Sublist the Outcome waits in (issue #1305).
+  /// Choose the Sublist the Outcome waits in (issues #1305 and #1521).
   ///
-  /// A **modifier**, like [ProcessAction.deferUntilTime]: it never renders a
-  /// button of its own. It is switched on by a callsite that puts it in
-  /// [ProcessToHandlers.include], and it is what tapping `someday` then does
-  /// there — the chooser opens instead of the plain Someday/Maybe route.
+  /// A **modifier**, like [ProcessAction.nextActionDialog]: it never renders
+  /// a button of its own. It is on by default, because every surface that
+  /// sends an Outcome to Someday asks which Sublist: tapping `someday` — or
+  /// choosing Someday/Maybe from Defer — opens the chooser when a Sublist
+  /// exists, instead of the plain Someday/Maybe route.
   ///
   /// It is never reported: the route it commits is the Someday/Maybe route,
   /// so [ProcessAction.someday] is what a caller records. The Sublist the
@@ -454,8 +453,9 @@ final class CaptureSubject extends ClarifySubject {
 
 /// Default actions (and modifiers) active when neither
 /// [ProcessToHandlers.include] nor [ProcessToHandlers.except] override the
-/// set. `nextActionDialog` is in here as a default-on modifier: promoting to
-/// Next always captures a phrase unless a callsite opts out via `except`.
+/// set. `nextActionDialog` and `chooseSublist` are in here as default-on
+/// modifiers: unless a callsite opts out via `except`, promoting to Next
+/// captures a phrase, and going to Someday asks which Sublist.
 const _kDefaultActions = <ProcessAction>{
   ProcessAction.next,
   ProcessAction.waitingFor,
@@ -463,6 +463,7 @@ const _kDefaultActions = <ProcessAction>{
   ProcessAction.done,
   ProcessAction.trash,
   ProcessAction.nextActionDialog,
+  ProcessAction.chooseSublist,
 };
 
 /// Button-rendering order for the action bar. Modifier-only actions
@@ -831,16 +832,11 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       case ProcessAction.someday:
         // A callsite that opts into `deferUntilTime` means "Defer" by this
         // button, and Defer is a choice: until a time, or with no date at all.
-        if (_resolvedActions.contains(ProcessAction.deferUntilTime)) {
-          await _runOnce(_defer);
-        } else if (_resolvedActions.contains(ProcessAction.chooseSublist)) {
-          // A callsite that opts into `chooseSublist` means "Someday" by this
-          // button opens the Sublist chooser, when there is a Sublist to
-          // choose from.
-          await _runOnce(_somedayWithSublist);
-        } else {
-          await _runOnce(() => _route(ProcessAction.someday));
-        }
+        await _runOnce(
+          _resolvedActions.contains(ProcessAction.deferUntilTime)
+              ? _defer
+              : _someday,
+        );
       case ProcessAction.done:
         await _runOnce(() => _route(ProcessAction.done));
       case ProcessAction.trash:
@@ -1252,7 +1248,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     if (!mounted) return;
     if (choice == null) return; // dismissed — nothing written
     if (choice == DeferChoice.someday) {
-      await _route(ProcessAction.someday);
+      await _someday();
       return;
     }
 
@@ -1327,62 +1323,38 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     await _notifyAfterRoute(ProcessAction.deferUntilTime);
   }
 
+  /// The Someday/Maybe verdict, asking for the Sublist unless the callsite
+  /// excepted [ProcessAction.chooseSublist].
+  ///
+  /// Runs inside the caller's [_runOnce].
+  Future<void> _someday() =>
+      _resolvedActions.contains(ProcessAction.chooseSublist)
+          ? _somedayWithSublist()
+          : _route(ProcessAction.someday);
+
   /// Someday/Maybe, with the Sublist the Outcome waits in (issue #1305).
   ///
-  /// The chooser opens only when there is a Sublist to choose from: with
-  /// none, Someday stays the one tap it always was. Dismissing the chooser
-  /// writes nothing — the Outcome is left exactly where it was.
+  /// [askSublistForSomeday] owns the question. Dismissing the chooser writes
+  /// nothing — the Outcome is left exactly where it was.
   ///
   /// The Sublist rides on the routing write, so the Outcome is never routed
   /// without the Sublist it was filed under, and the default list is a choice
   /// like any other: picking it clears the Sublist the Outcome held.
-  ///
-  /// The Sublists are read once, here, rather than watched: the bar holds no
-  /// query open, so a card that sits on the screen leaves nothing running
-  /// behind it.
   Future<void> _somedayWithSublist() async {
     // Read the messenger now, at the tap: the chooser is a route, and the bar
     // can unmount while it is open — a report then has nowhere to go.
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final sublists = await readOrderedSublists(ref);
-    if (sublists.isEmpty) {
-      // No Sublist exists: there is nothing to choose, so Someday is one tap.
-      await _route(ProcessAction.someday);
-      return;
-    }
-    // The Sublist the Outcome is in now, so the chooser can preselect it. A
-    // Capture has no Outcome yet, so it has no Sublist either.
-    String? currentSublistId;
+    // A Capture has no Outcome yet, so it has no Sublist to preselect.
     final subject = widget.subject;
-    if (subject is OutcomeSubject) {
-      final links = await ref.read(databaseProvider).tagDao.sublistOfOutcomes({
-        subject.todo.id,
-      });
-      currentSublistId = links[subject.todo.id];
-    }
-    if (!mounted) return;
-    final choice = await showSublistChooser(
+    final answer = await askSublistForSomeday(
       context,
-      sublists: sublists,
-      currentSublistId: currentSublistId,
+      database: ref.read(databaseProvider),
+      userId: ref.read(currentUserIdProvider),
+      messenger: messenger,
+      outcomeId: subject is OutcomeSubject ? subject.todo.id : null,
     );
-    if (choice == null || !mounted) return; // dismissed — nothing written
-    // A Sublist deleted while the chooser was open cannot hold the Outcome:
-    // nothing is filed, and the Outcome keeps the Sublist it was in. The
-    // routing write still falls back to the default list for the race that
-    // remains between this check and the write (#1305) — the default list is
-    // a choice like any other, and is never refused.
-    final chosen = choice.sublistTagId;
-    final live = await ref
-        .read(databaseProvider)
-        .tagDao
-        .isLiveSublistTag(chosen);
-    if (!live) {
-      reportFilingDestinationGone(messenger, 'Sublist');
-      return;
-    }
-    if (!mounted) return;
-    if (!await _commit(RoutingKind.maybe, sublist: choice)) return;
+    if (answer == null || !mounted) return; // nothing written
+    if (!await _commit(RoutingKind.maybe, sublist: answer.sublist)) return;
     await _notifyAfterRoute(ProcessAction.someday);
   }
 

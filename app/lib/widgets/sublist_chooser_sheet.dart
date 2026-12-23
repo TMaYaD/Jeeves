@@ -1,8 +1,9 @@
-/// The chooser behind **Someday** on the clarify card (issue #1305).
+/// The chooser behind **Someday** (issues #1305 and #1521).
 ///
 /// A user with Sublists wants to say *which* one when they put an Outcome
-/// down, so tapping Someday opens this sheet instead of routing straight to
-/// the default Someday/Maybe list. The rows are the default list, then each
+/// down, so wherever an Outcome goes to Someday this sheet opens instead of
+/// routing straight to the default Someday/Maybe list. Surfaces reach it
+/// through [askSublistForSomeday]. The rows are the default list, then each
 /// Sublist in the order the user put them in, then a row that makes a new
 /// one.
 ///
@@ -18,6 +19,7 @@ import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/gtd_database.dart';
 import '../models/sublist_choice.dart';
 import '../providers/tags_provider.dart';
+import 'filing_report.dart';
 
 /// Opens the Sublist chooser and resolves to the choice made.
 ///
@@ -45,6 +47,52 @@ Future<SublistChoice?> showSublistChooser(
       currentSublistId: currentSublistId,
     ),
   );
+}
+
+/// Asks which Sublist Outcomes going to Someday/Maybe should wait in.
+///
+/// - null: the user dismissed the chooser, or chose a Sublist that has since
+///   gone (reported through [messenger]). The caller writes nothing.
+/// - `(sublist: null)`: no Sublist exists, so nothing was asked. Route to
+///   Someday without a Sublist; membership is left alone.
+/// - `(sublist: choice)`: the user chose. Pass it to the routing write.
+///
+/// [outcomeId] preselects that Outcome's current Sublist. Bulk passes none.
+///
+/// The Sublists are read once, here, rather than watched: the asking surface
+/// holds no query open. [database] and [userId] are passed in because that
+/// surface may unmount while the sheet is open.
+Future<({SublistChoice? sublist})?> askSublistForSomeday(
+  BuildContext context, {
+  required GtdDatabase database,
+  required String userId,
+  ScaffoldMessengerState? messenger,
+  String? outcomeId,
+}) async {
+  final sublists = await readOrderedSublistsFrom(database, userId);
+  if (sublists.isEmpty) return (sublist: null);
+  String? currentSublistId;
+  if (outcomeId != null) {
+    final links = await database.tagDao.sublistOfOutcomes({outcomeId});
+    currentSublistId = links[outcomeId];
+  }
+  if (!context.mounted) return null;
+  final choice = await showSublistChooser(
+    context,
+    sublists: sublists,
+    currentSublistId: currentSublistId,
+  );
+  if (choice == null || !context.mounted) return null; // dismissed
+  // A Sublist deleted while the chooser was open cannot hold the Outcome:
+  // nothing is filed, and the Outcome keeps the Sublist it was in. The
+  // routing write still falls back to the default list for the race that
+  // remains between this check and the write (#1305) — the default list is
+  // a choice like any other, and is never refused.
+  if (!await database.tagDao.isLiveSublistTag(choice.sublistTagId)) {
+    reportFilingDestinationGone(messenger, 'Sublist');
+    return null;
+  }
+  return (sublist: choice);
 }
 
 /// The chooser's body. Split from [showSublistChooser] so a test can mount it
