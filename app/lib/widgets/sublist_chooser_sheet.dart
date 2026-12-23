@@ -63,6 +63,9 @@ Future<SublistChoice?> showSublistChooser(
 ///   Someday without a Sublist; membership is left alone.
 /// - `(sublist: choice)`: the user chose. Pass it to the routing write.
 ///
+/// Either answer is a whole verdict: write it even if the asking surface has
+/// closed meanwhile, as it can while the Sublists are being read.
+///
 /// [outcomeId] preselects that Outcome's current Sublist; a Capture passes
 /// none. Bulk passes `markCurrent: false`, see [showSublistChooser].
 ///

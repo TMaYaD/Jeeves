@@ -147,8 +147,13 @@ class _StatusMenuSheet extends ConsumerWidget {
         messenger: ScaffoldMessenger.maybeOf(context),
         outcomeId: todo.id,
       );
-      if (answer == null || !context.mounted) return; // nothing written
-      Navigator.pop(context);
+      if (answer == null) return; // nothing written
+      // An answer is a whole verdict: it is written even when the menu has
+      // closed meanwhile. Only a menu still on top is popped, so that neither
+      // a dismissal nor a second tap takes the screen under it.
+      if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
       await notifier.routeTo(RoutingKind.maybe, sublist: answer.sublist);
     }
 

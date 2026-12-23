@@ -5,6 +5,8 @@
 /// they were with nothing written.
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -166,5 +168,79 @@ void main() {
     expect(find.text('Move to Sublist'), findsNothing);
     expect(find.text('Set Status'), findsNothing);
     expect((await db.todoDao.getTodo('o1'))?.intent, 'maybe');
+  });
+
+  /// Opens the menu over a screen pushed on a home route, so that a menu that
+  /// closes twice takes the screen with it.
+  Future<void> openMenuOnPushedScreen(WidgetTester tester, Todo todo) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      body: TaskStatusRow(todo: todo, tags: const <Tag>[]),
+                    ),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('status_pill')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+      'closing the menu while the Sublists are read still moves to Someday',
+      (tester) async {
+    final todo = await _insertOutcome(db);
+    await openMenuOnPushedScreen(tester, todo);
+
+    // Hold the database, so the Sublist read is still pending when the menu
+    // is closed.
+    final release = Completer<void>();
+    final holder = db.uncapturedTransaction(() => release.future);
+    await tester.tap(find.text('Someday'));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Set Status'), findsNothing);
+
+    release.complete();
+    await holder;
+    await drainRealAsync(tester);
+    await tester.pumpAndSettle();
+
+    expect((await db.todoDao.getTodo('o1'))?.intent, 'maybe');
+    expect(find.byType(TaskStatusRow), findsOneWidget);
+  });
+
+  testWidgets('a second tap on Someday with no Sublist closes only the menu',
+      (tester) async {
+    final todo = await _insertOutcome(db);
+    await openMenuOnPushedScreen(tester, todo);
+
+    // Hold the database, so both taps are still reading the Sublists when the
+    // first of them closes the menu.
+    final release = Completer<void>();
+    final holder = db.uncapturedTransaction(() => release.future);
+    await tester.tap(find.text('Someday'));
+    await tester.tap(find.text('Someday'));
+    release.complete();
+    await holder;
+    await drainRealAsync(tester);
+    await tester.pumpAndSettle();
+
+    expect((await db.todoDao.getTodo('o1'))?.intent, 'maybe');
+    expect(find.byType(TaskStatusRow), findsOneWidget);
   });
 }

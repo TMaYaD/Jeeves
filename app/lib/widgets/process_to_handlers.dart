@@ -874,6 +874,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
 
   /// Commits the routing verdict [to] against the subject.
   ///
+  /// [clarification] and [userId] are for a caller that resolved them at its
+  /// tap, because the bar may have unmounted since and `ref` with it.
+  ///
   /// For an [OutcomeSubject] this edits the existing `todos` row in place.
   /// For a [CaptureSubject] it creates the Outcome the draft describes, links
   /// it back to the Capture as provenance and stamps `clarified_at` — except
@@ -890,10 +893,14 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     SublistChoice? sublist,
+    ClarificationService? clarification,
+    String? userId,
   }) async {
+    final service = clarification ?? _clarification;
+    String author() => userId ?? ref.read(currentUserIdProvider);
     switch (widget.subject) {
       case OutcomeSubject(:final todo, :final stopsActionAtLimitId):
-        return _clarification.clarifyToOutcome(
+        return service.clarifyToOutcome(
           todo.id,
           to: to,
           actionText: actionText,
@@ -904,13 +911,11 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           sublist: sublist,
           // The Sublist link is authored like the Person tags are, so the
           // user id has to be there when one of them is written.
-          userId: (personTagIds != null || sublist != null)
-              ? ref.read(currentUserIdProvider)
-              : null,
+          userId: (personTagIds != null || sublist != null) ? author() : null,
         );
       case CaptureSubject(:final capture, :final draft):
         if (to == RoutingKind.trash) {
-          return _captureLanded(() => _clarification.discardCapture(capture.id));
+          return _captureLanded(() => service.discardCapture(capture.id));
         }
         final d = draft();
         if (!(widget.subject as CaptureSubject).completesClarification) {
@@ -918,9 +923,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           // the Inbox. Same draft, same destination — only the stamp differs
           // (see [CaptureSubject.completesClarification]).
           return _captureLanded(
-            () => _clarification.carveOutcome(
+            () => service.carveOutcome(
               capture.id,
-              userId: ref.read(currentUserIdProvider),
+              userId: author(),
               title: d.title,
               to: to,
               notes: d.notes,
@@ -935,10 +940,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           );
         }
         return _captureLanded(
-          () => _clarification.clarifyCaptureToOutcome(
+          () => service.clarifyCaptureToOutcome(
             capture.id,
             to: to,
-            userId: ref.read(currentUserIdProvider),
+            userId: author(),
             title: d.title,
             notes: d.notes,
             dueDate: d.dueDate,
@@ -1344,6 +1349,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // Read the messenger now, at the tap: the chooser is a route, and the bar
     // can unmount while it is open — a report then has nowhere to go.
     final messenger = ScaffoldMessenger.maybeOf(context);
+    // Resolved at the tap too: the bar can unmount while the Sublists are
+    // read — a sheet dismissed straight after the verdict — and `ref` with it.
+    final clarification = _clarification;
+    final userId = ref.read(currentUserIdProvider);
     // A Capture has no Outcome yet, so it has no Sublist to preselect.
     final subject = widget.subject;
     final answer = await askSublistForSomedayWithRef(
@@ -1352,8 +1361,15 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       messenger: messenger,
       outcomeId: subject is OutcomeSubject ? subject.todo.id : null,
     );
-    if (answer == null || !mounted) return; // nothing written
-    if (!await _commit(RoutingKind.maybe, sublist: answer.sublist)) return;
+    // An answer is a whole verdict: it is written even when the bar has gone.
+    if (answer == null) return; // nothing written
+    final landed = await _commit(
+      RoutingKind.maybe,
+      sublist: answer.sublist,
+      clarification: clarification,
+      userId: userId,
+    );
+    if (!landed) return;
     await _notifyAfterRoute(ProcessAction.someday);
   }
 
