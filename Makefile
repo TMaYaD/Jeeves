@@ -56,6 +56,7 @@ help:
 # Setup
 # -----------------------------------------------------------------------------
 
+# On a Mac, `pub get` also prepares the native plugins (Swift Package Manager).
 setup: ## Fetch Flutter packages and run build_runner
 	cd $(APP_DIR) && flutter pub get
 	cd $(APP_DIR) && dart run build_runner build
@@ -174,6 +175,8 @@ detect-chromium: ## Print path to the first Chromium-based browser found (empty 
 	 done; \
 	 exit 0
 
+# The Mac plugins come through Swift Package Manager, so there is no pod step:
+# `flutter pub get` in `setup` prepares them.
 macos: setup ## Run app as a macOS desktop build
 	cd $(APP_DIR) && flutter run -d macos
 

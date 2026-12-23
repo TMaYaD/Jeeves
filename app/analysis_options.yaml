@@ -15,6 +15,7 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    - macos/**
     - web/**
 
 linter:

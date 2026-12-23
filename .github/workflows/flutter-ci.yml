@@ -12,6 +12,8 @@ on:
       - "app/**"
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
+      - "infra/ci/macos-app-check.sh"
+      - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
       - "tools/bundle_tests.py"
@@ -22,6 +24,8 @@ on:
       - "app/**"
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
+      - "infra/ci/macos-app-check.sh"
+      - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
       - "tools/bundle_tests.py"
@@ -52,6 +56,7 @@ jobs:
       relevant: ${{ steps.filter.outputs.relevant }}
       app: ${{ steps.filter.outputs.app }}
       hook: ${{ steps.filter.outputs.hook }}
+      macos: ${{ steps.filter.outputs.macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,6 +80,31 @@ jobs:
             hook:
               - '.githooks/pre-commit'
               - '.githooks/tests/test-pre-commit-real-sdk.sh'
+            # What can break the Mac app: its project and checks, what decides
+            # its platform features and menu bar, where it keeps data and
+            # credentials, and the notification service, which can stop it
+            # starting.
+            macos:
+              - 'app/macos/**'
+              - 'app/integration_test/**'
+              - 'app/pubspec.yaml'
+              - 'app/pubspec.lock'
+              - 'app/.fvmrc'
+              - 'app/lib/main.dart'
+              - 'app/lib/services/platform_features.dart'
+              - 'app/lib/services/notification_service.dart'
+              - 'app/lib/services/auth_service.dart'
+              - 'app/lib/database/local_store_directory.dart'
+              - 'app/lib/database/domain_store_io.dart'
+              - 'app/lib/database/store_schema_io.dart'
+              - 'app/lib/sync/sync_store_io.dart'
+              - 'app/lib/sync/device_key_store.dart'
+              - 'app/lib/sync/workspace_key_store.dart'
+              - 'app/lib/sync/pending_rotation_store.dart'
+              - 'app/lib/widgets/mac_menu_bar.dart'
+              - 'infra/ci/macos-app-check.sh'
+              - 'Makefile'
+              - '.github/workflows/flutter-ci.yml'
 
   analyze:
     name: Analyze & Test
@@ -404,3 +434,30 @@ jobs:
           script: |
             ./infra/ci/android-start-check.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves
             ./infra/ci/android-push-capture-check.sh app/build/app/outputs/flutter-apk/app-production-release.apk loonyb.in.jeeves
+
+  # The only place the Mac app is built and run: nobody here has a machine that
+  # can. It publishes nothing.
+  macos-app:
+    name: macOS App
+    needs: android-build-changes
+    if: needs.android-build-changes.outputs.macos == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version-file: app/.fvmrc
+          channel: stable
+          cache: true
+
+      # The same command a developer runs on a Mac.
+      - run: make setup
+
+      - name: Build the release app
+        working-directory: app
+        run: flutter build macos --release
+

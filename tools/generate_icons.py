@@ -14,6 +14,7 @@ Produces:
   app/web/icons/Icon-maskable-192.png            – Maskable (safe-zone scaled) 192×192
   app/web/icons/Icon-maskable-512.png            – Maskable 512×512
   app/web/apple-touch-icon.png                   – Pointillist app icon 180×180
+  app/macos/…/AppIcon.appiconset/app_icon_*.png  – Pointillist app icon, 16 to 1024
 """
 
 import math
@@ -302,6 +303,13 @@ def main():
     # 6. Apple touch icon (180×180)
     buf = render_pointillist_appicon(180)
     save(buf, 180, 180, os.path.join(BASE, 'web/apple-touch-icon.png'))
+
+    # 7. macOS app icon, every size its asset catalog names
+    print('\nmacOS:')
+    iconset = os.path.join(BASE, 'macos/Runner/Assets.xcassets/AppIcon.appiconset')
+    for sz in (16, 32, 64, 128, 256, 512, 1024):
+        buf = render_pointillist_appicon(sz)
+        save(buf, sz, sz, os.path.join(iconset, f'app_icon_{sz}.png'))
 
     print('\nDone. Run `dart run flutter_launcher_icons` in app/ to regenerate platform icons.')
 
