@@ -73,6 +73,7 @@ import 'context_tag_picker.dart';
 import 'filing_report.dart';
 import 'outcome_attribute_editors.dart';
 import 'outcome_picker_sheet.dart';
+import 'outcome_suggestion_row.dart';
 import 'place_chip.dart';
 import 'place_picker_sheet.dart';
 import 'process_to_handlers.dart';
@@ -672,6 +673,25 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     }
   }
 
+  /// Puts a suggested Outcome title into the title field (#1433).
+  ///
+  /// Returns whether the host took the text: that is what tells the row its
+  /// suggestion has been used, so a host that cannot write leaves the
+  /// suggestion on screen. The Capture is never written — the title travels
+  /// with the draft into the routing call, exactly as typed text does.
+  bool _useSuggestedTitle(String text) {
+    final ctrl = _titleCtrl;
+    if (ctrl == null || _anyCaptureWriteBusy) return false;
+    ctrl.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    // Setting a controller does not fire `onChanged`, so the blank-title gate
+    // and the routing buttons it opens are told here.
+    _onTextChanged();
+    return true;
+  }
+
   /// Writes the *Outcome's* title and notes. Never called on a Capture, which
   /// has no text write at all (ADR-0023).
   Future<void> _saveOutcomeText() async {
@@ -1141,6 +1161,22 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           minLines: 1,
         ),
         const SizedBox(height: 12),
+
+        // The phone's built-in model can name the Outcome this Capture is
+        // asking for (#1433). Only on a Capture: an Outcome being re-clarified
+        // already has a title, so the model is never asked for one.
+        if (subject is CaptureSubject) ...[
+          OutcomeSuggestionRow(
+            capture: subject.capture,
+            // The row asks for a title only while the user has not written
+            // one: an edited field is theirs, and a suggestion must never
+            // land on top of it.
+            draftUntouched: (_titleCtrl?.text ?? '').trim() == _baselineTitle,
+            enabled: !_anyCaptureWriteBusy,
+            onUse: _useSuggestedTitle,
+          ),
+          const SizedBox(height: 12),
+        ],
 
         TextField(
           key: const Key('clarify_notes'),
