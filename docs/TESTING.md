@@ -15,7 +15,7 @@
 3. **Write Unit Tests Third**
    Test pure business logic, utilities and parsers in isolation.
 
-**There is no on-device test tier.** `integration_test` is not used here. The one on-device step is a CI check: it installs each release APK on an emulator and fails unless the app reaches its first screen (`infra/ci/android-start-check.sh`, in the Android Gradle Build check and in App CD before distribution). It grants notification permission before the launch, requires the app's own activity resumed when the settle window ends, and fails when the app's log shows an unhandled exception. It drives no screens. Other on-device verification is **manual** (§ Manual testing). The vault's Android folder half is manual too: `jeeves/folder` is checked by hand, while CI runs the same contract over `dart:io`. If the tier returns, add its CI job in the same change. The decision: [#713](https://github.com/TMaYaD/Jeeves/issues/713); the narrowing: [#1138](https://github.com/TMaYaD/Jeeves/issues/1138).
+**Only the Mac has on-device tests, and only CI runs them:** nobody here can build or run a Mac app. The macOS App check, on changes that can affect the Mac, builds the release app and runs `integration_test/macos_first_launch_test.dart`, then [`macos-app-check.sh`](../infra/ci/macos-app-check.sh) (the real menu bar, ⌘Q, the sandbox), then `macos_relaunch_test.dart`, which must find the first run's data. All use the real store, so they refuse to run where it is not disposable. On Android, CI only installs each release APK on an emulator and fails unless the app reaches its first screen with no unhandled exception ([`android-start-check.sh`](../infra/ci/android-start-check.sh)); it drives no screens. Other on-device verification is **manual** (§ Manual testing), the vault's `jeeves/folder` channel included. A new tier brings its CI job in the same change ([#713](https://github.com/TMaYaD/Jeeves/issues/713), [#1138](https://github.com/TMaYaD/Jeeves/issues/1138)).
 
 ## Core Testing Principles
 
@@ -60,7 +60,7 @@ Why these tiers exist: [#440](https://github.com/TMaYaD/Jeeves/issues/440).
 
 ### Frontend (Flutter)
 
-- **Framework**: `flutter_test`; no `integration_test` dependency (see the Testing Hierarchy above).
+- **Framework**: `flutter_test`; `integration_test` for the Mac only (see the Testing Hierarchy above).
 - **Journey**: `test/integration/`, a real route against a real database, headless, in the ordinary run.
 - **Unit/Widget**: Widget tests and standard Dart unit tests for Riverpod providers and logic.
 - **The store probe opens read-only first.** A read-write open folds an uncheckpointed log into the store, changing the file the gate promises to leave alone; read-write is only the fallback.
