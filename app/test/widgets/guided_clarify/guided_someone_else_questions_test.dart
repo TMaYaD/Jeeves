@@ -14,6 +14,7 @@ import 'package:jeeves/widgets/clarify_retention.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_clarify_flow.dart';
 import 'package:jeeves/widgets/guided_clarify/guided_question_back.dart';
+import 'package:jeeves/widgets/guided_clarify/guided_someone_else_questions.dart';
 
 import '../../test_helpers.dart';
 
@@ -347,6 +348,86 @@ void main() {
         .firstWhere((tag) => tag.name == 'Bob')
         .id;
     expect(state.answers.personTagIds, [sam, bob]);
+  });
+
+  testWidgets(
+      'a Person dropped while the first pick is one frame old does not '
+      're-tick a Person the user just unticked', (tester) async {
+    final gated = _GatedDatabase(NativeDatabase.memory());
+    addTearDown(() => gated.close());
+    final gate = gated.tagDao as _GatedTagDao;
+    final sam = await gated.tagDao.createPersonTag('Sam', 'local');
+    final alex = await gated.tagDao.createPersonTag('Alex', 'local');
+    final ts = DateTime.now();
+    await gated.captureDao.insertCapture(
+      CapturesCompanion(
+        id: const Value('c1'),
+        title: const Value('quote from Sam'),
+        captureSource: const Value('manual'),
+        userId: const Value('local'),
+        createdAt: Value(ts),
+        updatedAt: Value(ts),
+      ),
+    );
+    await gated.captureDao.assignTagHint('c1', sam, 'local');
+    await gated.captureDao.assignTagHint('c1', alex, 'local');
+
+    // The flow keeps every draft and shows it on the next frame, so the
+    // question's own copy of the answers is one frame ahead of its parent's.
+    final drafts = <GuidedClarifyAnswers>[];
+    var answers = const GuidedClarifyAnswers(who: GuidedWho.someoneElse);
+    Widget question() => ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(gated)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) => GuidedPeopleQuestion(
+                  captureId: 'c1',
+                  answers: answers,
+                  onContinue: (_) {},
+                  onDraftChanged: (next) {
+                    drafts.add(next);
+                    answers = next;
+                    setState(() {});
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(question());
+    await _settle(tester);
+    expect(continueButton(tester).onPressed, isNotNull); // the hints are ticked
+
+    // The user unticks the suggested Sam: the first pick this question has
+    // seen, so the parent's answers still say nobody has picked. The check
+    // the pick starts is held open at the store.
+    gate.hold();
+    await tester.tap(find.text('Sam'));
+    expect(drafts.length, 1, reason: 'the untick is a pick');
+    await tester.runAsync(() => gate.readArrived);
+
+    // Alex's row goes, as sync would do it, and the check lands on the next
+    // frame, before the parent has shown that pick.
+    await tester.runAsync(() async {
+      await gated.tagDao.deleteTag(alex);
+      gate.release();
+    });
+    await tester.pump();
+    expect(drafts.length, greaterThanOrEqualTo(2),
+        reason: 'the check should have landed by now');
+
+    // Back to the question, with the draft that was kept.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(question());
+    await _settle(tester);
+    expect(continueButton(tester).onPressed, isNull,
+        reason: 'Sam was unticked, so nobody is chosen');
+
+    await tester.pumpWidget(const SizedBox());
+    // Let the timers that dropping drift's streams schedule run out.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   for (final row in [

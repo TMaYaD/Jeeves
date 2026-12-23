@@ -97,8 +97,12 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
     if (kept.length == _selected.length) return;
     setState(() => _selected = kept);
     // Back and Skip keep the draft, so a dropped id must not come back with
-    // it and fail the filing again.
-    widget.onDraftChanged?.call(widget.answers.copyWith(personTagIds: kept));
+    // it and fail the filing again. The flag goes with this question's own
+    // copy: a parent copy one frame old would re-tick the hints on the way
+    // back, over a Person the user unticked.
+    widget.onDraftChanged?.call(
+      widget.answers.copyWith(personTagIds: kept, peopleSeeded: _seeded),
+    );
   }
 
   Future<void> _loadHints() async {
