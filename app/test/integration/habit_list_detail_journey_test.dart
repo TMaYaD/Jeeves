@@ -321,6 +321,7 @@ void main() {
       await _settle(tester);
       await tester.tap(find.byKey(const Key('habit_row_labels')));
       await _settle(tester);
+      expect(find.text('Edit Labels'), findsOneWidget);
       await tester.tap(
         find.byWidgetPredicate((w) => w is TagText && w.tag.name == 'Errands'),
       );
