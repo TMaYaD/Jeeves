@@ -331,7 +331,8 @@ void main() {
       final todo = await insertOutcome('o1');
       await pumpStatusMenu(tester, todo);
 
-      await tester.tap(find.widgetWithText(ListTile, 'Someday'));
+      await tester.tap(find.widgetWithText(
+          ListTile, RoutingKind.maybe.destinationStyle.label));
       await tester.pumpAndSettle();
       await drainRealAsync(tester);
 
@@ -343,7 +344,8 @@ void main() {
       final todo = await insertOutcome('o1');
       await pumpStatusMenu(tester, todo);
 
-      await tester.tap(find.widgetWithText(ListTile, 'Trash'));
+      await tester.tap(find.widgetWithText(
+          ListTile, RoutingKind.trash.destinationStyle.label));
       await tester.pumpAndSettle();
       await drainRealAsync(tester);
 
@@ -358,7 +360,8 @@ void main() {
           now: DateTime.now());
       await pumpStatusMenu(tester, todo);
 
-      await tester.tap(find.widgetWithText(ListTile, 'Done'));
+      await tester.tap(find.widgetWithText(
+          ListTile, RoutingKind.done.destinationStyle.label));
       await tester.pumpAndSettle();
       await drainRealAsync(tester);
 
@@ -383,7 +386,8 @@ void main() {
           intent: 'maybe', doneAt: DateTime.now().toUtc().toIso8601String());
       await pumpStatusMenu(tester, todo);
 
-      final nextAction = find.widgetWithText(ListTile, 'Next Action');
+      final nextAction = find.widgetWithText(
+          ListTile, RoutingKind.nextAction.destinationStyle.label);
       expect(nextAction, findsOneWidget,
           reason: 'a Someday Outcome offers Next Action even when Done');
       await tester.tap(nextAction);
