@@ -153,6 +153,114 @@ void main() {
     expect(continueButton(tester).onPressed, isNull);
   });
 
+  testWidgets('a chosen Person whose row is gone is dropped while Who? is open', (
+    tester,
+  ) async {
+    final sam = await db.tagDao.createPersonTag('Sam', 'local');
+    final bob = await db.tagDao.createPersonTag('Bob', 'local');
+    await mountAtWho(tester);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+
+    // Sam's Person row goes while the question is open, as sync would do it.
+    await tester.runAsync(() => db.tagDao.deleteTag(sam));
+    await _settle(tester);
+
+    await tester.tap(find.text('Bob'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    expect(find.text('When do you want to follow up?'), findsOneWidget);
+    final state = await leave(tester);
+    expect(state.answers.personTagIds, [bob]);
+  });
+
+  testWidgets('Back to Who? drops a chosen Person whose row is gone', (
+    tester,
+  ) async {
+    final sam = await db.tagDao.createPersonTag('Sam', 'local');
+    final container = await mountAtWho(tester);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    expect(find.text('When do you want to follow up?'), findsOneWidget);
+
+    await tester.runAsync(() => db.tagDao.deleteTag(sam));
+    await _settle(tester);
+
+    expect(container.read(guidedQuestionBackProvider).tryGoBack(), isTrue);
+    await _settle(tester);
+    expect(find.text('Who?'), findsOneWidget);
+    expect(continueButton(tester).onPressed, isNull);
+    final state = await leave(tester);
+    expect(state.answers.personTagIds, isEmpty);
+  });
+
+  testWidgets('a removed Person keeps their row, so they stay chosen', (
+    tester,
+  ) async {
+    final sam = await db.tagDao.createPersonTag('Sam', 'local');
+    await mountAtWho(tester);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+
+    // Removed, not deleted: the row stays, so the choice still stands (#1184).
+    await tester.runAsync(() => db.tagDao.removePerson(sam));
+    await _settle(tester);
+
+    expect(continueButton(tester).onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    final state = await leave(tester);
+    expect(state.answers.personTagIds, [sam]);
+  });
+
+  testWidgets('a removed Person whose row then goes is dropped', (
+    tester,
+  ) async {
+    final sam = await db.tagDao.createPersonTag('Sam', 'local');
+    await mountAtWho(tester);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+    await tester.runAsync(() => db.tagDao.removePerson(sam));
+    await _settle(tester);
+    expect(continueButton(tester).onPressed, isNotNull);
+
+    // The picker stopped listing Sam when they were removed, so the list
+    // looks the same before and after the row goes — and the choice still has
+    // to lose them.
+    await tester.runAsync(() => db.tagDao.deleteTag(sam));
+    await _settle(tester);
+
+    expect(continueButton(tester).onPressed, isNull);
+  });
+
+  testWidgets('a Person added from the question stays chosen', (tester) async {
+    final sam = await db.tagDao.createPersonTag('Sam', 'local');
+    await mountAtWho(tester);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+
+    await tester.tap(find.text('Add person'));
+    await tester.pump();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Person name'),
+      'Bob',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await _settle(tester);
+
+    expect(continueButton(tester).onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.pump();
+    final state = await leave(tester);
+    final bob = (await db.select(db.tags).get())
+        .firstWhere((tag) => tag.name == 'Bob')
+        .id;
+    expect(state.answers.personTagIds, [sam, bob]);
+  });
+
   for (final row in [
     ('Tomorrow', DateTime(2026, 12, 18)),
     ('In three days', DateTime(2026, 12, 20)),
