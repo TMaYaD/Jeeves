@@ -139,6 +139,24 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
     );
   }
 
+  /// Hands the answer on, and stops a check still in flight from editing the
+  /// question being left.
+  ///
+  /// A read that lands after Continue belongs to a question the user has
+  /// already answered: dropping a Person from it would empty the choice the
+  /// draft carries into filing, and route the Outcome to Waiting For on
+  /// nobody. Filing refuses a Person who is gone, and Back offers this
+  /// question again with the choice still on show.
+  void _continue() {
+    _existenceCheck++;
+    widget.onContinue(
+      widget.answers.copyWith(
+        personTagIds: _selected,
+        peopleSeeded: true,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -169,14 +187,7 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
         FilledButton.icon(
           key: const Key('guided_continue'),
           icon: const Icon(Icons.arrow_forward),
-          onPressed: _selected.isEmpty || _adding
-              ? null
-              : () => widget.onContinue(
-                  widget.answers.copyWith(
-                    personTagIds: _selected,
-                    peopleSeeded: true,
-                  ),
-                ),
+          onPressed: _selected.isEmpty || _adding ? null : _continue,
           label: const Text('Continue'),
         ),
       ],

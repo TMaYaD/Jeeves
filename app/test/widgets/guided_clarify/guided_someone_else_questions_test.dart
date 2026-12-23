@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/daos/tag_dao.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -19,6 +22,50 @@ Future<void> _settle(WidgetTester tester) async {
     await tester.runAsync(() => pumpEventQueue());
     await tester.pump(const Duration(milliseconds: 20));
   }
+}
+
+/// A store whose read of Person rows by id can be held open, so a check can
+/// be caught still in flight when the user leaves the question it belongs to.
+class _GatedTagDao extends TagDao {
+  _GatedTagDao(super.db);
+
+  Completer<void>? _held;
+  Completer<void>? _arrived;
+
+  /// Holds every following read of the Person rows until [release].
+  void hold() {
+    _held = Completer<void>();
+    _arrived = Completer<void>();
+  }
+
+  /// Completes once a held read has reached the store.
+  Future<void> get readArrived => _arrived!.future;
+
+  void release() {
+    final held = _held;
+    _held = null;
+    if (held != null && !held.isCompleted) held.complete();
+  }
+
+  @override
+  Future<List<Tag>> getTagsByIds(Set<String> ids) async {
+    final held = _held;
+    if (held != null) {
+      final arrived = _arrived;
+      if (arrived != null && !arrived.isCompleted) arrived.complete();
+      await held.future;
+    }
+    return super.getTagsByIds(ids);
+  }
+}
+
+class _GatedDatabase extends GtdDatabase {
+  _GatedDatabase(super.executor);
+
+  _GatedTagDao? _tags;
+
+  @override
+  TagDao get tagDao => _tags ??= _GatedTagDao(this);
 }
 
 void main() {
@@ -42,9 +89,10 @@ void main() {
     ),
     DateTime? now,
     DateTime Function()? clock,
+    GtdDatabase? store,
   }) async {
     final ts = DateTime.now();
-    await db.captureDao.insertCapture(
+    await (store ?? db).captureDao.insertCapture(
       CapturesCompanion(
         id: const Value('c1'),
         title: const Value('quote from Sam'),
@@ -72,7 +120,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     final container = ProviderContainer(
       overrides: [
-        databaseProvider.overrideWithValue(db),
+        databaseProvider.overrideWithValue(store ?? db),
         clockProvider.overrideWithValue(
           clock ?? () => now ?? DateTime(2026, 12, 17, 12),
         ),
@@ -173,6 +221,46 @@ void main() {
     expect(find.text('When do you want to follow up?'), findsOneWidget);
     final state = await leave(tester);
     expect(state.answers.personTagIds, [bob]);
+  });
+
+  testWidgets(
+      'a check still in flight when Continue is tapped leaves the answered '
+      'question alone', (tester) async {
+    final gated = _GatedDatabase(NativeDatabase.memory());
+    addTearDown(() => gated.close());
+    final gate = gated.tagDao as _GatedTagDao;
+    final sam = await gated.tagDao.createPersonTag('Sam', 'local');
+    final bob = await gated.tagDao.createPersonTag('Bob', 'local');
+    await mountAtWho(tester, store: gated);
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+    await tester.tap(find.text('Bob'));
+    await tester.pump();
+    await _settle(tester);
+
+    // Sam's row goes while the question is open, as sync would do it, and the
+    // check that follows is held open at the store.
+    gate.hold();
+    await tester.runAsync(() => gated.tagDao.deleteTag(sam));
+    await _settle(tester);
+    await tester.runAsync(() => gate.readArrived);
+
+    // The user answers before the check lands.
+    await tester.tap(find.byKey(const Key('guided_continue')));
+    await tester.runAsync(() async {
+      gate.release();
+      await pumpEventQueue();
+    });
+    await tester.pump();
+    expect(find.text('When do you want to follow up?'), findsOneWidget);
+
+    // The answer the user gave stands. The read that landed afterwards belongs
+    // to the question they have left, and it must not rewrite it: filing
+    // refuses a Person who is gone, while a draft emptied here would route the
+    // Outcome to Waiting For on nobody.
+    final state = await leave(tester);
+    expect(state.current, GuidedQuestion.followUp);
+    expect(state.answers.personTagIds, [sam, bob]);
   });
 
   testWidgets('Back to Who? drops a chosen Person whose row is gone', (
