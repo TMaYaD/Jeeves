@@ -155,10 +155,10 @@ class ClarifyFieldLabel extends StatelessWidget {
 /// in the shared format — `Nov 9, 2026` — or `Set date`, and a × that clears
 /// it while one is set.
 ///
-/// One widget for the clarify card and the New Outcome form, so the two read
-/// the same way: a date that looked one way on one surface and another on the
-/// other was two surfaces drifting apart, which is what this field exists to
-/// prevent.
+/// One widget for the clarify card, the New Outcome form and guided
+/// clarify's last question, so the three read the same way: a date that
+/// looked one way on one surface and another on the other was surfaces
+/// drifting apart, which is what this field exists to prevent.
 ///
 /// The host opens its own picker and holds the value: the field only says
 /// what is set and asks for a change. The picker is therefore free to change
@@ -189,13 +189,19 @@ class ClarifyDueDateField extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasDate = dueDate != null;
     return Row(
+      // The field takes only the width its children need, so a host that
+      // starts it at its left keeps it there; the button gives way when the
+      // host is narrower than that, rather than pushing the × out of it.
+      mainAxisSize: MainAxisSize.min,
       children: [
-        OutlinedButton.icon(
-          onPressed: enabled ? onPick : null,
-          icon: const Icon(Icons.calendar_today_outlined, size: 16),
-          label: Text(hasDate ? formatDueDateLabel(dueDate!) : 'Set date'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: hasDate ? _chipBlue : _textGray,
+        Flexible(
+          child: OutlinedButton.icon(
+            onPressed: enabled ? onPick : null,
+            icon: const Icon(Icons.calendar_today_outlined, size: 16),
+            label: Text(hasDate ? formatDueDateLabel(dueDate!) : 'Set date'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: hasDate ? _chipBlue : _textGray,
+            ),
           ),
         ),
         if (hasDate) ...[
