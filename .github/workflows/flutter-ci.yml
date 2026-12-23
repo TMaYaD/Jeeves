@@ -461,3 +461,14 @@ jobs:
         working-directory: app
         run: flutter build macos --release
 
+
+      # Two runs of the real app over the real store, in this order: the second
+      # finds what the first left behind. The runner is thrown away afterwards,
+      # which is what makes its store safe to write to.
+      - name: Use the app for the first time
+        working-directory: app
+        run: flutter test integration_test/macos_first_launch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Open the app again
+        working-directory: app
+        run: flutter test integration_test/macos_relaunch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true

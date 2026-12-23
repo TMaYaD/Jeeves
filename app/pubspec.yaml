@@ -111,6 +111,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   fake_async: ^1.3.3
   flutter_lints: ^6.0.0
   build_runner: ^2.17.1
