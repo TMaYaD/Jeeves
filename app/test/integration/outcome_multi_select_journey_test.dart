@@ -285,6 +285,52 @@ void main() {
     }
   });
 
+  testWidgets('a bulk follow-up date no Action can carry says so and writes '
+      'nothing', (tester) async {
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+
+    // o2 loses its title while the selection is open, as a sync write from
+    // another device leaves it. With no Action and no title there is nothing
+    // to carry a follow-up date.
+    await _real(tester, () async {
+      await (db.update(db.todos)..where((t) => t.id.equals('o2')))
+          .write(const TodosCompanion(title: Value('')));
+    });
+    await _settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+    await tester.tap(find.text('Waiting For'));
+    await _settle(tester);
+    await tester.tap(find.text('Sam'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('follow-up-from')));
+    await _settle(tester);
+    await tester.tap(find.text('OK'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await _settle(tester);
+
+    expect(
+        find.text('An Outcome has no Action and no title, so the follow-up '
+            'date cannot be saved. Nothing was changed.'),
+        findsOneWidget);
+
+    // The batch rolled back: nobody waits on Sam and no Action was minted.
+    for (final id in ['o1', 'o2']) {
+      expect(await tagIdsOf(tester, id), isEmpty, reason: id);
+      expect(await _real(tester, () => db.actionDao.getCurrentAction(id)),
+          isNull,
+          reason: id);
+    }
+    expect((await row(tester, 'o1')).intent, 'next');
+  });
+
   testWidgets('deselecting the last Outcome exits; back exits', (tester) async {
     await pumpApp(tester);
     await tester.longPress(find.text('Outcome o1'));

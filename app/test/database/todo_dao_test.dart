@@ -5,7 +5,10 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/daos/place_dao.dart' show pinPlaceKind;
+import 'package:jeeves/database/daos/todo_dao.dart'
+    show FollowUpDateNotApplicableException, StalePersonSelectionException;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/outcome_priority.dart';
@@ -2253,6 +2256,84 @@ void main() {
           reason: 'new person tag must be added');
       expect(tagIds, isNot(contains('alice')),
           reason: 'replaced person tag must be removed');
+    });
+  });
+
+  // A Waiting For route is only reported as landed when what the user chose
+  // was written. Both of these would otherwise commit a route that dropped a
+  // choice silently: a Person who no longer exists, and a follow-up date with
+  // no Action to carry it.
+  group('TodoDao — applyRouting (Waiting For lands what was chosen)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    Future<Todo> rowOf(String id) =>
+        (db.select(db.todos)..where((t) => t.id.equals(id))).getSingle();
+
+    test('a Person who no longer exists refuses the route and writes nothing',
+        () async {
+      await _insertTodo(db, id: 'w1', title: 'Chase the invoice');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await _insertPersonTag(db, id: 'kim', name: 'Kim');
+      await db.tagDao.assignTag('w1', 'kim', _userId);
+      // The Person the picker returned is gone by the time the route commits.
+      await db.tagDao.deleteTag('alice');
+      final before = await rowOf('w1');
+
+      await expectLater(
+        db.todoDao.applyRouting('w1',
+            to: RoutingKind.waitingFor,
+            personTagIds: {'alice'},
+            userId: _userId),
+        throwsA(isA<StalePersonSelectionException>()),
+      );
+
+      final after = await rowOf('w1');
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w1'), {'kim'});
+    });
+
+    test('a follow-up date no Action can carry refuses the route', () async {
+      // Actionless, and a blank title: there is nothing to mint the Action
+      // from, so the date the user chose cannot be written.
+      await _insertTodo(db, id: 'w2', title: '   ');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      final before = await rowOf('w2');
+
+      await expectLater(
+        db.todoDao.applyRouting('w2',
+            to: RoutingKind.waitingFor,
+            personTagIds: {'alice'},
+            followUp: FollowUpChange.set(DateTime(2026, 7, 30)),
+            userId: _userId),
+        throwsA(isA<FollowUpDateNotApplicableException>()),
+      );
+
+      final after = await rowOf('w2');
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w2'), isEmpty);
+      expect(await db.actionDao.getCurrentAction('w2'), isNull);
+    });
+
+    test('removing a follow-up date on an Actionless Outcome is a no-op',
+        () async {
+      await _insertTodo(db, id: 'w3', title: '   ');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+
+      final landed = await db.todoDao.applyRouting('w3',
+          to: RoutingKind.waitingFor,
+          personTagIds: {'alice'},
+          followUp: const FollowUpChange.remove(),
+          userId: _userId);
+
+      expect(landed, isTrue);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w3'), {'alice'});
+      expect(await db.actionDao.getCurrentAction('w3'), isNull,
+          reason: 'removing a date never mints an Action');
     });
   });
 }

@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/daos/todo_dao.dart'
-    show StalePersonSelectionException;
+    show FollowUpDateNotApplicableException, StalePersonSelectionException;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/organising_outcome.dart';
@@ -450,6 +450,63 @@ void main() {
       expect((await row('a')).intent, before.intent);
       expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
       expect(capture.recorded, isEmpty);
+    });
+
+    test('a follow-up date no Action can carry refuses the whole batch',
+        () async {
+      await seed(['a', 'b']);
+      // 'a' already has a current Action; 'b' is Actionless and its title is
+      // blank, so there is nothing to mint the Action from.
+      await seedCurrentAction(db, outcomeId: 'a', text: 'A', userId: _userId);
+      await (db.update(db.todos)..where((t) => t.id.equals('b')))
+          .write(const TodosCompanion(title: Value('')));
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+      final before = await row('a');
+      final day = DateTime(2026, 7, 30);
+
+      await expectLater(
+        db.todoDao.applyRoutingToOutcomes({'a', 'b'},
+            to: RoutingKind.waitingFor,
+            personTagIds: {sam},
+            followUp: FollowUpChange.set(day),
+            userId: _userId,
+            now: _bulkTs),
+        throwsA(isA<FollowUpDateNotApplicableException>()),
+      );
+
+      expect((await row('a')).intent, before.intent);
+      expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect(await tagIdsOf('a'), isEmpty);
+      expect(
+          TimeContext.tryParse(
+                  (await db.actionDao.getCurrentAction('a'))!.timeContext)
+              ?.fromDate,
+          isNull,
+          reason: "the date that could land is rolled back with the batch");
+      expect(await db.actionDao.getCurrentAction('b'), isNull);
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('removing a follow-up date on an Actionless Outcome is a no-op',
+        () async {
+      await seed(['a']);
+      await (db.update(db.todos)..where((t) => t.id.equals('a')))
+          .write(const TodosCompanion(title: Value('')));
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+
+      final landed = await db.todoDao.applyRoutingToOutcomes({'a'},
+          to: RoutingKind.waitingFor,
+          personTagIds: {sam},
+          followUp: const FollowUpChange.remove(),
+          userId: _userId,
+          now: _bulkTs);
+
+      expect(landed, {'a'});
+      expect(await tagIdsOf('a'), {sam});
+      expect(await db.actionDao.getCurrentAction('a'), isNull,
+          reason: 'removing a date never mints an Action');
     });
   });
 }

@@ -1749,6 +1749,12 @@ AND ${nextPersonArmSql('todos')}''';
   /// inside that transaction; an absent row (hard-deleted since the caller
   /// looked) writes nothing — no Action, no person tags, no notifies — and
   /// returns `false`.
+  ///
+  /// A route that cannot write what the user chose is refused instead of
+  /// landed: [personTagIds] naming a Person who no longer exists throws
+  /// [StalePersonSelectionException], and a [followUp] date with no Action to
+  /// carry it throws [FollowUpDateNotApplicableException]. Both throw inside
+  /// the transaction, so the Outcome is left as it was.
   Future<bool> applyRouting(
     String todoId, {
     required RoutingKind to,
@@ -1832,6 +1838,10 @@ AND ${nextPersonArmSql('todos')}''';
           actionText != null,
     );
     final landed = await attachedDatabase.capturing(() async {
+      // A Person picked in a modal may have been sync-deleted since. Routing
+      // would then drop the old PersonBlockers and add none, so refuse the
+      // route before any write.
+      await _refuseStalePersonSelection(to, personTagIds);
       final landed = await _routeWithinTransaction(
         todoId,
         to: to,
@@ -1889,6 +1899,12 @@ AND ${nextPersonArmSql('todos')}''';
   /// Outcome that lands, minting the Action from the title when there is
   /// none — the same fallback the routing bar gets. Like [applyRouting], it
   /// is only valid with [RoutingKind.waitingFor].
+  ///
+  /// Like [applyRouting], a route that cannot write what the user chose is
+  /// refused rather than landed: [personTagIds] naming a Person who no longer
+  /// exists throws [StalePersonSelectionException], and a [followUp] date with
+  /// no Action to carry it throws [FollowUpDateNotApplicableException]. Either
+  /// throw rolls the whole batch back, so nothing is written.
   Future<Set<String>> applyRoutingToOutcomes(
     Set<String> outcomeIds, {
     required RoutingKind to,
@@ -1909,17 +1925,7 @@ AND ${nextPersonArmSql('todos')}''';
       // A Person picked in a modal may have been sync-deleted since. Routing
       // would then drop the old PersonBlockers and add none, so refuse the
       // whole batch before any write.
-      if (to == RoutingKind.waitingFor &&
-          personTagIds != null &&
-          personTagIds.isNotEmpty) {
-        final present = await (select(tags)
-              ..where((t) => t.type.equals('person') & t.id.isIn(personTagIds)))
-            .map((t) => t.id)
-            .get();
-        if (present.toSet().length != personTagIds.length) {
-          throw const StalePersonSelectionException();
-        }
-      }
+      await _refuseStalePersonSelection(to, personTagIds);
       for (final id in outcomeIds) {
         final landed = await _routeWithinTransaction(
           id,
@@ -1936,6 +1942,32 @@ AND ${nextPersonArmSql('todos')}''';
     if (landedIds.isEmpty) return landedIds;
     _notifyRoutingLanded(effects, personTagsTouched: personTagIds != null);
     return landedIds;
+  }
+
+  /// Refuses a Waiting For route whose [personTagIds] names a Person who no
+  /// longer exists. Must run inside the route's `capturing` scope, before any
+  /// write.
+  ///
+  /// A Person picked in a modal may have been sync-deleted since. Routing
+  /// would then drop the old PersonBlockers and add none, so the Outcome would
+  /// land without the Person the user chose — on Next rather than Waiting For.
+  /// The throw rolls the whole write back and leaves the Outcome as it was.
+  Future<void> _refuseStalePersonSelection(
+    RoutingKind to,
+    Set<String>? personTagIds,
+  ) async {
+    if (to != RoutingKind.waitingFor ||
+        personTagIds == null ||
+        personTagIds.isEmpty) {
+      return;
+    }
+    final present = await (select(tags)
+          ..where((t) => t.type.equals('person') & t.id.isIn(personTagIds)))
+        .map((t) => t.id)
+        .get();
+    if (present.toSet().length != personTagIds.length) {
+      throw const StalePersonSelectionException();
+    }
   }
 
   /// The transaction body of [applyRouting], shared with
@@ -2123,6 +2155,12 @@ AND ${nextPersonArmSql('todos')}''';
   /// the date needs an Action to live on. Only `from` is replaced; a weekly
   /// window already on the Action is kept. Removing the date clears the value
   /// when nothing else is left, and never mints an Action.
+  ///
+  /// A date with no Action to carry it — an Actionless Outcome whose title is
+  /// blank, so there is nothing to mint from — throws
+  /// [FollowUpDateNotApplicableException], rolling the whole route back rather
+  /// than landing a route that dropped the date the user chose. Removing a
+  /// date on an Actionless Outcome stays a no-op: there is no date to remove.
   Future<void> _applyFollowUp(
     String todoId,
     FollowUpChange followUp, {
@@ -2137,11 +2175,15 @@ AND ${nextPersonArmSql('todos')}''';
           .map((t) => t.title)
           .getSingleOrNull();
       final text = title == null ? null : _normaliseText(title);
-      if (text == null) return;
+      if (text == null) {
+        throw FollowUpDateNotApplicableException(todoId);
+      }
       await actionDao.applySetCurrentAction(todoId, text, ts: ts);
       effects.wroteFallbackAction = true;
       current = await actionDao.getCurrentAction(todoId);
-      if (current == null) return;
+      if (current == null) {
+        throw FollowUpDateNotApplicableException(todoId);
+      }
     }
     final existing = TimeContext.tryParse(current.timeContext);
     final TimeContext? next;
@@ -2663,10 +2705,26 @@ class BulkAddCandidate {
   final bool inTarget;
 }
 
-/// Thrown by [TodoDao.applyRoutingToOutcomes] when a requested Person no
-/// longer exists. The whole batch is rolled back; nothing was written.
+/// Thrown by [TodoDao.applyRouting] and [TodoDao.applyRoutingToOutcomes] when
+/// a requested Person no longer exists. The whole write is rolled back;
+/// nothing was written.
 class StalePersonSelectionException implements Exception {
   const StalePersonSelectionException();
   @override
   String toString() => 'A selected Person no longer exists';
+}
+
+/// Thrown by [TodoDao.applyRouting] and [TodoDao.applyRoutingToOutcomes] when
+/// a requested follow-up date has no Action to carry it: the Outcome has no
+/// current Action and no title to mint one from. The whole write is rolled
+/// back; nothing was written.
+class FollowUpDateNotApplicableException implements Exception {
+  const FollowUpDateNotApplicableException(this.outcomeId);
+
+  /// The Outcome whose follow-up date could not be written.
+  final String outcomeId;
+
+  @override
+  String toString() =>
+      'No Action to carry the follow-up date on Outcome $outcomeId';
 }

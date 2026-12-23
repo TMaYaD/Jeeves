@@ -655,6 +655,76 @@ void main() {
       expect(after.intent, 'maybe');
       expect(await db.todoDao.getPersonTagIdsForTodo('wf7'), isEmpty);
     });
+
+    testWidgets(
+        'a Person deleted while the picker is open says the save failed and '
+        'changes nothing', (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf8', title: 'Chase the invoice', intent: 'maybe');
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf8',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf8');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+
+      // The Person is gone by the time the route commits, as a sync delete
+      // from another device leaves her.
+      await _real(tester, () => db.tagDao.deleteTag(alice.id));
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+
+      // The route did not land: the Outcome is still on Someday, waiting on
+      // nobody.
+      final after = (await db.todoDao.getTodo('wf8'))!;
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf8'), isEmpty);
+    });
+
+    testWidgets(
+        'a Waiting For route whose current-Action read fails says so and '
+        'opens no picker', (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf9', title: 'Chase the invoice', intent: 'maybe');
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf9',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf9');
+
+      // Every read of the Action rows fails from here on.
+      await _real(tester, () => db.customStatement('DROP TABLE actions'));
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      // The row says the operation did not land instead of stopping with no
+      // picker and no word.
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+      expect(find.byKey(const Key('follow-up-from')), findsNothing);
+
+      // Read the Outcome row straight from `todos`: the detail query joins the
+      // Action rows, which this test dropped on purpose.
+      final after = await _real(
+          tester,
+          () => (db.select(db.todos)..where((t) => t.id.equals('wf9')))
+              .getSingle());
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf9'), isEmpty);
+    });
     // -------------------------------------------------------------------------
     // Ad-hoc engagement (issue #180, D1): the task detail screen carries a
     // "Start focus" affordance that works without an open FocusSession —

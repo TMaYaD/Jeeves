@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/tag_dao.dart' show sublistTagType;
-import '../database/daos/todo_dao.dart' show StalePersonSelectionException;
+import '../database/daos/todo_dao.dart'
+    show FollowUpDateNotApplicableException, StalePersonSelectionException;
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
 import '../providers/auth_provider.dart';
@@ -376,6 +377,12 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     // Nothing was written; keep the selection so the user can choose again.
     messenger?.showSnackBar(const SnackBar(
         content: Text('That Person no longer exists. Choose again.')));
+    return;
+  } on FollowUpDateNotApplicableException {
+    // Nothing was written; keep the selection so the user can choose again.
+    messenger?.showSnackBar(const SnackBar(
+        content: Text('An Outcome has no Action and no title, so the follow-up '
+            'date cannot be saved. Nothing was changed.')));
     return;
   }
   onDone();

@@ -109,21 +109,24 @@ class TaskStatusRow extends ConsumerWidget {
     if (choice != _StatusChoice.waitingFor) return;
     // The sheet is gone; the row's own context is what opens the picker.
     if (!context.mounted) return;
-    final currentAction = await db.actionDao.getCurrentAction(todo.id);
-    if (!context.mounted) return;
-    final picked = await showWaitingForPicker(
-      context,
-      currentPeople: personTags,
-      currentFollowUpDate: followUpDateOf(currentAction),
-    );
-    if (picked == null) return;
-    // The picker has closed by the time the route is written, so nothing on
-    // screen is left to report a write that fails here: an uncaught failure
-    // would lose the chosen Person and date without a word. Say the save did
-    // not land, as the routing bar does; the Outcome is left as it was, so
-    // the user can choose again.
+    // One guard over the read, the picker and the write. The picker closes
+    // before the route is written, and the read happens before it opens, so
+    // nothing on screen is left to report a failure in either: an uncaught
+    // error would lose the chosen Person and date — or stop the route before
+    // the user was asked — without a word. Say the operation did not land, as
+    // the routing bar does; the Outcome is left as it was, so the user can
+    // choose again.
     try {
-      await notifier.routeToWaitingFor(picked.people, followUp: picked.followUp);
+      final currentAction = await db.actionDao.getCurrentAction(todo.id);
+      if (!context.mounted) return;
+      final picked = await showWaitingForPicker(
+        context,
+        currentPeople: personTags,
+        currentFollowUpDate: followUpDateOf(currentAction),
+      );
+      if (picked == null) return;
+      await notifier.routeToWaitingFor(picked.people,
+          followUp: picked.followUp);
     } catch (e) {
       debugPrint('TaskStatusRow: routing to Waiting For failed: $e');
       if (!context.mounted) return;
