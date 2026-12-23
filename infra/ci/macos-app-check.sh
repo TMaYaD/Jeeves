@@ -197,7 +197,11 @@ printf 'something else' | pbcopy
 click_menu "Edit" "Select All"
 click_menu "Edit" "Copy"
 expect_clipboard "jeeves menu paste" "Edit → Paste, Select All, Copy"
-echo "OK: Edit → Paste, Select All and Copy"
+printf 'something else' | pbcopy
+click_menu "Edit" "Select All"
+click_menu "Edit" "Cut"
+expect_clipboard "jeeves menu paste" "Edit → Select All, Cut"
+echo "OK: Edit → Paste, Select All, Copy and Cut"
 
 echo "CHECK: the Edit shortcuts"
 press 'keystroke "a" using command down'
@@ -207,7 +211,12 @@ printf 'something else' | pbcopy
 press 'keystroke "a" using command down'
 press 'keystroke "x" using command down'
 expect_clipboard "jeeves key paste" "⌘A, ⌘V, ⌘A, ⌘X"
-echo "OK: ⌘A, ⌘X and ⌘V"
+press 'keystroke "v" using command down'
+printf 'something else' | pbcopy
+press 'keystroke "a" using command down'
+press 'keystroke "c" using command down'
+expect_clipboard "jeeves key paste" "⌘V, ⌘A, ⌘C"
+echo "OK: ⌘A, ⌘X, ⌘V and ⌘C"
 
 echo "CHECK: ⌘Q quits, and the app opens again"
 press 'keystroke "q" using command down'
