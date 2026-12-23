@@ -9,7 +9,6 @@ import '../../../providers/focus_session_planning_provider.dart';
 import '../../../providers/focus_session_planning_settings_provider.dart';
 import '../../../providers/place_gate_provider.dart';
 import '../../../providers/time_gate_provider.dart';
-import '../../../widgets/active_filter_bar.dart';
 import '../../../widgets/capacity_bar.dart';
 import '../../../widgets/meta_chip.dart';
 import '../../../widgets/outcome_row.dart';
@@ -19,7 +18,15 @@ import 'estimate_note.dart';
 import 'plan_habits_row.dart';
 
 class PlanSummaryStep extends ConsumerStatefulWidget {
-  const PlanSummaryStep({super.key});
+  const PlanSummaryStep({
+    super.key,
+    this.activeFilterBar = const SizedBox.shrink(),
+  });
+
+  /// The active-filter strip, drawn under the search field: what narrowed the
+  /// list, and a way to clear it without opening the sidebar again. The
+  /// shared filtered scaffold owns it and hands it to the step.
+  final Widget activeFilterBar;
 
   @override
   ConsumerState<PlanSummaryStep> createState() => _PlanSummaryStepState();
@@ -207,7 +214,7 @@ class _PlanSummaryStepState extends ConsumerState<PlanSummaryStep> {
 
         // The active-filter strip: what narrowed the list, and a way to clear
         // it without opening the sidebar again.
-        const ActiveFilterBar(),
+        widget.activeFilterBar,
 
         if (selectionMode)
           _MultiSelectActionBar(

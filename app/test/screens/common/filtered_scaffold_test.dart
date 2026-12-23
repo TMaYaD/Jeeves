@@ -7,6 +7,8 @@
 /// own tests cover the strip over a real store.
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -168,5 +170,42 @@ void main() {
     expect(closes, 1);
     expect(container.read(tagCloudDrawerClosedCountProvider), 1,
         reason: 'the Label cloud drops its find query on every close');
+  });
+
+  test('no screen builds the funnel, the sidebar or the strip itself', () {
+    // The wrapper exists so a screen cannot carry the sidebar and forget the
+    // strip. This keeps it that way: the funnel, the sidebar and the strip
+    // are constructed in the wrapper, and in the file that declares each of
+    // them, and nowhere else.
+    const owners = {
+      'lib/screens/common/filtered_scaffold.dart',
+      'lib/screens/common/filter_sidebar.dart',
+      'lib/widgets/active_filter_bar.dart',
+      'lib/widgets/app_title_bar/app_title_bar_action.dart',
+    };
+    const constructors = [
+      'FilterSidebar(',
+      'ActiveFilterBar(',
+      'AppTitleBarFilter(',
+    ];
+
+    final offenders = <String>[];
+    for (final entity in Directory('lib').listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final path = entity.path.replaceAll(r'\', '/');
+      if (owners.contains(path)) continue;
+      final lines = entity.readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        for (final constructor in constructors) {
+          if (lines[i].contains(constructor)) {
+            offenders.add('$path:${i + 1}: ${lines[i].trim()}');
+          }
+        }
+      }
+    }
+
+    expect(offenders, isEmpty,
+        reason: 'use FilteredScaffold, which owns the funnel, the sidebar and '
+            'the active-filter strip');
   });
 }

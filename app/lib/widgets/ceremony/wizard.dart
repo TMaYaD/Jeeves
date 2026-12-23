@@ -45,6 +45,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../screens/common/filtered_scaffold.dart';
 import '../app_title_bar/app_title_bar.dart';
 import '../capture/capture_action.dart';
 
@@ -60,16 +61,27 @@ class WizardStep {
     this.footer,
     this.activeFraction = 0.0,
     this.subtitle,
-    this.filter,
-    this.endDrawer,
-    this.onEndDrawerChanged,
-  });
+  }) : filteredBodyBuilder = null;
+
+  /// A step whose lists the filter sidebar narrows.
+  ///
+  /// [filteredBodyBuilder] lays the page out around the active-filter strip
+  /// the wizard hands it: the strip belongs directly above the content it
+  /// narrows, which is the page's call rather than the wizard's.
+  const WizardStep.filtered({
+    required this.title,
+    required this.filteredBodyBuilder,
+    this.footer,
+    this.activeFraction = 0.0,
+    this.subtitle,
+  }) : body = null;
 
   /// Step title rendered in the header (e.g. "Clarify Inbox").
   final String title;
 
-  /// The widget rendered for this step inside the wizard's [PageView].
-  final Widget body;
+  /// The widget rendered for this step inside the wizard's [PageView]. Null
+  /// on a filtered step, which builds its own from [filteredBodyBuilder].
+  final Widget? body;
 
   /// The widget rendered below the body. Typically [WizardFooter] or
   /// [ListItemFooter]; pass `null` to render no footer at all.
@@ -86,21 +98,13 @@ class WizardStep {
   /// When null the wizard falls back to "Step N of M".
   final String? subtitle;
 
-  /// The title bar's pinned filter slot for this step. `null` renders no
-  /// funnel. The funnel opens the step's [endDrawer] — the bar lives in the
-  /// hosting Scaffold's `appBar` slot, so it resolves to the wizard's own
-  /// Scaffold, which is why the drawer is the step's to carry.
-  final AppTitleBarFilter? filter;
+  /// Builds a filtered step's page around the active-filter strip the
+  /// wizard passes in. Null on a step no filter narrows — such a step gets
+  /// no funnel and no sidebar either.
+  final Widget Function(Widget activeFilterBar)? filteredBodyBuilder;
 
-  /// The Scaffold's end drawer for this step — the filter sidebar on the
-  /// steps whose lists the sidebar narrows. `null` gives the step no
-  /// drawer, and the funnel that opens it is `null` too.
-  final Widget? endDrawer;
-
-  /// Called when the step's [endDrawer] opens or closes; `isOpen` is true
-  /// while it is open. Steps that keep something mounted across a close (the
-  /// sidebar's Label cloud) use it to drop what the close should drop.
-  final DrawerCallback? onEndDrawerChanged;
+  /// Whether the filter sidebar narrows this step's lists.
+  bool get isFiltered => filteredBodyBuilder != null;
 }
 
 /// The wizard shell. Renders header + non-swipeable [PageView] + the
@@ -224,12 +228,6 @@ class _WizardState extends State<Wizard> {
   Widget build(BuildContext context) {
     final step = widget.steps[widget.currentStep];
 
-    final pageView = PageView(
-      controller: _pageController,
-      physics: const NeverScrollableScrollPhysics(),
-      children: widget.steps.map((s) => s.body).toList(growable: false),
-    );
-
     final segmentCount = widget.progressSegmentCount ?? widget.steps.length;
 
     // Leading non-progress steps (an intro briefing) sit before the numbered
@@ -239,18 +237,20 @@ class _WizardState extends State<Wizard> {
     // step-counter fallback is suppressed.
     final progressStep = widget.currentStep - widget.leadingNonProgressSteps;
 
-    return Scaffold(
-      key: widget.scaffoldKey,
+    // The wizard is always hosted by the shared filtered scaffold, so the
+    // step that is filtered takes its funnel, sidebar and active-filter strip
+    // from the same wrapper every other filtered screen uses. Unfiltered
+    // steps pass through the very same Scaffold: swapping it for a plain one
+    // as the ritual advances would rebuild the PageView and lose the page
+    // animation.
+    return FilteredScaffold(
+      scaffoldKey: widget.scaffoldKey,
+      filtered: step.isFiltered,
       backgroundColor: widget.backgroundColor,
-      // The drawer belongs to the step: the funnel in the bar resolves to
-      // this Scaffold, so the step that offers the funnel is the step that
-      // carries the drawer.
-      endDrawer: step.endDrawer,
-      onEndDrawerChanged: step.onEndDrawerChanged,
-      // The ceremony label + step title live in the shared bar; the leading
-      // slot is `none` because ceremonies own their own guarded exit
-      // (CeremonyPopScope) — a bar back would be a second, unguarded way out.
-      appBar: AppTitleBar(
+      appBarBuilder: (filter) => AppTitleBar(
+        // The ceremony label + step title live in the shared bar; the leading
+        // slot is `none` because ceremonies own their own guarded exit
+        // (CeremonyPopScope) — a bar back would be a second, unguarded way out.
         title: step.title,
         overline: AppTitleBarOverline(
           label: widget.ceremonyLabel,
@@ -262,9 +262,9 @@ class _WizardState extends State<Wizard> {
         // Inbox, ceremony state and snapshot cursors untouched.
         pinnedAction: captureAction(context),
         // The pinned filter slot, on the steps that narrow their lists.
-        filter: step.filter,
+        filter: filter,
       ),
-      body: SafeArea(
+      bodyBuilder: (context, activeFilterBar) => SafeArea(
         child: Column(
           children: [
             _WizardProgress(
@@ -274,7 +274,16 @@ class _WizardState extends State<Wizard> {
               accentColor: widget.accentColor,
               subtitle: step.subtitle,
             ),
-            Expanded(child: pageView),
+            Expanded(
+              child: PageView(
+                controller: _pageController,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  for (final s in widget.steps)
+                    s.body ?? s.filteredBodyBuilder!(activeFilterBar),
+                ],
+              ),
+            ),
             if (step.footer != null)
               // ExcludeFocus keeps keyboard/assistive-tech activation out of
               // the swapped-in footer for the same window IgnorePointer
