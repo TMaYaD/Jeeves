@@ -647,6 +647,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | DPR re-clarify | Hint banner | Explains why the Outcome is queued. |
 | ES disposition | Four resolution buttons (Done floats the session verdict sheet) with previous choice | Records the unfinished Outcome's disposition. |
 | Habit rows | The Place's name leads the row's second line — Daily Planning, the Habits list, Evening Shutdown | A Place says where a Habit is; it never hides one. |
+| Outcome picker and n-m title suggestions | At most 8 matches, in title order; Daily Planning and Add to Today's Plan list every match in their own order | Finds one Outcome; not a list to work through. |
 
 `TaskStatusRow` is a status control, and `CaptureListItem` represents Captures;
 neither is an Outcome representation. Blank-title handling and the energy
