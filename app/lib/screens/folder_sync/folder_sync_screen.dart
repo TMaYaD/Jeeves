@@ -28,7 +28,9 @@ const String folderNotEncryptedWarning =
 
 const String folderTurnOffNotice =
     'The files already in the folder stay there, and on every device your file '
-    'sync service has copied them to, until you delete them.';
+    'sync service has copied them to, until you delete them. Changes still '
+    'waiting to be written are written if you turn on the same folder again, '
+    'even if you have deleted them since.';
 
 /// What Settings shows for folder sync.
 enum FolderSyncOffer {

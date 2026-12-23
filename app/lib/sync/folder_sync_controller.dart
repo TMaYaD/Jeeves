@@ -111,7 +111,14 @@ class FolderSyncController {
       // bound: attaching would resume from it, and what was written and then
       // deleted while sync was off would be delivered step by step. With a
       // folder on, its cursor stays: changes may still be owed to it.
-      if (await activeBinding() == null) await _forgetCursor();
+      if (await activeBinding() == null) {
+        await _forgetCursor();
+        // A write still waiting to be merged is merged now, while no cursor
+        // owes it to the folder. Merged after the cursor is recorded, a text and
+        // its deletion would be delivered one after the other. A drain that
+        // fails leaves folder sync off.
+        await host.drain();
+      }
       final folder = openFolder(location);
       final folderId = await _setupFor(folder).bind(
         folderLocation: location,

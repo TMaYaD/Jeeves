@@ -380,6 +380,9 @@ class SyncHostService implements SyncHost, OutboxDrainer {
 
   @override
   Stream<Change> uploadSnapshot() async* {
+    // A local write still waiting to be merged is part of what this device
+    // holds. Left waiting, a deleted text would be read here as live.
+    await drain();
     for (final entity in await _entitiesInSnapshotOrder()) {
       final state = await _readState(entity.collection, entity.entityId);
       final tombstone = state.tombstone;

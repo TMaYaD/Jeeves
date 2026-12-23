@@ -87,6 +87,31 @@ void main() {
       expect(written, isNot(contains('secret-errand')));
     });
 
+    test('a deletion still waiting to be merged is merged before the first upload', () async {
+      final directory = Directory.systemTemp.createTempSync('folder-sync-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final a = await FolderDevice.open('a', directory);
+      addTearDown(a.close);
+      final dao = a.device.domain.todoDao;
+      await dao.insertOutcome(id: _outcomeA, title: 'Pawn the heirloom', userId: _userId);
+      await a.device.sync.customStatement(
+          'CREATE TRIGGER merge_refused BEFORE INSERT ON row_tombstones '
+          "BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+      a.device.wall.advance();
+      await dao.deleteOutcome(_outcomeA);
+      expect(await a.device.domain.customSelect('SELECT id FROM pending_changes').get(),
+          isNotEmpty);
+      await a.device.sync.customStatement('DROP TRIGGER merge_refused');
+
+      await a.bind();
+      await a.attach();
+      await a.host.deliverAll();
+
+      final written = snapshotOps(directory).values.map(latin1.decode).join();
+      expect(written, contains(_outcomeA), reason: 'the deletion itself is uploaded');
+      expect(written, isNot(contains('Pawn the heirloom')));
+    });
+
     test('an item deleted and then edited uploads none of the values older than the deletion',
         () async {
       final directory = Directory.systemTemp.createTempSync('folder-sync-');

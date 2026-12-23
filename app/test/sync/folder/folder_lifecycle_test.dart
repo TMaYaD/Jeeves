@@ -372,6 +372,52 @@ void main() {
     });
   });
 
+  group('a change still waiting when the folder is turned on', () {
+    // Refuses the merge of a local write: the write commits and waits to be
+    // merged, as after a drain that failed or has not run yet.
+    Future<void> stopMerging() async {
+      final host = await container.read(syncHostProvider.future);
+      await host.ensureMergeStateSeeded();
+      await syncDb.customStatement('CREATE TRIGGER merge_refused BEFORE INSERT ON field_clocks '
+          "BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+    }
+
+    Future<int> waiting() async =>
+        (await db.customSelect('SELECT id FROM pending_changes').get()).length;
+
+    test('a text and its deletion both waiting: the text never reaches the folder', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await stopMerging();
+      await db.todoDao.insertOutcome(id: _outcomeA, title: 'Sell the piano', userId: _userId);
+      await db.todoDao.deleteOutcome(_outcomeA);
+      expect(await waiting(), greaterThan(1));
+      await syncDb.customStatement('DROP TRIGGER merge_refused');
+
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      await (await container.read(syncHostProvider.future)).deliverAll();
+
+      final written = snapshotOps(directory).values.map(latin1.decode).join();
+      expect(written, contains(_outcomeA), reason: 'the deletion itself is uploaded');
+      expect(written, isNot(contains('Sell the piano')));
+    });
+
+    test('if it cannot be merged, the folder is not turned on', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await stopMerging();
+      await db.todoDao.insertOutcome(id: _outcomeA, title: 'Waiting', userId: _userId);
+
+      await expectLater(
+          controller.turnOn(
+              location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true),
+          throwsA(anything));
+
+      expect(directory.listSync(), isEmpty, reason: 'nothing is written to the folder');
+      expect(await bindingActive(), isFalse);
+      expect(await cursor(), isNull);
+    });
+  });
+
   group('one folder at a time', () {
     late Directory other;
 

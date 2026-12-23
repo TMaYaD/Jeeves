@@ -30,7 +30,8 @@ abstract interface class SyncHost {
   /// What a plugin whose medium keeps a record of changes uploads first: every
   /// entity of [snapshot], with its **stored** deletion, if it has one, and only
   /// the fields whose clock is newer than that deletion. An entity that was never
-  /// deleted comes with all its fields.
+  /// deleted comes with all its fields. Local writes still waiting to be merged
+  /// are merged first, and the read fails if they cannot be.
   ///
   /// The deletion is there for a revived entity too, unlike [mergedEntity]: a
   /// receiver that holds the older values needs it to hide them, and no value
