@@ -24,19 +24,18 @@ import 'timeboxed_glyph.dart';
 ///
 /// [watchAssignedTags] reads the labels already applied; it runs inside the
 /// sheet, so the sheet keeps up with labels applied or removed while it is
-/// open. [onAssign] and [onRemove] report every change, and [title] names the
-/// sheet for the caller.
+/// open. [onAssign] and [onRemove] report every change. Every entry point
+/// shows the same title, so no caller words the sheet differently.
 void showLabelEditorSheet(
   BuildContext context, {
   required List<Tag> Function(WidgetRef ref) watchAssignedTags,
   required void Function(WidgetRef ref, Tag tag) onAssign,
   required void Function(WidgetRef ref, Tag tag) onRemove,
-  String title = 'Edit Labels',
   bool cloudOnly = false,
 }) {
   _showLabelSheet(
     context,
-    title: title,
+    title: 'Edit Labels',
     body: (_) => Consumer(
       builder: (context, ref, _) => ContextTagPickerWidget(
         cloudOnly: cloudOnly,

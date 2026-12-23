@@ -700,7 +700,6 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     if (habit == null) {
       showLabelEditorSheet(
         context,
-        title: 'Labels',
         cloudOnly: true,
         watchAssignedTags: (ref) => ref.watch(draftHabitLabelsProvider),
         onAssign: (ref, tag) =>
@@ -712,7 +711,6 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     }
     showLabelEditorSheet(
       context,
-      title: 'Labels',
       cloudOnly: true,
       watchAssignedTags: (ref) => [
         for (final t

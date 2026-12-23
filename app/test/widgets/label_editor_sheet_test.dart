@@ -84,7 +84,6 @@ void main() {
                   removed.add(tag.id);
                   _appliedLabels.add(const <Tag>[]);
                 },
-                title: 'Edit Labels',
               ),
               child: const Text('open'),
             ),
@@ -129,7 +128,6 @@ void main() {
                   removed.add(tag.id);
                   _appliedLabels.add(const <Tag>[]);
                 },
-                title: 'Edit Labels',
               ),
               child: const Text('open'),
             ),
