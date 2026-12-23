@@ -1231,8 +1231,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// routing write — which carries the route, the Action and the time in a
   /// single transaction.
   ///
-  /// The Someday/Maybe half is exactly today's behaviour: the Outcome's Intent
-  /// becomes `maybe` and it goes to the Someday/Maybe list.
+  /// The Someday/Maybe half is the Someday verdict ([_someday]): the Outcome's
+  /// Intent becomes `maybe`, in the Sublist the user chooses.
   Future<void> _defer() async {
     final subject = widget.subject;
     if (subject is! OutcomeSubject) {
@@ -1346,10 +1346,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     // A Capture has no Outcome yet, so it has no Sublist to preselect.
     final subject = widget.subject;
-    final answer = await askSublistForSomeday(
+    final answer = await askSublistForSomedayWithRef(
       context,
-      database: ref.read(databaseProvider),
-      userId: ref.read(currentUserIdProvider),
+      ref,
       messenger: messenger,
       outcomeId: subject is OutcomeSubject ? subject.todo.id : null,
     );

@@ -3,8 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
-import '../providers/auth_provider.dart';
-import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'person_tag_picker.dart';
 import 'routing_destination_style.dart';
@@ -143,10 +141,9 @@ class _StatusMenuSheet extends ConsumerWidget {
     // Someday/Maybe asks for the Sublist over the still-open menu, so a
     // dismissed chooser leaves the user where they were (issue #1521).
     Future<void> routeToSomeday() async {
-      final answer = await askSublistForSomeday(
+      final answer = await askSublistForSomedayWithRef(
         context,
-        database: ref.read(databaseProvider),
-        userId: ref.read(currentUserIdProvider),
+        ref,
         messenger: ScaffoldMessenger.maybeOf(context),
         outcomeId: todo.id,
       );

@@ -3,7 +3,7 @@
 /// A user with Sublists wants to say *which* one when they put an Outcome
 /// down, so wherever an Outcome goes to Someday this sheet opens instead of
 /// routing straight to the default Someday/Maybe list. Surfaces reach it
-/// through [askSublistForSomeday]. The rows are the default list, then each
+/// through [askSublistForSomeday] or [askSublistForSomedayWithRef]. The rows are the default list, then each
 /// Sublist in the order the user put them in, then a row that makes a new
 /// one.
 ///
@@ -18,6 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/gtd_database.dart';
 import '../models/sublist_choice.dart';
+import '../providers/auth_provider.dart';
+import '../providers/database_provider.dart';
 import '../providers/tags_provider.dart';
 import 'filing_report.dart';
 
@@ -106,6 +108,23 @@ Future<({SublistChoice? sublist})?> askSublistForSomeday(
   }
   return (sublist: choice);
 }
+
+/// [askSublistForSomeday] for a caller that holds a [WidgetRef]: the database
+/// and the user id are read here, at the tap. A screen asks through this one,
+/// since it reaches the database only through providers.
+Future<({SublistChoice? sublist})?> askSublistForSomedayWithRef(
+  BuildContext context,
+  WidgetRef ref, {
+  ScaffoldMessengerState? messenger,
+  String? outcomeId,
+}) =>
+    askSublistForSomeday(
+      context,
+      database: ref.read(databaseProvider),
+      userId: ref.read(currentUserIdProvider),
+      messenger: messenger,
+      outcomeId: outcomeId,
+    );
 
 /// The chooser's body. Split from [showSublistChooser] so a test can mount it
 /// without a Navigator.

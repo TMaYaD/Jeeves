@@ -7,8 +7,6 @@ import '../../../database/gtd_database.dart';
 import '../../../services/clarification_service.dart';
 import '../../../models/time_choice.dart';
 import '../../../models/time_context.dart';
-import '../../../providers/auth_provider.dart';
-import '../../../providers/database_provider.dart';
 import '../../../providers/evening_shutdown_provider.dart';
 import '../../../providers/place_hours_provider.dart';
 import '../../../providers/focus_session_planning_provider.dart';
@@ -390,10 +388,9 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
       final notifier = ref.read(eveningShutdownProvider.notifier);
 
       if (choice == DeferChoice.someday) {
-        final answer = await askSublistForSomeday(
+        final answer = await askSublistForSomedayWithRef(
           context,
-          database: ref.read(databaseProvider),
-          userId: ref.read(currentUserIdProvider),
+          ref,
           messenger: ScaffoldMessenger.of(context),
           outcomeId: todo.id,
         );
