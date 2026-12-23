@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart';
 import '../models/intent.dart';
 import '../models/routing_kind.dart';
+import '../models/shown_follow_up.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'waiting_for_picker.dart';
@@ -119,18 +120,22 @@ class TaskStatusRow extends ConsumerWidget {
     try {
       final currentAction = await db.actionDao.getCurrentAction(todo.id);
       if (!context.mounted) return;
+      final shownDate = followUpDateOf(currentAction);
       final picked = await showWaitingForPicker(
         context,
         currentPeople: personTags,
-        currentFollowUpDate: followUpDateOf(currentAction),
+        currentFollowUpDate: shownDate,
       );
       if (picked == null) return;
       // The picker showed the date this Action carried when it opened, so a
-      // removal is bound to it: another Action becoming current meanwhile must
-      // not have its own date taken off by a × the user never saw on it.
+      // removal is bound to both: neither another Action becoming current
+      // meanwhile nor a newer date on this one may be cleared by a × the user
+      // never saw on it. An Action with no date offers no × to press.
       await notifier.routeToWaitingFor(picked.people,
           followUp: picked.followUp,
-          followUpRemovalActionId: currentAction?.id);
+          shownFollowUp: currentAction == null || shownDate == null
+              ? null
+              : ShownFollowUp(actionId: currentAction.id, date: shownDate));
     } catch (e) {
       debugPrint('TaskStatusRow: routing to Waiting For failed: $e');
       if (!context.mounted) return;

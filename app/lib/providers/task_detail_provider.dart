@@ -13,6 +13,7 @@ import '../models/time_context.dart';
 import '../models/intent.dart';
 import '../models/organising_outcome.dart';
 import '../models/routing_kind.dart';
+import '../models/shown_follow_up.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
 
@@ -537,24 +538,24 @@ class TaskDetailNotifier {
   /// date land in one transaction, so an Outcome is never Waiting For without
   /// the Person it waits on.
   ///
-  /// [followUpRemovalActionId] is the Action whose date the sheet showed. A
-  /// removal is refused when that Action is no longer current, so clearing a
-  /// date cannot take the date off an Action that replaced it while the sheet
-  /// was open.
+  /// [shownFollowUp] is what the sheet showed: the Action whose date the row
+  /// offered, and that date. A removal is refused when the Outcome's current
+  /// Action is no longer that Action, or no longer carries that date, so
+  /// clearing a date cannot take off a date the user never saw.
   ///
   /// Returns whether the route landed: an Outcome that has gone from local
   /// storage writes nothing.
   Future<bool> routeToWaitingFor(
     Set<String> people, {
     FollowUpChange? followUp,
-    String? followUpRemovalActionId,
+    ShownFollowUp? shownFollowUp,
   }) =>
       _db.todoDao.applyRouting(
         _todoId,
         to: RoutingKind.waitingFor,
         personTagIds: people,
         followUp: followUp,
-        followUpRemovalActionId: followUpRemovalActionId,
+        shownFollowUp: shownFollowUp,
         userId: _userId,
       );
 
