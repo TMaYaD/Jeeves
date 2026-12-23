@@ -182,6 +182,8 @@ class FolderSyncSetup {
     final length = await folder.length(memberPath);
     if (length == null || length > maxMetadataFileBytes) return false;
     final present = await folder.read(memberPath, offset: 0, maxBytes: maxMetadataFileBytes);
+    // Fewer bytes than the file holds says nothing about where it was cut.
+    if (present.length != length) return false;
     // The start of the very file this setup writes, or nothing at all: the write
     // was cut off, and the rest of it is added.
     if (present.length < memberBytes.length &&

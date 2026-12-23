@@ -14,6 +14,8 @@ import 'package:jeeves/sync/folder/folder_health.dart';
 import 'package:jeeves/sync/folder/folder_metadata.dart';
 import 'package:jeeves/sync/folder/folder_reader.dart';
 import 'package:jeeves/sync/folder/folder_refusal.dart';
+import 'package:jeeves/sync/folder/folder_setup.dart';
+import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_rejection.dart';
 
@@ -51,6 +53,37 @@ FolderReader _readerOf(FolderDevice device) => FolderReader(
       ),
       nowMs: () => device.device.wall.nowMs,
     );
+
+/// A folder where [name]'s size is reported but its bytes do not come back, as a
+/// document provider can do.
+class _ReadsNothing implements SegmentFolder {
+  _ReadsNothing(this._inner, this.name);
+
+  final SegmentFolder _inner;
+  final String name;
+
+  @override
+  Future<List<String>> listDirectories(String directory) => _inner.listDirectories(directory);
+
+  @override
+  Future<List<String>> listFiles(String directory) => _inner.listFiles(directory);
+
+  @override
+  Future<int?> length(String path) => _inner.length(path);
+
+  @override
+  Future<Uint8List> read(String path, {required int offset, required int maxBytes}) async =>
+      path.endsWith(name)
+          ? Uint8List(0)
+          : await _inner.read(path, offset: offset, maxBytes: maxBytes);
+
+  @override
+  Future<void> append(String path, Uint8List bytes) => _inner.append(path, bytes);
+
+  @override
+  Future<bool> createIfAbsent(String path, Uint8List bytes) =>
+      _inner.createIfAbsent(path, bytes);
+}
 
 void main() {
   group('an interrupted first setup', () {
@@ -139,6 +172,44 @@ void main() {
         ..writeAsBytesSync(cut);
 
       await expectLater(second.bind(), throwsA(isA<FolderSyncRefusal>()));
+
+      expect(file.readAsBytesSync(), cut);
+    });
+
+    test('refuses a member.json that reports a size but reads back short', () async {
+      final directory = _tempFolder();
+      final first = await FolderDevice.open('first', directory);
+      final second = await FolderDevice.open('second', directory);
+      addTearDown(first.close);
+      addTearDown(second.close);
+      await first.bind();
+      final signer = await createFolderSigner(second.keyStore, first.folderId, second.memberId);
+      final expected = MemberFile(
+        folderId: first.folderId,
+        memberId: second.memberId,
+        signPublicKey: signer.signPublicKey,
+        deviceLabel: 'second',
+      ).encode();
+      Directory('${directory.path}/ops/${second.memberId}').createSync(recursive: true);
+      final cut = expected.sublist(0, expected.length ~/ 2);
+      final file = File('${directory.path}/ops/${second.memberId}/member.json')
+        ..writeAsBytesSync(cut);
+      final setup = FolderSyncSetup(
+        database: second.device.sync,
+        folder: _ReadsNothing(second.files, 'member.json'),
+        keyStore: second.keyStore,
+        isEligible: () async => true,
+        nowMs: () => second.device.wall.nowMs,
+      );
+
+      await expectLater(
+        setup.bind(
+          folderLocation: 'test',
+          deviceNodeIdHex: second.host.deviceNodeId,
+          deviceLabel: 'second',
+        ),
+        throwsA(isA<FolderSyncRefusal>()),
+      );
 
       expect(file.readAsBytesSync(), cut);
     });
