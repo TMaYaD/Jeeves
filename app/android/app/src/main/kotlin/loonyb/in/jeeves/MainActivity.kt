@@ -15,6 +15,10 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(MwaPlugin())
         flutterEngine.plugins.add(CalendarPlugin())
+        // The phone's own built-in model, asked for by
+        // lib/services/on_device_model.dart. Every answer on a phone that
+        // cannot run it is "not ready", so this is safe to register anywhere.
+        flutterEngine.plugins.add(OnDeviceModelPlugin())
         // The folder channel: the system folder picker and the document tree it
         // grants. One channel, one picker, no broad storage permission.
         flutterEngine.plugins.add(FolderStoragePlugin())
