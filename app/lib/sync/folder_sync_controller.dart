@@ -107,6 +107,11 @@ class FolderSyncController {
     }
     final label = deviceLabel ?? await defaultDeviceLabel();
     await _inLifecycle(() async {
+      // With no folder on, a cursor still on record must go before this one is
+      // bound: attaching would resume from it, and what was written and then
+      // deleted while sync was off would be delivered step by step. With a
+      // folder on, its cursor stays: changes may still be owed to it.
+      if (await activeBinding() == null) await _forgetCursor();
       final folder = openFolder(location);
       final folderId = await _setupFor(folder).bind(
         folderLocation: location,
@@ -278,7 +283,8 @@ class FolderSyncController {
       });
 
   /// With no folder on, a cursor still on record is what a turn-off that was cut
-  /// short left behind; it would hold the change sequence back from pruning.
+  /// short or failed left behind; it would hold the change sequence back from
+  /// pruning.
   Future<void> _forgetCursor() => host.detach(opLogFolderPluginId, forgetCursor: true);
 
   Future<void> _turnOffBinding(FolderSyncBindingRow binding) async {

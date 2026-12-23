@@ -322,6 +322,56 @@ void main() {
     });
   });
 
+  group('a folder turned on over a cursor a failed turn-off left behind', () {
+    late Directory other;
+
+    setUp(() => other = Directory.systemTemp.createTempSync('folder-lifecycle-other-'));
+    tearDown(() => other.deleteSync(recursive: true));
+
+    /// Turns folder sync on and off again with the cursor's deletion refused,
+    /// then writes a text and deletes it while no folder is on.
+    Future<FolderSyncController> leaveCursorThenDeleteText() async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      await syncDb.customStatement(
+          'CREATE TRIGGER cursor_kept BEFORE DELETE ON plugin_cursors '
+          "WHEN OLD.plugin_id = '$opLogFolderPluginId' "
+          "BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+      await expectLater(controller.turnOff(), throwsA(anything));
+      expect(await cursor(), isNotNull);
+      await addOutcome(_outcomeA, 'Sell the piano');
+      await db.todoDao.deleteOutcome(_outcomeA);
+      await (await container.read(syncHostProvider.future)).deliverAll();
+      return controller;
+    }
+
+    test('nothing written and deleted while sync was off reaches the new folder', () async {
+      final controller = await leaveCursorThenDeleteText();
+      await syncDb.customStatement('DROP TRIGGER cursor_kept');
+
+      await controller.turnOn(
+          location: other.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      await (await container.read(syncHostProvider.future)).deliverAll();
+
+      final written = snapshotOps(other).values.map(latin1.decode).join();
+      expect(written, contains(_outcomeA), reason: 'the deletion itself is uploaded');
+      expect(written, isNot(contains('Sell the piano')));
+    });
+
+    test('if the cursor still cannot be forgotten, the folder is not turned on', () async {
+      final controller = await leaveCursorThenDeleteText();
+
+      await expectLater(
+          controller.turnOn(
+              location: other.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true),
+          throwsA(anything));
+
+      expect(other.listSync(), isEmpty, reason: 'nothing is written to the folder');
+      expect(await bindingActive(), isFalse);
+    });
+  });
+
   group('one folder at a time', () {
     late Directory other;
 
