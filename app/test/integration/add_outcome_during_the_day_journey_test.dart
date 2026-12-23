@@ -26,6 +26,7 @@ import 'package:jeeves/screens/shutdown/steps/settled_review_step.dart';
 import 'package:jeeves/screens/shutdown/steps/unfinished_tasks_step.dart';
 import 'package:jeeves/screens/task_detail/new_outcome_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/widgets/active_filter_bar.dart';
 import 'package:jeeves/widgets/added_during_the_day_tag.dart';
 import 'package:jeeves/widgets/priority_label.dart';
 
@@ -535,6 +536,16 @@ void main() {
     // Only the Outcome carrying the Label is listed.
     expect(find.byKey(const ValueKey('add_to_plan_row_third')), findsOneWidget);
     expect(find.byKey(const ValueKey('add_to_plan_row_later')), findsNothing);
+
+    // The strip names the Label that narrows the list, so the list is not
+    // silently narrowed.
+    expect(
+      find.descendant(
+        of: find.byType(ActiveFilterBar),
+        matching: find.text('@Home'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('add_to_plan_row_third')));
     await tester.pump();

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../providers/time_page_provider.dart';
-import '../../widgets/active_filter_bar.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
 import '../place_page/place_page_screen.dart' show PlaceMarker;
@@ -67,7 +66,6 @@ class _TimePageScreenState extends ConsumerState<TimePageScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const ActiveFilterBar(),
               if (selectionActive)
                 OutcomeSelectionBar(
                   selectedIds: _selectedIds,

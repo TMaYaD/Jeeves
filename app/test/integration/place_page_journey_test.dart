@@ -22,6 +22,7 @@ import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/providers/place_page_provider.dart';
+import 'package:jeeves/screens/common/filtered_scaffold.dart';
 import 'package:jeeves/screens/place_page/place_page_screen.dart';
 import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/notification_service.dart';
@@ -677,7 +678,20 @@ void main() {
     final router = GoRouter(
       initialLocation: '/places',
       routes: [
-        GoRoute(path: '/places', builder: (_, _) => const PlacePageScreen()),
+        // The shell hosts Places in the shared filtered frame, so the strip
+        // that names the active filter comes from that frame.
+        GoRoute(
+          path: '/places',
+          builder: (_, _) => FilteredScaffold(
+            appBarBuilder: (_) => AppBar(),
+            bodyBuilder: (context, activeFilterBar) => Column(
+              children: [
+                activeFilterBar,
+                const Expanded(child: PlacePageScreen()),
+              ],
+            ),
+          ),
+        ),
       ],
     );
     await tester.pumpWidget(

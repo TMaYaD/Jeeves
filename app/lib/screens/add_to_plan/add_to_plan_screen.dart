@@ -11,14 +11,12 @@ import '../../providers/focus_session_actions_provider.dart';
 import '../../providers/focus_session_planning_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/nudge_clock_provider.dart';
-import '../../providers/outcome_filter_provider.dart';
 import '../../providers/time_gate_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_row.dart';
 import '../../widgets/select_all_checkbox.dart';
-import '../common/filter_sidebar.dart';
-import '../common/tag_cloud.dart';
+import '../common/filtered_scaffold.dart';
 import '../task_detail/new_outcome_screen.dart';
 
 /// "Add to Today's Plan": the deliberate way to put one or more Outcomes on the
@@ -375,25 +373,17 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
             ? 'Add $selectionCount'
             : 'Add $selectionCount anyway';
 
-    return Scaffold(
-      // The sidebar's filters narrow the rows below, so the sidebar belongs
-      // on this screen.
-      endDrawer: const FilterSidebar(),
-      onEndDrawerChanged: (isOpen) {
-        if (!isOpen) {
-          ref.read(tagCloudDrawerClosedCountProvider.notifier).recordClose();
-        }
-      },
-      appBar: AppTitleBar(
+    return FilteredScaffold(
+      appBarBuilder: (filter) => AppTitleBar(
         title: "Add to Today's Plan",
         // The way out says what it does: it leaves the screen for Now.
         leadingTooltip: 'Cancel',
         onLeadingPressed: () => context.pop(),
-        filter: AppTitleBarFilter(
-          active: ref.watch(outcomeFilterActiveProvider),
-        ),
+        filter: filter,
       ),
-      body: session == null
+      bodyBuilder: (context, activeFilterBar) => session == null
+          // No session, so no list: there is nothing for the filters to
+          // narrow, and so nothing for the strip to sit above.
           ? const Center(child: Text('No session is open.'))
           : Column(
               children: [
@@ -418,6 +408,9 @@ class _AddToPlanScreenState extends ConsumerState<AddToPlanScreen> {
                     ),
                   ),
                 ),
+                // The strip sits directly above the rows the filters narrow,
+                // under the search field.
+                activeFilterBar,
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
                   child: Align(

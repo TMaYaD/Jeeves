@@ -141,20 +141,18 @@ void main() {
     expect(find.byKey(appTitleBarFilterKey), findsOneWidget);
 
     final wizard = tester.widget<Wizard>(find.byType(Wizard));
-    final filters =
-        wizard.steps.map((s) => s.filter != null).toList(growable: false);
-    final drawers =
-        wizard.steps.map((s) => s.endDrawer != null).toList(growable: false);
+    final filtered = wizard.steps
+        .map((s) => s.filteredBodyBuilder != null)
+        .toList(growable: false);
 
-    expect(filters[5], isTrue, reason: 'Build Today\'s Plan carries it');
-    expect(filters[4], isFalse, reason: 'Time Check carries no funnel');
-    expect(filters[3], isFalse, reason: 'Energy Check carries no funnel');
-    expect(filters[2], isFalse, reason: 'Review Tasks carries no funnel');
-    expect(filters[1], isFalse, reason: 'Clarify Inbox carries no funnel');
-    expect(filters[0], isFalse, reason: 'the intro carries no funnel');
-    expect(drawers.where((has) => has).length, 1,
+    expect(filtered[5], isTrue, reason: 'Build Today\'s Plan carries it');
+    expect(filtered[4], isFalse, reason: 'Time Check carries no funnel');
+    expect(filtered[3], isFalse, reason: 'Energy Check carries no funnel');
+    expect(filtered[2], isFalse, reason: 'Review Tasks carries no funnel');
+    expect(filtered[1], isFalse, reason: 'Clarify Inbox carries no funnel');
+    expect(filtered[0], isFalse, reason: 'the intro carries no funnel');
+    expect(filtered.where((has) => has).length, 1,
         reason: 'only the plan summary step opens the sidebar');
-    expect(drawers[5], isTrue);
 
     await _dispose(tester);
   });

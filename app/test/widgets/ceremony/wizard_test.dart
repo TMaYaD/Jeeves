@@ -10,8 +10,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/gtd_database.dart' show Tag;
+import 'package:jeeves/providers/outcome_filter_provider.dart';
+import 'package:jeeves/providers/tags_provider.dart';
+import 'package:jeeves/widgets/active_filter_bar.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/capture/capture_sheet.dart';
 import 'package:jeeves/widgets/ceremony/wizard.dart';
@@ -26,17 +31,31 @@ const _accent = Color(0xFF2563EB);
 
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
+/// The wizard is hosted by the shared filtered scaffold, which is a
+/// `ConsumerWidget`: every wizard needs a provider scope. The Label
+/// providers are overridden with empty streams so the sidebar the filtered
+/// step opens needs no database.
+final _scopeOverrides = [
+  contextTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
+  contextTagsWithCountProvider
+      .overrideWith((ref) => Stream.value(const <TagWithCount>[])),
+];
+
 /// Convenience builder for a wizard whose currentStep is mutable via the
 /// harness's [setStep]. Mirrors the production wiring: an external
 /// source-of-truth (the ritual notifier) holds the step index; the wizard
 /// reflects it.
 class _Harness extends StatefulWidget {
-  const _Harness({required this.buildSteps});
+  const _Harness({required this.buildSteps, this.onScope});
 
   /// Builder so the steps can read the harness's current step / setState
   /// when wiring footer callbacks.
   final List<WizardStep> Function(int currentStep, void Function(int) setStep)
       buildSteps;
+
+  /// Called with the wizard's provider container once the scope is mounted,
+  /// so a test can set a filter the way the app does.
+  final void Function(ProviderContainer container)? onScope;
 
   @override
   State<_Harness> createState() => _HarnessState();
@@ -51,13 +70,21 @@ class _HarnessState extends State<_Harness> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Wizard(
-        ceremonyLabel: 'Test Ritual',
-        ceremonyIcon: Icons.star,
-        accentColor: _accent,
-        currentStep: _step,
-        steps: widget.buildSteps(_step, _setStep),
+    return ProviderScope(
+      overrides: _scopeOverrides,
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) {
+            widget.onScope?.call(ProviderScope.containerOf(context));
+            return Wizard(
+              ceremonyLabel: 'Test Ritual',
+              ceremonyIcon: Icons.star,
+              accentColor: _accent,
+              currentStep: _step,
+              steps: widget.buildSteps(_step, _setStep),
+            );
+          },
+        ),
       ),
     );
   }
@@ -560,29 +587,43 @@ void main() {
     });
   });
 
-  group('Wizard — the filter funnel and the drawer it opens', () {
-    // The pinned filter slot opens the filter sidebar through the hosting
-    // Scaffold, so the wizard has to carry the drawer itself: the bar's own
-    // context resolves to the wizard's Scaffold, which owns it.
-    testWidgets('a step with a filter renders the pinned funnel',
-        (tester) async {
+  group('Wizard — the filtered step', () {
+    // A filtered step gets the funnel, the sidebar behind it and the
+    // active-filter strip from the shared filtered scaffold; the wizard only
+    // decides which step is filtered and where its strip goes.
+    testWidgets('a filtered step shows the funnel, and the strip once a filter '
+        'is set', (tester) async {
+      late ProviderContainer container;
       await tester.pumpWidget(_Harness(
-        buildSteps: (_, _) => const [
-          WizardStep(
+        onScope: (scope) => container = scope,
+        buildSteps: (_, _) => [
+          WizardStep.filtered(
             title: 'Build Today\'s Plan',
-            body: SizedBox.shrink(),
-            filter: AppTitleBarFilter(active: false),
+            filteredBodyBuilder: (activeFilterBar) => Column(
+              children: [activeFilterBar, const Text('rows')],
+            ),
           ),
         ],
       ));
       await tester.pumpAndSettle();
 
       expect(find.byKey(appTitleBarFilterKey), findsOneWidget);
-      expect(find.byTooltip('Filter'), findsOneWidget);
+      expect(find.text('rows'), findsOneWidget);
+      // No filter set yet: the strip renders nothing.
+      expect(find.byKey(const Key('active_filter_energy')), findsNothing);
+
+      container.read(energyFilterProvider.notifier).toggle('low');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('active_filter_energy')), findsOneWidget);
+      expect(find.byType(ActiveFilterBar), findsOneWidget);
     });
 
-    testWidgets('a step without a filter renders no funnel', (tester) async {
+    testWidgets('an unfiltered step shows neither funnel nor strip',
+        (tester) async {
+      late ProviderContainer container;
       await tester.pumpWidget(_Harness(
+        onScope: (scope) => container = scope,
         buildSteps: (_, _) => const [
           WizardStep(title: 'Time Check', body: SizedBox.shrink()),
         ],
@@ -590,95 +631,46 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(appTitleBarFilterKey), findsNothing);
-    });
+      expect(find.byType(ActiveFilterBar), findsNothing);
 
-    testWidgets('an active filter fills the funnel', (tester) async {
-      await tester.pumpWidget(_Harness(
-        buildSteps: (_, _) => const [
-          WizardStep(
-            title: 'Build Today\'s Plan',
-            body: SizedBox.shrink(),
-            filter: AppTitleBarFilter(active: true),
-          ),
-        ],
-      ));
+      // A filter set while the wizard sits on an unfiltered step reaches
+      // neither the bar nor the body.
+      container.read(energyFilterProvider.notifier).toggle('low');
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Filter (active)'), findsOneWidget);
-      expect(find.byTooltip('Filter'), findsNothing);
-    });
-
-    testWidgets('the funnel opens the step\'s end drawer', (tester) async {
-      await tester.pumpWidget(_Harness(
-        buildSteps: (_, _) => const [
-          WizardStep(
-            title: 'Build Today\'s Plan',
-            body: SizedBox.shrink(),
-            filter: AppTitleBarFilter(active: false),
-            endDrawer: Drawer(child: Text('Sidebar body')),
-          ),
-        ],
-      ));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Sidebar body'), findsNothing);
-
-      await tester.tap(find.byKey(appTitleBarFilterKey));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Sidebar body'), findsOneWidget);
-    });
-
-    testWidgets('closing the drawer reports through onEndDrawerChanged',
-        (tester) async {
-      final drawerStates = <bool>[];
-      await tester.pumpWidget(_Harness(
-        buildSteps: (_, _) => [
-          WizardStep(
-            title: 'Build Today\'s Plan',
-            body: const SizedBox.shrink(),
-            filter: const AppTitleBarFilter(active: false),
-            endDrawer: const Drawer(child: Text('Sidebar body')),
-            onEndDrawerChanged: (isOpen) => drawerStates.add(isOpen),
-          ),
-        ],
-      ));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(appTitleBarFilterKey));
-      await tester.pumpAndSettle();
-      expect(drawerStates, [true]);
-
-      // The drawer is on the right; tapping the far side of the screen hits
-      // the scrim and closes it.
-      await tester.tapAt(const Offset(10, 300));
-      await tester.pumpAndSettle();
-
-      expect(drawerStates, [true, false]);
-      expect(find.text('Sidebar body'), findsNothing);
+      expect(find.byKey(appTitleBarFilterKey), findsNothing);
+      expect(find.byType(ActiveFilterBar), findsNothing);
     });
   });
 
   group('Wizard — leadingNonProgressSteps (intro step, #486)', () {
     // A wizard with one leading non-progress step (the intro) and four
     // numbered working steps behind it. currentStep is fixed per pump.
-    Widget wizardAt(int currentStep) => MaterialApp(
-          home: Wizard(
-            ceremonyLabel: 'Test Ritual',
-            ceremonyIcon: Icons.star,
-            accentColor: _accent,
-            currentStep: currentStep,
-            progressSegmentCount: 4,
-            leadingNonProgressSteps: 1,
-            steps: const [
-              // Intro: explicit empty subtitle suppresses the step counter.
-              WizardStep(title: 'Before we begin', body: SizedBox.shrink(),
-                  subtitle: ''),
-              WizardStep(title: 'Process Inbox', body: SizedBox.shrink()),
-              WizardStep(title: 'Waiting For', body: SizedBox.shrink()),
-              WizardStep(title: 'Next', body: SizedBox.shrink()),
-              WizardStep(title: 'Someday/Maybe', body: SizedBox.shrink()),
-            ],
+    Widget wizardAt(int currentStep) => ProviderScope(
+          overrides: _scopeOverrides,
+          child: MaterialApp(
+            home: Wizard(
+              ceremonyLabel: 'Test Ritual',
+              ceremonyIcon: Icons.star,
+              accentColor: _accent,
+              currentStep: currentStep,
+              progressSegmentCount: 4,
+              leadingNonProgressSteps: 1,
+              steps: const [
+                // Intro: explicit empty subtitle suppresses the step counter.
+                WizardStep(
+                    title: 'Before we begin',
+                    body: SizedBox.shrink(),
+                    subtitle: ''),
+                WizardStep(
+                    title: 'Process Inbox', body: SizedBox.shrink()),
+                WizardStep(
+                    title: 'Waiting For', body: SizedBox.shrink()),
+                WizardStep(title: 'Next', body: SizedBox.shrink()),
+                WizardStep(
+                    title: 'Someday/Maybe', body: SizedBox.shrink()),
+              ],
+            ),
           ),
         );
 

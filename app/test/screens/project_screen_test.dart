@@ -39,7 +39,9 @@ void main() {
 
     Widget buildScreen() => buildRecordSurfaceApp(db,
         path: '/projects/proj',
-        screen: const ProjectScreen(projectTagId: 'proj'));
+        screen: const ProjectScreen(projectTagId: 'proj'),
+        // The shell hosts a Folder unfiltered: no funnel, no sidebar, no strip.
+        filtered: false);
 
     testWidgets(
         'lists every active Outcome in the project — Next, Maybe and '

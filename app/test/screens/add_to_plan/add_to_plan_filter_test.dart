@@ -15,6 +15,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
+import 'package:jeeves/widgets/active_filter_bar.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 import '../../helpers/add_to_plan_harness.dart';
@@ -23,6 +24,22 @@ import '../../test_helpers.dart';
 
 /// A row on "Add to Today's Plan".
 Finder _row(String id) => find.byKey(ValueKey('add_to_plan_row_$id'));
+
+/// The text [text] inside the active-filter strip.
+///
+/// A Label's chip carries the key `tag_chip_<id>` in the sidebar and in the
+/// strip alike, so the strip is named by its widget rather than by a key the
+/// two share.
+Finder _inStrip(String text) => find.descendant(
+      of: find.byType(ActiveFilterBar),
+      matching: find.text(text),
+    );
+
+/// The tick box of one row.
+Finder _rowBox(String id) => find.descendant(
+      of: _row(id),
+      matching: find.byType(Checkbox),
+    );
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -324,6 +341,44 @@ void main() {
       expect(find.byIcon(Icons.filter_alt), findsOneWidget);
       expect(_row('plants'), findsOneWidget);
       expect(_row('milk'), findsNothing);
+
+      // The strip names the Label, under the search field and above the
+      // Select all box: directly above the rows the filter narrows.
+      expect(_inStrip('@home'), findsOneWidget);
+      final stripTop = tester.getTopLeft(_inStrip('@home')).dy;
+      expect(
+        stripTop,
+        greaterThan(
+          tester.getTopLeft(find.byKey(const Key('add_to_plan_search'))).dy,
+        ),
+        reason: 'the strip sits under the search field',
+      );
+      expect(
+        stripTop,
+        lessThan(
+          tester
+              .getTopLeft(find.byKey(const Key('add_to_plan_select_all')))
+              .dy,
+        ),
+        reason: 'and above the rows it narrows',
+      );
+
+      // A tick survives the filter, and Clear all brings the hidden row back
+      // without dropping it.
+      await tester.tap(_row('plants'));
+      await tester.pump();
+      expect(_row('milk'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('active_filter_clear_all')));
+      await drainRealAsync(tester);
+
+      expect(_row('milk'), findsOneWidget,
+          reason: 'the row the filter hid is back');
+      expect(tester.widget<Checkbox>(_rowBox('plants')).value, isTrue,
+          reason: 'and the tick the filter hid stays');
+      expect(find.byKey(const Key('active_filter_clear_all')), findsNothing,
+          reason: 'the strip is gone with the filter');
+      expect(_inStrip('@home'), findsNothing);
     } finally {
       await app.release(tester);
     }

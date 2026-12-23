@@ -21,7 +21,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../database/daos/habit_dao.dart' show HabitState;
 import '../../providers/place_page_provider.dart';
-import '../../widgets/active_filter_bar.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
 import '../../widgets/outcome_row.dart';
@@ -140,9 +139,6 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // The strip that names the active filters and clears them, as on
-              // every other filtered screen.
-              const ActiveFilterBar(),
               if (selectionActive)
                 OutcomeSelectionBar(
                   selectedIds: _selectedIds,
