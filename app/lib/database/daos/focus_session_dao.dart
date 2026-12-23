@@ -1029,6 +1029,9 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///   [focus_session_tasks], off-Plan engaged Outcomes to
   ///   [focus_session_dispositions]. The Plan never auto-grows from
   ///   an off-Plan disposition (ADR-0002).
+  /// - An off-Plan Outcome on the Review surface that the review said nothing
+  ///   about — a stint that arrived through sync while the ritual was open —
+  ///   leaves with a 'leave' Disposition, written in the same transaction.
   /// - An Outcome deferred to a time ends on Next: one that was on
   ///   Someday/Maybe has its intent updated to 'next' on [todos].
   /// - A deferred time is written on the Outcome's current Action, when the
@@ -1160,6 +1163,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         }
       }
 
+      // Off-Plan Outcomes that got a Disposition in this close; the sweep
+      // below gives one to every other off-Plan Outcome on the surface.
+      final offPlanDispositionTaskIds = <String>{};
+
       // Persist dispositions to the correct home (Review-surface members only).
       for (final entry in dispositions.entries) {
         if (!surfaceTaskIds.contains(entry.key)) continue;
@@ -1186,6 +1193,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
             taskId: entry.key,
             disposition: entry.value,
           );
+          offPlanDispositionTaskIds.add(entry.key);
         }
       }
 
@@ -1411,7 +1419,28 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
             taskId: entry.key,
             disposition: decided ?? 'leave',
           );
+          offPlanDispositionTaskIds.add(entry.key);
         }
+      }
+
+      // Every non-completed Outcome on the Review surface leaves the session
+      // with a Disposition (CONTEXT.md § Disposition). The loops above cover
+      // the Outcomes the review decided and the ones the user typed time for;
+      // an off-Plan Outcome that joined the surface in between — a stint that
+      // arrived through sync while the ritual was open — is in neither, so it
+      // is read from the surface as it stands now and left with 'leave'. It
+      // was never planned, so it does not join the Plan (ADR-0002).
+      final closingSurface = await getReviewSurface(sessionId);
+      for (final outcome in closingSurface) {
+        if (planTaskIds.contains(outcome.id)) continue;
+        if (outcome.doneAt != null) continue;
+        if (offPlanDispositionTaskIds.contains(outcome.id)) continue;
+        await _writeOffPlanDisposition(
+          session: session,
+          sessionId: sessionId,
+          taskId: outcome.id,
+          disposition: 'leave',
+        );
       }
 
       // Close any open time log for this session.
