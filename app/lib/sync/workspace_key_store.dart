@@ -143,6 +143,8 @@ const IOSOptions _epochKeyIosOptions = IOSOptions(
 );
 const MacOsOptions _epochKeyMacOsOptions = MacOsOptions(
   accessibility: KeychainAccessibility.first_unlock_this_device,
+  // The data-protection Keychain needs an entitlement an unsigned build lacks.
+  usesDataProtectionKeychain: false,
 );
 const AndroidOptions _epochKeyAndroidOptions = AndroidOptions(resetOnError: false);
 

@@ -2,7 +2,7 @@
 // Windows).
 //
 // Selected by the conditional export in domain_store.dart when dart:io is
-// available. All dart:io and path_provider usage is confined here so the rest of
+// available. All dart:io usage is confined here so the rest of
 // the codebase compiles on web.
 //
 // It opens a file Drift owns outright and reports whether it had to
@@ -11,8 +11,9 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqlite_async/sqlite_async.dart';
+
+import 'local_store_directory.dart';
 
 /// The domain read model's file. Drift creates and migrates it; nothing else
 /// writes it.
@@ -45,10 +46,9 @@ typedef DomainStoreOpening = ({
 });
 
 class DomainStoreImpl {
-  /// Open (creating on first run) the domain store in the app documents
-  /// directory.
+  /// Open (creating on first run) the domain store in [localStoreDirectory].
   Future<DomainStoreOpening> openDatabase() async =>
-      openDomainStoreIn((await getApplicationDocumentsDirectory()).path);
+      openDomainStoreIn((await localStoreDirectory()).path);
 }
 
 /// The whole of the open path, over an explicit [directoryPath].
