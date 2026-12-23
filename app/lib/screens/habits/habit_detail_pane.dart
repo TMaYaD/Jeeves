@@ -16,15 +16,14 @@ import '../../database/daos/habit_dao.dart';
 import '../../database/daos/place_dao.dart' show NamedPlaceWithUse;
 import '../../database/gtd_database.dart' show Habit, Tag;
 import '../../models/habit_commitment.dart';
-import '../../models/place_choice.dart';
 import '../../providers/clock_provider.dart';
 import '../../providers/habit_actions_provider.dart';
 import '../../providers/habit_progress_provider.dart';
 import '../../providers/habits_provider.dart';
-import '../../providers/location_permission_flow.dart';
 import '../../providers/location_source_provider.dart';
 import '../../providers/place_gate_provider.dart';
 import '../../providers/places_provider.dart';
+import '../../widgets/apply_place_choice.dart';
 import '../../widgets/outcome_attribute_editors.dart';
 import '../../widgets/place_picker_sheet.dart';
 import '../../widgets/place_pin_sheet.dart' show PinChoice;
@@ -727,10 +726,17 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   /// A new Habit holds the choice until it is written: the pin it takes is
   /// written with the Habit, so backing out of the draft leaves no pin row
   /// behind.
+  ///
+  /// A saved Habit's choice is applied by [applyPlaceChoice], the helper the
+  /// Outcome's Place chip uses too: a write that does not land is reported,
+  /// and a pin that did not land asks for no location.
   Future<void> _editPlace(Habit? habit) async {
     final canClear = habit == null
         ? (_draft.placeId != null || _draft.pin != null)
         : ref.read(habitPlacesProvider).value?[habit.id] != null;
+    // The messenger is taken before the picker opens: after the await the
+    // pane may be gone, and the messenger is the part that has to outlive it.
+    final messenger = ScaffoldMessenger.of(context);
     final choice = await showPlacePickerSheet(
       context,
       canClear: canClear,
@@ -738,37 +744,48 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       ownerName: 'Habit',
     );
     if (choice == null || !mounted) return;
+    final locationSource = ref.read(locationSourceProvider);
     if (habit == null) {
-      setState(() {
-        switch (choice) {
-          case NamedPlaceDraft(:final placeId):
+      // A draft writes nothing yet, so its choice always lands: the draft
+      // holds it until the Habit is written.
+      await applyPlaceChoice(
+        context: context,
+        messenger: messenger,
+        locationSource: locationSource,
+        choice: choice,
+        setNamedPlace: (placeId) async {
+          setState(() {
             _draft.placeId = placeId;
             _draft.pin = null;
-          case PinDraft(:final area, :final name):
+          });
+          return true;
+        },
+        setPin: (area, name) async {
+          setState(() {
             _draft.pin = (area: area, name: name);
             _draft.placeId = null;
-          case ClearPlaceChoice():
+          });
+          return true;
+        },
+        clearPlace: () async {
+          setState(() {
             _draft.placeId = null;
             _draft.pin = null;
-        }
-      });
-      if (choice is PinDraft) {
-        await askForLocationAfterFirstSave(
-            context, ref.read(locationSourceProvider));
-      }
+          });
+          return true;
+        },
+      );
       return;
     }
-    switch (choice) {
-      case NamedPlaceDraft(:final placeId):
-        await _habitActions.setNamedPlace(habit.id, placeId);
-      case PinDraft(:final area, :final name):
-        final dropped = await _habitActions.setPin(habit.id, area, name: name);
-        if (!dropped || !mounted) return;
-        await askForLocationAfterFirstSave(
-            context, ref.read(locationSourceProvider));
-      case ClearPlaceChoice():
-        await _habitActions.clearPlace(habit.id);
-    }
+    await applyPlaceChoice(
+      context: context,
+      messenger: messenger,
+      locationSource: locationSource,
+      choice: choice,
+      setNamedPlace: (placeId) => _habitActions.setNamedPlace(habit.id, placeId),
+      setPin: (area, name) => _habitActions.setPin(habit.id, area, name: name),
+      clearPlace: () => _habitActions.clearPlace(habit.id),
+    );
   }
 
   /// What the Place row reads for a new Habit: the chosen Place's name, or

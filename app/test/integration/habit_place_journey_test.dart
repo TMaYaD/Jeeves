@@ -37,6 +37,15 @@ Future<void> _settle(WidgetTester tester, [int rounds = 6]) async {
   }
 }
 
+/// Makes the database refuse every write of a Habit row, so a Place chosen
+/// for a Habit cannot be saved.
+Future<void> _failHabitWrites(GtdDatabase db) async {
+  await db.customStatement(
+    'CREATE TRIGGER fail_habit_writes BEFORE UPDATE ON habits '
+    "BEGIN SELECT RAISE(ABORT, 'the database is not writable'); END;",
+  );
+}
+
 /// What the Habit's Place row reads.
 String _placeRowValue(WidgetTester tester) {
   final row = find.byKey(const Key('habit_row_place'));
@@ -234,6 +243,125 @@ void main() {
       // The container is disposed here, inside the body: a live store watch
       // owns a cleanup timer, and the teardown hook runs too late for it
       // (docs/TESTING.md).
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() => pumpEventQueue());
+      container.dispose();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      router.dispose();
+    }
+  });
+
+  testWidgets('a named Place that does not save on a saved Habit is reported', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final router = GoRouter(
+      initialLocation: '/habits/$habitId',
+      routes: [
+        GoRoute(
+          path: '/habits/:id',
+          builder: (_, state) => HabitDetailScreen(
+            habitId: state.pathParameters['id']!,
+          ),
+        ),
+      ],
+    );
+    final container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      locationSourceProvider.overrideWithValue(location),
+    ]);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // From here on the database refuses every write of a Habit row.
+      await tester.runAsync(() => _failHabitWrites(db));
+
+      await tester.tap(find.byKey(const Key('habit_row_place')));
+      await _settle(tester);
+      await tester.tap(find.byKey(Key('place_picker_place_$homeId')));
+      await _settle(tester);
+
+      // The picker has closed and the Place has not changed, so the message is
+      // the only thing that tells the user the save did not land.
+      expect(find.text("Couldn't save the Place. Try again."), findsOneWidget);
+      expect(_placeRowValue(tester), 'None');
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() => pumpEventQueue());
+      container.dispose();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      router.dispose();
+    }
+  });
+
+  testWidgets(
+      'a pin that does not save on a saved Habit is reported and asks for no '
+      'location', (tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final router = GoRouter(
+      initialLocation: '/habits/$habitId',
+      routes: [
+        GoRoute(
+          path: '/habits/:id',
+          builder: (_, state) => HabitDetailScreen(
+            habitId: state.pathParameters['id']!,
+          ),
+        ),
+      ],
+    );
+    final container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      locationSourceProvider.overrideWithValue(location),
+    ]);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // From here on the database refuses every write of a Habit row.
+      await tester.runAsync(() => _failHabitWrites(db));
+
+      await tester.tap(find.byKey(const Key('habit_row_place')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('place_picker_drop_pin')));
+      await _settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('place_pin_name')),
+        'Post office on Mill St',
+      );
+      await tester.enterText(
+        find.byKey(const Key('place_point_coordinates')),
+        '52.3702, 4.8952',
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('place_pin_save')));
+      await _settle(tester);
+
+      // The picker has closed and the Place has not changed, so the message is
+      // the only thing that tells the user the save did not land.
+      expect(find.text("Couldn't save the Place. Try again."), findsOneWidget);
+      // A pin that was not saved is no Place saved, so it asks for nothing.
+      expect(find.byKey(const Key('location_permission_allow')), findsNothing);
+      expect(_placeRowValue(tester), 'None');
+    } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(() => pumpEventQueue());
       container.dispose();

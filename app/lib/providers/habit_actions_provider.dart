@@ -255,9 +255,11 @@ class HabitActions {
   /// A Place that does not exist, or a one-time pin, is refused: a pin is
   /// set with [setPin]. A Habit that already carries that Place is left as it
   /// is.
-  Future<void> setNamedPlace(String habitId, String? placeId) async {
-    await _dao.setNamedPlace(habitId, placeId, now: _now);
-  }
+  ///
+  /// Answers whether the write landed: false means nothing was written — the
+  /// Habit is gone, it already carries that Place, or the Place was refused.
+  Future<bool> setNamedPlace(String habitId, String? placeId) =>
+      _dao.setNamedPlace(habitId, placeId, now: _now);
 
   /// Drops a one-time pin for the Habit — a Place of this Habit's own.
   ///
@@ -272,9 +274,11 @@ class HabitActions {
   ///
   /// A one-time pin the Habit carried goes with it: the pin belongs to the
   /// one thing that points at it. A named Place stays in the user's list.
-  Future<void> clearPlace(String habitId) async {
-    await _dao.setNamedPlace(habitId, null, now: _now);
-  }
+  ///
+  /// Answers whether the write landed: false means nothing was written — the
+  /// Habit is gone, or it carried no Place to take away.
+  Future<bool> clearPlace(String habitId) =>
+      _dao.setNamedPlace(habitId, null, now: _now);
 
   Future<void> pause(String habitId, {String? resumesOn}) => _dao.pause(
     habitId: habitId,
