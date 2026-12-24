@@ -1,6 +1,6 @@
-/// The first launch of the Mac app, offline and without an account
-/// (issue #1439). `macos_relaunch_test.dart` then checks that what this one
-/// leaves behind is still there after the app has quit.
+/// The first launch of the Mac app, without an account (issue #1439).
+/// `macos_relaunch_test.dart` then checks that what this one leaves behind is
+/// still there after the app has quit.
 library;
 
 import 'package:flutter/material.dart';
@@ -144,6 +144,16 @@ void main() {
     await openFromDrawer(tester, 'Settings');
     await letRun(tester, const Duration(seconds: 1));
     expect(tester.takeException(), isNull, reason: 'Settings');
+    // The Mac has named itself after the computer (issue #1440).
+    await waitFor(
+      tester,
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is ListTile &&
+            widget.key == const Key('device_name_tile') &&
+            (widget.subtitle! as Text).data != 'Not named yet',
+      ),
+    );
     await goBack(tester);
   });
 }

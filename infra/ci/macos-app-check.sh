@@ -87,19 +87,18 @@ expect_clipboard() {
     fail "$2: the clipboard holds '${found}', not '$1'."
 }
 
-echo "CHECK: the app is sandboxed, offline, and states its minimum macOS"
+echo "CHECK: the app holds exactly its entitlements and states its minimum macOS"
 [ -d "$app_path" ] || fail "No app at ${app_path}."
 codesign -d --entitlements - --xml "$app_path" >"$work_dir/entitlements.plist" 2>"$work_dir/codesign.err" ||
   fail "Could not read the entitlements of ${app_path}: $(cat "$work_dir/codesign.err")"
-# Sandboxed with no outgoing connections, so everything checked below happens
-# offline.
+# Exactly the sandbox, outgoing connections and the files the user picks.
 refusal="$("$(dirname "$0")/macos-entitlements-check.sh" <"$work_dir/entitlements.plist" 2>&1)" ||
   fail "$refusal"
 minimum_version="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app_path/Contents/Info.plist")" ||
   fail "The app states no minimum macOS version."
 [ "$minimum_version" = "12.0" ] ||
   fail "The minimum macOS version is ${minimum_version}, not 12.0."
-echo "OK: sandboxed, no outgoing connections, macOS 12.0 or later"
+echo "OK: sandboxed, outgoing connections and picked files only, macOS 12.0 or later"
 
 if app_is_running; then
   echo "::warning::A ${process_name} was still running before this check; ending it."
