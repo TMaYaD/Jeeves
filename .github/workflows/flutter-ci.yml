@@ -17,6 +17,8 @@ on:
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/macos-share-queue-check.sh"
+      - "infra/ci/macos-share-check.sh"
+      - "infra/ci/share-to-jeeves.swift"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -33,6 +35,8 @@ on:
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/macos-share-queue-check.sh"
+      - "infra/ci/macos-share-check.sh"
+      - "infra/ci/share-to-jeeves.swift"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -131,6 +135,8 @@ jobs:
               - 'infra/ci/macos-file-dialogs-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
               - 'infra/ci/macos-share-queue-check.sh'
+              - 'infra/ci/macos-share-check.sh'
+              - 'infra/ci/share-to-jeeves.swift'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -528,3 +534,7 @@ jobs:
 
       - name: Import and export through the macOS dialogs
         run: ./infra/ci/macos-file-dialogs-check.sh
+
+      # The real Share service and the real extension, with Jeeves closed.
+      - name: Check sharing into Jeeves
+        run: ./infra/ci/macos-share-check.sh app/build/macos/Build/Products/Release/Jeeves.app
