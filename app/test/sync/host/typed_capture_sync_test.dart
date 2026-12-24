@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/envelope.dart' show opClassContent;
+import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/host/sync_host_service.dart';
 import 'package:jeeves/sync/sync_lifecycle.dart';
 import 'package:jeeves/sync/unsent_capture_upload.dart';
@@ -282,6 +283,33 @@ void main() {
 
       expect(await titlesIn(other), ['Buy milk']);
       expect(contentOpCount(), storedBefore + 1);
+    });
+
+    test('clarified in the vault while signed out arrives clarified', () async {
+      final phone = await setUpPhone();
+      await insertStuck(phone);
+      await signOut(phone);
+      // The vault attaches only after seeding, and mints this device's clock
+      // for an edit made by hand.
+      await phone.host!.ensureMergeStateSeeded();
+      clock.advance(1000);
+      await phone.host!.applyRemote('vault', [
+        Change(
+          collection: capturesCollection,
+          entityId: _captureId,
+          fields: {
+            'clarified_at': ClockedValue(
+                encodeInstant(clock.asDateTime), phone.host!.mintClock()),
+          },
+        ),
+      ]);
+
+      await activateAgain(phone);
+      final other = await secondPhone();
+
+      final arrived = await other.domain.captureDao.getCapture(_captureId);
+      expect(arrived?.clarifiedAt, isNotNull);
+      expect(await inboxOf(other), isEmpty);
     });
 
     test('typed while signed out reaches the second device, owned by the '
