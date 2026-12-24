@@ -207,6 +207,20 @@ await check("a sentence that could pass for a link") {
   expect(queued.text ?? "", "Note: buy milk", "text stays as written")
 }
 
+// macOS 26 offers such a sentence as a URL too, after the text it came from.
+// Built by hand, so an older macOS checks it as well.
+await check("a text also offered as a URL") {
+  let provider = textProvider("Note: buy milk")
+  provider.registerDataRepresentation(
+    forTypeIdentifier: "public.url", visibility: .all
+  ) { done in
+    done(Data("Note:%20buy%20milk".utf8), nil)
+    return nil
+  }
+  let queued = try await share([extensionItem([provider])])
+  expect(queued.text ?? "", "Note: buy milk", "text stays as written")
+}
+
 await check("an item typed public.plain-text") {
   let provider = NSItemProvider(item: "typed text" as NSString,
                                 typeIdentifier: "public.plain-text")
