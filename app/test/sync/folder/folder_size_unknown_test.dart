@@ -213,12 +213,38 @@ void main() {
 
     await expectLater(folder.length('sizeless'), throwsA(isA<FolderSizeUnknown>()));
     await folder.length('sized');
+    // A file that was never there says nothing about the one without a size.
+    expect(await folder.length('absent'), isNull);
     expect(known, 0);
 
     File('${directory.path}/sizeless').deleteSync();
     expect(await folder.length('sizeless'), isNull);
-    await folder.length('sized');
     expect(known, 1);
+  });
+
+  test('a file the reader no longer reaches stops holding the condition up', () async {
+    final (:directory, :a, :b) = await _boundPair();
+    await a.attach();
+    await b.attach();
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'One', userId: _userId);
+    await propagate(a, b);
+
+    // The peer's next segment arrives without a size.
+    final next = 'ops/${a.memberId}/${segmentFileName(2)}';
+    await a.files.createIfAbsent(next, Uint8List.fromList([0]));
+    final folder = _SizelessFolder(b.files, hidesSizeOf: (path) => path == next);
+    await b.host.detach(opLogFolderPluginId);
+    await _attachSizeless(b, folder: folder);
+    expect((await _alarms(b)).single.resolvedAt, isNull);
+
+    // The segment before it is then rolled back, so the reader stops short of it.
+    File('${directory.path}/ops/${a.memberId}/${segmentFileName(1)}').writeAsBytesSync([]);
+    folder.hidesSizeOf = (_) => false;
+    await b.plugin!.scan();
+
+    final alarms = {for (final row in await _alarms(b)) row.kind: row};
+    expect(alarms['segment_rolled_back']!.resolvedAt, isNull);
+    expect(alarms['folder_size_unknown']!.resolvedAt, isNotNull);
   });
 
   test("one peer's member file without a size leaves the other peers to pair", () async {

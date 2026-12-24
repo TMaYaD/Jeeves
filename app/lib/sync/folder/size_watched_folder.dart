@@ -7,6 +7,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'segment_folder.dart';
 
 class SizeWatchedFolder implements SegmentFolder {
@@ -21,8 +23,9 @@ class SizeWatchedFolder implements SegmentFolder {
   /// Called with the path before [FolderSizeUnknown] is rethrown.
   final Future<void> Function(String path) onSizeUnknown;
 
-  /// Called after a length was read while no file is still without one. A size
-  /// read from one file says nothing about another.
+  /// Called once a length has been read, or a file without one has gone, and no
+  /// file is still without one. A size read from one file says nothing about
+  /// another.
   final Future<void> Function() onSizeKnown;
 
   /// The files whose size could not be read and has not been read since.
@@ -39,9 +42,22 @@ class SizeWatchedFolder implements SegmentFolder {
       rethrow;
     }
     // A file that has gone has no size left to wait for.
-    _sizelessPaths.remove(path);
-    if (size != null && _sizelessPaths.isEmpty) await onSizeKnown();
+    final wasSizeless = _sizelessPaths.remove(path);
+    if (_sizelessPaths.isEmpty && (size != null || wasSizeless)) await onSizeKnown();
     return size;
+  }
+
+  /// Read again every file still without a size. The reader may never come back
+  /// to one: a rolled-back segment stops a peer before it gets there.
+  Future<void> recheckSizelessPaths(Future<bool> Function() mayProceed) async {
+    for (final path in _sizelessPaths.toList()) {
+      if (!await mayProceed()) return;
+      try {
+        await length(path);
+      } on Object catch (error) {
+        debugPrint('op-log folder: checking the size of $path again failed — $error');
+      }
+    }
   }
 
   @override

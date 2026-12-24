@@ -69,6 +69,7 @@ class OpLogFolderPlugin implements SyncPlugin {
   String get id => opLogFolderPluginId;
 
   late SyncHost _host;
+  late SizeWatchedFolder _watchedFolder;
   late FolderWriter _writer;
   late FolderReader _reader;
   Timer? _timer;
@@ -107,7 +108,7 @@ class OpLogFolderPlugin implements SyncPlugin {
     final alarms = FolderAlarms(database: database, folderId: folderId, nowMs: nowMs);
     // Every length the writer and the reader read goes through this, so a
     // storage provider that does not report sizes raises one standing condition.
-    final watchedFolder = SizeWatchedFolder(
+    _watchedFolder = SizeWatchedFolder(
       folder,
       onSizeUnknown: (path) => _raiseSizeUnknown(alarms, binding, path),
       onSizeKnown: () => _resolveSizeUnknown(alarms, binding.memberId),
@@ -115,7 +116,7 @@ class OpLogFolderPlugin implements SyncPlugin {
     _sizeUnknownMayStand = true;
     _writer = FolderWriter(
       database: database,
-      folder: watchedFolder,
+      folder: _watchedFolder,
       signer: signer,
       folderId: folderId,
       memberId: binding.memberId,
@@ -128,7 +129,7 @@ class OpLogFolderPlugin implements SyncPlugin {
     );
     _reader = FolderReader(
       database: database,
-      folder: watchedFolder,
+      folder: _watchedFolder,
       folderId: folderId,
       alarms: alarms,
       nowMs: nowMs,
@@ -189,6 +190,7 @@ class OpLogFolderPlugin implements SyncPlugin {
         await _refuseIfIneligible();
         await _writer.appendPending();
         await _scanPeers();
+        await _watchedFolder.recheckSizelessPaths(_mayProceed);
       });
 
   bool _scanRunning = false;
