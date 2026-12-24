@@ -41,8 +41,9 @@ class UnsentCaptureUploadReport {
 /// before the epoch is sent one millisecond after it: a wall time of zero is the
 /// seeder's floor, which would read as never sent for ever.
 ///
-/// [isCancelled] is asked before each Capture, so a sign-out stops the pass
-/// before it authors anything more for the old account.
+/// [isCancelled] is asked as each Capture's op is committed, so a sign-out stops
+/// the pass with nothing more queued or claimed for the old account, even one
+/// that lands while the op is being built.
 ///
 /// A refused Capture is logged and stays unsent; the next activation retries it.
 Future<UnsentCaptureUploadReport> runUnsentCaptureUpload({
@@ -55,7 +56,6 @@ Future<UnsentCaptureUploadReport> runUnsentCaptureUpload({
   var sent = 0;
   var refused = 0;
   for (final capture in await readUnsentCaptures()) {
-    if (isCancelled?.call() ?? false) break;
     try {
       await gtdClient.capture(
         collection: capturesCollection,
@@ -64,8 +64,11 @@ Future<UnsentCaptureUploadReport> runUnsentCaptureUpload({
         clock: capture.createdAtMs < now.wallMs
             ? Hlc(max(capture.createdAtMs, 1), 0, now.memberIdHex)
             : now,
+        isCancelled: isCancelled,
       );
       sent++;
+    } on AuthoringCancelled {
+      break;
     } on SyncRejection catch (rejection) {
       refused++;
       developer.log(

@@ -8,6 +8,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:typed_data';
+
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
@@ -17,6 +19,7 @@ import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/host/sync_host_service.dart';
 import 'package:jeeves/sync/sync_lifecycle.dart';
 import 'package:jeeves/sync/unsent_capture_upload.dart';
+import 'package:jeeves/sync/workspace_key_store.dart';
 
 import '../../test_helpers.dart';
 import '../harness/fake_sync_server.dart';
@@ -47,6 +50,18 @@ class _HookedHost extends SyncHostService {
   }
 }
 
+/// A key store with a hook on the lookup authoring makes before it commits, so
+/// that a test can act while an op is half authored.
+class _HookedKeyStore extends InMemoryWorkspaceKeyStore {
+  Future<void> Function()? onKeyFor;
+
+  @override
+  Future<Uint8List?> keyFor(String workspaceId, int epoch) async {
+    await onKeyFor?.call();
+    return super.keyFor(workspaceId, epoch);
+  }
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -58,7 +73,8 @@ void main() {
     clock = FakeClock(simulationStartWallMs);
   });
 
-  Future<StackPhone> phoneNamed(String label) async {
+  Future<StackPhone> phoneNamed(String label,
+      {_HookedKeyStore? workspaceKeys}) async {
     final phone = await StackPhone.create(
       label: label,
       userId: _userId,
@@ -66,6 +82,7 @@ void main() {
       clock: clock,
       hosted: true,
       hostFactory: _HookedHost.new,
+      keyStoreForWorkspaces: workspaceKeys,
     );
     addTearDown(phone.close);
     return phone;
@@ -74,8 +91,8 @@ void main() {
   Future<void> flush(StackPhone phone) => phone.stack.defaultClient.flushOutbox();
 
   /// Phone A, enrolled and past its first upload.
-  Future<StackPhone> setUpPhone() async {
-    final phone = await phoneNamed('A');
+  Future<StackPhone> setUpPhone({_HookedKeyStore? workspaceKeys}) async {
+    final phone = await phoneNamed('A', workspaceKeys: workspaceKeys);
     await phone.enrolAsFirstDevice(passphrase: _passphrase);
     expect(await phone.activate(), SyncActivation.active);
     await flush(phone);
@@ -338,6 +355,38 @@ void main() {
       expect(await phone.activate(), SyncActivation.deactivated);
       await flush(phone);
 
+      expect(contentOpCount(), storedBefore);
+      expect((await inboxOf(phone)).map((capture) => capture.userId), ['local'],
+          reason: 'still the next account\'s to claim');
+      host.onUnsentRead = null;
+      await activateAgain(phone);
+      expect(contentOpCount(), storedBefore + 1);
+    });
+
+    test('is not committed when sign-out lands while it is being authored',
+        () async {
+      final keys = _HookedKeyStore();
+      final phone = await setUpPhone(workspaceKeys: keys);
+      await signOut(phone);
+      await insertStuck(phone, userId: 'local');
+      final storedBefore = contentOpCount();
+      final host = phone.host! as _HookedHost;
+      var signedOutWhileAuthoring = false;
+      // Armed once the pass has read its Captures, so the next key lookup is
+      // the one authoring makes for the first of them.
+      host.onUnsentRead = (captures) async {
+        keys.onKeyFor = () async {
+          keys.onKeyFor = null;
+          signedOutWhileAuthoring = true;
+          await phone.lifecycle!.deactivate();
+        };
+        return captures;
+      };
+
+      expect(await phone.activate(), SyncActivation.deactivated);
+      await flush(phone);
+
+      expect(signedOutWhileAuthoring, isTrue, reason: 'precondition');
       expect(contentOpCount(), storedBefore);
       expect((await inboxOf(phone)).map((capture) => capture.userId), ['local'],
           reason: 'still the next account\'s to claim');

@@ -95,6 +95,7 @@ class StackPhone {
     bool fileBacked = false,
     bool hosted = false,
     SyncHostFactory hostFactory = SyncHostService.new,
+    InMemoryWorkspaceKeyStore? keyStoreForWorkspaces,
   }) async {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     final storeDirectory =
@@ -109,7 +110,7 @@ class StackPhone {
     // platform keychain, which survives a process death, so [relaunch] must hand
     // the fresh stack the same instance or every relaunch test would read its
     // `aead_v1` history as a delivery gap instead of decrypting it.
-    final workspaceKeys = InMemoryWorkspaceKeyStore();
+    final workspaceKeys = keyStoreForWorkspaces ?? InMemoryWorkspaceKeyStore();
     // Held by the phone for the same reason `workspaceKeys` is: the production store
     // is the platform keychain, which survives a process death, so [relaunch] must
     // hand the fresh stack the same instance — otherwise the record that the resume
