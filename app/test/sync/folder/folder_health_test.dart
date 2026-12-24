@@ -95,10 +95,12 @@ void main() {
         detectedAtUtc: DateTime.utc(2026, 12, 1),
       );
 
-  /// The indicator once it says [status]. The provider rebuilds as the folder's
-  /// rows arrive, so this listens until the value it is waiting for shows up
-  /// rather than reading the first one.
-  Future<SyncIndication> indication([SyncStatus? status]) async {
+  /// The indicator once it says [status] — and, when [reportable], once there is
+  /// something behind it to open. The provider rebuilds as the folder's rows
+  /// arrive, so this listens until the value it is waiting for shows up rather
+  /// than reading the first one.
+  Future<SyncIndication> indication(
+      [SyncStatus? status, bool reportable = false]) async {
     final completer = Completer<SyncIndication>();
     final subscription = container.listen<AsyncValue<SyncIndication>>(
       syncStatusProvider,
@@ -106,6 +108,7 @@ void main() {
         final value = next.value;
         if (value != null &&
             (status == null || value.status == status) &&
+            (!reportable || value.hasSomethingToReport) &&
             !completer.isCompleted) {
           completer.complete(value);
         }
@@ -234,6 +237,20 @@ void main() {
       expect(rows.single.resolutions, isEmpty);
     });
   }
+
+  test('a refused local change makes a local-only indicator open sync health',
+      () async {
+    await refuseLocalChange();
+    final result = await indication(SyncStatus.localOnly, true);
+    expect(result.hasSomethingToReport, isTrue);
+  });
+
+  test('a refused local change is worth knowing on a device that syncs a folder',
+      () async {
+    await bindFolder();
+    await refuseLocalChange();
+    await indication(SyncStatus.worthKnowing, true);
+  });
 
   group('the fold over a folder\'s rows', () {
     test('counts what stands, and counts the refusals the person can do something about',

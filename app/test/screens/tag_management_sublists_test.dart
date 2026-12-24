@@ -23,6 +23,7 @@ import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -155,6 +156,7 @@ void main() {
     );
     return ProviderScope(
       overrides: [
+        outboxRefusalsProvider.overrideWith((_) => Stream.value(const [])),
         databaseProvider.overrideWithValue(db),
         syncedPreferencesProvider.overrideWith(() => preferences),
         authTokenProvider.overrideWith(() => _MockAuthNotifier()),

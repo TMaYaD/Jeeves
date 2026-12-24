@@ -2,7 +2,9 @@
 ///
 /// It reads `SyncHealth` — outbox depth, unresolved integrity alarms, quarantined
 /// ops — from **both** of the device's Workspace clients, because a device is two
-/// Workspaces of one User and a wedged preferences queue is a wedged device.
+/// Workspaces of one User and a wedged preferences queue is a wedged device. To
+/// that it adds what the device itself refused to sync, and, signed out, the
+/// sync folder's health in place of the Workspaces'.
 ///
 /// It reads nothing else, and that is the point. The storage engine it used to
 /// read a status stream from is gone (#591, #595); while that engine sat
@@ -20,9 +22,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../sync/enrolment_state.dart';
+import '../sync/outbox_refusals.dart';
 import '../sync/sync_health.dart';
 import 'auth_provider.dart';
 import 'folder_sync_provider.dart';
+import 'sync_health_detail_provider.dart' show outboxRefusalsProvider;
 import 'sync_lifecycle_provider.dart';
 import 'sync_stack_provider.dart';
 import 'user_constants.dart';
@@ -130,17 +134,23 @@ final syncStatusProvider = StreamProvider<SyncIndication>((ref) async* {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == kLocalUserId) {
     // A signed-out device syncing through a folder reports on the folder's own
-    // alarms and refusals; one that is not says local only.
+    // alarms and refusals; one that is not says local only. Either way a local
+    // change the device refused is something to open.
     final folderHealth = ref.watch(folderPlatformProvider).isAvailable
         ? ref.watch(folderSyncHealthProvider).value
         : null;
+    final localHealth = outboxRefusalHealthOf(
+        ref.watch(outboxRefusalsProvider).value ?? const []);
     yield folderHealth != null
         ? syncIndicationFor(
             enrolment: EnrolmentState.enrolled,
             hasMemberCredential: true,
-            health: [folderHealth],
+            health: [folderHealth, localHealth],
           )
-        : (status: SyncStatus.localOnly, hasSomethingToReport: false);
+        : (
+            status: SyncStatus.localOnly,
+            hasSomethingToReport: localHealth.hasSomethingToReport,
+          );
     return;
   }
 
@@ -193,6 +203,16 @@ final syncStatusProvider = StreamProvider<SyncIndication>((ref) async* {
           },
         ));
   }
+  subscriptions.add(
+      watchOutboxRefusals(stack.database).map(outboxRefusalHealthOf).listen(
+    (value) {
+      health[outboxRefusalScopeId] = value;
+      unawaited(emit());
+    },
+    onError: (Object error, StackTrace stackTrace) {
+      if (!controller.isClosed) controller.addError(error, stackTrace);
+    },
+  ));
   ref.onDispose(() {
     for (final subscription in subscriptions) {
       subscription.cancel();
