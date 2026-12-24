@@ -48,10 +48,8 @@ enum SharedItemReader {
           if image == nil {
             image = try await loadImage(provider, type, into: directory)
           }
-        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-          // Before text: a link loads as text too, and so does a file. Asked by
-          // type, because newer macOS also loads a text such as
-          // "Note: buy milk" as a URL.
+        } else if isLinkOrFile(provider) {
+          // Before text: a link loads as text too, and so does a file.
           let url = try await loadURL(provider)
           if !url.isFileURL {
             texts.append(url.absoluteString)
@@ -89,6 +87,19 @@ enum SharedItemReader {
       !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { return nil }
     return value
+  }
+
+  /// Whether what was shared is a link or a file rather than a text.
+  ///
+  /// Asked of the types, not of what loads: macOS 26 also offers a text such as
+  /// "Note: buy milk" as a URL. Types are listed most faithful first, so a text
+  /// puts its text type first and a link its URL type. A file is a file however
+  /// its contents are typed.
+  private static func isLinkOrFile(_ provider: NSItemProvider) -> Bool {
+    let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+    if types.contains(where: { $0.conforms(to: .fileURL) }) { return true }
+    let first = types.first { $0.conforms(to: .url) || $0.conforms(to: .text) }
+    return first?.conforms(to: .url) == true
   }
 
   private static func imageType(of provider: NSItemProvider) -> String? {
