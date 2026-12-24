@@ -553,7 +553,8 @@ class LocalMigrationMarkers extends Table {
 /// in between replays the row rather than losing the change.
 ///
 /// **Device-local: no sync codec, no op.** It is a queue, not data — consuming a
-/// row is not data loss, because the change is in merge state first. `change_id`
+/// row is not data loss, because first the change is in merge state or recorded
+/// as refused (`sync/outbox_refusals.dart`). `change_id`
 /// is minted once at capture and rides into the change sequence, which is what
 /// makes a replay after a crash between the two stores' commits a no-op.
 class PendingChanges extends Table {

@@ -35,6 +35,7 @@ import '../domain_projector.dart';
 import '../domain_reconciler.dart';
 import '../hlc.dart';
 import '../merge_strategy.dart';
+import '../outbox_refusals.dart';
 import '../sync_database.dart';
 import '../sync_rejection.dart';
 import 'change.dart';
@@ -260,10 +261,18 @@ class SyncHostService implements SyncHost, OutboxDrainer {
         touched.addAll(await _mergeAndSequence(change, changeId, 'local'));
       } on SyncRejection catch (rejection) {
         debugPrint('sync host: refused pending change $changeId — $rejection');
+        // Recorded before it leaves the outbox: a change that cannot be
+        // recorded stays, with everything behind it, for the next drain.
         try {
+          await recordOutboxRefusal(
+            _sync,
+            changeJson: row.read<String>('change_json'),
+            rejection: rejection,
+            detectedAtUtc: DateTime.now().toUtc(),
+          );
           await _deletePending(id);
-        } on Object catch (deleteError) {
-          storageError = deleteError;
+        } on Object catch (recordOrDeleteError) {
+          storageError = recordOrDeleteError;
           break;
         }
         continue;
