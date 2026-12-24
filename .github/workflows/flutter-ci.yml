@@ -13,6 +13,7 @@ on:
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/macos-app-check.sh"
+      - "infra/ci/macos-entitlements-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -25,6 +26,7 @@ on:
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/macos-app-check.sh"
+      - "infra/ci/macos-entitlements-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -82,8 +84,8 @@ jobs:
               - '.githooks/tests/test-pre-commit-real-sdk.sh'
             # What can break the Mac app: its project and checks, what decides
             # its platform features and menu bar, where it keeps data and
-            # credentials, and the notification service, which can stop it
-            # starting.
+            # credentials, the services those features gate, and the
+            # notification service, which can stop it starting.
             macos:
               - 'app/macos/**'
               - 'app/integration_test/**'
@@ -93,6 +95,13 @@ jobs:
               - 'app/lib/main.dart'
               - 'app/lib/services/platform_features.dart'
               - 'app/lib/services/notification_service.dart'
+              - 'app/lib/services/due_date_notifications.dart'
+              - 'app/lib/services/follow_up_notifications.dart'
+              - 'app/lib/services/habit_notifications.dart'
+              - 'app/lib/services/nudge_notification_scheduler.dart'
+              - 'app/lib/providers/location_source_provider.dart'
+              - 'app/lib/services/geofence_registrar_io.dart'
+              - 'app/lib/services/calendar/calendar_source_io.dart'
               - 'app/lib/services/auth_service.dart'
               - 'app/lib/database/local_store_directory.dart'
               - 'app/lib/database/domain_store_io.dart'
@@ -103,6 +112,7 @@ jobs:
               - 'app/lib/sync/pending_rotation_store.dart'
               - 'app/lib/widgets/mac_menu_bar.dart'
               - 'infra/ci/macos-app-check.sh'
+              - 'infra/ci/macos-entitlements-check.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
