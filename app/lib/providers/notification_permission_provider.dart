@@ -26,13 +26,17 @@ class NotificationPermissionNotifier extends Notifier<bool>
     state = allowed;
   }
 
-  /// Asks the OS again. Android stops showing its dialog after two refusals,
-  /// in which case the answer stays "denied" and the user must use system
-  /// settings.
-  Future<void> request() async {
+  /// Asks the OS for the permission, then reads where that leaves it. On a Mac
+  /// this completes only once the user has answered the prompt.
+  Future<void> ask() async {
     await ref.read(notificationServiceProvider).requestPermissions();
     await refresh();
   }
+
+  /// Asks the OS again. Android stops showing its dialog after two refusals,
+  /// in which case the answer stays "denied" and the user must use system
+  /// settings.
+  Future<void> request() => ask();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

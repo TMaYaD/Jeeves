@@ -678,7 +678,7 @@ class NotificationService {
     required String title,
     required String body,
   }) async {
-    if (!localNotificationsSupported) return;
+    if (!ongoingFocusNotificationSupported) return;
     const android = AndroidNotificationDetails(
       'focus_mode',
       'Focus Mode',
@@ -702,7 +702,7 @@ class NotificationService {
 
   /// Cancels the active focus session notification.
   Future<void> cancelFocusNotification() async {
-    if (!localNotificationsSupported) return;
+    if (!ongoingFocusNotificationSupported) return;
     await _plugin.cancel(id: _kFocusId);
   }
 
