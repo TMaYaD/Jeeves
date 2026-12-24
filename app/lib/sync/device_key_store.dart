@@ -93,6 +93,8 @@ const IOSOptions _seedIosOptions = IOSOptions(
 );
 const MacOsOptions _seedMacOsOptions = MacOsOptions(
   accessibility: KeychainAccessibility.first_unlock_this_device,
+  // The data-protection Keychain needs an entitlement an unsigned build lacks.
+  usesDataProtectionKeychain: false,
 );
 const AndroidOptions _seedAndroidOptions = AndroidOptions(resetOnError: false);
 

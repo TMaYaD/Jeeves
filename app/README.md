@@ -40,9 +40,13 @@ flutter run
 
 # Web
 flutter run -d chrome
+```
 
-# macOS
-flutter run -d macos
+On a Mac (macOS 12.0 or later, with Xcode), from the repository root:
+
+```bash
+make setup
+make macos
 ```
 
 ## Architecture

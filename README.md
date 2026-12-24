@@ -29,6 +29,17 @@ See each subdirectory for setup instructions:
 - [`backend/README.md`](backend/README.md) — FastAPI backend
 - [`infra/README.md`](infra/README.md) — Local dev infrastructure
 
+## Running on a Mac
+
+You need macOS 12.0 or later and Xcode. From the repository root:
+
+```sh
+make setup
+make macos
+```
+
+The app works offline, without an account.
+
 ## Testing Builds on Android
 
 Every PR against `master` that touches `app/` automatically produces a profile APK of the dev flavor, uploaded to Firebase App Distribution. The GitHub check **PR APK Build** on the PR reflects build success or failure.

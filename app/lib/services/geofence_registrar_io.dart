@@ -1,14 +1,17 @@
 /// The Android side of the geofence port (issue #1092).
 library;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:native_geofence/native_geofence.dart';
 
 import 'arrival_background_entry_point.dart';
 import 'arrival_snapshot.dart';
 import 'geofence_registrar.dart';
 
-/// Arrivals exist on a phone.
-const bool arrivalNotificationsSupported = true;
+/// Arrivals exist on Android only.
+bool get arrivalNotificationsSupported =>
+    defaultTargetPlatform == TargetPlatform.android;
 
 /// The registrar for this platform.
 GeofenceRegistrar createGeofenceRegistrar() => NativeGeofenceRegistrar();

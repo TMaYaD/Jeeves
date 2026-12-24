@@ -9,7 +9,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -20,6 +19,7 @@ import '../providers/database_provider.dart';
 import '../providers/vacation_provider.dart' show vacationSilencesProvider;
 import 'notification_ids.dart';
 import 'notification_service.dart';
+import 'platform_features.dart';
 
 /// Local hour of the due day at which the notification fires.
 const kDueDateNotificationHour = 9;
@@ -491,10 +491,11 @@ class DueDateNotificationReconciler extends OutcomeNotificationReconciler {
         );
 }
 
-/// Null on web, where the notification stack is not initialised.
+/// Null where [localNotificationsSupported] is false: the notification stack is
+/// not initialised there.
 final dueDateNotificationReconcilerProvider =
     Provider<DueDateNotificationReconciler?>((ref) {
-  if (kIsWeb) return null;
+  if (!localNotificationsSupported) return null;
   final reconciler = DueDateNotificationReconciler(
     notifications: ref.watch(notificationServiceProvider),
     outcomes: ref
