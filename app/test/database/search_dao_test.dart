@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/outcome_filter.dart';
 import 'package:jeeves/models/search_query.dart';
 import 'package:jeeves/models/search_result.dart';
 import '../test_helpers.dart';
@@ -241,7 +242,10 @@ void main() {
       await _insertTodo(db, id: 'c', title: 'Task');
 
       final results = await db.searchDao
-          .search(const SearchQuery(text: 'Task', energyLevels: {'low'}))
+          .search(const SearchQuery(
+            text: 'Task',
+            outcomeFilter: OutcomeFilter(energyLevels: {'low'}),
+          ))
           .first;
 
       expect(results.length, 1);
@@ -256,7 +260,10 @@ void main() {
 
       final results = await db.searchDao
           .search(
-            const SearchQuery(text: 'Task', energyLevels: {'low', 'medium'}),
+            const SearchQuery(
+              text: 'Task',
+              outcomeFilter: OutcomeFilter(energyLevels: {'low', 'medium'}),
+            ),
           )
           .first;
 
@@ -272,7 +279,9 @@ void main() {
 
       // Use an empty text query so the time-estimate filter is the only constraint.
       final results = await db.searchDao
-          .search(const SearchQuery(timeEstimateMaxMinutes: 30))
+          .search(const SearchQuery(
+            outcomeFilter: OutcomeFilter(timeEstimateCeilingMinutes: 30),
+          ))
           .first;
 
       expect(results.map((r) => r.todo!.id).toSet(), {'a', 'd'});
@@ -285,7 +294,7 @@ void main() {
       await db.tagDao.assignTag('a', tagId, _user);
 
       final results = await db.searchDao
-          .search(SearchQuery(tagIds: {tagId}))
+          .search(SearchQuery(outcomeFilter: OutcomeFilter(labelTagIds: {tagId})))
           .first;
 
       expect(results.length, 1);
@@ -302,7 +311,9 @@ void main() {
       await db.tagDao.assignTag('b', home, _user);
 
       final results = await db.searchDao
-          .search(SearchQuery(tagIds: {home, errands}))
+          .search(
+            SearchQuery(outcomeFilter: OutcomeFilter(labelTagIds: {home, errands})),
+          )
           .first;
 
       // Every selected Label, as on the filtered lists — not any of them.
@@ -427,7 +438,10 @@ void main() {
       await db.tagDao.assignTag('b', tagId, _user);
 
       final count = await db.searchDao
-          .countDoneOnlyMatches(SearchQuery(text: 'task', tagIds: {tagId}))
+          .countDoneOnlyMatches(SearchQuery(
+            text: 'task',
+            outcomeFilter: OutcomeFilter(labelTagIds: {tagId}),
+          ))
           .first;
 
       expect(count, 1);
@@ -441,7 +455,10 @@ void main() {
 
       final count = await db.searchDao
           .countDoneOnlyMatches(
-            const SearchQuery(text: 'task', energyLevels: {'low'}),
+            const SearchQuery(
+              text: 'task',
+              outcomeFilter: OutcomeFilter(energyLevels: {'low'}),
+            ),
           )
           .first;
 
@@ -457,7 +474,10 @@ void main() {
 
       final count = await db.searchDao
           .countDoneOnlyMatches(
-            const SearchQuery(text: 'task', timeEstimateMaxMinutes: 30),
+            const SearchQuery(
+              text: 'task',
+              outcomeFilter: OutcomeFilter(timeEstimateCeilingMinutes: 30),
+            ),
           )
           .first;
 
@@ -477,7 +497,10 @@ void main() {
 
       final count = await db.searchDao
           .countDoneOnlyMatches(
-            SearchQuery(text: 'done', tagIds: {home, errands}),
+            SearchQuery(
+              text: 'done',
+              outcomeFilter: OutcomeFilter(labelTagIds: {home, errands}),
+            ),
           )
           .first;
 
@@ -585,7 +608,10 @@ void main() {
       await db.captureDao.assignTagHint('c1', tagId, _user);
 
       final results = await db.searchDao
-          .search(SearchQuery(text: 'vague', tagIds: {tagId}))
+          .search(SearchQuery(
+            text: 'vague',
+            outcomeFilter: OutcomeFilter(labelTagIds: {tagId}),
+          ))
           .first;
 
       // A Capture has no Labels, only hints, so it cannot carry the selected
@@ -599,7 +625,10 @@ void main() {
       await _insertCapture(db, id: 'c1', title: 'call plumber');
 
       final results = await db.searchDao
-          .search(const SearchQuery(text: 'plumber', energyLevels: {'high'}))
+          .search(const SearchQuery(
+            text: 'plumber',
+            outcomeFilter: OutcomeFilter(energyLevels: {'high'}),
+          ))
           .first;
 
       // Energy, estimate and due date are Outcome attributes a Capture has no

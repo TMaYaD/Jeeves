@@ -24,7 +24,6 @@ import 'gtd_lists_provider.dart';
 import 'habits_provider.dart';
 import 'outcome_filter_provider.dart';
 import 'place_gate_provider.dart';
-import 'tag_filter_provider.dart';
 import 'time_context_provider.dart';
 
 /// Places near each other, drawn together on the place page.
@@ -78,9 +77,8 @@ typedef _PlaceSection = ({
 /// date (#1313); the Habits of the Place come after them.
 final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
   final db = ref.watch(databaseProvider);
-  final tagIds = ref.watch(tagFilterProvider);
+  final filter = ref.watch(outcomeFilterProvider);
   final followUpDay = ref.watch(followUpDayProvider);
-  final narrow = watchOutcomeFilter(ref);
   final places = ref.watch(currentPlacesProvider).value ?? const {};
   // "On Next" is the Next list's own answer, not a second guess at it: an
   // Outcome that the user is standing at but whose time is closed is not on
@@ -94,7 +92,7 @@ final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
   final habitPlaces = ref.watch(habitPlacesProvider).value ?? const {};
   final habitRows = ref.watch(habitListProvider).value ?? const [];
   final nextStream =
-      db.todoDao.watchNext(tagIds: tagIds, followUpDay: followUpDay);
+      db.todoDao.watchNext(filter: filter, followUpDay: followUpDay);
   return nextStream.map((todos) {
     // One section per Place: a named Place, or a one-time pin of its own. A
     // pin is never a bucket of its own kind — pins at opposite ends of town
@@ -102,7 +100,7 @@ final placePageGroupsProvider = StreamProvider<List<PlacePageGroup>>((ref) {
     final sections = <String, _PlaceSection>{};
     // The Outcomes of a Place are drawn by Priority, then by the earliest due
     // date (#1313). The Habits of the Place come after them.
-    for (final todo in sortedByPriorityThenDue(narrow(todos), (t) => t)) {
+    for (final todo in sortedByPriorityThenDue(todos, (t) => t)) {
       final place = places[todo.id];
       if (place == null) continue;
       final row = (todo: todo, isOnNext: onNext.contains(todo.id));

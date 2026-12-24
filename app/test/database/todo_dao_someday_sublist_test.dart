@@ -15,6 +15,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/outcome_filter.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/sublist_choice.dart';
 
@@ -120,7 +121,8 @@ void main() {
       await db.tagDao.assignTag('o1', 'home', _userId);
 
       expect(
-        await idsOf(db.todoDao.watchSomedayDefaultList(tagIds: {'home'})),
+        await idsOf(db.todoDao.watchSomedayDefaultList(
+            filter: const OutcomeFilter(labelTagIds: {'home'}))),
         ['o1'],
       );
     });
@@ -166,7 +168,8 @@ void main() {
       await db.tagDao.assignTag('o1', 'home', _userId);
 
       expect(
-        await idsOf(db.todoDao.watchSublistOutcomes('books', tagIds: {'home'})),
+        await idsOf(db.todoDao.watchSublistOutcomes('books',
+            filter: const OutcomeFilter(labelTagIds: {'home'}))),
         ['o1'],
       );
     });

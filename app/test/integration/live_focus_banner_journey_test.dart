@@ -120,6 +120,11 @@ void main() {
   });
 
   Future<void> pumpApp(WidgetTester tester, String location) async {
+    // `appRouter` is the app's one global router, so where this file leaves
+    // it is where the next file in the same process opens the app — and a
+    // bundle runs many files in one process. The home route is put back when
+    // the test ends, whatever happens to the test.
+    addTearDown(() => appRouter.go('/inbox'));
     appRouter.go(location);
     await tester.pumpWidget(
       UncontrolledProviderScope(

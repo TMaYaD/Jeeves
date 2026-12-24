@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import '../../models/estimate_accuracy.dart';
 import '../../models/follow_up_change.dart';
 import '../../models/intent.dart';
+import '../../models/outcome_filter.dart';
 import '../../models/outcome_priority.dart';
 import '../../models/outcome_title_match.dart';
 import '../../models/time_choice.dart';
@@ -162,6 +163,25 @@ String nextPersonArmSql(String outcome) => '''
       AND (${_readableTimeContextFromSql('fu.time_context')}) <= ?
   )
 )''';
+
+/// The SQL a query interpolates to apply an [OutcomeFilter].
+///
+/// Every value is a bound variable, never text in the SQL, and
+/// [variables] are in the order the `?` placeholders appear in [condition].
+class OutcomeFilterSql {
+  const OutcomeFilterSql({required this.condition, required this.variables});
+
+  /// The filter's active conditions, each in parentheses and joined by
+  /// ` AND `; empty when the filter narrows nothing.
+  final String condition;
+
+  /// The bound values for [condition]'s placeholders, in their order.
+  final List<Variable<Object>> variables;
+
+  /// [condition] as a `WHERE` tail a query can interpolate unconditionally:
+  /// `AND … `, or nothing at all when the filter narrows nothing.
+  String get andCondition => condition.isEmpty ? '' : 'AND $condition ';
+}
 
 @DriftAccessor(tables: [Todos, Tags, TodoTags, Actions])
 class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
@@ -329,6 +349,58 @@ class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
       '$t.capture_source, $t.location_id, $t.user_id, $t.last_clarified_at, '
       '$t.last_next_action_completion_at';
 
+  /// The SQL that applies [filter] to a query over `todos`: the Labels, the
+  /// energy levels and the time-estimate ceiling, in that order.
+  ///
+  /// One fragment for every filtered list and Search, so the sidebar's filters
+  /// mean the same thing everywhere:
+  ///
+  /// * Labels are AND — the `COUNT(DISTINCT tag_id) = n` shape requires every
+  ///   selected Label.
+  /// * Energy levels are OR — an Outcome matches any selected level, and one
+  ///   with no energy matches none.
+  /// * The ceiling passes an estimate at or under it. An estimate of NULL
+  ///   compares to nothing, so an unestimated Outcome drops out while a
+  ///   ceiling is set.
+  ///
+  /// Energy and estimate are the effective values the projection reads: the
+  /// current Action's, or the Outcome's own when it has none
+  /// ([effectiveEnergyLevelSql], [effectiveTimeEstimateSql]).
+  ///
+  /// The conditions name `todos`, so the fragment needs a query over `todos`
+  /// around it. Its placeholders come after the enclosing query's own, so it
+  /// goes last in the `WHERE` and its variables last in the variable list.
+  static OutcomeFilterSql outcomeFilterSql(OutcomeFilter filter) {
+    final conditions = <String>[];
+    final variables = <Variable<Object>>[];
+    if (filter.labelTagIds.isNotEmpty) {
+      final labelTagIds = filter.labelTagIds;
+      final placeholders = List.filled(labelTagIds.length, '?').join(', ');
+      conditions.add(
+        '((SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
+        'WHERE todo_id = todos.id '
+        'AND tag_id IN ($placeholders)) = ${labelTagIds.length})',
+      );
+      variables.addAll(labelTagIds.map((id) => Variable<String>(id)));
+    }
+    if (filter.energyLevels.isNotEmpty) {
+      final energyLevels = filter.energyLevels;
+      final placeholders = List.filled(energyLevels.length, '?').join(', ');
+      conditions
+          .add("(${effectiveEnergyLevelSql('todos')} IN ($placeholders))");
+      variables.addAll(energyLevels.map((level) => Variable<String>(level)));
+    }
+    final ceilingMinutes = filter.timeEstimateCeilingMinutes;
+    if (ceilingMinutes != null) {
+      conditions.add("(${effectiveTimeEstimateSql('todos')} <= ?)");
+      variables.add(Variable<int>(ceilingMinutes));
+    }
+    return OutcomeFilterSql(
+      condition: conditions.join(' AND '),
+      variables: variables,
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Single-todo helpers
   // ---------------------------------------------------------------------------
@@ -375,86 +447,53 @@ EXISTS (
   WHERE actions.outcome_id = todos.id AND actions.role = 'current'
 )''';
 
-  /// SQL fragment for "the Outcome carries **all** of these Labels".
-  ///
-  /// The `COUNT(DISTINCT tag_id) = n` shape over `todo_tags` is the single
-  /// source of truth for AND semantics: the Outcome must carry every tag in
-  /// [tagIds], not one of them. An empty set yields '', so a caller can
-  /// interpolate the fragment unconditionally.
-  ///
-  /// The clause names `todos.id`, so it needs a `FROM todos` query around it,
-  /// and its placeholders come after that query's own variables.
-  static String _carriesAllTagsSql(Set<String> tagIds) {
-    if (tagIds.isEmpty) return '';
-    final placeholders = List.filled(tagIds.length, '?').join(', ');
-    return 'AND (SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
-        'WHERE todo_id = todos.id '
-        'AND tag_id IN ($placeholders)) = ${tagIds.length} ';
-  }
-
   /// Stream of non-done todos filtered by [intent] and, optionally,
-  /// by an AND-set of [tagIds].
+  /// by [filter] and by Next's PersonBlocker arm.
   ///
-  /// The tag-filter shape (`COUNT(DISTINCT tag_id) = n` over `todo_tags`) is
-  /// the single source of truth for "all of these tags" semantics. Callers
-  /// like [watchNext] and [watchSomedayMaybe] vary only by [intent]; if the
-  /// filter ever needs to change (ANY-of-tags, null-handling on the join, …)
-  /// the change happens here, once.
+  /// [filter] is applied by [outcomeFilterSql], the single source of truth for
+  /// what the sidebar's selections mean; [OutcomeFilter.none] narrows nothing.
+  /// Callers like [watchNext] and [watchSomedayMaybe] vary only by [intent].
   ///
   /// When [nextFollowUpDay] is given the query also applies Next's
   /// PersonBlocker arm ([nextPersonArmSql]): the Outcome is on Next only when
   /// it waits on no Person or its **Follow-up** is due on that day. The day
-  /// binds one variable, after the intent and tag variables.
+  /// binds one variable, after the intent variable and before the filter's.
   /// Null by default so other lists (Someday/Maybe, …) keep their semantics.
   ///
-  /// Watches `todos` always and `todo_tags` when a tag filter is supplied, so
-  /// the stream re-emits when either side changes. The PersonBlocker arm also
-  /// reads `tags` (for `tg.type = 'person'`) and `actions` (for the current
-  /// Action); both are added to `readsFrom` when active, so an Action written
-  /// here or synced in from another device re-emits the list.
-  Stream<List<Todo>> _watchByIntentAndTags({
+  /// Watches `todos` and `actions` always and `todo_tags` when a Label filter
+  /// or the PersonBlocker arm is active, so the stream re-emits when either
+  /// side changes. The arm also reads `tags` (for `tg.type = 'person'`) and
+  /// `actions` (for the current Action), so an Action written here or synced
+  /// in from another device re-emits the list.
+  Stream<List<Todo>> _watchByIntent({
     required Intent intent,
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
     DateTime? nextFollowUpDay,
   }) {
-    final intentVar = Variable(intent.value);
+    final filterSql = outcomeFilterSql(filter);
     final extraWhere = nextFollowUpDay == null
         ? ''
         : ' AND ${nextPersonArmSql('todos')}';
     final followUpVar = nextFollowUpDay == null
         ? null
         : Variable<String>(TimeContext.dateKey(nextFollowUpDay));
-    if (tagIds.isEmpty) {
-      return customSelect(
-        'SELECT ${todoProjectionSql('todos')} FROM todos '
-        'WHERE done_at IS NULL AND intent = ?'
-        '$extraWhere '
-        'ORDER BY created_at',
-        variables: [intentVar, ?followUpVar],
-        readsFrom: nextFollowUpDay == null
-            ? {todos, actions}
-            : {todos, todoTags, tags, actions},
-      ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
-    }
-    final n = tagIds.length;
-    final placeholders = List.filled(n, '?').join(', ');
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
-      'WHERE todos.done_at IS NULL '
-      'AND todos.intent = ? '
-      'AND (SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
-      '     WHERE todo_id = todos.id '
-      '       AND tag_id IN ($placeholders)) = $n'
+      'WHERE todos.done_at IS NULL AND todos.intent = ?'
       '$extraWhere '
+      '${filterSql.andCondition}'
       'ORDER BY todos.created_at',
       variables: [
-        intentVar,
-        ...tagIds.map(Variable.new),
+        Variable(intent.value),
         ?followUpVar,
+        ...filterSql.variables,
       ],
-      readsFrom: nextFollowUpDay == null
-          ? {todos, todoTags, actions}
-          : {todos, todoTags, tags, actions},
+      readsFrom: {
+        todos,
+        actions,
+        if (nextFollowUpDay != null || filter.labelTagIds.isNotEmpty) todoTags,
+        if (nextFollowUpDay != null) tags,
+      },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -473,26 +512,26 @@ EXISTS (
   /// Inbox Captures are not Outcomes and never appear here.
   ///
   /// [followUpDay] is the local day the Follow-up is due on; it defaults to
-  /// today. The day binds the first variable, before the tag variables.
+  /// today. The day binds the first variable, before the filter's.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** of those
-  /// Labels are offered (AND semantics), the same rule every other filtered
-  /// list follows.
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on every other filtered list.
   Stream<List<Todo>> watchOffUpNextPlanningCandidates({
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
     DateTime? followUpDay,
   }) {
     final day = followUpDay ?? localToday();
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE done_at IS NULL AND ("
       "intent = 'maybe' OR "
       "(intent = 'next' AND NOT ${nextPersonArmSql('todos')})) "
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY created_at',
       variables: [
         Variable<String>(TimeContext.dateKey(day)),
-        ...tagIds.map(Variable.new),
+        ...filterSql.variables,
       ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
@@ -516,16 +555,15 @@ EXISTS (
   /// [followUpDay] is the local day the Follow-up is due on; it defaults to
   /// today, so a plain read answers for the user's current day.
   ///
-  /// When [tagIds] is non-empty only todos carrying **all** specified
-  /// tags are returned (AND semantics); the PersonBlocker arm applies under
-  /// tag-filtering too.
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql]; the PersonBlocker arm applies under filtering too.
   Stream<List<Todo>> watchNext({
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
     DateTime? followUpDay,
   }) {
-    return _watchByIntentAndTags(
+    return _watchByIntent(
       intent: Intent.next,
-      tagIds: tagIds,
+      filter: filter,
       nextFollowUpDay: followUpDay ?? localToday(),
     );
   }
@@ -557,12 +595,13 @@ EXISTS (
   /// can mark the ones already there and name the Folder a confirm would move
   /// the Outcome out of.
   ///
-  /// [labelTagIds] narrows the list with the same AND semantics as every
-  /// other filtered list.
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on every other filtered list.
   Stream<List<BulkAddCandidate>> watchBulkAddCandidates(
     String targetTagId, {
-    Set<String> labelTagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
   }) {
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')}, '
       "(SELECT pt.tag_id FROM todo_tags pt "
@@ -578,9 +617,9 @@ EXISTS (
       'FROM todos '
       'WHERE done_at IS NULL '
       "AND intent IN ('next', 'maybe') "
-      '${_carriesAllTagsSql(labelTagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY created_at',
-      variables: [Variable(targetTagId), ...labelTagIds.map(Variable.new)],
+      variables: [Variable(targetTagId), ...filterSql.variables],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows
         .map((row) => BulkAddCandidate(
@@ -621,46 +660,29 @@ EXISTS (
   /// Stream of "Waiting For" todos.
   ///
   /// Returns non-done, intent='next' todos that have at least one
-  /// person-typed tag. When [tagIds] is non-empty only todos carrying **all**
-  /// specified (context/filter) tags are returned (AND semantics).
+  /// person-typed tag. [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on every other filtered list.
   ///
-  /// Stays bespoke (rather than wrapping [_watchByIntentAndTags]) because the
+  /// Stays bespoke (rather than wrapping [_watchByIntent]) because the
   /// "at least one person-typed tag" requirement is enforced by a JOIN onto
   /// `tags` filtered by `type='person'` — a JOIN shape the helper does not
-  /// model. The tag-filter `COUNT(DISTINCT)` subquery still mirrors the
-  /// helper's SQL so semantics stay aligned.
-  Stream<List<Todo>> watchPersonTagged({Set<String> tagIds = const {}}) {
-    if (tagIds.isEmpty) {
-      return customSelect(
-        'SELECT DISTINCT ${todoProjectionSql('todos')} FROM todos '
-        'JOIN todo_tags tt ON tt.todo_id = todos.id '
-        'JOIN tags tg ON tg.id = tt.tag_id AND tg.type = ? '
-        'WHERE todos.done_at IS NULL '
-        'AND todos.intent = ? '
-        'ORDER BY todos.created_at',
-        variables: [
-          Variable('person'),
-          Variable('next'),
-        ],
-        readsFrom: {todos, todoTags, tags, actions},
-      ).watch().map((rows) => rows.map((row) => todos.map(row.data)).toList());
-    }
-    final n = tagIds.length;
-    final placeholders = List.filled(n, '?').join(', ');
+  /// model.
+  Stream<List<Todo>> watchPersonTagged({
+    OutcomeFilter filter = OutcomeFilter.none,
+  }) {
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT DISTINCT ${todoProjectionSql('todos')} FROM todos '
       'JOIN todo_tags tt ON tt.todo_id = todos.id '
       'JOIN tags tg ON tg.id = tt.tag_id AND tg.type = ? '
       'WHERE todos.done_at IS NULL '
       'AND todos.intent = ? '
-      'AND (SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
-      '     WHERE todo_id = todos.id '
-      '       AND tag_id IN ($placeholders)) = $n '
+      '${filterSql.andCondition}'
       'ORDER BY todos.created_at',
       variables: [
         Variable('person'),
         Variable('next'),
-        ...tagIds.map(Variable.new),
+        ...filterSql.variables,
       ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((row) => todos.map(row.data)).toList());
@@ -672,13 +694,13 @@ EXISTS (
   /// person-tags appears in two entries.  Results are ordered by tag name
   /// then todo creation date — insertion order matches the grouped view.
   ///
-  /// When [tagIds] is non-empty only todos carrying **all** specified
-  /// (context/filter) tags are included (AND semantics), as in
-  /// [watchPersonTagged].
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as in [watchPersonTagged]: a Person whose Outcomes
+  /// are all filtered out has no group at all.
   Stream<Map<Tag, List<Todo>>> watchPersonTaggedGrouped({
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
   }) {
-    final tagFilterSql = _carriesAllTagsSql(tagIds);
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       // Shared Todo projection (Action-grain energy/time via D2) plus the
       // person-tag columns this grouped view needs.
@@ -690,12 +712,12 @@ EXISTS (
       'JOIN tags tg ON tg.id = tt.tag_id AND tg.type = ? '
       'WHERE todos.done_at IS NULL '
       '  AND todos.intent = ? '
-      '$tagFilterSql'
+      '${filterSql.andCondition}'
       'ORDER BY tg.name, todos.created_at',
       variables: [
         Variable('person'),
         Variable('next'),
-        ...tagIds.map(Variable.new),
+        ...filterSql.variables,
       ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) {
@@ -716,11 +738,10 @@ EXISTS (
 
   /// Stream of maybe-intent todos (intent = 'maybe', done_at IS NULL).
   ///
-  /// Every todo is an Outcome, so all are eligible.  When [tagIds] is
-  /// non-empty only todos carrying **all** specified tags are returned
-  /// (AND semantics).
-  Stream<List<Todo>> watchSomedayMaybe({Set<String> tagIds = const {}}) {
-    return _watchByIntentAndTags(intent: Intent.maybe, tagIds: tagIds);
+  /// Every todo is an Outcome, so all are eligible. This is the unfiltered
+  /// read: the Someday/Maybe list itself is [watchSomedayDefaultList].
+  Stream<List<Todo>> watchSomedayMaybe() {
+    return _watchByIntent(intent: Intent.maybe);
   }
 
   /// Stream of the Someday/Maybe Outcomes in the **default list**: the
@@ -734,11 +755,12 @@ EXISTS (
   /// of this list: a Sublist that was deleted leaves its Outcomes here rather
   /// than in no list at all.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** of those Labels
-  /// are returned (AND semantics), the same rule every other filtered list
-  /// follows.
-  Stream<List<Todo>> watchSomedayDefaultList({Set<String> tagIds = const {}}) {
-    return _watchSomedayBySublist(sublistTagId: null, tagIds: tagIds);
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql], the same rule every other filtered list follows.
+  Stream<List<Todo>> watchSomedayDefaultList({
+    OutcomeFilter filter = OutcomeFilter.none,
+  }) {
+    return _watchSomedayBySublist(sublistTagId: null, filter: filter);
   }
 
   /// Stream of the `maybe` Outcomes in the Sublist [sublistTagId].
@@ -747,11 +769,13 @@ EXISTS (
   /// dormant: an Outcome moved to Next keeps it and comes back to this Sublist
   /// when it returns to Someday/Maybe.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** of those Labels
-  /// are returned (AND semantics).
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on Someday/Maybe.
   Stream<List<Todo>> watchSublistOutcomes(
-      String sublistTagId, {Set<String> tagIds = const {}}) {
-    return _watchSomedayBySublist(sublistTagId: sublistTagId, tagIds: tagIds);
+    String sublistTagId, {
+    OutcomeFilter filter = OutcomeFilter.none,
+  }) {
+    return _watchSomedayBySublist(sublistTagId: sublistTagId, filter: filter);
   }
 
   /// The Someday/Maybe list, split by Sublist.
@@ -763,11 +787,12 @@ EXISTS (
   /// does not count, and neither does a link to a Tag whose row is gone.
   ///
   /// The variables bind in the order the SQL reads them: the intent, then the
-  /// Sublist id (only for a Sublist list), then the Label filter.
+  /// Sublist id (only for a Sublist list), then the filter's.
   Stream<List<Todo>> _watchSomedayBySublist({
     String? sublistTagId,
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
   }) {
+    final filterSql = outcomeFilterSql(filter);
     final sublistArm = sublistTagId == null
         ? 'AND NOT EXISTS (SELECT 1 FROM todo_tags '
             'JOIN tags ON tags.id = todo_tags.tag_id '
@@ -781,12 +806,12 @@ EXISTS (
       'WHERE todos.done_at IS NULL '
       'AND todos.intent = ? '
       '$sublistArm '
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY todos.created_at',
       variables: [
         Variable(Intent.maybe.value),
         if (sublistTagId != null) Variable(sublistTagId),
-        ...tagIds.map(Variable.new),
+        ...filterSql.variables,
       ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
@@ -936,17 +961,21 @@ EXISTS (
 
   /// Stream of completed Outcomes — the Done record surface.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** specified
-  /// Labels are included (AND semantics), as on the other filtered lists.
-  Stream<List<Todo>> watchDone({Set<String> tagIds = const {}}) {
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on the other filtered lists.
+  Stream<List<Todo>> watchDone({OutcomeFilter filter = OutcomeFilter.none}) {
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE done_at IS NOT NULL AND intent != 'trash' "
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY done_at DESC',
-      variables: tagIds.map(Variable.new).toList(),
-      readsFrom:
-          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
+      variables: filterSql.variables,
+      readsFrom: {
+        todos,
+        actions,
+        if (filter.labelTagIds.isNotEmpty) todoTags,
+      },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -970,17 +999,21 @@ EXISTS (
   /// predate the stamp. All three columns store ISO-8601 text, so
   /// lexicographic DESC is chronological.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** specified
-  /// Labels are included (AND semantics), as on the other filtered lists.
-  Stream<List<Todo>> watchTrash({Set<String> tagIds = const {}}) {
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on the other filtered lists.
+  Stream<List<Todo>> watchTrash({OutcomeFilter filter = OutcomeFilter.none}) {
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE intent = 'trash' "
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY COALESCE(last_clarified_at, updated_at, created_at) DESC',
-      variables: tagIds.map(Variable.new).toList(),
-      readsFrom:
-          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
+      variables: filterSql.variables,
+      readsFrom: {
+        todos,
+        actions,
+        if (filter.labelTagIds.isNotEmpty) todoTags,
+      },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -992,21 +1025,25 @@ EXISTS (
   ///
   /// Returns an empty stream when [ids] is empty.
   ///
-  /// When [tagIds] is non-empty only rows carrying **all** of those Labels
-  /// are returned (AND semantics). `todo_tags` joins `readsFrom` under a
-  /// Label filter, so a Label change re-emits the rows.
+  /// When [filter] is active only rows it lets through are returned.
+  /// `todo_tags` joins `readsFrom` under a Label filter, so a Label change
+  /// re-emits the rows.
   Stream<List<Todo>> watchTodosById(List<String> ids,
-      {Set<String> tagIds = const {}}) {
+      {OutcomeFilter filter = OutcomeFilter.none}) {
     if (ids.isEmpty) return Stream.value([]);
     final placeholders = ids.map((_) => '?').join(', ');
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       'WHERE id IN ($placeholders) '
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY created_at',
-      variables: [...ids.map(Variable.new), ...tagIds.map(Variable.new)],
-      readsFrom:
-          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
+      variables: [...ids.map(Variable.new), ...filterSql.variables],
+      readsFrom: {
+        todos,
+        actions,
+        if (filter.labelTagIds.isNotEmpty) todoTags,
+      },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
