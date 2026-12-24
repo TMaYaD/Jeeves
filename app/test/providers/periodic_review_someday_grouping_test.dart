@@ -14,6 +14,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
+import 'package:jeeves/providers/sublist_review_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/services/clarification_service.dart';
@@ -162,6 +163,55 @@ void main() {
       expect(links['inBooks'], 's1');
       final inSublist = await db.todoDao.watchSublistOutcomes('s1').first;
       expect(inSublist.map((todo) => todo.id), contains('inBooks'));
+    });
+  });
+
+  group('an Outcome left in two Sublists by a pending repair', () {
+    test('appears once, under the first of its Sublists, naming both',
+        () async {
+      await sublist('s1', 'Books');
+      await sublist('s2', 'Trips');
+      await outcome('both', minutesAgo: 2);
+      await outcome('inTrips', minutesAgo: 1);
+      await db.tagDao.assignTag('both', 's1', 'local');
+      await db.tagDao.assignTag('both', 's2', 'local');
+      await db.tagDao.setSublistOfOutcome('inTrips', 'local', 's2');
+      await order(['s1', 's2']);
+
+      expect(await snapshotIds(), ['both', 'inTrips']);
+      final names = container.read(periodicReviewProvider).somedaySublistNames;
+      expect(names['both'], 'Books, Trips');
+      expect(names['inTrips'], 'Trips');
+    });
+
+    test('names its Sublists in the order the user put them in', () async {
+      await sublist('s1', 'Books');
+      await sublist('s2', 'Trips');
+      await outcome('both');
+      await db.tagDao.assignTag('both', 's1', 'local');
+      await db.tagDao.assignTag('both', 's2', 'local');
+      await order(['s2', 's1']);
+
+      await snapshotIds();
+
+      expect(container.read(periodicReviewProvider).somedaySublistNames['both'],
+          'Trips, Books');
+    });
+
+    test('is in the sitting when any of its Sublists is due', () async {
+      await sublist('s1', 'Books');
+      await sublist('s2', 'Trips');
+      await outcome('both');
+      await db.tagDao.assignTag('both', 's1', 'local');
+      await db.tagDao.assignTag('both', 's2', 'local');
+      // Books was reviewed a week ago and is reviewed every four weeks: not
+      // due. Trips has the default frequency: due.
+      final preferences = container.read(syncedPreferencesProvider.notifier);
+      await setSublistReviewEveryWeeks(preferences, 's1', 4);
+      await preferences.set(sublistLastReviewedAtKey('s1'),
+          now.subtract(const Duration(days: 7)).toIso8601String());
+
+      expect(await snapshotIds(), ['both']);
     });
   });
 }

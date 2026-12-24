@@ -412,6 +412,9 @@ void main() {
         userId: _userId,
         now: clock.asDateTime,
       );
+      await peer.stack.defaultClient.flushOutbox();
+      await phone.stack.defaultClient.pull();
+
       await peer.domain.tagDao.upsertTag(TagsCompanion(
         id: const Value(_tagId),
         name: const Value('Peer folder'),
@@ -420,17 +423,15 @@ void main() {
       ));
       await peer.domain.tagDao
           .assignTag(_outcomeAfterEnrolment, _tagId, _userId);
-      await peer.stack.defaultClient.flushOutbox();
 
-      // This device holds the peer's link, at the peer's own clock.
-      await phone.stack.defaultClient.pull();
       final peerLink = todoTagIdFor(_outcomeAfterEnrolment, _tagId);
-      final peerClock = await linkClock(phone, peerLink);
-      expect(peerClock.memberIdHex, isNot(phone.stack.identity.memberIdHex),
-          reason: 'the link is the peer\'s');
+      final peerClock = await linkClock(peer, peerLink);
 
-      // And this device's own link, made later: it wins the Outcome\'s one
-      // project, so the peer\'s link is the one the repair removes.
+      // The peer's link stays in the peer's outbox for now. This device files
+      // the Outcome under its own folder, made later: it wins the Outcome's one
+      // project, so the peer's link is the one the repair removes. The two
+      // links meet only after sign-out, because a signed-in device repairs the
+      // moment they do.
       clock.advance(1000);
       await phone.domain.tagDao.upsertTag(TagsCompanion(
         id: const Value(_ownTagId),
@@ -448,12 +449,14 @@ void main() {
 
       // The device signs out, so the repair it is about to make cannot be
       // authored: the bridge hands it back, and the clock the removal is about
-      // travels with it.
+      // travels with it. Pulling brings the peer's link in, and the pull's own
+      // repair is the one handed back. The log also learns of this device's
+      // upload, so the rebuild below replays the link the removal is about.
       phone.capture.unbind();
-
-      // The log learns of this device\'s own upload when the device pulls it
-      // back, so the rebuild below replays the link the removal is about.
+      await peer.stack.defaultClient.flushOutbox();
       await phone.stack.defaultClient.pull();
+      expect(await linkClock(phone, peerLink), peerClock,
+          reason: 'this device holds the peer\'s link, at the peer\'s clock');
 
       final registry = CollectionRegistry(phone.syncStore)
         ..register(todoTagsCollection);

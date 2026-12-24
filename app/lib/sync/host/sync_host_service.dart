@@ -30,6 +30,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../database/gtd_database.dart';
+import '../collection_codecs.dart' show tagsCollection, todoTagsCollection;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
 import '../hlc.dart';
@@ -81,6 +82,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
 
   String? _deviceNodeId;
   bool _reconcileRetryRequired = false;
+
+  /// Counts failed drain- or seed-triggered repairs. A remote reconcile that
+  /// started before one failed must not clear [_reconcileRetryRequired] on
+  /// return, or the failure's retry request is lost.
+  int _exclusiveRepairFailureCount = 0;
   Future<void> _drainTail = Future<void>.value();
   final Map<String, SyncPlugin> _plugins = <String, SyncPlugin>{};
   final Map<String, Future<void>> _deliveryTails = <String, Future<void>>{};
@@ -147,7 +153,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       core: _core,
       deviceNodeId: deviceNodeId,
     ).runIfIncomplete();
-    final shared = run.then((_) {});
+    // A walk that ran gave older links their first clock: that is when an
+    // exclusive-link repair skipped for want of one can be made.
+    final shared = run.then((report) async {
+      if (report != null) await _resolveExclusiveLinks();
+    });
     _seeding = shared;
     shared.then((_) {}, onError: (Object _) {
       if (identical(_seeding, shared)) _seeding = null;
@@ -164,9 +174,63 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   Future<void> drain() {
     final run = _drainTail.then((_) => _drainOnce());
     _drainTail = run.then((_) {}, onError: (Object _) {});
-    return run;
+    // The pass runs after the serialised drain, never inside it: its removal
+    // writes through the capture, which drains again, and a drain waiting on
+    // the tail it is part of would never finish.
+    // A drain that projected links and then failed on a later row still owes
+    // the pass: the signal is kept in [_exclusiveRepairPending], and the drain
+    // error is rethrown unchanged after the repair.
+    return run.then<void>((_) => _repairIfPending(), onError: (Object error, StackTrace stack) async {
+      await _repairIfPending();
+      Error.throwWithStackTrace(error, stack);
+    });
   }
 
+  bool _exclusiveRepairPending = false;
+
+  Future<void> _repairIfPending() async {
+    if (!_exclusiveRepairPending) return;
+    _exclusiveRepairPending = false;
+    await _resolveExclusiveLinks();
+  }
+
+  bool _exclusivePassRunning = false;
+  bool _exclusivePassRequested = false;
+
+  /// Leave each Outcome with one Folder and one Sublist, after a write or a
+  /// seeding walk that could have cleared what made the repair skip it: a link
+  /// with no clock yet is merged by a drain and given one by seeding, and
+  /// neither runs the pass on the remote apply that skipped it.
+  ///
+  /// One run at a time. The pass's own removal drains, and that drain asks for
+  /// a run while this one is in flight: the call returns at once and the
+  /// running pass goes round again, so it ends when a round removes nothing.
+  /// A failure is contained — the write it follows has committed — and arms a
+  /// full reconcile on the next remote apply.
+  Future<void> _resolveExclusiveLinks() async {
+    if (_exclusivePassRunning) {
+      _exclusivePassRequested = true;
+      return;
+    }
+    _exclusivePassRunning = true;
+    try {
+      do {
+        _exclusivePassRequested = false;
+        try {
+          await reconciler.resolveMultipleExclusiveLinks();
+        } on Object catch (error) {
+          debugPrint('sync host: exclusive-link repair failed, will retry — $error');
+          _reconcileRetryRequired = true;
+          _exclusiveRepairFailureCount++;
+        }
+      } while (_exclusivePassRequested);
+    } finally {
+      _exclusivePassRunning = false;
+    }
+  }
+
+  /// Asks for the exclusive-link pass through [_exclusiveRepairPending] when
+  /// its projection changed `todo_tags` or `tags`, or may have.
   Future<void> _drainOnce() async {
     final rows = await _domain
         .customSelect('SELECT id, change_id, change_json FROM pending_changes ORDER BY id')
@@ -224,8 +288,15 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // else would hand it to the bridge.
     if (touched.isNotEmpty) {
       try {
-        await projector.project(touched);
+        final groups = await projector.project(touched);
+        if (groups.contains(todoTagsCollection) ||
+            groups.contains(tagsCollection)) {
+          _exclusiveRepairPending = true;
+        }
       } on Object catch (error) {
+        // The projection commits in chunks and a failure returns no groups, so
+        // a link may have landed: ask for the pass, which reads what is there.
+        _exclusiveRepairPending = true;
         storageError ??= error;
       }
     }
@@ -346,14 +417,15 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       final highest = change.highestClock;
       if (highest != null) _clock.receive(highest);
     }
-    if (touched.isNotEmpty) {
+    // An armed retry runs on any apply, even one that merged nothing.
+    if (touched.isNotEmpty || _reconcileRetryRequired) {
       try {
         final groups = await projector.project(touched);
         await _reconcileProjected(groups);
       } on Object catch (error) {
         storageError ??= error;
       }
-      _deliverInBackground();
+      if (touched.isNotEmpty) _deliverInBackground();
     }
     if (storageError != null) throw storageError;
     return refused;
@@ -363,9 +435,12 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// failure and re-arming — the passes detect from durable state, so a retry is
   /// safe (the rule `SyncClient._reconcileProjected` follows).
   Future<void> _reconcileProjected(Set<String> groups) async {
+    final failureCountBefore = _exclusiveRepairFailureCount;
     try {
       await reconciler.reconcile(groups, force: _reconcileRetryRequired);
-      _reconcileRetryRequired = false;
+      if (_exclusiveRepairFailureCount == failureCountBefore) {
+        _reconcileRetryRequired = false;
+      }
     } on Object {
       _reconcileRetryRequired = true;
     }

@@ -139,8 +139,9 @@ class DomainReconciler {
   /// rule can only remove links its own device can see. The winner is not
   /// re-asserted: that would stamp it "now" and beat a genuinely later assignment
   /// from a device still offline. An Outcome with a link that has no clock at all
-  /// — neither on record nor in the outbox — is left alone and retried on the
-  /// next reconcile.
+  /// — neither on record nor in the outbox — is left alone and retried when the
+  /// host drains a local write that changes a link, or finishes seeding merge
+  /// state.
   ///
   /// **A removal is re-asserted at the clock of the link it removes.** A
   /// removal stamped with the repairing device's own clock would say "nothing
