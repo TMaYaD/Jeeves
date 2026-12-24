@@ -43,6 +43,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../services/mac_keychain.dart';
 import 'envelope.dart' show authorKeyIdBytes, workspaceKeyBytes;
 import 'key_ceremony.dart';
 import 'key_wraps.dart';
@@ -287,17 +288,13 @@ class InMemoryPendingRotationStore extends PendingRotationStore {
 /// The storage policy a pending set is held under, stated rather than inherited.
 ///
 /// The same two properties the epoch keys are pinned under in
-/// `workspace_key_store.dart` — Apple `first_unlock_this_device` so the item never
+/// `workspace_key_store.dart` — iOS `first_unlock_this_device` so the item never
 /// migrates to a second handset through an encrypted backup, and Android
 /// `resetOnError: false` so a Keystore hiccup is a loud read failure rather than a
-/// device that silently loses the set it must publish.
+/// device that silently loses the set it must publish. A Mac cannot hold the
+/// first: see `jeevesMacOsOptions`.
 const IOSOptions _pendingRotationIosOptions = IOSOptions(
   accessibility: KeychainAccessibility.first_unlock_this_device,
-);
-const MacOsOptions _pendingRotationMacOsOptions = MacOsOptions(
-  accessibility: KeychainAccessibility.first_unlock_this_device,
-  // The data-protection Keychain needs an entitlement an unsigned build lacks.
-  usesDataProtectionKeychain: false,
 );
 const AndroidOptions _pendingRotationAndroidOptions =
     AndroidOptions(resetOnError: false);
@@ -307,7 +304,7 @@ class SecureStoragePendingRotationStore extends PendingRotationStore {
   SecureStoragePendingRotationStore([
     this._storage = const FlutterSecureStorage(
       iOptions: _pendingRotationIosOptions,
-      mOptions: _pendingRotationMacOsOptions,
+      mOptions: jeevesMacOsOptions,
       aOptions: _pendingRotationAndroidOptions,
     ),
   ]);

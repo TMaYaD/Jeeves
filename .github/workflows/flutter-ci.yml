@@ -111,6 +111,7 @@ jobs:
               - 'app/lib/services/geofence_registrar_io.dart'
               - 'app/lib/services/calendar/calendar_source_io.dart'
               - 'app/lib/services/auth_service.dart'
+              - 'app/lib/services/mac_keychain.dart'
               - 'app/lib/database/local_store_directory.dart'
               - 'app/lib/database/domain_store_io.dart'
               - 'app/lib/database/store_schema_io.dart'
@@ -509,6 +510,12 @@ jobs:
       - name: Use the app for the first time
         working-directory: app
         run: flutter test integration_test/macos_first_launch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # Only a Mac shows whether the Keychain options the stores pass work for
+      # an app with no Keychain entitlement. The test leaves no item behind.
+      - name: Save and delete credentials in the login Keychain
+        working-directory: app
+        run: flutter test integration_test/macos_keychain_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
 
       - name: Check the menu bar, quitting and the sandbox
         run: ./infra/ci/macos-app-check.sh app/build/macos/Build/Products/Release/Jeeves.app
