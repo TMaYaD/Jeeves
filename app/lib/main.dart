@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -264,11 +262,8 @@ class JeevesApp extends ConsumerWidget {
         title: 'Jeeves',
         theme: _jeevesTheme,
         routerConfig: appRouter,
-        // Only Android has a share-sheet receiver that queues shares.
         builder: (context, child) =>
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-                ? ShareInboxHost(child: child ?? const SizedBox.shrink())
-                : child ?? const SizedBox.shrink(),
+            shareInboxHostFor(child: child ?? const SizedBox.shrink()),
       ),
     );
   }
