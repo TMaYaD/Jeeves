@@ -275,6 +275,15 @@ class FolderSyncSetup {
           isPaired: paired.contains(name),
           problem: refusal.message,
         ));
+      } on FolderSizeUnknown {
+        // One file without a size must not hide the other devices.
+        result.add(FolderMemberCandidate(
+          memberId: name,
+          deviceLabel: '',
+          fingerprint: '',
+          isPaired: paired.contains(name),
+          problem: "The storage app does not report the size of this device's file.",
+        ));
       }
     }
     return result;

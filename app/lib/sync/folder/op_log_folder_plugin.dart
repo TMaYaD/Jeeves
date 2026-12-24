@@ -150,8 +150,8 @@ class OpLogFolderPlugin implements SyncPlugin {
   }
 
   /// Whether a `folder_size_unknown` alarm may be standing: true from the start
-  /// (a previous launch may have left one) and after each raise, false once a
-  /// size has been read and the alarm resolved, so later reads cost no update.
+  /// (a previous launch may have left one) and after each raise, false once the
+  /// alarm has been resolved, so later reads cost no update.
   bool _sizeUnknownMayStand = true;
 
   Future<void> _raiseSizeUnknown(
@@ -170,8 +170,9 @@ class OpLogFolderPlugin implements SyncPlugin {
 
   Future<void> _resolveSizeUnknown(FolderAlarms alarms, String memberId) async {
     if (!_sizeUnknownMayStand) return;
-    _sizeUnknownMayStand = false;
     await alarms.resolve(IntegrityAlarmKind.folderSizeUnknown, memberId);
+    // Only once it is resolved: a failed update is tried again at the next read.
+    _sizeUnknownMayStand = false;
   }
 
   @override

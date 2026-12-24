@@ -171,7 +171,7 @@ enum IntegrityAlarmKind {
 
   /// The storage provider behind an op-log folder does not report a document's
   /// size, so the writer cannot tell what it already wrote. The writer stops
-  /// with its queue intact; resolves when a size is read again.
+  /// with its queue intact; resolves once those sizes are read.
   folderSizeUnknown('folder_size_unknown');
 
   const IntegrityAlarmKind(this.code);

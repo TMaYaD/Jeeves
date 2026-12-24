@@ -9,9 +9,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/folder/folder_setup.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
+import 'package:jeeves/sync/folder/segment_folder_io.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
+import 'package:jeeves/sync/folder/size_watched_folder.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
 import 'folder_harness.dart';
@@ -22,15 +25,19 @@ const String _outcomeB = '4a3e2d5f-6b7c-4d9e-8f01-2b3c4d5e6f70';
 const String _outcomeC = '5b4f3e60-7c8d-4eaf-9012-3c4d5e6f7081';
 
 /// A folder whose files have no reported size: `length` is null for a missing
-/// file and [FolderSizeUnknown] for one that exists.
+/// file and [FolderSizeUnknown] for one that exists. [hidesSizeOf] limits that
+/// to some files.
 class _SizelessFolder implements SegmentFolder {
-  _SizelessFolder(this._inner);
+  _SizelessFolder(this._inner, {bool Function(String path)? hidesSizeOf})
+      : hidesSizeOf = hidesSizeOf ?? ((_) => true);
 
   final SegmentFolder _inner;
+  bool Function(String path) hidesSizeOf;
 
   @override
   Future<int?> length(String path) async {
-    if (await _inner.length(path) == null) return null;
+    final size = await _inner.length(path);
+    if (size == null || !hidesSizeOf(path)) return size;
     throw FolderSizeUnknown(path);
   }
 
@@ -58,10 +65,10 @@ Future<List<IntegrityAlarmRow>> _alarms(FolderDevice device) =>
 Future<int> _pendingCount(FolderDevice device) async =>
     (await device.device.sync.select(device.device.sync.folderPendingAppends).get()).length;
 
-Future<void> _attachSizeless(FolderDevice device) async {
+Future<void> _attachSizeless(FolderDevice device, {_SizelessFolder? folder}) async {
   device.plugin = OpLogFolderPlugin(
     database: device.device.sync,
-    folder: _SizelessFolder(device.files),
+    folder: folder ?? _SizelessFolder(device.files),
     keyStore: device.keyStore,
     folderId: device.folderId,
     isEligible: () async => true,
@@ -142,5 +149,106 @@ void main() {
         .customSelect('SELECT title FROM todos ORDER BY title')
         .get();
     expect([for (final row in titles) row.data['title']], ['One', 'Three']);
+  });
+
+  test('a size read from another device does not clear it', () async {
+    final (directory: _, :a, :b) = await _boundPair();
+    await b.attach();
+    await b.device.domain.todoDao.insertOutcome(id: _outcomeC, title: 'Three', userId: _userId);
+    await b.host.deliverAll();
+
+    // Only this device's own segments have no size; the peer's files do.
+    final folder = _SizelessFolder(
+      a.files,
+      hidesSizeOf: (path) => path.startsWith('ops/${a.memberId}/') && path.endsWith('.log'),
+    );
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'One', userId: _userId);
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeB, title: 'Two', userId: _userId);
+    await _attachSizeless(a, folder: folder);
+    await a.host.deliverAll();
+    await a.plugin!.scan();
+
+    expect((await _alarms(a)).single.resolvedAt, isNull);
+    expect(await _pendingCount(a), greaterThan(0));
+
+    folder.hidesSizeOf = (_) => false;
+    await a.plugin!.scan();
+
+    expect((await _alarms(a)).single.resolvedAt, isNotNull);
+    expect(await _pendingCount(a), 0);
+  });
+
+  test('a resolve that fails is tried again at the next size read', () async {
+    final (directory: _, :a, b: _) = await _boundPair();
+    final folder = _SizelessFolder(a.files);
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'One', userId: _userId);
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeB, title: 'Two', userId: _userId);
+    await _attachSizeless(a, folder: folder);
+    await a.host.deliverAll();
+    expect((await _alarms(a)).single.resolvedAt, isNull);
+
+    folder.hidesSizeOf = (_) => false;
+    await a.device.sync.customStatement(
+        'CREATE TRIGGER block_resolve BEFORE UPDATE OF resolved_at ON integrity_alarms '
+        "BEGIN SELECT RAISE(ABORT, 'resolve blocked'); END");
+    await expectLater(a.plugin!.scan(), throwsA(anything));
+    await a.device.sync.customStatement('DROP TRIGGER block_resolve');
+    await a.plugin!.scan();
+
+    expect((await _alarms(a)).single.resolvedAt, isNotNull);
+  });
+
+  test('a file that has gone no longer holds the condition up', () async {
+    final directory = Directory.systemTemp.createTempSync('folder-size-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final files = DirectorySegmentFolder(directory);
+    await files.createIfAbsent('sizeless', Uint8List.fromList([1]));
+    await files.createIfAbsent('sized', Uint8List.fromList([1]));
+    var known = 0;
+    final folder = SizeWatchedFolder(
+      _SizelessFolder(files, hidesSizeOf: (path) => path == 'sizeless'),
+      onSizeUnknown: (_) async {},
+      onSizeKnown: () async => known += 1,
+    );
+
+    await expectLater(folder.length('sizeless'), throwsA(isA<FolderSizeUnknown>()));
+    await folder.length('sized');
+    expect(known, 0);
+
+    File('${directory.path}/sizeless').deleteSync();
+    expect(await folder.length('sizeless'), isNull);
+    await folder.length('sized');
+    expect(known, 1);
+  });
+
+  test("one peer's member file without a size leaves the other peers to pair", () async {
+    final directory = Directory.systemTemp.createTempSync('folder-size-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final a = await FolderDevice.open('a', directory);
+    final b = await FolderDevice.open('b', directory);
+    final c = await FolderDevice.open('c', directory);
+    for (final device in [a, b, c]) {
+      addTearDown(device.close);
+      await device.bind();
+    }
+    final setup = FolderSyncSetup(
+      database: a.device.sync,
+      folder: _SizelessFolder(
+        a.files,
+        hidesSizeOf: (path) => path == 'ops/${b.memberId}/member.json',
+      ),
+      keyStore: a.keyStore,
+      isEligible: () async => true,
+      nowMs: () => a.device.wall.nowMs,
+    );
+
+    final found = {
+      for (final candidate in await setup.candidates(a.folderId)) candidate.memberId: candidate,
+    };
+
+    expect(found[b.memberId]!.problem, contains('size'));
+    expect(found[b.memberId]!.signPublicKey, isNull);
+    expect(found[c.memberId]!.problem, isNull);
+    expect(found[c.memberId]!.signPublicKey, isNotNull);
   });
 }

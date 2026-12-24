@@ -21,8 +21,12 @@ class SizeWatchedFolder implements SegmentFolder {
   /// Called with the path before [FolderSizeUnknown] is rethrown.
   final Future<void> Function(String path) onSizeUnknown;
 
-  /// Called after a length was read.
+  /// Called after a length was read while no file is still without one. A size
+  /// read from one file says nothing about another.
   final Future<void> Function() onSizeKnown;
+
+  /// The files whose size could not be read and has not been read since.
+  final Set<String> _sizelessPaths = {};
 
   @override
   Future<int?> length(String path) async {
@@ -30,10 +34,13 @@ class SizeWatchedFolder implements SegmentFolder {
     try {
       size = await _inner.length(path);
     } on FolderSizeUnknown {
+      _sizelessPaths.add(path);
       await onSizeUnknown(path);
       rethrow;
     }
-    if (size != null) await onSizeKnown();
+    // A file that has gone has no size left to wait for.
+    _sizelessPaths.remove(path);
+    if (size != null && _sizelessPaths.isEmpty) await onSizeKnown();
     return size;
   }
 
