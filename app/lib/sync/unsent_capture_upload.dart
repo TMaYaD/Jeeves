@@ -15,6 +15,7 @@
 library;
 
 import 'dart:developer' as developer;
+import 'dart:math' show max;
 
 import 'collection_codecs.dart' show capturesCollection;
 import 'envelope.dart' show SyncRejection;
@@ -36,25 +37,32 @@ class UnsentCaptureUploadReport {
 /// Author [readUnsentCaptures]'s result through [gtdClient].
 ///
 /// A creation time at or past the current clock (the device clock was wrong) is
-/// sent at the current clock instead, so that later edits still win.
+/// sent at the current clock instead, so that later edits still win. One at or
+/// before the epoch is sent one millisecond after it: a wall time of zero is the
+/// seeder's floor, which would read as never sent for ever.
+///
+/// [isCancelled] is asked before each Capture, so a sign-out stops the pass
+/// before it authors anything more for the old account.
 ///
 /// A refused Capture is logged and stays unsent; the next activation retries it.
 Future<UnsentCaptureUploadReport> runUnsentCaptureUpload({
   required Future<List<UnsentCapture>> Function() readUnsentCaptures,
   required Hlc Function() mintClock,
   required SyncClient gtdClient,
+  bool Function()? isCancelled,
 }) async {
   final now = mintClock();
   var sent = 0;
   var refused = 0;
   for (final capture in await readUnsentCaptures()) {
+    if (isCancelled?.call() ?? false) break;
     try {
       await gtdClient.capture(
         collection: capturesCollection,
         entityId: capture.entityId,
         fields: capture.fields,
         clock: capture.createdAtMs < now.wallMs
-            ? Hlc(capture.createdAtMs, 0, now.memberIdHex)
+            ? Hlc(max(capture.createdAtMs, 1), 0, now.memberIdHex)
             : now,
       );
       sent++;

@@ -416,6 +416,7 @@ class SyncLifecycle {
       await _uploadWhatTheLogLacks(
         gtdClient: gtdClient,
         preferencesClient: preferencesClient,
+        deactivated: deactivated,
       );
     } on Object {
       // `runInitialUpload` propagates a transport failure on purpose — hiding it
@@ -516,6 +517,7 @@ class SyncLifecycle {
   Future<void> _uploadWhatTheLogLacks({
     required SyncClient gtdClient,
     required SyncClient preferencesClient,
+    required bool Function() deactivated,
   }) async {
     final marker = await _markers.read(_stack.userId);
     if (marker != null) {
@@ -524,7 +526,8 @@ class SyncLifecycle {
         preferencesClient: preferencesClient,
         completedAtUtcMs: marker.completedAtUtcMs,
       );
-      await _uploadUnsentCaptures(gtdClient: gtdClient);
+      await _uploadUnsentCaptures(
+          gtdClient: gtdClient, deactivated: deactivated);
       return;
     }
 
@@ -583,15 +586,31 @@ class SyncLifecycle {
   /// Captures no op ever created, after this account's initial upload. Without
   /// the marker there is nothing to do here: the initial upload walks every
   /// Capture.
-  Future<void> _uploadUnsentCaptures({required SyncClient gtdClient}) async {
+  ///
+  /// It authors through [gtdClient] and not the capture seam, which
+  /// [deactivate] unbinds, so it has to ask [deactivated] itself.
+  Future<void> _uploadUnsentCaptures({
+    required SyncClient gtdClient,
+    required bool Function() deactivated,
+  }) async {
     final host = _host;
-    if (host == null) return;
-    final report = await runUnsentCaptureUpload(
-      readUnsentCaptures: () => host.unsentCaptures(userId: _stack.userId),
-      mintClock: host.clockForMember(_stack.identity.memberIdHex).send,
-      gtdClient: gtdClient,
-    );
-    if (report.sentCount > 0) _scheduleOutboxFlush();
+    if (host == null || deactivated()) return;
+    var foundAny = false;
+    try {
+      await runUnsentCaptureUpload(
+        readUnsentCaptures: () async {
+          final captures = await host.unsentCaptures(userId: _stack.userId);
+          foundAny = captures.isNotEmpty;
+          return captures;
+        },
+        mintClock: host.clockForMember(_stack.identity.memberIdHex).send,
+        gtdClient: gtdClient,
+        isCancelled: deactivated,
+      );
+    } finally {
+      // A pass that throws partway has still queued the Captures before it.
+      if (foundAny && !deactivated()) _scheduleOutboxFlush();
+    }
   }
 
   /// Unfiltered on purpose (#582's rule): a row stranded at `user_id = 'local'`,

@@ -151,14 +151,13 @@ between authors it next launch.
 See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
-plugin attaches, so `snapshot()` holds the whole local dataset. Seeding inserts
-only fields merge state holds no value or clock for, each at the floor clock
-`Hlc(0, 0, <device node id>)`, so any real write beats a seeded value; it writes no
-domain row, tombstone or change.
+plugin attaches. Seeding inserts only fields merge state holds no value or clock
+for, each at the floor clock `Hlc(0, 0, <device node id>)`, so any real write beats
+a seeded value; it writes no domain row, tombstone or change.
 
 Each activation after the upload also sends Captures no op ever created: only
-fields without a real clock, stamped with the Capture's creation time, so any later
-edit or deletion wins (`app/lib/sync/unsent_capture_upload.dart`).
+fields without a real clock, stamped with the Capture's creation time (now, if that
+is ahead), so any later edit or deletion wins (`app/lib/sync/unsent_capture_upload.dart`).
 
 Merge state reaches the domain store through the projector, which gives up the
 store's writer between batches — a whole-store re-projection (after a schema upgrade

@@ -13,7 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/envelope.dart' show opClassContent;
+import 'package:jeeves/sync/host/sync_host_service.dart';
 import 'package:jeeves/sync/sync_lifecycle.dart';
+import 'package:jeeves/sync/unsent_capture_upload.dart';
 
 import '../../test_helpers.dart';
 import '../harness/fake_sync_server.dart';
@@ -25,6 +27,24 @@ const String _userId = 'typed-capture-user';
 const String _passphrase = 'correct horse battery staple';
 const String _captureId = '81111111-1111-4111-8111-111111111111';
 const String _outcomeId = '82222222-2222-4222-8222-222222222222';
+const String _secondCaptureId = '83333333-3333-4333-8333-333333333333';
+
+/// The production host, with a hook on the read of the Captures never sent.
+class _HookedHost extends SyncHostService {
+  _HookedHost({
+    required super.sync,
+    required super.domain,
+    required super.clock,
+  });
+
+  Future<List<UnsentCapture>> Function(List<UnsentCapture>)? onUnsentRead;
+
+  @override
+  Future<List<UnsentCapture>> unsentCaptures({required String userId}) async {
+    final captures = await super.unsentCaptures(userId: userId);
+    return await onUnsentRead?.call(captures) ?? captures;
+  }
+}
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -44,6 +64,7 @@ void main() {
       server: server,
       clock: clock,
       hosted: true,
+      hostFactory: _HookedHost.new,
     );
     addTearDown(phone.close);
     return phone;
@@ -274,6 +295,85 @@ void main() {
 
       expect((await inboxOf(other)).map((capture) => capture.userId), [_userId]);
     });
+
+    test('is not sent once sign-out lands while it is being read', () async {
+      final phone = await setUpPhone();
+      await signOut(phone);
+      await insertStuck(phone, userId: 'local');
+      final storedBefore = contentOpCount();
+      final host = phone.host! as _HookedHost;
+      host.onUnsentRead = (captures) async {
+        await phone.lifecycle!.deactivate();
+        return captures;
+      };
+
+      expect(await phone.activate(), SyncActivation.deactivated);
+      await flush(phone);
+
+      expect(contentOpCount(), storedBefore);
+      expect((await inboxOf(phone)).map((capture) => capture.userId), ['local'],
+          reason: 'still the next account\'s to claim');
+      host.onUnsentRead = null;
+      await activateAgain(phone);
+      expect(contentOpCount(), storedBefore + 1);
+    });
+
+    test('is not sent after a sign-out that lands partway through', () async {
+      final phone = await setUpPhone();
+      await insertStuck(phone);
+      await insertStuck(phone, id: _secondCaptureId);
+      var checks = 0;
+
+      final report = await runUnsentCaptureUpload(
+        readUnsentCaptures: () => phone.host!.unsentCaptures(userId: _userId),
+        mintClock: phone.host!.clockForMember(
+            phone.stack.identity.memberIdHex).send,
+        gtdClient: phone.stack.defaultClient,
+        isCancelled: () => checks++ > 0,
+      );
+
+      expect(report.sentCount, 1);
+    });
+
+    test('is flushed even when a later one fails to send', () async {
+      final phone = await setUpPhone();
+      await insertStuck(phone);
+      final storedBefore = contentOpCount();
+      await signOut(phone);
+      (phone.host! as _HookedHost).onUnsentRead = (captures) async => [
+            ...captures,
+            (
+              entityId: _secondCaptureId,
+              createdAtMs: clock.nowMs,
+              // Not encodable, so authoring it throws something other than a
+              // refusal and ends the pass.
+              fields: {'title': Object()},
+            ),
+          ];
+
+      expect(await phone.activate(), SyncActivation.uploadIncomplete);
+      expect(contentOpCount(), storedBefore,
+          reason: 'precondition: queued and waiting on the debounce');
+      await phone.link.timers.advance(const Duration(seconds: 3));
+
+      expect(contentOpCount(), storedBefore + 1);
+    });
+
+    for (final createdAt in [DateTime.utc(1970), DateTime.utc(1969)]) {
+      test('created in ${createdAt.year} is sent once', () async {
+        final phone = await setUpPhone();
+        await insertStuck(phone, createdAt: createdAt);
+
+        await activateAgain(phone);
+        final other = await secondPhone();
+        expect(await titlesIn(other), ['Buy milk']);
+        final storedAfterFirst = server.storedOps.length;
+
+        await activateAgain(phone);
+
+        expect(server.storedOps.length, storedAfterFirst);
+      });
+    }
 
     test('with a creation time in the future arrives, and a later edit wins',
         () async {
