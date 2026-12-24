@@ -224,6 +224,33 @@ void main() {
     expect(find.byType(TaskStatusRow), findsOneWidget);
   });
 
+  // Done leaves the Intent as it was, so it is the case that comparing the
+  // Intent before and after the read would miss.
+  for (final later in ['Trash', 'Done']) {
+    testWidgets('$later tapped while the Sublists are read wins over Someday',
+        (tester) async {
+      final todo = await _insertOutcome(db);
+      await openMenuOnPushedScreen(tester, todo);
+
+      // Hold the database, so the Sublist read is still pending when the
+      // second tile is tapped.
+      final release = Completer<void>();
+      final holder = db.uncapturedTransaction(() => release.future);
+      await tester.tap(find.text('Someday'));
+      await tester.tap(find.text(later));
+      await tester.pumpAndSettle();
+      release.complete();
+      await holder;
+      await drainRealAsync(tester);
+      await tester.pumpAndSettle();
+
+      final outcome = await db.todoDao.getTodo('o1');
+      expect(outcome?.intent, later == 'Trash' ? 'trash' : 'next');
+      expect(outcome?.doneAt, later == 'Done' ? isNotNull : isNull);
+      expect(find.byType(TaskStatusRow), findsOneWidget);
+    });
+  }
+
   testWidgets('a second tap on Someday with no Sublist closes only the menu',
       (tester) async {
     final todo = await _insertOutcome(db);

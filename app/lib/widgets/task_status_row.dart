@@ -101,25 +101,38 @@ class TaskStatusRow extends ConsumerWidget {
 
   void _showStatusMenu(
       BuildContext context, WidgetRef ref, List<Tag> personTags) {
+    // Made here, not in the builder, so a rebuild of the open menu keeps it.
+    final use = _MenuUse();
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
       builder: (ctx) => _StatusMenuSheet(
         todo: todo,
         personTags: personTags,
+        use: use,
       ),
     );
   }
+}
+
+/// What one opening of the status menu has been used for.
+class _MenuUse {
+  /// Set by every tile but the two that lead to Someday/Maybe. Those write
+  /// only after the Sublists are read, and the menu stays tappable meanwhile:
+  /// a later choice must not be overwritten by the earlier one.
+  bool otherTileTapped = false;
 }
 
 class _StatusMenuSheet extends ConsumerWidget {
   const _StatusMenuSheet({
     required this.todo,
     required this.personTags,
+    required this.use,
   });
 
   final Todo todo;
   final List<Tag> personTags;
+  final _MenuUse use;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -138,6 +151,12 @@ class _StatusMenuSheet extends ConsumerWidget {
     final done = RoutingKind.done.destinationStyle;
     final trash = RoutingKind.trash.destinationStyle;
 
+    // Every other tile leaves the menu through this.
+    void closeForOtherTile() {
+      use.otherTileTapped = true;
+      Navigator.pop(context);
+    }
+
     // Someday/Maybe asks for the Sublist over the still-open menu, so a
     // dismissed chooser leaves the user where they were (issue #1521).
     Future<void> routeToSomeday() async {
@@ -147,10 +166,12 @@ class _StatusMenuSheet extends ConsumerWidget {
         messenger: ScaffoldMessenger.maybeOf(context),
         outcomeId: todo.id,
       );
-      if (answer == null) return; // nothing written
-      // An answer is a whole verdict: it is written even when the menu has
-      // closed meanwhile. Only a menu still on top is popped, so that neither
-      // a dismissal nor a second tap takes the screen under it.
+      // Nothing is written for a dismissed chooser, or once the user has
+      // tapped another tile.
+      if (answer == null || use.otherTileTapped) return;
+      // Otherwise the answer is a whole verdict: it is written even when the
+      // menu has closed meanwhile. Only a menu still on top is popped, so that
+      // neither a dismissal nor a second tap takes the screen under it.
       if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context);
       }
@@ -180,7 +201,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 leading: Icon(next.icon, color: next.color),
                 title: Text(next.label),
                 onTap: () async {
-                  Navigator.pop(context);
+                  closeForOtherTile();
                   await notifier.clearAllPersonTags();
                 },
               ),
@@ -190,7 +211,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 leading: Icon(next.icon, color: next.color),
                 title: Text(next.label),
                 onTap: () async {
-                  Navigator.pop(context);
+                  closeForOtherTile();
                   await notifier.routeTo(RoutingKind.nextAction);
                 },
               ),
@@ -199,7 +220,7 @@ class _StatusMenuSheet extends ConsumerWidget {
               leading: Icon(waitingFor.icon, color: waitingFor.color),
               title: Text('${waitingFor.label} ›'),
               onTap: () {
-                Navigator.pop(context);
+                closeForOtherTile();
                 showPersonTagPicker(
                   context,
                   todoId: todo.id,
@@ -222,7 +243,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 leading: Icon(done.icon, color: done.color),
                 title: Text(done.label),
                 onTap: () async {
-                  Navigator.pop(context);
+                  closeForOtherTile();
                   await notifier.routeTo(RoutingKind.done);
                 },
               ),
@@ -232,7 +253,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 leading: Icon(trash.icon, color: trash.color),
                 title: Text(trash.label),
                 onTap: () async {
-                  Navigator.pop(context);
+                  closeForOtherTile();
                   await notifier.routeTo(RoutingKind.trash);
                 },
               ),
@@ -245,7 +266,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
                 title: const Text('Restore to Next'),
                 onTap: () async {
-                  Navigator.pop(context);
+                  closeForOtherTile();
                   await notifier.routeTo(RoutingKind.nextAction);
                 },
               ),
@@ -259,7 +280,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
                 title: const Text('Restore'),
                 onTap: () async {
-                  Navigator.pop(context);
+                  closeForOtherTile();
                   await notifier.routeTo(RoutingKind.nextAction);
                 },
               ),
