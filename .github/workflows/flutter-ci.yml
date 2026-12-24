@@ -14,6 +14,7 @@ on:
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
+      - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
@@ -28,6 +29,7 @@ on:
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
+      - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
@@ -113,8 +115,10 @@ jobs:
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
               - 'app/lib/widgets/mac_menu_bar.dart'
+              - 'app/lib/screens/import_screen.dart'
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-app-lib.sh'
+              - 'infra/ci/macos-file-dialogs-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
@@ -489,3 +493,6 @@ jobs:
       - name: Open the app again
         working-directory: app
         run: flutter test integration_test/macos_relaunch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Import and export through the macOS dialogs
+        run: ./infra/ci/macos-file-dialogs-check.sh
