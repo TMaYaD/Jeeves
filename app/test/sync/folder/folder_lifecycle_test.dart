@@ -5,6 +5,7 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -105,6 +106,21 @@ class _FakeVaultSetting implements VaultFolderSetting {
     reference = null;
     return true;
   }
+}
+
+/// Runs [body] and collects the real periodic timers it starts at the folder scan
+/// interval, so a test can tell whether the plugin's scan timer is still alive.
+Future<T> _recordingPeriodicTimers<T>(List<Timer> into, Future<T> Function() body) {
+  return runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      createPeriodicTimer: (self, parent, zone, period, callback) {
+        final timer = parent.createPeriodicTimer(zone, period, callback);
+        if (period == folderScanInterval) into.add(timer);
+        return timer;
+      },
+    ),
+  );
 }
 
 void main() {
@@ -575,6 +591,66 @@ void main() {
 
       expect(await bindingActive(), isTrue, reason: 'the binding is not judged until the gate answers');
       expect(await cursor(), isNotNull);
+    });
+  });
+
+  group('turning it off while it is attaching', () {
+    late FolderSyncController controller;
+    final scanTimers = <Timer>[];
+
+    setUp(() async {
+      scanTimers.clear();
+      controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      // The app was closed: the binding and the cursor stay, the plugin does not.
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+      addTearDown(() {
+        for (final timer in scanTimers) {
+          timer.cancel();
+        }
+      });
+    });
+
+    Future<int> changeSequenceCount() async {
+      final rows = await syncDb.customSelect('SELECT COUNT(*) AS n FROM change_sequence').get();
+      return rows.single.read<int>('n');
+    }
+
+    test(
+        'turning it off before the launch attach registers the plugin leaves it stopped, '
+        'with no error and no cursor', () async {
+      // No await between the two calls: Turn Off is issued before the attach has
+      // done anything, so before the host registers the plugin.
+      final resuming = _recordingPeriodicTimers(scanTimers, () => controller.resume());
+      final turningOff = controller.turnOff();
+
+      await expectLater(resuming, completes);
+      await expectLater(turningOff, completes);
+
+      expect(await bindingActive(), isFalse);
+      expect(await cursor(), isNull);
+      expect(scanTimers.where((timer) => timer.isActive), isEmpty);
+
+      // Nothing is running: a later change reaches neither the op log copy nor the folder.
+      final sequenceCountBefore = await changeSequenceCount();
+      final filesBefore = snapshotOps(directory);
+      await addOutcome(_outcomeA, 'After turning off');
+      expect(await changeSequenceCount(), sequenceCountBefore);
+      expect(snapshotOps(directory), filesBefore);
+    });
+
+    test('resuming at launch with no Turn Off runs the plugin; turning off afterwards stops it',
+        () async {
+      await _recordingPeriodicTimers(scanTimers, () => controller.resume());
+      expect(await cursor(), isNotNull);
+      expect(scanTimers.where((timer) => timer.isActive), hasLength(1));
+
+      await controller.turnOff();
+
+      expect(await cursor(), isNull);
+      expect(scanTimers.where((timer) => timer.isActive), isEmpty);
     });
   });
 
