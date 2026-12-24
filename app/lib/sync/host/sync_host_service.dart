@@ -30,10 +30,12 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../database/gtd_database.dart';
-import '../collection_codecs.dart' show tagsCollection, todoTagsCollection;
+import '../collection_codecs.dart'
+    show capturesCollection, tagsCollection, todoTagsCollection;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
 import '../hlc.dart';
+import '../initial_upload_plan.dart' show encodeLegacyRow;
 import '../merge_strategy.dart';
 import '../sync_database.dart';
 import '../sync_rejection.dart';
@@ -50,6 +52,11 @@ typedef LocalChangeListener = Future<void> Function(List<Change> changes);
 
 /// How many sequence entries one `deliver` call carries.
 const int deliveryBatchSize = 200;
+
+/// A Capture no op ever created, with the fields that never left this device.
+/// See [SyncHostService.unsentCaptures].
+typedef UnsentCapture =
+    ({String entityId, int createdAtMs, Map<String, Object?> fields});
 
 class SyncHostService implements SyncHost, OutboxDrainer {
   SyncHostService({
@@ -843,6 +850,75 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       ));
     }
     return changes;
+  }
+
+  /// The Captures whose creation was never sent — [userId]'s and the signed-out
+  /// placeholder's — each with only the fields that never left, and [userId] as
+  /// owner.
+  ///
+  /// `created_at` is the test, because only a create writes it: a Capture whose
+  /// `created_at` has no real clock, none at all or the seeder's floor clock, was
+  /// never created anywhere else. A field a later act did send has a real clock
+  /// and is left out. A Capture with a deletion in merge state is left out whole.
+  /// Reads only, apart from the drain.
+  Future<List<UnsentCapture>> unsentCaptures({required String userId}) async {
+    // The order of these reads matters: merge what is waiting, read the rows,
+    // then what is waiting again, then the clocks. A Capture typed during the
+    // read is then either not among the rows, or seen as waiting or as clocked,
+    // and is never taken for a stuck one.
+    await drain();
+    final rows = await _domain.customSelect(
+      "SELECT * FROM captures WHERE user_id IN (?, 'local') "
+      'ORDER BY created_at, id',
+      variables: [Variable<String>(userId)],
+    ).get();
+    if (rows.isEmpty) return const [];
+    final awaitingMerge = await projector.entitiesAwaitingMerge();
+    // A wall time of zero is the seeder's floor clock, which no op carries.
+    final clockRows = await _sync.customSelect(
+      'SELECT entity_id, field FROM field_clocks '
+      'WHERE collection = ? AND wall_ms > 0',
+      variables: [Variable<String>(capturesCollection)],
+    ).get();
+    final sentFields = <String, Set<String>>{};
+    for (final row in clockRows) {
+      (sentFields[row.read<String>('entity_id')] ??= <String>{})
+          .add(row.read<String>('field'));
+    }
+    final deleted = {
+      for (final row in await _sync.customSelect(
+        'SELECT entity_id FROM row_tombstones WHERE collection = ?',
+        variables: [Variable<String>(capturesCollection)],
+      ).get())
+        row.read<String>('entity_id'),
+    };
+
+    final unsent = <UnsentCapture>[];
+    for (final row in rows) {
+      final entityId = row.read<String>('id');
+      if (awaitingMerge.contains(
+          (collection: capturesCollection, entityId: entityId))) {
+        continue;
+      }
+      final sent = sentFields[entityId] ?? const <String>{};
+      if (deleted.contains(entityId) || sent.contains('created_at')) continue;
+      final encoded = encodeLegacyRow(
+        collection: capturesCollection,
+        row: row.data,
+        userId: userId,
+      );
+      if (encoded.unprojectable) continue;
+      unsent.add((
+        entityId: entityId,
+        createdAtMs: DateTime.parse(encoded.fields['created_at']! as String)
+            .millisecondsSinceEpoch,
+        fields: {
+          for (final field in encoded.fields.entries)
+            if (!sent.contains(field.key)) field.key: field.value,
+        },
+      ));
+    }
+    return unsent;
   }
 
   /// A view of the device's one clock that stamps [memberIdHex] by default — what
