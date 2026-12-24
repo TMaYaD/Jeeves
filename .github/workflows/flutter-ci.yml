@@ -16,6 +16,7 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/sync-server.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -31,6 +32,7 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/sync-server.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -93,6 +95,7 @@ jobs:
             macos:
               - 'app/macos/**'
               - 'app/integration_test/**'
+              - 'app/test/live_server/**'
               - 'app/pubspec.yaml'
               - 'app/pubspec.lock'
               - 'app/.fvmrc'
@@ -129,6 +132,7 @@ jobs:
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
+              - 'infra/ci/sync-server.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -526,3 +530,16 @@ jobs:
 
       - name: Import and export through the macOS dialogs
         run: ./infra/ci/macos-file-dialogs-check.sh
+
+      # The real backend, over Postgres and Redis on the runner, and two devices
+      # without a screen that sync through it.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: backend
+          enable-cache: true
+      - name: Start the server
+        run: ./infra/ci/sync-server.sh start
+
+      - name: Sync between two devices
+        working-directory: app
+        run: flutter test --tags live-server --run-skipped test/live_server/
