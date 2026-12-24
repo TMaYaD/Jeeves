@@ -1,0 +1,30 @@
+import Foundation
+
+/// The one folder the app and its Share extension are both given access to.
+///
+/// The builds carry no Team ID, so an App Group is closed to the extension
+/// (#1458). The folder is laid out like the app's own: `share_inbox` and
+/// `capture_attachments`.
+enum SharedItemsFolder {
+  /// The folder, under the user's real home folder. Inside the sandbox
+  /// `NSHomeDirectory()` is the program's own container instead.
+  static func url() throws -> URL {
+    guard let user = getpwuid(getuid()), let home = user.pointee.pw_dir else {
+      throw CocoaError(.fileNoSuchFile)
+    }
+    return URL(fileURLWithPath: String(cString: home), isDirectory: true)
+      .appendingPathComponent(
+        "Library/Application Support/loonyb.in.jeeves.shared", isDirectory: true)
+  }
+
+  /// Makes `url` if it is not there, readable by the user alone. Either of the
+  /// two programs may be the first to need it, so both make it here.
+  static func create(at url: URL) throws {
+    let files = FileManager.default
+    let ownerOnly: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+    try files.createDirectory(
+      at: url, withIntermediateDirectories: true, attributes: ownerOnly)
+    // One that was already there is closed to other users as well.
+    try files.setAttributes(ownerOnly, ofItemAtPath: url.path)
+  }
+}
