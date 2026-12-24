@@ -37,6 +37,7 @@ import '../../sync/alarm_resolution.dart';
 import '../../sync/chain_verifier.dart';
 import '../../sync/hlc.dart';
 import '../../sync/ids.dart';
+import '../../sync/outbox_refusals.dart';
 import '../../sync/sync_condition_class.dart';
 import '../../sync/sync_health_detail.dart' show kFolderOversizeSkippedCode;
 import '../../sync/sync_health_devices.dart';
@@ -255,6 +256,10 @@ const String syncHealthFolderOversizeSentence =
 const String syncHealthUnreadableRefusalSentence =
     "Some changes couldn't be read by this app, so they weren't applied.";
 
+/// A change made here that this device itself refused to sync.
+const String syncHealthRefusedLocalChangeSentence =
+    "A change made on this device couldn't be synced, so your other devices won't get it.";
+
 /// The words on the button that settles a condition.
 ///
 /// **A button says what will happen, in the user's terms, and nothing else.**
@@ -381,13 +386,15 @@ String resolutionLabelForAlarmCode(String code, AlarmResolution resolution) {
   };
 }
 
-/// What to call one of the device's two Workspaces, in the user's own terms.
+/// What to call one of the device's two Workspaces, or the device itself, in the
+/// user's own terms.
 ///
 /// Null for an id this build does not recognise — a section with no honest label
 /// shows no label at all, rather than a raw uuid.
 String? syncWorkspaceLabelFor(String workspaceId, String userId) {
   if (workspaceId == defaultWorkspaceId(userId)) return 'TASKS AND LISTS';
   if (workspaceId == userPreferencesWorkspaceId(userId)) return 'SETTINGS';
+  if (workspaceId == outboxRefusalScopeId) return 'THIS DEVICE';
   return null;
 }
 

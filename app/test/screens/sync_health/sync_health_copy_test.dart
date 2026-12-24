@@ -11,11 +11,14 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/screens/sync_health/sync_health_copy.dart';
+import 'package:jeeves/screens/sync_health/sync_health_screen.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/hlc.dart';
+import 'package:jeeves/sync/outbox_refusals.dart';
 import 'package:jeeves/sync/sync_condition_class.dart';
+import 'package:jeeves/sync/sync_health_detail.dart';
 import 'package:jeeves/sync/sync_health_devices.dart';
 
 /// A peer's id, in the 32-hex spelling a clock carries.
@@ -73,6 +76,11 @@ List<({String where, String text, ConditionDevice? device})> _everySentence() =>
       (
         where: 'unreadable refusal',
         text: syncHealthUnreadableRefusalSentence,
+        device: null,
+      ),
+      (
+        where: 'refused local change',
+        text: syncHealthRefusedLocalChangeSentence,
         device: null,
       ),
       (
@@ -296,6 +304,32 @@ void main() {
           reason: '${reason.code} is a code we know and should describe',
         );
       }
+    });
+  });
+
+  group('a change this device refused to sync', () {
+    SyncHealthCondition refusedUnder(String workspaceId) => SyncHealthCondition(
+          workspaceId: workspaceId,
+          source: SyncConditionSource.refusedItem,
+          code: SyncRejectionReason.preferenceValueWithoutKey.code,
+          firstSeenAt: DateTime.utc(2026, 12, 1),
+          lastSeenAt: DateTime.utc(2026, 12, 1),
+          occurrenceCount: 1,
+          reAdmitted: false,
+          rowId: 1,
+        );
+
+    test('is headed by this device', () {
+      expect(syncWorkspaceLabelFor(outboxRefusalScopeId, 'any-user'),
+          'THIS DEVICE');
+    });
+
+    test('is told as something that did not sync, not as something unreadable',
+        () {
+      expect(sentenceForCondition(refusedUnder(outboxRefusalScopeId)),
+          syncHealthRefusedLocalChangeSentence);
+      expect(sentenceForCondition(refusedUnder('another-scope')),
+          syncHealthUnreadableRefusalSentence);
     });
   });
 

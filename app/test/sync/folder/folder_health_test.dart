@@ -20,6 +20,7 @@ import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/folder/folder_health.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
+import 'package:jeeves/sync/outbox_refusals.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_health_detail.dart';
 import 'package:jeeves/sync/sync_rejection.dart';
@@ -84,6 +85,14 @@ void main() {
           firstDetectedAt: DateTime.utc(2026, 12, 1),
           lastDetectedAt: DateTime.utc(2026, 12, 1),
         ),
+      );
+
+  Future<void> refuseLocalChange() => recordOutboxRefusal(
+        database,
+        changeJson: '{}',
+        rejection: const SyncRejection(
+            SyncRejectionReason.preferenceValueWithoutKey, 'no key'),
+        detectedAtUtc: DateTime.utc(2026, 12, 1),
       );
 
   /// The indicator once it says [status]. The provider rebuilds as the folder's
@@ -211,6 +220,20 @@ void main() {
     expect(await container.read(folderSyncRowsProvider.future), isNull);
     await indication(SyncStatus.localOnly);
   });
+
+  for (final folderBound in [false, true]) {
+    test('a refused local change is listed with no decision, '
+        '${folderBound ? 'with' : 'without'} a folder', () async {
+      if (folderBound) await bindFolder();
+      await refuseLocalChange();
+
+      final rows = await conditions((list) => list.isNotEmpty);
+      expect(rows.single.workspaceId, outboxRefusalScopeId);
+      expect(rows.single.code,
+          SyncRejectionReason.preferenceValueWithoutKey.code);
+      expect(rows.single.resolutions, isEmpty);
+    });
+  }
 
   group('the fold over a folder\'s rows', () {
     test('counts what stands, and counts the refusals the person can do something about',
