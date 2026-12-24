@@ -103,6 +103,7 @@ jobs:
               - 'app/pubspec.lock'
               - 'app/.fvmrc'
               - 'app/lib/main.dart'
+              - 'app/lib/capture/**'
               - 'app/lib/services/platform_features.dart'
               - 'app/lib/services/notification_service.dart'
               - 'app/lib/services/due_date_notifications.dart'
