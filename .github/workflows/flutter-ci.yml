@@ -16,6 +16,7 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/macos-share-queue-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -31,6 +32,7 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/macos-share-queue-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -128,6 +130,7 @@ jobs:
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
+              - 'infra/ci/macos-share-queue-check.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -473,6 +476,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # What the Share extension reads and queues, checked with the compiler
+      # alone, so a fault shows before the long build.
+      - name: Check how a shared item is queued
+        run: ./infra/ci/macos-share-queue-check.sh
+
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version-file: app/.fvmrc
