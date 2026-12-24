@@ -41,4 +41,30 @@ void main() {
     expect(find.textContaining(RegExp('project', caseSensitive: false)),
         findsNothing);
   });
+
+  testWidgets('a Capture result keeps its Inbox chip (#1514)', (tester) async {
+    // Every Outcome result now names the list it is on; a Capture is not an
+    // Outcome and has no status to name, so its chip is unchanged.
+    final result = SearchResult(
+      capture: Capture(
+        id: 'c1',
+        title: 'Buy milk',
+        notes: null,
+        captureSource: 'manual',
+        createdAt: DateTime(2024, 1, 1),
+        clarifiedAt: null,
+        updatedAt: null,
+        userId: 'local',
+      ),
+      tags: const [],
+      matchedFields: const {SearchMatchField.title},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: SearchResultTile(result: result))),
+    );
+    await tester.pump();
+
+    expect(find.text('Inbox'), findsOneWidget);
+  });
 }

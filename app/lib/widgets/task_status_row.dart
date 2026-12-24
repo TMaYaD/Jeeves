@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
 import '../providers/task_detail_provider.dart';
+import 'outcome_status.dart';
 import 'person_tag_picker.dart';
 import 'routing_destination_style.dart';
 
@@ -25,8 +26,13 @@ class TaskStatusRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final personTags = tags.where((t) => t.type == 'person').toList();
-    final label = _label(personTags);
-    final color = _dotColor(personTags);
+    final status = outcomeStatusStyle(todo, tags);
+    // The pill names the people it waits on; every other status reads the
+    // shared status name.
+    final label = outcomeStatusOf(todo, tags) == RoutingKind.waitingFor
+        ? 'Waiting For ${personTags.map((t) => t.name).join(' & ')}'
+        : status.label;
+    final color = status.color;
 
     return GestureDetector(
       onTap: () => _showStatusMenu(context, ref, personTags),
@@ -67,35 +73,6 @@ class TaskStatusRow extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  // Trash is checked before Completion: a completed-then-trashed Outcome
-  // surfaces in Trash only — the discard stance wins over the historical
-  // Completion fact (CONTEXT.md § Done / Trash).
-  String _label(List<Tag> personTags) {
-    if (todo.intent == 'trash') return 'Trashed';
-    if (todo.doneAt != null) return 'Done';
-    if (todo.intent == 'maybe') return 'Someday';
-    if (personTags.isNotEmpty) {
-      final names = personTags.map((t) => t.name).join(' & ');
-      return 'Waiting For $names';
-    }
-    return 'Next';
-  }
-
-  Color _dotColor(List<Tag> personTags) {
-    // The dot carries the destination's colour — the same colour the routing
-    // bar and the bulk sheet draw that destination with.
-    final kind = todo.intent == 'trash'
-        ? RoutingKind.trash
-        : todo.doneAt != null
-            ? RoutingKind.done
-            : todo.intent == 'maybe'
-                ? RoutingKind.maybe
-                : personTags.isNotEmpty
-                    ? RoutingKind.waitingFor
-                    : RoutingKind.nextAction;
-    return kind.destinationStyle.color;
   }
 
   void _showStatusMenu(

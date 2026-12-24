@@ -50,6 +50,11 @@ class SearchDao {
   /// tags table changes, so results stay up-to-date with offline writes and
   /// sync'd data. Outcome hits come first, then Inbox Captures.
   ///
+  /// Search covers Inbox Captures and every Outcome that is not in Trash: a
+  /// trashed Outcome is one the user threw away, so it never comes back —
+  /// whether or not [SearchQuery.includeDone] is on, and even when it was
+  /// completed before it was trashed.
+  ///
   /// When [query.isEmpty] is true, an empty list is returned immediately.
   Stream<List<SearchResult>> search(SearchQuery query) {
     if (query.isEmpty) return Stream.value([]);
@@ -140,7 +145,10 @@ class SearchDao {
 
     // ---- Structured filters applied at the SQL level ----
 
-    Expression<bool> where = const Constant(true);
+    // Trash is never searched, whatever Include Done says: a trashed Outcome
+    // is one the user threw away, and a completed-then-trashed one stays out
+    // with it.
+    Expression<bool> where = _db.todos.intent.isNotValue('trash');
 
     if (!query.includeDone) {
       where = where & _db.todos.doneAt.isNull();
@@ -184,6 +192,10 @@ class SearchDao {
   /// Returns a reactive count of completed tasks that match [query] (ignoring
   /// [query.includeDone]). Used to populate the "N matches in completed tasks"
   /// hint when the primary results stream is empty.
+  ///
+  /// A trashed Outcome is not counted, even one completed before it was
+  /// trashed: the hint promises rows Include Done would show, and Trash never
+  /// shows them.
   Stream<int> countDoneOnlyMatches(SearchQuery query) {
     if (query.text.isEmpty || query.includeDone) return Stream.value(0);
 
@@ -200,7 +212,8 @@ class SearchDao {
       ),
     ]);
 
-    Expression<bool> where = _db.todos.doneAt.isNotNull();
+    Expression<bool> where = _db.todos.doneAt.isNotNull() &
+        _db.todos.intent.isNotValue('trash');
 
     if (query.dueDateAfter != null) {
       where =

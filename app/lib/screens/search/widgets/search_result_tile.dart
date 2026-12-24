@@ -5,6 +5,7 @@ import '../../../database/gtd_database.dart' show Tag;
 import '../../../models/search_result.dart';
 import '../../../widgets/meta_chip.dart';
 import '../../../widgets/outcome_row.dart';
+import '../../../widgets/outcome_status.dart';
 
 /// A single row in the search result list.
 class SearchResultTile extends StatelessWidget {
@@ -14,7 +15,11 @@ class SearchResultTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDone = result.todo?.doneAt != null;
+    // A Capture is not an Outcome and has no list to name; every Outcome
+    // result says which list it is on, read from the one status function.
+    final status = result.isCapture
+        ? null
+        : outcomeStatusStyle(result.todo!, result.tags);
 
     return OutcomeRow(
       title: result.title,
@@ -42,25 +47,17 @@ class SearchResultTile extends StatelessWidget {
           _MatchHint(matchedFields: result.matchedFields, tags: result.tags),
         ],
       ),
-      trailing: result.isCapture
+      trailing: status == null
           ? const MetaChip(
               icon: Icons.inbox_outlined,
               label: 'Inbox',
               color: Color(0xFF2563EB),
             )
-          : isDone
-          ? const MetaChip(
-              icon: Icons.check_circle_outline,
-              label: 'Done',
-              color: Color(0xFF6B7280),
-            )
-          : result.tags.any((t) => t.type == 'person')
-          ? const MetaChip(
-              icon: Icons.hourglass_empty,
-              label: 'Waiting',
-              color: Color(0xFFD97706),
-            )
-          : const SizedBox.shrink(),
+          : MetaChip(
+              icon: status.icon,
+              label: status.label,
+              color: status.color,
+            ),
     );
   }
 }
