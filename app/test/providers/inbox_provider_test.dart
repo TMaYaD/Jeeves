@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
+import 'package:jeeves/sync/collection_codecs.dart' show capturesCollection;
+import 'package:jeeves/sync/domain_op_capture.dart';
 import '../test_helpers.dart';
 
 ProviderContainer _container(GtdDatabase db) => ProviderContainer(
@@ -15,11 +17,13 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   group('InboxNotifier.addCapture', () {
+    late RecordingDomainOpCapture opCapture;
     late GtdDatabase db;
     late ProviderContainer container;
 
     setUp(() {
-      db = GtdDatabase(NativeDatabase.memory());
+      opCapture = RecordingDomainOpCapture();
+      db = GtdDatabase(NativeDatabase.memory(), opCapture: opCapture);
       container = _container(db);
     });
     tearDown(() async {
@@ -40,6 +44,15 @@ void main() {
       // Quick-add produces a Capture, never an Outcome: what the item should
       // become is exactly the question clarification answers later.
       expect(await db.select(db.todos).get(), isEmpty);
+    });
+
+    test('addCapture reports the new Capture to sync', () async {
+      await container.read(inboxNotifierProvider).addCapture('Buy milk');
+
+      final stored = (await db.captureDao.watchInbox().first).single;
+      final op = opCapture.forCollection(capturesCollection).single;
+      expect(op.entityId, stored.id);
+      expect(op.fields['title'], 'Buy milk');
     });
 
     test('addCapture called twice yields two Inbox Captures', () async {
