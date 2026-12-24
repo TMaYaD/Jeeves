@@ -483,6 +483,21 @@ jobs:
         run: flutter build macos --release
 
 
+      # Whether macOS takes notifications from this app, which carries no
+      # Apple certificate. Ahead of the app's own launches, so no permission
+      # prompt of theirs is waiting.
+      - name: Check Notification Center takes reminders
+        id: notifications
+        working-directory: app
+        run: flutter test integration_test/macos_notifications_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Show what macOS said about the notifications
+        if: failure() && steps.notifications.outcome == 'failure'
+        run: |
+          log show --last 10m --style compact \
+            --predicate 'subsystem == "com.apple.usernotifications" OR process == "usernoted"' \
+            | tail -n 200
+
       # The real app over the real store, in this order. The script drives the
       # release app's menus and quits it with a real ⌘Q, and the last step
       # finds that what the first one left behind survived that. The runner is

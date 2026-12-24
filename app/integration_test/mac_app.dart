@@ -1,8 +1,8 @@
 /// Driving the real Mac app (issue #1439), for the tests beside this file.
 ///
-/// They start the app through its own `main()` on a real Mac, with no provider
-/// overrides and no mocks, and they write to the real Jeeves store. So each one
-/// refuses to run unless the store is named as disposable:
+/// The ones over the app start it through its own `main()` on a real Mac, with
+/// no provider overrides and no mocks, and they write to the real Jeeves store.
+/// So each test here refuses to run unless the store is named as disposable:
 ///
 ///     flutter test integration_test/<file> -d macos \
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true
@@ -17,6 +17,15 @@ import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 const bool _storeIsDisposable =
     bool.fromEnvironment('JEEVES_DISPOSABLE_STORE');
+
+/// Fails the test unless the machine's Jeeves data may be thrown away.
+void requireDisposableStore() {
+  if (!_storeIsDisposable) {
+    fail('This test writes to the real Jeeves store. Run it only where '
+        'that store may be thrown away, with '
+        '--dart-define=JEEVES_DISPOSABLE_STORE=true.');
+  }
+}
 
 /// What the first launch leaves behind: a Capture left in the Inbox, one that
 /// is clarified, and the Outcome it became, on Next and on today's plan.
@@ -35,11 +44,7 @@ void testMacApp(
   testWidgets(
     description,
     (tester) async {
-      if (!_storeIsDisposable) {
-        fail('This test writes to the real Jeeves store. Run it only where '
-            'that store may be thrown away, with '
-            '--dart-define=JEEVES_DISPOSABLE_STORE=true.');
-      }
+      requireDisposableStore();
       // This binding leaves the keyboard to the platform, and no one is
       // typing on the runner.
       tester.binding.testTextInput.register();
