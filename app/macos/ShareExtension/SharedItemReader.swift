@@ -48,8 +48,10 @@ enum SharedItemReader {
           if image == nil {
             image = try await loadImage(provider, type, into: directory)
           }
-        } else if provider.canLoadObject(ofClass: NSURL.self) {
-          // Before text: a link loads as text too, and so does a file.
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+          // Before text: a link loads as text too, and so does a file. Asked by
+          // type, because newer macOS also loads a text such as
+          // "Note: buy milk" as a URL.
           let url = try await loadURL(provider)
           if !url.isFileURL {
             texts.append(url.absoluteString)
