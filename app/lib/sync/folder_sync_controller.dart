@@ -7,6 +7,7 @@
 /// host service, which the carrier code must not.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -219,6 +220,10 @@ class FolderSyncController {
     return run;
   }
 
+  /// The plugin [_attach] is starting right now, if any. Turn Off stops it at once
+  /// instead of letting its first pass run while Turn Off waits its turn.
+  OpLogFolderPlugin? _starting;
+
   Future<void> _attach(String folderId, SegmentFolder folder) async {
     // A plugin still attached from an earlier attempt is stopped first, so the
     // host's registration and `_plugin` always name the same one.
@@ -235,6 +240,7 @@ class FolderSyncController {
       nowMs: nowMs,
       scanInterval: folderScanInterval,
     );
+    _starting = plugin;
     try {
       await host.attach(plugin);
     } on Object {
@@ -248,6 +254,8 @@ class FolderSyncController {
         debugPrint('folder sync: the failed attachment was not taken off — $error');
       }
       rethrow;
+    } finally {
+      _starting = null;
     }
     _plugin = plugin;
   }
@@ -280,14 +288,19 @@ class FolderSyncController {
   }
 
   /// Turn folder sync off. Files already in the folder stay there.
-  Future<void> turnOff() => _inLifecycle(() async {
-        final binding = await activeBinding();
-        if (binding == null) {
-          await _forgetCursor();
-          return;
-        }
-        await _turnOffBinding(binding);
-      });
+  Future<void> turnOff() {
+    // Stop a plugin that is still starting before waiting for the queue: its first
+    // pass must not write or read once the person has turned sync off.
+    unawaited(_starting?.stop());
+    return _inLifecycle(() async {
+      final binding = await activeBinding();
+      if (binding == null) {
+        await _forgetCursor();
+        return;
+      }
+      await _turnOffBinding(binding);
+    });
+  }
 
   /// With no folder on, a cursor still on record is what a turn-off that was cut
   /// short or failed left behind; it would hold the change sequence back from
