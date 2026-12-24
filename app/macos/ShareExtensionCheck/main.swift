@@ -30,11 +30,24 @@ func expect(_ holds: Bool, _ what: String) {
 
 // MARK: - The share as macOS hands it over
 
+/// The providers the check being run has handed over.
+var handedOver: [NSItemProvider] = []
+
+/// What a provider offers. Printed for a check that fails: newer macOS offers
+/// the same object differently, and CI is the only Mac that runs it.
+func offer(_ provider: NSItemProvider) -> String {
+  "types \(provider.registeredTypeIdentifiers), "
+    + "public.url \(provider.hasItemConformingToTypeIdentifier("public.url")), "
+    + "loads as NSURL \(provider.canLoadObject(ofClass: NSURL.self)), "
+    + "as NSString \(provider.canLoadObject(ofClass: NSString.self))"
+}
+
 func extensionItem(
   _ attachments: [NSItemProvider],
   title: String? = nil,
   content: String? = nil
 ) -> NSExtensionItem {
+  handedOver += attachments
   let item = NSExtensionItem()
   item.attachments = attachments
   item.attributedTitle = title.map { NSAttributedString(string: $0) }
@@ -164,10 +177,15 @@ func mode(_ url: URL) -> Int {
 @MainActor
 func check(_ name: String, _ body: () async throws -> Void) async {
   current = name
+  handedOver = []
+  let failuresBefore = failures.count
   do {
     try await body()
   } catch {
     failures.append("\(name): \(error)")
+  }
+  if failures.count > failuresBefore {
+    failures += handedOver.map { "\(name): offered \(offer($0))" }
   }
 }
 
