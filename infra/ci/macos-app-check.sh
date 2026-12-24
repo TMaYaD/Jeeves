@@ -144,14 +144,12 @@ expect_clipboard() {
 
 echo "CHECK: the app is sandboxed, offline, and states its minimum macOS"
 [ -d "$app_path" ] || fail "No app at ${app_path}."
-entitlements="$(codesign -d --entitlements - "$app_path" 2>&1)" ||
-  fail "Could not read the entitlements of ${app_path}."
-[[ "$entitlements" == *"com.apple.security.app-sandbox"* ]] ||
-  fail "The app is not sandboxed: ${entitlements}"
-# Without this entitlement the sandbox refuses every outgoing connection, so
-# everything checked below happens offline.
-[[ "$entitlements" != *"com.apple.security.network.client"* ]] ||
-  fail "The app may open network connections, so this run does not prove it works offline."
+codesign -d --entitlements - --xml "$app_path" >"$work_dir/entitlements.plist" 2>"$work_dir/codesign.err" ||
+  fail "Could not read the entitlements of ${app_path}: $(cat "$work_dir/codesign.err")"
+# Sandboxed with no outgoing connections, so everything checked below happens
+# offline.
+refusal="$("$(dirname "$0")/macos-entitlements-check.sh" <"$work_dir/entitlements.plist" 2>&1)" ||
+  fail "$refusal"
 minimum_version="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app_path/Contents/Info.plist")" ||
   fail "The app states no minimum macOS version."
 [ "$minimum_version" = "12.0" ] ||
