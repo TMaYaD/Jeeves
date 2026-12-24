@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/services/notification_service.dart';
 
 import 'mac_app.dart';
 
@@ -22,6 +23,19 @@ const _places = [
   'Done',
   'Trash',
 ];
+
+/// Waits until macOS holds a Ritual reminder the app scheduled.
+Future<void> _waitForRitualReminder(WidgetTester tester) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  while (
+      (await NotificationService.instance.pendingRitualNotifications())
+          .isEmpty) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('macOS holds no Ritual reminder');
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
 
 Future<void> _addCapture(WidgetTester tester, String text) async {
   final field = find.widgetWithText(TextField, "What's on your mind?");
@@ -117,6 +131,7 @@ void main() {
     await waitFor(tester, find.text(outcome));
 
     await _planTheDay(tester);
+    await _waitForRitualReminder(tester);
 
     for (final place in _places) {
       await openFromDrawer(tester, place);

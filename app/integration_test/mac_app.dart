@@ -9,6 +9,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/main.dart' as app;
@@ -25,6 +26,23 @@ void requireDisposableStore() {
         'that store may be thrown away, with '
         '--dart-define=JEEVES_DISPOSABLE_STORE=true.');
   }
+}
+
+/// Lets this app notify without macOS asking anyone, so that no test depends
+/// on the prompt. This provisional permission is not "enabled" to the plugin,
+/// so the request's own answer is what is checked.
+Future<void> allowProvisionalNotifications() async {
+  final macOS = FlutterLocalNotificationsPlugin()
+      .resolvePlatformSpecificImplementation<
+          MacOSFlutterLocalNotificationsPlugin>()!;
+  final granted = await macOS.requestPermissions(
+    alert: true,
+    sound: true,
+    provisional: true,
+  );
+  expect(granted, isTrue,
+      reason: 'macOS refused the provisional permission request; its log '
+          'says why');
 }
 
 /// What the first launch leaves behind: a Capture left in the Inbox, one that
@@ -48,6 +66,7 @@ void testMacApp(
       // This binding leaves the keyboard to the platform, and no one is
       // typing on the runner.
       tester.binding.testTextInput.register();
+      await allowProvisionalNotifications();
       await app.main();
       await body(tester);
     },

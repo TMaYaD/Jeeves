@@ -45,19 +45,7 @@ void main() {
       final service = NotificationService.instance;
       addTearDown(service.cancelAll);
 
-      // Provisional permission is not "enabled" to the plugin, so the
-      // request's own answer is what is checked.
-      final macOS = FlutterLocalNotificationsPlugin()
-          .resolvePlatformSpecificImplementation<
-              MacOSFlutterLocalNotificationsPlugin>()!;
-      final granted = await macOS.requestPermissions(
-        alert: true,
-        sound: true,
-        provisional: true,
-      );
-      expect(granted, isTrue,
-          reason: 'macOS refused the provisional permission request; its log '
-              'says why');
+      await allowProvisionalNotifications();
 
       final dueAt = DateTime.now().add(const Duration(seconds: 10));
       final dueId = dueDateNotificationId(_outcomeId);
