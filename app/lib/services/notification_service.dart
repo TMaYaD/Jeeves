@@ -261,6 +261,15 @@ class NotificationService {
     return androidGranted || iosGranted || macOSGranted;
   }
 
+  /// Opens this app's page of the system's notification settings, which is
+  /// where a Mac user takes back a refusal. Returns false where there is no
+  /// such page to open.
+  Future<bool> openNotificationSettings() async {
+    final macOS = _plugin.resolvePlatformSpecificImplementation<
+        MacOSFlutterLocalNotificationsPlugin>();
+    return await macOS?.openAppNotificationSettings() ?? false;
+  }
+
   // ---------------------------------------------------------------------------
   // Due-date notifications. Named `scheduleReminder` for historical reasons;
   // "Reminder" in CONTEXT.md is a different, Action-level concept.

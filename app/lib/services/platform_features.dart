@@ -12,7 +12,7 @@ import 'package:flutter/foundation.dart'
 bool get localNotificationsSupported => !kIsWeb;
 
 /// Whether Jeeves keeps a notification up for as long as a Focus Session runs.
-/// Not on the web, and not on macOS, where nothing can hold one there.
+/// Not on the web, and not on macOS, which cannot hold one there.
 bool get ongoingFocusNotificationSupported =>
     !kIsWeb && defaultTargetPlatform != TargetPlatform.macOS;
 

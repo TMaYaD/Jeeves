@@ -202,6 +202,18 @@ void main() {
     expect((await service.habitNotificationsOnDevice()).delivered, {13});
   });
 
+  test('only a Mac has a notification settings page to open', () async {
+    pluginCalls.clear();
+    await service.openNotificationSettings();
+    expect(pluginCalls.map((call) => call.method),
+        ['openAppNotificationSettings']);
+
+    pluginCalls.clear();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(await service.openNotificationSettings(), isFalse);
+    expect(pluginCalls, isEmpty);
+  });
+
   test('Android still recognises a delivered notification by its channel',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
