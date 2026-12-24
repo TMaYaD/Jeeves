@@ -20,7 +20,11 @@ trap 'rm -rf "$work_dir"' EXIT
 
 # Compiled for the oldest macOS the app runs on, so that anything newer is a
 # build error here.
-swiftc -target "$(uname -m)-apple-macosx12.0" -o "${work_dir}/check" \
+#
+# AppKit is named: the reader and the check use only its methods on Foundation's
+# attributed strings, and a newer linker drops a framework that is imported but
+# has none of its symbols referenced. The extension links it for its view.
+swiftc -target "$(uname -m)-apple-macosx12.0" -framework AppKit -o "${work_dir}/check" \
   "${extension}/SharedItemsFolder.swift" \
   "${extension}/SharedItemQueue.swift" \
   "${extension}/SharedItemReader.swift" \
