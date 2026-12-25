@@ -40,6 +40,8 @@ make macos
 
 The app works offline, without an account.
 
+On any main list screen, ⌘K or `/` opens Search and ⌘N opens Capture, and the menu bar lists both (Edit → Search, File → New Capture).
+
 ## Testing Builds on Android
 
 Every PR against `master` that touches `app/` automatically produces a profile APK of the dev flavor, uploaded to Firebase App Distribution. The GitHub check **PR APK Build** on the PR reflects build success or failure.

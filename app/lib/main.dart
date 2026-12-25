@@ -39,6 +39,7 @@ import 'services/notification_service.dart';
 import 'services/nudge_notification_scheduler.dart';
 import 'services/platform_features.dart';
 import 'services/ritual_notification_response_handler.dart';
+import 'widgets/list_commands.dart';
 import 'widgets/mac_menu_bar.dart';
 
 Future<void> main() async {
@@ -249,7 +250,13 @@ class JeevesApp extends ConsumerWidget {
     // a time zone change while the app was away applies on return. Nothing
     // else reads it.
     ref.watch(timeBoundaryResumeProvider);
-    return MacMenuBar(
+    // Only the menu bar watches the list screen's commands, so a change of
+    // screen rebuilds the menu bar alone and the app under it keeps its state.
+    return Consumer(
+      builder: (context, ref, child) => MacMenuBar(
+        commands: ref.watch(listCommandsProvider),
+        child: child!,
+      ),
       child: MaterialApp.router(
         title: 'Jeeves',
         theme: _jeevesTheme,
