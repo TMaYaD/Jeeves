@@ -8,6 +8,8 @@
 /// beside the one under test use it.
 library;
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:jeeves/auth/jwt_utils.dart';
@@ -15,6 +17,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
 import 'package:jeeves/sync/device_key_store.dart';
+import 'package:jeeves/sync/device_names.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/hosted_capture.dart';
@@ -155,13 +158,64 @@ class HeadlessDevice {
   }
 
   /// Waits until the Inbox holds a Capture titled [title].
-  Future<void> waitForCapture(String title) async {
-    await _domain.captureDao
-        .watchInbox()
-        .firstWhere((inbox) => inbox.any((capture) => capture.title == title))
-        .timeout(
+  Future<void> waitForCapture(String title) => _waitFor(
+        _domain.captureDao.watchInbox(),
+        (inbox) => inbox.any((capture) => capture.title == title),
+        'the Capture "$title"',
+      );
+
+  /// Waits until Next holds an Outcome titled [title].
+  Future<void> waitForNext(String title) => _waitFor(
+        _domain.todoDao.watchNext(),
+        (next) => next.any((outcome) => outcome.title == title),
+        'the Outcome "$title" on Next',
+      );
+
+  /// Waits until today's plan holds an Outcome titled [title].
+  Future<void> waitForPlanned(String title) => _waitFor(
+        _domain.focusSessionDao.watchActiveSessionTasks(),
+        (planned) => planned.any((outcome) => outcome.title == title),
+        'the Outcome "$title" on the plan',
+      );
+
+  /// Waits until one of the account's devices has been named [name], as the app
+  /// writes a name.
+  Future<void> waitForDeviceName(String name) async {
+    final stored = jsonEncode(normaliseDeviceName(name));
+    final deadline = DateTime.now().add(_travelTimeout);
+    while (true) {
+      final preferences = await _domain.userPreferencesDao.getAll(_userId);
+      final named = preferences.entries.any((preference) =>
+          preference.key.startsWith('device_name.') &&
+          preference.value == stored);
+      if (named) return;
+      if (DateTime.now().isAfter(deadline)) {
+        throw StateError('No device is named $stored');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
+  /// Waits until everything authored here has reached the server.
+  Future<void> waitUntilSent() async {
+    for (final workspaceId in _stack.workspaceIds) {
+      final client = await _stack.workspaceClientFactory(workspaceId);
+      await _waitFor(
+        client.watchSyncHealth(),
+        (health) => health.pendingOpCount == 0,
+        'the outbox to empty',
+      );
+    }
+  }
+
+  Future<void> _waitFor<T>(
+    Stream<T> stream,
+    bool Function(T value) arrived,
+    String what,
+  ) async {
+    await stream.firstWhere(arrived).timeout(
           _travelTimeout,
-          onTimeout: () => throw StateError('"$title" never arrived'),
+          onTimeout: () => throw StateError('Gave up waiting for $what'),
         );
   }
 

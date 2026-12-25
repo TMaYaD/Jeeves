@@ -38,19 +38,6 @@ container="${HOME}/Library/Containers/${bundle_id}/Data"
 
 launch_count=0
 
-app_is_running() { pgrep -x "$process_name" >/dev/null; }
-app_has_quit() { ! app_is_running; }
-
-window_names() {
-  system_events "get name of windows of process \"${process_name}\""
-}
-
-main_window_is_open() {
-  local names
-  names="$(window_names 2>/dev/null)" || return 1
-  [[ "$names" == *"Jeeves"* ]]
-}
-
 window_count() {
   system_events "count windows of process \"${process_name}\""
 }
@@ -100,11 +87,7 @@ minimum_version="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$
   fail "The minimum macOS version is ${minimum_version}, not 12.0."
 echo "OK: sandboxed, outgoing connections and picked files only, macOS 12.0 or later"
 
-if app_is_running; then
-  echo "::warning::A ${process_name} was still running before this check; ending it."
-  pkill -x "$process_name" || true
-  wait_up_to 10 app_has_quit || fail "An earlier ${process_name} would not end."
-fi
+end_any_earlier_app
 
 echo "CHECK: the app opens a window titled Jeeves"
 open_app

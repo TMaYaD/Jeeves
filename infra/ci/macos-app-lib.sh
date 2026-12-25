@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # What the checks that drive the Mac app through System Events share (#1439,
-# #1442): naming the app, failing with what it and the system logged, pressing
-# keys, and the last look at the system log.
+# #1440, #1442): naming the app, opening and ending it, failing with what it and
+# the system logged, pressing keys, and the last look at the system log.
 #
 # Sourced by those checks, never run on its own. Sourcing it makes a scratch
 # folder, `work_dir`, removes it on exit and ends the app, and starts the period
@@ -60,6 +60,19 @@ wait_up_to() {
   done
 }
 
+app_is_running() { pgrep -x "$process_name" >/dev/null; }
+app_has_quit() { ! app_is_running; }
+
+window_names() {
+  system_events "get name of windows of process \"${process_name}\""
+}
+
+main_window_is_open() {
+  local names
+  names="$(window_names 2>/dev/null)" || return 1
+  [[ "$names" == *"Jeeves"* ]]
+}
+
 bring_to_front() {
   system_events "set frontmost of process \"${process_name}\" to true" >/dev/null
   sleep 1
@@ -68,6 +81,16 @@ bring_to_front() {
 press() {
   system_events "$1" >/dev/null || fail "Could not press a key: $1"
   sleep 1
+}
+
+# Ends an app left over from an earlier step, which `open` would otherwise bring
+# forward instead of starting a new one.
+end_any_earlier_app() {
+  if app_is_running; then
+    echo "::warning::A ${process_name} was still running before this check; ending it."
+    pkill -x "$process_name" || true
+    wait_up_to 10 app_has_quit || fail "An earlier ${process_name} would not end."
+  fi
 }
 
 # Fails on an unhandled exception or a sandbox denial since this file was

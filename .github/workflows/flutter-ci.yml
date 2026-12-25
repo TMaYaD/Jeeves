@@ -15,6 +15,7 @@ on:
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
+      - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/sync-server.sh"
       - "Makefile"
@@ -31,6 +32,7 @@ on:
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
+      - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/sync-server.sh"
       - "Makefile"
@@ -131,6 +133,7 @@ jobs:
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
+              - 'infra/ci/macos-sync-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
               - 'infra/ci/sync-server.sh'
               - 'Makefile'
@@ -472,7 +475,8 @@ jobs:
     needs: android-build-changes
     if: needs.android-build-changes.outputs.macos == 'true'
     runs-on: macos-26
-    timeout-minutes: 45
+    # The sync runs build a second app and take turns with a second device.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -543,3 +547,14 @@ jobs:
       - name: Sync between two devices
         working-directory: app
         run: flutter test --tags live-server --run-skipped test/live_server/
+
+      # The real app against that server: it founds an account, works offline,
+      # joins again and signs out. Built once and never rebuilt between runs, so
+      # macOS does not ask for the login password to open its Keychain items.
+      # Last, because the build replaces what the test steps above built.
+      - name: Build the app that syncs
+        working-directory: app
+        run: flutter build macos --debug -t integration_test/macos_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Found, work offline, join and sign out on the Mac
+        run: ./infra/ci/macos-sync-check.sh app/build/macos/Build/Products/Debug/Jeeves.app

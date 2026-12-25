@@ -16,6 +16,8 @@ import 'package:jeeves/main.dart' as app;
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
+import '../test/live_server/mac_journey.dart';
+
 const bool _storeIsDisposable =
     bool.fromEnvironment('JEEVES_DISPOSABLE_STORE');
 
@@ -47,14 +49,16 @@ Future<void> allowProvisionalNotifications() async {
 
 /// What the first launch leaves behind: a Capture left in the Inbox, one that
 /// is clarified, and the Outcome it became, on Next and on today's plan.
-const capture = 'Buy oat milk';
-const clarifiedCapture = 'insurance thing';
-const outcome = 'Car insurance renewed';
+const capture = macCapture;
+const clarifiedCapture = macClarifiedCapture;
+const outcome = macOutcome;
 
-/// A test over the real app. It starts the app before [body] runs.
+/// A test over the real app. It starts the app before [body] runs, and runs
+/// [beforeStart] before that.
 void testMacApp(
   String description,
   Future<void> Function(WidgetTester tester) body, {
+  Future<void> Function()? beforeStart,
   // The suite's 60 seconds is for headless tests.
   Duration timeout = const Duration(minutes: 5),
 }) {
@@ -66,6 +70,7 @@ void testMacApp(
       // This binding leaves the keyboard to the platform, and no one is
       // typing on the runner.
       tester.binding.testTextInput.register();
+      await beforeStart?.call();
       await allowProvisionalNotifications();
       await app.main();
       await body(tester);
@@ -87,8 +92,12 @@ Future<void> letRun(
 }
 
 /// Waits until [finder] finds something.
-Future<void> waitFor(WidgetTester tester, Finder finder) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
+Future<void> waitFor(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  final deadline = DateTime.now().add(timeout);
   while (finder.evaluate().isEmpty) {
     if (DateTime.now().isAfter(deadline)) fail('Never appeared: $finder');
     await tester.pump(const Duration(milliseconds: 100));
@@ -132,3 +141,90 @@ Future<void> openFromDrawer(WidgetTester tester, String title) async {
 /// Leaves a page that was pushed over the list, by its back button.
 Future<void> goBack(WidgetTester tester) =>
     tapWhenReady(tester, find.byKey(appTitleBarLeadingKey).hitTestable());
+
+/// Types [text] into the Inbox field.
+Future<void> addCapture(WidgetTester tester, String text) async {
+  final field = find.widgetWithText(TextField, "What's on your mind?");
+  await waitFor(tester, field);
+  await tester.enterText(field, text);
+  await tapWhenReady(tester, find.text('Add'));
+  await waitFor(tester, find.text(text));
+}
+
+/// Clarifies the Capture [from] into the Outcome [into], one the user will do,
+/// filed on Next.
+Future<void> clarifyToNext(
+  WidgetTester tester,
+  String from,
+  String into,
+) async {
+  await tapWhenReady(tester, find.text(from));
+  await tapKey(tester, 'guided_s1_something');
+  await waitFor(tester, find.byKey(const Key('guided_outcome_field')));
+  await tester.enterText(
+      find.byKey(const Key('guided_outcome_field')), into);
+  await tapKey(tester, 'guided_continue');
+  await tapKey(tester, 'guided_who_me');
+  await tapKey(tester, 'guided_when_now');
+  await tapKey(tester, 'guided_continue'); // Estimates, all optional.
+  await tapKey(tester, 'guided_file_it');
+  // The "filed" message closes by itself and leaves the user on the Inbox.
+  await waitFor(tester, titleBar('Inbox'));
+}
+
+/// The way into Daily Planning from Now. Which one shows depends on the Nudge
+/// the time of day puts there.
+Future<void> _openDailyPlanning(WidgetTester tester) async {
+  await openFromDrawer(tester, 'Now');
+  await letRun(tester, const Duration(seconds: 2));
+  final ways = [
+    find.byKey(const Key('focus_plan_the_day')),
+    find.text('Plan the Day'),
+    find.byKey(const Key('nudge_empty_state_button')),
+  ];
+  final way = ways.firstWhere(
+    (way) => way.evaluate().isNotEmpty,
+    orElse: () => ways[1],
+  );
+  await tapWhenReady(tester, way);
+}
+
+/// Sets every remaining item of a list step aside, then moves on.
+Future<void> _passListStep(WidgetTester tester, String title) async {
+  await waitFor(tester, find.text(title));
+  final skip = find.byKey(const Key('planning_skip'));
+  // Until the step has loaded, its button is there but does nothing.
+  await waitFor(
+    tester,
+    find.byWidgetPredicate(
+      (widget) =>
+          widget.key == const Key('planning_skip') ||
+          (widget is FilledButton &&
+              widget.key == const Key('planning_next_step') &&
+              widget.onPressed != null),
+    ),
+  );
+  while (skip.evaluate().isNotEmpty) {
+    await tapWhenReady(tester, skip);
+  }
+  await tapKey(tester, 'planning_next_step');
+}
+
+/// Performs Daily Planning from Now, choosing the Outcome [chosen].
+Future<void> planTheDay(WidgetTester tester, String chosen) async {
+  await _openDailyPlanning(tester);
+  await tapKey(tester, 'planning_next_step'); // The introduction.
+  await _passListStep(tester, 'Clarify Inbox');
+  await _passListStep(tester, 'Review Tasks');
+  await waitFor(tester, find.text('Energy Check'));
+  await tapKey(tester, 'planning_next_step');
+  await waitFor(tester, find.text('Time Check'));
+  await tapKey(tester, 'planning_next_step');
+  await waitFor(tester, find.text(chosen));
+  await tapWhenReady(tester, find.byTooltip('Select for today'));
+  await waitFor(tester, find.byTooltip('Remove from today'));
+  await tapKey(tester, 'planning_next_step');
+  await tapWhenReady(tester, find.text('Start Day'));
+  await waitFor(tester, titleBar('Now'));
+  await waitFor(tester, find.text(chosen));
+}
