@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import '../chain_verifier.dart';
 import '../envelope.dart';
 import '../host/change.dart';
+import '../host/sync_host.dart';
 import '../sync_database.dart';
 import 'folder_alarms.dart';
 import 'folder_codec.dart';
@@ -30,7 +31,7 @@ const int folderApplyBatchSize = 200;
 const int _firstReadChunkBytes = 1024 * 1024;
 const int _lastSegmentNumber = 999999;
 
-typedef ApplyRemote = Future<List<Change>> Function(List<Change> changes);
+typedef ApplyRemote = Future<List<RefusedChange>> Function(List<Change> changes);
 
 class FolderReader {
   FolderReader({
@@ -110,18 +111,15 @@ class FolderReader {
       if (batch.isNotEmpty) {
         final refused = await applyRemote(List<Change>.of(batch));
         // The host took everything not in [refused]. A refused change is kept for
-        // the person to inspect; the cursor moves past it like any other
-        // chain-valid refusal.
-        for (final change in refused) {
-          final source = batchSources[change];
+        // the person to inspect, under the reason the host refused it for; the
+        // cursor moves past it like any other chain-valid refusal.
+        for (final refusal in refused) {
+          final source = batchSources[refusal.change];
           if (source == null) continue;
           await alarms.quarantine(
             memberId,
             source.authorSeq,
-            const SyncRejection(
-              SyncRejectionReason.malformedPayload,
-              'The sync host refused this change.',
-            ),
+            refusal.rejection,
             source.envelope,
           );
         }
