@@ -25,6 +25,7 @@ import 'package:jeeves/sync/folder/folder_refusal.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_folder_io.dart';
+import 'package:jeeves/sync/folder/segment_format.dart';
 import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
@@ -43,6 +44,12 @@ class _TestPlatform implements FolderPlatform {
   /// Makes every folder operation fail while set: the folder is unreachable.
   bool unreachable = false;
 
+  /// Makes only appends fail while set: the folder can be read but not written.
+  bool appendsRefused = false;
+
+  /// Makes every operation on a path under this prefix fail while set.
+  String? unreadablePrefix;
+
   @override
   bool get isAvailable => true;
 
@@ -60,33 +67,38 @@ class _SwitchableFolder implements SegmentFolder {
   final _TestPlatform _platform;
   final SegmentFolder _inner;
 
-  T _guard<T>(T Function() action) {
-    if (_platform.unreachable) throw const FileSystemException('the folder is not reachable');
+  T _guard<T>(String path, T Function() action) {
+    final prefix = _platform.unreadablePrefix;
+    if (_platform.unreachable || (prefix != null && path.startsWith(prefix))) {
+      throw const FileSystemException('the folder is not reachable');
+    }
     return action();
   }
 
   @override
   Future<List<String>> listDirectories(String directory) async =>
-      _guard(() => _inner.listDirectories(directory));
+      _guard(directory, () => _inner.listDirectories(directory));
 
   @override
   Future<List<String>> listFiles(String directory) async =>
-      _guard(() => _inner.listFiles(directory));
+      _guard(directory, () => _inner.listFiles(directory));
 
   @override
-  Future<int?> length(String path) async => _guard(() => _inner.length(path));
+  Future<int?> length(String path) async => _guard(path, () => _inner.length(path));
 
   @override
   Future<Uint8List> read(String path, {required int offset, required int maxBytes}) async =>
-      _guard(() => _inner.read(path, offset: offset, maxBytes: maxBytes));
+      _guard(path, () => _inner.read(path, offset: offset, maxBytes: maxBytes));
 
   @override
-  Future<void> append(String path, Uint8List bytes) async =>
-      _guard(() => _inner.append(path, bytes));
+  Future<void> append(String path, Uint8List bytes) async => _guard(path, () {
+        if (_platform.appendsRefused) throw const FileSystemException('the folder is read-only');
+        return _inner.append(path, bytes);
+      });
 
   @override
   Future<bool> createIfAbsent(String path, Uint8List bytes) async =>
-      _guard(() => _inner.createIfAbsent(path, bytes));
+      _guard(path, () => _inner.createIfAbsent(path, bytes));
 }
 
 class _FakeVaultSetting implements VaultFolderSetting {
@@ -651,6 +663,193 @@ void main() {
 
       expect(await cursor(), isNull);
       expect(scanTimers.where((timer) => timer.isActive), isEmpty);
+    });
+  });
+
+  group('whether folder sync is working', () {
+    Future<void> turnOn(FolderSyncController controller) => controller.turnOn(
+        location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+
+    Future<FolderSyncController> turnedOn() async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await turnOn(controller);
+      return controller;
+    }
+
+    /// Every state [controller] reports from now on, the current one first.
+    List<FolderSyncRunState> record(FolderSyncController controller) {
+      final states = <FolderSyncRunState>[];
+      final subscription = controller.watchRunState().listen(states.add);
+      addTearDown(subscription.cancel);
+      return states;
+    }
+
+    Future<int> writtenBytes(FolderSyncController controller) async =>
+        (await controller.activeBinding())!.segmentLengthBytes;
+
+    test('turned on it is running, turned off it is not', () async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      expect(controller.runState, FolderSyncRunState.notRunning);
+
+      await turnOn(controller);
+      expect(controller.runState, FolderSyncRunState.running);
+
+      await controller.turnOff();
+      expect(controller.runState, FolderSyncRunState.notRunning);
+    });
+
+    test('a failed resume is failing, stays so through a failed retry, and clears on one that works',
+        () async {
+      final controller = await turnedOn();
+      await addOutcome(_outcomeA, 'One');
+      platform.unreachable = true;
+
+      await expectLater(controller.resume(), throwsA(anything));
+      expect(controller.runState, FolderSyncRunState.failing);
+
+      final states = record(controller);
+      await controller.retryAttachIfNeeded();
+      await pumpEventQueue();
+      expect(states, [FolderSyncRunState.failing], reason: 'a retry that fails does not flicker');
+
+      platform.unreachable = false;
+      await controller.retryAttachIfNeeded();
+      await pumpEventQueue();
+      expect(states, [FolderSyncRunState.failing, FolderSyncRunState.running]);
+    });
+
+    test('a folder never written to that throws: the start succeeds, and it is failing', () async {
+      final controller = await turnedOn();
+      expect(await writtenBytes(controller), 0);
+      platform.unreachable = true;
+
+      await controller.resume();
+      expect(controller.runState, FolderSyncRunState.failing);
+
+      platform.unreachable = false;
+      await controller.scanNow();
+      expect(controller.runState, FolderSyncRunState.running);
+    });
+
+    test('a folder never written to that looks empty is failing', () async {
+      final controller = await turnedOn();
+      expect(await writtenBytes(controller), 0);
+      // What a card that is out can look like: nothing there, and no error.
+      final aside = directory.renameSync('${directory.path}-aside');
+      Directory(directory.path).createSync();
+
+      await controller.resume();
+      expect(controller.runState, FolderSyncRunState.failing);
+
+      Directory(directory.path).deleteSync();
+      aside.renameSync(directory.path);
+      await controller.scanNow();
+      expect(controller.runState, FolderSyncRunState.running);
+    });
+
+    test('a later scan finds a folder that stopped answering, and the one that finds it again',
+        () async {
+      final controller = await turnedOn();
+      platform.unreachable = true;
+
+      await controller.scanNow();
+      expect(controller.runState, FolderSyncRunState.failing);
+
+      platform.unreachable = false;
+      await controller.scanNow();
+      expect(controller.runState, FolderSyncRunState.running);
+    });
+
+    test('one paired device that cannot be read is enough to be failing', () async {
+      const peer = '7c1d9a52-3e0b-4f6a-8d21-94b0c5e7f1a3';
+      final controller = await turnedOn();
+      final binding = (await controller.activeBinding())!;
+      await syncDb.into(syncDb.folderPeers).insert(
+            FolderPeersCompanion.insert(
+              folderId: binding.folderId,
+              memberId: peer,
+              signPublicKey: Uint8List(32),
+              deviceLabel: 'Tablet',
+              pairedAtMs: 0,
+              cursorSegment: firstSegmentNumber,
+              cursorOffsetBytes: 0,
+              headAuthorSeq: 0,
+            ),
+          );
+      platform.unreadablePrefix = '$opsDirectoryName/$peer';
+
+      await controller.scanNow();
+      expect(controller.runState, FolderSyncRunState.failing);
+
+      platform.unreadablePrefix = null;
+      await controller.scanNow();
+      expect(controller.runState, FolderSyncRunState.running);
+    });
+
+    test('a change that cannot be written is failing at once', () async {
+      final controller = await turnedOn();
+      platform.appendsRefused = true;
+
+      await addOutcome(_outcomeA, 'Stuck');
+      expect(controller.runState, FolderSyncRunState.failing);
+
+      platform.appendsRefused = false;
+      await controller.scanNow();
+      expect(controller.runState, FolderSyncRunState.running);
+    });
+
+    test('a turn-on whose first write fails leaves it failing', () async {
+      await addOutcome(_outcomeA, 'Before');
+      final controller = await container.read(folderSyncControllerProvider.future);
+      platform.appendsRefused = true;
+
+      await expectLater(turnOn(controller), throwsA(anything));
+
+      expect(await bindingActive(), isTrue);
+      expect(controller.runState, FolderSyncRunState.failing);
+    });
+
+    test('a turn-off that could not save the binding as off leaves it failing', () async {
+      final controller = await turnedOn();
+      await syncDb.customStatement(
+          'CREATE TRIGGER binding_kept BEFORE UPDATE OF is_active ON folder_sync_bindings '
+          "WHEN NEW.is_active = 0 BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+
+      await expectLater(controller.turnOff(), throwsA(anything));
+
+      expect(controller.runState, FolderSyncRunState.failing);
+    });
+
+    test('turned off while it is starting, it ends as not running', () async {
+      final controller = await turnedOn();
+
+      final resuming = controller.resume();
+      final turningOff = controller.turnOff();
+      await resuming;
+      await turningOff;
+
+      expect(controller.runState, FolderSyncRunState.notRunning);
+    });
+
+    test('a listener added before a failing launch sees every step of it', () async {
+      await turnedOn();
+      await addOutcome(_outcomeA, 'One');
+      // The next launch: a new controller, with nothing attached.
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+      container.invalidate(folderSyncControllerProvider);
+      final relaunched = await container.read(folderSyncControllerProvider.future);
+      final states = record(relaunched);
+      platform.unreachable = true;
+
+      await expectLater(relaunched.resume(), throwsA(anything));
+      await pumpEventQueue();
+
+      expect(states, [
+        FolderSyncRunState.notRunning,
+        FolderSyncRunState.starting,
+        FolderSyncRunState.failing,
+      ]);
     });
   });
 
