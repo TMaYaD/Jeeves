@@ -25,7 +25,6 @@ import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_lifecycle.dart';
 import 'package:jeeves/sync/sync_stack.dart';
 import 'package:jeeves/sync/workspace_key_store.dart';
-import 'package:uuid/uuid.dart';
 
 /// Where `infra/ci/sync-server.sh` puts the server, and where a debug build of
 /// the app looks for it.
@@ -142,15 +141,11 @@ class HeadlessDevice {
     }
   }
 
-  /// Puts a Capture in the Inbox.
-  ///
-  /// With an id of its own, unlike the quick-add field: a Capture inserted
-  /// without one is never sent (GitHub #1597), and this device stands for
-  /// syncing, not for typing.
+  /// Puts a Capture in the Inbox, inserted the way quick-add inserts one:
+  /// without an id of its own.
   Future<void> addCapture(String title) async {
     final now = DateTime.now();
     await _domain.captureDao.insertCapture(CapturesCompanion(
-      id: Value(const Uuid().v4()),
       title: Value(title),
       captureSource: const Value('manual'),
       userId: Value(_userId),
