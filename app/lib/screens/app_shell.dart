@@ -1,5 +1,5 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -12,7 +12,9 @@ import '../providers/sync_status_provider.dart';
 import '../providers/tags_provider.dart';
 import '../widgets/app_title_bar/app_title_bar.dart';
 import '../widgets/capture/capture_action.dart';
+import '../widgets/capture/capture_sheet.dart';
 import '../widgets/jeeves_logo.dart';
+import '../widgets/list_commands.dart';
 import '../widgets/nudge_banner.dart';
 import 'common/filtered_scaffold.dart';
 import 'inbox/clarify_inbox_flow_screen.dart';
@@ -76,18 +78,13 @@ bool isFilteredShellRoute(String location) =>
     filteredShellRoutes.contains(location) ||
     sublistIdFromLocation(location) != null;
 
-/// Intent dispatched by the search keyboard shortcut (Ctrl+K or /).
-class _SearchIntent extends Intent {
-  const _SearchIntent();
-}
-
 /// Persistent scaffold with a collapsible left drawer navigation.
 ///
 /// The [child] is rendered in the body; routes inside the [ShellRoute]
 /// automatically replace the body while keeping the drawer state consistent.
 ///
-/// Registers a global keyboard shortcut (Ctrl+K or /) that opens the search
-/// screen from any GTD list view.
+/// [ListCommandsHost] listens for the list-screen keys — Search and Capture —
+/// wherever the focus is, so they work from every list view.
 class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.child});
 
@@ -212,52 +209,39 @@ class AppShell extends ConsumerWidget {
     // The Folder's own action joins the shell's, never replaces it.
     final pageActions = [...projectPageActions, ...otherPageActions];
 
-    return Shortcuts(
-      shortcuts: {
-        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyK):
-            const _SearchIntent(),
-        // CharacterActivator is layout-agnostic: it binds to the '/' character
-        // regardless of where it sits on the user's keyboard, unlike
-        // LogicalKeyboardKey.slash which is position-based on QWERTY.
-        const CharacterActivator('/'): const _SearchIntent(),
-      },
-      child: Actions(
-        actions: {
-          _SearchIntent: CallbackAction<_SearchIntent>(
-            onInvoke: (_) {
-              context.push('/search');
-              return null;
-            },
-          ),
-        },
-        child: FilteredScaffold(
-          filtered: isFiltered,
-          drawer: const CustomDrawer(),
-          appBarBuilder: (filter) => AppTitleBar(
-            title: title,
-            badge: badge,
-            pageActions: pageActions,
-            leading: AppTitleBarLeading.drawer,
-            // Capture is pinned on every shell route except the Inbox, whose
-            // QuickAddBar already serves capture — a second affordance would be
-            // redundant (owner ruling, #458). Mirrors the badge/pageActions
-            // top-down pattern: the bar stays a pure function of route state.
-            pinnedAction: location == '/inbox' ? null : captureAction(context),
-            // The pinned filter slot, right of capture, on the routes the
-            // sidebar filters narrow.
-            filter: filter,
-          ),
-          bodyBuilder: (context, activeFilterBar) => Column(
-            children: [
-              // The Now screen carries its nudge in the Today's Tasks empty
-              // state instead of a Banner.
-              if (location != '/focus') const NudgeBanner(),
-              // The strip names the filters narrowing the route's list; the
-              // routes that are not filtered get no strip at all.
-              activeFilterBar,
-              Expanded(child: child),
-            ],
-          ),
+    return ListCommandsHost(
+      // `/search` sits outside the shell, so it covers the list screen and
+      // takes the commands with it; Capture's sheet stands on the root
+      // navigator for the same reason.
+      openSearch: () => context.push('/search'),
+      openCapture: () => showCaptureSheet(context),
+      child: FilteredScaffold(
+        filtered: isFiltered,
+        drawer: const CustomDrawer(),
+        appBarBuilder: (filter) => AppTitleBar(
+          title: title,
+          badge: badge,
+          pageActions: pageActions,
+          leading: AppTitleBarLeading.drawer,
+          // Capture is pinned on every shell route except the Inbox, whose
+          // QuickAddBar already serves capture — a second affordance would be
+          // redundant (owner ruling, #458). Mirrors the badge/pageActions
+          // top-down pattern: the bar stays a pure function of route state.
+          pinnedAction: location == '/inbox' ? null : captureAction(context),
+          // The pinned filter slot, right of capture, on the routes the
+          // sidebar filters narrow.
+          filter: filter,
+        ),
+        bodyBuilder: (context, activeFilterBar) => Column(
+          children: [
+            // The Now screen carries its nudge in the Today's Tasks empty
+            // state instead of a Banner.
+            if (location != '/focus') const NudgeBanner(),
+            // The strip names the filters narrowing the route's list; the
+            // routes that are not filtered get no strip at all.
+            activeFilterBar,
+            Expanded(child: child),
+          ],
         ),
       ),
     );
@@ -318,9 +302,10 @@ class CustomDrawer extends ConsumerWidget {
                   color: Color(0xFF374151),
                 ),
               ),
-              trailing: const Text(
-                'Ctrl+K',
-                style: TextStyle(
+              trailing: Text(
+                listShortcutKeysFor(defaultTargetPlatform, isWeb: kIsWeb)
+                    .drawerHint,
+                style: const TextStyle(
                   fontSize: 11,
                   color: Color(0xFF9CA3AF),
                 ),
