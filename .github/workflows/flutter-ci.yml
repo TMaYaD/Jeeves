@@ -111,6 +111,7 @@ jobs:
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
               - 'app/lib/widgets/mac_menu_bar.dart'
+              - 'app/lib/widgets/list_commands.dart'
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
               - 'Makefile'

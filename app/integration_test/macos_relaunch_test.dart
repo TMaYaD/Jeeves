@@ -12,6 +12,9 @@ void main() {
       (tester) async {
     await waitFor(tester, titleBar('Inbox'));
     await waitFor(tester, find.text(capture));
+    // What the menu-bar check captured with ⌘N and with File → New Capture.
+    await waitFor(tester, find.text(shortcutCapture));
+    await waitFor(tester, find.text(menuCapture));
     expect(find.byKey(const Key('onboarding_card')), findsNothing);
     expect(find.text('Start fresh'), findsNothing);
 
