@@ -318,25 +318,27 @@ void main() {
     test('a close that rolls back writes no Disposition', () async {
       await seedOutcome(_plan);
       await seedOutcome('Y');
-      // No Action and no title: the typed minutes have nowhere to go.
-      await db.todoDao.insertOutcome(
-        id: 'Z',
-        title: '',
-        userId: _userId,
-        now: _t0,
-      );
       final sessionId = await openSession();
       await syncedPlanRow('Y', sessionId);
       final opsBefore = capture.recorded.length;
 
+      // The close succeeds and writes Y's fallback `leave`; the outer scope
+      // then fails, so the whole unit of work (including that write) rolls
+      // back. The assertion inside the scope is what makes this a rollback
+      // test: without it the close could refuse before the sweep ran, and Y
+      // would be empty afterwards whatever the sweep does.
+      final forcedRollback = StateError('force rollback');
       await expectLater(
-        db.focusSessionDao.reviewAndCloseSession(
-          sessionId: sessionId,
-          dispositions: const {_plan: 'rollover'},
-          offPlanLoggedMinutes: const {'Z': 30},
-          now: _close,
-        ),
-        throwsA(isA<ManualTimeLogRefused>()),
+        db.capturing(() async {
+          await db.focusSessionDao.reviewAndCloseSession(
+            sessionId: sessionId,
+            dispositions: const {_plan: 'rollover'},
+            now: _close,
+          );
+          expect(await planDisposition(sessionId, 'Y'), 'leave');
+          throw forcedRollback;
+        }),
+        throwsA(same(forcedRollback)),
       );
 
       expect(await planDisposition(sessionId, 'Y'), isNull);
