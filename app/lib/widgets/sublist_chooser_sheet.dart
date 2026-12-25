@@ -58,13 +58,15 @@ Future<SublistChoice?> showSublistChooser(
 /// Asks which Sublist Outcomes going to Someday/Maybe should wait in.
 ///
 /// - null: the user dismissed the chooser, or chose a Sublist that has since
-///   gone (reported through [messenger]). The caller writes nothing.
+///   gone (reported through [messenger]), or the chooser could not open
+///   because the asking surface had closed or another sheet was over it. The
+///   caller writes nothing: which Sublist was never answered.
 /// - `(sublist: null)`: no Sublist exists, so nothing was asked. Route to
 ///   Someday without a Sublist; membership is left alone.
 /// - `(sublist: choice)`: the user chose. Pass it to the routing write.
 ///
-/// Either answer is a whole verdict: write it even if the asking surface has
-/// closed meanwhile, as it can while the Sublists are being read.
+/// Either non-null answer is a whole verdict: write it even if the asking
+/// surface has closed meanwhile, as it can while the Sublists are being read.
 ///
 /// [outcomeId] preselects that Outcome's current Sublist; a Capture passes
 /// none. Bulk passes `markCurrent: false`, see [showSublistChooser].

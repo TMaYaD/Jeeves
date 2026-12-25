@@ -16,6 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/tag_dao.dart' show sublistTagType;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
+import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/widgets/task_status_row.dart';
 
 import '../helpers/settle.dart';
@@ -77,8 +79,12 @@ Future<void> _openMenuAndTap(
 void main() {
   setUpAll(configureSqliteForTests);
 
+  late RecordingDomainOpCapture capture;
   late GtdDatabase db;
-  setUp(() => db = GtdDatabase(NativeDatabase.memory()));
+  setUp(() {
+    capture = RecordingDomainOpCapture();
+    db = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
+  });
   tearDown(() async => db.close());
 
   testWidgets('Someday files the Outcome in the chosen Sublist',
@@ -136,6 +142,12 @@ void main() {
     expect(find.text('Set Status'), findsOneWidget);
     expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
     expect(await _sublistOf(db), isNull);
+
+    // The dismissed question can be asked again.
+    await tester.tap(find.text('Someday'));
+    await tester.pumpAndSettle();
+    await drainRealAsync(tester);
+    expect(find.text('Move to Sublist'), findsOneWidget);
   });
 
   testWidgets('Restore to Someday/Maybe asks, with the old Sublist preselected',
@@ -224,6 +236,58 @@ void main() {
     expect(find.byType(TaskStatusRow), findsOneWidget);
   });
 
+  testWidgets(
+      'closing the menu before the chooser can open writes nothing',
+      (tester) async {
+    final todo = await _insertOutcome(db);
+    await _insertSublist(db);
+    await openMenuOnPushedScreen(tester, todo);
+    capture.clear();
+
+    final release = Completer<void>();
+    final holder = db.uncapturedTransaction(() => release.future);
+    await tester.tap(find.text('Someday'));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    release.complete();
+    await holder;
+    await drainRealAsync(tester);
+    await tester.pumpAndSettle();
+
+    // Which Sublist was never answered, so there is no verdict to write.
+    expect(find.text('Move to Sublist'), findsNothing);
+    expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
+    expect(capture.forCollection(todosCollection), isEmpty);
+    expect(find.byType(TaskStatusRow), findsOneWidget);
+  });
+
+  testWidgets('Done tapped in a reopened menu wins over a pending Someday',
+      (tester) async {
+    final todo = await _insertOutcome(db);
+    await openMenuOnPushedScreen(tester, todo);
+
+    final release = Completer<void>();
+    final holder = db.uncapturedTransaction(() => release.future);
+    await tester.tap(find.text('Someday'));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('status_pill')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    release.complete();
+    await holder;
+    await drainRealAsync(tester);
+    await tester.pumpAndSettle();
+
+    final outcome = await db.todoDao.getTodo('o1');
+    expect(outcome?.intent, 'next');
+    expect(outcome?.doneAt, isNotNull);
+    expect(find.byType(TaskStatusRow), findsOneWidget);
+  });
+
   // Done leaves the Intent as it was, so it is the case that comparing the
   // Intent before and after the read would miss.
   for (final later in ['Trash', 'Done']) {
@@ -251,10 +315,11 @@ void main() {
     });
   }
 
-  testWidgets('a second tap on Someday with no Sublist closes only the menu',
+  testWidgets('a second tap on Someday with no Sublist writes once',
       (tester) async {
     final todo = await _insertOutcome(db);
     await openMenuOnPushedScreen(tester, todo);
+    capture.clear();
 
     // Hold the database, so both taps are still reading the Sublists when the
     // first of them closes the menu.
@@ -268,6 +333,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect((await db.todoDao.getTodo('o1'))?.intent, 'maybe');
+    expect(capture.forCollection(todosCollection), hasLength(1));
+    // Only the menu closed, not the screen under it.
     expect(find.byType(TaskStatusRow), findsOneWidget);
   });
 }

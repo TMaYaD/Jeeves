@@ -13,7 +13,7 @@ import 'sublist_chooser_sheet.dart';
 /// Derives a human-readable label from the todo's state and person-tags, and
 /// opens a status-menu sheet on tap that lets the user change the intent or
 /// manage Waiting For assignments.
-class TaskStatusRow extends ConsumerWidget {
+class TaskStatusRow extends ConsumerStatefulWidget {
   const TaskStatusRow({
     super.key,
     required this.todo,
@@ -24,13 +24,23 @@ class TaskStatusRow extends ConsumerWidget {
   final List<Tag> tags;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final personTags = tags.where((t) => t.type == 'person').toList();
+  ConsumerState<TaskStatusRow> createState() => _TaskStatusRowState();
+}
+
+class _TaskStatusRowState extends ConsumerState<TaskStatusRow> {
+  /// Held by the row, so it is counted over every opening of the menu.
+  final _taps = _TileTaps();
+
+  Todo get todo => widget.todo;
+
+  @override
+  Widget build(BuildContext context) {
+    final personTags = widget.tags.where((t) => t.type == 'person').toList();
     final label = _label(personTags);
     final color = _dotColor(personTags);
 
     return GestureDetector(
-      onTap: () => _showStatusMenu(context, ref, personTags),
+      onTap: () => _showStatusMenu(personTags),
       child: Container(
         key: const Key('status_pill'),
         width: double.infinity,
@@ -99,10 +109,9 @@ class TaskStatusRow extends ConsumerWidget {
     return kind.destinationStyle.color;
   }
 
-  void _showStatusMenu(
-      BuildContext context, WidgetRef ref, List<Tag> personTags) {
+  void _showStatusMenu(List<Tag> personTags) {
     // Made here, not in the builder, so a rebuild of the open menu keeps it.
-    final use = _MenuUse();
+    final use = _MenuUse(_taps);
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -115,12 +124,24 @@ class TaskStatusRow extends ConsumerWidget {
   }
 }
 
+/// The tiles tapped in one row's status menu.
+///
+/// The two tiles that lead to Someday/Maybe write only after the Sublists are
+/// read, and the user can meanwhile tap another tile, in this menu or in one
+/// opened again: an earlier choice must not overwrite a later one.
+class _TileTaps {
+  int count = 0;
+}
+
 /// What one opening of the status menu has been used for.
 class _MenuUse {
-  /// Set by every tile but the two that lead to Someday/Maybe. Those write
-  /// only after the Sublists are read, and the menu stays tappable meanwhile:
-  /// a later choice must not be overwritten by the earlier one.
-  bool otherTileTapped = false;
+  _MenuUse(this.taps);
+
+  final _TileTaps taps;
+
+  /// True while a Someday/Maybe tap is being answered, so that a second tap
+  /// neither asks nor writes again.
+  bool askingSomeday = false;
 }
 
 class _StatusMenuSheet extends ConsumerWidget {
@@ -153,22 +174,25 @@ class _StatusMenuSheet extends ConsumerWidget {
 
     // Every other tile leaves the menu through this.
     void closeForOtherTile() {
-      use.otherTileTapped = true;
+      use.taps.count++;
       Navigator.pop(context);
     }
 
     // Someday/Maybe asks for the Sublist over the still-open menu, so a
     // dismissed chooser leaves the user where they were (issue #1521).
     Future<void> routeToSomeday() async {
+      if (use.askingSomeday) return;
+      use.askingSomeday = true;
+      final tap = ++use.taps.count;
       final answer = await askSublistForSomedayWithRef(
         context,
         ref,
         messenger: ScaffoldMessenger.maybeOf(context),
         outcomeId: todo.id,
-      );
+      ).whenComplete(() => use.askingSomeday = false);
       // Nothing is written for a dismissed chooser, or once the user has
-      // tapped another tile.
-      if (answer == null || use.otherTileTapped) return;
+      // tapped a later tile.
+      if (answer == null || tap != use.taps.count) return;
       // Otherwise the answer is a whole verdict: it is written even when the
       // menu has closed meanwhile. Only a menu still on top is popped, so that
       // neither a dismissal nor a second tap takes the screen under it.
