@@ -15,7 +15,11 @@
 3. **Write Unit Tests Third**
    Test pure business logic, utilities and parsers in isolation.
 
-**Only the Mac has on-device tests, and only CI runs them:** nobody here can build or run a Mac app. On changes that can affect the Mac, the macOS App check builds the release app and runs `integration_test/macos_notifications_test.dart` (macOS holds, delivers and withdraws them), `macos_first_launch_test.dart`, [`macos-app-check.sh`](../infra/ci/macos-app-check.sh) (menu bar, ⌘Q, sandbox), `macos_relaunch_test.dart` (the first run's data survived), then [`macos-file-dialogs-check.sh`](../infra/ci/macos-file-dialogs-check.sh) (open and save dialogs). All use the real store: the tests require `JEEVES_DISPOSABLE_STORE=true`, the scripts `CI=true`. On Android, CI only installs each release APK on an emulator and fails unless the app reaches its first screen with no unhandled exception ([`android-start-check.sh`](../infra/ci/android-start-check.sh)); it drives no screens. Other on-device verification is **manual** (§ Manual testing), the vault's `jeeves/folder` channel included. A new tier brings its CI job in the same change ([#713](https://github.com/TMaYaD/Jeeves/issues/713), [#1138](https://github.com/TMaYaD/Jeeves/issues/1138)).
+**Only the Mac has on-device tests, and only CI runs them.** Its macOS App check runs `integration_test/macos_notifications_test.dart` (macOS holds, delivers and withdraws them), `macos_first_launch_test.dart` and `macos_keychain_test.dart`, then [`macos-app-check.sh`](../infra/ci/macos-app-check.sh) (menu bar, ⌘Q, entitlements, sandbox), `macos_relaunch_test.dart` and [`macos-file-dialogs-check.sh`](../infra/ci/macos-file-dialogs-check.sh) (open and save dialogs).
+It ends by syncing with a real server ([`sync-server.sh`](../infra/ci/sync-server.sh)):
+the `live-server` tests, which the ordinary run skips, and [`macos-sync-check.sh`](../infra/ci/macos-sync-check.sh), the real app beside a second device.
+All use real stores:
+the tests require `JEEVES_DISPOSABLE_STORE=true`, the scripts `CI=true`.
 
 ## Core Testing Principles
 
@@ -62,7 +66,7 @@ Why these tiers exist: [#440](https://github.com/TMaYaD/Jeeves/issues/440).
 
 - **Framework**: `flutter_test`; `integration_test` for the Mac only (see the Testing Hierarchy above).
 - **Journey**: `test/integration/`, a real route against a real database, headless, in the ordinary run.
-- **Unit/Widget**: Widget tests and standard Dart unit tests for Riverpod providers and logic.
+- **Unit/Widget**: widget and Dart unit tests for providers and logic.
 - **The store probe opens read-only first.** A read-write open folds an uncheckpointed log into the store, changing the file the gate promises to leave alone; read-write is only the fallback.
 - **Riverpod retries a failed provider unless the failure is an `Error`.** An `Exception` arrives tens of seconds late, and in a widget test never: the test hangs. A failure retrying cannot fix is an `Error`, like `StoreVersionTooNewError`.
 - **A live Drift `watch()` reached from a widget test hangs the test.** Drift's `StreamQueryStore` keeps a pending timer alive and the test binding owns the clock, so `pumpAndSettle` spins until the budget ends it — a timeout failure. Three shapes to avoid:
