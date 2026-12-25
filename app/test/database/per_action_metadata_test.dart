@@ -15,6 +15,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/outcome_filter.dart';
 import 'package:jeeves/models/search_query.dart';
 import '../test_helpers.dart';
 
@@ -267,7 +268,10 @@ void main() {
           ));
 
       final high = await db.searchDao
-          .search(const SearchQuery(text: 'report', energyLevels: {'high'}))
+          .search(const SearchQuery(
+            text: 'report',
+            outcomeFilter: OutcomeFilter(energyLevels: {'high'}),
+          ))
           .first;
       expect(high.map((r) => r.todo!.id), ['o1'],
           reason: 'filter matches the current-Action value');
@@ -275,7 +279,10 @@ void main() {
           reason: 'result hydrates the effective value');
 
       final low = await db.searchDao
-          .search(const SearchQuery(text: 'report', energyLevels: {'low'}))
+          .search(const SearchQuery(
+            text: 'report',
+            outcomeFilter: OutcomeFilter(energyLevels: {'low'}),
+          ))
           .first;
       expect(low, isEmpty,
           reason: 'stale Outcome-column value no longer matches');

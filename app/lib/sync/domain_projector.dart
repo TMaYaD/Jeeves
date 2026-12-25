@@ -116,8 +116,8 @@ class DomainProjector {
   /// merged. Every other caller projects each entity it names. A change a peer
   /// made reaches the domain store through this call alone, and the convergence
   /// passes run on the groups it returns — an entity held back here would be
-  /// written later by the drain, which runs no such pass, so an Outcome a peer
-  /// assigned to a second Project would keep both.
+  /// written later by the drain, which runs only the exclusive-link pass, so an
+  /// Outcome a peer assigned to a second Project would keep both.
   Future<Set<String>> project(
     Iterable<AffectedEntity> affected, {
     bool leaveEntitiesAwaitingMerge = false,

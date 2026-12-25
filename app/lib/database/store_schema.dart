@@ -114,7 +114,7 @@ class LocalStoreVersions {
   StoreRefusalError? get refusal => tooNew ?? unreadable;
 }
 
-/// The two store files' schema versions, in the app documents directory.
+/// The two local stores' schema versions, read where the stores live.
 ///
 /// A file that is not there is reported as absent, and a file that cannot be
 /// read is reported as unreadable: the gate keeps both stores closed on the

@@ -3,9 +3,10 @@
 ///
 /// Each Project link is its own sync entity, so last-write-wins never compares
 /// two of them: the one-Project rule is a convergence pass, and it runs on what
-/// a remote projection changed. The outbox drain projects too, and runs no pass.
-/// So a remote assignment left for the drain to project would leave the Outcome
-/// holding two Projects with nothing outstanding to repair it.
+/// a remote projection changed. The outbox drain projects too, and runs the
+/// exclusive-link pass when it changed a link. So a remote assignment left for
+/// the drain to project is repaired when the drain runs, not by the remote
+/// apply that skipped it.
 @TestOn('!browser')
 library;
 

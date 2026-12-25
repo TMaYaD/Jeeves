@@ -36,11 +36,11 @@ import 'capture/capture_action.dart';
 import 'clarify_card.dart';
 import 'defer_chooser_sheet.dart';
 import 'next_action_dialog.dart';
-import 'person_tag_picker.dart';
 import 'replace_current_action_sheet.dart';
 import 'routing_destination_style.dart';
 import 'sublist_chooser_sheet.dart';
 import 'time_context_sheet.dart';
+import 'waiting_for_picker.dart';
 
 export '../models/routing_kind.dart';
 
@@ -1425,19 +1425,14 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       OutcomeSubject(:final todo, :final stopsActionAtLimitId) =>
         stopsActionAtLimitId != null
             ? null
-            : TimeContext.tryParse(
-                (await _clarification.getCurrentAction(todo.id))?.timeContext,
-              )?.fromDate,
+            : followUpDateOf(await _clarification.getCurrentAction(todo.id)),
       CaptureSubject() => null,
     };
     if (!mounted) return;
-    final picked = await showPersonPicker(
+    final picked = await showWaitingForPicker(
       context,
-      assignedPersonTagIds: assigned,
-      assignedPersonTags: assignedTags,
-      requireSelection: true,
-      offerFollowUp: true,
-      initialFollowUpDate: existingFollowUp,
+      currentPeople: assignedTags,
+      currentFollowUpDate: existingFollowUp,
     );
     if (picked == null || !mounted) return; // user cancelled
     final selected = picked.people;

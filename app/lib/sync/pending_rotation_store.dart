@@ -296,6 +296,8 @@ const IOSOptions _pendingRotationIosOptions = IOSOptions(
 );
 const MacOsOptions _pendingRotationMacOsOptions = MacOsOptions(
   accessibility: KeychainAccessibility.first_unlock_this_device,
+  // The data-protection Keychain needs an entitlement an unsigned build lacks.
+  usesDataProtectionKeychain: false,
 );
 const AndroidOptions _pendingRotationAndroidOptions =
     AndroidOptions(resetOnError: false);

@@ -9,10 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/daos/todo_dao.dart'
-    show StalePersonSelectionException;
+    show FollowUpDateNotApplicableException, StalePersonSelectionException;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 
@@ -385,6 +387,47 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
 
+    test('a batch whose Outcomes are all gone is not refused for its Person',
+        () async {
+      final kim = await db.tagDao.findOrCreateTag('Kim', 'person', _userId);
+      await db.tagDao.deleteTag(kim);
+      capture.clear();
+
+      final landed = await db.todoDao.applyRoutingToOutcomes({'gone'},
+          to: RoutingKind.waitingFor,
+          personTagIds: {kim},
+          userId: _userId,
+          now: _bulkTs);
+
+      expect(landed, isEmpty,
+          reason: 'a batch with nothing left to route writes nothing');
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('a selection too large for one statement still routes what is there',
+        () async {
+      // SQLite refuses a statement that binds more variables than its ceiling,
+      // so the presence check cannot bind a whole large selection at once.
+      await seed(['present']);
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+      final ids = {
+        for (var i = 0; i < 40000; i++) 'gone-$i',
+        'present',
+      };
+
+      final landed = await db.todoDao.applyRoutingToOutcomes(ids,
+          to: RoutingKind.waitingFor,
+          personTagIds: {sam},
+          userId: _userId,
+          now: _bulkTs);
+
+      expect(landed, {'present'});
+      expect(await tagIdsOf('present'), {sam});
+      expect(capture.recorded, isNotEmpty,
+          reason: 'the Outcome that was there is routed');
+    });
+
     test('a failure part-way rolls the whole batch back and authors no ops',
         () async {
       await seed(['a', 'b']);
@@ -401,6 +444,125 @@ void main() {
 
       expect((await row('a')).intent, before.intent);
       expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('a follow-up date lands on the current Action of every Outcome',
+        () async {
+      await seed(['a', 'b']);
+      // 'a' already has a current Action; 'b' is Actionless.
+      await seedCurrentAction(db, outcomeId: 'a', text: 'A', userId: _userId);
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+      final day = DateTime(2026, 7, 30);
+
+      final landed = await db.todoDao.applyRoutingToOutcomes({'a', 'b'},
+          to: RoutingKind.waitingFor,
+          personTagIds: {sam},
+          followUp: FollowUpChange.set(day),
+          userId: _userId,
+          now: _bulkTs);
+
+      expect(landed, {'a', 'b'});
+      for (final id in ['a', 'b']) {
+        final action = await db.actionDao.getCurrentAction(id);
+        expect(action, isNotNull, reason: id);
+        expect(TimeContext.tryParse(action!.timeContext)?.fromDate, day,
+            reason: id);
+      }
+      // The Actionless Outcome minted its Action from its title.
+      expect((await db.actionDao.getCurrentAction('b'))!.actionText, 'b');
+    });
+
+    test('a follow-up date with another destination is refused', () async {
+      await seed(['a']);
+      final before = await row('a');
+      capture.clear();
+
+      await expectLater(
+        db.todoDao.applyRoutingToOutcomes({'a'},
+            to: RoutingKind.maybe,
+            followUp: FollowUpChange.set(DateTime(2026, 7, 30)),
+            userId: _userId,
+            now: _bulkTs),
+        throwsArgumentError,
+      );
+
+      expect((await row('a')).intent, before.intent);
+      expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('a follow-up date no Action can carry refuses the whole batch',
+        () async {
+      await seed(['a', 'b']);
+      // 'a' already has a current Action; 'b' is Actionless and its title is
+      // blank, so there is nothing to mint the Action from.
+      await seedCurrentAction(db, outcomeId: 'a', text: 'A', userId: _userId);
+      await (db.update(db.todos)..where((t) => t.id.equals('b')))
+          .write(const TodosCompanion(title: Value('')));
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+      final before = await row('a');
+      final day = DateTime(2026, 7, 30);
+
+      await expectLater(
+        db.todoDao.applyRoutingToOutcomes({'a', 'b'},
+            to: RoutingKind.waitingFor,
+            personTagIds: {sam},
+            followUp: FollowUpChange.set(day),
+            userId: _userId,
+            now: _bulkTs),
+        throwsA(isA<FollowUpDateNotApplicableException>()),
+      );
+
+      expect((await row('a')).intent, before.intent);
+      expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect(await tagIdsOf('a'), isEmpty);
+      expect(
+          TimeContext.tryParse(
+                  (await db.actionDao.getCurrentAction('a'))!.timeContext)
+              ?.fromDate,
+          isNull,
+          reason: "the date that could land is rolled back with the batch");
+      expect(await db.actionDao.getCurrentAction('b'), isNull);
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('a follow-up removal is refused at the batch boundary', () async {
+      // The bulk sheet opens with no date, so it can only keep what each
+      // Outcome carries or set one date for all of them. Nothing in a batch
+      // shows which Action's date a removal would take off, so the batch route
+      // does not accept one.
+      await seed(['a']);
+      await seedCurrentAction(db, outcomeId: 'a', text: 'A', userId: _userId);
+      final action = (await db.actionDao.getCurrentAction('a'))!;
+      final day = DateTime(2026, 7, 30);
+      await db.actionDao
+          .setTimeContext(action.id, TimeContext.create(fromDate: day));
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+      final before = await row('a');
+
+      await expectLater(
+        db.todoDao.applyRoutingToOutcomes({'a'},
+            to: RoutingKind.waitingFor,
+            personTagIds: {sam},
+            followUp: const FollowUpChange.remove(),
+            userId: _userId,
+            now: _bulkTs),
+        throwsArgumentError,
+      );
+
+      expect((await row('a')).intent, before.intent);
+      expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect(await tagIdsOf('a'), isEmpty);
+      expect(
+          TimeContext.tryParse(
+                  (await db.actionDao.getCurrentAction('a'))!.timeContext)
+              ?.fromDate,
+          day,
+          reason: 'a date nobody in the batch was shown is left alone');
       expect(capture.recorded, isEmpty);
     });
   });

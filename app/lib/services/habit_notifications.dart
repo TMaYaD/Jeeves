@@ -9,7 +9,6 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -32,6 +31,7 @@ import 'due_date_notifications.dart' show dueDateNotificationId;
 import 'notification_ids.dart' show fnv1a32;
 import 'notification_service.dart'
     show NotificationService, notificationServiceProvider;
+import 'platform_features.dart';
 
 /// The payload prefix of a habit notification. Distinct from `outcome:`
 /// (due dates), `nudge:` (Rituals) and `focus` (sprints).
@@ -676,7 +676,8 @@ class HabitNotificationReconciler {
 }
 
 
-/// Null on web, where the notification stack is not initialised.
+/// Null where [localNotificationsSupported] is false: the notification stack is
+/// not initialised there.
 ///
 /// The plan follows the Habit histories, so the notifications follow every
 /// write: a Habit that is checked in, paused, archived, restored or edited
@@ -685,7 +686,7 @@ class HabitNotificationReconciler {
 /// the device's time zone.
 final habitNotificationReconcilerProvider =
     Provider<HabitNotificationReconciler?>((ref) {
-  if (kIsWeb) return null;
+  if (!localNotificationsSupported) return null;
   ref.watch(habitTodayProvider);
   final reconciler = HabitNotificationReconciler(
     notifications: ref.watch(notificationServiceProvider),

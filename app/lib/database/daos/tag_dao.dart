@@ -316,25 +316,26 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
           return;
         }
       }
-      await into(tags).insert(tag, mode: InsertMode.insertOrReplace);
-      if (tag.id.present) {
-        // Creation asserts the full field set, so a peer that has never seen
-        // the entity can build the whole row.
-        final created = await (select(tags)
-              ..where((t) => t.id.equals(tag.id.value)))
-            .getSingleOrNull();
-        if (created != null) {
-          _captureTag(created.id, {
-            'name': created.name,
-            'color': created.color,
-            'type': created.type,
-            'user_id': created.userId,
-            // A new Tag is never removed; the column is asserted so the
-            // creation op carries exactly the codec's columns (#1184).
-            'removed_at': encodeInstant(created.removedAt),
-          });
-        }
-      }
+      // The `id` is chosen here when the caller gives none, so there is always
+      // a row to report to sync.
+      final id = tag.id.present ? tag.id.value : uuid.v4();
+      await into(tags).insert(
+        tag.copyWith(id: Value(id)),
+        mode: InsertMode.insertOrReplace,
+      );
+      // Creation asserts the full field set, so a peer that has never seen the
+      // entity can build the whole row.
+      final created =
+          await (select(tags)..where((t) => t.id.equals(id))).getSingle();
+      _captureTag(created.id, {
+        'name': created.name,
+        'color': created.color,
+        'type': created.type,
+        'user_id': created.userId,
+        // A new Tag is never removed; the column is asserted so the creation
+        // op carries exactly the codec's columns (#1184).
+        'removed_at': encodeInstant(created.removedAt),
+      });
     });
   }
 
@@ -1246,6 +1247,30 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
           .get();
       for (final row in rows) {
         byOutcome[row.todoId] = row.tagId;
+      }
+    }
+    return byOutcome;
+  }
+
+  /// Every Sublist each Outcome in [outcomeIds] is in, for the Outcomes in one
+  /// at least.
+  ///
+  /// An Outcome is in one Sublist, except while a sync repair is pending: two
+  /// Devices can file it under different ones, and both links stand until the
+  /// pass that keeps the later one has run. [sublistOfOutcomes] would report
+  /// whichever came last; this reports them all.
+  Future<Map<String, List<String>>> sublistsOfOutcomes(
+      Set<String> outcomeIds) async {
+    if (outcomeIds.isEmpty) return {};
+    final sublistIds = await _tagIdsOfType(sublistTagType);
+    if (sublistIds.isEmpty) return {};
+    final byOutcome = <String, List<String>>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final rows = await (select(todoTags)
+            ..where((tt) => tt.todoId.isIn(chunk) & tt.tagId.isIn(sublistIds)))
+          .get();
+      for (final row in rows) {
+        byOutcome.putIfAbsent(row.todoId, () => <String>[]).add(row.tagId);
       }
     }
     return byOutcome;

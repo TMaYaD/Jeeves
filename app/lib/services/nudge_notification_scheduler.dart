@@ -24,7 +24,6 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -49,6 +48,7 @@ import '../providers/shutdown_settings_provider.dart';
 import '../providers/system_trust_provider.dart' show weeklyReviewDueAtProvider;
 import '../providers/vacation_provider.dart' show vacationSilencesProvider;
 import 'notification_service.dart';
+import 'platform_features.dart';
 
 /// How many days ahead (today included) one-off alarms are planned.
 const kNudgeNotificationHorizonDays = 7;
@@ -702,10 +702,10 @@ final nudgeNotificationFactsProvider = Provider<NudgeNotificationFacts?>((ref) {
 });
 
 /// Keeps the OS's Ritual notifications equal to the projection of the Nudge
-/// queue. Read once from the app root; there is no cold-start path. A no-op on
-/// web, where the notification stack is not initialised.
+/// queue. Read once from the app root; there is no cold-start path. A no-op where
+/// [localNotificationsSupported] is false.
 final nudgeNotificationSchedulerProvider = Provider<void>((ref) {
-  if (kIsWeb) return;
+  if (!localNotificationsSupported) return;
   final scheduler = NudgeNotificationScheduler(
     ref.watch(notificationServiceProvider),
     clock: ref.read(clockProvider),

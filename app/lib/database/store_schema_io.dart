@@ -2,7 +2,7 @@
 // macOS, Linux, Windows).
 //
 // Selected by the conditional export in store_schema.dart when dart:io is
-// available. All dart:io, path_provider and sqlite3 usage is confined here so
+// available. All dart:io and sqlite3 usage is confined here so
 // the rest of the codebase compiles on web.
 //
 // **The read changes nothing.** It reads `PRAGMA user_version` and closes the
@@ -30,17 +30,17 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../sync/sync_store.dart';
 import 'domain_store.dart';
+import 'local_store_directory.dart';
 import 'store_file_probe.dart';
 
-/// The two store files' probes, in the app documents directory.
+/// The two store files' probes, in [localStoreDirectory].
 Future<({StoreFileProbe domainStore, StoreFileProbe syncStore})>
     readStoreFileProbes() async {
-  final directory = await getApplicationDocumentsDirectory();
+  final directory = await localStoreDirectory();
   return readStoreFileProbesIn(directory.path);
 }
 

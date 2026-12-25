@@ -120,7 +120,13 @@ class AuthService {
     SecureStorage? storage,
   })  : _api = apiService,
         _storage = storage ??
-            const _FlutterSecureStorageAdapter(FlutterSecureStorage()) {
+            const _FlutterSecureStorageAdapter(
+              FlutterSecureStorage(
+                // The data-protection Keychain needs an entitlement an unsigned
+                // macOS build lacks, and the session is read at every launch.
+                mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+              ),
+            ) {
     // Wire up the 401 refresh path after both objects are constructed, avoiding
     // a circular provider dependency.
     //

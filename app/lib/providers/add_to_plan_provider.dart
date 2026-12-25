@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart' show Todo;
 import 'database_provider.dart';
 import 'outcome_filter_provider.dart';
-import 'tag_filter_provider.dart';
 import 'time_context_provider.dart';
 
 /// The Outcomes "Add to Today's Plan" can offer, in two pools and in two
@@ -37,29 +36,28 @@ final addToPlanOffNextPoolProvider =
 /// carries **all** the selected Labels, and passes the energy levels and the
 /// time-estimate ceiling.
 ///
-/// The narrow is taken in the provider body, so the filters are read once per
+/// The query applies [outcomeFilterProvider], so the filters are read once per
 /// change and the stream re-subscribes when they change.
 final addToPlanFilteredNextPoolProvider =
     StreamProvider.autoDispose<List<Todo>>((ref) {
   final followUpDay = ref.watch(followUpDayProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
+  final filter = ref.watch(outcomeFilterProvider);
   return ref
       .watch(databaseProvider)
       .todoDao
-      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
-      .map(narrow);
+      .watchNext(filter: filter, followUpDay: followUpDay);
 });
 
 /// The off-Next pool, narrowed by the same filters as the Next pool.
 final addToPlanFilteredOffNextPoolProvider =
     StreamProvider.autoDispose<List<Todo>>((ref) {
   final followUpDay = ref.watch(followUpDayProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
+  final filter = ref.watch(outcomeFilterProvider);
   return ref
       .watch(databaseProvider)
       .todoDao
-      .watchOffUpNextPlanningCandidates(tagIds: tagIds, followUpDay: followUpDay)
-      .map(narrow);
+      .watchOffUpNextPlanningCandidates(
+        filter: filter,
+        followUpDay: followUpDay,
+      );
 });

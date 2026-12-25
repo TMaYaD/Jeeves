@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 
 import 'calendar_types.dart';
@@ -7,8 +9,9 @@ const MethodChannel calendarChannel = MethodChannel('jeeves/calendar');
 
 /// Reads the Android calendar provider through `CalendarPlugin.kt`.
 ///
-/// No platform branch: every platform with no handler answers with
-/// [MissingPluginException], which means "no calendar here".
+/// Only Android has the handler, so only Android is supported. A call that
+/// finds no handler answers with [MissingPluginException], which means "no
+/// calendar here".
 ///
 /// Nothing is logged. A failure is mapped to a [CalendarReadFailure] and its
 /// message dropped, because a platform error message can carry event fields.
@@ -16,7 +19,7 @@ class _ChannelCalendarSource implements CalendarSource {
   const _ChannelCalendarSource();
 
   @override
-  bool get isSupported => true;
+  bool get isSupported => defaultTargetPlatform == TargetPlatform.android;
 
   @override
   Future<bool> requestPermission() async {

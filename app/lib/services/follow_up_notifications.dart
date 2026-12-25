@@ -10,7 +10,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -20,6 +19,7 @@ import '../providers/database_provider.dart';
 import '../providers/vacation_provider.dart' show vacationSilencesProvider;
 import 'due_date_notifications.dart';
 import 'notification_service.dart';
+import 'platform_features.dart';
 
 /// Local hour of the follow-up date at which the notification fires.
 const kFollowUpNotificationHour = 9;
@@ -123,10 +123,11 @@ Stream<List<OutcomeNotificationCandidate>> followUpNotificationCandidates({
   return controller.stream;
 }
 
-/// Null on web, where the notification stack is not initialised.
+/// Null where [localNotificationsSupported] is false: the notification stack is
+/// not initialised there.
 final followUpNotificationReconcilerProvider =
     Provider<OutcomeNotificationReconciler?>((ref) {
-  if (kIsWeb) return null;
+  if (!localNotificationsSupported) return null;
   final db = ref.watch(databaseProvider);
   final reconciler = OutcomeNotificationReconciler(
     notifications: ref.watch(notificationServiceProvider),

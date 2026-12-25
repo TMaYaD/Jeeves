@@ -43,7 +43,6 @@ import 'nudge_triggers.dart' show lastAnchorBefore;
 import 'outcome_filter_provider.dart';
 import 'shutdown_settings_provider.dart' show shutdownSettingsProvider;
 import 'synced_preferences_provider.dart' show syncedPrefs;
-import 'tag_filter_provider.dart';
 import 'time_context_provider.dart';
 import 'time_gate_provider.dart';
 
@@ -248,8 +247,8 @@ final lastClosedSessionRolloverTasksProvider =
 /// all; tasks with no energy tag are never filtered out.
 ///
 /// The filter sidebar's Labels, energy levels and time-estimate ceiling
-/// narrow the list on top of that: they are applied after the day cut, so
-/// they can only take rows off it, never put a row back.
+/// narrow the list on top of that: the query applies them, so they can only
+/// take rows off it, never put a row back.
 ///
 /// An Outcome whose time opens in the day being planned is in the list, even
 /// when it is not open yet: only one whose time does not open in that day is
@@ -258,9 +257,8 @@ final nextForFocusSessionPlanningProvider =
     StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final planningState = ref.watch(focusSessionPlanningProvider);
-  final tagIds = ref.watch(tagFilterProvider);
+  final filter = ref.watch(outcomeFilterProvider);
   final followUpDay = ref.watch(followUpDayProvider);
-  final narrow = watchOutcomeFilter(ref);
   final reviewed = {
     ...planningState.reviewedTaskIds,
     ...planningState.pendingSelectedTaskIds,
@@ -269,16 +267,13 @@ final nextForFocusSessionPlanningProvider =
   final notOpenOutcomeIds =
       ref.watch(timeGateProvider(TimeGateMode.plannedDay)).notOpenOutcomeIds;
   return db.todoDao
-      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
-      .map((all) {
-    final visible = all
-        .where((t) =>
-            !reviewed.contains(t.id) &&
-            !notOpenOutcomeIds.contains(t.id) &&
-            energyFits(t.energyLevel, dayEnergy))
-        .toList();
-    return narrow(visible);
-  });
+      .watchNext(filter: filter, followUpDay: followUpDay)
+      .map((visible) => visible
+          .where((t) =>
+              !reviewed.contains(t.id) &&
+              !notOpenOutcomeIds.contains(t.id) &&
+              energyFits(t.energyLevel, dayEnergy))
+          .toList());
 });
 
 /// Which list an Outcome offered by the plan-building search came from.
@@ -300,28 +295,24 @@ enum OffUpNextReason {
 typedef OffUpNextCandidate = ({Todo todo, OffUpNextReason reason});
 
 final _offUpNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {
-  final tagIds = ref.watch(tagFilterProvider);
+  final filter = ref.watch(outcomeFilterProvider);
   final followUpDay = ref.watch(followUpDayProvider);
-  final narrow = watchOutcomeFilter(ref);
   return ref
       .watch(databaseProvider)
       .todoDao
       .watchOffUpNextPlanningCandidates(
-        tagIds: tagIds,
+        filter: filter,
         followUpDay: followUpDay,
-      )
-      .map(narrow);
+      );
 });
 
 final _allNextPoolProvider = StreamProvider.autoDispose<List<Todo>>((ref) {
-  final tagIds = ref.watch(tagFilterProvider);
+  final filter = ref.watch(outcomeFilterProvider);
   final followUpDay = ref.watch(followUpDayProvider);
-  final narrow = watchOutcomeFilter(ref);
   return ref
       .watch(databaseProvider)
       .todoDao
-      .watchNext(tagIds: tagIds, followUpDay: followUpDay)
-      .map(narrow);
+      .watchNext(filter: filter, followUpDay: followUpDay);
 });
 
 /// Outcomes the plan-building search can offer that are not in Up Next:
@@ -404,12 +395,11 @@ final skippedNextForFocusSessionPlanningProvider =
     StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
   final planningState = ref.watch(focusSessionPlanningProvider);
-  final tagIds = ref.watch(tagFilterProvider);
-  final narrow = watchOutcomeFilter(ref);
+  final filter = ref.watch(outcomeFilterProvider);
   final skippedIds = planningState.reviewedTaskIds
       .where((id) => !planningState.pendingSelectedTaskIds.contains(id))
       .toList();
-  return db.todoDao.watchTodosById(skippedIds, tagIds: tagIds).map(narrow);
+  return db.todoDao.watchTodosById(skippedIds, filter: filter);
 });
 
 /// How many planning periods an Actionless Outcome stays out of the Task

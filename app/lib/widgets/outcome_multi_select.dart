@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/tag_dao.dart' show sublistTagType;
-import '../database/daos/todo_dao.dart' show StalePersonSelectionException;
+import '../database/daos/todo_dao.dart'
+    show FollowUpDateNotApplicableException, StalePersonSelectionException;
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
 import '../models/sublist_choice.dart';
@@ -14,11 +15,12 @@ import '../providers/task_detail_provider.dart';
 import 'filing_report.dart';
 import 'outcome_attribute_editors.dart';
 import 'outcome_row.dart';
-import 'person_tag_picker.dart';
+import 'person_tag_picker.dart' show PersonPickerResult;
 import 'project_picker.dart';
 import 'routing_destination_style.dart';
 import 'select_all_checkbox.dart';
 import 'sublist_chooser_sheet.dart';
+import 'waiting_for_picker.dart';
 
 /// An [OutcomeRow] that follows the list multi-select convention: out of
 /// selection mode a tap opens the Outcome and a long-press enters the mode with
@@ -337,11 +339,12 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
   );
   if (choice == null || !context.mounted) return;
   final messenger = ScaffoldMessenger.maybeOf(context);
-  Set<String>? people;
+  PersonPickerResult? picked;
   if (choice == RoutingKind.waitingFor) {
-    people = await showPersonTagPicker(context,
-        assignedPersonTagIds: const {}, requireSelection: true);
-    if (people == null) return; // cancelled: nothing is written
+    // The one Waiting For picker: a Person is required, and the follow-up
+    // date is on offer.
+    picked = await showWaitingForPicker(context);
+    if (picked == null) return; // cancelled: nothing is written
     if (!context.mounted) return;
   }
   SublistChoice? sublist;
@@ -366,16 +369,23 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
       // pill reads the chosen status afterwards; the other routes keep them.
       personTagIds: switch (choice) {
         RoutingKind.nextAction => const <String>{},
-        RoutingKind.waitingFor => people,
+        RoutingKind.waitingFor => picked!.people,
         _ => null,
       },
       sublist: sublist,
+      followUp: picked?.followUp,
       userId: userId,
     );
   } on StalePersonSelectionException {
     // Nothing was written; keep the selection so the user can choose again.
     messenger?.showSnackBar(const SnackBar(
         content: Text('That Person no longer exists. Choose again.')));
+    return;
+  } on FollowUpDateNotApplicableException {
+    // Nothing was written; keep the selection so the user can choose again.
+    messenger?.showSnackBar(const SnackBar(
+        content: Text('An Outcome has no Action and no title, so the follow-up '
+            'date cannot be saved. Nothing was changed.')));
     return;
   }
   onDone();

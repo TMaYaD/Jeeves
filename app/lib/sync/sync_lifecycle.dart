@@ -49,7 +49,8 @@
 ///    is set with the report. A transport failure mid-walk propagates, the marker
 ///    stays unset, and the next activation resumes through the diff skip. With the
 ///    marker set, the signed-out upload authors what the device wrote under its own
-///    node id since that pass completed — creates, edits and deletes.
+///    node id since that pass completed — creates, edits and deletes — and then
+///    the unsent Capture upload sends the Captures no op ever created (#1597).
 /// 6. **Start the signal listeners and the debounced outbox flusher.** Without
 ///    step 6 a DAO-authored op would sit in the outbox until the next cold start,
 ///    and "sync starts at enrolment" would name a one-shot upload rather than
@@ -82,6 +83,7 @@ import 'sync_client.dart';
 import 'sync_database.dart';
 import 'sync_stack.dart';
 import 'sync_transport.dart';
+import 'unsent_capture_upload.dart';
 
 /// How long after an authored op the outbox is flushed.
 ///
@@ -414,6 +416,7 @@ class SyncLifecycle {
       await _uploadWhatTheLogLacks(
         gtdClient: gtdClient,
         preferencesClient: preferencesClient,
+        deactivated: deactivated,
       );
     } on Object {
       // `runInitialUpload` propagates a transport failure on purpose — hiding it
@@ -514,6 +517,7 @@ class SyncLifecycle {
   Future<void> _uploadWhatTheLogLacks({
     required SyncClient gtdClient,
     required SyncClient preferencesClient,
+    required bool Function() deactivated,
   }) async {
     final marker = await _markers.read(_stack.userId);
     if (marker != null) {
@@ -522,6 +526,8 @@ class SyncLifecycle {
         preferencesClient: preferencesClient,
         completedAtUtcMs: marker.completedAtUtcMs,
       );
+      await _uploadUnsentCaptures(
+          gtdClient: gtdClient, deactivated: deactivated);
       return;
     }
 
@@ -575,6 +581,36 @@ class SyncLifecycle {
       userId: _stack.userId,
     );
     if (report.authoredOpCount > 0) _scheduleOutboxFlush();
+  }
+
+  /// Captures no op ever created, after this account's initial upload. Without
+  /// the marker there is nothing to do here: the initial upload walks every
+  /// Capture.
+  ///
+  /// It authors through [gtdClient] and not the capture seam, which
+  /// [deactivate] unbinds, so it has to ask [deactivated] itself.
+  Future<void> _uploadUnsentCaptures({
+    required SyncClient gtdClient,
+    required bool Function() deactivated,
+  }) async {
+    final host = _host;
+    if (host == null || deactivated()) return;
+    var foundAny = false;
+    try {
+      await runUnsentCaptureUpload(
+        readUnsentCaptures: () async {
+          final captures = await host.unsentCaptures(userId: _stack.userId);
+          foundAny = captures.isNotEmpty;
+          return captures;
+        },
+        mintClock: host.clockForMember(_stack.identity.memberIdHex).send,
+        gtdClient: gtdClient,
+        isCancelled: deactivated,
+      );
+    } finally {
+      // A pass that throws partway has still queued the Captures before it.
+      if (foundAny && !deactivated()) _scheduleOutboxFlush();
+    }
   }
 
   /// Unfiltered on purpose (#582's rule): a row stranded at `user_id = 'local'`,

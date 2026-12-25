@@ -30,9 +30,12 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../database/gtd_database.dart';
+import '../collection_codecs.dart'
+    show capturesCollection, tagsCollection, todoTagsCollection;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
 import '../hlc.dart';
+import '../initial_upload_plan.dart' show encodeLegacyRow;
 import '../merge_strategy.dart';
 import '../sync_database.dart';
 import '../sync_rejection.dart';
@@ -49,6 +52,11 @@ typedef LocalChangeListener = Future<void> Function(List<Change> changes);
 
 /// How many sequence entries one `deliver` call carries.
 const int deliveryBatchSize = 200;
+
+/// A Capture no op ever created, with the fields that never left this device.
+/// See [SyncHostService.unsentCaptures].
+typedef UnsentCapture =
+    ({String entityId, int createdAtMs, Map<String, Object?> fields});
 
 class SyncHostService implements SyncHost, OutboxDrainer {
   SyncHostService({
@@ -81,6 +89,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
 
   String? _deviceNodeId;
   bool _reconcileRetryRequired = false;
+
+  /// Counts failed drain- or seed-triggered repairs. A remote reconcile that
+  /// started before one failed must not clear [_reconcileRetryRequired] on
+  /// return, or the failure's retry request is lost.
+  int _exclusiveRepairFailureCount = 0;
   Future<void> _drainTail = Future<void>.value();
   final Map<String, SyncPlugin> _plugins = <String, SyncPlugin>{};
   final Map<String, Future<void>> _deliveryTails = <String, Future<void>>{};
@@ -147,7 +160,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       core: _core,
       deviceNodeId: deviceNodeId,
     ).runIfIncomplete();
-    final shared = run.then((_) {});
+    // A walk that ran gave older links their first clock: that is when an
+    // exclusive-link repair skipped for want of one can be made.
+    final shared = run.then((report) async {
+      if (report != null) await _resolveExclusiveLinks();
+    });
     _seeding = shared;
     shared.then((_) {}, onError: (Object _) {
       if (identical(_seeding, shared)) _seeding = null;
@@ -164,9 +181,63 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   Future<void> drain() {
     final run = _drainTail.then((_) => _drainOnce());
     _drainTail = run.then((_) {}, onError: (Object _) {});
-    return run;
+    // The pass runs after the serialised drain, never inside it: its removal
+    // writes through the capture, which drains again, and a drain waiting on
+    // the tail it is part of would never finish.
+    // A drain that projected links and then failed on a later row still owes
+    // the pass: the signal is kept in [_exclusiveRepairPending], and the drain
+    // error is rethrown unchanged after the repair.
+    return run.then<void>((_) => _repairIfPending(), onError: (Object error, StackTrace stack) async {
+      await _repairIfPending();
+      Error.throwWithStackTrace(error, stack);
+    });
   }
 
+  bool _exclusiveRepairPending = false;
+
+  Future<void> _repairIfPending() async {
+    if (!_exclusiveRepairPending) return;
+    _exclusiveRepairPending = false;
+    await _resolveExclusiveLinks();
+  }
+
+  bool _exclusivePassRunning = false;
+  bool _exclusivePassRequested = false;
+
+  /// Leave each Outcome with one Folder and one Sublist, after a write or a
+  /// seeding walk that could have cleared what made the repair skip it: a link
+  /// with no clock yet is merged by a drain and given one by seeding, and
+  /// neither runs the pass on the remote apply that skipped it.
+  ///
+  /// One run at a time. The pass's own removal drains, and that drain asks for
+  /// a run while this one is in flight: the call returns at once and the
+  /// running pass goes round again, so it ends when a round removes nothing.
+  /// A failure is contained — the write it follows has committed — and arms a
+  /// full reconcile on the next remote apply.
+  Future<void> _resolveExclusiveLinks() async {
+    if (_exclusivePassRunning) {
+      _exclusivePassRequested = true;
+      return;
+    }
+    _exclusivePassRunning = true;
+    try {
+      do {
+        _exclusivePassRequested = false;
+        try {
+          await reconciler.resolveMultipleExclusiveLinks();
+        } on Object catch (error) {
+          debugPrint('sync host: exclusive-link repair failed, will retry — $error');
+          _reconcileRetryRequired = true;
+          _exclusiveRepairFailureCount++;
+        }
+      } while (_exclusivePassRequested);
+    } finally {
+      _exclusivePassRunning = false;
+    }
+  }
+
+  /// Asks for the exclusive-link pass through [_exclusiveRepairPending] when
+  /// its projection changed `todo_tags` or `tags`, or may have.
   Future<void> _drainOnce() async {
     final rows = await _domain
         .customSelect('SELECT id, change_id, change_json FROM pending_changes ORDER BY id')
@@ -224,8 +295,15 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // else would hand it to the bridge.
     if (touched.isNotEmpty) {
       try {
-        await projector.project(touched);
+        final groups = await projector.project(touched);
+        if (groups.contains(todoTagsCollection) ||
+            groups.contains(tagsCollection)) {
+          _exclusiveRepairPending = true;
+        }
       } on Object catch (error) {
+        // The projection commits in chunks and a failure returns no groups, so
+        // a link may have landed: ask for the pass, which reads what is there.
+        _exclusiveRepairPending = true;
         storageError ??= error;
       }
     }
@@ -346,14 +424,15 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       final highest = change.highestClock;
       if (highest != null) _clock.receive(highest);
     }
-    if (touched.isNotEmpty) {
+    // An armed retry runs on any apply, even one that merged nothing.
+    if (touched.isNotEmpty || _reconcileRetryRequired) {
       try {
         final groups = await projector.project(touched);
         await _reconcileProjected(groups);
       } on Object catch (error) {
         storageError ??= error;
       }
-      _deliverInBackground();
+      if (touched.isNotEmpty) _deliverInBackground();
     }
     if (storageError != null) throw storageError;
     return refused;
@@ -363,9 +442,12 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// failure and re-arming — the passes detect from durable state, so a retry is
   /// safe (the rule `SyncClient._reconcileProjected` follows).
   Future<void> _reconcileProjected(Set<String> groups) async {
+    final failureCountBefore = _exclusiveRepairFailureCount;
     try {
       await reconciler.reconcile(groups, force: _reconcileRetryRequired);
-      _reconcileRetryRequired = false;
+      if (_exclusiveRepairFailureCount == failureCountBefore) {
+        _reconcileRetryRequired = false;
+      }
     } on Object {
       _reconcileRetryRequired = true;
     }
@@ -770,6 +852,86 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     return changes;
   }
 
+  /// The Captures whose creation was never sent — [userId]'s and the signed-out
+  /// placeholder's — each with only the fields that never left, and [userId] as
+  /// owner.
+  ///
+  /// `created_at` is the test, because only a create writes it: a Capture whose
+  /// `created_at` has no real clock, none at all or the seeder's floor clock, was
+  /// never created anywhere else. A field a later act did send has a real clock
+  /// and is left out. A Capture with a deletion in merge state is left out whole.
+  /// Reads only, apart from the drain.
+  ///
+  /// Only this device's floor clock counts. One under another node id came in
+  /// with a vault or folder sync page: that Capture was not typed here, and it
+  /// is not this pass's to put into the account.
+  Future<List<UnsentCapture>> unsentCaptures({required String userId}) async {
+    // The order of these reads matters: merge what is waiting, read the rows,
+    // then what is waiting again, then the clocks. A Capture typed during the
+    // read is then either not among the rows, or seen as waiting or as clocked,
+    // and is never taken for a stuck one.
+    await drain();
+    final rows = await _domain.customSelect(
+      "SELECT * FROM captures WHERE user_id IN (?, 'local') "
+      'ORDER BY created_at, id',
+      variables: [Variable<String>(userId)],
+    ).get();
+    if (rows.isEmpty) return const [];
+    final awaitingMerge = await projector.entitiesAwaitingMerge();
+    // A wall time of zero is the seeder's floor clock, which no op carries. A
+    // field with any other clock, or with another device's floor, is not sent.
+    final node = _deviceNodeId ?? (await readClockIdentity(_domain)).deviceNodeId;
+    final clockRows = await _sync.customSelect(
+      'SELECT entity_id, field FROM field_clocks '
+      'WHERE collection = ? AND (wall_ms > 0 OR member_id_hex <> ?)',
+      variables: [
+        Variable<String>(capturesCollection),
+        Variable<String>(node),
+      ],
+    ).get();
+    final excludedFields = <String, Set<String>>{};
+    for (final row in clockRows) {
+      (excludedFields[row.read<String>('entity_id')] ??= <String>{})
+          .add(row.read<String>('field'));
+    }
+    final deleted = {
+      for (final row in await _sync.customSelect(
+        'SELECT entity_id FROM row_tombstones WHERE collection = ?',
+        variables: [Variable<String>(capturesCollection)],
+      ).get())
+        row.read<String>('entity_id'),
+    };
+
+    final unsent = <UnsentCapture>[];
+    for (final row in rows) {
+      final entityId = row.read<String>('id');
+      if (awaitingMerge.contains(
+          (collection: capturesCollection, entityId: entityId))) {
+        continue;
+      }
+      final excluded = excludedFields[entityId] ?? const <String>{};
+      if (deleted.contains(entityId) || excluded.contains('created_at')) {
+        continue;
+      }
+      final encoded = encodeLegacyRow(
+        collection: capturesCollection,
+        row: row.data,
+        userId: userId,
+      );
+      if (encoded.unprojectable) continue;
+      unsent.add((
+        entityId: entityId,
+        createdAtMs: DateTime.parse(encoded.fields['created_at']! as String)
+            .millisecondsSinceEpoch,
+        fields: {
+          for (final field in encoded.fields.entries)
+            if (!excluded.contains(field.key)) field.key: field.value,
+        },
+      ));
+    }
+    return unsent;
+  }
+
   /// A view of the device's one clock that stamps [memberIdHex] by default — what
   /// the op-log stack mints its own clocks (certificates, uploads, compaction) from.
   HlcClock clockForMember(String memberIdHex) => _clock.viewFor(memberIdHex);
@@ -838,6 +1000,12 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// Waits for the seeding pass first, so the [snapshot] a plugin reads holds the
   /// whole local dataset. If the pass fails, attaching fails and no cursor is
   /// recorded.
+  ///
+  /// Callers run attach and detach for one plugin id one at a time. A detach that
+  /// arrives while this attach is still waiting for seeding finds nothing to stop,
+  /// and the cursor this attach then records outlives it, holding back pruning.
+  /// `FolderSyncController` and the vault's attachment each queue their lifecycle
+  /// for this reason.
   Future<void> attach(SyncPlugin plugin) async {
     await ensureMergeStateSeeded();
     _plugins[plugin.id] = plugin;

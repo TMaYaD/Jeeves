@@ -315,6 +315,33 @@ void main() {
     });
   }
 
+  testWidgets('Waiting For tapped while the Sublists are read wins over Someday',
+      (tester) async {
+    final todo = await _insertOutcome(db);
+    await openMenuOnPushedScreen(tester, todo);
+
+    final release = Completer<void>();
+    final holder = db.uncapturedTransaction(() => release.future);
+    await tester.tap(find.text('Someday'));
+    await tester.tap(find.text('Waiting For ›'));
+    await tester.pumpAndSettle();
+    release.complete();
+    await holder;
+    await drainRealAsync(tester);
+    await tester.pumpAndSettle();
+
+    // Who the Outcome waits on is still being asked; Someday wrote nothing.
+    expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
+    expect(find.byType(TaskStatusRow), findsOneWidget);
+
+    // Leave the picker, and let its watch on the People wind down.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await drainRealAsync(tester);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a second tap on Someday with no Sublist writes once',
       (tester) async {
     final todo = await _insertOutcome(db);

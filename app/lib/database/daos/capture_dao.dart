@@ -163,20 +163,23 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
 
   // --- Capture writes -------------------------------------------------------
 
+  /// Insert [companion] and return the stored row.
+  ///
+  /// The `id` is chosen here when the caller gives none, so there is always a
+  /// row to report to sync. The row is read back rather than trusted from the
+  /// companion: columns can come from client defaults, and the create assertion
+  /// must carry the full field set a peer will build the row from.
+  Future<Capture> _insertCaptureRow(CapturesCompanion companion) async {
+    final id = companion.id.present ? companion.id.value : uuid.v4();
+    await into(captures).insert(companion.copyWith(id: Value(id)));
+    attachedDatabase.notifyCapturesViewWrite();
+    return (select(captures)..where((c) => c.id.equals(id))).getSingle();
+  }
+
   /// Insert a new Capture (Inbox: `clarified_at` stays NULL).
   Future<void> insertCapture(CapturesCompanion companion) async {
     await attachedDatabase.capturing(() async {
-      await into(captures).insert(companion);
-      attachedDatabase.notifyCapturesViewWrite();
-      // Read back rather than trust the companion: `id` and `created_at` can
-      // come from client defaults, and the create assertion must carry the full
-      // field set a peer will build the row from.
-      final id = companion.id.present ? companion.id.value : null;
-      final row = id == null
-          ? null
-          : await (select(captures)..where((c) => c.id.equals(id)))
-              .getSingleOrNull();
-      if (row == null) return;
+      final row = await _insertCaptureRow(companion);
       attachedDatabase.opCapture.write(
         collection: capturesCollection,
         entityId: row.id,
@@ -214,14 +217,7 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// which is where a Capture starts.
   Future<void> insertPushedCapture(CapturesCompanion companion) async {
     await attachedDatabase.capturing(() async {
-      await into(captures).insert(companion);
-      attachedDatabase.notifyCapturesViewWrite();
-      final id = companion.id.present ? companion.id.value : null;
-      final row = id == null
-          ? null
-          : await (select(captures)..where((c) => c.id.equals(id)))
-              .getSingleOrNull();
-      if (row == null) return;
+      final row = await _insertCaptureRow(companion);
       attachedDatabase.opCapture.write(
         collection: capturesCollection,
         entityId: row.id,

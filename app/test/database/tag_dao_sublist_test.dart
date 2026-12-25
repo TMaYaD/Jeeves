@@ -359,6 +359,25 @@ void main() {
       expect(membership, {'o1': 'books'});
     });
 
+    test('sublistsOfOutcomes reports every Sublist of a contested Outcome',
+        () async {
+      await outcome('o1');
+      await outcome('o2');
+      await outcome('o3');
+      await sublist('books', 'Books to read');
+      await sublist('trips', 'Trips to take');
+      await db.tagDao.assignTag('o1', 'books', _userId);
+      await db.tagDao.assignTag('o1', 'trips', _userId);
+      await db.tagDao.setSublistOfOutcome('o2', _userId, 'books');
+
+      final membership =
+          await db.tagDao.sublistsOfOutcomes({'o1', 'o2', 'o3'});
+
+      expect(membership.keys, unorderedEquals(['o1', 'o2']));
+      expect(membership['o1'], unorderedEquals(['books', 'trips']));
+      expect(membership['o2'], ['books']);
+    });
+
     test('outcomesWithMultipleLinksOfType finds a contested Outcome',
         () async {
       await outcome('o1');

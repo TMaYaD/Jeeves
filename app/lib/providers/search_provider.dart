@@ -8,7 +8,6 @@ import '../models/search_result.dart';
 import 'database_provider.dart';
 import 'outcome_filter_provider.dart';
 import 'synced_preferences_provider.dart';
-import 'tag_filter_provider.dart';
 
 // ---------------------------------------------------------------------------
 // Query state
@@ -45,19 +44,17 @@ final searchResultsProvider =
   // The sidebar filters narrow a search; they do not start one. Whether there
   // is a search at all is the user's own query's business, tested before the
   // Labels, energy levels and ceiling are added — so a Label, an energy level
-  // or a ceiling selected with nothing typed still shows the recent searches rather than a
-  // full list.
+  // or a ceiling selected with nothing typed still shows the recent searches
+  // rather than a full list.
   if (userQuery.isEmpty) return Stream.value([]);
 
   final db = ref.watch(databaseProvider);
 
-  // The Label, energy and time-estimate selections live in the filter providers only. They
-  // are combined with the query here and never copied into
+  // The sidebar's selections come as the one value every filtered list takes.
+  // It is combined with the query here and never copied into
   // searchQueryProvider, so the two cannot drift.
   final query = userQuery.copyWith(
-    tagIds: ref.watch(tagFilterProvider),
-    energyLevels: ref.watch(energyFilterProvider),
-    timeEstimateMaxMinutes: ref.watch(timeEstimateCeilingMinutesProvider),
+    outcomeFilter: ref.watch(outcomeFilterProvider),
   );
 
   return db.searchDao.search(query).map((hits) {
@@ -89,12 +86,10 @@ final hiddenDoneMatchCountProvider =
 
   final db = ref.watch(databaseProvider);
 
-  // The count is under the same Labels, energy levels and ceiling as the results, so
-  // the hint never promises rows that Include Done then hides.
+  // The count is under the same Labels, energy levels and ceiling as the
+  // results, so the hint never promises rows that Include Done then hides.
   final query = userQuery.copyWith(
-    tagIds: ref.watch(tagFilterProvider),
-    energyLevels: ref.watch(energyFilterProvider),
-    timeEstimateMaxMinutes: ref.watch(timeEstimateCeilingMinutesProvider),
+    outcomeFilter: ref.watch(outcomeFilterProvider),
   );
 
   return db.searchDao.countDoneOnlyMatches(query);

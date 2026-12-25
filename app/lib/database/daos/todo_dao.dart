@@ -6,11 +6,13 @@ import 'package:drift/drift.dart';
 import '../../models/estimate_accuracy.dart';
 import '../../models/follow_up_change.dart';
 import '../../models/intent.dart';
+import '../../models/outcome_filter.dart';
 import '../../models/outcome_priority.dart';
 import '../../models/outcome_title_match.dart';
 import '../../models/time_choice.dart';
 import '../../models/time_context.dart';
 import '../../models/routing_kind.dart';
+import '../../models/shown_follow_up.dart';
 import '../../models/sublist_choice.dart';
 import '../../sync/collection_codecs.dart';
 import '../gtd_database.dart';
@@ -162,6 +164,25 @@ String nextPersonArmSql(String outcome) => '''
       AND (${_readableTimeContextFromSql('fu.time_context')}) <= ?
   )
 )''';
+
+/// The SQL a query interpolates to apply an [OutcomeFilter].
+///
+/// Every value is a bound variable, never text in the SQL, and
+/// [variables] are in the order the `?` placeholders appear in [condition].
+class OutcomeFilterSql {
+  const OutcomeFilterSql({required this.condition, required this.variables});
+
+  /// The filter's active conditions, each in parentheses and joined by
+  /// ` AND `; empty when the filter narrows nothing.
+  final String condition;
+
+  /// The bound values for [condition]'s placeholders, in their order.
+  final List<Variable<Object>> variables;
+
+  /// [condition] as a `WHERE` tail a query can interpolate unconditionally:
+  /// `AND … `, or nothing at all when the filter narrows nothing.
+  String get andCondition => condition.isEmpty ? '' : 'AND $condition ';
+}
 
 @DriftAccessor(tables: [Todos, Tags, TodoTags, Actions])
 class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
@@ -329,6 +350,58 @@ class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
       '$t.capture_source, $t.location_id, $t.user_id, $t.last_clarified_at, '
       '$t.last_next_action_completion_at';
 
+  /// The SQL that applies [filter] to a query over `todos`: the Labels, the
+  /// energy levels and the time-estimate ceiling, in that order.
+  ///
+  /// One fragment for every filtered list and Search, so the sidebar's filters
+  /// mean the same thing everywhere:
+  ///
+  /// * Labels are AND — the `COUNT(DISTINCT tag_id) = n` shape requires every
+  ///   selected Label.
+  /// * Energy levels are OR — an Outcome matches any selected level, and one
+  ///   with no energy matches none.
+  /// * The ceiling passes an estimate at or under it. An estimate of NULL
+  ///   compares to nothing, so an unestimated Outcome drops out while a
+  ///   ceiling is set.
+  ///
+  /// Energy and estimate are the effective values the projection reads: the
+  /// current Action's, or the Outcome's own when it has none
+  /// ([effectiveEnergyLevelSql], [effectiveTimeEstimateSql]).
+  ///
+  /// The conditions name `todos`, so the fragment needs a query over `todos`
+  /// around it. Its placeholders come after the enclosing query's own, so it
+  /// goes last in the `WHERE` and its variables last in the variable list.
+  static OutcomeFilterSql outcomeFilterSql(OutcomeFilter filter) {
+    final conditions = <String>[];
+    final variables = <Variable<Object>>[];
+    if (filter.labelTagIds.isNotEmpty) {
+      final labelTagIds = filter.labelTagIds;
+      final placeholders = List.filled(labelTagIds.length, '?').join(', ');
+      conditions.add(
+        '((SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
+        'WHERE todo_id = todos.id '
+        'AND tag_id IN ($placeholders)) = ${labelTagIds.length})',
+      );
+      variables.addAll(labelTagIds.map((id) => Variable<String>(id)));
+    }
+    if (filter.energyLevels.isNotEmpty) {
+      final energyLevels = filter.energyLevels;
+      final placeholders = List.filled(energyLevels.length, '?').join(', ');
+      conditions
+          .add("(${effectiveEnergyLevelSql('todos')} IN ($placeholders))");
+      variables.addAll(energyLevels.map((level) => Variable<String>(level)));
+    }
+    final ceilingMinutes = filter.timeEstimateCeilingMinutes;
+    if (ceilingMinutes != null) {
+      conditions.add("(${effectiveTimeEstimateSql('todos')} <= ?)");
+      variables.add(Variable<int>(ceilingMinutes));
+    }
+    return OutcomeFilterSql(
+      condition: conditions.join(' AND '),
+      variables: variables,
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Single-todo helpers
   // ---------------------------------------------------------------------------
@@ -375,86 +448,53 @@ EXISTS (
   WHERE actions.outcome_id = todos.id AND actions.role = 'current'
 )''';
 
-  /// SQL fragment for "the Outcome carries **all** of these Labels".
-  ///
-  /// The `COUNT(DISTINCT tag_id) = n` shape over `todo_tags` is the single
-  /// source of truth for AND semantics: the Outcome must carry every tag in
-  /// [tagIds], not one of them. An empty set yields '', so a caller can
-  /// interpolate the fragment unconditionally.
-  ///
-  /// The clause names `todos.id`, so it needs a `FROM todos` query around it,
-  /// and its placeholders come after that query's own variables.
-  static String _carriesAllTagsSql(Set<String> tagIds) {
-    if (tagIds.isEmpty) return '';
-    final placeholders = List.filled(tagIds.length, '?').join(', ');
-    return 'AND (SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
-        'WHERE todo_id = todos.id '
-        'AND tag_id IN ($placeholders)) = ${tagIds.length} ';
-  }
-
   /// Stream of non-done todos filtered by [intent] and, optionally,
-  /// by an AND-set of [tagIds].
+  /// by [filter] and by Next's PersonBlocker arm.
   ///
-  /// The tag-filter shape (`COUNT(DISTINCT tag_id) = n` over `todo_tags`) is
-  /// the single source of truth for "all of these tags" semantics. Callers
-  /// like [watchNext] and [watchSomedayMaybe] vary only by [intent]; if the
-  /// filter ever needs to change (ANY-of-tags, null-handling on the join, …)
-  /// the change happens here, once.
+  /// [filter] is applied by [outcomeFilterSql], the single source of truth for
+  /// what the sidebar's selections mean; [OutcomeFilter.none] narrows nothing.
+  /// Callers like [watchNext] and [watchSomedayMaybe] vary only by [intent].
   ///
   /// When [nextFollowUpDay] is given the query also applies Next's
   /// PersonBlocker arm ([nextPersonArmSql]): the Outcome is on Next only when
   /// it waits on no Person or its **Follow-up** is due on that day. The day
-  /// binds one variable, after the intent and tag variables.
+  /// binds one variable, after the intent variable and before the filter's.
   /// Null by default so other lists (Someday/Maybe, …) keep their semantics.
   ///
-  /// Watches `todos` always and `todo_tags` when a tag filter is supplied, so
-  /// the stream re-emits when either side changes. The PersonBlocker arm also
-  /// reads `tags` (for `tg.type = 'person'`) and `actions` (for the current
-  /// Action); both are added to `readsFrom` when active, so an Action written
-  /// here or synced in from another device re-emits the list.
-  Stream<List<Todo>> _watchByIntentAndTags({
+  /// Watches `todos` and `actions` always and `todo_tags` when a Label filter
+  /// or the PersonBlocker arm is active, so the stream re-emits when either
+  /// side changes. The arm also reads `tags` (for `tg.type = 'person'`) and
+  /// `actions` (for the current Action), so an Action written here or synced
+  /// in from another device re-emits the list.
+  Stream<List<Todo>> _watchByIntent({
     required Intent intent,
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
     DateTime? nextFollowUpDay,
   }) {
-    final intentVar = Variable(intent.value);
+    final filterSql = outcomeFilterSql(filter);
     final extraWhere = nextFollowUpDay == null
         ? ''
         : ' AND ${nextPersonArmSql('todos')}';
     final followUpVar = nextFollowUpDay == null
         ? null
         : Variable<String>(TimeContext.dateKey(nextFollowUpDay));
-    if (tagIds.isEmpty) {
-      return customSelect(
-        'SELECT ${todoProjectionSql('todos')} FROM todos '
-        'WHERE done_at IS NULL AND intent = ?'
-        '$extraWhere '
-        'ORDER BY created_at',
-        variables: [intentVar, ?followUpVar],
-        readsFrom: nextFollowUpDay == null
-            ? {todos, actions}
-            : {todos, todoTags, tags, actions},
-      ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
-    }
-    final n = tagIds.length;
-    final placeholders = List.filled(n, '?').join(', ');
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
-      'WHERE todos.done_at IS NULL '
-      'AND todos.intent = ? '
-      'AND (SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
-      '     WHERE todo_id = todos.id '
-      '       AND tag_id IN ($placeholders)) = $n'
+      'WHERE todos.done_at IS NULL AND todos.intent = ?'
       '$extraWhere '
+      '${filterSql.andCondition}'
       'ORDER BY todos.created_at',
       variables: [
-        intentVar,
-        ...tagIds.map(Variable.new),
+        Variable(intent.value),
         ?followUpVar,
+        ...filterSql.variables,
       ],
-      readsFrom: nextFollowUpDay == null
-          ? {todos, todoTags, actions}
-          : {todos, todoTags, tags, actions},
+      readsFrom: {
+        todos,
+        actions,
+        if (nextFollowUpDay != null || filter.labelTagIds.isNotEmpty) todoTags,
+        if (nextFollowUpDay != null) tags,
+      },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -473,26 +513,26 @@ EXISTS (
   /// Inbox Captures are not Outcomes and never appear here.
   ///
   /// [followUpDay] is the local day the Follow-up is due on; it defaults to
-  /// today. The day binds the first variable, before the tag variables.
+  /// today. The day binds the first variable, before the filter's.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** of those
-  /// Labels are offered (AND semantics), the same rule every other filtered
-  /// list follows.
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on every other filtered list.
   Stream<List<Todo>> watchOffUpNextPlanningCandidates({
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
     DateTime? followUpDay,
   }) {
     final day = followUpDay ?? localToday();
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE done_at IS NULL AND ("
       "intent = 'maybe' OR "
       "(intent = 'next' AND NOT ${nextPersonArmSql('todos')})) "
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY created_at',
       variables: [
         Variable<String>(TimeContext.dateKey(day)),
-        ...tagIds.map(Variable.new),
+        ...filterSql.variables,
       ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
@@ -516,16 +556,15 @@ EXISTS (
   /// [followUpDay] is the local day the Follow-up is due on; it defaults to
   /// today, so a plain read answers for the user's current day.
   ///
-  /// When [tagIds] is non-empty only todos carrying **all** specified
-  /// tags are returned (AND semantics); the PersonBlocker arm applies under
-  /// tag-filtering too.
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql]; the PersonBlocker arm applies under filtering too.
   Stream<List<Todo>> watchNext({
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
     DateTime? followUpDay,
   }) {
-    return _watchByIntentAndTags(
+    return _watchByIntent(
       intent: Intent.next,
-      tagIds: tagIds,
+      filter: filter,
       nextFollowUpDay: followUpDay ?? localToday(),
     );
   }
@@ -557,12 +596,13 @@ EXISTS (
   /// can mark the ones already there and name the Folder a confirm would move
   /// the Outcome out of.
   ///
-  /// [labelTagIds] narrows the list with the same AND semantics as every
-  /// other filtered list.
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on every other filtered list.
   Stream<List<BulkAddCandidate>> watchBulkAddCandidates(
     String targetTagId, {
-    Set<String> labelTagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
   }) {
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')}, '
       "(SELECT pt.tag_id FROM todo_tags pt "
@@ -578,9 +618,9 @@ EXISTS (
       'FROM todos '
       'WHERE done_at IS NULL '
       "AND intent IN ('next', 'maybe') "
-      '${_carriesAllTagsSql(labelTagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY created_at',
-      variables: [Variable(targetTagId), ...labelTagIds.map(Variable.new)],
+      variables: [Variable(targetTagId), ...filterSql.variables],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows
         .map((row) => BulkAddCandidate(
@@ -621,46 +661,29 @@ EXISTS (
   /// Stream of "Waiting For" todos.
   ///
   /// Returns non-done, intent='next' todos that have at least one
-  /// person-typed tag. When [tagIds] is non-empty only todos carrying **all**
-  /// specified (context/filter) tags are returned (AND semantics).
+  /// person-typed tag. [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on every other filtered list.
   ///
-  /// Stays bespoke (rather than wrapping [_watchByIntentAndTags]) because the
+  /// Stays bespoke (rather than wrapping [_watchByIntent]) because the
   /// "at least one person-typed tag" requirement is enforced by a JOIN onto
   /// `tags` filtered by `type='person'` — a JOIN shape the helper does not
-  /// model. The tag-filter `COUNT(DISTINCT)` subquery still mirrors the
-  /// helper's SQL so semantics stay aligned.
-  Stream<List<Todo>> watchPersonTagged({Set<String> tagIds = const {}}) {
-    if (tagIds.isEmpty) {
-      return customSelect(
-        'SELECT DISTINCT ${todoProjectionSql('todos')} FROM todos '
-        'JOIN todo_tags tt ON tt.todo_id = todos.id '
-        'JOIN tags tg ON tg.id = tt.tag_id AND tg.type = ? '
-        'WHERE todos.done_at IS NULL '
-        'AND todos.intent = ? '
-        'ORDER BY todos.created_at',
-        variables: [
-          Variable('person'),
-          Variable('next'),
-        ],
-        readsFrom: {todos, todoTags, tags, actions},
-      ).watch().map((rows) => rows.map((row) => todos.map(row.data)).toList());
-    }
-    final n = tagIds.length;
-    final placeholders = List.filled(n, '?').join(', ');
+  /// model.
+  Stream<List<Todo>> watchPersonTagged({
+    OutcomeFilter filter = OutcomeFilter.none,
+  }) {
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT DISTINCT ${todoProjectionSql('todos')} FROM todos '
       'JOIN todo_tags tt ON tt.todo_id = todos.id '
       'JOIN tags tg ON tg.id = tt.tag_id AND tg.type = ? '
       'WHERE todos.done_at IS NULL '
       'AND todos.intent = ? '
-      'AND (SELECT COUNT(DISTINCT tag_id) FROM todo_tags '
-      '     WHERE todo_id = todos.id '
-      '       AND tag_id IN ($placeholders)) = $n '
+      '${filterSql.andCondition}'
       'ORDER BY todos.created_at',
       variables: [
         Variable('person'),
         Variable('next'),
-        ...tagIds.map(Variable.new),
+        ...filterSql.variables,
       ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((row) => todos.map(row.data)).toList());
@@ -672,13 +695,13 @@ EXISTS (
   /// person-tags appears in two entries.  Results are ordered by tag name
   /// then todo creation date — insertion order matches the grouped view.
   ///
-  /// When [tagIds] is non-empty only todos carrying **all** specified
-  /// (context/filter) tags are included (AND semantics), as in
-  /// [watchPersonTagged].
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as in [watchPersonTagged]: a Person whose Outcomes
+  /// are all filtered out has no group at all.
   Stream<Map<Tag, List<Todo>>> watchPersonTaggedGrouped({
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
   }) {
-    final tagFilterSql = _carriesAllTagsSql(tagIds);
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       // Shared Todo projection (Action-grain energy/time via D2) plus the
       // person-tag columns this grouped view needs.
@@ -690,12 +713,12 @@ EXISTS (
       'JOIN tags tg ON tg.id = tt.tag_id AND tg.type = ? '
       'WHERE todos.done_at IS NULL '
       '  AND todos.intent = ? '
-      '$tagFilterSql'
+      '${filterSql.andCondition}'
       'ORDER BY tg.name, todos.created_at',
       variables: [
         Variable('person'),
         Variable('next'),
-        ...tagIds.map(Variable.new),
+        ...filterSql.variables,
       ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) {
@@ -716,11 +739,10 @@ EXISTS (
 
   /// Stream of maybe-intent todos (intent = 'maybe', done_at IS NULL).
   ///
-  /// Every todo is an Outcome, so all are eligible.  When [tagIds] is
-  /// non-empty only todos carrying **all** specified tags are returned
-  /// (AND semantics).
-  Stream<List<Todo>> watchSomedayMaybe({Set<String> tagIds = const {}}) {
-    return _watchByIntentAndTags(intent: Intent.maybe, tagIds: tagIds);
+  /// Every todo is an Outcome, so all are eligible. This is the unfiltered
+  /// read: the Someday/Maybe list itself is [watchSomedayDefaultList].
+  Stream<List<Todo>> watchSomedayMaybe() {
+    return _watchByIntent(intent: Intent.maybe);
   }
 
   /// Stream of the Someday/Maybe Outcomes in the **default list**: the
@@ -734,11 +756,12 @@ EXISTS (
   /// of this list: a Sublist that was deleted leaves its Outcomes here rather
   /// than in no list at all.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** of those Labels
-  /// are returned (AND semantics), the same rule every other filtered list
-  /// follows.
-  Stream<List<Todo>> watchSomedayDefaultList({Set<String> tagIds = const {}}) {
-    return _watchSomedayBySublist(sublistTagId: null, tagIds: tagIds);
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql], the same rule every other filtered list follows.
+  Stream<List<Todo>> watchSomedayDefaultList({
+    OutcomeFilter filter = OutcomeFilter.none,
+  }) {
+    return _watchSomedayBySublist(sublistTagId: null, filter: filter);
   }
 
   /// Stream of the `maybe` Outcomes in the Sublist [sublistTagId].
@@ -747,11 +770,13 @@ EXISTS (
   /// dormant: an Outcome moved to Next keeps it and comes back to this Sublist
   /// when it returns to Someday/Maybe.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** of those Labels
-  /// are returned (AND semantics).
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on Someday/Maybe.
   Stream<List<Todo>> watchSublistOutcomes(
-      String sublistTagId, {Set<String> tagIds = const {}}) {
-    return _watchSomedayBySublist(sublistTagId: sublistTagId, tagIds: tagIds);
+    String sublistTagId, {
+    OutcomeFilter filter = OutcomeFilter.none,
+  }) {
+    return _watchSomedayBySublist(sublistTagId: sublistTagId, filter: filter);
   }
 
   /// The Someday/Maybe list, split by Sublist.
@@ -763,11 +788,12 @@ EXISTS (
   /// does not count, and neither does a link to a Tag whose row is gone.
   ///
   /// The variables bind in the order the SQL reads them: the intent, then the
-  /// Sublist id (only for a Sublist list), then the Label filter.
+  /// Sublist id (only for a Sublist list), then the filter's.
   Stream<List<Todo>> _watchSomedayBySublist({
     String? sublistTagId,
-    Set<String> tagIds = const {},
+    OutcomeFilter filter = OutcomeFilter.none,
   }) {
+    final filterSql = outcomeFilterSql(filter);
     final sublistArm = sublistTagId == null
         ? 'AND NOT EXISTS (SELECT 1 FROM todo_tags '
             'JOIN tags ON tags.id = todo_tags.tag_id '
@@ -781,12 +807,12 @@ EXISTS (
       'WHERE todos.done_at IS NULL '
       'AND todos.intent = ? '
       '$sublistArm '
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY todos.created_at',
       variables: [
         Variable(Intent.maybe.value),
         if (sublistTagId != null) Variable(sublistTagId),
-        ...tagIds.map(Variable.new),
+        ...filterSql.variables,
       ],
       readsFrom: {todos, todoTags, tags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
@@ -936,17 +962,21 @@ EXISTS (
 
   /// Stream of completed Outcomes — the Done record surface.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** specified
-  /// Labels are included (AND semantics), as on the other filtered lists.
-  Stream<List<Todo>> watchDone({Set<String> tagIds = const {}}) {
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on the other filtered lists.
+  Stream<List<Todo>> watchDone({OutcomeFilter filter = OutcomeFilter.none}) {
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE done_at IS NOT NULL AND intent != 'trash' "
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY done_at DESC',
-      variables: tagIds.map(Variable.new).toList(),
-      readsFrom:
-          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
+      variables: filterSql.variables,
+      readsFrom: {
+        todos,
+        actions,
+        if (filter.labelTagIds.isNotEmpty) todoTags,
+      },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -970,17 +1000,21 @@ EXISTS (
   /// predate the stamp. All three columns store ISO-8601 text, so
   /// lexicographic DESC is chronological.
   ///
-  /// When [tagIds] is non-empty only Outcomes carrying **all** specified
-  /// Labels are included (AND semantics), as on the other filtered lists.
-  Stream<List<Todo>> watchTrash({Set<String> tagIds = const {}}) {
+  /// [filter] is the filter sidebar's selection, applied by
+  /// [outcomeFilterSql] as on the other filtered lists.
+  Stream<List<Todo>> watchTrash({OutcomeFilter filter = OutcomeFilter.none}) {
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       "WHERE intent = 'trash' "
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY COALESCE(last_clarified_at, updated_at, created_at) DESC',
-      variables: tagIds.map(Variable.new).toList(),
-      readsFrom:
-          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
+      variables: filterSql.variables,
+      readsFrom: {
+        todos,
+        actions,
+        if (filter.labelTagIds.isNotEmpty) todoTags,
+      },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -992,21 +1026,25 @@ EXISTS (
   ///
   /// Returns an empty stream when [ids] is empty.
   ///
-  /// When [tagIds] is non-empty only rows carrying **all** of those Labels
-  /// are returned (AND semantics). `todo_tags` joins `readsFrom` under a
-  /// Label filter, so a Label change re-emits the rows.
+  /// When [filter] is active only rows it lets through are returned.
+  /// `todo_tags` joins `readsFrom` under a Label filter, so a Label change
+  /// re-emits the rows.
   Stream<List<Todo>> watchTodosById(List<String> ids,
-      {Set<String> tagIds = const {}}) {
+      {OutcomeFilter filter = OutcomeFilter.none}) {
     if (ids.isEmpty) return Stream.value([]);
     final placeholders = ids.map((_) => '?').join(', ');
+    final filterSql = outcomeFilterSql(filter);
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       'WHERE id IN ($placeholders) '
-      '${_carriesAllTagsSql(tagIds)}'
+      '${filterSql.andCondition}'
       'ORDER BY created_at',
-      variables: [...ids.map(Variable.new), ...tagIds.map(Variable.new)],
-      readsFrom:
-          tagIds.isEmpty ? {todos, actions} : {todos, actions, todoTags},
+      variables: [...ids.map(Variable.new), ...filterSql.variables],
+      readsFrom: {
+        todos,
+        actions,
+        if (filter.labelTagIds.isNotEmpty) todoTags,
+      },
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
 
@@ -1106,6 +1144,24 @@ EXISTS (
   Future<bool> _todoRowExists(String todoId) async =>
       await (select(todos)..where((t) => t.id.equals(todoId))).getSingleOrNull() !=
       null;
+
+  /// Whether any of [todoIds] still has a `todos` row. The batch route uses it
+  /// to tell a batch with nothing left to route from a route that must be
+  /// refused for what it carries.
+  ///
+  /// The ids go in chunks, and the first chunk with a row answers: SQLite
+  /// binds one variable per id, so a long selection bound in one statement
+  /// would exceed the bound-variable ceiling and fail before the batch
+  /// routes.
+  Future<bool> _anyTodoRowExists(Set<String> todoIds) async {
+    for (final chunk in idChunks(todoIds)) {
+      final present = await (select(todos)..where((t) => t.id.isIn(chunk)))
+          .map((t) => t.id)
+          .get();
+      if (present.isNotEmpty) return true;
+    }
+    return false;
+  }
 
   // ---------------------------------------------------------------------------
   // Intent mutations (orthogonal to GTD state)
@@ -1762,6 +1818,24 @@ AND ${nextPersonArmSql('todos')}''';
   /// inside that transaction; an absent row (hard-deleted since the caller
   /// looked) writes nothing — no Action, no person tags, no notifies — and
   /// returns `false`.
+  ///
+  /// A route that cannot write what the user chose is refused instead of
+  /// landed: [personTagIds] naming a Person who no longer exists throws
+  /// [StalePersonSelectionException], and a [followUp] date with no Action to
+  /// carry it throws [FollowUpDateNotApplicableException]. Both throw inside
+  /// the transaction, so the Outcome is left as it was.
+  ///
+  /// A route whose Outcome is gone is refused for nothing it carries: there is
+  /// no write left to refuse, so it writes nothing and returns `false`.
+  ///
+  /// [shownFollowUp] binds a [followUp] removal to what the sheet showed: the
+  /// Action whose date the row offered, and that date. The sheet reads the
+  /// Outcome's current Action when it opens, and a peer can change it before
+  /// the route commits; a removal is refused, writing nothing, when another
+  /// Action has become current ([StaleFollowUpActionException]) or when that
+  /// Action no longer carries the date the row offered
+  /// ([StaleFollowUpDateException]). Clearing a date therefore never takes off
+  /// a date the user never saw. It is ignored for a date being set.
   Future<bool> applyRouting(
     String todoId, {
     required RoutingKind to,
@@ -1773,6 +1847,7 @@ AND ${nextPersonArmSql('todos')}''';
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
     DateTime? now,
@@ -1845,6 +1920,14 @@ AND ${nextPersonArmSql('todos')}''';
           actionText != null,
     );
     final landed = await attachedDatabase.capturing(() async {
+      // An Outcome that is gone writes nothing and reports false, whatever
+      // else the route carried: there is no write left to refuse. So its
+      // presence is settled before anything the route carries is judged.
+      if (!await _todoRowExists(todoId)) return false;
+      // A Person picked in a modal may have been sync-deleted since. Routing
+      // would then drop the old PersonBlockers and add none, so refuse the
+      // route before any write.
+      await _refuseStalePersonSelection(to, personTagIds);
       final landed = await _routeWithinTransaction(
         todoId,
         to: to,
@@ -1858,8 +1941,9 @@ AND ${nextPersonArmSql('todos')}''';
         time: time,
         personTagIds: personTagIds,
         followUp: followUp,
+        shownFollowUp: shownFollowUp,
         userId: userId,
-    );
+      );
       if (!landed) return false;
       // The Sublist rides on the route's own transaction, so the Outcome is
       // never routed without the Sublist it was filed under. The default
@@ -1902,36 +1986,62 @@ AND ${nextPersonArmSql('todos')}''';
   /// membership alone. A choice needs [userId].
   ///
   /// Returns the ids the routing landed on.
+  ///
+  /// [followUp] puts a date to come back on the current Action of every
+  /// Outcome that lands, minting the Action from the title when there is
+  /// none — the same fallback the routing bar gets. Like [applyRouting], it
+  /// is only valid with [RoutingKind.waitingFor]. A removal is not valid here
+  /// and throws [ArgumentError]: the bulk sheet opens with no date, so no one
+  /// has been shown a date for any of these Outcomes, and the batch route has
+  /// no per-Outcome sheet to bind a removal to. Clearing a follow-up date is a
+  /// Task detail action.
+  ///
+  /// Like [applyRouting], a route that cannot write what the user chose is
+  /// refused rather than landed: [personTagIds] naming a Person who no longer
+  /// exists throws [StalePersonSelectionException], and a [followUp] date with
+  /// no Action to carry it throws [FollowUpDateNotApplicableException]. Either
+  /// throw rolls the whole batch back, so nothing is written.
+  ///
+  /// A batch whose Outcomes are all gone is refused for nothing it carries:
+  /// there is no route left to refuse, so it writes nothing and returns the
+  /// empty set.
   Future<Set<String>> applyRoutingToOutcomes(
     Set<String> outcomeIds, {
     required RoutingKind to,
     Set<String>? personTagIds,
     SublistChoice? sublist,
+    FollowUpChange? followUp,
     String? userId,
     DateTime? now,
   }) async {
     if (sublist != null && userId == null) {
       throw ArgumentError('a Sublist write needs the user id');
     }
+    if (followUp != null && to != RoutingKind.waitingFor) {
+      throw ArgumentError.value(
+          to, 'to', 'followUp is only valid for waitingFor');
+    }
+    if (followUp != null && followUp.isRemoval) {
+      // Clearing a date takes off the date a sheet showed on a particular
+      // Action. A batch is not bound to any of those: it would clear whatever
+      // each Outcome's current Action carries at commit, dates nobody was
+      // shown. Nothing can ask for that, so it is refused before any write.
+      throw ArgumentError.value(
+          followUp, 'followUp', 'a batch cannot remove a follow-up date');
+    }
     if (outcomeIds.isEmpty) return <String>{};
     final ts = (now ?? DateTime.now()).toUtc();
     final effects = _RoutingEffects();
     final landedIds = <String>{};
     await attachedDatabase.capturing(() async {
+      // A batch whose Outcomes are all gone writes nothing and lands on
+      // nothing, whatever it carries — there is no route left to refuse. A
+      // batch with an Outcome still to route is refused as a whole below.
+      if (!await _anyTodoRowExists(outcomeIds)) return;
       // A Person picked in a modal may have been sync-deleted since. Routing
       // would then drop the old PersonBlockers and add none, so refuse the
       // whole batch before any write.
-      if (to == RoutingKind.waitingFor &&
-          personTagIds != null &&
-          personTagIds.isNotEmpty) {
-        final present = await (select(tags)
-              ..where((t) => t.type.equals('person') & t.id.isIn(personTagIds)))
-            .map((t) => t.id)
-            .get();
-        if (present.toSet().length != personTagIds.length) {
-          throw const StalePersonSelectionException();
-        }
-      }
+      await _refuseStalePersonSelection(to, personTagIds);
       for (final id in outcomeIds) {
         final landed = await _routeWithinTransaction(
           id,
@@ -1939,6 +2049,7 @@ AND ${nextPersonArmSql('todos')}''';
           ts: ts,
           effects: effects,
           personTagIds: personTagIds,
+          followUp: followUp,
           userId: userId,
         );
         if (landed) landedIds.add(id);
@@ -1960,6 +2071,32 @@ AND ${nextPersonArmSql('todos')}''';
     return landedIds;
   }
 
+  /// Refuses a Waiting For route whose [personTagIds] names a Person who no
+  /// longer exists. Must run inside the route's `capturing` scope, before any
+  /// write, and only for a route that still has an Outcome to land on.
+  ///
+  /// A Person picked in a modal may have been sync-deleted since. Routing
+  /// would then drop the old PersonBlockers and add none, so the Outcome would
+  /// land without the Person the user chose — on Next rather than Waiting For.
+  /// The throw rolls the whole write back and leaves the Outcome as it was.
+  Future<void> _refuseStalePersonSelection(
+    RoutingKind to,
+    Set<String>? personTagIds,
+  ) async {
+    if (to != RoutingKind.waitingFor ||
+        personTagIds == null ||
+        personTagIds.isEmpty) {
+      return;
+    }
+    final present = await (select(tags)
+          ..where((t) => t.type.equals('person') & t.id.isIn(personTagIds)))
+        .map((t) => t.id)
+        .get();
+    if (present.toSet().length != personTagIds.length) {
+      throw const StalePersonSelectionException();
+    }
+  }
+
   /// The transaction body of [applyRouting], shared with
   /// [applyRoutingToOutcomes]. Must run inside a `capturing` scope. Returns
   /// `false` having written nothing when the Outcome is absent.
@@ -1976,10 +2113,32 @@ AND ${nextPersonArmSql('todos')}''';
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     String? userId,
   }) async {
     final tsIso = ts.toIso8601String();
     if (!await _todoRowExists(todoId)) return false;
+    if (followUp != null && followUp.isRemoval && shownFollowUp != null) {
+      // The sheet showed this Action's date. When another Action has become
+      // current since — a peer's write, a promote, a supersede — the removal
+      // would take the date off a row the user never saw, and when the date on
+      // this Action has moved on, it would take off a newer date the user
+      // never saw either. Both are refused here, before anything is written.
+      // A date being set is not bound this way: it lands on whatever Action is
+      // current, which is what the user asked for.
+      final current =
+          await attachedDatabase.actionDao.getCurrentAction(todoId);
+      if (current == null || current.id != shownFollowUp.actionId) {
+        throw StaleFollowUpActionException(todoId, shownFollowUp.actionId);
+      }
+      final carried = TimeContext.tryParse(current.timeContext)?.fromDate;
+      if (carried == null ||
+          TimeContext.dateKey(carried) !=
+              TimeContext.dateKey(shownFollowUp.date)) {
+        throw StaleFollowUpDateException(
+            todoId, shownFollowUp.actionId, shownFollowUp.date);
+      }
+    }
     if (promotePlannedActionId != null && stopAtLimitActionId != null) {
       // The promote must be viable before anything is written. With a stop at
       // the limit in front of it, "the route did not land" has to mean
@@ -2157,6 +2316,12 @@ AND ${nextPersonArmSql('todos')}''';
   /// the date needs an Action to live on. Only `from` is replaced; a weekly
   /// window already on the Action is kept. Removing the date clears the value
   /// when nothing else is left, and never mints an Action.
+  ///
+  /// A date with no Action to carry it — an Actionless Outcome whose title is
+  /// blank, so there is nothing to mint from — throws
+  /// [FollowUpDateNotApplicableException], rolling the whole route back rather
+  /// than landing a route that dropped the date the user chose. Removing a
+  /// date on an Actionless Outcome stays a no-op: there is no date to remove.
   Future<void> _applyFollowUp(
     String todoId,
     FollowUpChange followUp, {
@@ -2171,11 +2336,15 @@ AND ${nextPersonArmSql('todos')}''';
           .map((t) => t.title)
           .getSingleOrNull();
       final text = title == null ? null : _normaliseText(title);
-      if (text == null) return;
+      if (text == null) {
+        throw FollowUpDateNotApplicableException(todoId);
+      }
       await actionDao.applySetCurrentAction(todoId, text, ts: ts);
       effects.wroteFallbackAction = true;
       current = await actionDao.getCurrentAction(todoId);
-      if (current == null) return;
+      if (current == null) {
+        throw FollowUpDateNotApplicableException(todoId);
+      }
     }
     final existing = TimeContext.tryParse(current.timeContext);
     final TimeContext? next;
@@ -2697,10 +2866,67 @@ class BulkAddCandidate {
   final bool inTarget;
 }
 
-/// Thrown by [TodoDao.applyRoutingToOutcomes] when a requested Person no
-/// longer exists. The whole batch is rolled back; nothing was written.
+/// Thrown by [TodoDao.applyRouting] and [TodoDao.applyRoutingToOutcomes] when
+/// a requested Person no longer exists. The whole write is rolled back;
+/// nothing was written.
 class StalePersonSelectionException implements Exception {
   const StalePersonSelectionException();
   @override
   String toString() => 'A selected Person no longer exists';
+}
+
+/// Thrown by [TodoDao.applyRouting] and [TodoDao.applyRoutingToOutcomes] when
+/// a requested follow-up date has no Action to carry it: the Outcome has no
+/// current Action and no title to mint one from. The whole write is rolled
+/// back; nothing was written.
+class FollowUpDateNotApplicableException implements Exception {
+  const FollowUpDateNotApplicableException(this.outcomeId);
+
+  /// The Outcome whose follow-up date could not be written.
+  final String outcomeId;
+
+  @override
+  String toString() =>
+      'No Action to carry the follow-up date on Outcome $outcomeId';
+}
+
+/// Thrown by [TodoDao.applyRouting] when a follow-up removal is bound to an
+/// Action that is no longer the Outcome's current one: the sheet showed that
+/// Action's date, and another Action has become current since. The whole write
+/// is rolled back; nothing was written, and the Action now current keeps the
+/// date it carries.
+class StaleFollowUpActionException implements Exception {
+  const StaleFollowUpActionException(this.outcomeId, this.actionId);
+
+  /// The Outcome whose follow-up date was to be removed.
+  final String outcomeId;
+
+  /// The Action whose date the sheet showed.
+  final String actionId;
+
+  @override
+  String toString() => 'The Action $actionId whose follow-up date was offered '
+      'is no longer current on Outcome $outcomeId';
+}
+
+/// Thrown by [TodoDao.applyRouting] when a follow-up removal is bound to a
+/// date the Outcome's current Action no longer carries: the sheet showed that
+/// date on that Action, and the Action has carried another one since. The
+/// whole write is rolled back; nothing was written, and the Action keeps the
+/// date it carries now.
+class StaleFollowUpDateException implements Exception {
+  const StaleFollowUpDateException(this.outcomeId, this.actionId, this.shownDate);
+
+  /// The Outcome whose follow-up date was to be removed.
+  final String outcomeId;
+
+  /// The Action whose date the sheet showed.
+  final String actionId;
+
+  /// The date the sheet showed.
+  final DateTime shownDate;
+
+  @override
+  String toString() => 'The Action $actionId no longer carries the follow-up '
+      'date offered on Outcome $outcomeId';
 }
