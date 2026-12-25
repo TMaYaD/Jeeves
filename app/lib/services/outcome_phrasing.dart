@@ -71,9 +71,15 @@ String? cleanOutcomeSuggestion(String? raw, {required String captureTitle}) {
       text = text.substring(1, text.length - 1).trim();
       stripped = true;
     }
+    // The stop is stripped here, inside the loop, so that a stop written
+    // outside the quotes still leaves a pair for the step above to see:
+    // `"Roof leak fixed".` is an answer in quotes, not a quoted full stop.
+    if (text.endsWith('.')) {
+      text = text.substring(0, text.length - 1);
+      stripped = true;
+    }
   }
 
-  if (text.endsWith('.')) text = text.substring(0, text.length - 1);
   text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
 
   if (text.isEmpty || text.length > _maxSuggestionCharacters) return null;
