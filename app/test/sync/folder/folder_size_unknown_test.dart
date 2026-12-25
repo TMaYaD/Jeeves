@@ -222,6 +222,29 @@ void main() {
     expect(known, 1);
   });
 
+  test('a resolve that fails after the file has gone is tried again', () async {
+    final directory = Directory.systemTemp.createTempSync('folder-size-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final files = DirectorySegmentFolder(directory);
+    await files.createIfAbsent('sizeless', Uint8List.fromList([1]));
+    var attempts = 0;
+    final folder = SizeWatchedFolder(
+      _SizelessFolder(files),
+      onSizeUnknown: (_) async {},
+      onSizeKnown: () async {
+        attempts += 1;
+        if (attempts == 1) throw StateError('resolve blocked');
+      },
+    );
+    await expectLater(folder.length('sizeless'), throwsA(isA<FolderSizeUnknown>()));
+
+    File('${directory.path}/sizeless').deleteSync();
+    await expectLater(folder.length('sizeless'), throwsStateError);
+    await folder.recheckSizelessPaths(() async => true);
+
+    expect(attempts, 2);
+  });
+
   test('a file the reader no longer reaches stops holding the condition up', () async {
     final (:directory, :a, :b) = await _boundPair();
     await a.attach();

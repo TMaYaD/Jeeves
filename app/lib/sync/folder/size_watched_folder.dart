@@ -28,7 +28,8 @@ class SizeWatchedFolder implements SegmentFolder {
   /// another.
   final Future<void> Function() onSizeKnown;
 
-  /// The files whose size could not be read and has not been read since.
+  /// The files whose size could not be read and has not been read since, and any
+  /// whose [onSizeKnown] then failed.
   final Set<String> _sizelessPaths = {};
 
   @override
@@ -43,7 +44,15 @@ class SizeWatchedFolder implements SegmentFolder {
     }
     // A file that has gone has no size left to wait for.
     final wasSizeless = _sizelessPaths.remove(path);
-    if (_sizelessPaths.isEmpty && (size != null || wasSizeless)) await onSizeKnown();
+    if (_sizelessPaths.isEmpty && (size != null || wasSizeless)) {
+      try {
+        await onSizeKnown();
+      } on Object {
+        // A gone file sets off no other call: keep it, so a recheck tries again.
+        if (wasSizeless) _sizelessPaths.add(path);
+        rethrow;
+      }
+    }
     return size;
   }
 
