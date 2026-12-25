@@ -157,6 +157,7 @@ jobs:
               - 'app/lib/services/export_service.dart'
               - 'app/test/fixtures/nirvana_small.json'
               - 'app/test/fixtures/nirvana_small.csv'
+              - 'app/lib/widgets/list_commands.dart'
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'

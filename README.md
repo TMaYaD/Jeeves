@@ -68,6 +68,8 @@ To share text, links and images into Jeeves from other apps, switch it on in the
 open Jeeves once, then choose Share → Edit Extensions, or System Settings → General → Login
 Items & Extensions → Sharing (on macOS 12, System Preferences → Extensions → Share Menu).
 
+On any main list screen, ⌘K or `/` opens Search and ⌘N opens Capture, and the menu bar lists both (Edit → Search, File → New Capture).
+
 ## Running on Windows
 
 You need:
