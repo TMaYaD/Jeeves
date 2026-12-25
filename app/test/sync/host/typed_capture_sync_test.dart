@@ -470,6 +470,31 @@ void main() {
       expect(await titlesIn(other), ['Buy oat milk']);
     });
 
+    // The price of sending a future creation time at the current clock: it is
+    // then later than what was written elsewhere before the pass.
+    for (final delete in [false, true]) {
+      final what = delete ? 'a deletion' : 'an edit';
+
+      test('with a creation time in the future outranks $what not yet pulled',
+          () async {
+        final phone = await setUpPhone();
+        await insertStuck(phone,
+            createdAt: clock.asDateTime.add(const Duration(days: 1)));
+        final other = await secondPhone();
+        other.goOffline();
+        await writeOnOther(other, delete: delete);
+
+        await activateAgain(phone);
+        other.goOnline();
+        await sync(other);
+        await sync(phone);
+        await sync(other);
+
+        expect(await titlesIn(phone), ['Buy milk']);
+        expect(await titlesIn(other), ['Buy milk']);
+      });
+    }
+
     test('that is refused does not hold back the others', () async {
       final phone = await setUpPhone();
       // An id the op log refuses at the author's own call site.

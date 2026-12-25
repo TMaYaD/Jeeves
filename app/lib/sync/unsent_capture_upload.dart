@@ -9,6 +9,10 @@
 /// edit, clarification or deletion made since, on this device or another, is
 /// later than that and wins, including one that arrives after this pass.
 ///
+/// **Except when the creation time is at or past the current clock** (the device
+/// clock was wrong). It is then sent at the current clock, which also beats an
+/// edit or deletion made elsewhere before this pass and not yet pulled.
+///
 /// **This is not a second initial upload.** That one sends whole records at the
 /// current time, so run again it would overwrite a newer edit, or assert a null
 /// `clarified_at` over a Capture another device had clarified.
@@ -36,10 +40,10 @@ class UnsentCaptureUploadReport {
 
 /// Author [readUnsentCaptures]'s result through [gtdClient].
 ///
-/// A creation time at or past the current clock (the device clock was wrong) is
-/// sent at the current clock instead, so that later edits still win. One at or
-/// before the epoch is sent one millisecond after it: a wall time of zero is the
-/// seeder's floor, which would read as never sent for ever.
+/// A creation time at or past the current clock is sent at the current clock
+/// instead, so that later edits still win (see the library comment for what it
+/// costs). One at or before the epoch is sent one millisecond after it: a wall
+/// time of zero is the seeder's floor, which would read as never sent for ever.
 ///
 /// [isCancelled] is asked as each Capture's op is committed, so a sign-out stops
 /// the pass with nothing more queued or claimed for the old account, even one

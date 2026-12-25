@@ -148,16 +148,16 @@ across when no op carries it; where an op does, the replay decides. A change
 merged under a member id is kept in the sync store until the op-log bridge has
 authored it, refused it for good, or handed it back, so a process killed in
 between authors it next launch.
-See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
 plugin attaches. Seeding inserts only fields merge state holds no value or clock
 for, each at the floor clock `Hlc(0, 0, <device node id>)`, so any real write beats
 a seeded value; it writes no domain row, tombstone or change.
 
-Each activation after the upload also sends Captures no op ever created: only
-fields without a real clock, stamped with the Capture's creation time (now, if that
-is ahead), so any later edit or deletion wins (`app/lib/sync/unsent_capture_upload.dart`).
+Each activation after the upload also sends this device's never-sent Captures: only
+fields without a real clock, stamped with creation time, so later edits and deletions
+win (`app/lib/sync/unsent_capture_upload.dart`). A creation time ahead of now is
+stamped now, beating earlier ones not yet pulled.
 
 Merge state reaches the domain store through the projector, which gives up the
 store's writer between batches — a whole-store re-projection (after a schema upgrade

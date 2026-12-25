@@ -152,6 +152,26 @@ void main() {
       expect(await unsent(), isEmpty);
     });
 
+    test('a Capture carried in at another device\'s floor clock', () async {
+      final floor = Hlc(0, 0, '1' * 32);
+      await host.applyRemote('vault', [
+        Change(
+          collection: capturesCollection,
+          entityId: _captureId,
+          fields: {
+            'title': ClockedValue('Buy milk', floor),
+            'created_at': ClockedValue(_createdAt, floor),
+            'user_id': ClockedValue('local', floor),
+          },
+        ),
+      ]);
+      await host.ensureMergeStateSeeded();
+      expect(await device.domain.captureDao.getCapture(_captureId), isNotNull,
+          reason: 'precondition: the row was projected');
+
+      expect(await unsent(), isEmpty);
+    });
+
     test("another account's Capture", () async {
       await insertStuck(userId: 'somebody-else');
 

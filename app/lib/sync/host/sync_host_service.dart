@@ -861,6 +861,10 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// never created anywhere else. A field a later act did send has a real clock
   /// and is left out. A Capture with a deletion in merge state is left out whole.
   /// Reads only, apart from the drain.
+  ///
+  /// Only this device's floor clock counts. One under another node id came in
+  /// with a vault or folder sync page: that Capture was not typed here, and it
+  /// is not this pass's to put into the account.
   Future<List<UnsentCapture>> unsentCaptures({required String userId}) async {
     // The order of these reads matters: merge what is waiting, read the rows,
     // then what is waiting again, then the clocks. A Capture typed during the
@@ -874,15 +878,20 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     ).get();
     if (rows.isEmpty) return const [];
     final awaitingMerge = await projector.entitiesAwaitingMerge();
-    // A wall time of zero is the seeder's floor clock, which no op carries.
+    // A wall time of zero is the seeder's floor clock, which no op carries. A
+    // field with any other clock, or with another device's floor, is not sent.
+    final node = _deviceNodeId ?? (await readClockIdentity(_domain)).deviceNodeId;
     final clockRows = await _sync.customSelect(
       'SELECT entity_id, field FROM field_clocks '
-      'WHERE collection = ? AND wall_ms > 0',
-      variables: [Variable<String>(capturesCollection)],
+      'WHERE collection = ? AND (wall_ms > 0 OR member_id_hex <> ?)',
+      variables: [
+        Variable<String>(capturesCollection),
+        Variable<String>(node),
+      ],
     ).get();
-    final sentFields = <String, Set<String>>{};
+    final excludedFields = <String, Set<String>>{};
     for (final row in clockRows) {
-      (sentFields[row.read<String>('entity_id')] ??= <String>{})
+      (excludedFields[row.read<String>('entity_id')] ??= <String>{})
           .add(row.read<String>('field'));
     }
     final deleted = {
@@ -900,8 +909,10 @@ class SyncHostService implements SyncHost, OutboxDrainer {
           (collection: capturesCollection, entityId: entityId))) {
         continue;
       }
-      final sent = sentFields[entityId] ?? const <String>{};
-      if (deleted.contains(entityId) || sent.contains('created_at')) continue;
+      final excluded = excludedFields[entityId] ?? const <String>{};
+      if (deleted.contains(entityId) || excluded.contains('created_at')) {
+        continue;
+      }
       final encoded = encodeLegacyRow(
         collection: capturesCollection,
         row: row.data,
@@ -914,7 +925,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
             .millisecondsSinceEpoch,
         fields: {
           for (final field in encoded.fields.entries)
-            if (!sent.contains(field.key)) field.key: field.value,
+            if (!excluded.contains(field.key)) field.key: field.value,
         },
       ));
     }
