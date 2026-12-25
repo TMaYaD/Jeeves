@@ -40,6 +40,18 @@ class _SampleResult {
   final int elapsedMs;
 }
 
+/// The median of [values], in whole milliseconds.
+///
+/// The check is read against the 3-second target, so the number it reports is
+/// a function a test can pin. An even count averages the two middle values.
+int medianMs(List<int> values) {
+  final sorted = [...values]..sort();
+  final middle = sorted.length ~/ 2;
+  return sorted.length.isOdd
+      ? sorted[middle]
+      : ((sorted[middle - 1] + sorted[middle]) / 2).round();
+}
+
 class OutcomeSuggestionCheckScreen extends ConsumerStatefulWidget {
   const OutcomeSuggestionCheckScreen({super.key});
 
@@ -90,13 +102,8 @@ class _OutcomeSuggestionCheckScreenState
     setState(() => _running = false);
   }
 
-  int get _medianMs {
-    final sorted = [for (final result in _results) result.elapsedMs]..sort();
-    final middle = sorted.length ~/ 2;
-    return sorted.length.isOdd
-        ? sorted[middle]
-        : ((sorted[middle - 1] + sorted[middle]) / 2).round();
-  }
+  int get _medianMs =>
+      medianMs([for (final result in _results) result.elapsedMs]);
 
   @override
   Widget build(BuildContext context) {

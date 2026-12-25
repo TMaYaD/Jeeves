@@ -17,6 +17,17 @@ Future<void> _pumpCheck(WidgetTester tester, FakeOnDeviceModel model) async {
 }
 
 void main() {
+  group('the median the check reports', () {
+    test('an odd number of times is the middle one', () {
+      expect(medianMs([900, 100, 400]), 400);
+    });
+
+    test('an even number of times is the mean of the two middle ones', () {
+      expect(medianMs([1000, 200, 400, 600]), 500);
+      expect(medianMs([1, 2]), 2, reason: 'a half millisecond rounds up');
+    });
+  });
+
   group('Outcome suggestion check', () {
     testWidgets('a phone without the model says so and offers nothing to run',
         (tester) async {
