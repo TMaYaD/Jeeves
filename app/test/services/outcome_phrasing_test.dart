@@ -142,6 +142,23 @@ void main() {
       );
     });
 
+    test('a full stop that follows the closing quote is stripped too', () {
+      expect(
+        cleanOutcomeSuggestion(
+          '"Roof leak fixed".',
+          captureTitle: 'talk to Sam about the roof leak',
+        ),
+        'Roof leak fixed',
+      );
+      expect(
+        cleanOutcomeSuggestion(
+          'Result: “Roof leak fixed”.',
+          captureTitle: 'talk to Sam about the roof leak',
+        ),
+        'Roof leak fixed',
+      );
+    });
+
     test('runs of spaces collapse to one', () {
       expect(
         cleanOutcomeSuggestion(
