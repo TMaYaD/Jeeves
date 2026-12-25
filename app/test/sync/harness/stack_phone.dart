@@ -42,6 +42,14 @@ import 'package:jeeves/sync/workspace_key_store.dart';
 import 'fake_sync_server.dart';
 import 'sim_device.dart';
 
+/// Builds a hosted phone's sync host, so a test can put a subclass of the
+/// production one in its place to interrupt or fail a read.
+typedef SyncHostFactory = SyncHostService Function({
+  required SyncDatabase sync,
+  required GtdDatabase domain,
+  required HlcClock clock,
+});
+
 /// What [StackPhone.addAccount] builds.
 class SecondAccount {
   SecondAccount(this.stack, this.link, this.lifecycle);
@@ -86,6 +94,8 @@ class StackPhone {
     PendingRotationStore Function(PendingRotationStore)? pendingRotationStore,
     bool fileBacked = false,
     bool hosted = false,
+    SyncHostFactory hostFactory = SyncHostService.new,
+    InMemoryWorkspaceKeyStore? keyStoreForWorkspaces,
   }) async {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     final storeDirectory =
@@ -100,7 +110,7 @@ class StackPhone {
     // platform keychain, which survives a process death, so [relaunch] must hand
     // the fresh stack the same instance or every relaunch test would read its
     // `aead_v1` history as a delivery gap instead of decrypting it.
-    final workspaceKeys = InMemoryWorkspaceKeyStore();
+    final workspaceKeys = keyStoreForWorkspaces ?? InMemoryWorkspaceKeyStore();
     // Held by the phone for the same reason `workspaceKeys` is: the production store
     // is the platform keychain, which survives a process death, so [relaunch] must
     // hand the fresh stack the same instance — otherwise the record that the resume
@@ -125,7 +135,7 @@ class StackPhone {
     final domain = GtdDatabase(NativeDatabase.memory(),
         opCapture: hostedCapture ?? capture);
     final host = hosted
-        ? (SyncHostService(sync: syncStore, domain: domain, clock: deviceClock!)
+        ? (hostFactory(sync: syncStore, domain: domain, clock: deviceClock!)
           ..localChangeListener = capture.onLocalChanges)
         : null;
     if (host != null) {

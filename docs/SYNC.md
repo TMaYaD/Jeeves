@@ -46,11 +46,11 @@ ResolvedPreference resolveWithStrategy(...);          // strategy-explicit varia
 - **`minTimestampValue`.** For the Sprint end (`sprints.ended_at`), the mirror of `maxTimestampValue`: any end beats a still-open Sprint, and of two ends the **earlier** wins, whichever device wrote last. An end can only move earlier and is never cleared. Chosen from the change's collection and field, never from stored state.
 - **`setMerge`.** Union of the two JSON-list values so concurrent additions on two devices both survive. **No production key uses this today**; it is provisioned so a new list/set-shaped key (filter selections, pinned items) cannot ship under naive LWW that would drop concurrent additions. New set keys **must** be registered as `setMerge` before use; an ordered, capped list (recent searches) is the explicit `lww` case, because a union would sort it, grow it past the cap and resurrect removed entries.
 
-Every strategy owes ADR-0030's obligations: merge must be commutative, associative and idempotent. A strategy that is not is a divergence bug, not a preference.
+Every strategy owes ADR-0030's obligations: merge must be commutative, associative and idempotent.
 
 ### The default is safe for any future key
 
-An unregistered key resolves as `lww`, which never *loses* a write: it selects the newer of the two by HLC and nothing else. LWW does not remove the row or discard the fresher of two writes: a key needs explicit registration only when *choosing the newer write* would be wrong (snooze floors, sets).
+An unregistered key resolves as `lww`, which never *loses* a write: it selects the newer of the two by HLC and nothing else. A key needs explicit registration only when *choosing the newer write* would be wrong (snooze floors, sets).
 
 ### Explicit registration
 
@@ -148,20 +148,22 @@ across when no op carries it; where an op does, the replay decides. A change
 merged under a member id is kept in the sync store until the op-log bridge has
 authored it, refused it for good, or handed it back, so a process killed in
 between authors it next launch.
-See [sync-plugins](proposals/sync-plugins.md).
 
 Rows that predate the host are seeded into merge state once per device, before any
-plugin attaches, so `snapshot()` holds the whole local dataset. Seeding inserts
-only fields merge state holds no value or clock for, each at the floor clock
-`Hlc(0, 0, <device node id>)`, so any real write beats a seeded value; it writes no
-domain row, tombstone or change.
+plugin attaches. Seeding inserts only fields merge state holds no value or clock
+for, each at the floor clock `Hlc(0, 0, <device node id>)`, so any real write beats
+a seeded value; it writes no domain row, tombstone or change.
+
+Each activation after the upload also sends this device's never-sent Captures: only
+fields without a real clock, stamped with creation time, so later edits and deletions
+win (`app/lib/sync/unsent_capture_upload.dart`). A creation time ahead of now is
+stamped now, beating earlier ones not yet pulled.
 
 Merge state reaches the domain store through the projector, which gives up the
 store's writer between batches — a whole-store re-projection (after a schema upgrade
 or a rebuild from the log) never holds a user's edit back. Only that walk
 leaves an entity whose local change is still in the outbox.
-Remote changes are projected on arrival, or by the next pull. `DomainProjector.project`
-(`sync/domain_projector.dart`) gives the reason for each.
+Remote changes are projected on arrival, or by the next pull.
 ## The vault: a folder of Markdown pages
 
 The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plugins.md)). It carries the device's merged state to a folder of pages a person can read and edit, and brings back their changes. It needs no account and no server: a file syncer of the person's choosing carries the folder between devices.

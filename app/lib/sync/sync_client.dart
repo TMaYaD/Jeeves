@@ -204,6 +204,12 @@ enum FlushOutcome {
   genesisSuperseded,
 }
 
+/// An authoring its caller cancelled before the op was committed. Nothing was
+/// queued and nothing was applied.
+class AuthoringCancelled implements Exception {
+  const AuthoringCancelled();
+}
+
 class SyncClient {
   SyncClient({
     required this.workspaceId,
@@ -589,6 +595,10 @@ class SyncClient {
   /// reports `malformed_payload`, which is intended — wire validity is the earlier
   /// question, and the answer is the same on every device regardless of its state.
   ///
+  /// [isCancelled] is asked inside the transaction that queues the op. When it
+  /// answers true the call throws [AuthoringCancelled], with nothing queued and
+  /// nothing applied.
+  ///
   /// The **decoded** payload is what gets reduced. That is a structural guarantee
   /// rather than a behavioural change: the author applies the exact object every
   /// peer will construct from the signed bytes, so no codec asymmetry that decode
@@ -600,6 +610,7 @@ class SyncClient {
     bool tombstone = false,
     int? keyEpoch,
     Hlc? clock,
+    bool Function()? isCancelled,
   }) async {
     final payload = OpPayload(
       collection: collection,
@@ -617,6 +628,7 @@ class SyncClient {
       opClass: opClassContent,
       payload: wireBytes,
       keyEpoch: keyEpoch ?? await epochFloor(),
+      isCancelled: isCancelled,
     );
     final affected =
         await _reducer.apply(decoded, authorMemberIdHex: identity.memberIdHex);
@@ -1314,11 +1326,13 @@ class SyncClient {
     required int opClass,
     required Uint8List payload,
     required int keyEpoch,
+    bool Function()? isCancelled,
   }) {
     final authored = _authoring.then((_) => _authorAndQueueLocked(
           opClass: opClass,
           payload: payload,
           keyEpoch: keyEpoch,
+          isCancelled: isCancelled,
         ));
     // A refused or failed author must not wedge the queue behind it: the next
     // caller waits for this one to *finish*, not to succeed. The error still
@@ -1331,6 +1345,7 @@ class SyncClient {
     required int opClass,
     required Uint8List payload,
     required int keyEpoch,
+    bool Function()? isCancelled,
   }) async {
     // The floor is consulted on **authoring**, which is where it bites: refusing
     // to build an envelope below it is what makes a rotation stick rather than
@@ -1434,6 +1449,9 @@ class SyncClient {
               lastEnvelopeHash: envelopeHash(envelope),
             ),
           );
+      // Asked here, after the writes, because every await above is one a
+      // cancellation can land in. Throwing rolls the writes back.
+      if (isCancelled?.call() ?? false) throw const AuthoringCancelled();
     });
     return header.opId;
   }
