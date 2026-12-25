@@ -835,7 +835,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
         await _runOnce(
           _resolvedActions.contains(ProcessAction.deferUntilTime)
               ? _defer
-              : _someday,
+              : () => _someday(widget.subject),
         );
       case ProcessAction.done:
         await _runOnce(() => _route(ProcessAction.done));
@@ -883,6 +883,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// for Trash, which is the zero-Outcome discard: it stamps and creates
   /// nothing (ADR-0006).
   ///
+  /// [subject] is for a verdict that was tapped before a sheet: the host may
+  /// have given the bar another subject since. It defaults to the current one.
+  ///
   /// Returns whether the write landed. `false` means the subject vanished from
   /// local storage and nothing was written; callers return without notifying.
   /// Any other failure still throws to [_runOnce].
@@ -895,10 +898,12 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     SublistChoice? sublist,
     ClarificationService? clarification,
     String? userId,
+    ClarifySubject? subject,
   }) async {
     final service = clarification ?? _clarification;
     String author() => userId ?? ref.read(currentUserIdProvider);
-    switch (widget.subject) {
+    final target = subject ?? widget.subject;
+    switch (target) {
       case OutcomeSubject(:final todo, :final stopsActionAtLimitId):
         return service.clarifyToOutcome(
           todo.id,
@@ -918,7 +923,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           return _captureLanded(() => service.discardCapture(capture.id));
         }
         final d = draft();
-        if (!(widget.subject as CaptureSubject).completesClarification) {
+        if (!target.completesClarification) {
           // n-m: carve one Outcome out of the Capture and leave the Capture in
           // the Inbox. Same draft, same destination — only the stamp differs
           // (see [CaptureSubject.completesClarification]).
@@ -1253,7 +1258,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     if (!mounted) return;
     if (choice == null) return; // dismissed — nothing written
     if (choice == DeferChoice.someday) {
-      await _someday();
+      await _someday(subject);
       return;
     }
 
@@ -1331,11 +1336,24 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// The Someday/Maybe verdict, asking for the Sublist unless the callsite
   /// excepted [ProcessAction.chooseSublist].
   ///
-  /// Runs inside the caller's [_runOnce].
-  Future<void> _someday() =>
+  /// [tapped] is the subject the user tapped on, which a sheet may since have
+  /// outlived. Runs inside the caller's [_runOnce].
+  Future<void> _someday(ClarifySubject tapped) =>
       _resolvedActions.contains(ProcessAction.chooseSublist)
-          ? _somedayWithSublist()
-          : _route(ProcessAction.someday);
+          ? _somedayWithSublist(tapped)
+          : _route(ProcessAction.someday, subject: tapped);
+
+  /// [subject] as it reads now. A Capture's draft is read from the host's
+  /// fields, which follow whatever item the host shows.
+  ClarifySubject _frozen(ClarifySubject subject) {
+    if (subject is! CaptureSubject) return subject;
+    final draft = subject.draft();
+    return CaptureSubject(
+      capture: subject.capture,
+      draft: () => draft,
+      completesClarification: subject.completesClarification,
+    );
+  }
 
   /// Someday/Maybe, with the Sublist the Outcome waits in (issue #1305).
   ///
@@ -1345,7 +1363,11 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// The Sublist rides on the routing write, so the Outcome is never routed
   /// without the Sublist it was filed under, and the default list is a choice
   /// like any other: picking it clears the Sublist the Outcome held.
-  Future<void> _somedayWithSublist() async {
+  ///
+  /// The verdict is for [tapped], with a Capture's draft as it read at the tap.
+  /// A host that has since given the bar another item is not told of the route:
+  /// its [ProcessToHandlers.onAfterRoute] would advance the replacement.
+  Future<void> _somedayWithSublist(ClarifySubject tapped) async {
     // Read the messenger now, at the tap: the chooser is a route, and the bar
     // can unmount while it is open — a report then has nowhere to go.
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -1353,8 +1375,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // read — a sheet dismissed straight after the verdict — and `ref` with it.
     final clarification = _clarification;
     final userId = ref.read(currentUserIdProvider);
+    final subject = _frozen(tapped);
     // A Capture has no Outcome yet, so it has no Sublist to preselect.
-    final subject = widget.subject;
     final answer = await askSublistForSomedayWithRef(
       context,
       ref,
@@ -1368,8 +1390,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       sublist: answer.sublist,
       clarification: clarification,
       userId: userId,
+      subject: subject,
     );
-    if (!landed) return;
+    if (!landed || widget.subject.id != subject.id) return;
     await _notifyAfterRoute(ProcessAction.someday);
   }
 
@@ -1467,7 +1490,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     await _notifyAfterRoute(ProcessAction.waitingFor);
   }
 
-  Future<void> _route(ProcessAction action) async {
+  Future<void> _route(ProcessAction action, {ClarifySubject? subject}) async {
+    final target = subject ?? widget.subject;
     final to = switch (action) {
       ProcessAction.someday => RoutingKind.maybe,
       ProcessAction.done => RoutingKind.done,
@@ -1477,7 +1501,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // Person tags are orthogonal to intent: a delegated task can become
     // `someday` / `done` / `trash` without losing its delegate. The picker
     // is the only path that mutates person tags.
-    if (!await _commit(to)) return;
+    if (!await _commit(to, subject: target)) return;
+    if (widget.subject.id != target.id) return;
     await _notifyAfterRoute(action);
   }
 

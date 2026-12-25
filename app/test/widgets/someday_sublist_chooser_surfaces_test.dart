@@ -64,6 +64,25 @@ Future<Todo> _insertOutcome(GtdDatabase db, {required String id}) async {
   return (await db.todoDao.getTodo(id))!;
 }
 
+Future<Capture> _insertCapture(
+  GtdDatabase db, {
+  required String id,
+  required String title,
+}) async {
+  final now = DateTime.now();
+  await db.captureDao.insertCapture(
+    CapturesCompanion(
+      id: Value(id),
+      title: Value(title),
+      captureSource: const Value('manual'),
+      userId: const Value(_userId),
+      createdAt: Value(now),
+      updatedAt: Value(now),
+    ),
+  );
+  return (await db.captureDao.getCapture(id))!;
+}
+
 Future<void> _insertSublist(
   GtdDatabase db, {
   required String id,
@@ -206,4 +225,127 @@ void main() {
       expect(routed, [ProcessAction.someday]);
     });
   }
+
+  // A host may rebuild a bar with its next item while a sheet is open over it.
+  // The verdict belongs to the item that was tapped.
+  group('the bar is given another subject while a sheet is open', () {
+    /// Pumps one bar whose subject is whatever [subject] currently holds.
+    Future<List<ProcessAction>> pumpReplaceable(
+      WidgetTester tester,
+      ValueNotifier<ClarifySubject> subject, {
+      Set<ProcessAction> include = const {},
+    }) async {
+      final routed = <ProcessAction>[];
+      await tester.pumpWidget(
+        _app(
+          db,
+          ValueListenableBuilder<ClarifySubject>(
+            valueListenable: subject,
+            builder: (_, value, _) => ProcessToHandlers(
+              subject: value,
+              include: include,
+              onAfterRoute: (action) async => routed.add(action),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return routed;
+    }
+
+    Future<void> pickBooks(WidgetTester tester) async {
+      await tester.tap(find.text('Books to read'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+    }
+
+    Future<void> expectOnlyFirstFiled() async {
+      expect((await db.todoDao.getTodo('o1'))?.intent, 'maybe');
+      expect(await _sublistOf(db, 'o1'), 'sub-books');
+      final other = await db.todoDao.getTodo('o2');
+      expect(other?.intent, 'next');
+      expect(other?.lastClarifiedAt, isNull);
+      expect(await _sublistOf(db, 'o2'), isNull);
+    }
+
+    testWidgets('the Sublist chooser files the Outcome that was tapped', (
+      tester,
+    ) async {
+      final first = await _insertOutcome(db, id: 'o1');
+      final second = await _insertOutcome(db, id: 'o2');
+      await _insertSublist(db, id: 'sub-books', name: 'Books to read');
+      final subject = ValueNotifier<ClarifySubject>(OutcomeSubject(first));
+      addTearDown(subject.dispose);
+      final routed = await pumpReplaceable(tester, subject);
+
+      await tester.tap(find.text('Someday'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+      subject.value = OutcomeSubject(second);
+      await tester.pumpAndSettle();
+      await pickBooks(tester);
+
+      await expectOnlyFirstFiled();
+      // Reporting the route would advance the replacement card.
+      expect(routed, isEmpty);
+    });
+
+    testWidgets('the Defer chooser files the Outcome that was tapped', (
+      tester,
+    ) async {
+      final first = await _insertOutcome(db, id: 'o1');
+      final second = await _insertOutcome(db, id: 'o2');
+      await _insertSublist(db, id: 'sub-books', name: 'Books to read');
+      final subject = ValueNotifier<ClarifySubject>(OutcomeSubject(first));
+      addTearDown(subject.dispose);
+      final routed = await pumpReplaceable(
+        tester,
+        subject,
+        include: const {ProcessAction.deferUntilTime},
+      );
+
+      await tester.tap(find.text('Someday'));
+      await tester.pumpAndSettle();
+      subject.value = OutcomeSubject(second);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('defer_chooser_someday')));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+      await pickBooks(tester);
+
+      await expectOnlyFirstFiled();
+      expect(routed, isEmpty);
+    });
+
+    testWidgets('the Sublist chooser files the tapped Capture as it read at '
+        'the tap', (tester) async {
+      final first = await _insertCapture(db, id: 'c1', title: 'First');
+      final second = await _insertCapture(db, id: 'c2', title: 'Second');
+      await _insertSublist(db, id: 'sub-books', name: 'Books to read');
+      // A host keeps one set of fields, which follow the item on screen.
+      var fieldTitle = first.title;
+      CaptureSubject subjectFor(Capture capture) => CaptureSubject(
+        capture: capture,
+        draft: () => ClarifyDraft(title: fieldTitle),
+      );
+      final subject = ValueNotifier<ClarifySubject>(subjectFor(first));
+      addTearDown(subject.dispose);
+      final routed = await pumpReplaceable(tester, subject);
+
+      await tester.tap(find.text('Someday'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+      fieldTitle = second.title;
+      subject.value = subjectFor(second);
+      await tester.pumpAndSettle();
+      await pickBooks(tester);
+
+      final filed = await db.select(db.todos).get();
+      expect(filed.map((t) => (t.title, t.intent)), [('First', 'maybe')]);
+      expect(await _sublistOf(db, filed.single.id), 'sub-books');
+      expect((await db.captureDao.getCapture('c1'))?.clarifiedAt, isNotNull);
+      expect((await db.captureDao.getCapture('c2'))?.clarifiedAt, isNull);
+      expect(routed, isEmpty);
+    });
+  });
 }
