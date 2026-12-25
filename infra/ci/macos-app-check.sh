@@ -38,6 +38,9 @@ container="${HOME}/Library/Containers/${bundle_id}/Data"
 
 launch_count=0
 
+container="${HOME}/Library/Containers/loonyb.in.jeeves/Data"
+launch_count=0
+
 window_count() {
   system_events "count windows of process \"${process_name}\""
 }
