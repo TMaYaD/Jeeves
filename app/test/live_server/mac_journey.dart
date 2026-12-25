@@ -11,3 +11,11 @@ library;
 const String macCapture = 'Buy oat milk';
 const String macClarifiedCapture = 'insurance thing';
 const String macOutcome = 'Car insurance renewed';
+
+/// Made on the Mac while the server is unreachable.
+const String offlineCapture = 'Call the plumber';
+const String offlineClarifiedCapture = 'passport thing';
+const String offlineOutcome = 'Passport renewed';
+
+/// Made on the other device while the Mac app is open.
+const String otherDeviceCapture = 'Book the train';

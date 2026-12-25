@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Prove that the real Mac app syncs with other devices (#1440): it founds an
-# account, and a second device without a screen sees what it made.
+# account, keeps working while the server is gone, catches up when it returns,
+# joins again from nothing and signs out, with a second device without a screen
+# looking on.
 #
 # The app is built once from app/integration_test/macos_sync_journey.dart and
 # never rebuilt between runs: macOS asks for the login password when a
@@ -144,6 +146,34 @@ echo "OK: items under ${keychain_service}, none under the plugin's default name"
 echo "CHECK: a second device joins and sees what was made before there was an account"
 second_device found
 echo "OK: the Capture, the Outcome, the day's plan and the Mac's computer name arrived"
+
+echo "CHECK: offline, the app stays signed in and keeps working"
+"${script_dir}/sync-server.sh" stop
+open_run offline
+await_line "SYNC-RUN-PASSED offline" 600
+quit_app
+echo "OK: no passphrase asked; a Capture and a planned Outcome made offline"
+
+echo "CHECK: after a relaunch the offline edits sync, and changes arrive live"
+"${script_dir}/sync-server.sh" start
+open_run online
+await_line "SYNC-RUN-READY" 600
+second_device offline
+await_line "SYNC-RUN-PASSED online" 300
+quit_app
+echo "OK: the other device saw the offline edits, and its Capture appeared on the Mac"
+
+echo "CHECK: an empty Mac joins with the passphrase, then signs out"
+delete_keychain_items
+open_run join
+await_line "SYNC-RUN-PASSED join" 900
+quit_app
+for item in jwt_token refresh_token; do
+  if keychain_holds -s "$keychain_service" -a "$item"; then
+    fail "Signing out left ${item} in the Keychain."
+  fi
+done
+echo "OK: everything came back on joining, and signing out removed the session"
 
 check_system_log
 

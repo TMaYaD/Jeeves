@@ -1,6 +1,6 @@
 /// The Mac app syncing with other devices, against a real server (issue #1440).
 ///
-/// Built **once** as an app of its own and then opened by
+/// Built **once** as an app of its own and then opened four times by
 /// `infra/ci/macos-sync-check.sh`, which says which run each opening is through
 /// `JEEVES_SYNC_RUN`. One build, because macOS asks for the login password when
 /// a differently signed app reads a Keychain item, and nobody answers on a
@@ -11,6 +11,10 @@
 ///
 /// - `found`: on an empty device, work without an account, then create one and
 ///   found its sync.
+/// - `offline`: the server is stopped. Still signed in; keep working.
+/// - `online`: the server is back. The other device sees that work, and what it
+///   makes appears here while the app stays open.
+/// - `join`: on an empty device again, join with the passphrase, then sign out.
 ///
 /// A run reports on stdout and then keeps the app open, for the script to end
 /// it the way a user does.
@@ -113,6 +117,18 @@ Future<void> _waitForHealthySync(WidgetTester tester) async {
   await waitFor(tester, titleBar('Inbox'));
 }
 
+/// Waits until each of [titles] is on the list named [list].
+Future<void> _expectOn(
+  WidgetTester tester,
+  String list,
+  List<String> titles,
+) async {
+  await openFromDrawer(tester, list);
+  for (final title in titles) {
+    await waitFor(tester, find.text(title), timeout: _serverWork);
+  }
+}
+
 Future<void> _found(WidgetTester tester) async {
   await tapWhenReady(tester, find.text('Start fresh'));
   await addCapture(tester, macCapture);
@@ -151,12 +167,82 @@ Future<void> _found(WidgetTester tester) async {
   await _waitForHealthySync(tester);
 }
 
+Future<void> _offline(WidgetTester tester) async {
+  await waitFor(tester, titleBar('Inbox'));
+  await waitFor(tester, find.text(macCapture));
+  await _expectSetUp(tester);
+
+  await openFromDrawer(tester, 'Inbox');
+  await addCapture(tester, offlineCapture);
+  await addCapture(tester, offlineClarifiedCapture);
+  await clarifyToNext(tester, offlineClarifiedCapture, offlineOutcome);
+
+  await openFromDrawer(tester, 'Now');
+  await tapKey(tester, 'focus_add_to_plan');
+  await tapWhenReady(tester, find.text(offlineOutcome));
+  await tapKey(tester, 'add_to_plan_confirm');
+  await waitFor(tester, titleBar('Now'));
+  await waitFor(tester, find.text(offlineOutcome));
+}
+
+Future<void> _online(WidgetTester tester) async {
+  await waitFor(tester, titleBar('Inbox'));
+  await _expectOn(tester, 'Next', [macOutcome, offlineOutcome]);
+  await _expectOn(tester, 'Now', [macOutcome, offlineOutcome]);
+  await _expectOn(tester, 'Inbox', [macCapture, offlineCapture]);
+  await _expectSetUp(tester);
+  await _waitForHealthySync(tester);
+
+  // The script now brings in the other device. Nothing is relaunched or
+  // reopened here: what that device makes has to arrive by itself.
+  await _say('SYNC-RUN-READY');
+  await waitFor(
+    tester,
+    find.text(otherDeviceCapture),
+    timeout: const Duration(minutes: 20),
+  );
+}
+
+Future<void> _join(WidgetTester tester) async {
+  await tapKey(tester, 'onboarding_sign_in');
+  await _enterCredentials(tester);
+  await tapKey(tester, 'sign_in_button');
+  await waitFor(tester, titleBar('Inbox'), timeout: _serverWork);
+
+  await _openEnrolment(tester);
+  await _enter(
+      tester, 'enrolment_resume_field', _given('JEEVES_SYNC_PASSPHRASE'));
+  await tapKey(tester, 'enrolment_resume_button');
+  await _leaveEnrolment(tester);
+
+  await _expectSetUp(tester);
+  await _waitForHealthySync(tester);
+  await _expectOn(
+      tester, 'Inbox', [macCapture, offlineCapture, otherDeviceCapture]);
+  await _expectOn(tester, 'Next', [macOutcome, offlineOutcome]);
+  await _expectOn(tester, 'Now', [macOutcome, offlineOutcome]);
+
+  await openFromDrawer(tester, 'Settings');
+  await tapKey(tester, 'sign_out_tile');
+  await tapWhenReady(
+    tester,
+    find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Sign out'),
+    ),
+  );
+  await waitFor(tester, find.byKey(const Key('sign_in_to_sync_tile')));
+}
+
 const _runs = {
   'found': _found,
+  'offline': _offline,
+  'online': _online,
+  'join': _join,
 };
 
 /// The runs that begin on a device with nothing on it.
-const _onANewDevice = {'found'};
+const _onANewDevice = {'found', 'join'};
 
 void main() {
   final run = _environment['JEEVES_SYNC_RUN'];

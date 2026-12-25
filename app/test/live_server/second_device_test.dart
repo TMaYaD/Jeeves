@@ -64,5 +64,12 @@ void main() {
     await device.waitForNext(macOutcome);
     await device.waitForPlanned(macOutcome);
     await device.waitForDeviceName(environment['JEEVES_SYNC_MAC_NAME']!);
+    if (seen == 'found') return;
+
+    await device.waitForCapture(offlineCapture);
+    await device.waitForNext(offlineOutcome);
+    await device.waitForPlanned(offlineOutcome);
+    await device.addCapture(otherDeviceCapture);
+    await device.waitUntilSent();
   });
 }
