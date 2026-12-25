@@ -3460,6 +3460,29 @@ void main() {
           reason: 'the model is asked once');
     });
 
+    testWidgets('a phone without the model leaves the fields where they were',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'call dentist');
+      final model = FakeOnDeviceModel(ready: false);
+
+      await tester.pumpWidget(
+        _captureHarness(db, capture: capture, model: model),
+      );
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing);
+      expect(model.prompts, isEmpty);
+      // The row owns its spacing, so a row that draws nothing leaves the
+      // space between the two fields exactly as it has always been.
+      expect(
+        tester.getTopLeft(find.byKey(const Key('clarify_notes'))).dy -
+            tester.getBottomLeft(find.byKey(const Key('clarify_title'))).dy,
+        12,
+        reason: 'a phone without the model sees the card as it was',
+      );
+    });
+
     testWidgets('re-clarifying an Outcome never asks the model',
         (tester) async {
       final todo = await _insertInboxTodo(db, id: 'o1', title: 'Buy milk');
