@@ -2374,6 +2374,26 @@ void main() {
           reason: 'the model is not asked for an Outcome that already exists');
     });
 
+    testWidgets('a phone without the model leaves the fields where they were',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1', title: 'call dentist');
+      final model = FakeOnDeviceModel(ready: false);
+
+      await pumpSection(tester, capture, model: model);
+      await settle(tester);
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing);
+      expect(model.prompts, isEmpty);
+      // The row owns its spacing, so a row that draws nothing leaves the
+      // space between the two fields exactly as it has always been.
+      expect(
+        tester.getTopLeft(find.byKey(const Key('outcome_notes'))).dy -
+            tester.getBottomLeft(find.byKey(const Key('outcome_title'))).dy,
+        12,
+        reason: 'a phone without the model sees the form as it was',
+      );
+    });
+
     // The accepted correction: the row hands the title to the host and goes
     // only when the host says it set the field. A host lock is not part of
     // the row's own `enabled`, so a tap can land while the host is locked.

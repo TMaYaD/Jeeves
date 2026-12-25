@@ -1165,18 +1165,20 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         // The phone's built-in model can name the Outcome this Capture is
         // asking for (#1433). Only on a Capture: an Outcome being re-clarified
         // already has a title, so the model is never asked for one.
-        if (subject is CaptureSubject) ...[
+        //
+        // The row owns its spacing, so a row that draws nothing adds none and
+        // the card looks exactly as it did.
+        if (subject is CaptureSubject)
           OutcomeSuggestionRow(
             capture: subject.capture,
-            // The row asks for a title only while the user has not written
-            // one: an edited field is theirs, and a suggestion must never
-            // land on top of it.
+            // The model is asked whatever the field holds, and **Use**
+            // replaces what the user typed. This says the field is back at
+            // the title the card started with, which is the only case where
+            // an accepted suggestion is offered again.
             draftUntouched: (_titleCtrl?.text ?? '').trim() == _baselineTitle,
             enabled: !_anyCaptureWriteBusy,
             onUse: _useSuggestedTitle,
           ),
-          const SizedBox(height: 12),
-        ],
 
         TextField(
           key: const Key('clarify_notes'),

@@ -853,10 +853,9 @@ class _NewOutcomeForm extends StatelessWidget {
           maxLines: 2,
           minLines: 1,
         ),
-        if (outcomeSuggestion != null) ...[
-          const SizedBox(height: 8),
-          outcomeSuggestion!,
-        ],
+        // The row owns its spacing, so a row that draws nothing adds none and
+        // the form looks exactly as it did.
+        ?outcomeSuggestion,
         if (suggestions != null) ...[
           const SizedBox(height: 8),
           suggestions!,
