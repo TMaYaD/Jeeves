@@ -105,7 +105,14 @@ class OnDeviceModelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val answer = try {
                 model().generate(prompt)
             } catch (cancelled: CancellationException) {
-                throw cancelled
+                // Only our own cancellation may go unanswered: whoever
+                // cancelled this job has already answered the call. The
+                // library waits on a future, and a future cancelled on
+                // Google's side raises the same exception while this job is
+                // still running — that call has nobody to answer it, so it
+                // answers null like any other failure.
+                if (!isActive) throw cancelled
+                null
             } catch (error: Exception) {
                 logFailure("generate", error)
                 null
