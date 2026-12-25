@@ -20,6 +20,8 @@ import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/common/tag_cloud.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
+import 'package:jeeves/widgets/list_commands.dart';
+import 'package:jeeves/widgets/mac_menu_bar.dart';
 import 'package:jeeves/widgets/nudge_banner.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1314,5 +1316,142 @@ void main() {
 
       expect(find.text('Ctrl+K'), findsOneWidget);
     }, variant: android);
+  });
+
+  // -------------------------------------------------------------------------
+  // The Mac menu bar's commands (#1443)
+  // -------------------------------------------------------------------------
+
+  group('the Mac menu bar commands (#1443)', () {
+    final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
+    final captureSheet = find.byKey(const Key('capture_sheet_field'));
+    final searchPage = find.text('Search body');
+    late List<MethodCall> menuCalls;
+
+    setUp(() {
+      menuCalls = [];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.menu, (call) async {
+        menuCalls.add(call);
+        return null;
+      });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.menu, null);
+    });
+
+    /// The shell app under the Mac menu bar, wired the way `JeevesApp` wires
+    /// it: the menu bar watches the commands of the list screen in front.
+    Widget shellUnderMenuBar(String location) => ProviderScope(
+          overrides: _shellOverrides(),
+          child: Consumer(
+            builder: (context, ref, child) => MacMenuBar(
+              commands: ref.watch(listCommandsProvider),
+              child: child!,
+            ),
+            child: MaterialApp.router(
+              routerConfig: _shellRouter(initialLocation: location),
+            ),
+          ),
+        );
+
+    Future<void> open(WidgetTester tester, String location) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(shellUnderMenuBar(location));
+      await tester.pumpAndSettle();
+    }
+
+    /// Every map in [node] that has [key], however the menus are nested.
+    Iterable<Map<Object?, Object?>> mapsWith(Object? node, String key) sync* {
+      if (node is Map) {
+        if (node.containsKey(key)) yield node.cast<Object?, Object?>();
+        for (final value in node.values) {
+          yield* mapsWith(value, key);
+        }
+      } else if (node is List) {
+        for (final value in node) {
+          yield* mapsWith(value, key);
+        }
+      }
+    }
+
+    Map<Object?, Object?> itemLabelled(String label) => mapsWith(
+          menuCalls.lastWhere((call) => call.method == 'Menu.setMenus')
+              .arguments,
+          'label',
+        ).singleWhere((item) => item['label'] == label);
+
+    bool enabled(String label) => itemLabelled(label)['enabled'] as bool;
+
+    /// Picks [label] from the menu bar, the way macOS reports a choice.
+    Future<void> choose(WidgetTester tester, String label) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.menu.name,
+        SystemChannels.menu.codec.encodeMethodCall(
+          MethodCall('Menu.selectedCallback', itemLabelled(label)['id']),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('both items are enabled on every main list screen',
+        (tester) async {
+      for (final location in shellRouteTitles.keys) {
+        await open(tester, location);
+
+        expect(enabled('New Capture'), isTrue, reason: 'on $location');
+        expect(enabled('Search'), isTrue, reason: 'on $location');
+      }
+    }, variant: mac);
+
+    testWidgets('New Capture opens the Capture sheet, and Search opens Search',
+        (tester) async {
+      await open(tester, '/next');
+
+      await choose(tester, 'New Capture');
+      expect(captureSheet, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(captureSheet, findsNothing);
+
+      await choose(tester, 'Search');
+      expect(searchPage, findsOneWidget);
+    }, variant: mac);
+
+    testWidgets('both items are greyed out while the sheet or Search is open, '
+        'and live again on return', (tester) async {
+      await open(tester, '/next');
+
+      await choose(tester, 'New Capture');
+      expect(enabled('New Capture'), isFalse);
+      expect(enabled('Search'), isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(enabled('New Capture'), isTrue);
+      expect(enabled('Search'), isTrue);
+
+      await choose(tester, 'Search');
+      expect(enabled('New Capture'), isFalse);
+      expect(enabled('Search'), isFalse);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(searchPage, findsNothing);
+      expect(enabled('New Capture'), isTrue);
+      expect(enabled('Search'), isTrue);
+    }, variant: mac);
+
+    testWidgets('both items are greyed out on a route outside the shell',
+        (tester) async {
+      await open(tester, '/focus-session-planning');
+
+      expect(enabled('New Capture'), isFalse);
+      expect(enabled('Search'), isFalse);
+    }, variant: mac);
   });
 }
