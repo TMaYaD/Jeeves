@@ -409,14 +409,9 @@ class VaultPlugin implements SyncPlugin {
       return _Ingest.unreadable;
     }
     if (carried.isNotEmpty) {
-      final namesBefore = {
-        for (final change in carried)
-          if (change.collection == vaultOutcomePageNamesCollection)
-            change.entityId: await _mergedPageStem(change.entityId),
-      };
       final List<RefusedChange> refused;
       try {
-        refused = await _host.applyRemote(id, carried);
+        refused = await _applyNotingNames(carried);
       } on Object catch (error) {
         // A page the app cannot take must not stop the vault: the other pages
         // are still read, and this one is left for the next pass.
@@ -430,11 +425,6 @@ class VaultPlugin implements SyncPlugin {
         return _Ingest.refused;
       }
       _rememberMembers(key, carried);
-      for (final before in namesBefore.entries) {
-        if (await _mergedPageStem(before.key) != before.value) {
-          _namedPages.add(VaultPageKey(VaultPageKind.outcome, before.key));
-        }
-      }
     }
     // The hand edits are read after the carried changes have reached the host:
     // the host has then observed the page's own clocks, and the clock a hand
@@ -1050,7 +1040,7 @@ class VaultPlugin implements SyncPlugin {
 
   Future<void> _mintPageName(VaultPageKey key, String stem) async {
     if (!isUsableOutcomePageStem(stem)) return;
-    final refused = await _host.applyRemote(id, [
+    final refused = await _applyNotingNames([
       Change(
         collection: vaultOutcomePageNamesCollection,
         entityId: key.entityId,
@@ -1059,11 +1049,30 @@ class VaultPlugin implements SyncPlugin {
     ]);
     if (refused.isNotEmpty) {
       debugPrint('vault: $key page name not taken: the host refused it');
-      return;
     }
-    _register(await _host.mergedEntity(
-        vaultOutcomePageNamesCollection, key.entityId));
-    _namedPages.add(key);
+  }
+
+  /// Apply [changes], and note every page name they changed, so the pages that
+  /// show it are written again.
+  ///
+  /// Noted even when the host throws: it can merge a change and then fail, and
+  /// the retry would find the name already merged.
+  Future<List<RefusedChange>> _applyNotingNames(List<Change> changes) async {
+    final namesBefore = {
+      for (final change in changes)
+        if (change.collection == vaultOutcomePageNamesCollection)
+          change.entityId: await _mergedPageStem(change.entityId),
+    };
+    try {
+      return await _host.applyRemote(id, changes);
+    } finally {
+      for (final before in namesBefore.entries) {
+        if (await _mergedPageStem(before.key) == before.value) continue;
+        _register(await _host.mergedEntity(
+            vaultOutcomePageNamesCollection, before.key));
+        _namedPages.add(VaultPageKey(VaultPageKind.outcome, before.key));
+      }
+    }
   }
 
   /// Remove the file a page moved away from, when it is this page as this
@@ -1146,12 +1155,19 @@ class VaultPlugin implements SyncPlugin {
   /// Derived from the entity's id, so every device that meets the same
   /// collision derives the same path. The id is added to the name the entity
   /// wanted, and added again when the name already ends in it: a name that
-  /// ends in another entity's id is a name another entity may hold.
+  /// ends in another entity's id is a name another entity may hold. A name too
+  /// long to take the id is cut, so the result can still be recorded.
   String _ownPath(VaultPageKey key, String path) {
     final suffix = '-${key.entityId}';
-    final stem =
-        path.endsWith('.md') ? path.substring(0, path.length - 3) : path;
-    return '$stem$suffix.md';
+    final folder = path.substring(0, path.lastIndexOf('/') + 1);
+    var stem = _stemOf(path);
+    final room = maxOutcomePageStemLength - suffix.length;
+    if (stem.length > room) {
+      // Never between the two halves of a surrogate pair.
+      final splits = (stem.codeUnitAt(room - 1) & 0xFC00) == 0xD800;
+      stem = stem.substring(0, splits ? room - 1 : room);
+    }
+    return '$folder$stem$suffix.md';
   }
 
   String _slug(Object? title) {

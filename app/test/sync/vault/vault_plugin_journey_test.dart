@@ -1178,6 +1178,37 @@ void main() {
             reason: path);
       }
     });
+
+    test('a name taken by a read that then fails still reaches every sheet',
+        () async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await openPlanningSession(a);
+      await openPlanningSession(a);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+      final paths = await a.folder.listMarkdownFiles('Sessions');
+
+      // B holds one sheet, without the name record.
+      await b.folder.writeAtomically(
+          paths.last, withoutNameRecord((await a.folder.read(paths.last))!));
+      await b.plugin.rescan();
+
+      // The other sheet arrives with it. The record is merged, and then the
+      // app's store refuses the session the sheet also carries.
+      await b.device.domain.customStatement(
+          'CREATE TRIGGER fail_projection BEFORE INSERT ON focus_sessions '
+          "BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+      await b.folder
+          .writeAtomically(paths.first, (await a.folder.read(paths.first))!);
+      await b.plugin.rescan();
+      await b.device.domain.customStatement('DROP TRIGGER fail_projection');
+      await b.plugin.rescan();
+
+      expect(await b.folder.read(paths.last), await a.folder.read(paths.last));
+    });
   });
 }
 

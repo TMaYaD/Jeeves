@@ -136,13 +136,16 @@ List<String> linkedEntityRefs(Change change) {
   return const [];
 }
 
+/// The longest filename stem a page-name record may hold.
+const int maxOutcomePageStemLength = 200;
+
 /// Whether [stem] can be a page's filename (without folder and `.md`) and sit
 /// inside a `[[...]]` link. A stem comes from a page's block, so it is checked
 /// before it becomes a path.
 bool isUsableOutcomePageStem(Object? stem) =>
     stem is String &&
     stem.isNotEmpty &&
-    stem.length <= 200 &&
+    stem.length <= maxOutcomePageStemLength &&
     !stem.startsWith('.') &&
     !RegExp(r'[/\\\[\]|#^\x00-\x1f\x7f]').hasMatch(stem);
 

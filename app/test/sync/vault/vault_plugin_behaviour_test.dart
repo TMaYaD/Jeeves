@@ -1280,6 +1280,45 @@ void main() {
     expect(actions.read<int>('c'), 0, reason: 'the Action was not deleted');
   });
 
+  test('two Outcomes recorded under one long name have a page each', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    addTearDown(host.deliverAll);
+    final folder = DirectoryVaultFolder(
+        Directory('${root.path}/vault')..createSync(recursive: true));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    // Long enough that adding an id to it no longer fits in a page name.
+    final stem = 'a' * 180;
+    for (final id in [_outcomeId, _otherOutcomeId]) {
+      await host.applyRemote('test', [
+        Change(
+          collection: 'vault_outcome_page_names',
+          entityId: id,
+          fields: {'file_stem': ClockedValue(stem, host.mintClock())},
+        ),
+      ]);
+      await device.domain.todoDao
+          .insertOutcome(id: id, title: 'Plan', userId: _userId);
+    }
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final pages = <String, Object?>{
+      for (final path in await folder.listMarkdownFiles('Outcomes'))
+        path: parsePage((await folder.read(path))!).frontmatter['id'],
+    };
+    expect(pages.values, unorderedEquals([_outcomeId, _otherOutcomeId]));
+    for (final entry in pages.entries) {
+      final record = await host.mergedEntity(
+          'vault_outcome_page_names', entry.value! as String);
+      expect('Outcomes/${record.fields['file_stem']!.value}.md', entry.key,
+          reason: 'the record names the file a sheet link must open');
+    }
+  });
+
   test('a page another Outcome took over is not removed when the first moves on',
       () async {
     Future<(HostDevice, VaultPlugin, VaultFolder)> open(String label) async {
