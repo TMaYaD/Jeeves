@@ -59,6 +59,12 @@ class FolderStoragePlugin :
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /**
+     * One [FolderDocuments] per picked tree, so what it remembers of the folders
+     * lasts from one call to the next. Only the [worker] thread touches it.
+     */
+    private val documentsByTree = mutableMapOf<Uri, FolderDocuments>()
+
     private companion object {
         const val CHANNEL = "jeeves/folder"
         const val PICK_REQUEST_CODE = 0x4A46
@@ -153,7 +159,7 @@ class FolderStoragePlugin :
 
     private fun handle(call: MethodCall, tree: Uri, path: String): Any? {
         val adapter = ContentResolverDocumentTree(resolver, tree)
-        val documents = FolderDocuments(adapter)
+        val documents = documentsByTree.getOrPut(tree) { FolderDocuments(adapter) }
         return when (call.method) {
             "listDirectories" -> documents.children(path).filter { it.isDirectory }.map { it.name }
             "listFiles" -> documents.children(path).filter { !it.isDirectory }.map { it.name }
@@ -190,7 +196,7 @@ class FolderStoragePlugin :
         adapter: ContentResolverDocumentTree,
         documents: FolderDocuments,
         path: String,
-    ): Uri? = documents.documentIdOf(path)?.let(adapter::uriOf)
+    ): Uri? = documents.documentIdForRead(path)?.let(adapter::uriOf)
 
     private fun sizeOf(document: Uri): Long? =
         resolver.query(document, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)

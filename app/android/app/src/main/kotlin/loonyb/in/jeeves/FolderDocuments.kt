@@ -9,18 +9,78 @@ package loonyb.`in`.jeeves
  */
 class FolderDocuments(private val tree: DocumentTree) {
 
+    /**
+     * The last listing of each folder: its id to its children by name.
+     *
+     * Only [documentIdForRead] answers from it. Whatever changes the tree looks
+     * at the provider first. It is held in memory and never saved.
+     */
+    private val childrenByDirectoryIdCache =
+        mutableMapOf<String, MutableMap<String, TreeDocument>>()
+
     fun children(path: String): List<TreeDocument> {
         val parentId = documentIdOf(path) ?: return emptyList()
-        return tree.children(parentId)
+        return list(parentId)
     }
 
+    /** The id at [path], from a fresh listing of each folder on the way. */
     fun documentIdOf(path: String): String? {
         var id = tree.rootId
         if (path.isEmpty()) return id
         for (part in path.split('/')) {
-            id = tree.children(id).firstOrNull { it.name == part }?.id ?: return null
+            id = list(id).firstOrNull { it.name == part }?.id ?: return null
         }
         return id
+    }
+
+    /**
+     * The id at [path], for reading it, or null when there is nothing there.
+     *
+     * A folder listed before is not listed again, so a remembered id may be
+     * stale. The document found that way is asked for its name, which is one
+     * row. Anything short of a match walks again with [documentIdOf], so only a
+     * fresh listing can say "not there": write-back reads a page to notice one
+     * a syncer has just put there.
+     */
+    fun documentIdForRead(path: String): String? {
+        if (path.isEmpty()) return tree.rootId
+        var usedCache = false
+        try {
+            var id = tree.rootId
+            var found: TreeDocument? = null
+            for (part in path.split('/')) {
+                val remembered = childrenByDirectoryIdCache[id]
+                if (remembered != null) usedCache = true else list(id)
+                found = childrenByDirectoryIdCache.getValue(id)[part]
+                id = found?.id ?: break
+            }
+            if (!usedCache) return found?.id
+            // Only the document itself is checked. Where ids survive a move, a
+            // page or a folder above it that another app moved is still read at
+            // its old path until its old parent is listed again. Android's own
+            // provider is not affected: its ids are paths.
+            if (found != null && tree.displayName(found.id) == found.name) return found.id
+        } catch (error: RuntimeException) {
+            // Android's own provider throws for a document that is gone.
+            if (!usedCache) throw error
+        }
+        return documentIdOf(path)
+    }
+
+    /** List [directoryId] and remember it. The first of two equal names wins. */
+    private fun list(directoryId: String): List<TreeDocument> {
+        val children = tree.children(directoryId)
+        val byName = mutableMapOf<String, TreeDocument>()
+        for (child in children) byName.putIfAbsent(child.name, child)
+        childrenByDirectoryIdCache[directoryId] = byName
+        return children
+    }
+
+    /** Delete [document] from [parentId], and forget it. */
+    private fun delete(parentId: String, document: TreeDocument) {
+        tree.delete(document.id)
+        // Some providers still answer for a document in their bin.
+        childrenByDirectoryIdCache[parentId]?.remove(document.name)
     }
 
     /** The directory document for [path], creating each missing level. */
@@ -28,7 +88,7 @@ class FolderDocuments(private val tree: DocumentTree) {
         var id = tree.rootId
         if (path.isEmpty()) return id
         for (part in path.split('/')) {
-            val existing = tree.children(id).firstOrNull { it.name == part }
+            val existing = list(id).firstOrNull { it.name == part }
             id = existing?.id ?: tree.create(id, part, isDirectory = true)
         }
         return id
@@ -185,20 +245,21 @@ class FolderDocuments(private val tree: DocumentTree) {
 
     /** Delete the file at [path]. A file that is not there is not an error. */
     fun remove(path: String) {
-        val document = documentIdOf(path) ?: return
-        tree.delete(document)
+        val slash = path.lastIndexOf('/')
+        deleteChild(if (slash < 0) "" else path.substring(0, slash), path.substring(slash + 1))
     }
 
     /** The child of [directory] called [name], if it is there. */
     private fun childNamed(directory: String, name: String): TreeDocument? {
         val parentId = documentIdOf(directory) ?: return null
-        return tree.children(parentId).firstOrNull { it.name == name }
+        return list(parentId).firstOrNull { it.name == name }
     }
 
     /** Delete the child of [directory] called [name], if it is there. */
     private fun deleteChild(directory: String, name: String) {
-        val child = childNamed(directory, name) ?: return
-        tree.delete(child.id)
+        val parentId = documentIdOf(directory) ?: return
+        val child = list(parentId).firstOrNull { it.name == name } ?: return
+        delete(parentId, child)
     }
 
     /**
