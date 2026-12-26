@@ -77,7 +77,10 @@ Future<void> _collect(Directory from, Directory to) async {
     try {
       await _collectItem(entry.path, from, to);
     } on Object catch (error) {
-      debugPrint('shared items: leaving ${entry.path}: $error');
+      // Only the kind of error: its text can quote what was shared, as a
+      // [FormatException] does with the file it could not parse.
+      debugPrint('shared items: leaving ${entry.path}: not collected '
+          '(${error.runtimeType})');
     }
   }
 }
