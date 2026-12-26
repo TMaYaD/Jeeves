@@ -173,6 +173,39 @@ class _RacingFolder implements VaultFolder {
   Future<void> remove(String relativePath) => inner.remove(relativePath);
 }
 
+/// A folder that ignores the letter case of a name, as Mac, Windows and Android
+/// shared storage do: every name that differs only in case reaches one file,
+/// and the listing gives the name it is stored under.
+class _CaseBlindFolder implements VaultFolder {
+  _CaseBlindFolder(this.inner);
+
+  final VaultFolder inner;
+
+  Future<String> _stored(String relativePath) async {
+    final subfolder = relativePath.substring(0, relativePath.lastIndexOf('/'));
+    for (final path in await inner.listMarkdownFiles(subfolder)) {
+      if (path.toLowerCase() == relativePath.toLowerCase()) return path;
+    }
+    return relativePath;
+  }
+
+  @override
+  Future<List<String>> listMarkdownFiles(String subfolder) =>
+      inner.listMarkdownFiles(subfolder);
+
+  @override
+  Future<String?> read(String relativePath) async =>
+      inner.read(await _stored(relativePath));
+
+  @override
+  Future<void> writeAtomically(String relativePath, String text) async =>
+      inner.writeAtomically(await _stored(relativePath), text);
+
+  @override
+  Future<void> remove(String relativePath) async =>
+      inner.remove(await _stored(relativePath));
+}
+
 void main() {
   late Directory root;
   setUp(() => root = Directory.systemTemp.createTempSync('vault-behaviour'));
@@ -1246,6 +1279,79 @@ void main() {
     ).getSingle();
     expect(actions.read<int>('c'), 0, reason: 'the Action was not deleted');
   });
+
+  test('a page another Outcome took over is not removed when the first moves on',
+      () async {
+    Future<(HostDevice, VaultPlugin, VaultFolder)> open(String label) async {
+      final device = HostDevice.open(label);
+      addTearDown(device.close);
+      final host = await device.startHost();
+      addTearDown(host.deliverAll);
+      final folder = DirectoryVaultFolder(
+          Directory('${root.path}/$label')..createSync(recursive: true));
+      final plugin = VaultPlugin(folder: folder, sync: device.sync);
+      await host.attach(plugin);
+      return (device, plugin, folder);
+    }
+
+    final (device, plugin, folder) = await open('a');
+    final (other, _, otherFolder) = await open('b');
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+    await other.domain.todoDao
+        .insertOutcome(id: _otherOutcomeId, title: 'Call Sam', userId: _userId);
+    await device.host!.deliverAll();
+    await other.host!.deliverAll();
+
+    // A syncer puts the other device's page where the first Outcome's was.
+    final theirs = (await otherFolder.read('Outcomes/call-sam.md'))!;
+    await folder.writeAtomically('Outcomes/call-sam.md', theirs);
+    await plugin.rescan();
+    final taken = (await folder.read('Outcomes/call-sam.md'))!;
+
+    device.wall.advance();
+    await device.domain.todoDao.updateFields(_outcomeId, title: 'Ring Sam');
+    await device.host!.deliverAll();
+
+    expect(await folder.read('Outcomes/call-sam.md'), taken);
+    expect(parsePage(taken).frontmatter['id'], _otherOutcomeId);
+    final ids = [
+      for (final path in await folder.listMarkdownFiles('Outcomes'))
+        parsePage((await folder.read(path))!).frontmatter['id'],
+    ];
+    expect(ids, unorderedEquals([_outcomeId, _otherOutcomeId]));
+  });
+
+  for (final ignoresCase in [false, true]) {
+    test(
+        'a page renamed only in letter case is not lost '
+        '(storage ${ignoresCase ? 'ignores' : 'keeps'} case)', () async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      final host = await device.startHost();
+      addTearDown(host.deliverAll);
+      final directory = Directory('${root.path}/vault')
+        ..createSync(recursive: true);
+      final inner = DirectoryVaultFolder(directory);
+      final plugin = VaultPlugin(
+          folder: ignoresCase ? _CaseBlindFolder(inner) : inner,
+          sync: device.sync);
+      await host.attach(plugin);
+      await device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await host.deliverAll();
+      await plugin.rescan();
+
+      File('${directory.path}/Outcomes/call-sam.md')
+          .renameSync('${directory.path}/Outcomes/Call-Sam.md');
+      await plugin.rescan();
+
+      final paths = await inner.listMarkdownFiles('Outcomes');
+      expect(paths, hasLength(1));
+      expect(parsePage((await inner.read(paths.single))!).frontmatter['id'],
+          _outcomeId);
+    });
+  }
 }
 
 /// The Outcome's title, as the app holds it.

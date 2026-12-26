@@ -1081,6 +1081,40 @@ void main() {
           '[[Outcomes/old-name]]');
     });
 
+    test('two devices that first named a page differently agree on one file',
+        () async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+      // The Outcome is retitled, and B receives it through the op log, not
+      // through a page: A named the page call-sam, B names it ring-sam.
+      a.device.wall.advance();
+      await a.device.domain.todoDao.updateFields(_outcomeId, title: 'Ring Sam');
+      await a.device.host!.deliverAll();
+      b.device.wall.advance(5000);
+      await b.device.host!.applyRemote(
+          'test', [await a.device.host!.mergedEntity('todos', _outcomeId)]);
+      await b.device.host!.deliverAll();
+      expect(await a.folder.listMarkdownFiles('Outcomes'),
+          ['Outcomes/call-sam.md']);
+      expect(await b.folder.listMarkdownFiles('Outcomes'),
+          ['Outcomes/ring-sam.md']);
+      await openPlanningSession(a);
+      await _settle(a, b);
+
+      for (final device in [a, b]) {
+        final pages = await device.folder.listMarkdownFiles('Outcomes');
+        expect(pages, hasLength(1), reason: device.device.label);
+        await expectLinkOpensOutcome(device, await onlySheet(device));
+      }
+      expect(await a.folder.listMarkdownFiles('Outcomes'),
+          await b.folder.listMarkdownFiles('Outcomes'));
+      expect(await onlySheet(a), await onlySheet(b));
+    });
+
     test('two Outcomes with one title get two links, each to its own page',
         () async {
       const otherId = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
