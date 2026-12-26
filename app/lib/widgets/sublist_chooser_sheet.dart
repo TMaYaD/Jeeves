@@ -1,8 +1,9 @@
-/// The chooser behind **Someday** on the clarify card (issue #1305).
+/// The chooser behind **Someday** (issues #1305 and #1521).
 ///
 /// A user with Sublists wants to say *which* one when they put an Outcome
-/// down, so tapping Someday opens this sheet instead of routing straight to
-/// the default Someday/Maybe list. The rows are the default list, then each
+/// down, so wherever an Outcome goes to Someday this sheet opens instead of
+/// routing straight to the default Someday/Maybe list. Surfaces reach it
+/// through [askSublistForSomeday] or [askSublistForSomedayWithRef]. The rows are the default list, then each
 /// Sublist in the order the user put them in, then a row that makes a new
 /// one.
 ///
@@ -17,7 +18,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/gtd_database.dart';
 import '../models/sublist_choice.dart';
+import '../providers/auth_provider.dart';
+import '../providers/database_provider.dart';
 import '../providers/tags_provider.dart';
+import 'filing_report.dart';
 
 /// Opens the Sublist chooser and resolves to the choice made.
 ///
@@ -26,11 +30,14 @@ import '../providers/tags_provider.dart';
 ///
 /// [sublists] are the Sublists to offer, in the order the user put them in.
 /// [currentSublistId] is the Sublist the Outcome is in now, if any; it is
-/// preselected.
+/// preselected, and with none the default list is. [markCurrent] is false when
+/// the choice is for several Outcomes at once: they have no one current
+/// Sublist, so no row is preselected.
 Future<SublistChoice?> showSublistChooser(
   BuildContext context, {
   required List<Tag> sublists,
   String? currentSublistId,
+  bool markCurrent = true,
 }) {
   return showModalBottomSheet<SublistChoice>(
     context: context,
@@ -43,9 +50,86 @@ Future<SublistChoice?> showSublistChooser(
     builder: (_) => SublistChooserSheet(
       sublists: sublists,
       currentSublistId: currentSublistId,
+      markCurrent: markCurrent,
     ),
   );
 }
+
+/// Asks which Sublist Outcomes going to Someday/Maybe should wait in.
+///
+/// - null: the user dismissed the chooser, or chose a Sublist that has since
+///   gone (reported through [messenger]), or the chooser could not open
+///   because the asking surface had closed or another sheet was over it. The
+///   caller writes nothing: which Sublist was never answered.
+/// - `(sublist: null)`: no Sublist exists, so nothing was asked. Route to
+///   Someday without a Sublist; membership is left alone.
+/// - `(sublist: choice)`: the user chose. Pass it to the routing write.
+///
+/// Either non-null answer is a whole verdict: write it even if the asking
+/// surface has closed meanwhile, as it can while the Sublists are being read.
+///
+/// [outcomeId] preselects that Outcome's current Sublist; a Capture passes
+/// none. Bulk passes `markCurrent: false`, see [showSublistChooser].
+///
+/// The Sublists are read once, here, rather than watched: the asking surface
+/// holds no query open. [database] and [userId] are passed in because that
+/// surface may unmount while the sheet is open.
+Future<({SublistChoice? sublist})?> askSublistForSomeday(
+  BuildContext context, {
+  required GtdDatabase database,
+  required String userId,
+  ScaffoldMessengerState? messenger,
+  String? outcomeId,
+  bool markCurrent = true,
+}) async {
+  final sublists = await readOrderedSublistsFrom(database, userId);
+  if (sublists.isEmpty) return (sublist: null);
+  String? currentSublistId;
+  if (outcomeId != null) {
+    final links = await database.tagDao.sublistOfOutcomes({outcomeId});
+    currentSublistId = links[outcomeId];
+  }
+  // The surface may have gone while the Sublists were read, or a second tap
+  // may have opened the chooser already: ask once, over the surface that
+  // asked.
+  if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) {
+    return null;
+  }
+  final choice = await showSublistChooser(
+    context,
+    sublists: sublists,
+    currentSublistId: currentSublistId,
+    markCurrent: markCurrent,
+  );
+  if (choice == null || !context.mounted) return null; // dismissed
+  // A Sublist deleted while the chooser was open cannot hold the Outcome:
+  // nothing is filed, and the Outcome keeps the Sublist it was in. The
+  // routing write still falls back to the default list for the race that
+  // remains between this check and the write (#1305) — the default list is
+  // a choice like any other, and is never refused.
+  if (!await database.tagDao.isLiveSublistTag(choice.sublistTagId)) {
+    reportFilingDestinationGone(messenger, 'Sublist');
+    return null;
+  }
+  return (sublist: choice);
+}
+
+/// [askSublistForSomeday] for a caller that holds a [WidgetRef]: the database
+/// and the user id are read here, at the tap. A screen asks through this one,
+/// since it reaches the database only through providers.
+Future<({SublistChoice? sublist})?> askSublistForSomedayWithRef(
+  BuildContext context,
+  WidgetRef ref, {
+  ScaffoldMessengerState? messenger,
+  String? outcomeId,
+}) =>
+    askSublistForSomeday(
+      context,
+      database: ref.read(databaseProvider),
+      userId: ref.read(currentUserIdProvider),
+      messenger: messenger,
+      outcomeId: outcomeId,
+    );
 
 /// The chooser's body. Split from [showSublistChooser] so a test can mount it
 /// without a Navigator.
@@ -54,6 +138,7 @@ class SublistChooserSheet extends ConsumerStatefulWidget {
     super.key,
     required this.sublists,
     this.currentSublistId,
+    this.markCurrent = true,
   });
 
   /// The Sublists to offer, in the order the user put them in.
@@ -61,6 +146,9 @@ class SublistChooserSheet extends ConsumerStatefulWidget {
 
   /// The Sublist the Outcome is in now, if any. Preselected.
   final String? currentSublistId;
+
+  /// Whether a row is preselected at all.
+  final bool markCurrent;
 
   @override
   ConsumerState<SublistChooserSheet> createState() =>
@@ -162,7 +250,7 @@ class _SublistChooserSheetState extends ConsumerState<SublistChooserSheet> {
                 color: const Color(0xFF6B7280),
                 label: 'Someday/Maybe',
                 subtitle: 'No Sublist',
-                selected: widget.currentSublistId == null,
+                selected: widget.markCurrent && widget.currentSublistId == null,
                 onTap: () => Navigator.of(
                   context,
                 ).pop(const SublistChoice.defaultList()),
@@ -174,7 +262,7 @@ class _SublistChooserSheetState extends ConsumerState<SublistChooserSheet> {
                   icon: Icons.bookmark,
                   color: const Color(0xFF0F766E),
                   label: sublist.name,
-                  selected: widget.currentSublistId == sublist.id,
+                  selected: widget.markCurrent && widget.currentSublistId == sublist.id,
                   onTap: () => Navigator.of(
                     context,
                   ).pop(SublistChoice.sublist(sublist.id)),

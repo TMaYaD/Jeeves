@@ -193,7 +193,7 @@ ReviewActionRecord? _toReviewActionRecord(ProcessAction action) =>
       // `completeCapture` is a Capture verdict; this surface reviews Outcomes
       // and never offers it. `deferUntilTime` is the re-clarify prompt's
       // modifier; this surface does not offer it either. `chooseSublist` is
-      // the clarify card's modifier for the same reason.
+      // never reported: the route it commits reports as `someday`.
       ProcessAction.nextActionDialog ||
       ProcessAction.reclarify ||
       ProcessAction.completeCapture ||
