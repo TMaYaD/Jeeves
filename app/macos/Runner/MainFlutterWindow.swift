@@ -11,7 +11,21 @@ class MainFlutterWindow: NSWindow {
     self.contentMinSize = NSSize(width: 360, height: 560)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    answerDeviceName(on: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
+  }
+
+  // The Mac's side of `platform_device_name_io.dart`: the computer name.
+  private func answerDeviceName(on messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: "jeeves/device_name", binaryMessenger: messenger)
+      .setMethodCallHandler { call, result in
+        switch call.method {
+        case "getDeviceName":
+          result(Host.current().localizedName)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
   }
 }

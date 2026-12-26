@@ -15,7 +15,9 @@ on:
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
+      - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/sync-server.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -30,7 +32,9 @@ on:
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
+      - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/sync-server.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -93,6 +97,7 @@ jobs:
             macos:
               - 'app/macos/**'
               - 'app/integration_test/**'
+              - 'app/test/live_server/**'
               - 'app/pubspec.yaml'
               - 'app/pubspec.lock'
               - 'app/.fvmrc'
@@ -103,10 +108,15 @@ jobs:
               - 'app/lib/services/follow_up_notifications.dart'
               - 'app/lib/services/habit_notifications.dart'
               - 'app/lib/services/nudge_notification_scheduler.dart'
+              - 'app/lib/services/habit_notification_response.dart'
+              - 'app/lib/services/ritual_notification_response_handler.dart'
+              - 'app/lib/providers/notification_permission_provider.dart'
+              - 'app/lib/providers/mac_notification_permission_host.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
               - 'app/lib/services/calendar/calendar_source_io.dart'
               - 'app/lib/services/auth_service.dart'
+              - 'app/lib/services/mac_keychain.dart'
               - 'app/lib/database/local_store_directory.dart'
               - 'app/lib/database/domain_store_io.dart'
               - 'app/lib/database/store_schema_io.dart'
@@ -123,7 +133,9 @@ jobs:
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
+              - 'infra/ci/macos-sync-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
+              - 'infra/ci/sync-server.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -463,7 +475,8 @@ jobs:
     needs: android-build-changes
     if: needs.android-build-changes.outputs.macos == 'true'
     runs-on: macos-26
-    timeout-minutes: 45
+    # The sync runs build a second app and take turns with a second device.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -483,6 +496,21 @@ jobs:
         run: flutter build macos --release
 
 
+      # Whether macOS takes notifications from this app, which carries no
+      # Apple certificate. Ahead of the app's own launches, so no permission
+      # prompt of theirs is waiting.
+      - name: Check Notification Center takes reminders
+        id: notifications
+        working-directory: app
+        run: flutter test integration_test/macos_notifications_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Show what macOS said about the notifications
+        if: failure() && steps.notifications.outcome == 'failure'
+        run: |
+          log show --last 10m --style compact \
+            --predicate 'subsystem == "com.apple.usernotifications" OR process == "usernoted"' \
+            | tail -n 200
+
       # The real app over the real store, in this order. The script drives the
       # release app's menus and quits it with a real ⌘Q, and the last step
       # finds that what the first one left behind survived that. The runner is
@@ -490,6 +518,12 @@ jobs:
       - name: Use the app for the first time
         working-directory: app
         run: flutter test integration_test/macos_first_launch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # Only a Mac shows whether the Keychain options the stores pass work for
+      # an app with no Keychain entitlement. The test leaves no item behind.
+      - name: Save and delete credentials in the login Keychain
+        working-directory: app
+        run: flutter test integration_test/macos_keychain_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
 
       - name: Check the menu bar, quitting and the sandbox
         run: ./infra/ci/macos-app-check.sh app/build/macos/Build/Products/Release/Jeeves.app
@@ -500,3 +534,27 @@ jobs:
 
       - name: Import and export through the macOS dialogs
         run: ./infra/ci/macos-file-dialogs-check.sh
+
+      # The real backend, over Postgres and Redis on the runner, and two devices
+      # without a screen that sync through it.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: backend
+          enable-cache: true
+      - name: Start the server
+        run: ./infra/ci/sync-server.sh start
+
+      - name: Sync between two devices
+        working-directory: app
+        run: flutter test --tags live-server --run-skipped test/live_server/
+
+      # The real app against that server: it founds an account, works offline,
+      # joins again and signs out. Built once and never rebuilt between runs, so
+      # macOS does not ask for the login password to open its Keychain items.
+      # Last, because the build replaces what the test steps above built.
+      - name: Build the app that syncs
+        working-directory: app
+        run: flutter build macos --debug -t integration_test/macos_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Found, work offline, join and sign out on the Mac
+        run: ./infra/ci/macos-sync-check.sh app/build/macos/Build/Products/Debug/Jeeves.app

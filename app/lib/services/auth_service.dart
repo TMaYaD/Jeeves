@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_service.dart';
+import 'mac_keychain.dart';
 
 const _kAccessTokenKey = 'jwt_token';
 const _kRefreshTokenKey = 'refresh_token';
@@ -122,9 +123,7 @@ class AuthService {
         _storage = storage ??
             const _FlutterSecureStorageAdapter(
               FlutterSecureStorage(
-                // The data-protection Keychain needs an entitlement an unsigned
-                // macOS build lacks, and the session is read at every launch.
-                mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+                mOptions: jeevesMacOsOptions,
               ),
             ) {
     // Wire up the 401 refresh path after both objects are constructed, avoiding

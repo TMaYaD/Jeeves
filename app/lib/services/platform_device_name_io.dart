@@ -1,13 +1,13 @@
 /// The platform's device name, on a platform that has one to ask.
 ///
-/// Android is the only platform here that keeps a name for the hardware. The
-/// read goes through a method channel, because the setting lives in the
-/// Android framework and not in Dart.
+/// Android and macOS keep a name for the hardware. The read goes through a
+/// method channel, because the setting lives in the platform and not in Dart.
 library;
 
 import 'package:flutter/services.dart';
 
-/// Handled by `MainActivity.kt`. Named here so a test can script it.
+/// Handled by `MainActivity.kt` and `MainFlutterWindow.swift`. Named here so a
+/// test can script it.
 const MethodChannel deviceNameChannel = MethodChannel('jeeves/device_name');
 
 /// The name the platform gives this device, or `null` when it gives none.

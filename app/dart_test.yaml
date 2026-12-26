@@ -59,3 +59,9 @@ tags:
   measurement:
     skip: "run on purpose: flutter test --tags measurement --run-skipped test/measurement/"
     timeout: 45m
+  # Two devices against a real Jeeves server (GitHub #1440). It needs that
+  # server on localhost:8000, so it runs only where one was started: the macOS
+  # CI job (infra/ci/sync-server.sh).
+  live-server:
+    skip: "needs a server: flutter test --tags live-server --run-skipped test/live_server/"
+    timeout: 5m

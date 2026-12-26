@@ -42,7 +42,7 @@ IOS_DEVICE ?= iPhone 15
 WEB_DEVICE ?=
 WEB_PORT   ?= 8787
 
-.PHONY: help setup backend backend-down \
+.PHONY: help setup backend backend-down macos-release \
         android seeker web macos iphone ios windows linux \
         emulator-android emulator-ios \
         detect-chromium \
@@ -177,8 +177,11 @@ detect-chromium: ## Print path to the first Chromium-based browser found (empty 
 
 # The Mac plugins come through Swift Package Manager, so there is no pod step:
 # `flutter pub get` in `setup` prepares them.
-macos: setup ## Run app as a macOS desktop build
+macos: setup ## Run the macOS debug build, against a server on localhost
 	cd $(APP_DIR) && flutter run -d macos
+
+macos-release: setup ## Run the macOS release build, against the live server
+	cd $(APP_DIR) && flutter run -d macos --release
 
 linux: setup ## Run app as a Linux desktop build
 	cd $(APP_DIR) && flutter run -d linux

@@ -219,6 +219,15 @@ class RecordingNotificationService extends NotificationService {
     return notificationsAllowed;
   }
 
+  /// How many times the system's notification settings were opened.
+  int settingsOpenings = 0;
+
+  @override
+  Future<bool> openNotificationSettings() async {
+    settingsOpenings++;
+    return true;
+  }
+
   @override
   Future<bool> canScheduleExactRitualNotifications() async => exactAlarmsAllowed;
 

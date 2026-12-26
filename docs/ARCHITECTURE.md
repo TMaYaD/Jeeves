@@ -22,7 +22,9 @@ that way is a correctness requirement rather than a nicety
 ([ADR-0040](adr/0040-local-durability-is-independent-of-sync.md)).
 
 The fleet is one Android phone. macOS runs the app over the native store, kept
-in Application Support, but no Mac build is distributed. Web compiles and
+in Application Support, with notifications but not the ongoing Focus one,
+and syncs as Android does; no
+Mac build is distributed. Web compiles and
 carries no storage adapter. Linux and Windows have no project here.
 
 ```text
@@ -228,7 +230,7 @@ The places designed to be extended, and the contract each one carries.
 | Merge strategy | `app/lib/sync/merge_strategy.dart` | A per-key registry; every non-LWW entry must be a join-semilattice |
 | Platform features | `app/lib/services/platform_features.dart` | One place says whether this platform has notifications or a location, read from `defaultTargetPlatform` so a headless test can act as a Mac |
 | Calendar reader | `app/lib/services/calendar/` | A read-only `CalendarSource`: `CalendarPlugin.kt` on Android, nothing on web, in-memory in the harness. Events are never stored, synced or logged |
-| Device key store | `app/lib/sync/` | Keychain/Keystore in production, in-memory in the harness — the same closures run in both |
+| Device key store | `app/lib/sync/` | Keychain/Keystore in production (a Mac uses the login Keychain: [`mac_keychain.dart`](../app/lib/services/mac_keychain.dart) says why), in-memory in the harness — the same closures run in both |
 | Vault folder | `app/lib/sync/vault/vault_folder.dart` | One port — list, read, write-and-rename, remove — with a `dart:io` implementation, an Android document-tree one over the shared `jeeves/folder` channel, and a web stub; the plugin never touches a path itself |
 
 The platform-adapter rule is the one most easily broken by accident: three files
