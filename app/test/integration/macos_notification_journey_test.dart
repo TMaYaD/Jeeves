@@ -1,3 +1,4 @@
+// bundle: alone — sets the process's time zone, which nothing puts back.
 /// Reminders on a Mac, from the app's startup to the click (issue #1441).
 ///
 /// The app is the real one over real in-memory stores, and the notification
@@ -63,6 +64,9 @@ class _NotificationCenter {
   /// The permission request still waiting for the user's answer.
   Completer<bool>? prompt;
 
+  /// Holds back the answer to the first permission read, when set.
+  Completer<void>? firstReadHeld;
+
   /// What it holds, by notification id: the arguments it was scheduled with.
   final pending = <int, Map<Object?, Object?>>{};
 
@@ -81,7 +85,9 @@ class _NotificationCenter {
     calls.add(call);
     switch (call.method) {
       case 'checkPermissions':
-        return {'isEnabled': allowed};
+        final answer = {'isEnabled': allowed};
+        if (countOf(call.method) == 1) await firstReadHeld?.future;
+        return answer;
       case 'requestPermissions':
         if (allowed) return true;
         return (prompt ??= Completer<bool>()).future;
@@ -134,6 +140,10 @@ void main() {
   late SyncDatabase syncDb;
   late ProviderContainer container;
   late String habitId;
+
+  /// What this journey's launch opened, so far as it got: the container first.
+  ProviderContainer? openContainer;
+  final openStores = <Future<void> Function()>[];
 
   /// Set by no plugin registration in a test process, so reading it can throw.
   FlutterLocalNotificationsPlatform? originalPlatform;
@@ -239,6 +249,7 @@ void main() {
 
     db = GtdDatabase(NativeDatabase.memory());
     syncDb = SyncDatabase(NativeDatabase.memory());
+    openStores.addAll([db.close, syncDb.close]);
     await seed();
     appRouter.go('/inbox');
 
@@ -258,6 +269,7 @@ void main() {
         nudgeNotificationDebounceProvider.overrideWithValue(Duration.zero),
       ],
     );
+    openContainer = container;
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: JeevesApp(storeVersions: versions),
@@ -265,14 +277,31 @@ void main() {
     await settle(tester);
   }
 
-  /// Takes the app down inside the test body, so its timers go with it.
+  /// Takes the app down inside the test body, so its timers go with it. Copes
+  /// with a launch that failed part way.
   Future<void> quit(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
-    container.dispose();
+    openContainer?.dispose();
+    openContainer = null;
     await settle(tester);
-    unawaited(db.close());
-    unawaited(syncDb.close());
+    final closed = Future.wait([for (final close in openStores) close()]);
+    openStores.clear();
     await settle(tester);
+    await closed;
+  }
+
+  /// One journey on a Mac. The app is taken down however it ends.
+  void journey(
+    String description,
+    Future<void> Function(WidgetTester tester) body,
+  ) {
+    testWidgets(description, (tester) async {
+      try {
+        await body(tester);
+      } finally {
+        await quit(tester);
+      }
+    }, variant: mac);
   }
 
   /// macOS handing the running app a click on a notification, or on one of
@@ -313,8 +342,16 @@ void main() {
     await settle(tester);
   }
 
+  List<RitualNotificationPayload> ritualAlarms(RitualId ritual) => [
+        for (final payload in center.payloads)
+          if (parseRitualNotificationPayload(payload) case final parsed?
+              when parsed.ritual == ritual)
+            parsed,
+      ];
+
   /// Makes Daily Planning due from midnight today, and returns the payload of
-  /// the notification that fired then. A button is only there to press on a
+  /// the notification that fired then, with the snooze time the scheduler put
+  /// on the alarms it planned. A button is only there to press on a
   /// notification that has fired.
   Future<String> firedPlanningNotification(WidgetTester tester) async {
     await run(
@@ -328,18 +365,12 @@ void main() {
     return ritualNotificationPayload(
       RitualId.dailyPlanning,
       edge: midnight,
-      snoozeMinutes: 10,
+      snoozeMinutes:
+          ritualAlarms(RitualId.dailyPlanning).first.snoozeMinutes!,
       fireAt: midnight,
       coveredUntil: now.add(const Duration(days: 8)),
     );
   }
-
-  List<RitualNotificationPayload> ritualAlarms(RitualId ritual) => [
-        for (final payload in center.payloads)
-          if (parseRitualNotificationPayload(payload) case final parsed?
-              when parsed.ritual == ritual)
-            parsed,
-      ];
 
   String pendingPayload(bool Function(String payload) matches) =>
       center.payloads.firstWhere(matches);
@@ -362,7 +393,7 @@ void main() {
     expect(ritualAlarms(RitualId.dailyPlanning), isNotEmpty);
   }
 
-  testWidgets('startup asks nothing, and the first screen draws while the '
+  journey('startup asks nothing, and the first screen draws while the '
       'permission request is unanswered', (tester) async {
     await tester.runAsync(prepareStartup);
     expect(center.countOf('requestPermissions'), 0);
@@ -372,10 +403,9 @@ void main() {
     expect(find.byType(InboxScreen), findsOneWidget);
     expect(center.countOf('requestPermissions'), 1);
     expect(center.prompt!.isCompleted, isFalse);
-    await quit(tester);
-  }, variant: mac);
+  });
 
-  testWidgets('allowing notifications sets every reminder again, without the '
+  journey('allowing notifications sets every reminder again, without the '
       'app being resumed', (tester) async {
     await launch(tester);
     expect(center.countOf('zonedSchedule'), greaterThan(0));
@@ -385,10 +415,24 @@ void main() {
     await settle(tester);
 
     expectEveryKindPending();
-    await quit(tester);
-  }, variant: mac);
+  });
 
-  testWidgets('with notifications already allowed, nothing is set twice',
+  journey('a permission read that answers late cannot hide the grant',
+      (tester) async {
+    center.firstReadHeld = Completer<void>();
+    await launch(tester);
+    expect(center.countOf('requestPermissions'), 0,
+        reason: 'no prompt until the earlier read has answered');
+
+    center.firstReadHeld!.complete();
+    await settle(tester);
+    center.userAllows();
+    await settle(tester);
+
+    expectEveryKindPending();
+  });
+
+  journey('with notifications already allowed, nothing is set twice',
       (tester) async {
     center.allowed = true;
     await launch(tester);
@@ -404,10 +448,9 @@ void main() {
             (call.arguments as Map)['id'],
     ];
     expect(scheduledIds.toSet().length, scheduledIds.length);
-    await quit(tester);
-  }, variant: mac);
+  });
 
-  testWidgets('each click opens its screen', (tester) async {
+  journey('each click opens its screen', (tester) async {
     center.allowed = true;
     await launch(tester);
 
@@ -449,13 +492,18 @@ void main() {
       await click(tester, payload, button: button);
       expect(route(), opens, reason: '${button ?? 'a click'} on $payload');
     }
-    await quit(tester);
-  }, variant: mac);
+  });
 
-  testWidgets('Snooze sets an alarm at now plus the snooze time, and Skip '
+  journey('Snooze sets an alarm at now plus the snooze time, and Skip '
       'today takes it back', (tester) async {
     center.allowed = true;
     await launch(tester);
+    await run(
+      tester,
+      () => container
+          .read(focusSessionPlanningSettingsProvider.notifier)
+          .setDefaultSnoozeDuration(15),
+    );
     final fired = await firedPlanningNotification(tester);
     final snoozeId = ritualSnoozeNotificationId(RitualId.dailyPlanning);
 
@@ -466,7 +514,7 @@ void main() {
         center.pending[snoozeId]!['payload']! as String)!;
     expect(
         snoozed.fireAt!
-            .difference(before.add(const Duration(minutes: 10)))
+            .difference(before.add(const Duration(minutes: 15)))
             .abs(),
         lessThan(const Duration(seconds: 30)));
 
@@ -481,10 +529,9 @@ void main() {
     );
     expect(ritualAlarms(RitualId.dailyPlanning), isNotEmpty,
         reason: 'later days keep theirs');
-    await quit(tester);
-  }, variant: mac);
+  });
 
-  testWidgets('Check in records the Check-in', (tester) async {
+  journey('Check in records the Check-in', (tester) async {
     center.allowed = true;
     await launch(tester);
     final payload =
@@ -494,10 +541,9 @@ void main() {
 
     final checkIns = await db.select(db.habitCheckIns).get();
     expect(checkIns.map((checkIn) => checkIn.habitId), [habitId]);
-    await quit(tester);
-  }, variant: mac);
+  });
 
-  testWidgets('a Snooze that started the app sets its alarm', (tester) async {
+  journey('a Snooze that started the app sets its alarm', (tester) async {
     center
       ..allowed = true
       ..launchClick = {
@@ -524,10 +570,9 @@ void main() {
             .difference(before.add(const Duration(minutes: 10)))
             .abs(),
         lessThan(const Duration(seconds: 30)));
-    await quit(tester);
-  }, variant: mac);
+  });
 
-  testWidgets('a click that started the app opens its screen', (tester) async {
+  journey('a click that started the app opens its screen', (tester) async {
     center
       ..allowed = true
       ..launchClick = {
@@ -540,10 +585,9 @@ void main() {
     await launch(tester);
 
     expect(route(), '/task/$_dueOutcomeId');
-    await quit(tester);
-  }, variant: mac);
+  });
 
-  testWidgets('a Sprint and a Break set their end alerts, and stopping takes '
+  journey('a Sprint and a Break set their end alerts, and stopping takes '
       'them back', (tester) async {
     center.allowed = true;
     await launch(tester);
@@ -569,6 +613,5 @@ void main() {
     expect(center.pending.keys, isNot(contains(_breakEndId)));
     expect(center.pending.keys, isNot(contains(_sprintEndId)));
 
-    await quit(tester);
-  }, variant: mac);
+  });
 }

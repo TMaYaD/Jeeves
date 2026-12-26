@@ -1,3 +1,4 @@
+// bundle: alone — sets the process's time zone, which nothing puts back.
 /// What [NotificationService] hands the notification plugin on a Mac
 /// (issue #1441).
 ///

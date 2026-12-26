@@ -21,15 +21,26 @@ class NotificationPermissionNotifier extends Notifier<bool>
     return true;
   }
 
-  Future<void> refresh() async {
-    final allowed =
-        await ref.read(notificationServiceProvider).areNotificationsAllowed();
-    state = allowed;
+  /// The end of the last read asked for, whether it succeeded or not.
+  Future<void> _lastRead = Future<void>.value();
+
+  /// Reads run one after another, so an earlier answer arriving late can never
+  /// overwrite a later one.
+  Future<void> refresh() {
+    final read = _lastRead.then((_) async {
+      state =
+          await ref.read(notificationServiceProvider).areNotificationsAllowed();
+    });
+    _lastRead = read.then((_) {}, onError: (Object _) {});
+    return read;
   }
 
   /// Asks the OS for the permission, then reads where that leaves it. On a Mac
   /// this completes only once the user has answered the prompt.
   Future<void> ask() async {
+    // A read still unanswered must land before the prompt shows: it is the
+    // "refused" that makes a grant a change the app can see.
+    await _lastRead;
     await ref.read(notificationServiceProvider).requestPermissions();
     await refresh();
   }

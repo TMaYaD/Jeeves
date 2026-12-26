@@ -1,3 +1,4 @@
+// bundle: alone — sets the process's time zone, which nothing puts back.
 /// The app's startup on a Mac, and every Android-only feature it must leave
 /// alone there (issue #1439). The reminders it does show are followed from
 /// startup to the click in `macos_notification_journey_test.dart`.
