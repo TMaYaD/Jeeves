@@ -950,6 +950,235 @@ void main() {
           '"nToM"');
     });
   });
+
+  group('a session sheet links to its Outcome pages', () {
+    Future<String> openPlanningSession(_VaultDevice device) async {
+      final session = await device.device.domain.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: [_outcomeId],
+        now: DateTime.utc(2026, 11, 17, 9),
+      );
+      await device.device.domain.focusSessionDao.closeSession(
+          sessionId: session, now: DateTime.utc(2026, 11, 17, 10));
+      return session;
+    }
+
+    /// Every `Plan` link on the sheet must open the planned Outcome's page.
+    Future<void> expectLinkOpensOutcome(_VaultDevice device, String sheet) async {
+      final lines = parsePage(sheet).checklist.map((line) => line.text).toList();
+      expect(lines, hasLength(1));
+      final match = RegExp(r'^\[\[(Outcomes/[^\]]+)\]\]$').firstMatch(lines.single);
+      expect(match, isNotNull, reason: 'the line is a link: ${lines.single}');
+      final target = await device.folder.read('${match!.group(1)}.md');
+      expect(target, isNotNull, reason: 'the link names a page that exists');
+      expect(parsePage(target!).frontmatter['id'], _outcomeId);
+    }
+
+    Future<String> onlySheet(_VaultDevice device) async =>
+        (await device.folder
+            .read((await device.folder.listMarkdownFiles('Sessions')).single))!;
+
+    Future<int> unauthoredNameRows(_VaultDevice device) async =>
+        (await device.device.sync.customSelect(
+                'SELECT COUNT(*) AS c FROM unauthored_changes WHERE collection = ?',
+                variables: [Variable<String>('vault_outcome_page_names')])
+            .getSingle())
+            .read<int>('c');
+
+    /// [text] as an earlier build wrote it: no page-name record in the block.
+    String withoutNameRecord(String text) {
+      final page = parsePage(text);
+      return renderPage(PageModel(
+        frontmatter: page.frontmatter,
+        notes: page.notes,
+        checklist: page.checklist,
+        block: [
+          for (final e in page.block!)
+            if (e.collection != 'vault_outcome_page_names') e,
+        ],
+      ));
+    }
+
+    test('the link opens the Outcome page, and the record never reaches the op log',
+        () async {
+      final a = await _open('a', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await openPlanningSession(a);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+
+      final sheet = await onlySheet(a);
+      expect(parsePage(sheet).checklist.single.text, '[[Outcomes/call-sam]]');
+      await expectLinkOpensOutcome(a, sheet);
+      expect(await unauthoredNameRows(a), 0,
+          reason: 'the page name is vault-only and is never authored');
+    });
+
+    test('retitling the Outcome keeps the link and the sheet bytes', () async {
+      final a = await _open('a', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await openPlanningSession(a);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+      final before = await onlySheet(a);
+
+      a.device.wall.advance();
+      await a.device.domain.todoDao.updateFields(_outcomeId, title: 'Ring Sam');
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+
+      expect(await a.folder.listMarkdownFiles('Outcomes'),
+          ['Outcomes/call-sam.md']);
+      expect(parsePage((await a.outcomePage())).frontmatter['title'], 'Ring Sam');
+      expect(await onlySheet(a), before);
+      await expectLinkOpensOutcome(a, await onlySheet(a));
+    });
+
+    test('a device that holds only the sheet writes the same sheet', () async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await openPlanningSession(a);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+
+      final path = (await a.folder.listMarkdownFiles('Sessions')).single;
+      final sheet = (await a.folder.read(path))!;
+      await b.folder.writeAtomically(path, sheet);
+      await b.plugin.rescan();
+
+      expect(await b.folder.read(path), sheet);
+      expect(await b.folder.listMarkdownFiles('Outcomes'), isEmpty,
+          reason: 'B has not seen the Outcome, so it writes no page for it');
+    });
+
+    test('an existing vault keeps its filenames', () async {
+      final a = await _open('a', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await openPlanningSession(a);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+
+      // The vault as an earlier build left it: no page-name record anywhere.
+      final legacy = Directory('${root.path}/legacy')..createSync(recursive: true);
+      final legacyFolder = DirectoryVaultFolder(legacy);
+      await legacyFolder.writeAtomically(
+          'Outcomes/old-name.md', withoutNameRecord(await a.outcomePage()));
+      final sheetPath = (await a.folder.listMarkdownFiles('Sessions')).single;
+      await legacyFolder.writeAtomically(
+          sheetPath, withoutNameRecord((await a.folder.read(sheetPath))!));
+
+      final c = await _open('legacy', root);
+      await c.plugin.rescan();
+
+      expect(await c.folder.listMarkdownFiles('Outcomes'),
+          ['Outcomes/old-name.md']);
+      expect(parsePage(await onlySheet(c)).checklist.single.text,
+          '[[Outcomes/old-name]]');
+    });
+
+    test('two devices that first named a page differently agree on one file',
+        () async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+      // The Outcome is retitled, and B receives it through the op log, not
+      // through a page: A named the page call-sam, B names it ring-sam.
+      a.device.wall.advance();
+      await a.device.domain.todoDao.updateFields(_outcomeId, title: 'Ring Sam');
+      await a.device.host!.deliverAll();
+      b.device.wall.advance(5000);
+      await b.device.host!.applyRemote(
+          'test', [await a.device.host!.mergedEntity('todos', _outcomeId)]);
+      await b.device.host!.deliverAll();
+      expect(await a.folder.listMarkdownFiles('Outcomes'),
+          ['Outcomes/call-sam.md']);
+      expect(await b.folder.listMarkdownFiles('Outcomes'),
+          ['Outcomes/ring-sam.md']);
+      await openPlanningSession(a);
+      await _settle(a, b);
+
+      for (final device in [a, b]) {
+        final pages = await device.folder.listMarkdownFiles('Outcomes');
+        expect(pages, hasLength(1), reason: device.device.label);
+        await expectLinkOpensOutcome(device, await onlySheet(device));
+      }
+      expect(await a.folder.listMarkdownFiles('Outcomes'),
+          await b.folder.listMarkdownFiles('Outcomes'));
+      expect(await onlySheet(a), await onlySheet(b));
+    });
+
+    test('two Outcomes with one title get two links, each to its own page',
+        () async {
+      const otherId = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
+      final a = await _open('a', root);
+      for (final id in [_outcomeId, otherId]) {
+        await a.device.domain.todoDao
+            .insertOutcome(id: id, title: 'Call Sam', userId: _userId);
+      }
+      await a.device.domain.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: [_outcomeId, otherId],
+        now: DateTime.utc(2026, 11, 17, 9),
+      );
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+
+      final links = [
+        for (final line in parsePage(await onlySheet(a)).checklist) line.text,
+      ];
+      expect(links.toSet(), hasLength(2));
+      final opened = <Object?>[];
+      for (final link in links) {
+        final target = link.substring(2, link.length - 2);
+        opened.add(
+            parsePage((await a.folder.read('$target.md'))!).frontmatter['id']);
+      }
+      expect(opened, [_outcomeId, otherId]);
+    });
+
+    test('a name read from one sheet reaches every sheet that holds it',
+        () async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await openPlanningSession(a);
+      await openPlanningSession(a);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+      final paths = await a.folder.listMarkdownFiles('Sessions');
+      expect(paths, hasLength(2));
+
+      // B first gets both sheets without the name record.
+      for (final path in paths) {
+        await b.folder.writeAtomically(
+            path, withoutNameRecord((await a.folder.read(path))!));
+      }
+      await b.plugin.rescan();
+      for (final path in paths) {
+        expect(parsePage((await b.folder.read(path))!).checklist.single.text,
+            _outcomeId);
+      }
+
+      // Then one of the two arrives with it.
+      await b.folder
+          .writeAtomically(paths.first, (await a.folder.read(paths.first))!);
+      await b.plugin.rescan();
+
+      for (final path in paths) {
+        expect(await b.folder.read(path), await a.folder.read(path),
+            reason: path);
+      }
+    });
+  });
 }
 
 /// How many tag links the Outcome has.
