@@ -122,7 +122,7 @@ class SyncHealthCondition {
 List<SyncHealthCondition> syncHealthConditionsFor({
   required String workspaceId,
   required List<IntegrityAlarmRow> alarms,
-  required List<QuarantineRow> refusals,
+  required List<RefusedItem> refusals,
   Set<int>? appliedRefusalRowIds = const {},
 
   /// Whether the conditions offer the decisions the op-log client can carry out.

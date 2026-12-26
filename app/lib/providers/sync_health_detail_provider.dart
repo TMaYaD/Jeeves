@@ -136,14 +136,14 @@ final syncDeviceReEnrolProvider = Provider<SyncDeviceReEnroller>((ref) {
 
 /// The local changes the merge refused on this device, live.
 final outboxRefusalsProvider =
-    StreamProvider<List<QuarantineRow>>((ref) async* {
+    StreamProvider<List<RefusedItem>>((ref) async* {
   final database = await ref.watch(syncDatabaseProvider.future);
   yield* watchOutboxRefusals(database);
 });
 
 /// Those rows as conditions. No decision is offered: a decision is carried out
 /// by a Workspace client, and these rows belong to no Workspace.
-List<SyncHealthCondition> _outboxRefusalConditions(List<QuarantineRow> rows) =>
+List<SyncHealthCondition> _outboxRefusalConditions(List<RefusedItem> rows) =>
     syncHealthConditionsFor(
       workspaceId: outboxRefusalScopeId,
       alarms: const [],
@@ -161,7 +161,7 @@ final syncHealthDetailProvider =
         ? ref.watch(folderSyncRowsProvider).value
         : null;
     final localRefusals =
-        ref.watch(outboxRefusalsProvider).value ?? const <QuarantineRow>[];
+        ref.watch(outboxRefusalsProvider).value ?? const <RefusedItem>[];
     yield [
       if (rows != null)
         ...syncHealthConditionsFor(
@@ -183,7 +183,7 @@ final syncHealthDetailProvider =
   /// then: the refused rows wait for it, because the set decides whether a row
   /// offers a decision at all.
   final appliedRefusals = <String, Set<int>>{};
-  var localRefusals = const <QuarantineRow>[];
+  var localRefusals = const <RefusedItem>[];
   final subscriptions = <StreamSubscription<void>>[];
 
   // Registered **before the first `await`**. Riverpod does not cancel a

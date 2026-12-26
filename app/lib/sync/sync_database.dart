@@ -136,6 +136,18 @@ class SyncCursors extends Table {
   Set<Column<Object>> get primaryKey => {workspaceId};
 }
 
+/// What the sync-health surfaces read of a refused item. The envelope is left
+/// out on purpose: it can be megabytes, and none of them shows it.
+abstract interface class RefusedItem {
+  int get id;
+  String get reason;
+  String get detail;
+  DateTime get detectedAt;
+  String? get authorMemberId;
+  DateTime? get releasedAt;
+  String? get resolution;
+}
+
 /// Ops that failed a fail-closed rule: never applied, always surfaced.
 ///
 /// [authorMemberId] and [authorSeq] are populated for chain refusals so the
@@ -145,7 +157,7 @@ class SyncCursors extends Table {
   name: 'quarantined_ops_author_chain',
   columns: {#workspaceId, #authorMemberId, #authorSeq},
 )
-@DataClassName('QuarantineRow')
+@DataClassName('QuarantineRow', implementing: [RefusedItem])
 class QuarantinedOps extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get workspaceId => text()();

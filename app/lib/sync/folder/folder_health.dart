@@ -5,6 +5,7 @@ library;
 
 import 'package:drift/drift.dart';
 
+import '../refused_item_summary.dart';
 import '../sync_condition_class.dart';
 import '../sync_database.dart';
 import '../sync_health.dart';
@@ -20,7 +21,7 @@ class FolderSyncRows {
 
   final String folderId;
   final List<IntegrityAlarmRow> alarms;
-  final List<QuarantineRow> refusals;
+  final List<RefusedItem> refusals;
   final int pendingRecordCount;
 
   /// Changes this device could not put in the folder because their op was larger
@@ -33,10 +34,7 @@ Future<FolderSyncRows> readFolderSyncRows(SyncDatabase database, String folderId
         ..where((row) => row.workspaceId.equals(folderId))
         ..orderBy([(row) => OrderingTerm(expression: row.id)]))
       .get();
-  final refusals = await (database.select(database.quarantinedOps)
-        ..where((row) => row.workspaceId.equals(folderId))
-        ..orderBy([(row) => OrderingTerm(expression: row.id)]))
-      .get();
+  final refusals = await refusedItemSummaries(database, folderId).get();
   final pendingCount = database.folderPendingAppends.id.count();
   final pending = await (database.selectOnly(database.folderPendingAppends)
         ..addColumns([pendingCount])
