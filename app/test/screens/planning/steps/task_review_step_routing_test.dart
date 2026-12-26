@@ -176,6 +176,11 @@ void main() {
 
         await route(tester);
 
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'a vanished Outcome is not a failed write');
+        expect(await db.todoDao.getTodo(id), isNull);
+        expect(await db.actionDao.getCurrentAction(id), isNull);
+        expect(await db.todoDao.getPersonTagIdsForTodo(id), isEmpty);
         final state = container.read(focusSessionPlanningProvider);
         expect(state.reviewNav.index, 0);
         expect(state.reviewActions, isEmpty);
@@ -324,7 +329,14 @@ void main() {
       // The Action write is not the subject here — choosing again is — so it
       // goes straight to the DAO.
       await db.todoDao.setCurrentActionText(id, 'Draft the brief');
+      await container
+          .read(focusSessionPlanningProvider.notifier)
+          .recordNextActionReviewAndAdvance(id);
+      await tester.pumpAndSettle();
+      _expectRecorded(container, ReviewActionKind.updateNextAction);
+
       await _reviewBack(tester, container);
+      expect(container.read(focusSessionPlanningProvider).reviewNav.index, 0);
       await _tapRoute(tester, 'Someday');
 
       expect((await db.todoDao.getTodo(id))?.intent, 'maybe');
