@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import 'refused_item_summary.dart';
 import 'sync_condition_class.dart';
 import 'sync_database.dart';
 import 'sync_health.dart';
@@ -51,14 +52,11 @@ Future<void> recordOutboxRefusal(
 }
 
 /// Every local refusal, oldest first, live.
-Stream<List<QuarantineRow>> watchOutboxRefusals(SyncDatabase database) =>
-    (database.select(database.quarantinedOps)
-          ..where((row) => row.workspaceId.equals(outboxRefusalScopeId))
-          ..orderBy([(row) => OrderingTerm.asc(row.id)]))
-        .watch();
+Stream<List<RefusedItem>> watchOutboxRefusals(SyncDatabase database) =>
+    refusedItemSummaries(database, outboxRefusalScopeId).watch();
 
 /// What those rows add to the sync indicator.
-SyncHealth outboxRefusalHealthOf(List<QuarantineRow> rows) {
+SyncHealth outboxRefusalHealthOf(List<RefusedItem> rows) {
   final refused = [
     for (final row in rows)
       if (row.releasedAt == null) row,
