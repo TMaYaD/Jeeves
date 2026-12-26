@@ -28,7 +28,9 @@ import java.util.concurrent.Executors
  *   pickFolder() -> String?                         tree URI, null if cancelled
  *   listDirectories({tree, path}) -> List<String>
  *   listFiles({tree, path}) -> List<String>
- *   length({tree, path}) -> Long?                   null if it does not exist
+ *   length({tree, path}) -> Long?                   null if it does not exist;
+ *                                                   error "size_unknown" if it exists
+ *                                                   but the provider reports no size
  *   read({tree, path, offset, maxBytes}) -> ByteArray
  *   readAll({tree, path}) -> ByteArray?             null if it does not exist
  *   append({tree, path, bytes}) -> null             creates the file if needed
@@ -146,6 +148,8 @@ class FolderStoragePlugin :
             try {
                 val value: Any? = handle(call, Uri.parse(tree), path)
                 mainHandler.post { result.success(value) }
+            } catch (error: SizeUnknownException) {
+                mainHandler.post { result.error("size_unknown", error.message, null) }
             } catch (error: Exception) {
                 mainHandler.post { result.error("io_error", error.message, null) }
             }
@@ -229,9 +233,24 @@ class FolderStoragePlugin :
     private fun resolve(tree: Uri, path: String): Uri? =
         documentIdOf(tree, path)?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it) }
 
+    /**
+     * The size of [document]; null if it is gone (no row). A row whose size is
+     * null exists but its provider does not report a size: that is not "missing"
+     * and not 0, so it is an error the caller can tell apart.
+     */
     private fun sizeOf(document: Uri): Long? =
         resolver.query(document, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)
-            ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
+            ?.use { cursor ->
+                if (!cursor.moveToFirst()) {
+                    null
+                } else if (cursor.isNull(0)) {
+                    throw SizeUnknownException("the storage provider does not report a size")
+                } else {
+                    cursor.getLong(0)
+                }
+            }
+
+    private class SizeUnknownException(message: String) : java.io.IOException(message)
 
     /**
      * The bytes of the document at [path], from [offset] and at most [maxBytes].

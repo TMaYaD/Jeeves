@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/folder/android_segment_folder.dart';
+import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_folder_factory.dart';
 
 /// The folder's Android client over a mocked `jeeves/folder` channel.
@@ -17,12 +18,15 @@ void main() {
 
   final calls = <MethodCall>[];
   Object? answer;
+  PlatformException? failure;
 
   setUp(() {
     calls.clear();
     answer = null;
+    failure = null;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
+      if (failure != null) throw failure!;
       return answer;
     });
   });
@@ -45,6 +49,19 @@ void main() {
     expect(await folder.length('ops/a/000001.log'), isNull);
     answer = 12;
     expect(await folder.length('ops/a/000001.log'), 12);
+  });
+
+  test('length says when the provider reports no size, apart from missing and io errors', () async {
+    final folder = AndroidSegmentFolder(tree);
+    failure = PlatformException(code: 'size_unknown');
+    await expectLater(
+      folder.length('ops/a/000001.log'),
+      throwsA(isA<FolderSizeUnknown>().having((e) => e.path, 'path', 'ops/a/000001.log')),
+    );
+    failure = PlatformException(code: 'io_error');
+    await expectLater(folder.length('ops/a/000001.log'), throwsA(isA<PlatformException>()));
+    failure = null;
+    expect(await folder.length('ops/a/000001.log'), isNull);
   });
 
   test('read sends the offset and the limit, and an absent answer is empty', () async {

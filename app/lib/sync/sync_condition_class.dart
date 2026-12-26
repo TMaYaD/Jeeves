@@ -59,6 +59,7 @@ SyncConditionClass syncConditionClassOf(IntegrityAlarmKind kind) => switch (kind
       IntegrityAlarmKind.ownWritesRollback ||
       IntegrityAlarmKind.ownWriteRefusedPermanently ||
       IntegrityAlarmKind.segmentRolledBack ||
+      IntegrityAlarmKind.folderSizeUnknown ||
       IntegrityAlarmKind.epochKeySetUnpublishable =>
         SyncConditionClass.actionable,
 
