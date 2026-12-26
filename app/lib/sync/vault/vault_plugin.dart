@@ -4,8 +4,9 @@
 /// and writes the host's merged state back as a page. It never compares two
 /// clocks and never chooses between two values — every value read from a page
 /// goes to [SyncHost.applyRemote] and the host's merge decides. Its only
-/// authorship is a clock for a hand edit, and the filename an Outcome's page
-/// was first written under, both from [SyncHost.mintClock].
+/// authorship is a clock for a hand edit, and the filename of an Outcome's
+/// page (first written under, or renamed to by a person), both from
+/// [SyncHost.mintClock].
 ///
 /// Page text is `page_codec.dart`; which entity sits on which page is
 /// `page_layout.dart`; the folder is a [VaultFolder].
@@ -129,6 +130,15 @@ class VaultPlugin implements SyncPlugin {
             dirty.addAll(_pagesHolding('${change.collection}/${change.entityId}'));
           }
         }
+        // A page may have been renamed since the last scan. Writing at its
+        // recorded path first would undo that, so the folder is read first.
+        var scanned = const <VaultPageKey>{};
+        for (final key in dirty) {
+          if (await _leftItsName(key)) {
+            scanned = await _scanAll();
+            break;
+          }
+        }
         Object? failure;
         final queue = _outcomePagesFirst(dirty);
         final written = <VaultPageKey>{};
@@ -146,10 +156,30 @@ class VaultPlugin implements SyncPlugin {
           }
           _queueNamedPageHolders(queue, written);
         }
+        if (scanned.isNotEmpty) await _writeAll(scanned);
         _reportSynced();
         if (failure != null) throw failure;
         return changes.isEmpty ? 0 : changes.last.sequence;
       });
+
+  /// Whether an Outcome page the vault wrote at its recorded path is no longer
+  /// there: the file is gone, or it is another entity's page now.
+  Future<bool> _leftItsName(VaultPageKey key) async {
+    if (key.kind != VaultPageKind.outcome) return false;
+    final named = await _mergedPageStem(key.entityId);
+    if (named == null) return false;
+    final path = '${key.kind.folder}/$named.md';
+    if (await _baseOf(path) == null) return false;
+    try {
+      final text = await _folder.read(path);
+      if (text == null) return true;
+      final id = parsePage(text).frontmatter['id'];
+      return id is String && id != key.entityId;
+    } on Object {
+      // A file that cannot be read or parsed is left to the write.
+      return false;
+    }
+  }
 
   /// Every page that holds the entity `collection/entityId` as a member.
   Iterable<VaultPageKey> _pagesHolding(String ref) => [

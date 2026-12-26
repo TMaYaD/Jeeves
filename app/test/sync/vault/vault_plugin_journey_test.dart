@@ -1324,6 +1324,55 @@ void main() {
       expect((await pageAt(a, 'call-sam-old')).frontmatter['id'], _outcomeId);
       expect((await pageAt(a, 'call-sam')).frontmatter['id'], otherOutcomeId);
     });
+
+    /// Change the title in the app and deliver it to the folder, with no scan.
+    Future<void> retitle(_VaultDevice device, String title) async {
+      device.device.wall.advance();
+      await device.device.domain.todoDao.updateFields(_outcomeId, title: title);
+      await device.device.host!.deliverAll();
+    }
+
+    test('a change made in the app before the scan does not undo a rename',
+        () async {
+      final a = await plannedCallSam();
+
+      await rename(a, 'call-sam', 'sam');
+      await retitle(a, 'Ring Sam');
+
+      expect(await outcomeFiles(a), ['Outcomes/sam.md']);
+      expect((await pageAt(a, 'sam')).frontmatter['title'], 'Ring Sam');
+      await expectLinkOpensOutcome(a, await onlySheet(a));
+    });
+
+    test('a change made after another page took the old name does not undo '
+        'a rename', () async {
+      final a = await plannedCallSam();
+      await a.device.domain.todoDao.insertOutcome(
+          id: otherOutcomeId, title: 'Ring Ann', userId: _userId);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+
+      await rename(a, 'call-sam', 'call-sam-old');
+      await rename(a, 'ring-ann', 'call-sam');
+      await retitle(a, 'Ring Sam');
+
+      expect(await outcomeFiles(a),
+          ['Outcomes/call-sam-old.md', 'Outcomes/call-sam.md']);
+      final renamed = await pageAt(a, 'call-sam-old');
+      expect(renamed.frontmatter['id'], _outcomeId);
+      expect(renamed.frontmatter['title'], 'Ring Sam');
+      expect((await pageAt(a, 'call-sam')).frontmatter['id'], otherOutcomeId);
+    });
+
+    test('a page file that was deleted is written again', () async {
+      final a = await plannedCallSam();
+
+      await a.folder.remove('Outcomes/call-sam.md');
+      await retitle(a, 'Ring Sam');
+
+      expect(await outcomeFiles(a), ['Outcomes/call-sam.md']);
+      expect((await pageAt(a, 'call-sam')).frontmatter['title'], 'Ring Sam');
+    });
   });
 }
 
