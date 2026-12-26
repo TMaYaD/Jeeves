@@ -16,6 +16,8 @@ import 'package:jeeves/sync/folder/folder_reader.dart';
 import 'package:jeeves/sync/folder/folder_refusal.dart';
 import 'package:jeeves/sync/folder/folder_setup.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
+import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/host/sync_host.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_rejection.dart';
 
@@ -259,17 +261,29 @@ void main() {
           .insertOutcome(id: _outcomeA, title: 'From A', userId: _userId);
       await a.host.deliverAll();
 
-      final everyPeerRead = await _readerOf(b).scanPeers((changes) async => changes);
+      // The host refuses with a reason of its own, and the row says which.
+      const hostRefusal =
+          SyncRejection(SyncRejectionReason.preferenceValueWithoutKey, 'refused by the host');
+      Future<List<RefusedChange>> refuseEveryOne(List<Change> changes) async {
+        final refused = <RefusedChange>[];
+        for (final change in changes) {
+          refused.add((change: change, rejection: hostRefusal));
+        }
+        return refused;
+      }
+
+      final everyPeerRead = await _readerOf(b).scanPeers(refuseEveryOne);
 
       expect(everyPeerRead, isTrue);
       final refusals = await b.device.sync.select(b.device.sync.quarantinedOps).get();
       expect(refusals, isNotEmpty);
-      expect(refusals.first.reason, SyncRejectionReason.malformedPayload.code);
+      expect(refusals.first.reason, SyncRejectionReason.preferenceValueWithoutKey.code);
+      expect(refusals.first.detail, 'refused by the host');
       final peer = await b.device.sync.select(b.device.sync.folderPeers).getSingle();
       expect(peer.cursorOffsetBytes, greaterThan(0), reason: 'the cursor moves past it');
 
       // Read again: the same bytes are not recorded twice.
-      await _readerOf(b).scanPeers((changes) async => changes);
+      await _readerOf(b).scanPeers(refuseEveryOne);
       expect(await b.device.sync.select(b.device.sync.quarantinedOps).get(),
           hasLength(refusals.length));
     });

@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/sync_rejection.dart';
 
 import 'host_harness.dart';
 
@@ -45,8 +46,12 @@ void main() {
 
     final reported = await host.applyRemote('peer', [refused, taken]);
 
-    expect(reported.map((change) => change.entityId).toList(), ['pref-1'],
-        reason: 'the refused change is reported to the caller');
+    expect(reported, hasLength(1), reason: 'the refused change is reported to the caller');
+    expect(reported.single.change, same(refused),
+        reason: 'the very change the caller handed over comes back, so it can be '
+            'matched to the bytes that carried it');
+    expect(reported.single.rejection.reason, SyncRejectionReason.preferenceValueWithoutKey,
+        reason: 'the reason is the one the merge refused it for');
     expect((await host.mergedEntity('user_preferences', 'pref-1')).fields,
         isEmpty,
         reason: 'a refused change is not merged');
