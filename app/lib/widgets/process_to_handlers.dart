@@ -421,10 +421,16 @@ final class CaptureSubject extends ClarifySubject {
     required this.capture,
     required this.draft,
     this.completesClarification = true,
+    this.onOutcomeCarved,
   });
 
   final Capture capture;
   final ClarifyDraft Function() draft;
+
+  /// Told the id of the Outcome an n-m route carved, as soon as it is written.
+  /// The id comes from the write, so an Outcome linked to the Capture by
+  /// anything else meanwhile is never taken for this one.
+  final ValueChanged<String>? onOutcomeCarved;
 
   /// Whether routing this Capture *ends* its clarify act.
   ///
@@ -927,8 +933,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           // n-m: carve one Outcome out of the Capture and leave the Capture in
           // the Inbox. Same draft, same destination — only the stamp differs
           // (see [CaptureSubject.completesClarification]).
-          return _captureLanded(
-            () => service.carveOutcome(
+          return _captureLanded(() async {
+            final outcomeId = await service.carveOutcome(
               capture.id,
               userId: author(),
               title: d.title,
@@ -941,8 +947,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
               followUp: followUp,
               tagIds: d.tagIds,
               sublist: sublist,
-            ),
-          );
+            );
+            target.onOutcomeCarved?.call(outcomeId);
+          });
         }
         return _captureLanded(
           () => service.clarifyCaptureToOutcome(
@@ -1352,6 +1359,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       capture: subject.capture,
       draft: () => draft,
       completesClarification: subject.completesClarification,
+      onOutcomeCarved: subject.onOutcomeCarved,
     );
   }
 
