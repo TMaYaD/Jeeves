@@ -176,6 +176,16 @@ void main() {
 
         await route(tester);
 
+        // The bar disables its buttons while a route is running, so this says
+        // the route has finished: the absences below are its verdict.
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                  find.widgetWithText(OutlinedButton, label))
+              .onPressed,
+          isNotNull,
+          reason: 'the route must have finished',
+        );
         expect(find.byType(SnackBar), findsNothing,
             reason: 'a vanished Outcome is not a failed write');
         expect(await db.todoDao.getTodo(id), isNull);
