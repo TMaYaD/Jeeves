@@ -147,7 +147,7 @@ whose clock is kept whole: the upload will not find it, so the rebuild carries i
 across when no op carries it; where an op does, the replay decides. A change
 merged under a member id is kept in the sync store until the op-log bridge has
 authored it, refused it for good, or handed it back, so a process killed in
-between authors it next launch. A refused local change is recorded before leaving the outbox.
+between authors it next launch. Refused or unreadable local changes are recorded before leaving the outbox.
 
 Rows that predate the host are seeded into merge state once per device, before any
 plugin attaches. Seeding inserts only fields merge state holds no value or clock

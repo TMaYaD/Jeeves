@@ -1,5 +1,5 @@
-/// A local pending change the merge refuses is recorded before it leaves the
-/// outbox.
+/// A local pending change the merge refuses, or the host cannot read, is
+/// recorded before it leaves the outbox.
 @TestOn('!browser')
 library;
 
@@ -31,6 +31,27 @@ final String _refusedChangeJson = jsonEncode(
     },
   ).toJson(),
 );
+
+/// Stored forms the host cannot read: not JSON, and JSON of the wrong shape.
+const String _notJson = '{"collection":';
+const String _wrongShapeJson = '{"collection":7}';
+
+/// A device whose outbox holds [unreadable], by change id, with a good change
+/// behind them.
+Future<HostDevice> _deviceWithUnreadableChanges(
+    Map<String, String> unreadable) async {
+  final device = HostDevice.open('a');
+  addTearDown(device.close);
+  for (final MapEntry(:key, :value) in unreadable.entries) {
+    await device.domain.customStatement(
+      'INSERT INTO pending_changes (change_id, change_json) VALUES (?, ?)',
+      [key, value],
+    );
+  }
+  await device.domain.todoDao
+      .insertOutcome(id: _outcomeId, title: 'Behind it', userId: 'u');
+  return device;
+}
 
 /// A device whose outbox holds the refused change with a good one behind it.
 Future<HostDevice> _deviceWithRefusedChange() async {
@@ -129,5 +150,70 @@ void main() {
     final folder = await readFolderSyncRows(
         device.sync, '5b1e0c7a-9d3f-4a2b-8c6d-0e1f2a3b4c5d');
     expect(folder.refusals, isEmpty);
+  });
+
+  test('an unreadable pending change leaves one refusal row and leaves the '
+      'outbox', () async {
+    final device = await _deviceWithUnreadableChanges(
+        {'unreadable-1': _notJson, 'unreadable-2': _wrongShapeJson});
+    final host = await device.startHost();
+
+    final refusals = await _refusals(device);
+    expect(refusals.map((row) => utf8.decode(row.envelope)),
+        unorderedEquals([_notJson, _wrongShapeJson]));
+    for (final refusal in refusals) {
+      expect(refusal.workspaceId, outboxRefusalScopeId);
+      expect(refusal.reason, 'malformed_payload');
+      expect(refusal.authorMemberId, isNull);
+    }
+    expect(await _pendingChangeIds(device), isEmpty);
+    final outcome = await host.mergedEntity('todos', _outcomeId);
+    expect(outcome.fields['title']?.value, 'Behind it');
+
+    await host.drain();
+    expect(await _refusals(device), hasLength(2));
+  });
+
+  test('an unreadable change that cannot be recorded stays in the outbox',
+      () async {
+    final device =
+        await _deviceWithUnreadableChanges({'unreadable-1': _notJson});
+    final waiting = await _pendingChangeIds(device);
+    expect(waiting.length, greaterThanOrEqualTo(2));
+    await device.sync.customStatement(
+      'CREATE TRIGGER fail_refusal BEFORE INSERT ON quarantined_ops '
+      'BEGIN SELECT RAISE(ABORT, \'boom\'); END',
+    );
+
+    final host = _hostOf(device);
+    await expectLater(host.start(), throwsA(anything));
+    expect(await _pendingChangeIds(device), waiting);
+    expect(await _refusals(device), isEmpty);
+
+    await device.sync.customStatement('DROP TRIGGER fail_refusal');
+    await host.drain();
+    expect(await _refusals(device), hasLength(1));
+    expect(await _pendingChangeIds(device), isEmpty);
+  });
+
+  test('a crash between recording and deleting an unreadable change leaves one '
+      'row', () async {
+    final device =
+        await _deviceWithUnreadableChanges({'unreadable-1': _notJson});
+    await device.domain.customStatement(
+      'CREATE TRIGGER fail_delete BEFORE DELETE ON pending_changes '
+      'WHEN OLD.change_id = \'unreadable-1\' '
+      'BEGIN SELECT RAISE(ABORT, \'boom\'); END',
+    );
+
+    final host = _hostOf(device);
+    await expectLater(host.start(), throwsA(anything));
+    expect(await _refusals(device), hasLength(1));
+    expect(await _pendingChangeIds(device), contains('unreadable-1'));
+
+    await device.domain.customStatement('DROP TRIGGER fail_delete');
+    await host.drain();
+    expect(await _refusals(device), hasLength(1));
+    expect(await _pendingChangeIds(device), isEmpty);
   });
 }
