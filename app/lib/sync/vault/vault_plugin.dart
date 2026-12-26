@@ -331,6 +331,16 @@ class VaultPlugin implements SyncPlugin {
           _untakenPageCount++;
           _untaken.add(key);
         }
+        if (kind == VaultPageKind.outcome) {
+          final named = await _mergedPageStem(key.entityId);
+          final namedPath = named == null ? null : '${kind.folder}/$named.md';
+          if (namedPath != null &&
+              copies.any((copy) => copy.path == namedPath) &&
+              !untaken.contains(namedPath) &&
+              !unreadable.contains(namedPath)) {
+            held = namedPath;
+          }
+        }
         _paths[key] = held ?? copies.first.path;
         _members.putIfAbsent(key, () => <String>{});
         // Concurrent versions of one page were all read; keep one.
@@ -870,6 +880,7 @@ class VaultPlugin implements SyncPlugin {
     }
     var attempts = 0;
     var fallbacks = 0;
+    final previousPath = _paths[key];
     await _ensureOutcomePageName(key);
     while (true) {
       final text = await _render(key);
@@ -896,6 +907,7 @@ class VaultPlugin implements SyncPlugin {
         if (base != text) await _saveBase(path, text);
         _paths[key] = path;
         _pendingWriteBacks.remove(key);
+        await _retireOldPath(key, previousPath, path);
         return;
       }
       if (existing != null) {
@@ -986,6 +998,7 @@ class VaultPlugin implements SyncPlugin {
       await _saveBase(path, text);
       _paths[key] = path;
       _pendingWriteBacks.remove(key);
+      await _retireOldPath(key, previousPath, path);
       return;
     }
   }
@@ -1051,6 +1064,27 @@ class VaultPlugin implements SyncPlugin {
     _register(await _host.mergedEntity(
         vaultOutcomePageNamesCollection, key.entityId));
     _namedPages.add(key);
+  }
+
+  /// Remove the file a page moved away from, when it is this page as this
+  /// device last saw it. Anything else is left for the next scan to read.
+  Future<void> _retireOldPath(
+      VaultPageKey key, String? oldPath, String newPath) async {
+    if (oldPath == null || oldPath == newPath) return;
+    try {
+      final current = await _folder.read(oldPath);
+      if (current == null || current != await _baseOf(oldPath)) return;
+      // A syncer may have put another entity's page there, and a scan read it.
+      if (parsePage(current).frontmatter['id'] != key.entityId) return;
+      // Storage that ignores letter case answers to both names with one file,
+      // so the two must be listed as two.
+      final listed = await _folder.listMarkdownFiles(key.kind.folder);
+      if (!listed.contains(oldPath) || !listed.contains(newPath)) return;
+      await _folder.remove(oldPath);
+      await _dropBase(oldPath);
+    } on Object catch (error) {
+      debugPrint('vault: $oldPath not removed: $error');
+    }
   }
 
   Future<String?> _render(VaultPageKey key) async {
