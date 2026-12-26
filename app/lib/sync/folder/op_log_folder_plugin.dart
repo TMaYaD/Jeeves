@@ -138,6 +138,9 @@ class OpLogFolderPlugin implements SyncPlugin {
       await _writer.appendPending();
       await _scanPeers();
     });
+    // Turned off during the first pass: stop() had no timer to cancel then, so
+    // none is armed now.
+    if (_stopped) return;
     final interval = scanInterval;
     if (interval != null) {
       _timer = Timer.periodic(interval, (_) => requestScan());

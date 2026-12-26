@@ -2,8 +2,8 @@
 /// to the folder, nothing is read from it, and the cut-short start reports no error.
 ///
 /// Two real devices — both stores, real DAOs, real host — sharing one real
-/// temporary directory. Device B's start is held at an eligibility answer, and
-/// Turn Off lands there.
+/// temporary directory. Device B's start is held at an eligibility answer, or at
+/// a read in its first scan, and Turn Off lands there.
 @TestOn('!browser')
 library;
 
@@ -12,7 +12,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/folder/folder_metadata.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
+import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder_sync_controller.dart';
 
 import '../host/host_harness.dart';
@@ -30,6 +32,41 @@ Future<List<String>> _todoIds(HostDevice device) async {
 typedef _Gate = ({Completer<void> reached, Completer<void> release});
 
 _Gate _gate() => (reached: Completer<void>(), release: Completer<void>());
+
+/// A folder whose first read of a segment under [heldPrefix] waits until
+/// [release], so a test can act while a scan is running.
+class _HeldFolder implements SegmentFolder {
+  _HeldFolder(this._inner, this.heldPrefix);
+
+  final SegmentFolder _inner;
+  final String heldPrefix;
+  final Completer<void> reached = Completer<void>();
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<List<String>> listDirectories(String directory) => _inner.listDirectories(directory);
+
+  @override
+  Future<List<String>> listFiles(String directory) => _inner.listFiles(directory);
+
+  @override
+  Future<int?> length(String path) => _inner.length(path);
+
+  @override
+  Future<Uint8List> read(String path, {required int offset, required int maxBytes}) async {
+    if (!reached.isCompleted && path.startsWith(heldPrefix) && path.endsWith('.log')) {
+      reached.complete();
+      await release.future;
+    }
+    return _inner.read(path, offset: offset, maxBytes: maxBytes);
+  }
+
+  @override
+  Future<void> append(String path, Uint8List bytes) => _inner.append(path, bytes);
+
+  @override
+  Future<bool> createIfAbsent(String path, Uint8List bytes) => _inner.createIfAbsent(path, bytes);
+}
 
 class _Rig {
   _Rig(this.directory, this.a, this.b, this.before);
@@ -172,6 +209,44 @@ void main() {
       expect(await b.host.cursorOf(opLogFolderPluginId), isNull);
       rig.expectNothingWrittenOrRead();
       await rig.expectAOutcomeNotTakenIn();
+    });
+
+    test('turning off during the first scan leaves no scan timer', () async {
+      final rig = await _setUp();
+      final b = rig.b;
+      // B reads A's segment only inside a scan, so the held read is the first one.
+      final held = _HeldFolder(b.files, '$opsDirectoryName/${rig.a.memberId}/');
+      final controller = FolderSyncController(
+        host: b.host,
+        database: b.device.sync,
+        keyStore: b.keyStore,
+        openFolder: (_) => held,
+        isEligible: () async => true,
+        nowMs: () => b.device.wall.nowMs,
+      );
+      final timers = <Timer>[];
+      addTearDown(() {
+        for (final timer in timers) {
+          timer.cancel();
+        }
+      });
+
+      final turningOn = recordingScanTimers(
+        timers,
+        () => controller.turnOn(
+          location: 'test',
+          deviceLabel: 'b',
+          acknowledgedUnencrypted: true,
+        ),
+      );
+      await held.reached.future;
+      final turningOff = controller.turnOff();
+      held.release.complete();
+      await turningOn;
+      await turningOff;
+
+      expect(timers, isEmpty, reason: 'no scan timer was ever armed');
+      expect(await controller.activeBinding(), isNull);
     });
   });
 }

@@ -29,7 +29,7 @@ import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
 import '../../test_helpers.dart';
-import 'folder_harness.dart' show envelopesOf, snapshotOps;
+import 'folder_harness.dart' show envelopesOf, recordingScanTimers, snapshotOps;
 
 const String _userId = 'folder-lifecycle-user';
 const String _outcomeA = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
@@ -106,21 +106,6 @@ class _FakeVaultSetting implements VaultFolderSetting {
     reference = null;
     return true;
   }
-}
-
-/// Runs [body] and collects the real periodic timers it starts at the folder scan
-/// interval, so a test can tell whether the plugin's scan timer is still alive.
-Future<T> _recordingPeriodicTimers<T>(List<Timer> into, Future<T> Function() body) {
-  return runZoned(
-    body,
-    zoneSpecification: ZoneSpecification(
-      createPeriodicTimer: (self, parent, zone, period, callback) {
-        final timer = parent.createPeriodicTimer(zone, period, callback);
-        if (period == folderScanInterval) into.add(timer);
-        return timer;
-      },
-    ),
-  );
 }
 
 void main() {
@@ -623,7 +608,7 @@ void main() {
         'with no error and no cursor', () async {
       // No await between the two calls: Turn Off is issued before the attach has
       // done anything, so before the host registers the plugin.
-      final resuming = _recordingPeriodicTimers(scanTimers, () => controller.resume());
+      final resuming = recordingScanTimers(scanTimers, () => controller.resume());
       final turningOff = controller.turnOff();
 
       await expectLater(resuming, completes);
@@ -643,7 +628,7 @@ void main() {
 
     test('resuming at launch with no Turn Off runs the plugin; turning off afterwards stops it',
         () async {
-      await _recordingPeriodicTimers(scanTimers, () => controller.resume());
+      await recordingScanTimers(scanTimers, () => controller.resume());
       expect(await cursor(), isNotNull);
       expect(scanTimers.where((timer) => timer.isActive), hasLength(1));
 
