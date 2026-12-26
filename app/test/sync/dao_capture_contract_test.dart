@@ -932,6 +932,19 @@ void main() {
   });
 
   group('tag_dao', () {
+    test('upsertTag without an id asserts the whole row', () async {
+      await db.tagDao.upsertTag(const TagsCompanion(
+        name: Value('errand'),
+        type: Value('context'),
+        userId: Value(_userId),
+      ));
+      final stored = await db.select(db.tags).getSingle();
+      final op = only(tagsCollection);
+      expect(op.entityId, stored.id);
+      expect(op.fields.keys.toSet(),
+          collectionCodecs[tagsCollection]!.columns.keys.toSet());
+    });
+
     test('creation asserts the row; a colour edit asserts only the colour',
         () async {
       final tagId = await db.tagDao.findOrCreateTag('errand', 'context', _userId);
@@ -1206,6 +1219,35 @@ void main() {
       await seedCapture();
       expect(only(capturesCollection).fields.keys.toSet(),
           collectionCodecs[capturesCollection]!.columns.keys.toSet());
+    });
+
+    test('insertCapture without an id asserts the whole row', () async {
+      await db.captureDao.insertCapture(CapturesCompanion(
+        title: const Value('a thought'),
+        userId: const Value(_userId),
+        createdAt: Value(_ts),
+      ));
+      final stored = await db.select(db.captures).getSingle();
+      final op = only(capturesCollection);
+      expect(op.entityId, stored.id);
+      expect(op.fields.keys.toSet(),
+          collectionCodecs[capturesCollection]!.columns.keys.toSet());
+    });
+
+    test('insertPushedCapture without an id still reports the Capture',
+        () async {
+      await db.captureDao.insertPushedCapture(CapturesCompanion(
+        title: const Value('a pushed thought'),
+        captureSource: const Value('app_push'),
+        userId: const Value(_userId),
+        createdAt: Value(_ts),
+      ));
+      final stored = await db.select(db.captures).getSingle();
+      final op = only(capturesCollection);
+      expect(op.entityId, stored.id);
+      expect(op.fields.keys.toSet(),
+          collectionCodecs[capturesCollection]!.columns.keys.toSet()
+            ..remove('clarified_at'));
     });
 
     test('a pushed Capture carries its app name, link and verified sender on '

@@ -316,25 +316,26 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
           return;
         }
       }
-      await into(tags).insert(tag, mode: InsertMode.insertOrReplace);
-      if (tag.id.present) {
-        // Creation asserts the full field set, so a peer that has never seen
-        // the entity can build the whole row.
-        final created = await (select(tags)
-              ..where((t) => t.id.equals(tag.id.value)))
-            .getSingleOrNull();
-        if (created != null) {
-          _captureTag(created.id, {
-            'name': created.name,
-            'color': created.color,
-            'type': created.type,
-            'user_id': created.userId,
-            // A new Tag is never removed; the column is asserted so the
-            // creation op carries exactly the codec's columns (#1184).
-            'removed_at': encodeInstant(created.removedAt),
-          });
-        }
-      }
+      // The `id` is chosen here when the caller gives none, so there is always
+      // a row to report to sync.
+      final id = tag.id.present ? tag.id.value : uuid.v4();
+      await into(tags).insert(
+        tag.copyWith(id: Value(id)),
+        mode: InsertMode.insertOrReplace,
+      );
+      // Creation asserts the full field set, so a peer that has never seen the
+      // entity can build the whole row.
+      final created =
+          await (select(tags)..where((t) => t.id.equals(id))).getSingle();
+      _captureTag(created.id, {
+        'name': created.name,
+        'color': created.color,
+        'type': created.type,
+        'user_id': created.userId,
+        // A new Tag is never removed; the column is asserted so the creation
+        // op carries exactly the codec's columns (#1184).
+        'removed_at': encodeInstant(created.removedAt),
+      });
     });
   }
 
