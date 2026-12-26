@@ -31,7 +31,11 @@ import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../database/gtd_database.dart';
 import '../collection_codecs.dart'
-    show capturesCollection, tagsCollection, todoTagsCollection;
+    show
+        capturesCollection,
+        tagsCollection,
+        todoTagsCollection,
+        vaultOnlyCollections;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
 import '../hlc.dart';
@@ -466,6 +470,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // holds. Left waiting, a deleted text would be read here as live.
     await drain();
     for (final entity in await _entitiesInSnapshotOrder()) {
+      if (vaultOnlyCollections.contains(entity.collection)) continue;
       final state = await _readState(entity.collection, entity.entityId);
       final tombstone = state.tombstone;
       yield Change(

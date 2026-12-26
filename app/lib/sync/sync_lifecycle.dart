@@ -70,6 +70,7 @@ import 'dart:developer' as developer;
 import 'package:drift/drift.dart';
 
 import '../database/gtd_database.dart';
+import 'collection_codecs.dart' show vaultOnlyCollections;
 import 'domain_op_capture.dart';
 import 'host/sync_host_service.dart';
 import 'enrolment_state.dart';
@@ -574,6 +575,7 @@ class SyncLifecycle {
     final report = await runSignedOutUpload(
       readChanges: () => host.visibleChangesStampedByDeviceAfter(
         completedAtUtcMs,
+        excludedCollections: vaultOnlyCollections,
       ),
       mintClock: host.clockForMember(_stack.identity.memberIdHex).send,
       gtdClient: gtdClient,
