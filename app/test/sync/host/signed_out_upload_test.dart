@@ -10,6 +10,8 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/collection_codecs.dart'
+    show vaultOutcomePageNamesCollection;
 import 'package:jeeves/sync/envelope.dart'
     show opClassCompaction, opClassContent, parseBody, splitEnvelope;
 import 'package:jeeves/sync/hlc.dart';
@@ -176,6 +178,28 @@ void main() {
         'Edited signed out');
     expect(todos.firstWhere((row) => row['id'] == _createdId)['user_id'], _userId,
         reason: 'the account owns a row created signed out');
+  });
+
+  test('a vault page-name record made signed out stays off the log', () async {
+    final phone = await signedOutPhone();
+    final host = phone.host!;
+    clock.advance(1000);
+    expect(
+      await host.applyRemote('vault', [
+        Change(
+          collection: vaultOutcomePageNamesCollection,
+          entityId: _editedId,
+          fields: {'file_stem': ClockedValue('original-title', host.mintClock())},
+        ),
+      ]),
+      isEmpty,
+    );
+    final opsBefore = _contentOpCount(server);
+
+    expect(await phone.activate(), SyncActivation.active);
+    await flush(phone);
+
+    expect(_contentOpCount(server), opsBefore);
   });
 
   test('a second sign-in authors nothing further', () async {

@@ -6,6 +6,7 @@
 /// strategies it already has. Design: `docs/proposals/sync-plugins.md`.
 library;
 
+import '../collection_codecs.dart' show vaultOnlyCollections;
 import '../hlc.dart';
 import '../sync_rejection.dart';
 import 'change.dart';
@@ -44,6 +45,9 @@ abstract interface class SyncHost {
   /// The deletion is there for a revived entity too, unlike [mergedEntity]: a
   /// receiver that holds the older values needs it to hide them, and no value
   /// older than the deletion leaves this device.
+  ///
+  /// The vault's own bookkeeping ([vaultOnlyCollections]) is left out: it never
+  /// enters an op log. [snapshot] still has it, for the vault.
   Stream<Change> uploadSnapshot();
 
   /// One entity's merged state — every field the host holds with its clock, and

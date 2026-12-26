@@ -196,8 +196,7 @@ class VaultPlugin implements SyncPlugin {
     if (key == null) return null;
     final members = _members.putIfAbsent(key, () => <String>{});
     members.add('${change.collection}/${change.entityId}');
-    final tagId = linkedTagId(change);
-    if (tagId != null) members.add('$tagsCollection/$tagId');
+    members.addAll(linkedEntityRefs(change));
     return key;
   }
 
@@ -405,8 +404,7 @@ class VaultPlugin implements SyncPlugin {
     final members = _members.putIfAbsent(key, () => <String>{});
     for (final change in changes) {
       members.add('${change.collection}/${change.entityId}');
-      final tagId = linkedTagId(change);
-      if (tagId != null) members.add('$tagsCollection/$tagId');
+      members.addAll(linkedEntityRefs(change));
     }
   }
 
