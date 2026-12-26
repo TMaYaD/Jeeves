@@ -31,6 +31,7 @@ entitlement() { printf '<key>%s</key><%s/>' "$1" "$2"; }
 
 sandbox='com.apple.security.app-sandbox'
 client='com.apple.security.network.client'
+files='com.apple.security.files.user-selected.read-write'
 
 # Runs the script over $2 and expects exit status $1. The input ends in a NUL,
 # as what codesign writes does; a shell variable cannot hold one.
@@ -45,18 +46,28 @@ expect() {
   fi
 }
 
-expect 0 "$(plist "$(entitlement "$sandbox" true)")" \
+# What a good build carries: the sandbox, and the files the user picks. Every
+# case that must fail for one reason holds the rest of it, so it cannot fail for
+# another.
+sandboxed="$(entitlement "$sandbox" true)"
+picks_files="$(entitlement "$files" true)"
+
+expect 0 "$(plist "${sandboxed}${picks_files}")" \
   'a sandboxed app with no network entitlement passes'
-expect 0 "$(plist "$(entitlement "$sandbox" true)$(entitlement "$client" false)")" \
+expect 0 "$(plist "${sandboxed}${picks_files}$(entitlement "$client" false)")" \
   'a network entitlement that is switched off passes'
-expect 1 "$(plist "$(entitlement "$sandbox" false)")" \
+expect 1 "$(plist "$(entitlement "$sandbox" false)${picks_files}")" \
   'a sandbox entitlement that is switched off fails'
-expect 1 "$(plist '')" \
+expect 1 "$(plist "$picks_files")" \
   'no sandbox entitlement fails'
-expect 1 "$(plist "<key>${sandbox}</key><string>true</string>")" \
+expect 1 "$(plist "<key>${sandbox}</key><string>true</string>${picks_files}")" \
   'a sandbox entitlement that is not a Boolean fails'
-expect 1 "$(plist "$(entitlement "$sandbox" true)$(entitlement "$client" true)")" \
+expect 1 "$(plist "${sandboxed}${picks_files}$(entitlement "$client" true)")" \
   'a sandboxed app that may open connections fails'
+expect 1 "$(plist "$sandboxed")" \
+  'an app that may not open or save the files the user picks fails'
+expect 1 "$(plist "${sandboxed}$(entitlement "$files" false)")" \
+  'a file entitlement that is switched off fails'
 expect 1 '' \
   'no entitlements at all fails'
 expect 1 "Executable=/x/Jeeves.app ${sandbox}" \

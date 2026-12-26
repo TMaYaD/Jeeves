@@ -19,6 +19,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import '../chain_verifier.dart' show IntegrityAlarmKind;
 import '../device_key_store.dart';
 import '../host/change.dart';
 import '../host/sync_host.dart';
@@ -30,6 +31,7 @@ import 'folder_refusal.dart';
 import 'folder_writer.dart';
 import 'segment_folder.dart';
 import 'segment_format.dart';
+import 'size_watched_folder.dart';
 
 const String opLogFolderPluginId = 'op-log-folder';
 
@@ -73,6 +75,7 @@ class OpLogFolderPlugin implements SyncPlugin {
   String get id => opLogFolderPluginId;
 
   late SyncHost _host;
+  late SizeWatchedFolder _watchedFolder;
   late FolderWriter _writer;
   late FolderReader _reader;
   Timer? _timer;
@@ -112,9 +115,17 @@ class OpLogFolderPlugin implements SyncPlugin {
       throw const FolderSyncRefusal('This device has no key for this folder.');
     }
     final alarms = FolderAlarms(database: database, folderId: folderId, nowMs: nowMs);
+    // Every length the writer and the reader read goes through this, so a
+    // storage provider that does not report sizes raises one standing condition.
+    _watchedFolder = SizeWatchedFolder(
+      folder,
+      onSizeUnknown: (path) => _raiseSizeUnknown(alarms, binding, path),
+      onSizeKnown: () => _resolveSizeUnknown(alarms, binding.memberId),
+    );
+    _sizeUnknownMayStand = true;
     _writer = FolderWriter(
       database: database,
-      folder: folder,
+      folder: _watchedFolder,
       signer: signer,
       folderId: folderId,
       memberId: binding.memberId,
@@ -127,7 +138,7 @@ class OpLogFolderPlugin implements SyncPlugin {
     );
     _reader = FolderReader(
       database: database,
-      folder: folder,
+      folder: _watchedFolder,
       folderId: folderId,
       alarms: alarms,
       nowMs: nowMs,
@@ -143,10 +154,39 @@ class OpLogFolderPlugin implements SyncPlugin {
       await _writer.enqueueSnapshotOnce(_host.uploadSnapshot);
       await _runPass();
     });
+    // Turned off during the first pass: stop() had no timer to cancel then, so
+    // none is armed now.
+    if (_stopped) return;
     final interval = scanInterval;
     if (interval != null) {
       _timer = Timer.periodic(interval, (_) => requestScan());
     }
+  }
+
+  /// Whether a `folder_size_unknown` alarm may be standing: true from the start
+  /// (a previous launch may have left one) and after each raise, false once the
+  /// alarm has been resolved, so later passes cost no update.
+  bool _sizeUnknownMayStand = true;
+
+  Future<void> _raiseSizeUnknown(
+    FolderAlarms alarms,
+    FolderSyncBindingRow binding,
+    String path,
+  ) async {
+    _sizeUnknownMayStand = true;
+    await alarms.raise(
+      IntegrityAlarmKind.folderSizeUnknown,
+      authorMemberId: binding.memberId,
+      detail: 'The storage app for ${binding.folderLocation} does not report the '
+          'size of $path.',
+    );
+  }
+
+  Future<void> _resolveSizeUnknown(FolderAlarms alarms, String memberId) async {
+    if (!_sizeUnknownMayStand) return;
+    await alarms.resolve(IntegrityAlarmKind.folderSizeUnknown, memberId);
+    // Only once it is resolved: a failed update is tried again at the next read.
+    _sizeUnknownMayStand = false;
   }
 
   @override
@@ -162,6 +202,7 @@ class OpLogFolderPlugin implements SyncPlugin {
         if (_stopped) return;
         await _refuseIfIneligible();
         await _runPass();
+        await _watchedFolder.recheckSizelessPaths(_mayProceed);
       });
 
   /// Write what is waiting, then read the peers, and report whether the folder
@@ -279,6 +320,8 @@ class OpLogFolderPlugin implements SyncPlugin {
     // A scan that could not read a peer is not a success: the last-synced time
     // stays where it was.
     if (everyPeerRead) {
+      // Asked again: with no peers to read, a pass cut short still reads as whole.
+      if (await _mayProceed()) await _watchedFolder.passCompleted();
       _lastScanAt = DateTime.fromMillisecondsSinceEpoch(nowMs(), isUtc: true);
     }
     await _emitHealth();

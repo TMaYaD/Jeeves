@@ -202,6 +202,44 @@ void main() {
     await closeApp(tester);
   });
 
+  testWidgets(
+      'Inbox row: a Person deleted while Who? is open is dropped, and the '
+      'Capture files to the Person still chosen', (tester) async {
+    await seedCapture('c1', 'quote from Sam');
+    final sam = await db.tagDao.createPersonTag('Sam', _userId);
+    final bob = await db.tagDao.createPersonTag('Bob', _userId);
+    await openApp(tester, '/inbox');
+    await tester.tap(find.text('quote from Sam'));
+    await _settle(tester);
+
+    await tapKey(tester, 'guided_s1_something');
+    await typeKey(tester, 'guided_outcome_field', 'Quote received');
+    await tapKey(tester, 'guided_continue');
+    await tapKey(tester, 'guided_who_someone_else');
+    await tester.tap(find.text('Sam'));
+    await tester.pump();
+
+    // Sam's Person row goes while the question is open — deleted here, merged
+    // or folded away by sync on a real device.
+    await tester.runAsync(() => db.tagDao.deleteTag(sam));
+    await _settle(tester);
+
+    await tester.tap(find.text('Bob'));
+    await tester.pump();
+    await tapKey(tester, 'guided_continue');
+    await tapKey(tester, 'guided_follow_up_Tomorrow');
+    await tapKey(tester, 'guided_file_it');
+    await dismissFiled(tester);
+
+    final outcome = (await db.select(db.todos).get()).single;
+    expect(outcome.title, 'Quote received');
+    final tags = await db.select(db.todoTags).get();
+    expect(tags.map((t) => t.tagId), [bob]);
+    expect((await db.captureDao.getCapture('c1'))!.clarifiedAt, isNotNull);
+
+    await closeApp(tester);
+  });
+
   testWidgets("Inbox flow: It's not worth keeping → Discard", (tester) async {
     await seedCapture('c1', 'old receipt');
     await openApp(tester, '/inbox/clarify');

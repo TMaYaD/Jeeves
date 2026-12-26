@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
+import '../models/shown_follow_up.dart';
+import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
-import 'person_tag_picker.dart';
 import 'routing_destination_style.dart';
+import 'waiting_for_picker.dart';
 
 /// Tappable status pill for the task detail header.
 ///
@@ -98,9 +100,13 @@ class TaskStatusRow extends ConsumerWidget {
     return kind.destinationStyle.color;
   }
 
-  void _showStatusMenu(
-      BuildContext context, WidgetRef ref, List<Tag> personTags) {
-    showModalBottomSheet(
+  Future<void> _showStatusMenu(
+      BuildContext context, WidgetRef ref, List<Tag> personTags) async {
+    // Read before the first await: the notifier holds its own database and
+    // user id, so it stays usable once the sheet has closed.
+    final db = ref.read(databaseProvider);
+    final notifier = ref.read(taskDetailNotifierProvider(todo.id));
+    final choice = await showModalBottomSheet<_StatusChoice>(
       context: context,
       backgroundColor: Colors.white,
       builder: (ctx) => _StatusMenuSheet(
@@ -108,8 +114,56 @@ class TaskStatusRow extends ConsumerWidget {
         personTags: personTags,
       ),
     );
+    if (choice != _StatusChoice.waitingFor) return;
+    // The sheet is gone; the row's own context is what opens the picker.
+    if (!context.mounted) return;
+    // One guard over the read, the picker and the write. The picker closes
+    // before the route is written, and the read happens before it opens, so
+    // nothing on screen is left to report a failure in either: an uncaught
+    // error would lose the chosen Person and date — or stop the route before
+    // the user was asked — without a word. Say the operation did not land, as
+    // the routing bar does; the Outcome is left as it was, so the user can
+    // choose again.
+    try {
+      final currentAction = await db.actionDao.getCurrentAction(todo.id);
+      if (!context.mounted) return;
+      final shownDate = followUpDateOf(currentAction);
+      final picked = await showWaitingForPicker(
+        context,
+        currentPeople: personTags,
+        currentFollowUpDate: shownDate,
+      );
+      if (picked == null) return;
+      // The picker showed the date this Action carried when it opened, so a
+      // removal is bound to both: neither another Action becoming current
+      // meanwhile nor a newer date on this one may be cleared by a × the user
+      // never saw on it. An Action with no date offers no × to press.
+      await notifier.routeToWaitingFor(picked.people,
+          followUp: picked.followUp,
+          shownFollowUp: currentAction == null || shownDate == null
+              ? null
+              : ShownFollowUp(actionId: currentAction.id, date: shownDate));
+    } catch (e) {
+      debugPrint('TaskStatusRow: routing to Waiting For failed: $e');
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text(_kWriteFailedMessage)),
+      );
+    }
   }
 }
+
+/// Shown when the Waiting For route fails to save. The routing bar's words for
+/// a write that did not land, so every Waiting For route reports a failure the
+/// same way.
+const _kWriteFailedMessage = 'Operation failed. Please try again.';
+
+/// What the status sheet hands back to the row that opened it.
+///
+/// Only Waiting For needs the row to act: the sheet closes first, and the
+/// row then asks who the Outcome waits on. Every other tile writes inside the
+/// sheet and closes with nothing.
+enum _StatusChoice { waitingFor }
 
 class _StatusMenuSheet extends ConsumerWidget {
   const _StatusMenuSheet({
@@ -179,14 +233,9 @@ class _StatusMenuSheet extends ConsumerWidget {
               leading: Icon(waitingFor.icon, color: waitingFor.color),
               title: Text('${waitingFor.label} ›'),
               onTap: () {
-                Navigator.pop(context);
-                showPersonTagPicker(
-                  context,
-                  todoId: todo.id,
-                  assignedPersonTagIds:
-                      personTags.map((t) => t.id).toSet(),
-                  assignedPersonTags: personTags,
-                );
+                // The sheet closes first: the row then opens the Person
+                // picker on its own context and routes the Outcome.
+                Navigator.pop(context, _StatusChoice.waitingFor);
               },
             ),
             // Someday — not shown when already someday/done/trashed

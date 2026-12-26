@@ -13,6 +13,8 @@ on:
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/macos-app-check.sh"
+      - "infra/ci/macos-app-lib.sh"
+      - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
@@ -26,6 +28,8 @@ on:
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/macos-app-check.sh"
+      - "infra/ci/macos-app-lib.sh"
+      - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
@@ -99,6 +103,10 @@ jobs:
               - 'app/lib/services/follow_up_notifications.dart'
               - 'app/lib/services/habit_notifications.dart'
               - 'app/lib/services/nudge_notification_scheduler.dart'
+              - 'app/lib/services/habit_notification_response.dart'
+              - 'app/lib/services/ritual_notification_response_handler.dart'
+              - 'app/lib/providers/notification_permission_provider.dart'
+              - 'app/lib/providers/mac_notification_permission_host.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
               - 'app/lib/services/calendar/calendar_source_io.dart'
@@ -111,7 +119,14 @@ jobs:
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
               - 'app/lib/widgets/mac_menu_bar.dart'
+              - 'app/lib/screens/import_screen.dart'
+              - 'app/lib/screens/settings/settings_screen.dart'
+              - 'app/lib/services/export_service.dart'
+              - 'app/test/fixtures/nirvana_small.json'
+              - 'app/test/fixtures/nirvana_small.csv'
               - 'infra/ci/macos-app-check.sh'
+              - 'infra/ci/macos-app-lib.sh'
+              - 'infra/ci/macos-file-dialogs-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
@@ -472,6 +487,21 @@ jobs:
         run: flutter build macos --release
 
 
+      # Whether macOS takes notifications from this app, which carries no
+      # Apple certificate. Ahead of the app's own launches, so no permission
+      # prompt of theirs is waiting.
+      - name: Check Notification Center takes reminders
+        id: notifications
+        working-directory: app
+        run: flutter test integration_test/macos_notifications_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Show what macOS said about the notifications
+        if: failure() && steps.notifications.outcome == 'failure'
+        run: |
+          log show --last 10m --style compact \
+            --predicate 'subsystem == "com.apple.usernotifications" OR process == "usernoted"' \
+            | tail -n 200
+
       # The real app over the real store, in this order. The script drives the
       # release app's menus and quits it with a real ⌘Q, and the last step
       # finds that what the first one left behind survived that. The runner is
@@ -486,3 +516,6 @@ jobs:
       - name: Open the app again
         working-directory: app
         run: flutter test integration_test/macos_relaunch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Import and export through the macOS dialogs
+        run: ./infra/ci/macos-file-dialogs-check.sh

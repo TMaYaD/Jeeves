@@ -1,0 +1,4 @@
+"TYPE","PARENT","STATE","COMPLETED","FOCUS","NAME","TAGS","TIME","ENERGY","WAITINGFOR","STARTDATE","DUEDATE","NOTES",
+"Task","Standalone","Inbox","","","Ask about the passport","","","","","","","",
+"Project","Standalone","Active","","","Summer trip","","","","","","","",
+"Task","Summer trip","Next","","","Book the ferry","","","","","","","",

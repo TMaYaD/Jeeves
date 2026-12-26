@@ -5,7 +5,15 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/daos/place_dao.dart' show pinPlaceKind;
+import 'package:jeeves/database/daos/todo_dao.dart'
+    show
+        FollowUpDateNotApplicableException,
+        StaleFollowUpActionException,
+        StaleFollowUpDateException,
+        StalePersonSelectionException;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/follow_up_change.dart';
+import 'package:jeeves/models/shown_follow_up.dart';
 import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/models/outcome_filter.dart';
 import 'package:jeeves/models/place_area.dart';
@@ -33,6 +41,8 @@ Future<void> _waitUntil(
 }
 
 const _userId = 'test-user';
+final _shownDay = DateTime(2026, 7, 30);
+final _replacementDay = DateTime(2026, 8, 6);
 
 Future<String> _insertTodo(
   GtdDatabase db, {
@@ -2270,6 +2280,237 @@ void main() {
           reason: 'new person tag must be added');
       expect(tagIds, isNot(contains('alice')),
           reason: 'replaced person tag must be removed');
+    });
+  });
+
+  // A Waiting For route is only reported as landed when what the user chose
+  // was written. Each refusal here would otherwise commit a route that dropped
+  // a choice silently: a Person who no longer exists, a follow-up date with no
+  // Action to carry it, and a removal offered on an Action or a date that is
+  // no longer the Outcome's. A route whose Outcome is gone is none of those —
+  // there is nothing to write, so it reports false.
+  group('TodoDao — applyRouting (Waiting For lands what was chosen)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    Future<Todo> rowOf(String id) =>
+        (db.select(db.todos)..where((t) => t.id.equals(id))).getSingle();
+
+    test('a Person who no longer exists refuses the route and writes nothing',
+        () async {
+      await _insertTodo(db, id: 'w1', title: 'Chase the invoice');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await _insertPersonTag(db, id: 'kim', name: 'Kim');
+      await db.tagDao.assignTag('w1', 'kim', _userId);
+      // The Person the picker returned is gone by the time the route commits.
+      await db.tagDao.deleteTag('alice');
+      final before = await rowOf('w1');
+
+      await expectLater(
+        db.todoDao.applyRouting('w1',
+            to: RoutingKind.waitingFor,
+            personTagIds: {'alice'},
+            userId: _userId),
+        throwsA(isA<StalePersonSelectionException>()),
+      );
+
+      final after = await rowOf('w1');
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w1'), {'kim'});
+    });
+
+    test('a follow-up date no Action can carry refuses the route', () async {
+      // Actionless, and a blank title: there is nothing to mint the Action
+      // from, so the date the user chose cannot be written.
+      await _insertTodo(db, id: 'w2', title: '   ');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      final before = await rowOf('w2');
+
+      await expectLater(
+        db.todoDao.applyRouting('w2',
+            to: RoutingKind.waitingFor,
+            personTagIds: {'alice'},
+            followUp: FollowUpChange.set(DateTime(2026, 7, 30)),
+            userId: _userId),
+        throwsA(isA<FollowUpDateNotApplicableException>()),
+      );
+
+      final after = await rowOf('w2');
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w2'), isEmpty);
+      expect(await db.actionDao.getCurrentAction('w2'), isNull);
+    });
+
+    test('removing a follow-up date on an Actionless Outcome is a no-op',
+        () async {
+      await _insertTodo(db, id: 'w3', title: '   ');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+
+      final landed = await db.todoDao.applyRouting('w3',
+          to: RoutingKind.waitingFor,
+          personTagIds: {'alice'},
+          followUp: const FollowUpChange.remove(),
+          userId: _userId);
+
+      expect(landed, isTrue);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w3'), {'alice'});
+      expect(await db.actionDao.getCurrentAction('w3'), isNull,
+          reason: 'removing a date never mints an Action');
+    });
+
+    test('an Outcome that is gone is a no-write false, even when its Person is',
+        () async {
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      // Both are gone by the time the route commits: the Outcome was
+      // hard-deleted, and so was the Person the picker returned.
+      await db.tagDao.deleteTag('alice');
+
+      final landed = await db.todoDao.applyRouting('gone',
+          to: RoutingKind.waitingFor,
+          personTagIds: {'alice'},
+          userId: _userId);
+
+      expect(landed, isFalse,
+          reason: 'a vanished subject writes nothing; it is not a refusal');
+      expect(await db.select(db.actions).get(), isEmpty);
+      expect(await db.select(db.todoTags).get(), isEmpty);
+    });
+
+    test('a removal bound to the Action the sheet showed lands on that Action',
+        () async {
+      await _insertTodo(db, id: 'w4', title: 'Chase the invoice');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await seedCurrentAction(db,
+          outcomeId: 'w4', text: 'Chase', userId: _userId);
+      final shown = (await db.actionDao.getCurrentAction('w4'))!;
+      await db.actionDao
+          .setTimeContext(shown.id, TimeContext.create(fromDate: _shownDay));
+
+      final landed = await db.todoDao.applyRouting('w4',
+          to: RoutingKind.waitingFor,
+          personTagIds: {'alice'},
+          followUp: const FollowUpChange.remove(),
+          shownFollowUp: ShownFollowUp(actionId: shown.id, date: _shownDay),
+          userId: _userId);
+
+      expect(landed, isTrue);
+      expect(
+          TimeContext.tryParse(
+                  (await db.actionDao.getCurrentAction('w4'))!.timeContext)
+              ?.fromDate,
+          isNull);
+    });
+
+    test('a removal bound to an Action that is no longer current is refused',
+        () async {
+      await _insertTodo(db, id: 'w5', title: 'Chase the invoice');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await seedCurrentAction(db,
+          outcomeId: 'w5', text: 'Chase', userId: _userId);
+      final shown = (await db.actionDao.getCurrentAction('w5'))!;
+      await db.actionDao
+          .setTimeContext(shown.id, TimeContext.create(fromDate: _shownDay));
+      // A peer makes another Action current, carrying a date of its own.
+      await db.actionDao
+          .supersedeCurrentAction('w5', newActionText: 'Chase again');
+      final replacement = (await db.actionDao.getCurrentAction('w5'))!;
+      await db.actionDao.setTimeContext(
+          replacement.id, TimeContext.create(fromDate: _replacementDay));
+      final before = await rowOf('w5');
+
+      await expectLater(
+        db.todoDao.applyRouting('w5',
+            to: RoutingKind.waitingFor,
+            personTagIds: {'alice'},
+            followUp: const FollowUpChange.remove(),
+            shownFollowUp: ShownFollowUp(actionId: shown.id, date: _shownDay),
+            userId: _userId),
+        throwsA(isA<StaleFollowUpActionException>()),
+      );
+
+      final after = await rowOf('w5');
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w5'), isEmpty);
+      expect(
+          TimeContext.tryParse(
+                  (await db.actionDao.getCurrentAction('w5'))!.timeContext)
+              ?.fromDate,
+          _replacementDay,
+          reason: 'the replacement Action keeps the date its own editor set');
+    });
+
+    test('a removal bound to a date the Action no longer carries is refused',
+        () async {
+      await _insertTodo(db, id: 'w6', title: 'Chase the invoice');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await seedCurrentAction(db,
+          outcomeId: 'w6', text: 'Chase', userId: _userId);
+      final shown = (await db.actionDao.getCurrentAction('w6'))!;
+      await db.actionDao
+          .setTimeContext(shown.id, TimeContext.create(fromDate: _shownDay));
+      // A peer moves the follow-up on the same Action while the sheet is open:
+      // the Action the sheet showed is still current, carrying a date the user
+      // never saw.
+      await db.actionDao.setTimeContext(
+          shown.id, TimeContext.create(fromDate: _replacementDay));
+      final before = await rowOf('w6');
+
+      await expectLater(
+        db.todoDao.applyRouting('w6',
+            to: RoutingKind.waitingFor,
+            personTagIds: {'alice'},
+            followUp: const FollowUpChange.remove(),
+            shownFollowUp: ShownFollowUp(actionId: shown.id, date: _shownDay),
+            userId: _userId),
+        throwsA(isA<StaleFollowUpDateException>()),
+      );
+
+      final after = await rowOf('w6');
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w6'), isEmpty);
+      expect(
+          TimeContext.tryParse(
+                  (await db.actionDao.getCurrentAction('w6'))!.timeContext)
+              ?.fromDate,
+          _replacementDay,
+          reason: 'the newer date on the Action is kept');
+    });
+
+    test('a removal bound to a date a peer has already cleared is refused',
+        () async {
+      await _insertTodo(db, id: 'w7', title: 'Chase the invoice');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await seedCurrentAction(db,
+          outcomeId: 'w7', text: 'Chase', userId: _userId);
+      final shown = (await db.actionDao.getCurrentAction('w7'))!;
+      await db.actionDao
+          .setTimeContext(shown.id, TimeContext.create(fromDate: _shownDay));
+      // The date the sheet showed is gone by the time the route commits. The
+      // Action is still current, so nothing about it says the sheet is stale
+      // but the date it offered.
+      await db.actionDao.setTimeContext(shown.id, null);
+      final before = await rowOf('w7');
+
+      await expectLater(
+        db.todoDao.applyRouting('w7',
+            to: RoutingKind.waitingFor,
+            personTagIds: {'alice'},
+            followUp: const FollowUpChange.remove(),
+            shownFollowUp: ShownFollowUp(actionId: shown.id, date: _shownDay),
+            userId: _userId),
+        throwsA(isA<StaleFollowUpDateException>()),
+      );
+
+      final after = await rowOf('w7');
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo('w7'), isEmpty);
     });
   });
 }

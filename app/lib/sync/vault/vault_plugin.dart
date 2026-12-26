@@ -355,7 +355,7 @@ class VaultPlugin implements SyncPlugin {
       return _Ingest.unreadable;
     }
     if (carried.isNotEmpty) {
-      final List<Change> refused;
+      final List<RefusedChange> refused;
       try {
         refused = await _host.applyRemote(id, carried);
       } on Object catch (error) {
@@ -383,7 +383,7 @@ class VaultPlugin implements SyncPlugin {
       return _Ingest.unreadable;
     }
     if (handEdits.isNotEmpty) {
-      final List<Change> refused;
+      final List<RefusedChange> refused;
       try {
         refused = await _host.applyRemote(id, handEdits);
       } on Object catch (error) {

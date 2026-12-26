@@ -395,9 +395,9 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   // --- SyncHost --------------------------------------------------------------
 
   @override
-  Future<List<Change>> applyRemote(
+  Future<List<RefusedChange>> applyRemote(
       String sourcePluginId, List<Change> changes) async {
-    final refused = <Change>[];
+    final refused = <RefusedChange>[];
     final touched = <AffectedEntity>{};
     Object? storageError;
     for (final change in changes) {
@@ -415,7 +415,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
         // unprojected; a redelivery would refuse it again. It is reported to
         // the caller, so a plugin can tell that its content was not taken.
         debugPrint('sync host: refused remote change from $sourcePluginId — $rejection');
-        refused.add(change);
+        refused.add((change: change, rejection: rejection));
         continue;
       } on Object catch (error) {
         storageError = error;

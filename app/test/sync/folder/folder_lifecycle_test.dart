@@ -11,6 +11,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/auth/session_gate.dart';
@@ -31,7 +32,7 @@ import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
 import '../../test_helpers.dart';
-import 'folder_harness.dart' show envelopesOf, snapshotOps;
+import 'folder_harness.dart' show envelopesOf, recordingScanTimers, snapshotOps;
 
 const String _userId = 'folder-lifecycle-user';
 const String _outcomeA = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
@@ -44,6 +45,10 @@ class _TestPlatform implements FolderPlatform {
 
   /// Makes every folder operation fail while set: the folder is unreachable.
   bool unreachable = false;
+
+  /// How often the folder has been opened: the controller opens it once for every
+  /// attempt to start the plugin.
+  int openCount = 0;
 
   /// Makes only appends fail while set: the folder can be read but not written.
   bool appendsRefused = false;
@@ -58,8 +63,10 @@ class _TestPlatform implements FolderPlatform {
   Future<String?> pickFolder() async => directory.path;
 
   @override
-  SegmentFolder open(String location) =>
-      _SwitchableFolder(this, DirectorySegmentFolder(Directory(location)));
+  SegmentFolder open(String location) {
+    openCount++;
+    return _SwitchableFolder(this, DirectorySegmentFolder(Directory(location)));
+  }
 }
 
 class _SwitchableFolder implements SegmentFolder {
@@ -119,21 +126,6 @@ class _FakeVaultSetting implements VaultFolderSetting {
     reference = null;
     return true;
   }
-}
-
-/// Runs [body] and collects the real periodic timers it starts at the folder scan
-/// interval, so a test can tell whether the plugin's scan timer is still alive.
-Future<T> _recordingPeriodicTimers<T>(List<Timer> into, Future<T> Function() body) {
-  return runZoned(
-    body,
-    zoneSpecification: ZoneSpecification(
-      createPeriodicTimer: (self, parent, zone, period, callback) {
-        final timer = parent.createPeriodicTimer(zone, period, callback);
-        if (period == folderScanInterval) into.add(timer);
-        return timer;
-      },
-    ),
-  );
 }
 
 void main() {
@@ -607,6 +599,66 @@ void main() {
     });
   });
 
+  group('a start that failed at launch, when the app returns to the foreground', () {
+    late String memberId;
+
+    String written() => envelopesOf(directory, memberId).map(latin1.decode).join();
+
+    void returnToForeground() => TestWidgetsFlutterBinding.instance
+        .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    Future<void> waitUntil(bool Function() done, String what) async {
+      for (var attempt = 0; attempt < 800; attempt++) {
+        if (done()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('never happened: $what');
+    }
+
+    setUp(() async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      // This device has written to the folder, so an unreachable one fails the start.
+      await addOutcome(_outcomeA, 'Before');
+      memberId = (await controller.activeBinding())!.memberId;
+      // The app is closed, and the next read builds a new controller, as a launch does.
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+      container.invalidate(folderSyncControllerProvider);
+
+      platform.unreachable = true;
+      await db.todoDao.insertOutcome(id: _outcomeB, title: 'While away', userId: _userId);
+      platform.openCount = 0;
+      await container.read(folderSyncResumeProvider.future);
+      expect(platform.openCount, 1);
+      expect(written(), isNot(contains(_outcomeB)), reason: 'the start failed');
+    });
+
+    test('starts syncing once the folder is reachable, without a restart', () async {
+      platform.unreachable = false;
+
+      returnToForeground();
+
+      await waitUntil(() => written().contains(_outcomeB), 'the owed change reached the folder');
+      expect(platform.openCount, 2);
+      // The start goes on delivering in the background: let it finish before the
+      // stores are closed.
+      await (await container.read(syncHostProvider.future)).deliverAll();
+    });
+
+    test('is tried once per return, and a retry that fails again keeps what is owed', () async {
+      returnToForeground();
+      await waitUntil(() => platform.openCount == 2, 'the start was tried again');
+
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(platform.openCount, 2);
+      expect(await bindingActive(), isTrue);
+      expect(await cursor(), isNotNull);
+    });
+  });
+
   group('turning it off while it is attaching', () {
     late FolderSyncController controller;
     final scanTimers = <Timer>[];
@@ -636,7 +688,7 @@ void main() {
         'with no error and no cursor', () async {
       // No await between the two calls: Turn Off is issued before the attach has
       // done anything, so before the host registers the plugin.
-      final resuming = _recordingPeriodicTimers(scanTimers, () => controller.resume());
+      final resuming = recordingScanTimers(scanTimers, () => controller.resume());
       final turningOff = controller.turnOff();
 
       await expectLater(resuming, completes);
@@ -656,7 +708,7 @@ void main() {
 
     test('resuming at launch with no Turn Off runs the plugin; turning off afterwards stops it',
         () async {
-      await _recordingPeriodicTimers(scanTimers, () => controller.resume());
+      await recordingScanTimers(scanTimers, () => controller.resume());
       expect(await cursor(), isNotNull);
       expect(scanTimers.where((timer) => timer.isActive), hasLength(1));
 

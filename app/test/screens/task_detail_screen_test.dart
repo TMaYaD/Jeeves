@@ -14,6 +14,7 @@ import 'package:jeeves/database/daos/action_dao.dart' show TerminatedAction;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/focus_settings.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_provider.dart';
 import 'package:jeeves/providers/focus_settings_provider.dart';
@@ -33,6 +34,7 @@ import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/project_picker.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
+import 'package:jeeves/widgets/person_tag_picker.dart' show PersonSelectionBody;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/app_title_bar_test_helpers.dart';
 import '../helpers/settle.dart';
@@ -42,6 +44,11 @@ import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 const _userId = 'local';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
+
+/// A Drift read awaited inside `testWidgets` waits on a clock that never
+/// ticks (docs/TESTING.md), so reads go through a real-async turn.
+Future<T> _real<T>(WidgetTester tester, Future<T> Function() body) async =>
+    (await tester.runAsync(body)) as T;
 
 Future<Todo> _insertAt(
   GtdDatabase db, {
@@ -124,6 +131,14 @@ Future<void> _seedOpenStint(
   // tests own a broadcast controller and pass `terminatedActionsStream`.
   List<TerminatedAction> terminatedActions = const [],
   Stream<List<TerminatedAction>>? terminatedActionsStream,
+  // The Person catalogue the Waiting For picker lists. Stubbed like the other
+  // row streams above: a live Drift watch here would schedule a zero-duration
+  // close timer on dispose that outlives the test.
+  List<Tag> personTags = const [],
+  // The Person tags on this Outcome — the screen's own row feed. Stubbed
+  // like the other row streams above; the Waiting For journey test owns the
+  // controller, so the screen sees the routed Outcome as a live watch would.
+  Stream<List<Tag>>? tagsStream,
 }) {
   final router = GoRouter(
     initialLocation: '/inbox',
@@ -154,7 +169,7 @@ Future<void> _seedOpenStint(
       taskDetailTodoProvider(todoId)
           .overrideWith((_) => todoStream ?? Stream.value(initialTodo)),
       taskTagsProvider(todoId)
-          .overrideWith((_) => Stream.value(initialTags)),
+          .overrideWith((_) => tagsStream ?? Stream.value(initialTags)),
       // Stubbed like the other row streams above: a live Drift query stream
       // here would schedule a zero-duration close timer on dispose that
       // outlives the test ("A Timer is still pending…"). The DAO query itself
@@ -188,6 +203,7 @@ Future<void> _seedOpenStint(
       // pending…"). The Sublist row itself is covered by the Sublist journey
       // test, which runs against the real database.
       orderedSublistsProvider.overrideWithValue(const []),
+      personTagsProvider.overrideWith((_) => Stream.value(personTags)),
     ],
     child: MaterialApp.router(routerConfig: router),
   );
@@ -349,6 +365,425 @@ void main() {
           findsNothing);
     });
 
+    // -------------------------------------------------------------------------
+    // Waiting For from the status menu (#1519): the tile closes the menu and
+    // the row then asks who the Outcome waits on, through the same picker
+    // every other Waiting For route uses. A Person is required, and the
+    // Follow up from row is offered.
+    // -------------------------------------------------------------------------
+
+    /// Alice, seeded in the Person catalogue the picker lists.
+    Future<Tag> seedAlice() async {
+      final id = await db.tagDao.createPersonTag('Alice', _userId);
+      return (await db.tagDao.getTagsByIds({id})).single;
+    }
+
+    /// Alice's row inside the picker. The screen behind the sheet can carry
+    /// the same name, so the tap names the picker.
+    Finder aliceInPicker() => find.descendant(
+          of: find.byType(PersonSelectionBody),
+          matching: find.text('Alice'),
+        );
+
+    /// The picker's confirm button.
+    FilledButton doneButton(WidgetTester tester) =>
+        tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Done'),
+        );
+
+    testWidgets('Someday → Waiting For puts the Outcome on Waiting For',
+        (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf1', title: 'Chase the invoice', intent: 'maybe');
+      final alice = await seedAlice();
+      final todoFeed = StreamController<Todo?>.broadcast();
+      final tagsFeed = StreamController<List<Tag>>.broadcast();
+      addTearDown(todoFeed.close);
+      addTearDown(tagsFeed.close);
+
+      final (widget, router) = _buildScreen(
+        db,
+        'wf1',
+        initialTodo: todo,
+        todoStream: todoFeed.stream,
+        tagsStream: tagsFeed.stream,
+        personTags: [alice],
+      );
+      await _showTaskDetail(tester, widget, router, 'wf1');
+      todoFeed.add(todo);
+      tagsFeed.add(const []);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      // The Person picker is open, and it wants a Person.
+      expect(doneButton(tester).onPressed, isNull);
+
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final routed = (await db.todoDao.getTodo('wf1'))!;
+      expect(routed.intent, 'next');
+      expect(routed.doneAt, isNull);
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf1'), {alice.id});
+      final waiting =
+          await _real(tester, () => db.todoDao.watchPersonTagged().first);
+      expect(waiting.map((t) => t.id), contains('wf1'));
+
+      // The screen reads the routed Outcome as it waits on Alice.
+      todoFeed.add(routed);
+      tagsFeed.add([alice]);
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting For Alice'), findsOneWidget);
+    });
+
+    testWidgets('Done → Waiting For puts the Outcome back on Waiting For',
+        (tester) async {
+      await _insertAt(db, id: 'wf2', title: 'Chase the invoice');
+      await db.todoDao.markDone('wf2');
+      final todo = (await db.todoDao.getTodo('wf2'))!;
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf2',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf2');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final routed = (await db.todoDao.getTodo('wf2'))!;
+      expect(routed.doneAt, isNull);
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf2'), {alice.id});
+      final waiting =
+          await _real(tester, () => db.todoDao.watchPersonTagged().first);
+      expect(waiting.map((t) => t.id), contains('wf2'));
+    });
+
+    testWidgets('Trash → Waiting For puts the Outcome on Waiting For',
+        (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf3', title: 'Chase the invoice', intent: 'trash');
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf3',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf3');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final routed = (await db.todoDao.getTodo('wf3'))!;
+      expect(routed.intent, 'next');
+      expect(routed.doneAt, isNull);
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf3'), {alice.id});
+      final waiting =
+          await _real(tester, () => db.todoDao.watchPersonTagged().first);
+      expect(waiting.map((t) => t.id), contains('wf3'));
+    });
+
+    testWidgets('Waiting For from the status menu needs a Person',
+        (tester) async {
+      // The status sheet lists five rows for an Outcome that waits on a
+      // Person, and the suite's 800x600 test surface is too short for them.
+      // A phone is taller, so this test runs on one.
+      tester.view.physicalSize = const Size(800, 1200);
+      final alice = await seedAlice();
+      final todo = await _insertAt(db, id: 'wf4', title: 'Chase the invoice');
+      await db.tagDao.assignTag('wf4', alice.id, _userId);
+
+      final (widget, router) = _buildScreen(db, 'wf4',
+          initialTodo: todo,
+          initialTags: [alice],
+          personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf4');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      // Alice is on the Outcome, so she starts ticked.
+      expect(doneButton(tester).onPressed, isNotNull);
+
+      // Untick her: the picker will not close without a Person.
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      expect(doneButton(tester).onPressed, isNull);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      // The sheet stays open, and Alice is still on the Outcome.
+      expect(find.widgetWithText(FilledButton, 'Done'), findsOneWidget);
+      await drainRealAsync(tester);
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf4'), {alice.id});
+    });
+
+    testWidgets('Follow up from is offered and lands on the current Action',
+        (tester) async {
+      await _insertAt(db, id: 'wf5', title: 'Chase the invoice');
+      await seedCurrentAction(db,
+          outcomeId: 'wf5', text: 'Chase', userId: _userId);
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf5',
+          initialTodo: (await db.todoDao.getTodo('wf5'))!,
+          personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf5');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      // The follow-up row is on offer.
+      expect(find.byKey(const Key('follow-up-from')), findsOneWidget);
+
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('follow-up-from')));
+      await tester.pumpAndSettle();
+      // The date picker opens on today; OK keeps it.
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final action = await db.actionDao.getCurrentAction('wf5');
+      expect(action, isNotNull);
+      final today = DateTime.now();
+      expect(
+        TimeContext.tryParse(action!.timeContext)?.fromDate,
+        DateTime(today.year, today.month, today.day),
+      );
+    });
+
+    testWidgets('the picker opens on the follow-up date the Outcome carries',
+        (tester) async {
+      await _insertAt(db, id: 'wf6', title: 'Chase the invoice');
+      await seedCurrentAction(db,
+          outcomeId: 'wf6', text: 'Chase', userId: _userId);
+      final day = DateTime(2026, 12, 24);
+      await db.actionDao
+          .setTimeContext('action-wf6', TimeContext.create(fromDate: day));
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf6',
+          initialTodo: (await db.todoDao.getTodo('wf6'))!,
+          personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf6');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      // The row starts from the date the current Action already carries, not
+      // from an empty one.
+      final row = find.byKey(const Key('follow-up-from'));
+      expect(row, findsOneWidget);
+      final localizations = MaterialLocalizations.of(tester.element(row));
+      expect(
+        find.text('Follow up from ${localizations.formatShortMonthDay(day)}'),
+        findsOneWidget,
+      );
+
+      // Clearing it and confirming takes the date off the Action.
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final action = await db.actionDao.getCurrentAction('wf6');
+      expect(action, isNotNull);
+      expect(TimeContext.tryParse(action!.timeContext)?.fromDate, isNull);
+    });
+
+    testWidgets(
+        'clearing a date whose Action was replaced says the save failed and '
+        'changes nothing', (tester) async {
+      await _insertAt(db,
+          id: 'wf10', title: 'Chase the invoice', intent: 'maybe');
+      await seedCurrentAction(db,
+          outcomeId: 'wf10', text: 'Chase', userId: _userId);
+      await db.actionDao.setTimeContext(
+          'action-wf10', TimeContext.create(fromDate: DateTime(2026, 12, 24)));
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf10',
+          initialTodo: (await db.todoDao.getTodo('wf10'))!,
+          personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf10');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+
+      // The sheet shows the date the current Action carries, so × is on offer.
+      expect(find.byKey(const Key('follow-up-clear')), findsOneWidget);
+
+      // A peer makes another Action current, carrying a date of its own, while
+      // the sheet is open.
+      await _real(tester, () async {
+        await db.actionDao
+            .supersedeCurrentAction('wf10', newActionText: 'Chase again');
+        final replacement = (await db.actionDao.getCurrentAction('wf10'))!;
+        await db.actionDao.setTimeContext(replacement.id,
+            TimeContext.create(fromDate: DateTime(2026, 12, 31)));
+      });
+
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+
+      // Nothing was written: the Outcome is still on Someday, waiting on
+      // nobody, and the replacement Action keeps the date its own editor set.
+      final after = (await db.todoDao.getTodo('wf10'))!;
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf10'), isEmpty);
+      final action = await db.actionDao.getCurrentAction('wf10');
+      expect(
+        TimeContext.tryParse(action!.timeContext)?.fromDate,
+        DateTime(2026, 12, 31),
+      );
+    });
+
+    testWidgets('a Waiting For save that fails says so and changes nothing',
+        (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf7', title: 'Chase the invoice', intent: 'maybe');
+      final alice = await seedAlice();
+      // Every write to the Outcome fails from here on.
+      await db.customStatement(
+          'CREATE TRIGGER todos_route_fails BEFORE UPDATE ON todos '
+          "BEGIN SELECT RAISE(ABORT, 'todos is unwritable'); END");
+
+      final (widget, router) = _buildScreen(db, 'wf7',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf7');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      // The picker has closed by the time the route is written, so the row
+      // has to be the one that says the save did not land.
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+
+      // Nothing was written: the Outcome is still on Someday, waiting on
+      // nobody.
+      final after = (await db.todoDao.getTodo('wf7'))!;
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf7'), isEmpty);
+    });
+
+    testWidgets(
+        'a Person deleted while the picker is open says the save failed and '
+        'changes nothing', (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf8', title: 'Chase the invoice', intent: 'maybe');
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf8',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf8');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+
+      // The Person is gone by the time the route commits, as a sync delete
+      // from another device leaves her.
+      await _real(tester, () => db.tagDao.deleteTag(alice.id));
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+
+      // The route did not land: the Outcome is still on Someday, waiting on
+      // nobody.
+      final after = (await db.todoDao.getTodo('wf8'))!;
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf8'), isEmpty);
+    });
+
+    testWidgets(
+        'a Waiting For route whose current-Action read fails says so and '
+        'opens no picker', (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf9', title: 'Chase the invoice', intent: 'maybe');
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf9',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf9');
+
+      // Every read of the Action rows fails from here on.
+      await _real(tester, () => db.customStatement('DROP TABLE actions'));
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      // The row says the operation did not land instead of stopping with no
+      // picker and no word.
+      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+      expect(find.byKey(const Key('follow-up-from')), findsNothing);
+
+      // Read the Outcome row straight from `todos`: the detail query joins the
+      // Action rows, which this test dropped on purpose.
+      final after = await _real(
+          tester,
+          () => (db.select(db.todos)..where((t) => t.id.equals('wf9')))
+              .getSingle());
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf9'), isEmpty);
+    });
     // -------------------------------------------------------------------------
     // Ad-hoc engagement (issue #180, D1): the task detail screen carries a
     // "Start focus" affordance that works without an open FocusSession —

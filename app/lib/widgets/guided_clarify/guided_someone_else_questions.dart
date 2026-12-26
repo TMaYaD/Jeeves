@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../database/gtd_database.dart' show Tag;
 import '../../providers/database_provider.dart';
+import '../../providers/tags_provider.dart';
 import '../date_and_time_pickers.dart';
 import '../person_tag_picker.dart';
 import 'guided_clarify.dart' show GuidedChoiceRow;
@@ -17,6 +18,11 @@ import 'guided_clarify_flow.dart';
 /// Starts from the people the Capture was tagged with, read from storage as
 /// the Waiting For picker does — a removed Person's hint is gone, so nobody
 /// the app has forgotten is preselected (#1184). The hints are offered once.
+///
+/// Keeps the choice to People who still exist: a Person can go while the
+/// question is open — sync deletes them, merges them away or folds them as a
+/// duplicate — and filing then refuses a choice nobody can untick here,
+/// because the picker no longer lists them.
 class GuidedPeopleQuestion extends ConsumerStatefulWidget {
   const GuidedPeopleQuestion({
     super.key,
@@ -44,11 +50,66 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
   late bool _seeded = widget.answers.peopleSeeded;
   List<Tag> _hintedPeople = const [];
   bool _adding = false;
+  // Bumped with every check, so a read a later check has superseded cannot
+  // drop a Person chosen since.
+  int _existenceCheck = 0;
+  // Set when the user answers: no check started after that may edit the
+  // question, whose answer the parent already holds.
+  bool _answered = false;
 
   @override
   void initState() {
     super.initState();
     _loadHints();
+    _checkExistingPeople();
+    // Every change to the Person rows moves this list — a deletion, a merge
+    // or a fold — so it is the signal to look again. What the list holds says
+    // nothing about the choice: a removed Person leaves it and keeps their
+    // row, so the rows are read by id rather than read off the list.
+    ref.listenManual(personTagsProvider, (_, _) => _checkExistingPeople());
+  }
+
+  /// Drops a chosen Person whose row is gone: when the question opens on a
+  /// draft that names one, and when one goes while it is showing.
+  ///
+  /// Filing refuses an id that is no longer a Person's row, and a Person who
+  /// is gone is no longer listed, so a choice holding one can neither be
+  /// filed nor unticked here.
+  ///
+  /// Nothing starts once the user has answered: the question is on its way
+  /// out, and its answer is already the parent's.
+  Future<void> _checkExistingPeople() async {
+    if (_answered) return;
+    final check = ++_existenceCheck;
+    final checked = _selected.toSet();
+    if (checked.isEmpty) return;
+    final List<Tag> rows;
+    try {
+      rows = await ref.read(databaseProvider).tagDao.getTagsByIds(checked);
+    } catch (_) {
+      // A read that fails leaves the choice alone: filing still refuses a
+      // Person who is gone, and Back offers this question again.
+      return;
+    }
+    if (!mounted || check != _existenceCheck) return;
+    final existing = {
+      for (final tag in rows)
+        if (tag.type == 'person') tag.id,
+    };
+    // Ids picked since the read started are not judged by it.
+    final kept = [
+      for (final id in _selected)
+        if (!checked.contains(id) || existing.contains(id)) id,
+    ];
+    if (kept.length == _selected.length) return;
+    setState(() => _selected = kept);
+    // Back and Skip keep the draft, so a dropped id must not come back with
+    // it and fail the filing again. The flag goes with this question's own
+    // copy: a parent copy one frame old would re-tick the hints on the way
+    // back, over a Person the user unticked.
+    widget.onDraftChanged?.call(
+      widget.answers.copyWith(personTagIds: kept, peopleSeeded: _seeded),
+    );
   }
 
   Future<void> _loadHints() async {
@@ -76,13 +137,36 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
         ];
       }
     });
+    // The hinted ids joined the choice, so they are checked with it.
+    _checkExistingPeople();
   }
 
   void _setSelected(List<String> ids) {
     _selected = ids;
     _seeded = true;
+    _checkExistingPeople();
     widget.onDraftChanged?.call(
       widget.answers.copyWith(personTagIds: _selected, peopleSeeded: true),
+    );
+  }
+
+  /// Hands the answer on, and stops any check from editing the question
+  /// being left — one still in flight, or one that starts before the next
+  /// frame has replaced the question.
+  ///
+  /// A read that lands after Continue belongs to a question the user has
+  /// already answered: dropping a Person from it would empty the choice the
+  /// draft carries into filing, and route the Outcome to Waiting For on
+  /// nobody. Filing refuses a Person who is gone, and Back offers this
+  /// question again with the choice still on show.
+  void _continue() {
+    _answered = true;
+    _existenceCheck++;
+    widget.onContinue(
+      widget.answers.copyWith(
+        personTagIds: _selected,
+        peopleSeeded: true,
+      ),
     );
   }
 
@@ -116,14 +200,7 @@ class _GuidedPeopleQuestionState extends ConsumerState<GuidedPeopleQuestion> {
         FilledButton.icon(
           key: const Key('guided_continue'),
           icon: const Icon(Icons.arrow_forward),
-          onPressed: _selected.isEmpty || _adding
-              ? null
-              : () => widget.onContinue(
-                  widget.answers.copyWith(
-                    personTagIds: _selected,
-                    peopleSeeded: true,
-                  ),
-                ),
+          onPressed: _selected.isEmpty || _adding ? null : _continue,
           label: const Text('Continue'),
         ),
       ],

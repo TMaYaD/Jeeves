@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/screens/done/done_screen.dart';
 import 'package:jeeves/screens/next/next_screen.dart';
@@ -211,6 +212,128 @@ void main() {
     // Both left the Next list, so the mode is over.
     expect(find.textContaining('selected'), findsNothing);
     expect(find.text('Outcome o3'), findsOneWidget);
+  });
+
+  testWidgets('bulk Waiting For asks who the Outcome waits on, and offers '
+      'a follow-up date', (tester) async {
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+    await tester.tap(find.text('Waiting For'));
+    await _settle(tester);
+
+    // The Waiting For picker is open: a Person is required, and the
+    // follow-up date is on offer.
+    expect(find.byKey(const Key('follow-up-from')), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Done'))
+            .onPressed,
+        isNull);
+
+    // With nobody ticked, Done does nothing at all.
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await _settle(tester);
+    expect(find.widgetWithText(FilledButton, 'Done'), findsOneWidget);
+    expect((await row(tester, 'o1')).intent, 'next');
+    expect(await tagIdsOf(tester, 'o1'), isEmpty);
+
+    // Tick Sam, then confirm.
+    await tester.tap(find.text('Sam'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await _settle(tester);
+
+    final waiting = await _real(
+        tester, () => db.todoDao.watchPersonTagged().first);
+    expect(waiting.map((t) => t.id).toSet(), {'o1', 'o2'});
+    expect(await tagIdsOf(tester, 'o1'), {'sam'});
+    expect(await tagIdsOf(tester, 'o2'), {'sam'});
+    expect(await tagIdsOf(tester, 'o3'), isEmpty);
+  });
+
+  testWidgets('a bulk Waiting For writes the follow-up date on every '
+      'Outcome\'s current Action', (tester) async {
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+    await tester.tap(find.text('Waiting For'));
+    await _settle(tester);
+    await tester.tap(find.text('Sam'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('follow-up-from')));
+    await _settle(tester);
+    // The date picker opens on today; OK keeps it.
+    await tester.tap(find.text('OK'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await _settle(tester);
+
+    final today = DateTime.now();
+    final day = DateTime(today.year, today.month, today.day);
+    for (final id in ['o1', 'o2']) {
+      final action = await _real(tester, () => db.actionDao.getCurrentAction(id));
+      expect(action, isNotNull, reason: id);
+      expect(TimeContext.tryParse(action!.timeContext)?.fromDate, day,
+          reason: id);
+    }
+  });
+
+  testWidgets('a bulk follow-up date no Action can carry says so and writes '
+      'nothing', (tester) async {
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+
+    // o2 loses its title while the selection is open, as a sync write from
+    // another device leaves it. With no Action and no title there is nothing
+    // to carry a follow-up date.
+    await _real(tester, () async {
+      await (db.update(db.todos)..where((t) => t.id.equals('o2')))
+          .write(const TodosCompanion(title: Value('')));
+    });
+    await _settle(tester);
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+    await tester.tap(find.text('Waiting For'));
+    await _settle(tester);
+    await tester.tap(find.text('Sam'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('follow-up-from')));
+    await _settle(tester);
+    await tester.tap(find.text('OK'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await _settle(tester);
+
+    expect(
+        find.text('An Outcome has no Action and no title, so the follow-up '
+            'date cannot be saved. Nothing was changed.'),
+        findsOneWidget);
+
+    // The batch rolled back: nobody waits on Sam and no Action was minted.
+    for (final id in ['o1', 'o2']) {
+      expect(await tagIdsOf(tester, id), isEmpty, reason: id);
+      expect(await _real(tester, () => db.actionDao.getCurrentAction(id)),
+          isNull,
+          reason: id);
+    }
+    expect((await row(tester, 'o1')).intent, 'next');
   });
 
   testWidgets('deselecting the last Outcome exits; back exits', (tester) async {
