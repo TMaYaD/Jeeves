@@ -13,6 +13,7 @@ import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
@@ -73,6 +74,7 @@ Widget _buildShellOnly({
 }) {
   return ProviderScope(
     overrides: [
+      outboxRefusalsProvider.overrideWith((_) => Stream.value(const [])),
       ...pinAllOnOneScreen,
       authTokenProvider.overrideWith(() => _MockAuthNotifier(onLogout: onLogout)),
       inboxItemsProvider

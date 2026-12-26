@@ -12,6 +12,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/next/next_screen.dart';
 import 'package:jeeves/screens/someday_maybe/someday_maybe_screen.dart';
@@ -137,6 +138,7 @@ void main() {
       'file an Outcome under a Sublist from its detail, and move it back',
       (tester) async {
     final container = ProviderContainer(overrides: [
+      outboxRefusalsProvider.overrideWith((_) => Stream.value(const [])),
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider
           .overrideWithValue(_StubNotificationService()),
