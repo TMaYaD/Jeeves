@@ -1,4 +1,4 @@
-/// Driving the real Mac app (issue #1439), for the two tests beside this file.
+/// Driving the real Mac app (issue #1439), for the tests beside this file.
 ///
 /// They start the app through its own `main()` on a real Mac, with no provider
 /// overrides and no mocks, and they write to the real Jeeves store. So each one
@@ -27,8 +27,10 @@ const outcome = 'Car insurance renewed';
 /// A test over the real app. It starts the app before [body] runs.
 void testMacApp(
   String description,
-  Future<void> Function(WidgetTester tester) body,
-) {
+  Future<void> Function(WidgetTester tester) body, {
+  // The suite's 60 seconds is for headless tests.
+  Duration timeout = const Duration(minutes: 5),
+}) {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
     description,
@@ -44,8 +46,7 @@ void testMacApp(
       await app.main();
       await body(tester);
     },
-    // The suite's 60 seconds is for headless tests.
-    timeout: const Timeout(Duration(minutes: 5)),
+    timeout: Timeout(timeout),
   );
 }
 
