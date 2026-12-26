@@ -118,6 +118,13 @@ android {
     }
 }
 
+// Name each unit test in the build output, so the CI log shows what ran.
+tasks.withType<Test>().configureEach {
+    testLogging {
+        events("passed", "failed")
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
@@ -129,8 +136,8 @@ dependencies {
     // Mobile Wallet Adapter client — lets SWS sign-in work with any MWA-compatible
     // Solana wallet app installed on the device (Phantom, Solflare, etc.).
     implementation("com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.2.1")
-    // JVM unit tests for the plain-Kotlin native code (PushedCaptureRequest,
-    // PendingCaptureQueue), run by CI in the Android build job.
+    // JVM unit tests for the plain-Kotlin native code, run by CI in the Android
+    // build job.
     testImplementation("junit:junit:4.13.2")
 }
 

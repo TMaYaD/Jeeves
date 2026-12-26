@@ -1,0 +1,219 @@
+package loonyb.`in`.jeeves
+
+/**
+ * The folder plugins' work on documents, by `/`-separated path: finding them,
+ * creating them and replacing one.
+ *
+ * Plain Kotlin over a [DocumentTree], with no Android types in it, so the order
+ * of the steps and what each failure leaves behind are testable on the JVM.
+ */
+class FolderDocuments(private val tree: DocumentTree) {
+
+    fun children(path: String): List<TreeDocument> {
+        val parentId = documentIdOf(path) ?: return emptyList()
+        return tree.children(parentId)
+    }
+
+    fun documentIdOf(path: String): String? {
+        var id = tree.rootId
+        if (path.isEmpty()) return id
+        for (part in path.split('/')) {
+            id = tree.children(id).firstOrNull { it.name == part }?.id ?: return null
+        }
+        return id
+    }
+
+    /** The directory document for [path], creating each missing level. */
+    private fun ensureDirectory(path: String): String {
+        var id = tree.rootId
+        if (path.isEmpty()) return id
+        for (part in path.split('/')) {
+            val existing = tree.children(id).firstOrNull { it.name == part }
+            id = existing?.id ?: tree.create(id, part, isDirectory = true)
+        }
+        return id
+    }
+
+    fun createFile(path: String): String {
+        val slash = path.lastIndexOf('/')
+        val directory = if (slash < 0) "" else path.substring(0, slash)
+        val name = path.substring(slash + 1)
+        val parentId = ensureDirectory(directory)
+        val created = tree.create(parentId, name, isDirectory = false)
+        // Providers rename on a collision ("name (1)"); a file the other devices
+        // cannot find by name is worse than a failed write.
+        val actual = tree.displayName(created)
+        if (actual != name) {
+            tree.delete(created)
+            throw java.io.IOException("the storage provider renamed $name to $actual")
+        }
+        return created
+    }
+
+    fun createIfAbsent(path: String, bytes: ByteArray): Boolean {
+        if (documentIdOf(path) != null) return false
+        tree.write(createFile(path), bytes)
+        return true
+    }
+
+    /**
+     * Replace the file at [path] with [bytes], through a temporary document and
+     * a rename.
+     *
+     * The document tree has no atomic replace: a document is written by opening
+     * it, and a rename is the only way one document takes another's place. So
+     * the bytes go to a sibling temporary document and that document is renamed
+     * onto the page's name.
+     *
+     * How that rename behaves is the provider's business, and the three
+     * behaviours are handled:
+     *
+     *  - it lands on the name: the page is replaced, and the old page is gone
+     *    with it;
+     *  - it lands on another name (a provider that renames on a collision):
+     *    the old page is moved aside to a backup name first, so the name is
+     *    free and the rename lands on it exactly;
+     *  - it fails: the same fallback runs.
+     *
+     * The fallback keeps the old page until the new one is in place. The old
+     * page is renamed to a backup name, the document holding the new bytes is
+     * renamed onto the name, and only then is the backup deleted. If any of
+     * those steps fails, the backup is renamed back onto the name, so a failed
+     * write leaves the page as it was rather than leaving nothing there.
+     *
+     * A crash in the middle leaves a backup and no page, or a page and a
+     * backup; the next write recovers from either before it starts.
+     *
+     * The temporary and backup names do not end in `.md`, so a leftover of
+     * either is never listed as a page.
+     */
+    fun writeAtomically(path: String, bytes: ByteArray) {
+        val slash = path.lastIndexOf('/')
+        val directory = if (slash < 0) "" else path.substring(0, slash)
+        val name = path.substring(slash + 1)
+        val temporaryName = "$name.jeeves-tmp"
+        val backupName = "$name.jeeves-bak"
+
+        // A replacement that was interrupted leaves a backup and no page, or a
+        // page and a backup. It is recovered before anything else is touched,
+        // so the only copy of a page is never thrown away by accident.
+        recover(directory, name, backupName)
+
+        val temporary = freshTemporary(directory, temporaryName, bytes)
+        val renamed = tree.rename(temporary, name)
+        if (renamed != null && tree.displayName(renamed) == name) {
+            // The provider put the document on the name: the page is replaced.
+            return
+        }
+
+        // The provider either renamed the document onto another name (a
+        // collision) or refused the rename. Either way the document holding the
+        // new bytes is under a name of its own, and the old page is moved aside
+        // so that the name is free for the rename that follows.
+        val candidate = renamed ?: temporary
+        val candidateName = tree.displayName(candidate)
+        val old = childNamed(directory, name)
+        var backup: String? = null
+        if (old != null) {
+            val moved = tree.rename(old.id, backupName)
+            if (moved == null || tree.displayName(moved) != backupName) {
+                // The old page could not be moved aside: it stays where it is,
+                // and the write fails rather than losing it.
+                if (moved != null) tree.rename(moved, name)
+                discard(directory, candidateName, name)
+                throw java.io.IOException("could not set the old $name aside")
+            }
+            backup = moved
+        }
+
+        val replaced = tree.rename(candidate, name)
+        if (replaced != null && tree.displayName(replaced) == name) {
+            // The new page is in place: the backup is not needed any more.
+            deleteChild(directory, backupName)
+            return
+        }
+        // The replacement failed: the old page goes back where it was.
+        if (backup != null) {
+            val restored = tree.rename(backup, name)
+            if (restored == null || tree.displayName(restored) != name) {
+                discard(directory, candidateName, name)
+                throw java.io.IOException("could not replace $name; the old page is at $backupName")
+            }
+        }
+        discard(directory, candidateName, name)
+        throw java.io.IOException("could not replace $name")
+    }
+
+    /**
+     * Put a page back after a replacement that was interrupted.
+     *
+     * A crash between moving the old page aside and putting the new one in
+     * place leaves a backup and no page: the backup is renamed back onto the
+     * name. A crash after the new page is in place leaves a page and a backup:
+     * the backup is a leftover, and it is deleted.
+     */
+    private fun recover(directory: String, name: String, backupName: String) {
+        val backup = childNamed(directory, backupName) ?: return
+        if (childNamed(directory, name) != null) {
+            deleteChild(directory, backupName)
+            return
+        }
+        val restored = tree.rename(backup.id, name)
+        if (restored == null || tree.displayName(restored) != name) {
+            throw java.io.IOException("the previous $name is at $backupName and could not be put back")
+        }
+    }
+
+    /**
+     * A temporary document holding [bytes], beside the page.
+     *
+     * A temporary document left behind by an earlier crash is deleted first: it
+     * would collide with the one written here. It holds the bytes of a write
+     * that did not finish, and the page itself is either there or in the
+     * backup, so it is never the only copy of anything.
+     */
+    private fun freshTemporary(
+        directory: String,
+        temporaryName: String,
+        bytes: ByteArray,
+    ): String {
+        deleteChild(directory, temporaryName)
+        val document = createFile(join(directory, temporaryName))
+        tree.write(document, bytes)
+        return document
+    }
+
+    /** Delete the file at [path]. A file that is not there is not an error. */
+    fun remove(path: String) {
+        val document = documentIdOf(path) ?: return
+        tree.delete(document)
+    }
+
+    /** The child of [directory] called [name], if it is there. */
+    private fun childNamed(directory: String, name: String): TreeDocument? {
+        val parentId = documentIdOf(directory) ?: return null
+        return tree.children(parentId).firstOrNull { it.name == name }
+    }
+
+    /** Delete the child of [directory] called [name], if it is there. */
+    private fun deleteChild(directory: String, name: String) {
+        val child = childNamed(directory, name) ?: return
+        tree.delete(child.id)
+    }
+
+    /**
+     * Delete the document called [candidateName], unless it is the page itself.
+     *
+     * A document that was renamed onto another name — a provider that renames
+     * on a collision — is left in the folder otherwise, and a leftover that
+     * ends in `.md` would be listed as a page of its own.
+     */
+    private fun discard(directory: String, candidateName: String?, name: String) {
+        if (candidateName == null || candidateName == name) return
+        deleteChild(directory, candidateName)
+    }
+
+    /** A path under [directory], with the separator the paths use. */
+    private fun join(directory: String, name: String): String =
+        if (directory.isEmpty()) name else "$directory/$name"
+}
