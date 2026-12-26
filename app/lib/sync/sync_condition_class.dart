@@ -29,17 +29,19 @@ import 'envelope.dart';
 
 enum SyncConditionClass {
   /// Something of the User's is stuck or lost and no mechanism here fixes it.
-  /// The only class that drives the error indicator. Four alarm kinds.
+  /// The only class that drives the error indicator. Its alarm kinds are the
+  /// actionable arm of [syncConditionClassOf].
   ///
-  /// It does **not** mean "we offer a fix here" — all four are reported as
-  /// statements, because their mechanisms live elsewhere. What it buys is
-  /// honesty in the indicator: these four are the cases where something of the
-  /// User's is genuinely stuck, so these four are the only ones that turn it red.
+  /// It does **not** mean "we offer a fix here" — every one is reported as a
+  /// statement, because their mechanisms live elsewhere. What it buys is
+  /// honesty in the indicator: these are the cases where something of the
+  /// User's is genuinely stuck, so they are the only ones that turn it red.
   actionable,
 
   /// The app already did the right thing and nothing is at risk. Worth reading;
-  /// never an error. Fourteen alarm kinds, and every refusal reason that is not
-  /// a delivery gap.
+  /// never an error. Its alarm kinds are the reported arm of
+  /// [syncConditionClassOf], and it holds every refusal reason that is not a
+  /// delivery gap.
   reported,
 
   /// Waiting on delivery, heals by itself. Neither an error nor worth
