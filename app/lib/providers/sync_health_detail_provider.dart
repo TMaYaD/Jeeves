@@ -22,6 +22,7 @@ import 'package:jeeves/sync/sync_database.dart';
 
 import '../sync/alarm_resolution.dart';
 import '../sync/device_re_enrolment.dart';
+import '../sync/outbox_refusals.dart';
 import '../sync/sync_health_detail.dart';
 import '../sync/sync_health_devices.dart';
 import '../sync/sync_stack.dart';
@@ -133,23 +134,45 @@ final syncDeviceReEnrolProvider = Provider<SyncDeviceReEnroller>((ref) {
       });
 });
 
+/// The local changes the merge refused on this device, live.
+final outboxRefusalsProvider =
+    StreamProvider<List<QuarantineRow>>((ref) async* {
+  final database = await ref.watch(syncDatabaseProvider.future);
+  yield* watchOutboxRefusals(database);
+});
+
+/// Those rows as conditions. No decision is offered: a decision is carried out
+/// by a Workspace client, and these rows belong to no Workspace.
+List<SyncHealthCondition> _outboxRefusalConditions(List<QuarantineRow> rows) =>
+    syncHealthConditionsFor(
+      workspaceId: outboxRefusalScopeId,
+      alarms: const [],
+      refusals: rows,
+      offerResolutions: false,
+    );
+
 final syncHealthDetailProvider =
     StreamProvider<List<SyncHealthCondition>>((ref) async* {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == kLocalUserId) {
-    // A signed-out device syncing through a folder shows the folder's own rows.
+    // A signed-out device syncing through a folder shows the folder's own rows,
+    // and every signed-out device the local changes it refused.
     final rows = ref.watch(folderPlatformProvider).isAvailable
         ? ref.watch(folderSyncRowsProvider).value
         : null;
-    yield rows == null
-        ? const []
-        : syncHealthConditionsFor(
-            workspaceId: rows.folderId,
-            alarms: rows.alarms,
-            refusals: rows.refusals,
-            offerResolutions: false,
-            oversizeSkippedCount: rows.oversizeSkippedCount,
-          );
+    final localRefusals =
+        ref.watch(outboxRefusalsProvider).value ?? const <QuarantineRow>[];
+    yield [
+      if (rows != null)
+        ...syncHealthConditionsFor(
+          workspaceId: rows.folderId,
+          alarms: rows.alarms,
+          refusals: rows.refusals,
+          offerResolutions: false,
+          oversizeSkippedCount: rows.oversizeSkippedCount,
+        ),
+      ..._outboxRefusalConditions(localRefusals),
+    ];
     return;
   }
 
@@ -160,6 +183,7 @@ final syncHealthDetailProvider =
   /// then: the refused rows wait for it, because the set decides whether a row
   /// offers a decision at all.
   final appliedRefusals = <String, Set<int>>{};
+  var localRefusals = const <QuarantineRow>[];
   final subscriptions = <StreamSubscription<void>>[];
 
   // Registered **before the first `await`**. Riverpod does not cancel a
@@ -203,6 +227,7 @@ final syncHealthDetailProvider =
                   ? const <int>{}
                   : null,
         ),
+      ..._outboxRefusalConditions(localRefusals),
     ]);
   }
 
@@ -241,6 +266,16 @@ final syncHealthDetailProvider =
       onError: fail,
     ));
   }
+
+  // Read from the stack's own store rather than through
+  // [outboxRefusalsProvider], so one dispose hook covers every watch here.
+  subscriptions.add(watchOutboxRefusals(stack.database).listen(
+    (rows) {
+      localRefusals = rows;
+      emit();
+    },
+    onError: fail,
+  ));
 
   // Seeded for the same reason the status stream is: the watch streams emit on
   // change, so a screen opened over a settled store would sit in `AsyncLoading`

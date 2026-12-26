@@ -20,6 +20,7 @@ import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/folder/folder_health.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
+import 'package:jeeves/sync/outbox_refusals.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_health_detail.dart';
 import 'package:jeeves/sync/sync_rejection.dart';
@@ -86,10 +87,20 @@ void main() {
         ),
       );
 
-  /// The indicator once it says [status]. The provider rebuilds as the folder's
-  /// rows arrive, so this listens until the value it is waiting for shows up
-  /// rather than reading the first one.
-  Future<SyncIndication> indication([SyncStatus? status]) async {
+  Future<void> refuseLocalChange() => recordOutboxRefusal(
+        database,
+        changeJson: '{}',
+        rejection: const SyncRejection(
+            SyncRejectionReason.preferenceValueWithoutKey, 'no key'),
+        detectedAtUtc: DateTime.utc(2026, 12, 1),
+      );
+
+  /// The indicator once it says [status] — and, when [reportable], once there is
+  /// something behind it to open. The provider rebuilds as the folder's rows
+  /// arrive, so this listens until the value it is waiting for shows up rather
+  /// than reading the first one.
+  Future<SyncIndication> indication(
+      [SyncStatus? status, bool reportable = false]) async {
     final completer = Completer<SyncIndication>();
     final subscription = container.listen<AsyncValue<SyncIndication>>(
       syncStatusProvider,
@@ -97,6 +108,7 @@ void main() {
         final value = next.value;
         if (value != null &&
             (status == null || value.status == status) &&
+            (!reportable || value.hasSomethingToReport) &&
             !completer.isCompleted) {
           completer.complete(value);
         }
@@ -210,6 +222,34 @@ void main() {
     addTearDown(keepAlive.close);
     expect(await container.read(folderSyncRowsProvider.future), isNull);
     await indication(SyncStatus.localOnly);
+  });
+
+  for (final folderBound in [false, true]) {
+    test('a refused local change is listed with no decision, '
+        '${folderBound ? 'with' : 'without'} a folder', () async {
+      if (folderBound) await bindFolder();
+      await refuseLocalChange();
+
+      final rows = await conditions((list) => list.isNotEmpty);
+      expect(rows.single.workspaceId, outboxRefusalScopeId);
+      expect(rows.single.code,
+          SyncRejectionReason.preferenceValueWithoutKey.code);
+      expect(rows.single.resolutions, isEmpty);
+    });
+  }
+
+  test('a refused local change makes a local-only indicator open sync health',
+      () async {
+    await refuseLocalChange();
+    final result = await indication(SyncStatus.localOnly, true);
+    expect(result.hasSomethingToReport, isTrue);
+  });
+
+  test('a refused local change is worth knowing on a device that syncs a folder',
+      () async {
+    await bindFolder();
+    await refuseLocalChange();
+    await indication(SyncStatus.worthKnowing, true);
   });
 
   group('the fold over a folder\'s rows', () {

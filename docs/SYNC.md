@@ -147,7 +147,7 @@ whose clock is kept whole: the upload will not find it, so the rebuild carries i
 across when no op carries it; where an op does, the replay decides. A change
 merged under a member id is kept in the sync store until the op-log bridge has
 authored it, refused it for good, or handed it back, so a process killed in
-between authors it next launch.
+between authors it next launch. A refused local change is recorded before leaving the outbox.
 
 Rows that predate the host are seeded into merge state once per device, before any
 plugin attaches. Seeding inserts only fields merge state holds no value or clock
@@ -234,9 +234,8 @@ deletion's transaction; a peer's tombstone drops the projected row, authoring
 nothing. A removal of a link this device never had authors nothing:
 it would drop an assignment a peer just made.
 
-`SyncHealth.clean` is a derived getter over queue depth, unresolved alarms and
-quarantine count — never a stored status, so a wedged device cannot report itself
-healthy by writing it down.
+`SyncHealth.clean` is derived from queue depth and unresolved alarms, never
+stored, so a wedged device cannot report itself healthy.
 
 ## Refusals
 

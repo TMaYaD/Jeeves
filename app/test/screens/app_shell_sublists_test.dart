@@ -10,6 +10,7 @@ import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/someday_maybe/sublist_screen.dart';
@@ -66,6 +67,7 @@ Widget _buildShell({
 }) {
   return ProviderScope(
     overrides: [
+      outboxRefusalsProvider.overrideWith((_) => Stream.value(const [])),
       authTokenProvider.overrideWith(() => _MockAuthNotifier()),
       inboxItemsProvider.overrideWith((_) => Stream.value([])),
       nextProvider.overrideWith((_) => Stream.value([])),
