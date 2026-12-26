@@ -806,6 +806,40 @@ void main() {
       }
     });
 
+    testWidgets(
+        'an Outcome completed before Close Day keeps the Sublist it had',
+        (tester) async {
+      try {
+        await tester.runAsync(() async {
+          await db.tagDao.upsertTag(
+            const TagsCompanion(
+              id: Value('sub-films'),
+              name: Value('Films to watch'),
+              type: Value(sublistTagType),
+              userId: Value(_userId),
+            ),
+          );
+          await db.tagDao.setSublistOfOutcome(_first, _userId, 'sub-films');
+        });
+        await mount(tester);
+
+        await deferToSomeday(tester);
+        await tester.tap(find.byKey(const Key('sublist_chooser_sub-books')));
+        await settleWithRealAsync(tester);
+
+        // Completed elsewhere while the choice is held.
+        await tester.runAsync(() => db.todoDao.markDone(_first));
+        await settleWithRealAsync(tester);
+        await tapCard(tester, 'Return to Next');
+        await closeDay(tester);
+
+        expect(await sublistOf(tester, _first), 'sub-films');
+        expect(await disposition(tester, _first), 'maybe');
+      } finally {
+        await unmount(tester);
+      }
+    });
+
     testWidgets('dismissing the chooser holds nothing and keeps the card',
         (tester) async {
       try {

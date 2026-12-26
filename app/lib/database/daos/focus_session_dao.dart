@@ -1024,7 +1024,8 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// - A 'maybe' task with an entry in [sublistChoices] is filed under that
   ///   Sublist, with `applyRouting`'s rules: the default list clears the link,
   ///   and a Sublist that has gone lands it in the default list. A choice
-  ///   needs [userId].
+  ///   needs [userId]. An Outcome that is already done keeps the Sublist it
+  ///   had.
   /// - Disposition values are persisted by membership class: Plan members to
   ///   [focus_session_tasks], off-Plan engaged Outcomes to
   ///   [focus_session_dispositions]. The Plan never auto-grows from
@@ -1226,6 +1227,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
           );
           final sublist = sublistChoices[entry.key];
           if (sublist != null) {
+            // An Outcome completed since the choice was held keeps the
+            // Sublist it had.
+            final outcome = await (select(todos)
+                  ..where((t) => t.id.equals(entry.key)))
+                .getSingleOrNull();
+            if (outcome?.doneAt != null) continue;
             final chosen = sublist.sublistTagId;
             final live =
                 await attachedDatabase.tagDao.isLiveSublistTag(chosen);
