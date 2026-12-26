@@ -1072,14 +1072,15 @@ class VaultPlugin implements SyncPlugin {
       VaultPageKey key, String? oldPath, String newPath) async {
     if (oldPath == null || oldPath == newPath) return;
     try {
+      // Storage that ignores letter case answers to both names with one file,
+      // so the two must be listed as two. Listed first, so that as little as
+      // possible happens between reading the old file and removing it.
+      final listed = await _folder.listMarkdownFiles(key.kind.folder);
+      if (!listed.contains(oldPath) || !listed.contains(newPath)) return;
       final current = await _folder.read(oldPath);
       if (current == null || current != await _baseOf(oldPath)) return;
       // A syncer may have put another entity's page there, and a scan read it.
       if (parsePage(current).frontmatter['id'] != key.entityId) return;
-      // Storage that ignores letter case answers to both names with one file,
-      // so the two must be listed as two.
-      final listed = await _folder.listMarkdownFiles(key.kind.folder);
-      if (!listed.contains(oldPath) || !listed.contains(newPath)) return;
       await _folder.remove(oldPath);
       await _dropBase(oldPath);
     } on Object catch (error) {
