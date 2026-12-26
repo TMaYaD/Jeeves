@@ -152,7 +152,7 @@ class OpLogFolderPlugin implements SyncPlugin {
 
   /// Whether a `folder_size_unknown` alarm may be standing: true from the start
   /// (a previous launch may have left one) and after each raise, false once the
-  /// alarm has been resolved, so later reads cost no update.
+  /// alarm has been resolved, so later passes cost no update.
   bool _sizeUnknownMayStand = true;
 
   Future<void> _raiseSizeUnknown(
@@ -283,6 +283,8 @@ class OpLogFolderPlugin implements SyncPlugin {
     // A scan that could not read a peer is not a success: the last-synced time
     // stays where it was.
     if (everyPeerRead) {
+      // Asked again: with no peers to read, a pass cut short still reads as whole.
+      if (await _mayProceed()) await _watchedFolder.passCompleted();
       _lastScanAt = DateTime.fromMillisecondsSinceEpoch(nowMs(), isUtc: true);
     }
     await _emitHealth();

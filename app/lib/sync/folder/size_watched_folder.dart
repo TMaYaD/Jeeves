@@ -23,9 +23,8 @@ class SizeWatchedFolder implements SegmentFolder {
   /// Called with the path before [FolderSizeUnknown] is rethrown.
   final Future<void> Function(String path) onSizeUnknown;
 
-  /// Called once a length has been read, or a file without one has gone, and no
-  /// file is still without one. A size read from one file says nothing about
-  /// another.
+  /// Called once every file seen without a size has read one or gone, and by
+  /// [passCompleted]. A size read from one file says nothing about another.
   final Future<void> Function() onSizeKnown;
 
   /// The files whose size could not be read and has not been read since, and any
@@ -44,16 +43,23 @@ class SizeWatchedFolder implements SegmentFolder {
     }
     // A file that has gone has no size left to wait for.
     final wasSizeless = _sizelessPaths.remove(path);
-    if (_sizelessPaths.isEmpty && (size != null || wasSizeless)) {
+    if (wasSizeless && _sizelessPaths.isEmpty) {
       try {
         await onSizeKnown();
       } on Object {
-        // A gone file sets off no other call: keep it, so a recheck tries again.
-        if (wasSizeless) _sizelessPaths.add(path);
+        // Keep it, so a recheck tries again.
+        _sizelessPaths.add(path);
         rethrow;
       }
     }
     return size;
+  }
+
+  /// A pass read everything it had to. With no file seen without a size, whatever
+  /// an earlier launch left standing is over, even where that file has since
+  /// gone: the paths are not kept across launches, so no single read can say so.
+  Future<void> passCompleted() async {
+    if (_sizelessPaths.isEmpty) await onSizeKnown();
   }
 
   /// Read again every file still without a size. The reader may never come back

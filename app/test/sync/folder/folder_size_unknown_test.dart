@@ -270,6 +270,46 @@ void main() {
     expect(alarms['folder_size_unknown']!.resolvedAt, isNotNull);
   });
 
+  test('after a restart, a sizeless file that has gone no longer holds the condition up',
+      () async {
+    final (:directory, :a, :b) = await _boundPair();
+    await a.attach();
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'One', userId: _userId);
+    await a.host.deliverAll();
+
+    // B has read nothing of A's yet, and writes nothing of its own.
+    await _attachSizeless(b);
+    expect((await _alarms(b)).single.resolvedAt, isNull);
+
+    await b.host.detach(opLogFolderPluginId);
+    File('${directory.path}/ops/${a.memberId}/${segmentFileName(1)}').deleteSync();
+    await b.attach();
+
+    expect((await _alarms(b)).single.resolvedAt, isNotNull);
+  });
+
+  test('after a restart, a peer that cannot be read keeps the condition up', () async {
+    final (:directory, :a, :b) = await _boundPair();
+    await a.attach();
+    await b.attach();
+    await a.device.domain.todoDao.insertOutcome(id: _outcomeA, title: 'One', userId: _userId);
+    await propagate(a, b);
+
+    final next = 'ops/${a.memberId}/${segmentFileName(2)}';
+    await a.files.createIfAbsent(next, Uint8List.fromList([0]));
+    final folder = _SizelessFolder(b.files, hidesSizeOf: (path) => path == next);
+    await b.host.detach(opLogFolderPluginId);
+    await _attachSizeless(b, folder: folder);
+
+    // The reader stops short of the sizeless file, so its size is still unknown.
+    await b.host.detach(opLogFolderPluginId);
+    File('${directory.path}/ops/${a.memberId}/${segmentFileName(1)}').writeAsBytesSync([]);
+    await _attachSizeless(b, folder: folder);
+
+    final alarms = {for (final row in await _alarms(b)) row.kind: row};
+    expect(alarms['folder_size_unknown']!.resolvedAt, isNull);
+  });
+
   test("one peer's member file without a size leaves the other peers to pair", () async {
     final directory = Directory.systemTemp.createTempSync('folder-size-');
     addTearDown(() => directory.deleteSync(recursive: true));
