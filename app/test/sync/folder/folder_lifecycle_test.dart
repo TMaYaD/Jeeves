@@ -18,6 +18,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/folder_sync_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
+import 'package:jeeves/providers/sync_status_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
 import 'package:jeeves/sync/device_key_store.dart';
 import 'package:jeeves/sync/folder/folder_metadata.dart';
@@ -850,6 +851,99 @@ void main() {
         FolderSyncRunState.starting,
         FolderSyncRunState.failing,
       ]);
+    });
+  });
+
+  group('the drawer indicator', () {
+    /// Every status the indicator has shown, in order.
+    late List<SyncStatus> shown;
+
+    setUp(() => shown = <SyncStatus>[]);
+
+    void watchIndicator() => container.listen<AsyncValue<SyncIndication>>(
+          syncStatusProvider,
+          (_, next) {
+            final value = next.value;
+            if (value != null) shown.add(value.status);
+          },
+          fireImmediately: true,
+        );
+
+    SyncStatus? current() => container.read(syncStatusProvider).value?.status;
+
+    Future<void> shows(SyncStatus status) async {
+      final waited = Stopwatch()..start();
+      while (current() != status) {
+        if (waited.elapsed > const Duration(seconds: 10)) {
+          fail('the indicator never showed $status; it showed $shown');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    Future<FolderSyncController> turnedOn() async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      return controller;
+    }
+
+    /// The app is closed: the binding and the cursor stay, the plugin does not.
+    Future<FolderSyncController> closeApp() async {
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+      container.invalidate(folderSyncControllerProvider);
+      return container.read(folderSyncControllerProvider.future);
+    }
+
+    test('a failed resume shows as an error until a retry works, without a flicker', () async {
+      await turnedOn();
+      await addOutcome(_outcomeA, 'One');
+      final controller = await closeApp();
+      platform.unreachable = true;
+      watchIndicator();
+      // Attached to nothing: not a syncing status.
+      await shows(SyncStatus.connecting);
+
+      await container.read(folderSyncResumeProvider.future);
+      await shows(SyncStatus.error);
+      expect(shown, isNot(contains(SyncStatus.syncingThroughFolder)));
+      expect(shown, isNot(contains(SyncStatus.syncing)));
+      expect(shown, isNot(contains(SyncStatus.synced)));
+
+      shown.clear();
+      await controller.retryAttachIfNeeded();
+      await pumpEventQueue();
+      expect(current(), SyncStatus.error);
+      expect(shown, everyElement(SyncStatus.error));
+
+      platform.unreachable = false;
+      await controller.retryAttachIfNeeded();
+      await shows(SyncStatus.syncingThroughFolder);
+    });
+
+    test('a plugin that started over a folder it cannot read shows as an error', () async {
+      await turnedOn();
+      final controller = await closeApp();
+      platform.unreachable = true;
+      watchIndicator();
+
+      await container.read(folderSyncResumeProvider.future);
+      await shows(SyncStatus.error);
+
+      platform.unreachable = false;
+      controller.requestScan();
+      await shows(SyncStatus.syncingThroughFolder);
+    });
+
+    test('folder sync turned off says local only', () async {
+      final controller = await turnedOn();
+      watchIndicator();
+      await shows(SyncStatus.syncingThroughFolder);
+
+      await controller.turnOff();
+
+      await shows(SyncStatus.localOnly);
     });
   });
 
