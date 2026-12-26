@@ -870,7 +870,12 @@ class _FocusSessionPlanningSettings extends ConsumerWidget {
             style: TextStyle(fontWeight: FontWeight.w500, color: Color(0xFF374151)),
           ),
           value: settings.notificationEnabled,
-          onChanged: (v) => notifier.setNotificationEnabled(v),
+          onChanged: (v) {
+            notifier.setNotificationEnabled(v);
+            ref
+                .read(notificationPermissionProvider.notifier)
+                .reminderSwitched(on: v);
+          },
         ),
         if (settings.notificationEnabled)
           const NotificationPermissionDeniedRow(),
@@ -1358,7 +1363,12 @@ class _PeriodicReviewSettings extends ConsumerWidget {
                 fontWeight: FontWeight.w500, color: Color(0xFF374151)),
           ),
           value: settings.notificationEnabled,
-          onChanged: (v) => notifier.setNotificationEnabled(v),
+          onChanged: (v) {
+            notifier.setNotificationEnabled(v);
+            ref
+                .read(notificationPermissionProvider.notifier)
+                .reminderSwitched(on: v);
+          },
         ),
         if (settings.notificationEnabled)
           const NotificationPermissionDeniedRow(),
@@ -1463,7 +1473,12 @@ class _EveningShutdownSettings extends ConsumerWidget {
                 fontWeight: FontWeight.w500, color: Color(0xFF374151)),
           ),
           value: settings.notificationEnabled,
-          onChanged: (v) => notifier.setNotificationEnabled(v),
+          onChanged: (v) {
+            notifier.setNotificationEnabled(v);
+            ref
+                .read(notificationPermissionProvider.notifier)
+                .reminderSwitched(on: v);
+          },
         ),
         if (settings.notificationEnabled)
           const NotificationPermissionDeniedRow(),

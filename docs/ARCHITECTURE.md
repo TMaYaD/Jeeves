@@ -22,8 +22,17 @@ that way is a correctness requirement rather than a nicety
 ([ADR-0040](adr/0040-local-durability-is-independent-of-sync.md)).
 
 The fleet is one Android phone. macOS runs the app over the native store, kept
-in Application Support, but no Mac build is distributed. Web compiles and
+in Application Support, with notifications but not the ongoing Focus one; no
+Mac build is distributed. Web compiles and
 carries no storage adapter. Linux and Windows have no project here.
+
+The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
+`~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it
+into its own folder for the same drain Android uses
+([`shared_items_folder.dart`](../app/lib/capture/shared_items_folder.dart)). It
+is an ordinary folder that only those two programs are given sandbox access to,
+not an App Group: these builds carry no Team ID, so macOS would refuse the
+extension a group folder. The app does not trust what it finds there.
 
 ```text
 jeeves/

@@ -1,14 +1,15 @@
 /// Driving the real Mac app (issue #1439), for the tests beside this file.
 ///
-/// They start the app through its own `main()` on a real Mac, with no provider
-/// overrides and no mocks, and they write to the real Jeeves store. So each one
-/// refuses to run unless the store is named as disposable:
+/// The ones over the app start it through its own `main()` on a real Mac, with
+/// no provider overrides and no mocks, and they write to the real Jeeves store.
+/// So each test here refuses to run unless the store is named as disposable:
 ///
 ///     flutter test integration_test/<file> -d macos \
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/main.dart' as app;
@@ -17,6 +18,32 @@ import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 const bool _storeIsDisposable =
     bool.fromEnvironment('JEEVES_DISPOSABLE_STORE');
+
+/// Fails the test unless the machine's Jeeves data may be thrown away.
+void requireDisposableStore() {
+  if (!_storeIsDisposable) {
+    fail('This test writes to the real Jeeves store. Run it only where '
+        'that store may be thrown away, with '
+        '--dart-define=JEEVES_DISPOSABLE_STORE=true.');
+  }
+}
+
+/// Lets this app notify without macOS asking anyone, so that no test depends
+/// on the prompt. This provisional permission is not "enabled" to the plugin,
+/// so the request's own answer is what is checked.
+Future<void> allowProvisionalNotifications() async {
+  final macOS = FlutterLocalNotificationsPlugin()
+      .resolvePlatformSpecificImplementation<
+          MacOSFlutterLocalNotificationsPlugin>()!;
+  final granted = await macOS.requestPermissions(
+    alert: true,
+    sound: true,
+    provisional: true,
+  );
+  expect(granted, isTrue,
+      reason: 'macOS refused the provisional permission request; its log '
+          'says why');
+}
 
 /// What the first launch leaves behind: a Capture left in the Inbox, one that
 /// is clarified, and the Outcome it became, on Next and on today's plan.
@@ -35,14 +62,11 @@ void testMacApp(
   testWidgets(
     description,
     (tester) async {
-      if (!_storeIsDisposable) {
-        fail('This test writes to the real Jeeves store. Run it only where '
-            'that store may be thrown away, with '
-            '--dart-define=JEEVES_DISPOSABLE_STORE=true.');
-      }
+      requireDisposableStore();
       // This binding leaves the keyboard to the platform, and no one is
       // typing on the runner.
       tester.binding.testTextInput.register();
+      await allowProvisionalNotifications();
       await app.main();
       await body(tester);
     },

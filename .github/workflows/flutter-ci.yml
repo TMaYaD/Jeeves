@@ -16,6 +16,10 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/macos-share-queue-check.sh"
+      - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sandbox-denials.sh"
+      - "infra/ci/share-to-jeeves.swift"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -31,6 +35,10 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/macos-share-queue-check.sh"
+      - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sandbox-denials.sh"
+      - "infra/ci/share-to-jeeves.swift"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -97,12 +105,17 @@ jobs:
               - 'app/pubspec.lock'
               - 'app/.fvmrc'
               - 'app/lib/main.dart'
+              - 'app/lib/capture/**'
               - 'app/lib/services/platform_features.dart'
               - 'app/lib/services/notification_service.dart'
               - 'app/lib/services/due_date_notifications.dart'
               - 'app/lib/services/follow_up_notifications.dart'
               - 'app/lib/services/habit_notifications.dart'
               - 'app/lib/services/nudge_notification_scheduler.dart'
+              - 'app/lib/services/habit_notification_response.dart'
+              - 'app/lib/services/ritual_notification_response_handler.dart'
+              - 'app/lib/providers/notification_permission_provider.dart'
+              - 'app/lib/providers/mac_notification_permission_host.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
               - 'app/lib/services/calendar/calendar_source_io.dart'
@@ -124,6 +137,10 @@ jobs:
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
+              - 'infra/ci/macos-share-queue-check.sh'
+              - 'infra/ci/macos-share-check.sh'
+              - 'infra/ci/macos-sandbox-denials.sh'
+              - 'infra/ci/share-to-jeeves.swift'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -469,6 +486,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # What the Share extension reads and queues, checked with the compiler
+      # alone, so a fault shows before the long build.
+      - name: Check how a shared item is queued
+        run: ./infra/ci/macos-share-queue-check.sh
+
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version-file: app/.fvmrc
@@ -482,6 +505,21 @@ jobs:
         working-directory: app
         run: flutter build macos --release
 
+
+      # Whether macOS takes notifications from this app, which carries no
+      # Apple certificate. Ahead of the app's own launches, so no permission
+      # prompt of theirs is waiting.
+      - name: Check Notification Center takes reminders
+        id: notifications
+        working-directory: app
+        run: flutter test integration_test/macos_notifications_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Show what macOS said about the notifications
+        if: failure() && steps.notifications.outcome == 'failure'
+        run: |
+          log show --last 10m --style compact \
+            --predicate 'subsystem == "com.apple.usernotifications" OR process == "usernoted"' \
+            | tail -n 200
 
       # The real app over the real store, in this order. The script drives the
       # release app's menus and quits it with a real ⌘Q, and the last step
@@ -500,3 +538,7 @@ jobs:
 
       - name: Import and export through the macOS dialogs
         run: ./infra/ci/macos-file-dialogs-check.sh
+
+      # The real Share service and the real extension, with Jeeves closed.
+      - name: Check sharing into Jeeves
+        run: ./infra/ci/macos-share-check.sh app/build/macos/Build/Products/Release/Jeeves.app
