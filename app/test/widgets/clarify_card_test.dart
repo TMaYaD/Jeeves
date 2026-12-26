@@ -3483,6 +3483,43 @@ void main() {
       );
     });
 
+    testWidgets('a visible suggestion leaves 12 px before the notes field',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'call dentist');
+      final model = FakeOnDeviceModel(answer: suggestion);
+
+      await tester.pumpWidget(
+        _captureHarness(db, capture: capture, model: model),
+      );
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsOneWidget);
+      // The tinted frame the person sees. The row's key sits on the box that
+      // also holds its own 8 px top margin, so the frame is measured inside.
+      final frame = find
+          .descendant(
+            of: find.byKey(const Key('outcome_suggestion')),
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+      // The row sits directly under the title field and brings its own 8 px
+      // above; the 12 px below it is the card's own field spacing, so the
+      // frame never touches the notes field. Same as the many-to-many form.
+      expect(
+        tester.getTopLeft(frame).dy -
+            tester.getBottomLeft(find.byKey(const Key('clarify_title'))).dy,
+        8,
+        reason: 'the row brings its own space above and the card adds none',
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('clarify_notes'))).dy -
+            tester.getBottomLeft(frame).dy,
+        12,
+        reason: 'the suggestion must not touch the notes field',
+      );
+    });
+
     testWidgets('re-clarifying an Outcome never asks the model',
         (tester) async {
       final todo = await _insertInboxTodo(db, id: 'o1', title: 'Buy milk');
