@@ -11,6 +11,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/auth/session_gate.dart';
@@ -43,6 +44,10 @@ class _TestPlatform implements FolderPlatform {
   /// Makes every folder operation fail while set: the folder is unreachable.
   bool unreachable = false;
 
+  /// How often the folder has been opened: the controller opens it once for every
+  /// attempt to start the plugin.
+  int openCount = 0;
+
   @override
   bool get isAvailable => true;
 
@@ -50,8 +55,10 @@ class _TestPlatform implements FolderPlatform {
   Future<String?> pickFolder() async => directory.path;
 
   @override
-  SegmentFolder open(String location) =>
-      _SwitchableFolder(this, DirectorySegmentFolder(Directory(location)));
+  SegmentFolder open(String location) {
+    openCount++;
+    return _SwitchableFolder(this, DirectorySegmentFolder(Directory(location)));
+  }
 }
 
 class _SwitchableFolder implements SegmentFolder {
@@ -575,6 +582,66 @@ void main() {
       await container.read(folderSyncResumeProvider.future);
 
       expect(await bindingActive(), isTrue, reason: 'the binding is not judged until the gate answers');
+      expect(await cursor(), isNotNull);
+    });
+  });
+
+  group('a start that failed at launch, when the app returns to the foreground', () {
+    late String memberId;
+
+    String written() => envelopesOf(directory, memberId).map(latin1.decode).join();
+
+    void returnToForeground() => TestWidgetsFlutterBinding.instance
+        .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    Future<void> waitUntil(bool Function() done, String what) async {
+      for (var attempt = 0; attempt < 800; attempt++) {
+        if (done()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('never happened: $what');
+    }
+
+    setUp(() async {
+      final controller = await container.read(folderSyncControllerProvider.future);
+      await controller.turnOn(
+          location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      // This device has written to the folder, so an unreachable one fails the start.
+      await addOutcome(_outcomeA, 'Before');
+      memberId = (await controller.activeBinding())!.memberId;
+      // The app is closed, and the next read builds a new controller, as a launch does.
+      final host = await container.read(syncHostProvider.future);
+      await host.detach(opLogFolderPluginId);
+      container.invalidate(folderSyncControllerProvider);
+
+      platform.unreachable = true;
+      await db.todoDao.insertOutcome(id: _outcomeB, title: 'While away', userId: _userId);
+      platform.openCount = 0;
+      await container.read(folderSyncResumeProvider.future);
+      expect(platform.openCount, 1);
+      expect(written(), isNot(contains(_outcomeB)), reason: 'the start failed');
+    });
+
+    test('starts syncing once the folder is reachable, without a restart', () async {
+      platform.unreachable = false;
+
+      returnToForeground();
+
+      await waitUntil(() => written().contains(_outcomeB), 'the owed change reached the folder');
+      expect(platform.openCount, 2);
+      // The start goes on delivering in the background: let it finish before the
+      // stores are closed.
+      await (await container.read(syncHostProvider.future)).deliverAll();
+    });
+
+    test('is tried once per return, and a retry that fails again keeps what is owed', () async {
+      returnToForeground();
+      await waitUntil(() => platform.openCount == 2, 'the start was tried again');
+
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(platform.openCount, 2);
+      expect(await bindingActive(), isTrue);
       expect(await cursor(), isNotNull);
     });
   });
