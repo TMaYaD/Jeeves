@@ -13,6 +13,7 @@ import 'providers/arrival_snapshot_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/database_provider.dart';
 import 'providers/habit_check_in_outbox.dart';
+import 'providers/mac_notification_permission_host.dart';
 import 'providers/time_context_provider.dart';
 import 'providers/time_window_provider.dart';
 import 'providers/nudge_action_outbox.dart';
@@ -79,8 +80,7 @@ Future<LocalStoreVersions> prepareStartup() async {
   final storeVersions = await readLocalStoreVersions();
 
   // Where there are no notifications, the whole stack is skipped: the plugin
-  // has no web implementation, and on macOS it refuses to initialise without
-  // settings, which stops the app before its first frame.
+  // has no web implementation.
   if (localNotificationsSupported) {
     await registerNotificationCallbacks(storeVersions: storeVersions);
   }
@@ -88,7 +88,8 @@ Future<LocalStoreVersions> prepareStartup() async {
   return storeVersions;
 }
 
-/// Registers the plugin's callbacks and asks for the permission to notify.
+/// Registers the plugin's callbacks and, except on a Mac, asks for the
+/// permission to notify.
 ///
 /// **The background callback is a top-level function, and it has to be.** The
 /// plugin resolves it by callback handle and calls it from the engine it starts
@@ -105,7 +106,12 @@ Future<void> registerNotificationCallbacks({
     ),
     onBackgroundNotificationResponse: handleBackgroundNotificationResponse,
   );
-  await NotificationService.instance.requestPermissions();
+  // Startup waits for this before the first frame, and macOS answers only when
+  // the user does: there, [macNotificationPermissionHostProvider] asks once the
+  // app is on screen.
+  if (!macNotificationPermissionFlow) {
+    await NotificationService.instance.requestPermissions();
+  }
 
   // Cold-start: if the user tapped a notification to launch the app from a
   // terminated state, onDidReceiveNotificationResponse will not fire; the
@@ -226,6 +232,10 @@ class JeevesApp extends ConsumerWidget {
     // Keeps the Ritual notifications equal to the projection of the Nudge
     // queue over the coming week. Nothing else reads it.
     ref.watch(nudgeNotificationSchedulerProvider);
+    // On a Mac, asks for the permission to notify once the app is on screen,
+    // and sets every reminder again when it arrives. After the schedulers it
+    // sets going again.
+    ref.watch(macNotificationPermissionHostProvider);
     // Keeps the device-local copy of the Vacations' silences in step, so an
     // arrival and a tap on Snooze — which run with no database — stay quiet
     // during a Vacation. Nothing else reads it.

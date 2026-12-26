@@ -103,6 +103,10 @@ jobs:
               - 'app/lib/services/follow_up_notifications.dart'
               - 'app/lib/services/habit_notifications.dart'
               - 'app/lib/services/nudge_notification_scheduler.dart'
+              - 'app/lib/services/habit_notification_response.dart'
+              - 'app/lib/services/ritual_notification_response_handler.dart'
+              - 'app/lib/providers/notification_permission_provider.dart'
+              - 'app/lib/providers/mac_notification_permission_host.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
               - 'app/lib/services/calendar/calendar_source_io.dart'
@@ -482,6 +486,21 @@ jobs:
         working-directory: app
         run: flutter build macos --release
 
+
+      # Whether macOS takes notifications from this app, which carries no
+      # Apple certificate. Ahead of the app's own launches, so no permission
+      # prompt of theirs is waiting.
+      - name: Check Notification Center takes reminders
+        id: notifications
+        working-directory: app
+        run: flutter test integration_test/macos_notifications_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Show what macOS said about the notifications
+        if: failure() && steps.notifications.outcome == 'failure'
+        run: |
+          log show --last 10m --style compact \
+            --predicate 'subsystem == "com.apple.usernotifications" OR process == "usernoted"' \
+            | tail -n 200
 
       # The real app over the real store, in this order. The script drives the
       # release app's menus and quits it with a real ⌘Q, and the last step

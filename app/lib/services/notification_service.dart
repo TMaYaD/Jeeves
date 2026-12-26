@@ -130,7 +130,9 @@ class NotificationService {
     tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
 
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    final iOS = DarwinInitializationSettings(
+    // iOS and macOS read the same settings. None of them asks for permission:
+    // that is [requestPermissions]' to do.
+    final darwin = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
       requestSoundPermission: false,
@@ -138,7 +140,11 @@ class NotificationService {
         DarwinNotificationCategory(
           'daily_planning',
           actions: [
-            DarwinNotificationAction.plain(kNotificationActionOpen, 'Open'),
+            DarwinNotificationAction.plain(
+              kNotificationActionOpen,
+              'Open',
+              options: {DarwinNotificationActionOption.foreground},
+            ),
             DarwinNotificationAction.plain(kNotificationActionSnooze, 'Snooze'),
             DarwinNotificationAction.plain(
                 kNotificationActionSkip, 'Skip today'),
@@ -148,7 +154,10 @@ class NotificationService {
           'evening_shutdown',
           actions: [
             DarwinNotificationAction.plain(
-                kShutdownNotificationActionOpen, 'Open'),
+              kShutdownNotificationActionOpen,
+              'Open',
+              options: {DarwinNotificationActionOption.foreground},
+            ),
             DarwinNotificationAction.plain(
                 kShutdownNotificationActionSnooze, 'Snooze'),
             DarwinNotificationAction.plain(
@@ -159,7 +168,10 @@ class NotificationService {
           'periodic_review',
           actions: [
             DarwinNotificationAction.plain(
-                kPeriodicReviewActionOpen, 'Start Review'),
+              kPeriodicReviewActionOpen,
+              'Start Review',
+              options: {DarwinNotificationActionOption.foreground},
+            ),
             DarwinNotificationAction.plain(
                 kPeriodicReviewActionSnooze, 'Snooze'),
             DarwinNotificationAction.plain(
@@ -192,7 +204,8 @@ class NotificationService {
       ],
     );
     await instance._plugin.initialize(
-      settings: InitializationSettings(android: android, iOS: iOS),
+      settings: InitializationSettings(
+          android: android, iOS: darwin, macOS: darwin),
       onDidReceiveNotificationResponse: onNotificationResponse,
       onDidReceiveBackgroundNotificationResponse: onBackgroundNotificationResponse,
     );
@@ -246,6 +259,15 @@ class NotificationService {
         ) ??
         false;
     return androidGranted || iosGranted || macOSGranted;
+  }
+
+  /// Opens this app's page of the system's notification settings, which is
+  /// where a Mac user takes back a refusal. Returns false where there is no
+  /// such page to open.
+  Future<bool> openNotificationSettings() async {
+    final macOS = _plugin.resolvePlatformSpecificImplementation<
+        MacOSFlutterLocalNotificationsPlugin>();
+    return await macOS?.openAppNotificationSettings() ?? false;
   }
 
   // ---------------------------------------------------------------------------
@@ -318,6 +340,7 @@ class NotificationService {
           priority: Priority.high,
         ),
         iOS: const DarwinNotificationDetails(),
+        macOS: const DarwinNotificationDetails(),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     );
@@ -360,10 +383,7 @@ class NotificationService {
       }
     }
     final delivered = <int>{};
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    for (final shown
-        in await android?.getActiveNotifications() ?? const <ActiveNotification>[]) {
+    for (final shown in await _plugin.getActiveNotifications()) {
       final id = shown.id;
       // Android reports no payload for active notifications (iOS/macOS only),
       // so recognise ours by channel, or by payload where one is present.
@@ -407,6 +427,9 @@ class NotificationService {
   }) async {
     final canExact = await canScheduleExactRitualNotifications();
     final button = habitNotificationButton(action);
+    final darwin = DarwinNotificationDetails(
+      categoryIdentifier: button?.actionId,
+    );
     await _plugin.zonedSchedule(
       id: id,
       title: title,
@@ -433,9 +456,8 @@ class NotificationService {
               ),
           ],
         ),
-        iOS: DarwinNotificationDetails(
-          categoryIdentifier: button?.actionId,
-        ),
+        iOS: darwin,
+        macOS: darwin,
       ),
       // Exact when the OS already permits it, so a notification lands at the
       // Habit's clock time; otherwise Android may deliver it late.
@@ -461,10 +483,7 @@ class NotificationService {
       pendingPayloads[request.id] = payload;
     }
     final delivered = <int>{};
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    for (final shown
-        in await android?.getActiveNotifications() ?? const <ActiveNotification>[]) {
+    for (final shown in await _plugin.getActiveNotifications()) {
       final id = shown.id;
       if (id == null) continue;
       // Android reports no payload for active notifications (iOS/macOS only),
@@ -592,6 +611,9 @@ class NotificationService {
         iOS: DarwinNotificationDetails(
           presentSound: true,
         ),
+        macOS: DarwinNotificationDetails(
+          presentSound: true,
+        ),
       ),
       androidScheduleMode: canExact
           ? AndroidScheduleMode.exactAllowWhileIdle
@@ -630,6 +652,9 @@ class NotificationService {
         iOS: DarwinNotificationDetails(
           presentSound: true,
         ),
+        macOS: DarwinNotificationDetails(
+          presentSound: true,
+        ),
       ),
       androidScheduleMode: canExact
           ? AndroidScheduleMode.exactAllowWhileIdle
@@ -662,7 +687,7 @@ class NotificationService {
     required String title,
     required String body,
   }) async {
-    if (!localNotificationsSupported) return;
+    if (!ongoingFocusNotificationSupported) return;
     const android = AndroidNotificationDetails(
       'focus_mode',
       'Focus Mode',
@@ -686,7 +711,7 @@ class NotificationService {
 
   /// Cancels the active focus session notification.
   Future<void> cancelFocusNotification() async {
-    if (!localNotificationsSupported) return;
+    if (!ongoingFocusNotificationSupported) return;
     await _plugin.cancel(id: _kFocusId);
   }
 
@@ -703,6 +728,8 @@ class NotificationService {
 
   NotificationDetails _ritualNotificationDetails(
       _RitualNotificationConfig cfg) {
+    final darwin =
+        DarwinNotificationDetails(categoryIdentifier: cfg.iOSCategoryId);
     return NotificationDetails(
       android: AndroidNotificationDetails(
         cfg.androidChannelId,
@@ -717,7 +744,8 @@ class NotificationService {
           AndroidNotificationAction(cfg.skipAction, cfg.skipLabel),
         ],
       ),
-      iOS: DarwinNotificationDetails(categoryIdentifier: cfg.iOSCategoryId),
+      iOS: darwin,
+      macOS: darwin,
     );
   }
 }

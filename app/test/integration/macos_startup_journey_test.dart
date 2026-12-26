@@ -1,5 +1,7 @@
+// bundle: alone — sets the process's time zone, which nothing puts back.
 /// The app's startup on a Mac, and every Android-only feature it must leave
-/// alone there (issue #1439).
+/// alone there (issue #1439). The reminders it does show are followed from
+/// startup to the click in `macos_notification_journey_test.dart`.
 ///
 /// The notification plugin is the real one, on a real method channel with the
 /// platform mocked underneath: it is the plugin that refuses to initialise
@@ -10,23 +12,16 @@ library;
 
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/main.dart';
 import 'package:jeeves/providers/calendar_timeline_provider.dart';
-import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
-import 'package:jeeves/services/due_date_notifications.dart';
-import 'package:jeeves/services/follow_up_notifications.dart';
 import 'package:jeeves/services/geofence_registrar.dart';
-import 'package:jeeves/services/habit_notifications.dart';
 import 'package:jeeves/services/notification_service.dart';
-import 'package:jeeves/services/nudge_notification_scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
@@ -97,54 +92,43 @@ void main() {
     }
   });
 
-  test('the app starts, and asks the notification plugin for nothing',
-      () async {
+  test('the app starts, and asks for no permission to notify', () async {
     final versions = await prepareStartup();
 
     expect(versions.refusal, isNull);
-    expect(pluginCalls, isEmpty);
+    expect(pluginCalls.map((call) => call.method),
+        ['initialize', 'getNotificationAppLaunchDetails']);
   });
 
-  test('no notification call the app makes reaches the plugin', () async {
+  test('the ongoing Focus notification is the one thing never sent', () async {
+    await NotificationService.initialize();
+    pluginCalls.clear();
     final service = NotificationService.instance;
     final endTime = DateTime.now().add(const Duration(minutes: 25));
 
-    expect(await service.areNotificationsAllowed(), isFalse);
-    expect(await service.requestPermissions(), isFalse);
+    await service.showFocusNotification(
+        title: 'Focus', body: 'Write the report');
+    await service.cancelFocusNotification();
+    expect(pluginCalls, isEmpty);
+
     await service.scheduleSprintEndNotification(
         endTime: endTime, taskTitle: 'Write the report');
     await service.scheduleBreakEndNotification(
         endTime: endTime, durationMinutes: 5);
-    await service.cancelSprintNotifications();
-    await service.cancelBreakEndNotification();
-    await service.showFocusNotification(
-        title: 'Focus', body: 'Write the report');
-    await service.cancelFocusNotification();
-
-    expect(pluginCalls, isEmpty);
+    expect(pluginCalls.where((call) => call.method == 'zonedSchedule'),
+        hasLength(2));
   });
 
-  test('no notification reconciler runs', () {
-    final database = GtdDatabase(NativeDatabase.memory());
-    addTearDown(database.close);
-    var ritualFactsReads = 0;
-    final container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(database),
-        nudgeNotificationFactsProvider.overrideWith((ref) {
-          ritualFactsReads++;
-          return null;
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
+  test('Android still shows the ongoing Focus notification', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    FlutterLocalNotificationsPlatform.instance =
+        AndroidFlutterLocalNotificationsPlugin();
 
-    expect(container.read(dueDateNotificationReconcilerProvider), isNull);
-    expect(container.read(followUpNotificationReconcilerProvider), isNull);
-    expect(container.read(habitNotificationReconcilerProvider), isNull);
-    container.read(nudgeNotificationSchedulerProvider);
-    expect(ritualFactsReads, 0,
-        reason: 'the Ritual scheduler must not even read its inputs');
+    await NotificationService.instance.showFocusNotification(
+        title: 'Focus', body: 'Write the report');
+    await NotificationService.instance.cancelFocusNotification();
+
+    expect(pluginCalls.map((call) => call.method), ['show', 'cancel']);
   });
 
   test('there is no location, address lookup, calendar or arrival', () {
