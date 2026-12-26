@@ -12,7 +12,8 @@ class FolderDocuments(private val tree: DocumentTree) {
     /**
      * The last listing of each folder: its id to its children by name.
      *
-     * Only [documentIdForRead] answers from it. Whatever changes the tree looks
+     * [documentIdForRead] answers from it between calls, and [writeAtomically]
+     * works from the listing it has just made. Whatever changes the tree looks
      * at the provider first. It is held in memory and never saved.
      */
     private val childrenByDirectoryIdCache =
@@ -97,8 +98,10 @@ class FolderDocuments(private val tree: DocumentTree) {
     fun createFile(path: String): String {
         val slash = path.lastIndexOf('/')
         val directory = if (slash < 0) "" else path.substring(0, slash)
-        val name = path.substring(slash + 1)
-        val parentId = ensureDirectory(directory)
+        return createFileIn(ensureDirectory(directory), path.substring(slash + 1))
+    }
+
+    private fun createFileIn(parentId: String, name: String): String {
         val created = tree.create(parentId, name, isDirectory = false)
         // Providers rename on a collision ("name (1)"); a file the other devices
         // cannot find by name is worse than a failed write.
@@ -107,6 +110,7 @@ class FolderDocuments(private val tree: DocumentTree) {
             tree.delete(created)
             throw java.io.IOException("the storage provider renamed $name to $actual")
         }
+        childrenByDirectoryIdCache[parentId]?.put(name, TreeDocument(created, name, false))
         return created
     }
 
@@ -144,6 +148,12 @@ class FolderDocuments(private val tree: DocumentTree) {
      * A crash in the middle leaves a backup and no page, or a page and a
      * backup; the next write recovers from either before it starts.
      *
+     * The page's folder is resolved once and listed once. Every name is looked
+     * up in that listing, which follows each create, rename and delete made
+     * here. It is listed again only when the first rename misses the page's
+     * name and the listing holds no page: the provider refused, or another
+     * program has put a page there since.
+     *
      * The temporary and backup names do not end in `.md`, so a leftover of
      * either is never listed as a page.
      */
@@ -151,17 +161,30 @@ class FolderDocuments(private val tree: DocumentTree) {
         val slash = path.lastIndexOf('/')
         val directory = if (slash < 0) "" else path.substring(0, slash)
         val name = path.substring(slash + 1)
+        val parentId = ensureDirectory(directory)
+        try {
+            list(parentId)
+            replace(parentId, name, bytes)
+        } catch (error: Exception) {
+            // What the folder holds now is not known.
+            childrenByDirectoryIdCache.remove(parentId)
+            throw error
+        }
+    }
+
+    /** The replacement of [name] in [parentId], which has just been listed. */
+    private fun replace(parentId: String, name: String, bytes: ByteArray) {
         val temporaryName = "$name.jeeves-tmp"
         val backupName = "$name.jeeves-bak"
 
         // A replacement that was interrupted leaves a backup and no page, or a
         // page and a backup. It is recovered before anything else is touched,
         // so the only copy of a page is never thrown away by accident.
-        recover(directory, name, backupName)
+        recover(parentId, name, backupName)
 
-        val temporary = freshTemporary(directory, temporaryName, bytes)
-        val renamed = tree.rename(temporary, name)
-        if (renamed != null && tree.displayName(renamed) == name) {
+        val temporary = freshTemporary(parentId, temporaryName, bytes)
+        val renamed = rename(parentId, temporary, name)
+        if (renamed != null && renamed.name == name) {
             // The provider put the document on the name: the page is replaced.
             return
         }
@@ -170,37 +193,38 @@ class FolderDocuments(private val tree: DocumentTree) {
         // collision) or refused the rename. Either way the document holding the
         // new bytes is under a name of its own, and the old page is moved aside
         // so that the name is free for the rename that follows.
-        val candidate = renamed ?: temporary
+        val candidate = renamed?.id ?: temporary
         val candidateName = tree.displayName(candidate)
-        val old = childNamed(directory, name)
+        if (inListing(parentId, name) == null) list(parentId)
+        val old = inListing(parentId, name)
         var backup: String? = null
         if (old != null) {
-            val moved = tree.rename(old.id, backupName)
-            if (moved == null || tree.displayName(moved) != backupName) {
+            val moved = rename(parentId, old.id, backupName)
+            if (moved == null || moved.name != backupName) {
                 // The old page could not be moved aside: it stays where it is,
                 // and the write fails rather than losing it.
-                if (moved != null) tree.rename(moved, name)
-                discard(directory, candidateName, name)
+                if (moved != null) rename(parentId, moved.id, name)
+                discard(parentId, candidateName, name)
                 throw java.io.IOException("could not set the old $name aside")
             }
-            backup = moved
+            backup = moved.id
         }
 
-        val replaced = tree.rename(candidate, name)
-        if (replaced != null && tree.displayName(replaced) == name) {
+        val replaced = rename(parentId, candidate, name)
+        if (replaced != null && replaced.name == name) {
             // The new page is in place: the backup is not needed any more.
-            deleteChild(directory, backupName)
+            deleteChild(parentId, backupName)
             return
         }
         // The replacement failed: the old page goes back where it was.
         if (backup != null) {
-            val restored = tree.rename(backup, name)
-            if (restored == null || tree.displayName(restored) != name) {
-                discard(directory, candidateName, name)
+            val restored = rename(parentId, backup, name)
+            if (restored == null || restored.name != name) {
+                discard(parentId, candidateName, name)
                 throw java.io.IOException("could not replace $name; the old page is at $backupName")
             }
         }
-        discard(directory, candidateName, name)
+        discard(parentId, candidateName, name)
         throw java.io.IOException("could not replace $name")
     }
 
@@ -212,14 +236,14 @@ class FolderDocuments(private val tree: DocumentTree) {
      * name. A crash after the new page is in place leaves a page and a backup:
      * the backup is a leftover, and it is deleted.
      */
-    private fun recover(directory: String, name: String, backupName: String) {
-        val backup = childNamed(directory, backupName) ?: return
-        if (childNamed(directory, name) != null) {
-            deleteChild(directory, backupName)
+    private fun recover(parentId: String, name: String, backupName: String) {
+        val backup = inListing(parentId, backupName) ?: return
+        if (inListing(parentId, name) != null) {
+            deleteChild(parentId, backupName)
             return
         }
-        val restored = tree.rename(backup.id, name)
-        if (restored == null || tree.displayName(restored) != name) {
+        val restored = rename(parentId, backup.id, name)
+        if (restored == null || restored.name != name) {
             throw java.io.IOException("the previous $name is at $backupName and could not be put back")
         }
     }
@@ -233,12 +257,12 @@ class FolderDocuments(private val tree: DocumentTree) {
      * backup, so it is never the only copy of anything.
      */
     private fun freshTemporary(
-        directory: String,
+        parentId: String,
         temporaryName: String,
         bytes: ByteArray,
     ): String {
-        deleteChild(directory, temporaryName)
-        val document = createFile(join(directory, temporaryName))
+        deleteChild(parentId, temporaryName)
+        val document = createFileIn(parentId, temporaryName)
         tree.write(document, bytes)
         return document
     }
@@ -246,20 +270,38 @@ class FolderDocuments(private val tree: DocumentTree) {
     /** Delete the file at [path]. A file that is not there is not an error. */
     fun remove(path: String) {
         val slash = path.lastIndexOf('/')
-        deleteChild(if (slash < 0) "" else path.substring(0, slash), path.substring(slash + 1))
-    }
-
-    /** The child of [directory] called [name], if it is there. */
-    private fun childNamed(directory: String, name: String): TreeDocument? {
-        val parentId = documentIdOf(directory) ?: return null
-        return list(parentId).firstOrNull { it.name == name }
-    }
-
-    /** Delete the child of [directory] called [name], if it is there. */
-    private fun deleteChild(directory: String, name: String) {
+        val directory = if (slash < 0) "" else path.substring(0, slash)
         val parentId = documentIdOf(directory) ?: return
-        val child = list(parentId).firstOrNull { it.name == name } ?: return
+        list(parentId)
+        deleteChild(parentId, path.substring(slash + 1))
+    }
+
+    /** The child of [parentId] called [name], as of its last listing. */
+    private fun inListing(parentId: String, name: String): TreeDocument? =
+        childrenByDirectoryIdCache.getValue(parentId)[name]
+
+    /** Delete the child of [parentId] called [name], if its listing has one. */
+    private fun deleteChild(parentId: String, name: String) {
+        val child = inListing(parentId, name) ?: return
         delete(parentId, child)
+    }
+
+    /** A document after a rename: its new id, and the name it ended up with. */
+    private class Renamed(val id: String, val name: String?)
+
+    /** Rename a child of [parentId], and follow it in the folder's listing. */
+    private fun rename(parentId: String, documentId: String, newName: String): Renamed? {
+        val newId = tree.rename(documentId, newName) ?: return null
+        val actual = tree.displayName(newId)
+        val listing = childrenByDirectoryIdCache.getValue(parentId)
+        listing.values.removeAll { it.id == documentId }
+        if (actual == null) {
+            // The provider will not say where the document went: look.
+            list(parentId)
+        } else {
+            listing[actual] = TreeDocument(newId, actual, false)
+        }
+        return Renamed(newId, actual)
     }
 
     /**
@@ -269,12 +311,8 @@ class FolderDocuments(private val tree: DocumentTree) {
      * on a collision — is left in the folder otherwise, and a leftover that
      * ends in `.md` would be listed as a page of its own.
      */
-    private fun discard(directory: String, candidateName: String?, name: String) {
+    private fun discard(parentId: String, candidateName: String?, name: String) {
         if (candidateName == null || candidateName == name) return
-        deleteChild(directory, candidateName)
+        deleteChild(parentId, candidateName)
     }
-
-    /** A path under [directory], with the separator the paths use. */
-    private fun join(directory: String, name: String): String =
-        if (directory.isEmpty()) name else "$directory/$name"
 }

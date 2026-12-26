@@ -53,6 +53,9 @@ class FakeDocumentTree : DocumentTree {
             mutationCount = 0
         }
 
+    /** Runs once, as another program would, just before the next rename. */
+    var beforeNextRename: (() -> Unit)? = null
+
     /** The calls of `create`, `write`, `rename` and `delete`. */
     var mutationCount = 0
         private set
@@ -90,6 +93,7 @@ class FakeDocumentTree : DocumentTree {
     }
 
     override fun rename(documentId: String, newName: String): String? {
+        beforeNextRename?.also { beforeNextRename = null }?.invoke()
         mutate()
         val node = node(documentId)
         val taken = isTaken(node.parentId, newName)
@@ -152,8 +156,10 @@ class FakeDocumentTree : DocumentTree {
     fun read(path: String): String? = idAt(path)?.let { String(node(it).bytes) }
 
     /** The names in the folder at [path], sorted, or null when there is no folder. */
-    fun names(path: String): List<String>? =
-        idAt(path)?.let { id -> children(id).map { it.name }.sorted() }
+    fun names(path: String): List<String>? {
+        val id = if (path.isEmpty()) rootId else idAt(path) ?: return null
+        return nodes.values.filter { it.parentId == id }.map { it.name }.sorted()
+    }
 
     // ---- Inside -----------------------------------------------------------
 
