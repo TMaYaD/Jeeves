@@ -1230,9 +1230,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // The framework must let the key through, so the engine can type it.
-      // That is all a widget test can see: the test binding does not stand in
-      // for the engine's text input, so the character never lands in the field
-      // here — the real Mac app check types it for real.
+      // That is all this test proves: the app does not take the key, and
+      // Search stays closed. The test binding does not stand in for the
+      // engine's text input, so whether the character lands in the field is
+      // not something a widget test can show.
       expect(await pressSlash(tester), isFalse);
       expect(searchPage, findsNothing);
       expect(_searchOpens, 0);

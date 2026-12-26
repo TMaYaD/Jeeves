@@ -23,7 +23,7 @@ class MacMenuBar extends StatelessWidget {
   final Widget child;
 
   /// The commands of the list screen in front, or null while none is: both
-  /// items are greyed out then, and macOS lets ⌘N and ⌘K through to the app.
+  /// items are greyed out then, and their keys do nothing.
   final ListCommands? commands;
 
   @override

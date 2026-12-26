@@ -162,6 +162,14 @@ void main() {
       // again.
       await _pressCtrlN(tester);
       expect(find.byKey(const Key('capture_sheet_field')), findsOneWidget);
+
+      // Escape closes the sheet, and the list's keys work again over the real
+      // router once it has.
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(find.byKey(const Key('capture_sheet_field')), findsNothing);
+
+      await _press(tester, LogicalKeyboardKey.slash);
+      expect(find.byType(SearchScreen), findsOneWidget);
     });
   }, variant: linux);
 
@@ -172,8 +180,10 @@ void main() {
       await _settle(tester);
 
       // The framework must let the key through, so the engine can type it into
-      // the bar. The test binding does not stand in for the engine's text
-      // input, so the character itself is the real Mac app check's to see.
+      // the bar. That is all this test proves: the app does not take the key,
+      // and Search stays closed. The test binding does not stand in for the
+      // engine's text input, so whether the character lands in the bar is not
+      // something a widget test can show.
       expect(await _press(tester, LogicalKeyboardKey.slash), isFalse);
       expect(find.byType(SearchScreen), findsNothing);
     });
