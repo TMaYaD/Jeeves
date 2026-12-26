@@ -154,6 +154,39 @@ void main() {
       expect(bindings.single.isActive, isTrue);
     });
 
+    test('resumes with the saved key when member.json was complete but the binding was not recorded',
+        () async {
+      final directory = _tempFolder();
+      final first = await FolderDevice.open('first', directory);
+      final second = await FolderDevice.open('second', directory);
+      addTearDown(first.close);
+      addTearDown(second.close);
+      await first.bind();
+      // What a setup cut off after its member file leaves: the key saved, the
+      // whole member file, and no binding.
+      final signer = await createFolderSigner(second.keyStore, first.folderId, second.memberId);
+      final expected = MemberFile(
+        folderId: first.folderId,
+        memberId: second.memberId,
+        signPublicKey: signer.signPublicKey,
+        deviceLabel: 'second',
+      ).encode();
+      Directory('${directory.path}/ops/${second.memberId}').createSync(recursive: true);
+      final file = File('${directory.path}/ops/${second.memberId}/member.json')
+        ..writeAsBytesSync(expected);
+
+      await second.bind();
+
+      expect(file.readAsBytesSync(), expected);
+      final bindings =
+          await second.device.sync.select(second.device.sync.folderSyncBindings).get();
+      expect(bindings.single.isActive, isTrue);
+      expect(bindings.single.memberId, second.memberId);
+      expect(bindings.single.nextAuthorSeq, 1);
+      final stored = await readFolderSigner(second.keyStore, first.folderId);
+      expect(stored!.signPublicKey, signer.signPublicKey);
+    });
+
     test('refuses a cut-off member.json that is not the start of its own', () async {
       final directory = _tempFolder();
       final first = await FolderDevice.open('first', directory);
