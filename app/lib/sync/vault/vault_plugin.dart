@@ -267,6 +267,9 @@ class VaultPlugin implements SyncPlugin {
         debugPrint('vault: ${kind.folder} not listed: $error');
         continue;
       }
+      // Files that could be anything: one of them may be the page that belongs
+      // at its path.
+      final unidentified = <String>{};
       for (final path in paths) {
         final String? text;
         try {
@@ -276,9 +279,13 @@ class VaultPlugin implements SyncPlugin {
           // is still read. It is counted, so the failure is reported.
           _unreadablePageCount++;
           debugPrint('vault: $path not read: $error');
+          unidentified.add(path);
           continue;
         }
-        if (text == null) continue;
+        if (text == null) {
+          unidentified.add(path);
+          continue;
+        }
         final PageModel page;
         try {
           page = parsePage(text);
@@ -287,6 +294,7 @@ class VaultPlugin implements SyncPlugin {
           // so a page the app cannot read is reported rather than silent.
           _unreadablePageCount++;
           debugPrint('vault: $path left alone: ${error.message}');
+          unidentified.add(path);
           continue;
         }
         final pageId = page.frontmatter['id'];
@@ -335,10 +343,22 @@ class VaultPlugin implements SyncPlugin {
           final named = await _mergedPageStem(key.entityId);
           final namedPath = named == null ? null : '${kind.folder}/$named.md';
           if (namedPath != null &&
-              copies.any((copy) => copy.path == namedPath) &&
-              !untaken.contains(namedPath) &&
-              !unreadable.contains(namedPath)) {
-            held = namedPath;
+              copies.any((copy) => copy.path == namedPath)) {
+            if (!untaken.contains(namedPath) &&
+                !unreadable.contains(namedPath)) {
+              held = namedPath;
+            }
+          } else if (named != null &&
+              untaken.isEmpty &&
+              unreadable.isEmpty) {
+            // No copy is where the page belongs: it may have been renamed.
+            held = await _adoptRename(
+                    key,
+                    named,
+                    copies,
+                    listed: paths.contains(namedPath),
+                    unidentified: unidentified.contains(namedPath)) ??
+                held;
           }
         }
         _paths[key] = held ?? copies.first.path;
@@ -384,6 +404,54 @@ class VaultPlugin implements SyncPlugin {
     // A name record read from one page is shown by every sheet that holds it.
     touched.addAll(_takeNamedPageHolders());
     return touched;
+  }
+
+  /// Record the filename a person renamed an Outcome's page to, and return the
+  /// path of the renamed page. Null when the page was not renamed.
+  ///
+  /// [named] is the recorded stem, and no copy in [copies] sits at its path. A
+  /// renamed page still records [named] in its own block. A page the vault
+  /// wrote under a name that lost a concurrent naming records the losing name,
+  /// so it is moved back, and two devices cannot keep renaming against each
+  /// other.
+  Future<String?> _adoptRename(
+    VaultPageKey key,
+    String named,
+    List<({String path, String text, PageModel page})> copies, {
+    required bool listed,
+    required bool unidentified,
+  }) async {
+    final folder = '${key.kind.folder}/';
+    final moved = copies.where((copy) {
+      final stem = _stemOf(copy.path);
+      return copy.path == '$folder$stem.md' &&
+          isUsableOutcomePageStem(stem) &&
+          recordedOutcomePageStem(copy.page.block, key.entityId) == named;
+    }).firstOrNull;
+    if (moved == null) return null;
+    final namedPath = '$folder$named.md';
+    if (listed) {
+      if (unidentified) return null;
+    } else {
+      // Storage can answer to a name it lists under another spelling (letter
+      // case, accent encoding). That file is this page, not a renamed one.
+      try {
+        if (await _folder.read(namedPath) != null) return null;
+      } on Object catch (error) {
+        debugPrint('vault: $namedPath not read: $error');
+        return null;
+      }
+    }
+    final stem = _stemOf(moved.path);
+    try {
+      await _mintPageName(key, stem);
+    } on Object catch (error) {
+      debugPrint('vault: $key page name not taken: $error');
+      return null;
+    }
+    if (await _mergedPageStem(key.entityId) != stem) return null;
+    if (!listed) await _dropBase(namedPath);
+    return moved.path;
   }
 
   /// Take what a page says. Returns what the read ended in: the page is left

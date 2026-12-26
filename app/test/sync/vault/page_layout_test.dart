@@ -148,4 +148,46 @@ void main() {
       expect(linkedEntityRefs(outcome), isEmpty);
     });
   });
+
+  group('recordedOutcomePageStem', () {
+    BlockEntry entry(Object? value, {String? digestFor, String id = 'o1'}) =>
+        BlockEntry(
+          collection: 'vault_outcome_page_names',
+          entityId: id,
+          field: 'file_stem',
+          hlc: _at(1700000000000),
+          digest: digestOf(digestFor ?? value),
+          hasCarriedValue: true,
+          carriedValue: value,
+        );
+
+    test('a carried entry gives the stem', () {
+      expect(recordedOutcomePageStem([entry('call-sam')], 'o1'), 'call-sam');
+    });
+
+    test('the last entry wins', () {
+      expect(recordedOutcomePageStem([entry('a'), entry('b')], 'o1'), 'b');
+    });
+
+    test('nothing usable gives null', () {
+      expect(recordedOutcomePageStem(null, 'o1'), isNull);
+      expect(recordedOutcomePageStem([], 'o1'), isNull);
+      expect(recordedOutcomePageStem([entry('x', id: 'o2')], 'o1'), isNull);
+      expect(
+          recordedOutcomePageStem([entry('x', digestFor: 'y')], 'o1'), isNull);
+      expect(recordedOutcomePageStem([entry(7)], 'o1'), isNull);
+      expect(
+          recordedOutcomePageStem([
+            entry('x'),
+            BlockEntry(
+              collection: 'vault_outcome_page_names',
+              entityId: 'o1',
+              field: BlockEntry.tombstoneField,
+              hlc: _at(1700000000001),
+              digest: digestOf(null),
+            ),
+          ], 'o1'),
+          isNull);
+    });
+  });
 }

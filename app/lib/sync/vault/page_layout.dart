@@ -146,6 +146,24 @@ bool isUsableOutcomePageStem(Object? stem) =>
     !stem.startsWith('.') &&
     !RegExp(r'[/\\\[\]|#^\x00-\x1f\x7f]').hasMatch(stem);
 
+/// The filename stem a page's own [block] records for [outcomeId], or null when
+/// it records none the block's clock stamped.
+String? recordedOutcomePageStem(List<BlockEntry>? block, String outcomeId) {
+  BlockEntry? found;
+  for (final entry in block ?? const <BlockEntry>[]) {
+    if (entry.collection != vaultOutcomePageNamesCollection ||
+        entry.entityId != outcomeId) {
+      continue;
+    }
+    if (entry.isTombstone) return null;
+    if (entry.field == 'file_stem') found = entry;
+  }
+  if (found == null || !found.hasCarriedValue) return null;
+  final value = found.carriedValue;
+  if (value is! String || digestOf(value) != found.digest) return null;
+  return value;
+}
+
 /// Fields whose value the page shows, so a hand edit can be told from a copy by
 /// its digest. Every other field of every entity travels in the block.
 ///

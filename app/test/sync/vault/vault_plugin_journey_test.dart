@@ -1178,6 +1178,152 @@ void main() {
             reason: path);
       }
     });
+
+    const otherOutcomeId = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
+
+    /// A device holding `Call Sam`, planned in a closed session, so that
+    /// `Outcomes/call-sam.md` exists and the sheet links to it.
+    Future<_VaultDevice> plannedCallSam() async {
+      final a = await _open('a', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await openPlanningSession(a);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+      return a;
+    }
+
+    /// A rename as a person or a file syncer makes it: the same text under the
+    /// new name, and the old file gone.
+    Future<void> rename(_VaultDevice device, String from, String to) async {
+      final text = (await device.folder.read('Outcomes/$from.md'))!;
+      await device.folder.writeAtomically('Outcomes/$to.md', text);
+      await device.folder.remove('Outcomes/$from.md');
+    }
+
+    Future<List<String>> outcomeFiles(_VaultDevice device) =>
+        device.folder.listMarkdownFiles('Outcomes');
+
+    Future<PageModel> pageAt(_VaultDevice device, String stem) async =>
+        parsePage((await device.folder.read('Outcomes/$stem.md'))!);
+
+    Future<Map<String, String>> allFiles(_VaultDevice device) async => {
+          for (final folder in ['Outcomes', 'Sessions', 'Inbox', 'Jeeves'])
+            for (final path in await device.folder.listMarkdownFiles(folder))
+              path: (await device.folder.read(path))!,
+        };
+
+    test('a renamed page keeps its new name', () async {
+      final a = await plannedCallSam();
+
+      await rename(a, 'call-sam', 'sam');
+      await a.plugin.rescan();
+
+      expect(await outcomeFiles(a), ['Outcomes/sam.md']);
+      final sheet = await onlySheet(a);
+      expect(parsePage(sheet).checklist.single.text, '[[Outcomes/sam]]');
+      await expectLinkOpensOutcome(a, sheet);
+
+      final after = await allFiles(a);
+      await a.plugin.rescan();
+      expect(await allFiles(a), after);
+    });
+
+    test('a device that receives only the renamed page relinks its sheet',
+        () async {
+      final a = await plannedCallSam();
+      final b = await _open('b', root);
+      await _settle(a, b);
+
+      await rename(a, 'call-sam', 'sam');
+      await a.plugin.rescan();
+      await b.folder.writeAtomically(
+          'Outcomes/sam.md', (await a.folder.read('Outcomes/sam.md'))!);
+      await b.folder.remove('Outcomes/call-sam.md');
+      await b.plugin.rescan();
+
+      expect(await outcomeFiles(b), ['Outcomes/sam.md']);
+      expect(await onlySheet(b), await onlySheet(a));
+    });
+
+    test('a device that sees the rename first agrees with the device it was '
+        'made on', () async {
+      final a = await plannedCallSam();
+      final b = await _open('b', root);
+      await _settle(a, b);
+
+      await rename(a, 'call-sam', 'sam');
+      await rename(b, 'call-sam', 'sam');
+      await b.plugin.rescan();
+      await _settle(a, b);
+
+      for (final device in [a, b]) {
+        expect(await outcomeFiles(device), ['Outcomes/sam.md'],
+            reason: device.device.label);
+        await expectLinkOpensOutcome(device, await onlySheet(device));
+      }
+      expect(await onlySheet(a), await onlySheet(b));
+    });
+
+    test('two devices that renamed the page differently settle on one name',
+        () async {
+      final a = await plannedCallSam();
+      final b = await _open('b', root);
+      await _settle(a, b);
+
+      await rename(a, 'call-sam', 'sam');
+      await a.plugin.rescan();
+      b.device.wall.advance();
+      await rename(b, 'call-sam', 'samuel');
+      await b.plugin.rescan();
+      await _settle(a, b);
+
+      for (final device in [a, b]) {
+        expect(await outcomeFiles(device), ['Outcomes/samuel.md'],
+            reason: device.device.label);
+        await expectLinkOpensOutcome(device, await onlySheet(device));
+      }
+      expect(await onlySheet(a), await onlySheet(b));
+    });
+
+    test('a copied page is folded away', () async {
+      final a = await plannedCallSam();
+      final sheet = await onlySheet(a);
+
+      await a.folder.writeAtomically(
+          'Outcomes/sam.md', (await a.folder.read('Outcomes/call-sam.md'))!);
+      await a.plugin.rescan();
+
+      expect(await outcomeFiles(a), ['Outcomes/call-sam.md']);
+      expect(await onlySheet(a), sheet);
+    });
+
+    test('a name a link cannot hold is put back', () async {
+      final a = await plannedCallSam();
+
+      await rename(a, 'call-sam', 'sam #2');
+      await a.plugin.rescan();
+
+      expect(await outcomeFiles(a), ['Outcomes/call-sam.md']);
+      expect((await pageAt(a, 'call-sam')).frontmatter['title'], 'Call Sam');
+    });
+
+    test('renames chain', () async {
+      final a = await plannedCallSam();
+      await a.device.domain.todoDao.insertOutcome(
+          id: otherOutcomeId, title: 'Ring Ann', userId: _userId);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+
+      await rename(a, 'call-sam', 'call-sam-old');
+      await rename(a, 'ring-ann', 'call-sam');
+      await a.plugin.rescan();
+
+      expect(await outcomeFiles(a),
+          ['Outcomes/call-sam-old.md', 'Outcomes/call-sam.md']);
+      expect((await pageAt(a, 'call-sam-old')).frontmatter['id'], _outcomeId);
+      expect((await pageAt(a, 'call-sam')).frontmatter['id'], otherOutcomeId);
+    });
   });
 }
 

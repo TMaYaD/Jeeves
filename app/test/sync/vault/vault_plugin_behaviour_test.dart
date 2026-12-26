@@ -1352,6 +1352,35 @@ void main() {
           _outcomeId);
     });
   }
+
+  test('renaming only the letter case records no new name on a disk that '
+      'ignores case', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    addTearDown(host.deliverAll);
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final inner = DirectoryVaultFolder(directory);
+    final plugin =
+        VaultPlugin(folder: _CaseBlindFolder(inner), sync: device.sync);
+    await host.attach(plugin);
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+    final page = (await inner.read('Outcomes/call-sam.md'))!;
+
+    File('${directory.path}/Outcomes/call-sam.md')
+        .renameSync('${directory.path}/Outcomes/Call-Sam.md');
+    await plugin.rescan();
+    await plugin.rescan();
+
+    expect(await inner.listMarkdownFiles('Outcomes'), ['Outcomes/Call-Sam.md']);
+    expect(await inner.read('Outcomes/Call-Sam.md'), page);
+    final record = await host.mergedEntity(
+        'vault_outcome_page_names', _outcomeId);
+    expect(record.fields['file_stem']?.value, 'call-sam');
+  });
 }
 
 /// The Outcome's title, as the app holds it.
