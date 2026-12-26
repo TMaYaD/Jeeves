@@ -164,7 +164,7 @@ entitlements = plistlib.loads(sys.stdin.buffer.read().rstrip(b"\0"))
 exception = "com.apple.security.temporary-exception.files.home-relative-path.read-write"
 # Xcode adds this one itself to a locally signed build.
 entitlements.pop("com.apple.security.get-task-allow", None)
-expected = {"com.apple.security.app-sandbox": True, exception: [sys.argv[1]]}
+expected = {"com.apple.security.app-sandbox": True}
 if entitlements != expected:
     sys.exit("The extension is entitled to %r, not %r." % (entitlements, expected))
 ' "$shared_entitlement" <"$work_dir/entitlements.plist" 2>&1)" ||
