@@ -33,6 +33,76 @@ Future<ProviderContainer> _pump(
 
 void main() {
   const rowKey = Key('notification_permission_denied_row');
+  const allowKey = Key('notification_permission_request_button');
+  final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
+  final android = TargetPlatformVariant.only(TargetPlatform.android);
+
+  testWidgets('on a Mac, Allow opens the system settings when permission is '
+      'still refused', (tester) async {
+    final svc = RecordingNotificationService()..notificationsAllowed = false;
+    await _pump(tester, svc);
+
+    await tester.tap(find.byKey(allowKey));
+    await tester.pumpAndSettle();
+
+    expect(svc.permissionRequests, 1);
+    expect(svc.settingsOpenings, 1);
+  }, variant: mac);
+
+  testWidgets('on a Mac, Allow opens no settings once permission is given',
+      (tester) async {
+    final svc = RecordingNotificationService()..notificationsAllowed = false;
+    await _pump(tester, svc);
+
+    // The user allows it in the prompt the request brings up.
+    svc.notificationsAllowed = true;
+    await tester.tap(find.byKey(allowKey));
+    await tester.pumpAndSettle();
+
+    expect(svc.settingsOpenings, 0);
+    expect(find.byKey(rowKey), findsNothing);
+  }, variant: mac);
+
+  testWidgets('on Android, Allow never opens the system settings',
+      (tester) async {
+    final svc = RecordingNotificationService()..notificationsAllowed = false;
+    await _pump(tester, svc);
+
+    await tester.tap(find.byKey(allowKey));
+    await tester.pumpAndSettle();
+
+    expect(svc.settingsOpenings, 0);
+  }, variant: android);
+
+  testWidgets('on a Mac, asking for itself opens no settings', (tester) async {
+    final svc = RecordingNotificationService()..notificationsAllowed = false;
+    final container = await _pump(tester, svc);
+
+    await container.read(notificationPermissionProvider.notifier).ask();
+    await tester.pumpAndSettle();
+
+    expect(svc.settingsOpenings, 0);
+  }, variant: mac);
+
+  testWidgets('on a Mac, the row follows what system settings say',
+      (tester) async {
+    final svc = RecordingNotificationService();
+    await _pump(tester, svc);
+    expect(find.byKey(rowKey), findsNothing);
+
+    Future<void> returnToJeeves() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    }
+
+    svc.notificationsAllowed = false;
+    await returnToJeeves();
+    expect(find.byKey(rowKey), findsOneWidget);
+
+    svc.notificationsAllowed = true;
+    await returnToJeeves();
+    expect(find.byKey(rowKey), findsNothing);
+  }, variant: mac);
 
   testWidgets('granted permission shows no row', (tester) async {
     await _pump(tester, RecordingNotificationService());
@@ -115,6 +185,27 @@ void main() {
         expect(rowDirectlyBelowSwitch(), isFalse,
             reason: 'switching this reminder off removes its row');
       });
+
+      for (final (variant, asksWhenTurnedOn) in [(mac, 1), (android, 0)]) {
+        testWidgets('$toggle: turning it off and on asks for permission '
+            '$asksWhenTurnedOn times', (tester) async {
+          final svc = RecordingNotificationService();
+          await pumpSettings(tester, svc);
+          final switchFinder = find.byKey(Key(toggle));
+          await tester.scrollUntilVisible(switchFinder, 200);
+          await tester.pumpAndSettle();
+
+          await tester.tap(switchFinder);
+          await tester.pumpAndSettle();
+          expect(svc.permissionRequests, 0,
+              reason: 'turning a reminder off asks nothing');
+
+          await tester.tap(switchFinder);
+          await tester.pumpAndSettle();
+          expect(svc.permissionRequests, asksWhenTurnedOn);
+          expect(svc.settingsOpenings, 0);
+        }, variant: variant);
+      }
     }
   });
 }

@@ -5,6 +5,7 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,6 +36,36 @@ class _TestPlatform implements FolderPlatform {
 
   @override
   SegmentFolder open(String location) => DirectorySegmentFolder(Directory(location));
+}
+
+/// A folder on a storage provider that does not report file sizes.
+class _SizelessFolder implements SegmentFolder {
+  _SizelessFolder(this._inner);
+
+  final SegmentFolder _inner;
+
+  @override
+  Future<int?> length(String path) async {
+    if (await _inner.length(path) == null) return null;
+    throw FolderSizeUnknown(path);
+  }
+
+  @override
+  Future<List<String>> listDirectories(String directory) => _inner.listDirectories(directory);
+
+  @override
+  Future<List<String>> listFiles(String directory) => _inner.listFiles(directory);
+
+  @override
+  Future<Uint8List> read(String path, {required int offset, required int maxBytes}) =>
+      _inner.read(path, offset: offset, maxBytes: maxBytes);
+
+  @override
+  Future<void> append(String path, Uint8List bytes) => _inner.append(path, bytes);
+
+  @override
+  Future<bool> createIfAbsent(String path, Uint8List bytes) =>
+      _inner.createIfAbsent(path, bytes);
 }
 
 Future<void> _eventually(WidgetTester tester, Finder finder) async {
@@ -179,6 +210,34 @@ void main() {
       expect(find.textContaining('stay there'), findsOneWidget);
       await tester.tap(find.byKey(const Key('folder_sync_confirm_turn_off')));
       await _eventually(tester, find.byKey(const Key('folder_sync_choose')));
+    });
+
+    testWidgets('a storage app that reports no file sizes is named, not "something went wrong"',
+        (tester) async {
+      final sizelessController = FolderSyncController(
+        host: hostA,
+        database: deviceA.sync,
+        keyStore: InMemoryDeviceKeyStore(),
+        openFolder: (location) => _SizelessFolder(DirectorySegmentFolder(Directory(location))),
+        isEligible: () async => true,
+        nowMs: () => deviceA.wall.nowMs,
+      );
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          folderPlatformProvider.overrideWithValue(_TestPlatform(directory)),
+          folderSyncControllerProvider.overrideWith((ref) async => sizelessController),
+        ],
+        child: const MaterialApp(home: FolderSyncScreen()),
+      ));
+      await _eventually(tester, find.byKey(const Key('folder_sync_choose')));
+
+      await tester.tap(find.byKey(const Key('folder_sync_choose')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('folder_sync_accept_unencrypted')));
+      await _eventually(tester, find.byKey(const Key('folder_sync_message')));
+
+      expect(find.textContaining("doesn't tell Jeeves how large its files are"), findsOneWidget);
+      expect(find.textContaining('Something went wrong'), findsNothing);
     });
   });
 }
