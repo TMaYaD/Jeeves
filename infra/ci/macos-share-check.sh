@@ -36,17 +36,6 @@ lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 # The app's own Application Support folder, inside its container.
 support_root="${HOME}/Library/Containers/loonyb.in.jeeves/Data/Library/Application Support"
 
-# Sandbox denials that are Apple's own frameworks probing for something neither
-# program needs. Each entry is a fixed string matched against the whole log
-# line, with a comment saying why it is harmless. A file or network denial
-# caused by our own code is never added here.
-allowed_denials=(
-  # A probe of the machine's NVMe drive, seen once as the app started. It is a
-  # device, not a file or the network: neither program has any code that opens
-  # one, and every share still arrived exactly once.
-  "iokit-open-user-client AppleNVMeEANUC"
-)
-
 work_dir="$(mktemp -d)"
 log_start="$(date '+%Y-%m-%d %H:%M:%S')"
 
@@ -315,12 +304,8 @@ log show --start "$log_start" --style syslog --info \
 # the extension did.
 grep -q -F "${extension_name}[" "$work_dir/system.log" ||
   fail "The system log holds nothing from ${extension_name}, so it proves nothing."
-denials="$(grep -E "Sandbox: (${process_name}|${extension_name})\([0-9]+\) deny" "$work_dir/system.log" || true)"
-for allowed in ${allowed_denials[@]+"${allowed_denials[@]}"}; do
-  # Still shown, so that what was let through can be read in the job's log.
-  printf '%s\n' "$denials" | grep -F "$allowed" | sed 's/^/Allowed: /' || true
-  denials="$(printf '%s\n' "$denials" | grep -v -F "$allowed" || true)"
-done
-[ -z "$denials" ] || fail "The sandbox denied something:
+# The one denial let through is listed there, with why.
+denials="$("${script_dir}/macos-sandbox-denials.sh" <"$work_dir/system.log")" ||
+  fail "The sandbox denied something:
 ${denials}"
 echo "OK: no sandbox denial"

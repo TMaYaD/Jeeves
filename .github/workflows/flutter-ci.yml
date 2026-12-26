@@ -18,6 +18,7 @@ on:
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "Makefile"
       - ".githooks/pre-commit"
@@ -36,6 +37,7 @@ on:
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "Makefile"
       - ".githooks/pre-commit"
@@ -137,6 +139,7 @@ jobs:
               - 'infra/ci/macos-entitlements-check.sh'
               - 'infra/ci/macos-share-queue-check.sh'
               - 'infra/ci/macos-share-check.sh'
+              - 'infra/ci/macos-sandbox-denials.sh'
               - 'infra/ci/share-to-jeeves.swift'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
