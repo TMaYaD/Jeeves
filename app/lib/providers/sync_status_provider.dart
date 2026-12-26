@@ -20,6 +20,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../sync/enrolment_state.dart';
+import '../sync/folder_sync_controller.dart' show FolderSyncRunState;
 import '../sync/sync_health.dart';
 import 'auth_provider.dart';
 import 'folder_sync_provider.dart';
@@ -48,6 +49,10 @@ enum SyncStatus {
   worthKnowing,
 
   error,
+
+  /// The resting state of a device syncing through a folder. Signed-in sync never
+  /// produces it.
+  syncingThroughFolder,
 }
 
 /// Everything the drawer indicator needs, from one read.
@@ -121,6 +126,36 @@ SyncStatus syncStatusFor({
       health: health,
     ).status;
 
+/// What a signed-out device syncing through a folder adds up to, from whether
+/// folder sync is working and the health of what it holds. Used only while a
+/// folder binding is on.
+///
+/// ```
+/// 1. failing, or any undecided actionable alarm  -> error
+/// 2. not running yet                             -> connecting
+/// 3. anything waiting to be written              -> syncing
+/// 4. something to report                         -> worthKnowing
+/// 5. otherwise                                   -> syncingThroughFolder
+/// ```
+SyncIndication folderSyncIndicationFor({
+  required FolderSyncRunState runState,
+  required Iterable<SyncHealth> health,
+}) {
+  final hasSomethingToReport = health.any((one) => one.hasSomethingToReport);
+  SyncStatus status() {
+    if (runState == FolderSyncRunState.failing || health.any((one) => one.degraded)) {
+      return SyncStatus.error;
+    }
+    // A queue behind a plugin that is not running is not moving.
+    if (runState != FolderSyncRunState.running) return SyncStatus.connecting;
+    if (health.any((one) => one.pendingOpCount > 0)) return SyncStatus.syncing;
+    if (hasSomethingToReport) return SyncStatus.worthKnowing;
+    return SyncStatus.syncingThroughFolder;
+  }
+
+  return (status: status(), hasSomethingToReport: hasSomethingToReport);
+}
+
 /// Stream of the current sync indication — the status, and whether there is
 /// anything behind the tile to open.
 ///
@@ -129,18 +164,24 @@ SyncStatus syncStatusFor({
 final syncStatusProvider = StreamProvider<SyncIndication>((ref) async* {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == kLocalUserId) {
-    // A signed-out device syncing through a folder reports on the folder's own
-    // alarms and refusals; one that is not says local only.
+    // A signed-out device syncing through a folder reports on whether folder
+    // sync is working, and on the folder's own alarms and refusals; one that is
+    // not says local only.
     final folderHealth = ref.watch(folderPlatformProvider).isAvailable
         ? ref.watch(folderSyncHealthProvider).value
         : null;
-    yield folderHealth != null
-        ? syncIndicationFor(
-            enrolment: EnrolmentState.enrolled,
-            hasMemberCredential: true,
-            health: [folderHealth],
-          )
-        : (status: SyncStatus.localOnly, hasSomethingToReport: false);
+    if (folderHealth == null) {
+      yield (status: SyncStatus.localOnly, hasSomethingToReport: false);
+      return;
+    }
+    final runState = ref.watch(folderSyncRunStateProvider);
+    yield folderSyncIndicationFor(
+      // A controller that could not be built is folder sync not working.
+      runState: runState.hasError
+          ? FolderSyncRunState.failing
+          : runState.value ?? FolderSyncRunState.starting,
+      health: [folderHealth],
+    );
     return;
   }
 

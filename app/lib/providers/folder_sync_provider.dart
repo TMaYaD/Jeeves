@@ -181,6 +181,14 @@ class _ResumeScanObserver with WidgetsBindingObserver {
   }
 }
 
+/// Whether folder sync is working, live: [FolderSyncController.watchRunState].
+final StreamProvider<FolderSyncRunState> folderSyncRunStateProvider =
+    StreamProvider<FolderSyncRunState>((ref) async* {
+  final controller = await ref.watch(folderSyncControllerProvider.future);
+  if (!ref.mounted) return;
+  yield* controller.watchRunState();
+});
+
 /// The settings screen's view; invalidate it after any change.
 final folderSyncSummaryProvider = FutureProvider.autoDispose<FolderSyncSummary?>((ref) async {
   final controller = await ref.watch(folderSyncControllerProvider.future);

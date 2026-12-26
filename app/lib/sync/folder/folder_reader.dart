@@ -53,9 +53,15 @@ class FolderReader {
   /// stopped. Nothing is applied and no cursor moves after that.
   final Future<bool> Function() mayProceed;
 
+  /// Whether reading any peer threw in the last [scanPeers]. Narrower than its
+  /// result, which is also false for a peer held by an alarm: that is not a
+  /// failure of the folder.
+  bool lastScanFailed = false;
+
   /// Read every paired peer once. Returns whether every peer could be read: a
   /// scan that could not read one is not a success.
   Future<bool> scanPeers(ApplyRemote applyRemote) async {
+    lastScanFailed = false;
     final peers = await (database.select(database.folderPeers)
           ..where((row) => row.folderId.equals(folderId)))
         .get();
@@ -68,6 +74,7 @@ class FolderReader {
         if (!await _scanPeer(peer, applyRemote)) everyPeerRead = false;
       } on Object catch (error) {
         everyPeerRead = false;
+        lastScanFailed = true;
         debugPrint('op-log folder: reading ${peer.memberId} failed — $error');
       }
     }
