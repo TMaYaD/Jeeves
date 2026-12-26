@@ -231,6 +231,18 @@ void main() {
     expect(log, isNotEmpty);
   });
 
+  test('what was shared is not logged when its item cannot be read', () async {
+    const shared = 'zebra-quartz-42';
+    write(inFrom('share_inbox/bad.json'), '{"version":1,"text":"$shared" oops');
+    queueText();
+
+    await collect();
+
+    expect(log, isNotEmpty);
+    expect(log.join('\n'), isNot(contains(shared)));
+    expect(inTo('share_inbox/text.json').existsSync(), isTrue);
+  });
+
   test('a folder with nothing in it yet is fine', () async {
     await collect();
 
