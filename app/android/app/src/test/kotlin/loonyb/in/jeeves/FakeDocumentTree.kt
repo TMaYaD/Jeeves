@@ -7,6 +7,9 @@ sealed class RenameOutcome {
     /** The document takes the name; a document already there is replaced. */
     object Lands : RenameOutcome()
 
+    /** The document ends up on the next free suffixed name, "page (1).md". */
+    object LandsSuffixed : RenameOutcome()
+
     /** The document ends up on another name. */
     class LandsAs(val otherName: String) : RenameOutcome()
 
@@ -84,6 +87,7 @@ class FakeDocumentTree : DocumentTree {
                 childId(node.parentId, newName)?.let { if (it != documentId) nodes.remove(it) }
                 move(documentId, newName)
             }
+            RenameOutcome.LandsSuffixed -> move(documentId, suffixed(node.parentId, newName))
             is RenameOutcome.LandsAs -> {
                 check(!isTaken(node.parentId, outcome.otherName)) { "${outcome.otherName} is taken" }
                 move(documentId, outcome.otherName)
@@ -169,17 +173,12 @@ class FakeDocumentTree : DocumentTree {
 
         /** A taken name gets a suffix, as Android's own provider does. */
         val collides: RenameRule = { _, newName, isTaken ->
-            if (isTaken) RenameOutcome.LandsAs(withSuffix(newName)) else RenameOutcome.Lands
+            if (isTaken) RenameOutcome.LandsSuffixed else RenameOutcome.Lands
         }
 
         /** A taken name is refused. */
         val refusesTaken: RenameRule = { _, _, isTaken ->
             if (isTaken) RenameOutcome.Refused else RenameOutcome.Lands
-        }
-
-        private fun withSuffix(name: String): String {
-            val dot = name.lastIndexOf('.')
-            return if (dot < 0) "$name (1)" else "${name.substring(0, dot)} (1)${name.substring(dot)}"
         }
     }
 }
