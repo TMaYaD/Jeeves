@@ -20,6 +20,14 @@ class CreateFilledTest {
 
     private fun directory(): File = Files.createTempDirectory("create_filled").toFile()
 
+    /**
+     * The document as the storage provider hands it over: already created, and
+     * still empty. The provider makes the document before the first write is
+     * attempted, so a test that starts from a name that is not on disk proves
+     * nothing about the clean-up.
+     */
+    private fun createdByProvider(file: File): File = file.apply { check(createNewFile()) }
+
     /** The failure [block] raised, or a failed assertion when it raised none. */
     private fun failureFrom(block: () -> Unit): IOException = try {
         block()
@@ -35,7 +43,7 @@ class CreateFilledTest {
 
         val thrown = failureFrom {
             createFilled<File>(
-                create = { file },
+                create = { createdByProvider(file) },
                 fill = { document ->
                     document.writeText("{\"version\":1")
                     throw failure
@@ -54,7 +62,7 @@ class CreateFilledTest {
 
         val thrown = failureFrom {
             createFilled<File>(
-                create = { file },
+                create = { createdByProvider(file) },
                 fill = { throw IOException("could not open member.json for writing") },
                 discard = { document -> document.delete() },
             )
@@ -72,7 +80,7 @@ class CreateFilledTest {
 
         val thrown = failureFrom {
             createFilled<File>(
-                create = { file },
+                create = { createdByProvider(file) },
                 fill = { throw failure },
                 discard = { throw cleanupFailure },
             )
@@ -88,7 +96,7 @@ class CreateFilledTest {
         var discarded = false
 
         val created = createFilled(
-            create = { file },
+            create = { createdByProvider(file) },
             fill = { document -> document.writeText("{\"version\":1}") },
             discard = { discarded = true },
         )
