@@ -104,7 +104,7 @@ To build a hybrid productivity application that merges the rigid organizational 
 
 ### Epic 7: Android OS Deep Integration
 **Goal:** Zero-friction capture in mobile environments.
-* **Native Share Sheet:** On Android and Mac, register as a target to parse text, URLs and attachments into the Inbox.
+* **Native Share Sheet:** On Android and Mac, shared text, URLs and attachments go to the Inbox.
 * **Voice Assistant Intents:** `actions.intent.CREATE_THING_TO_DO` integration for hands-free capture via Google Assistant.
 
 ### Epic 8: AI-Assisted Triage (The Clarify Step)
