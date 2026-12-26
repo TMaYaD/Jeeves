@@ -22,6 +22,7 @@ import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/focus_settings_provider.dart';
 import '../../providers/folder_sync_provider.dart';
 import '../../providers/notification_permission_provider.dart';
+import '../../providers/outcome_suggestion_provider.dart';
 import '../../providers/periodic_review_provider.dart';
 import '../../providers/periodic_review_settings_provider.dart';
 import '../../providers/shutdown_settings_provider.dart';
@@ -34,6 +35,7 @@ import '../enrolment/enrolment_ceremony_screen.dart';
 import '../folder_sync/folder_sync_screen.dart';
 import '../tag_management/tag_management_screen.dart';
 import '../time_window_management/time_window_management_screen.dart';
+import 'outcome_suggestion_check_screen.dart';
 import 'system_trust_section.dart';
 import 'vacation_section.dart';
 import '../../widgets/capture/capture_action.dart';
@@ -307,6 +309,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const Divider(height: 1, color: Color(0xFFF3F4F6)),
           _sectionHeader('CLARIFY'),
           const _ClarifySettings(),
+          const _OutcomeSuggestionDisclosure(),
           const Divider(height: 1, color: Color(0xFFF3F4F6)),
           _sectionHeader('CLARIFY · LAYOUT'),
           const _ClarifyLayoutSettings(),
@@ -397,6 +400,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
               ),
               onTap: () => _exportData(context),
+            ),
+            ListTile(
+              key: const Key('outcome_suggestion_check_tile'),
+              leading:
+                  const Icon(Icons.auto_awesome, color: Color(0xFF9CA3AF)),
+              title: const Text(
+                'Check Outcome suggestions',
+                style: TextStyle(
+                    fontWeight: FontWeight.w500, color: Color(0xFF374151)),
+              ),
+              subtitle: const Text(
+                'Send twelve fixed samples to this phone’s built-in model.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+              ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const OutcomeSuggestionCheckScreen(),
+                ),
+              ),
             ),
           ],
         ],
@@ -1079,6 +1102,44 @@ class _ClarifySettings extends ConsumerWidget {
     if (picked != null) {
       await ref.read(clarifyModeProvider.notifier).setMode(picked);
     }
+  }
+}
+
+/// Says what makes Outcome suggestions, and what Google is told about it.
+///
+/// Shown only where the model can actually suggest. On a phone without it,
+/// nothing is ever sent, so a disclosure there would describe something that
+/// does not happen.
+class _OutcomeSuggestionDisclosure extends ConsumerStatefulWidget {
+  const _OutcomeSuggestionDisclosure();
+
+  @override
+  ConsumerState<_OutcomeSuggestionDisclosure> createState() =>
+      _OutcomeSuggestionDisclosureState();
+}
+
+class _OutcomeSuggestionDisclosureState
+    extends ConsumerState<_OutcomeSuggestionDisclosure> {
+  // Asked once: rebuilding with a fresh future would ask again and again.
+  late final Future<bool> _ready = ref.read(onDeviceModelProvider).isReady();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _ready,
+      builder: (context, snapshot) {
+        if (snapshot.data != true) return const SizedBox.shrink();
+        return const Padding(
+          key: Key('outcome_suggestion_disclosure'),
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Text(
+            'Outcome suggestions are made on this phone by its built-in '
+            'model. Google receives usage figures, such as speed and errors.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+          ),
+        );
+      },
+    );
   }
 }
 

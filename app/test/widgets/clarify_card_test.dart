@@ -16,6 +16,7 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/daos/capture_dao.dart' show CarvedOutcome;
@@ -24,6 +25,7 @@ import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/outcome_suggestion_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
@@ -45,6 +47,7 @@ import 'package:jeeves/widgets/tag_text.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
 import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
+import '../helpers/fake_on_device_model.dart';
 
 const _userId = 'local';
 
@@ -342,11 +345,14 @@ Widget _harness(
   Stream<Action?>? currentActionStream,
   // The people the Waiting For picker offers.
   List<Tag> personTags = const <Tag>[],
+  // The phone's built-in model, for a test that must see it is never asked.
+  FakeOnDeviceModel? model,
 }) {
   return ProviderScope(
     overrides: [
       ...pinAllOnOneScreen,
       databaseProvider.overrideWithValue(db),
+      if (model != null) onDeviceModelProvider.overrideWithValue(model),
       // Static streams so drift's StreamQueryStore doesn't leave a pending
       // timer behind on dispose.
       taskDetailTodoProvider(todo.id).overrideWith(
@@ -376,6 +382,42 @@ Widget _harness(
     ),
   );
 }
+
+/// The overrides [_captureHarness] gives its scope, so a test that must keep
+/// one container alive across an unmount can build a scope of its own.
+List<Override> _captureOverrides(
+  GtdDatabase db, {
+  required Capture capture,
+  List<Tag> contextTags = const <Tag>[],
+  List<Tag> projectTags = const <Tag>[],
+  Stream<List<Tag>>? tagHintsStream,
+  Stream<Capture?>? captureStream,
+  ClarifyModeNotifier? clarifyMode,
+  Stream<List<CarvedOutcome>>? carvedOutcomes,
+  List<Tag> personTags = const <Tag>[],
+  FakeOnDeviceModel? model,
+}) =>
+    [
+      ...pinAllOnOneScreen,
+      databaseProvider.overrideWithValue(db),
+      captureProvider(capture.id).overrideWith(
+        (_) => captureStream ?? Stream.value(capture),
+      ),
+      captureTagHintsProvider(capture.id).overrideWith(
+        (_) => tagHintsStream ?? Stream.value(const <Tag>[]),
+      ),
+      if (clarifyMode != null)
+        clarifyModeProvider.overrideWith(() => clarifyMode),
+      if (carvedOutcomes != null)
+        carvedOutcomesProvider(capture.id).overrideWith((_) => carvedOutcomes),
+      if (model != null) onDeviceModelProvider.overrideWithValue(model),
+      personTagsProvider.overrideWith((_) => Stream.value(personTags)),
+      contextTagsProvider.overrideWith((_) => Stream.value(contextTags)),
+      contextTagsWithCountProvider.overrideWith((_) => Stream.value([
+        for (final t in contextTags) TagWithCount(tag: t, count: 0),
+      ])),
+      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+    ];
 
 /// Harness for the Inbox surface: a Capture on its first pass. Routing creates
 /// a new Outcome rather than editing one (ADR-0006).
@@ -413,28 +455,22 @@ Widget _captureHarness(
   Stream<List<CarvedOutcome>>? carvedOutcomes,
   // The people the Waiting For picker offers.
   List<Tag> personTags = const <Tag>[],
+  // The phone's built-in model, standing in for the one this host has not got.
+  FakeOnDeviceModel? model,
 }) {
   return ProviderScope(
-    overrides: [
-      ...pinAllOnOneScreen,
-      databaseProvider.overrideWithValue(db),
-      captureProvider(capture.id).overrideWith(
-        (_) => captureStream ?? Stream.value(capture),
-      ),
-      captureTagHintsProvider(capture.id).overrideWith(
-        (_) => tagHintsStream ?? Stream.value(const <Tag>[]),
-      ),
-      if (clarifyMode != null)
-        clarifyModeProvider.overrideWith(() => clarifyMode),
-      if (carvedOutcomes != null)
-        carvedOutcomesProvider(capture.id).overrideWith((_) => carvedOutcomes),
-      personTagsProvider.overrideWith((_) => Stream.value(personTags)),
-      contextTagsProvider.overrideWith((_) => Stream.value(contextTags)),
-      contextTagsWithCountProvider.overrideWith((_) => Stream.value([
-        for (final t in contextTags) TagWithCount(tag: t, count: 0),
-      ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
-    ],
+    overrides: _captureOverrides(
+      db,
+      capture: capture,
+      contextTags: contextTags,
+      projectTags: projectTags,
+      tagHintsStream: tagHintsStream,
+      captureStream: captureStream,
+      clarifyMode: clarifyMode,
+      carvedOutcomes: carvedOutcomes,
+      personTags: personTags,
+      model: model,
+    ),
     child: MaterialApp(
       home: Scaffold(
         body: ClarifyCard.forCapture(
@@ -3338,6 +3374,164 @@ void main() {
       await drainRealAsync(tester);
       final outcomeId = (await db.captureDao.outcomeIdsForCapture('ph')).single;
       expect(await db.todoDao.getPersonTagIdsForTodo(outcomeId), {'alice'});
+    });
+  });
+
+  // The suggested Outcome title from the phone's built-in model (#1433). The
+  // row belongs to a Capture: an Outcome being re-clarified already has a
+  // title, so the model is never asked for one.
+  group('ClarifyCard — the suggested Outcome (#1433)', () {
+    const suggestion = 'Teeth cleaned and checked for the year';
+
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    testWidgets('Use puts the suggestion in the title field', (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'call dentist');
+      final model = FakeOnDeviceModel(answer: suggestion);
+
+      await tester.pumpWidget(
+        _captureHarness(db, capture: capture, model: model),
+      );
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('outcome_suggestion_use')));
+      await _pumpFrames(tester, frames: 5);
+
+      expect(titleText(tester), suggestion);
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing);
+      await drainRealAsync(tester);
+      expect((await _rawCaptureRow(db, 'x')).title, 'call dentist',
+          reason: 'a suggestion never writes the Capture');
+    });
+
+    testWidgets('an accepted suggestion survives leaving and coming back',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'call dentist');
+      final retention = ClarifyRetention();
+      final model = FakeOnDeviceModel(answer: suggestion);
+      // One container across the unmount, as a ceremony host has: the
+      // suggestion lives in memory for as long as the app does.
+      final container = ProviderContainer(
+        overrides: _captureOverrides(db, capture: capture, model: model),
+      );
+      addTearDown(container.dispose);
+
+      Widget card() => UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: ClarifyCard.forCapture(
+                  captureId: capture.id,
+                  tagSection: ClarifyTagSection.editablePickers,
+                  retention: retention,
+                ),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(card());
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.tap(find.byKey(const Key('outcome_suggestion_use')));
+      await _pumpFrames(tester, frames: 5);
+      expect(titleText(tester), suggestion);
+
+      // Leave the card entirely, exactly as retreating the item cursor does.
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: const SizedBox()),
+      );
+      await tester.runAsync(() => pumpEventQueue());
+
+      await tester.pumpWidget(card());
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(titleText(tester), suggestion,
+          reason: 'the retained draft carries the accepted title');
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing,
+          reason: 'an accepted suggestion is not offered again');
+      expect(model.prompts, hasLength(1),
+          reason: 'the model is asked once');
+    });
+
+    testWidgets('a phone without the model leaves the fields where they were',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'call dentist');
+      final model = FakeOnDeviceModel(ready: false);
+
+      await tester.pumpWidget(
+        _captureHarness(db, capture: capture, model: model),
+      );
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing);
+      expect(model.prompts, isEmpty);
+      // The row owns its spacing, so a row that draws nothing leaves the
+      // space between the two fields exactly as it has always been.
+      expect(
+        tester.getTopLeft(find.byKey(const Key('clarify_notes'))).dy -
+            tester.getBottomLeft(find.byKey(const Key('clarify_title'))).dy,
+        12,
+        reason: 'a phone without the model sees the card as it was',
+      );
+    });
+
+    testWidgets('a visible suggestion leaves 12 px before the notes field',
+        (tester) async {
+      final capture = await _insertCapture(db, id: 'x', title: 'call dentist');
+      final model = FakeOnDeviceModel(answer: suggestion);
+
+      await tester.pumpWidget(
+        _captureHarness(db, capture: capture, model: model),
+      );
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsOneWidget);
+      // The tinted frame the person sees. The row's key sits on the box that
+      // also holds its own 8 px top margin, so the frame is measured inside.
+      final frame = find
+          .descendant(
+            of: find.byKey(const Key('outcome_suggestion')),
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+      // The row sits directly under the title field and brings its own 8 px
+      // above; the 12 px below it is the card's own field spacing, so the
+      // frame never touches the notes field. Same as the many-to-many form.
+      expect(
+        tester.getTopLeft(frame).dy -
+            tester.getBottomLeft(find.byKey(const Key('clarify_title'))).dy,
+        8,
+        reason: 'the row brings its own space above and the card adds none',
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('clarify_notes'))).dy -
+            tester.getBottomLeft(frame).dy,
+        12,
+        reason: 'the suggestion must not touch the notes field',
+      );
+    });
+
+    testWidgets('re-clarifying an Outcome never asks the model',
+        (tester) async {
+      final todo = await _insertInboxTodo(db, id: 'o1', title: 'Buy milk');
+      final model = FakeOnDeviceModel(answer: suggestion);
+
+      await tester.pumpWidget(_harness(db, todo: todo, model: model));
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing);
+      expect(model.prompts, isEmpty,
+          reason: 'an Outcome already has its title');
     });
   });
 }

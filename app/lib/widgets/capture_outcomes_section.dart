@@ -67,6 +67,7 @@ import 'outcome_attribute_editors.dart';
 import 'outcome_picker_sheet.dart'
     show OutcomeMatchTile, showOutcomePickerSheet;
 import 'outcome_row.dart';
+import 'outcome_suggestion_row.dart';
 import 'meta_chip.dart';
 import 'process_to_handlers.dart';
 
@@ -272,6 +273,24 @@ class _CaptureOutcomesSectionState
     }
     if (!mounted || token != _searchToken) return;
     setState(() => _matches = found);
+  }
+
+  /// Puts a suggested Outcome title into the form's field (#1433).
+  ///
+  /// Returns whether the host took the text: that is what tells the row its
+  /// suggestion has been used, so a locked host leaves the suggestion on
+  /// screen. The form's lock is wider than the row's own `enabled` — a host
+  /// lock reaches the row only through here.
+  bool _useSuggestedTitle(String text) {
+    if (_formLocked) return false;
+    _titleCtrl.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    // Setting a controller does not fire `onChanged`, so the blank gate, the
+    // destinations and the merge matches are told here.
+    unawaited(_onTitleChanged(text));
+    return true;
   }
 
   /// Runs [write] with the surface shut, surfacing a failure inline.
@@ -552,6 +571,17 @@ class _CaptureOutcomesSectionState
             },
             onTitleChanged: _onTitleChanged,
             titleIsBlank: _titleIsBlank,
+            // The suggestion is for the Capture's *first* Outcome, so it
+            // belongs to the form only while the Capture has yielded none
+            // (#1433).
+            outcomeSuggestion: outcomesKnownEmpty
+                ? OutcomeSuggestionRow(
+                    capture: widget.capture,
+                    draftUntouched: _titleIsBlank,
+                    enabled: !_linking && !_routing,
+                    onUse: _useSuggestedTitle,
+                  )
+                : null,
             suggestions: query.isEmpty
                 ? null
                 : _Suggestions(
@@ -775,6 +805,7 @@ class _NewOutcomeForm extends StatelessWidget {
     required this.onTitleChanged,
     required this.titleIsBlank,
     required this.suggestions,
+    this.outcomeSuggestion,
   });
 
   final TextEditingController titleCtrl;
@@ -792,6 +823,11 @@ class _NewOutcomeForm extends StatelessWidget {
   final ValueChanged<String> onTitleChanged;
   final bool titleIsBlank;
   final Widget? suggestions;
+
+  /// The suggested Outcome title from the phone's built-in model (#1433),
+  /// drawn between the name field and the existing-Outcome matches. The
+  /// section passes it only while the Capture has no Outcome yet.
+  final Widget? outcomeSuggestion;
 
   @override
   Widget build(BuildContext context) {
@@ -817,6 +853,9 @@ class _NewOutcomeForm extends StatelessWidget {
           maxLines: 2,
           minLines: 1,
         ),
+        // The row owns its spacing, so a row that draws nothing adds none and
+        // the form looks exactly as it did.
+        ?outcomeSuggestion,
         if (suggestions != null) ...[
           const SizedBox(height: 8),
           suggestions!,

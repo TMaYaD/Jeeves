@@ -129,6 +129,10 @@ dependencies {
     // Mobile Wallet Adapter client — lets SWS sign-in work with any MWA-compatible
     // Solana wallet app installed on the device (Phantom, Solflare, etc.).
     implementation("com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.2.1")
+    // Android's own built-in model, run by the system's AICore service
+    // (issue #1433). It declares API 26; the manifest overrides that and
+    // OnDeviceModelPlugin answers "not ready" below it.
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
     // JVM unit tests for the plain-Kotlin native code (PushedCaptureRequest,
     // PendingCaptureQueue), run by CI in the Android build job.
     testImplementation("junit:junit:4.13.2")
