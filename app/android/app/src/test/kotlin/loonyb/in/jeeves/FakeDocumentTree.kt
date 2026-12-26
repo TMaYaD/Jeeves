@@ -25,13 +25,15 @@ typealias RenameRule = (currentName: String, newName: String, isTaken: Boolean) 
  * A document tree in memory, standing in for a storage provider.
  *
  * A rename gives the document a new id, as a real provider may, and an old or
- * unknown id throws: code that keeps a stale id fails here.
+ * unknown id throws: code that keeps a stale id fails here. A test can also ask
+ * for the other answer a provider may give about a missing document, with
+ * [missingDocumentsAnswerNull].
  */
 class FakeDocumentTree : DocumentTree {
 
     private class Node(
         var name: String,
-        val parentId: String,
+        var parentId: String,
         val isDirectory: Boolean,
         var bytes: ByteArray = ByteArray(0),
     )
@@ -55,9 +57,20 @@ class FakeDocumentTree : DocumentTree {
     var mutationCount = 0
         private set
 
+    /**
+     * How a query about a missing document answers: by default it throws, as
+     * Android's own provider does; when true it answers null, or no children.
+     */
+    var missingDocumentsAnswerNull = false
+
+    /** How often each folder was listed, by its id. */
+    val listingCountByDirectoryId = mutableMapOf<String, Int>()
+
     override val rootId = "root"
 
     override fun children(parentId: String): List<TreeDocument> {
+        listingCountByDirectoryId.merge(parentId, 1, Int::plus)
+        if (missingDocumentsAnswerNull && !exists(parentId)) return emptyList()
         requireDirectory(parentId)
         return nodes.filter { it.value.parentId == parentId }
             .map { (id, node) -> TreeDocument(id, node.name, node.isDirectory) }
@@ -95,7 +108,10 @@ class FakeDocumentTree : DocumentTree {
         }
     }
 
-    override fun displayName(documentId: String): String? = node(documentId).name
+    override fun displayName(documentId: String): String? {
+        if (missingDocumentsAnswerNull && !exists(documentId)) return null
+        return node(documentId).name
+    }
 
     override fun delete(documentId: String) {
         mutate()
@@ -115,6 +131,23 @@ class FakeDocumentTree : DocumentTree {
         add(Node(parts.last(), parentId, false, content.toByteArray()))
     }
 
+    /** The id of the document at [path] ("" is the root), which must be there. */
+    fun idOf(path: String): String =
+        if (path.isEmpty()) rootId else requireNotNull(idAt(path)) { "nothing at $path" }
+
+    /** Another program deletes the document at [path], and all it holds. */
+    fun deleteDirectly(path: String) = removeTree(idOf(path))
+
+    /** Another program renames or moves the document at [from]; its id stays. */
+    fun moveDirectly(from: String, to: String) {
+        val node = node(idOf(from))
+        node.parentId = idOf(to.substringBeforeLast('/', ""))
+        node.name = to.substringAfterLast('/')
+    }
+
+    /** The content of the document with [documentId]. */
+    fun contentOf(documentId: String): String = String(node(documentId).bytes)
+
     /** The content of the file at [path], or null when there is none. */
     fun read(path: String): String? = idAt(path)?.let { String(node(it).bytes) }
 
@@ -123,6 +156,13 @@ class FakeDocumentTree : DocumentTree {
         idAt(path)?.let { id -> children(id).map { it.name }.sorted() }
 
     // ---- Inside -----------------------------------------------------------
+
+    private fun exists(documentId: String) = documentId == rootId || documentId in nodes
+
+    private fun removeTree(documentId: String) {
+        nodes.filter { it.value.parentId == documentId }.keys.toList().forEach(::removeTree)
+        nodes.remove(documentId)
+    }
 
     private fun idAt(path: String): String? =
         path.split('/').fold(rootId as String?) { id, part -> id?.let { childId(it, part) } }
