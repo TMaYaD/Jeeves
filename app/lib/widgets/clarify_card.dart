@@ -1160,14 +1160,15 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           maxLines: 2,
           minLines: 1,
         ),
-        const SizedBox(height: 12),
 
         // The phone's built-in model can name the Outcome this Capture is
         // asking for (#1433). Only on a Capture: an Outcome being re-clarified
         // already has a title, so the model is never asked for one.
         //
-        // The row owns its spacing, so a row that draws nothing adds none and
-        // the card looks exactly as it did.
+        // The row sits directly under the title field and owns the 8 px above
+        // it, so a row that draws nothing adds none and the card looks exactly
+        // as it did. The 12 px below it is the card's own space between the
+        // two fields, which a visible row leaves for the notes field.
         if (subject is CaptureSubject)
           OutcomeSuggestionRow(
             capture: subject.capture,
@@ -1179,6 +1180,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             enabled: !_anyCaptureWriteBusy,
             onUse: _useSuggestedTitle,
           ),
+        const SizedBox(height: 12),
 
         TextField(
           key: const Key('clarify_notes'),
