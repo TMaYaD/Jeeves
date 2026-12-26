@@ -13,6 +13,7 @@ import '../models/time_context.dart';
 import '../models/organising_outcome.dart';
 import '../models/routing_kind.dart';
 import '../models/shown_follow_up.dart';
+import '../models/sublist_choice.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
 
@@ -657,8 +658,16 @@ class TaskDetailNotifier {
   /// and the routing write notifies the views that read the Outcome. Done
   /// terminates the current Action, as the routing path has always done.
   /// Person tags survive (orthogonality invariant).
-  Future<bool> routeTo(RoutingKind to) =>
-      _ifOutcomePresent(() => _db.todoDao.applyRouting(_todoId, to: to));
+  ///
+  /// [sublist] is the Sublist the user chose on the way to Someday/Maybe; an
+  /// absent choice leaves the membership alone.
+  Future<bool> routeTo(RoutingKind to, {SublistChoice? sublist}) =>
+      _ifOutcomePresent(() => _db.todoDao.applyRouting(
+            _todoId,
+            to: to,
+            sublist: sublist,
+            userId: sublist == null ? null : _userId,
+          ));
 
   /// Watch all tag associations for this todo (returns Drift [Tag] rows),
   /// scoped to the current user.

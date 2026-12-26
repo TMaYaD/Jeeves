@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/habit_commitment.dart' show habitDayKey;
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
@@ -361,6 +362,62 @@ void main() {
             ..where((t) => t.id.equals('t1')))
           .getSingle();
       expect(after.intent, equals('maybe'));
+    });
+
+    Future<void> insertSublist(String id) => db.tagDao.upsertTag(
+          TagsCompanion(
+            id: Value(id),
+            name: Value(id),
+            type: const Value('sublist'),
+            userId: const Value(_uid),
+          ),
+        );
+
+    test('closeDay files a deferred Outcome in the held Sublist', () async {
+      await _insertTodo(db, id: 't1');
+      await _openSessionWith(db, ['t1']);
+      await insertSublist('books');
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.deferTask('t1', sublist: const SublistChoice.sublist('books'));
+      expect(await db.tagDao.sublistOfOutcomes({'t1'}), isEmpty);
+      await notifier.closeDay();
+
+      expect((await db.todoDao.getTodo('t1'))?.intent, 'maybe');
+      expect(await db.tagDao.sublistOfOutcomes({'t1'}), {'t1': 'books'});
+    });
+
+    test('closeDay lands the Outcome in the default list when the held Sublist '
+        'has gone', () async {
+      await _insertTodo(db, id: 't1');
+      await _openSessionWith(db, ['t1']);
+      await insertSublist('books');
+      await db.tagDao.setSublistOfOutcome('t1', _uid, 'books');
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.deferTask('t1', sublist: const SublistChoice.sublist('gone'));
+      await notifier.closeDay();
+
+      expect((await db.todoDao.getTodo('t1'))?.intent, 'maybe');
+      expect(await db.tagDao.sublistOfOutcomes({'t1'}), isEmpty);
+    });
+
+    test('Roll Over after a held Someday drops the held Sublist', () async {
+      await _insertTodo(db, id: 't1');
+      await _openSessionWith(db, ['t1']);
+      await insertSublist('books');
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.deferTask('t1', sublist: const SublistChoice.sublist('books'));
+      notifier.rolloverTask('t1');
+      expect(
+        container.read(eveningShutdownProvider).heldSublistByOutcomeId,
+        isEmpty,
+      );
+      await notifier.closeDay();
+
+      expect((await db.todoDao.getTodo('t1'))?.intent, 'next');
+      expect(await db.tagDao.sublistOfOutcomes({'t1'}), isEmpty);
     });
 
     test('closeDay does NOT mutate intent for "leave" disposition', () async {

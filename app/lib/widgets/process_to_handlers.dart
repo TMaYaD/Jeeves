@@ -30,13 +30,11 @@ import '../models/sublist_choice.dart';
 import '../models/time_context.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
-import '../providers/tags_provider.dart';
 import '../services/clarification_service.dart';
 import 'app_title_bar/app_title_bar.dart';
 import 'capture/capture_action.dart';
 import 'clarify_card.dart';
 import 'defer_chooser_sheet.dart';
-import 'filing_report.dart';
 import 'next_action_dialog.dart';
 import 'replace_current_action_sheet.dart';
 import 'routing_destination_style.dart';
@@ -91,12 +89,13 @@ enum ProcessAction {
   /// that records the verdict knows which of the two the user chose.
   deferUntilTime,
 
-  /// Choose the Sublist the Outcome waits in (issue #1305).
+  /// Choose the Sublist the Outcome waits in (issues #1305 and #1521).
   ///
-  /// A **modifier**, like [ProcessAction.deferUntilTime]: it never renders a
-  /// button of its own. It is switched on by a callsite that puts it in
-  /// [ProcessToHandlers.include], and it is what tapping `someday` then does
-  /// there — the chooser opens instead of the plain Someday/Maybe route.
+  /// A **modifier**, like [ProcessAction.nextActionDialog]: it never renders
+  /// a button of its own. It is on by default, because every surface that
+  /// sends an Outcome to Someday asks which Sublist: tapping `someday` — or
+  /// choosing Someday/Maybe from Defer — opens the chooser when a Sublist
+  /// exists, instead of the plain Someday/Maybe route.
   ///
   /// It is never reported: the route it commits is the Someday/Maybe route,
   /// so [ProcessAction.someday] is what a caller records. The Sublist the
@@ -454,8 +453,9 @@ final class CaptureSubject extends ClarifySubject {
 
 /// Default actions (and modifiers) active when neither
 /// [ProcessToHandlers.include] nor [ProcessToHandlers.except] override the
-/// set. `nextActionDialog` is in here as a default-on modifier: promoting to
-/// Next always captures a phrase unless a callsite opts out via `except`.
+/// set. `nextActionDialog` and `chooseSublist` are in here as default-on
+/// modifiers: unless a callsite opts out via `except`, promoting to Next
+/// captures a phrase, and going to Someday asks which Sublist.
 const _kDefaultActions = <ProcessAction>{
   ProcessAction.next,
   ProcessAction.waitingFor,
@@ -463,6 +463,7 @@ const _kDefaultActions = <ProcessAction>{
   ProcessAction.done,
   ProcessAction.trash,
   ProcessAction.nextActionDialog,
+  ProcessAction.chooseSublist,
 };
 
 /// Button-rendering order for the action bar. Modifier-only actions
@@ -831,16 +832,11 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       case ProcessAction.someday:
         // A callsite that opts into `deferUntilTime` means "Defer" by this
         // button, and Defer is a choice: until a time, or with no date at all.
-        if (_resolvedActions.contains(ProcessAction.deferUntilTime)) {
-          await _runOnce(_defer);
-        } else if (_resolvedActions.contains(ProcessAction.chooseSublist)) {
-          // A callsite that opts into `chooseSublist` means "Someday" by this
-          // button opens the Sublist chooser, when there is a Sublist to
-          // choose from.
-          await _runOnce(_somedayWithSublist);
-        } else {
-          await _runOnce(() => _route(ProcessAction.someday));
-        }
+        await _runOnce(
+          _resolvedActions.contains(ProcessAction.deferUntilTime)
+              ? _defer
+              : () => _someday(widget.subject),
+        );
       case ProcessAction.done:
         await _runOnce(() => _route(ProcessAction.done));
       case ProcessAction.trash:
@@ -878,11 +874,17 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
 
   /// Commits the routing verdict [to] against the subject.
   ///
+  /// [clarification] and [userId] are for a caller that resolved them at its
+  /// tap, because the bar may have unmounted since and `ref` with it.
+  ///
   /// For an [OutcomeSubject] this edits the existing `todos` row in place.
   /// For a [CaptureSubject] it creates the Outcome the draft describes, links
   /// it back to the Capture as provenance and stamps `clarified_at` — except
   /// for Trash, which is the zero-Outcome discard: it stamps and creates
   /// nothing (ADR-0006).
+  ///
+  /// [subject] is for a verdict that was tapped before a sheet: the host may
+  /// have given the bar another subject since. It defaults to the current one.
   ///
   /// Returns whether the write landed. `false` means the subject vanished from
   /// local storage and nothing was written; callers return without notifying.
@@ -894,10 +896,16 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     SublistChoice? sublist,
+    ClarificationService? clarification,
+    String? userId,
+    ClarifySubject? subject,
   }) async {
-    switch (widget.subject) {
+    final service = clarification ?? _clarification;
+    String author() => userId ?? ref.read(currentUserIdProvider);
+    final target = subject ?? widget.subject;
+    switch (target) {
       case OutcomeSubject(:final todo, :final stopsActionAtLimitId):
-        return _clarification.clarifyToOutcome(
+        return service.clarifyToOutcome(
           todo.id,
           to: to,
           actionText: actionText,
@@ -908,23 +916,21 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           sublist: sublist,
           // The Sublist link is authored like the Person tags are, so the
           // user id has to be there when one of them is written.
-          userId: (personTagIds != null || sublist != null)
-              ? ref.read(currentUserIdProvider)
-              : null,
+          userId: (personTagIds != null || sublist != null) ? author() : null,
         );
       case CaptureSubject(:final capture, :final draft):
         if (to == RoutingKind.trash) {
-          return _captureLanded(() => _clarification.discardCapture(capture.id));
+          return _captureLanded(() => service.discardCapture(capture.id));
         }
         final d = draft();
-        if (!(widget.subject as CaptureSubject).completesClarification) {
+        if (!target.completesClarification) {
           // n-m: carve one Outcome out of the Capture and leave the Capture in
           // the Inbox. Same draft, same destination — only the stamp differs
           // (see [CaptureSubject.completesClarification]).
           return _captureLanded(
-            () => _clarification.carveOutcome(
+            () => service.carveOutcome(
               capture.id,
-              userId: ref.read(currentUserIdProvider),
+              userId: author(),
               title: d.title,
               to: to,
               notes: d.notes,
@@ -939,10 +945,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           );
         }
         return _captureLanded(
-          () => _clarification.clarifyCaptureToOutcome(
+          () => service.clarifyCaptureToOutcome(
             capture.id,
             to: to,
-            userId: ref.read(currentUserIdProvider),
+            userId: author(),
             title: d.title,
             notes: d.notes,
             dueDate: d.dueDate,
@@ -1235,8 +1241,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// routing write — which carries the route, the Action and the time in a
   /// single transaction.
   ///
-  /// The Someday/Maybe half is exactly today's behaviour: the Outcome's Intent
-  /// becomes `maybe` and it goes to the Someday/Maybe list.
+  /// The Someday/Maybe half is the Someday verdict ([_someday]): the Outcome's
+  /// Intent becomes `maybe`, in the Sublist the user chooses.
   Future<void> _defer() async {
     final subject = widget.subject;
     if (subject is! OutcomeSubject) {
@@ -1252,7 +1258,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     if (!mounted) return;
     if (choice == null) return; // dismissed — nothing written
     if (choice == DeferChoice.someday) {
-      await _route(ProcessAction.someday);
+      await _someday(subject);
       return;
     }
 
@@ -1327,62 +1333,66 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     await _notifyAfterRoute(ProcessAction.deferUntilTime);
   }
 
+  /// The Someday/Maybe verdict, asking for the Sublist unless the callsite
+  /// excepted [ProcessAction.chooseSublist].
+  ///
+  /// [tapped] is the subject the user tapped on, which a sheet may since have
+  /// outlived. Runs inside the caller's [_runOnce].
+  Future<void> _someday(ClarifySubject tapped) =>
+      _resolvedActions.contains(ProcessAction.chooseSublist)
+          ? _somedayWithSublist(tapped)
+          : _route(ProcessAction.someday, subject: tapped);
+
+  /// [subject] as it reads now. A Capture's draft is read from the host's
+  /// fields, which follow whatever item the host shows.
+  ClarifySubject _frozen(ClarifySubject subject) {
+    if (subject is! CaptureSubject) return subject;
+    final draft = subject.draft();
+    return CaptureSubject(
+      capture: subject.capture,
+      draft: () => draft,
+      completesClarification: subject.completesClarification,
+    );
+  }
+
   /// Someday/Maybe, with the Sublist the Outcome waits in (issue #1305).
   ///
-  /// The chooser opens only when there is a Sublist to choose from: with
-  /// none, Someday stays the one tap it always was. Dismissing the chooser
-  /// writes nothing — the Outcome is left exactly where it was.
+  /// [askSublistForSomeday] owns the question. Dismissing the chooser writes
+  /// nothing — the Outcome is left exactly where it was.
   ///
   /// The Sublist rides on the routing write, so the Outcome is never routed
   /// without the Sublist it was filed under, and the default list is a choice
   /// like any other: picking it clears the Sublist the Outcome held.
   ///
-  /// The Sublists are read once, here, rather than watched: the bar holds no
-  /// query open, so a card that sits on the screen leaves nothing running
-  /// behind it.
-  Future<void> _somedayWithSublist() async {
+  /// The verdict is for [tapped], with a Capture's draft as it read at the tap.
+  /// A host that has since given the bar another item is not told of the route:
+  /// its [ProcessToHandlers.onAfterRoute] would advance the replacement.
+  Future<void> _somedayWithSublist(ClarifySubject tapped) async {
     // Read the messenger now, at the tap: the chooser is a route, and the bar
     // can unmount while it is open — a report then has nowhere to go.
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final sublists = await readOrderedSublists(ref);
-    if (sublists.isEmpty) {
-      // No Sublist exists: there is nothing to choose, so Someday is one tap.
-      await _route(ProcessAction.someday);
-      return;
-    }
-    // The Sublist the Outcome is in now, so the chooser can preselect it. A
-    // Capture has no Outcome yet, so it has no Sublist either.
-    String? currentSublistId;
-    final subject = widget.subject;
-    if (subject is OutcomeSubject) {
-      final links = await ref.read(databaseProvider).tagDao.sublistOfOutcomes({
-        subject.todo.id,
-      });
-      currentSublistId = links[subject.todo.id];
-    }
-    if (!mounted) return;
-    final choice = await showSublistChooser(
+    // Resolved at the tap too: the bar can unmount while the Sublists are
+    // read — a sheet dismissed straight after the verdict — and `ref` with it.
+    final clarification = _clarification;
+    final userId = ref.read(currentUserIdProvider);
+    final subject = _frozen(tapped);
+    // A Capture has no Outcome yet, so it has no Sublist to preselect.
+    final answer = await askSublistForSomedayWithRef(
       context,
-      sublists: sublists,
-      currentSublistId: currentSublistId,
+      ref,
+      messenger: messenger,
+      outcomeId: subject is OutcomeSubject ? subject.todo.id : null,
     );
-    if (choice == null || !mounted) return; // dismissed — nothing written
-    // A Sublist deleted while the chooser was open cannot hold the Outcome:
-    // nothing is filed, and the Outcome keeps the Sublist it was in. The
-    // routing write still falls back to the default list for the race that
-    // remains between this check and the write (#1305) — the default list is
-    // a choice like any other, and is never refused.
-    final chosen = choice.sublistTagId;
-    final live = await ref
-        .read(databaseProvider)
-        .tagDao
-        .isLiveSublistTag(chosen);
-    if (!live) {
-      reportFilingDestinationGone(messenger, 'Sublist');
-      return;
-    }
-    if (!mounted) return;
-    if (!await _commit(RoutingKind.maybe, sublist: choice)) return;
+    // An answer is a whole verdict: it is written even when the bar has gone.
+    if (answer == null) return; // nothing written
+    final landed = await _commit(
+      RoutingKind.maybe,
+      sublist: answer.sublist,
+      clarification: clarification,
+      userId: userId,
+      subject: subject,
+    );
+    if (!landed || widget.subject.id != subject.id) return;
     await _notifyAfterRoute(ProcessAction.someday);
   }
 
@@ -1480,7 +1490,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     await _notifyAfterRoute(ProcessAction.waitingFor);
   }
 
-  Future<void> _route(ProcessAction action) async {
+  Future<void> _route(ProcessAction action, {ClarifySubject? subject}) async {
+    final target = subject ?? widget.subject;
     final to = switch (action) {
       ProcessAction.someday => RoutingKind.maybe,
       ProcessAction.done => RoutingKind.done,
@@ -1490,7 +1501,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // Person tags are orthogonal to intent: a delegated task can become
     // `someday` / `done` / `trash` without losing its delegate. The picker
     // is the only path that mutates person tags.
-    if (!await _commit(to)) return;
+    if (!await _commit(to, subject: target)) return;
+    if (widget.subject.id != target.id) return;
     await _notifyAfterRoute(action);
   }
 

@@ -224,4 +224,87 @@ void main() {
       expect(await idsOf(db.todoDao.watchSomedayDefaultList()), isEmpty);
     });
   });
+
+  group('bulk routing to a Sublist', () {
+    Future<Map<String, String>> links() =>
+        db.tagDao.sublistOfOutcomes({'o1', 'o2'});
+
+    test('every routed Outcome is filed in the chosen Sublist', () async {
+      await outcome('o1', intent: 'next');
+      await outcome('o2', intent: 'next');
+      await sublist('books', 'Books to read');
+
+      final landed = await db.todoDao.applyRoutingToOutcomes(
+        {'o1', 'o2', 'gone'},
+        to: RoutingKind.maybe,
+        sublist: SublistChoice.sublist('books'),
+        userId: _userId,
+      );
+
+      expect(landed, {'o1', 'o2'});
+      expect(await links(), {'o1': 'books', 'o2': 'books'});
+      expect(await idsOf(db.todoDao.watchSublistOutcomes('books')),
+          ['o1', 'o2']);
+    });
+
+    test('the default list clears the Sublist each Outcome held', () async {
+      await outcome('o1', intent: 'next');
+      await sublist('books', 'Books to read');
+      await db.tagDao.setSublistOfOutcome('o1', _userId, 'books');
+
+      await db.todoDao.applyRoutingToOutcomes(
+        {'o1'},
+        to: RoutingKind.maybe,
+        sublist: const SublistChoice.defaultList(),
+        userId: _userId,
+      );
+
+      expect(await links(), isEmpty);
+      expect(await idsOf(db.todoDao.watchSomedayDefaultList()), ['o1']);
+    });
+
+    test('a Sublist that has gone lands them in the default list', () async {
+      await outcome('o1', intent: 'next');
+      await sublist('books', 'Books to read');
+      await db.tagDao.setSublistOfOutcome('o1', _userId, 'books');
+
+      await db.todoDao.applyRoutingToOutcomes(
+        {'o1'},
+        to: RoutingKind.maybe,
+        sublist: SublistChoice.sublist('gone'),
+        userId: _userId,
+      );
+
+      expect(await links(), isEmpty);
+      expect(await idsOf(db.todoDao.watchSomedayDefaultList()), ['o1']);
+    });
+
+    test('no choice leaves membership alone', () async {
+      await outcome('o1', intent: 'next');
+      await sublist('books', 'Books to read');
+      await db.tagDao.setSublistOfOutcome('o1', _userId, 'books');
+
+      await db.todoDao.applyRoutingToOutcomes(
+        {'o1'},
+        to: RoutingKind.maybe,
+        userId: _userId,
+      );
+
+      expect(await links(), {'o1': 'books'});
+    });
+
+    test('a Sublist write needs the user id', () async {
+      await outcome('o1', intent: 'next');
+
+      await expectLater(
+        db.todoDao.applyRoutingToOutcomes(
+          {'o1'},
+          to: RoutingKind.maybe,
+          sublist: const SublistChoice.defaultList(),
+        ),
+        throwsArgumentError,
+      );
+      expect((await db.todoDao.getTodo('o1'))?.intent, 'next');
+    });
+  });
 }
