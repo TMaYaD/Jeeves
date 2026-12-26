@@ -116,3 +116,61 @@ check_system_log() {
 ${denials}"
   echo "OK: no unhandled exception and no sandbox denial"
 }
+
+# The Keychain checks. The script that uses them sets `keychain_service`.
+
+# `security` exits with this for errSecItemNotFound. Any other failure says
+# nothing about whether an item is there.
+item_not_found_status=44
+
+# shellcheck disable=SC2154  # keychain_service is the sourcing script's.
+delete_keychain_items() {
+  local deleted=0 status
+  while :; do
+    status=0
+    security delete-generic-password -s "$keychain_service" >/dev/null 2>&1 || status=$?
+    [ "$status" -ne "$item_not_found_status" ] || return 0
+    [ "$status" -eq 0 ] ||
+      fail "Could not delete a Keychain item: security gave exit status ${status}."
+    deleted=$((deleted + 1))
+    [ "$deleted" -lt 100 ] || fail "The Keychain items would not go."
+  done
+}
+
+# Whether Jeeves holds a Keychain item. Only attributes are asked for, and they
+# are thrown away: no secret is read or printed. A lookup that could not be made
+# fails the check rather than answering "no".
+keychain_holds() {
+  local status=0
+  security find-generic-password "$@" >/dev/null 2>&1 || status=$?
+  [ "$status" -ne "$item_not_found_status" ] || return 1
+  [ "$status" -eq 0 ] ||
+    fail "Could not look in the Keychain: security gave exit status ${status}."
+}
+
+# Fails unless signing out removed the session from the Keychain.
+expect_signed_out() {
+  local item
+  # An unavailable Keychain can also answer "not found". The device's keys
+  # outlive a sign-out, so one that can be read still lists an item.
+  keychain_holds -s "$keychain_service" ||
+    fail "The Keychain lists no item at all under ${keychain_service}, so it cannot show that the session is gone."
+  for item in jwt_token refresh_token; do
+    if keychain_holds -s "$keychain_service" -a "$item"; then
+      fail "Signing out left ${item} in the Keychain."
+    fi
+  done
+}
+
+# Fails when the Keychain refused the app, whether the app said so itself or
+# only the system log did. Run after check_system_log, which collects that log.
+expect_no_keychain_errors() {
+  local keychain_errors
+  [ -f "$work_dir/system.log" ] || fail "There is no system log to search."
+  # What macOS and the plugin say on refusal. The numbers are matched whole,
+  # since the system log is full of identifiers that may hold the same digits.
+  keychain_errors="$(grep -h -E \
+    'Unexpected security result code|errSecMissingEntitlement|(^|[^0-9A-Za-z])-(34018|25291)($|[^0-9A-Za-z])' \
+    "$work_dir"/output-* "$work_dir/system.log" || true)"
+  [ -z "$keychain_errors" ] || fail "The Keychain refused the app: ${keychain_errors}"
+}

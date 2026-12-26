@@ -47,14 +47,6 @@ password="throwaway-password"
 passphrase=""
 launch_count=0
 
-delete_keychain_items() {
-  local deleted=0
-  while security delete-generic-password -s "$keychain_service" >/dev/null 2>&1; do
-    deleted=$((deleted + 1))
-    [ "$deleted" -lt 100 ] || fail "The Keychain items would not go."
-  done
-}
-
 keychain_prompt_is_up() {
   pgrep -x SecurityAgent >/dev/null &&
     [ "$(system_events 'count windows of process "SecurityAgent"' 2>/dev/null || echo 0)" -gt 0 ]
@@ -118,12 +110,6 @@ second_device() {
   ) || fail "The second device did not see what the Mac made ($1)."
 }
 
-# Whether Jeeves holds a Keychain item. Only attributes are asked for, and they
-# are thrown away: no secret is read or printed.
-keychain_holds() {
-  security find-generic-password "$@" >/dev/null 2>&1
-}
-
 [ -d "$app_path" ] || fail "No app at ${app_path}."
 delete_keychain_items
 
@@ -168,18 +154,11 @@ delete_keychain_items
 open_run join
 await_line "SYNC-RUN-PASSED join" 900
 quit_app
-for item in jwt_token refresh_token; do
-  if keychain_holds -s "$keychain_service" -a "$item"; then
-    fail "Signing out left ${item} in the Keychain."
-  fi
-done
+expect_signed_out
 echo "OK: everything came back on joining, and signing out removed the session"
 
 check_system_log
 
 echo "CHECK: no Keychain error in any run"
-# What the Keychain plugin says when macOS refuses it.
-keychain_errors="$(grep -h -E 'Unexpected security result code|errSecMissingEntitlement|-34018|-25291' \
-  "$work_dir"/output-* || true)"
-[ -z "$keychain_errors" ] || fail "The Keychain refused the app: ${keychain_errors}"
+expect_no_keychain_errors
 echo "OK: no Keychain error"
