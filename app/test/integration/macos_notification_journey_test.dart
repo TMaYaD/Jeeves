@@ -25,6 +25,7 @@ import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/auth_provider.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/focus_session_provider.dart';
@@ -34,7 +35,9 @@ import 'package:jeeves/router.dart';
 import 'package:jeeves/screens/inbox/inbox_screen.dart';
 import 'package:jeeves/services/due_date_notifications.dart';
 import 'package:jeeves/services/follow_up_notifications.dart';
+import 'package:jeeves/services/habit_notification_response.dart';
 import 'package:jeeves/services/habit_notifications.dart';
+import 'package:jeeves/services/notification_background_entry_point.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/services/nudge_notification_scheduler.dart';
 import 'package:jeeves/sync/sync_database.dart';
@@ -241,8 +244,9 @@ void main() {
     );
   }
 
-  /// Starts the app as `main()` does, and draws it.
-  Future<void> launch(WidgetTester tester) async {
+  /// Starts the app as `main()` does, and draws it. [clock], when given, is
+  /// the time the app's providers read.
+  Future<void> launch(WidgetTester tester, {DateTime Function()? clock}) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -267,6 +271,7 @@ void main() {
         domainStoreRebuildProvider.overrideWith((ref) async => 0),
         authTokenProvider.overrideWith(_SignedOut.new),
         nudgeNotificationDebounceProvider.overrideWithValue(Duration.zero),
+        if (clock != null) clockProvider.overrideWithValue(clock),
       ],
     );
     openContainer = container;
@@ -349,18 +354,34 @@ void main() {
             parsed,
       ];
 
+  /// Hands clicks to the app as `main()` does, stamped with [clock]'s time:
+  /// the callback `main()` registers reads the machine's clock.
+  Future<void> stampClicksWith(DateTime Function() clock) =>
+      NotificationService.initialize(
+        onNotificationResponse: (response) =>
+            unawaited(handleNotificationResponse(
+          response,
+          service: NotificationService.instance,
+          navigate: appRouter.go,
+          now: clock,
+        )),
+        onBackgroundNotificationResponse: handleBackgroundNotificationResponse,
+      );
+
   /// Makes Daily Planning due from midnight today, and returns the payload of
   /// the notification that fired then, with the snooze time the scheduler put
   /// on the alarms it planned. A button is only there to press on a
   /// notification that has fired.
-  Future<String> firedPlanningNotification(WidgetTester tester) async {
+  Future<String> firedPlanningNotification(
+    WidgetTester tester,
+    DateTime now,
+  ) async {
     await run(
       tester,
       () => container
           .read(focusSessionPlanningSettingsProvider.notifier)
           .setPlanningTime(const TimeOfDay(hour: 0, minute: 0)),
     );
-    final now = DateTime.now();
     final midnight = DateTime(now.year, now.month, now.day);
     return ritualNotificationPayload(
       RitualId.dailyPlanning,
@@ -496,18 +517,23 @@ void main() {
 
   journey('Snooze sets an alarm at now plus the snooze time, and Skip '
       'today takes it back', (tester) async {
+    // Daily Planning is idle from the Evening Shutdown time, and a Snooze
+    // ending then sets no alarm, so this journey runs at a fixed time of day.
+    // Tomorrow's, because the plugin refuses an alarm in the real past.
+    final today = DateTime.now();
+    final before = DateTime(today.year, today.month, today.day + 1, 10);
     center.allowed = true;
-    await launch(tester);
+    await launch(tester, clock: () => before);
+    await stampClicksWith(() => before);
     await run(
       tester,
       () => container
           .read(focusSessionPlanningSettingsProvider.notifier)
           .setDefaultSnoozeDuration(15),
     );
-    final fired = await firedPlanningNotification(tester);
+    final fired = await firedPlanningNotification(tester, before);
     final snoozeId = ritualSnoozeNotificationId(RitualId.dailyPlanning);
 
-    final before = DateTime.now();
     await click(tester, fired, button: kNotificationActionSnooze);
 
     final snoozed = parseRitualNotificationPayload(
