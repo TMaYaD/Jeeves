@@ -1345,8 +1345,6 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     );
   }
 
-  Future<void> deferTask(String id) => _db.todoDao.deferTaskToMaybe(id);
-
   // ---- Task mutations (Step 3 — Scheduled review) ----------------------------
 
   /// Adds [id] to the pending day's plan (same as [selectTask]).
@@ -1362,94 +1360,6 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
 
   // ---- Task Review (Step 2) --------------------------------------------------
 
-  /// "Still relevant" — only available for Stale tasks. Routes through
-  /// [ClarificationService.clarifyToOutcome] so a prior in-session
-  /// resolution (markDone / sendToSomeday / trash) is undone in the same
-  /// write that stamps `last_clarified_at`.
-  Future<void> confirmReviewItemRelevant(String id) async {
-    final idx = state.reviewNav.index;
-    final landed = await _clarification.clarifyToOutcome(
-      id,
-      to: RoutingKind.nextAction,
-      userId: _userId,
-    );
-    if (!landed) return;
-    if (state.reviewNav.index != idx) return;
-    _recordAndAdvance(
-      const ReviewActionRecord(kind: ReviewActionKind.stillRelevant),
-    );
-  }
-
-  /// "Waiting for…" — a legacy bundled helper: it commits the route itself
-  /// via [ClarificationService.clarifyToOutcome], then reads back whatever
-  /// delegates are assigned to the Outcome and advances the cursor. Retained
-  /// because the test suite drives it directly; widget-owned routing commits
-  /// through `ProcessToHandlers` and reports via
-  /// [recordReviewActionAndAdvance] instead.
-  ///
-  /// Routing is intent-only; the Outcome's current Action is on an orthogonal
-  /// axis and is not touched here. The (now-removed) "Waiting for…"
-  /// placeholder for actionless tasks belonged to the user-action axis,
-  /// not the routing axis — the next-action dialog is the user-facing
-  /// path for setting the phrase.
-  Future<void> markReviewItemWaitingFor(String id) async {
-    final idx = state.reviewNav.index;
-    final landed = await _clarification.clarifyToOutcome(
-      id,
-      to: RoutingKind.waitingFor,
-      userId: _userId,
-    );
-    if (!landed) return;
-    if (state.reviewNav.index != idx) return;
-    final tagIds = await _db.tagDao.getPersonTagIdsForTodo(id);
-    if (state.reviewNav.index != idx) return;
-    _recordAndAdvance(ReviewActionRecord(
-      kind: ReviewActionKind.waitingFor,
-      personTagIds: tagIds,
-    ));
-  }
-
-  /// "Mark done" — sets done_at and stamps last_clarified_at.
-  Future<void> markReviewItemDone(String id) async {
-    final idx = state.reviewNav.index;
-    final landed = await _clarification.clarifyToOutcome(
-      id,
-      to: RoutingKind.done,
-      userId: _userId,
-    );
-    if (!landed) return;
-    if (state.reviewNav.index != idx) return;
-    _recordAndAdvance(const ReviewActionRecord(kind: ReviewActionKind.markDone));
-  }
-
-  /// "Send to Someday" — sets intent='maybe' and stamps last_clarified_at.
-  Future<void> deferReviewItemToSomeday(String id) async {
-    final idx = state.reviewNav.index;
-    final landed = await _clarification.clarifyToOutcome(
-      id,
-      to: RoutingKind.maybe,
-      userId: _userId,
-    );
-    if (!landed) return;
-    if (state.reviewNav.index != idx) return;
-    _recordAndAdvance(
-      const ReviewActionRecord(kind: ReviewActionKind.sendToSomeday),
-    );
-  }
-
-  /// "Trash" — sets intent='trash' and stamps last_clarified_at.
-  Future<void> trashReviewItem(String id) async {
-    final idx = state.reviewNav.index;
-    final landed = await _clarification.clarifyToOutcome(
-      id,
-      to: RoutingKind.trash,
-      userId: _userId,
-    );
-    if (!landed) return;
-    if (state.reviewNav.index != idx) return;
-    _recordAndAdvance(const ReviewActionRecord(kind: ReviewActionKind.trash));
-  }
-
   void _recordAndAdvance(ReviewActionRecord record) {
     final index = state.reviewNav.index;
     // An Outcome the cursor leaves behind was walked: the walk counts it.
@@ -1460,10 +1370,8 @@ class FocusSessionPlanningNotifier extends Notifier<FocusSessionPlanningState> {
     );
   }
 
-  /// State-only sibling to the [confirmReviewItemRelevant] /
-  /// [markReviewItem*] family. Used by callsites where the DAO write has
-  /// already happened inside the action widget ([ProcessToHandlers]) and
-  /// only the in-session bookkeeping remains.
+  /// Records the review and advances, after [ProcessToHandlers] has committed
+  /// the route: only the in-session bookkeeping is left.
   void recordReviewActionAndAdvance(ReviewActionRecord record) =>
       _recordAndAdvance(record);
 
