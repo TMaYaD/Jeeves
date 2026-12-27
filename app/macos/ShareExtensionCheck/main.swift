@@ -241,6 +241,16 @@ await check("text with no attachment") {
   expect(queued.subject == nil, "no subject")
 }
 
+await check("several items with only content text") {
+  let queued = try await share([
+    extensionItem([], content: "first"),
+    extensionItem([textProvider("second")], content: "about the second"),
+    extensionItem([], content: "third"),
+  ])
+  expect(queued.text ?? "", "first\nsecond\nthird", "every item's text, in order")
+  expect(queued.subject == nil, "no subject")
+}
+
 await check("several texts") {
   let queued = try await share([
     extensionItem([textProvider("first"), textProvider("second")])

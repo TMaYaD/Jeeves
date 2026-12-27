@@ -33,7 +33,10 @@ enum SharedItemReader {
     _ items: [NSExtensionItem],
     copyingInto directory: URL
   ) async throws -> SharedItem {
+    // What the attachments say, and the same with each item that attached no
+    // text given its content text instead.
     var texts: [String] = []
+    var textsOrContent: [String] = []
     var image: SharedImage?
     var holdsLink = false
     var title: String?
@@ -41,7 +44,9 @@ enum SharedItemReader {
 
     for item in items {
       title = title ?? nonBlank(item.attributedTitle?.string)
-      content = content ?? nonBlank(item.attributedContentText?.string)
+      let itemContent = nonBlank(item.attributedContentText?.string)
+      content = content ?? itemContent
+      let textCountBefore = texts.count
 
       for provider in item.attachments ?? [] {
         if let type = imageType(of: provider) {
@@ -65,16 +70,18 @@ enum SharedItemReader {
           }
         }
       }
+
+      let attached = texts.dropFirst(textCountBefore)
+      textsOrContent += attached.isEmpty ? [itemContent].compactMap { $0 } : Array(attached)
     }
 
     // Beside a link or an image the content text describes it. With neither,
-    // and no text attached, it is the text.
+    // an item with no text attached has it as its text.
     let describes = holdsLink || image != nil
-    var shared = SharedItem(
-      text: nonBlank(texts.joined(separator: "\n")),
+    let shared = SharedItem(
+      text: nonBlank((describes ? texts : textsOrContent).joined(separator: "\n")),
       subject: title ?? (describes ? content : nil),
       image: image)
-    if shared.text == nil && !describes { shared.text = content }
 
     if shared.text == nil && shared.subject == nil && shared.image == nil {
       throw SharedItemError.nothingToAdd
