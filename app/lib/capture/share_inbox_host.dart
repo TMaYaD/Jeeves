@@ -71,7 +71,7 @@ class _ShareInboxHostState extends ConsumerState<ShareInboxHost> {
     super.initState();
     _lifecycleListener = AppLifecycleListener(onResume: _drain);
     _queueWatch = ShareInboxQueueWatch(onQueuedFile: (_) => _drain());
-    _start();
+    _drain();
   }
 
   @override
@@ -81,11 +81,17 @@ class _ShareInboxHostState extends ConsumerState<ShareInboxHost> {
     super.dispose();
   }
 
-  /// Watches the queue folder, then drains it once.
-  ///
-  /// The subscription comes first: a push that lands between the first
-  /// listing of the folder and the subscription is not missed.
-  Future<void> _start() async {
+  /// The watch being set up, so two drains never subscribe twice.
+  Future<void>? _watchStart;
+
+  /// Watches the queue folder, if it is not watched already. Every drain asks,
+  /// so a folder that could not be looked up at start is watched later.
+  Future<void> _watch() => _watchStart ??= _startWatch().whenComplete(() {
+        _watchStart = null;
+      });
+
+  Future<void> _startWatch() async {
+    if (_queueWatch.isWatching) return;
     try {
       final arrivalsDirectory = await (widget.sharedItemsFolderLoader ??
           widget.filesDirectoryLoader)();
@@ -96,10 +102,13 @@ class _ShareInboxHostState extends ConsumerState<ShareInboxHost> {
     } on Object catch (error) {
       debugPrint('share inbox: could not watch the queue: $error');
     }
-    await _drain();
   }
 
+  /// Drains the queue, watching it first: a push that lands between the listing
+  /// of the folder and the subscription is not missed.
   Future<void> _drain() async {
+    if (!mounted) return;
+    await _watch();
     if (!mounted) return;
     try {
       // **A store written by a newer build is not this build's to write

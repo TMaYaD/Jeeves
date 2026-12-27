@@ -155,9 +155,30 @@ void main() {
   );
 
   testWidgets(
-    'an item shared while Jeeves is open appears without a restart',
+    'an item shared while Jeeves is open appears without a restart, even if '
+    'the folder could not be named at start',
     (tester) async {
+      var lookupsToFail = 1;
+      messenger.setMockMethodCallHandler(_sharedItemsChannel, (call) async {
+        if (lookupsToFail-- > 0) throw PlatformException(code: 'unavailable');
+        return sharedFolder.path;
+      });
       await openInbox(tester);
+
+      // Jeeves is left and returned to, which is the next chance to watch.
+      await tester.runAsync(() async {
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+      });
+      await settle(tester);
 
       // Written as the extension writes it: a temporary file, then a rename.
       await tester.runAsync(() async {
