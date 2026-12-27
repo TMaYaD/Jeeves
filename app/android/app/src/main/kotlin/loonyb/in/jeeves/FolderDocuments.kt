@@ -184,25 +184,34 @@ class FolderDocuments(private val tree: DocumentTree) {
      *
      * The old page is found by the id its listing gave, and another program may
      * have moved it since: where ids survive a move, the rename follows it. So
-     * the folder is listed again after that rename, and a page that is not in it
-     * is given its name back where it is now, never deleted, and the write
-     * fails.
+     * the folder is listed again once the new page is in place, and the backup
+     * is deleted only if that listing shows it, under both its id and the
+     * backup name. A document that is not there is never renamed or deleted:
+     * where it now is, the page's name may belong to an unrelated file. When
+     * that listing fails, so does the write, and the next one cleans up.
      *
      * What this leaves open:
      *  - another program takes the page's name during the write, the provider
      *    puts the new document on another name, and either the app stops before
-     *    the undo or that rename also throws, so the document's id is not known.
-     *    Nothing marks that file as ours, so it stays;
-     *  - a page moved by another program keeps the backup name in its new
-     *    folder if the app stops before it is given its name back. It is hidden,
-     *    not deleted;
-     *  - a page another program renames inside its folder during the write,
-     *    where ids survive a rename, cannot be told from the page: the new page
-     *    takes the name and the renamed file is deleted as the backup.
+     *    the undo, or the undo cannot run, or that rename also throws, so the
+     *    document's id is not known. Nothing marks that file as ours, so it
+     *    stays;
+     *  - a page moved between that last listing and the delete is still
+     *    deleted: a delete takes only an id;
+     *  - a page moved by another program before that listing stays hidden under
+     *    the backup name in its new folder. A later write of a page of the same
+     *    name there takes it for its own backup: it deletes it, or puts it back
+     *    as the page when there is none;
+     *  - the rename to the backup name can follow a moved page into a folder
+     *    that already has a backup of that name, left by an interrupted write,
+     *    and a provider that replaces on rename then overwrites it;
+     *  - a page another program renames inside its folder just before it is set
+     *    aside, where ids survive a rename, cannot be told from the page: the
+     *    new page takes the name and the renamed file is deleted as the backup.
      *
      * The page's folder is resolved once. Every name is looked up in its
      * listing, which follows each create, rename and delete made here. It is
-     * listed again after the old page is set aside, and to undo a failed
+     * listed again before the old page is deleted, and to undo a failed
      * replacement.
      *
      * The temporary and backup names do not end in `.md`, so a leftover of
@@ -245,9 +254,6 @@ class FolderDocuments(private val tree: DocumentTree) {
                 if (moved == null || moved.name != backupName) {
                     throw java.io.IOException("could not set the old $name aside")
                 }
-                if (list(parentId).none { it.id == moved.id }) {
-                    throw java.io.IOException("$name was moved away during the write")
-                }
             }
             val replaced = rename(parentId, temporary, name)
             temporaryId = replaced?.id ?: temporary
@@ -259,7 +265,18 @@ class FolderDocuments(private val tree: DocumentTree) {
             throw failure
         }
         // The new page is in place: the backup is not needed any more.
-        if (old != null) deleteChild(parentId, backupName)
+        setAsideId?.let { deleteBackup(parentId, backupName, it) }
+    }
+
+    /**
+     * Delete the old page, set aside as [backupName] with [setAsideId], if it
+     * is still that in [parentId]. Another program may have moved or renamed it,
+     * so it is looked for in a fresh listing and otherwise left alone.
+     */
+    private fun deleteBackup(parentId: String, backupName: String, setAsideId: String) {
+        val backup = list(parentId)
+            .firstOrNull { it.id == setAsideId && it.name == backupName } ?: return
+        delete(parentId, backup)
     }
 
     /**
@@ -283,19 +300,6 @@ class FolderDocuments(private val tree: DocumentTree) {
         } catch (error: Exception) {
             // Nothing is known, so nothing is touched: the next write recovers.
             return
-        }
-
-        // A document that was set aside and is not here was moved by another
-        // program before the rename. It gets its name back where it is. This
-        // comes before [putBack], which deletes a backup when the page's name is
-        // taken. The rename goes straight to the provider: the document is not
-        // this folder's to list.
-        if (setAsideId != null && children.none { it.id == setAsideId }) {
-            try {
-                tree.rename(setAsideId, name)
-            } catch (error: Exception) {
-                // It stays where it is, under the backup name.
-            }
         }
 
         val old = children.firstOrNull {

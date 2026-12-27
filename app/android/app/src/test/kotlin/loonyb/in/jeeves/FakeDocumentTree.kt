@@ -81,7 +81,7 @@ class FakeDocumentTree : DocumentTree {
     var displayNamesToWithhold = 0
 
     /** Runs once, as another program would, just before the next listing. */
-    private var beforeNextListing: (() -> Unit)? = null
+    var beforeNextListing: (() -> Unit)? = null
 
     /** The calls of `create`, `write`, `rename` and `delete`. */
     var mutationCount = 0

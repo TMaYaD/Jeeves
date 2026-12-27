@@ -1,6 +1,7 @@
 package loonyb.`in`.jeeves
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.IOException
@@ -170,8 +171,8 @@ class FolderDocumentsWriteCostTest {
 
         assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
 
-        assertEquals(movedId, tree.idOf("Archive/page.md"))
-        assertEquals("A", tree.read("Archive/page.md"))
+        assertEquals(movedId, tree.idOf("Archive/page.md.jeeves-bak"))
+        assertEquals("A", tree.read("Archive/page.md.jeeves-bak"))
         assertEquals("from a syncer", tree.read(PAGE))
         assertEquals(listOf("page.md"), tree.names(FOLDER))
     }
@@ -191,8 +192,8 @@ class FolderDocumentsWriteCostTest {
 
         assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
 
-        assertEquals(movedId, tree.idOf("Archive/page.md"))
-        assertEquals("A", tree.read("Archive/page.md"))
+        assertEquals(movedId, tree.idOf("Archive/page.md.jeeves-bak"))
+        assertEquals("A", tree.read("Archive/page.md.jeeves-bak"))
         assertEquals("from a syncer", tree.read(PAGE))
         assertEquals(listOf("page.md"), tree.names(FOLDER))
     }
@@ -211,11 +212,12 @@ class FolderDocumentsWriteCostTest {
         }
         val movedId = tree.idOf(PAGE)
 
-        assertThrows(Exception::class.java) { FolderDocuments(tree).writePage("B") }
+        FolderDocuments(tree).writePage("B")
 
-        assertEquals(movedId, tree.idOf("Archive/page.md"))
-        assertEquals("A", tree.read("Archive/page.md"))
-        assertEquals(listOf("other.md", "page.md"), tree.names("Archive"))
+        assertEquals(movedId, tree.idOf("Archive/page.md.jeeves-bak"))
+        assertEquals("A", tree.read("Archive/page.md.jeeves-bak"))
+        assertEquals(listOf("other.md", "page.md.jeeves-bak"), tree.names("Archive"))
+        assertEquals("B", tree.read(PAGE))
     }
 
     /** A page about to be moved to another folder, just before it is set aside. */
@@ -230,24 +232,118 @@ class FolderDocumentsWriteCostTest {
         }
 
     @Test
-    fun `a page moved just before it is set aside keeps its name, and the write fails`() {
+    fun `a page moved just before it is set aside is not deleted`() {
         for ((ruleName, rule) in READY_MADE_RULES) {
             for (replaced in listOf(false, true)) {
                 val context = "$ruleName, a new page put on the name: $replaced"
                 val tree = treeWithPageAboutToMove(rule, replaced)
                 val movedId = tree.idOf(PAGE)
 
-                assertThrows(context, IOException::class.java) {
+                // A page put on the name is kept, and fails the write, unless
+                // the provider writes over it.
+                val kept = replaced && ruleName != "replaces"
+                if (kept) {
+                    assertThrows(context, IOException::class.java) {
+                        FolderDocuments(tree).writePage("B")
+                    }
+                } else {
                     FolderDocuments(tree).writePage("B")
                 }
 
-                assertEquals(context, movedId, tree.idOf("Archive/page.md"))
-                assertEquals(context, "A", tree.read("Archive/page.md"))
-                assertEquals(context, listOf("other.md", "page.md"), tree.names("Archive"))
-                val left = if (replaced) listOf("page.md") else emptyList()
-                assertEquals(context, left, tree.names(FOLDER))
-                if (replaced) assertEquals(context, "from a syncer", tree.read(PAGE))
+                val movedPath = "Archive/page.md.jeeves-bak"
+                assertEquals(context, movedId, tree.idOf(movedPath))
+                assertEquals(context, "A", tree.read(movedPath))
+                assertEquals(
+                    context,
+                    listOf("other.md", "page.md.jeeves-bak"),
+                    tree.names("Archive"),
+                )
+                assertEquals(context, listOf("page.md"), tree.names(FOLDER))
+                assertEquals(context, if (kept) "from a syncer" else "B", tree.read(PAGE))
             }
+        }
+    }
+
+    @Test
+    fun `a page moved into a folder with a page of that name leaves both as they were`() {
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            val tree = treeWithPage(rule).apply {
+                put("Archive/page.md", "another page")
+                keepsIdOnRename = true
+                beforeNextRename = { moveDirectly(PAGE, "Archive/moved.md") }
+            }
+            val movedId = tree.idOf(PAGE)
+
+            FolderDocuments(tree).writePage("B")
+
+            assertEquals(ruleName, "another page", tree.read("Archive/page.md"))
+            assertEquals(ruleName, movedId, tree.idOf("Archive/page.md.jeeves-bak"))
+            assertEquals(ruleName, "A", tree.read("Archive/page.md.jeeves-bak"))
+            assertEquals(ruleName, "B", tree.read(PAGE))
+        }
+    }
+
+    /** A page set aside, and then moved by [to] during the last rename. */
+    private fun treeWithBackupAboutToMove(rule: RenameRule, to: String) =
+        treeWithPage(rule).apply {
+            put("Archive/other.md", "x")
+            keepsIdOnRename = true
+            beforeNextRename = {
+                beforeNextRename = { moveDirectly("$PAGE.jeeves-bak", to) }
+            }
+        }
+
+    @Test
+    fun `a page moved during the last rename is not deleted`() {
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            val movedPath = "Archive/page.md.jeeves-bak"
+            val tree = treeWithBackupAboutToMove(rule, movedPath)
+            val movedId = tree.idOf(PAGE)
+
+            FolderDocuments(tree).writePage("B")
+
+            assertEquals(ruleName, movedId, tree.idOf(movedPath))
+            assertEquals(ruleName, "A", tree.read(movedPath))
+            assertEquals(ruleName, listOf("page.md"), tree.names(FOLDER))
+            assertEquals(ruleName, "B", tree.read(PAGE))
+        }
+    }
+
+    @Test
+    fun `a backup renamed inside its folder during the last rename is kept`() {
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            val tree = treeWithBackupAboutToMove(rule, "$FOLDER/kept.md")
+
+            FolderDocuments(tree).writePage("B")
+
+            assertEquals(ruleName, listOf("kept.md", "page.md"), tree.names(FOLDER))
+            assertEquals(ruleName, "A", tree.read("$FOLDER/kept.md"))
+            assertEquals(ruleName, "B", tree.read(PAGE))
+        }
+    }
+
+    @Test
+    fun `a listing that fails after the last rename fails the write and loses nothing`() {
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            val failure = IllegalStateException("no listing")
+            val tree = treeWithPage(rule)
+            tree.beforeNextRename = {
+                tree.beforeNextRename = { tree.beforeNextListing = { throw failure } }
+            }
+            val documents = FolderDocuments(tree)
+
+            val error = assertThrows(ruleName, IllegalStateException::class.java) {
+                documents.writePage("B")
+            }
+
+            assertSame(ruleName, failure, error)
+            assertEquals(ruleName, "B", tree.read(PAGE))
+            assertEquals(ruleName, "A", tree.read("$PAGE.jeeves-bak"))
+
+            documents.writePage("C")
+
+            assertEquals(ruleName, listOf("page.md"), tree.names(FOLDER))
+            assertEquals(ruleName, "C", tree.read(PAGE))
         }
     }
 
