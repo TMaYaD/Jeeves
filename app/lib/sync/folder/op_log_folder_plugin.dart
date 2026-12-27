@@ -50,6 +50,7 @@ class OpLogFolderPlugin implements SyncPlugin {
     this.rollBytes = segmentRollBytes,
     this.rollAge = segmentRollAge,
     this.scanInterval,
+    this.onPassFinished,
   });
 
   final SyncDatabase database;
@@ -64,6 +65,11 @@ class OpLogFolderPlugin implements SyncPlugin {
   /// How often to look for other devices' changes while attached; null for never
   /// (a test drives [scan] itself, and the app's own schedule may too).
   final Duration? scanInterval;
+
+  /// Told after each pass — what was waiting written, then the peers read —
+  /// whether the folder could be used for it, and after a delivery that could
+  /// not be written. Never told once the plugin is stopped.
+  final void Function(bool folderUsable)? onPassFinished;
 
   @override
   String get id => opLogFolderPluginId;
@@ -146,8 +152,7 @@ class OpLogFolderPlugin implements SyncPlugin {
       // while this device is starting, and a signed-in device writes nothing.
       await _refuseIfIneligible();
       await _writer.enqueueSnapshotOnce(_host.uploadSnapshot);
-      await _writer.appendPending();
-      await _scanPeers();
+      await _runPass();
     });
     // Turned off during the first pass: stop() had no timer to cancel then, so
     // none is armed now.
@@ -189,6 +194,9 @@ class OpLogFolderPlugin implements SyncPlugin {
     _stopped = true;
     _timer?.cancel();
     _timer = null;
+    // A stalled folder check is not worth holding Turn Off for: it only reads.
+    final folderCheck = _folderCheck;
+    if (folderCheck != null && !folderCheck.isCompleted) folderCheck.complete(false);
     await _serial;
   }
 
@@ -196,10 +204,47 @@ class OpLogFolderPlugin implements SyncPlugin {
   Future<void> scan() => _locked(() async {
         if (_stopped) return;
         await _refuseIfIneligible();
-        await _writer.appendPending();
-        await _scanPeers();
+        await _runPass();
         await _watchedFolder.recheckSizelessPaths(_mayProceed);
       });
+
+  /// Write what is waiting, then read the peers, and report whether the folder
+  /// could be used for both.
+  Future<void> _runPass() async {
+    var folderUsable = false;
+    try {
+      await _writer.appendPending();
+      await _scanPeers();
+      // Stopped or no longer eligible: nothing more is asked of the folder.
+      folderUsable = !_reader.lastScanFailed && await _mayProceed() && await _folderIsThere();
+    } finally {
+      if (!_stopped) onPassFinished?.call(folderUsable);
+    }
+  }
+
+  /// The folder check under way, so that [stop] need not wait for the storage.
+  Completer<bool>? _folderCheck;
+
+  /// [_listsOps], answered false as soon as the plugin is stopped.
+  Future<bool> _folderIsThere() {
+    if (_stopped) return Future.value(false);
+    final check = _folderCheck = Completer<bool>();
+    unawaited(_listsOps().then((listed) {
+      if (!check.isCompleted) check.complete(listed);
+    }));
+    return check.future;
+  }
+
+  /// Whether the folder still holds what setting it up put there. A folder that is
+  /// not really there can answer every call with nothing instead of an error.
+  Future<bool> _listsOps() async {
+    try {
+      return (await folder.listDirectories('')).contains(opsDirectoryName);
+    } on Object catch (error) {
+      debugPrint('op-log folder: listing the folder failed — $error');
+      return false;
+    }
+  }
 
   bool _scanRunning = false;
   bool _scanWaiting = false;
@@ -278,6 +323,7 @@ class OpLogFolderPlugin implements SyncPlugin {
       } on Object catch (error) {
         // The queue is the durable hand-off; the next scan appends it.
         debugPrint('op-log folder: append failed — $error');
+        if (!_stopped) onPassFinished?.call(false);
       }
       await _emitHealth();
     });

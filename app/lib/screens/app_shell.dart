@@ -632,6 +632,11 @@ class SyncIndicator extends StatelessWidget {
           syncHealthWorthKnowingTooltip,
         ),
       SyncStatus.error => (Icons.cloud_off, const Color(0xFFDC2626), 'Sync error'),
+      SyncStatus.syncingThroughFolder => (
+          Icons.folder_shared,
+          const Color(0xFF16A34A),
+          'Syncing through a folder',
+        ),
       null => (Icons.cloud_off_outlined, const Color(0xFF9CA3AF), 'Local only'),
     };
 

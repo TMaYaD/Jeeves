@@ -511,24 +511,23 @@ report: any unresolved integrity alarm, or any unreleased refusal whose reason i
 not self-healing. **A device with nothing to report has no entry point at all.**
 There is deliberately no permanent way into this screen from Settings or the
 drawer, and that is a decision rather than an omission: a standing way to check on
-a subsystem that is working is a standing invitation to worry about it, and the
-second presentation of sync state is exactly where the last untruth lived (the
-deleted Settings tile that read "Sync active" on a device syncing nothing). A
-device whose only condition is a wrap in flight also has no entry point — that is
-not an event.
+a subsystem that is working is a standing invitation to worry about it. A device
+whose only condition is a wrap in flight also has no entry point — that is not an
+event.
 
-**An error** — the indicator is red if and only if an *actionable* alarm stands:
-four of eighteen kinds, the ones where something of the user's is stuck or lost.
-Fourteen kinds and every refusal report instead. Across the device's two
-Workspaces the worst *undecided* news wins, so a calm Workspace beside one holding
-an actionable alarm still renders red.
+**An error** — the indicator is red if and only if something of the user's is
+stuck or lost: an *actionable* alarm stands, or the folder this device syncs
+through cannot be used. Every other alarm kind and every refusal report instead.
+Across the device's two Workspaces the worst *undecided* news wins, so a calm
+Workspace beside one holding an actionable alarm still renders red.
 
 **Worth knowing** — the calm state between them: amber `#F59E0B` with
 `Icons.cloud_done_outlined`, against healthy's green `#16A34A` with the filled
 `Icons.cloud_done`. **Both glyph and tone differ, because colour alone is not an
 accessible difference** — amber against green can collapse under deuteranopia at
 20px, and the outlined-versus-filled shape reads with no colour at all. Tooltip:
-*A few things worth knowing*.
+*A few things worth knowing*. A device syncing through a folder rests on
+`Icons.folder_shared` in the same green, tooltip *Syncing through a folder*.
 
 A resolution in flight is the blue Syncing indicator plus a row-level progress bar,
 never amber.

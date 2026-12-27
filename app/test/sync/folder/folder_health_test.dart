@@ -20,6 +20,7 @@ import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/folder/folder_health.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
+import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/outbox_refusals.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_health_detail.dart';
@@ -60,13 +61,19 @@ void main() {
   late ProviderContainer container;
   late _RecordedSelects selects;
 
+  /// The app's providers over [database], with folder sync in the run state
+  /// [runState] reports.
+  ProviderContainer containerWith(Stream<FolderSyncRunState> Function() runState) =>
+      ProviderContainer(overrides: [
+        syncDatabaseProvider.overrideWith((ref) async => database),
+        folderPlatformProvider.overrideWithValue(_AvailablePlatform()),
+        folderSyncRunStateProvider.overrideWith((ref) => runState()),
+      ]);
+
   setUp(() {
     selects = _RecordedSelects();
     database = SyncDatabase(NativeDatabase.memory().interceptWith(selects));
-    container = ProviderContainer(overrides: [
-      syncDatabaseProvider.overrideWith((ref) async => database),
-      folderPlatformProvider.overrideWithValue(_AvailablePlatform()),
-    ]);
+    container = containerWith(() => Stream.value(FolderSyncRunState.running));
   });
 
   tearDown(() async {
@@ -158,10 +165,17 @@ void main() {
     expect(await conditions((_) => true), isEmpty);
   });
 
-  test('a folder with nothing wrong says synced', () async {
+  test('a folder with nothing wrong says it is syncing through a folder', () async {
     await bindFolder();
-    final result = await indication(SyncStatus.synced);
+    final result = await indication(SyncStatus.syncingThroughFolder);
     expect(result.hasSomethingToReport, isFalse);
+  });
+
+  test('a run state that cannot be had is an error', () async {
+    container.dispose();
+    container = containerWith(() => Stream.error(StateError('no controller')));
+    await bindFolder();
+    await indication(SyncStatus.error);
   });
 
   test('a rolled-back segment makes the indicator an error, and the screen has a row for it',
@@ -202,7 +216,7 @@ void main() {
             lastDetectedAt: DateTime.utc(2026, 12, 1),
           ),
         );
-    await indication(SyncStatus.synced);
+    await indication(SyncStatus.syncingThroughFolder);
   });
 
   test('changes too large for the folder show as a row, not only as an indicator', () async {

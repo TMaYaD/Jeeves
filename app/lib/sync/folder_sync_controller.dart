@@ -27,6 +27,21 @@ typedef SegmentFolderOpener = SegmentFolder Function(String location);
 /// How often an attached plugin looks for other devices' changes.
 const Duration folderScanInterval = Duration(seconds: 30);
 
+/// Whether folder sync is working on this device. Held in memory only.
+enum FolderSyncRunState {
+  /// Folder sync is off, or nothing has tried to start it yet.
+  notRunning,
+
+  /// A plugin is being attached, and the last attempt had not failed.
+  starting,
+
+  /// The last pass could write and read the folder.
+  running,
+
+  /// Folder sync is on, and its last attempt to use the folder did not work.
+  failing,
+}
+
 class FolderSyncSummary {
   const FolderSyncSummary({
     required this.folderId,
@@ -133,6 +148,7 @@ class FolderSyncController {
         // The binding is saved and stays on; the next foreground or timer tick
         // attaches it again, with the cursor and queued records kept.
         _attachNeedsRetry = true;
+        _setRunState(FolderSyncRunState.failing);
         rethrow;
       } finally {
         onBindingChanged?.call();
@@ -145,23 +161,29 @@ class FolderSyncController {
   /// has the binding turned off instead, and its cursor forgotten.
   Future<void> resume() async {
     await _inLifecycle(() async {
-      final binding = await activeBinding();
-      if (binding == null) {
-        await _forgetCursor();
-        return;
-      }
-      if (!await isEligible()) {
-        await _turnOffBinding(binding);
-        return;
-      }
       try {
-        await _attach(binding.folderId, openFolder(binding.folderLocation));
-        _attachNeedsRetry = false;
+        final binding = await activeBinding();
+        if (binding == null) {
+          _setRunState(FolderSyncRunState.notRunning);
+          await _forgetCursor();
+          return;
+        }
+        if (!await isEligible()) {
+          await _turnOffBinding(binding);
+          return;
+        }
+        try {
+          await _attach(binding.folderId, openFolder(binding.folderLocation));
+          _attachNeedsRetry = false;
+        } on Object {
+          // The folder was not usable (a card out, a syncer not yet mounted).
+          // The binding, the cursor and the queued records are all kept; the
+          // next foreground or timer tick tries again.
+          _attachNeedsRetry = true;
+          rethrow;
+        }
       } on Object {
-        // The folder was not usable (a card out, a syncer not yet mounted). The
-        // binding, the cursor and the queued records are all kept; the next
-        // foreground or timer tick tries again.
-        _attachNeedsRetry = true;
+        _setRunState(FolderSyncRunState.failing);
         rethrow;
       }
     });
@@ -209,6 +231,29 @@ class FolderSyncController {
 
   OpLogFolderPlugin? _plugin;
 
+  FolderSyncRunState _runState = FolderSyncRunState.notRunning;
+  final StreamController<FolderSyncRunState> _runStateChanges =
+      StreamController<FolderSyncRunState>.broadcast();
+
+  FolderSyncRunState get runState => _runState;
+
+  /// The current [runState] on listen, then each change.
+  Stream<FolderSyncRunState> watchRunState() => Stream.multi((listener) {
+        // No await between the two, so no change can fall between them.
+        listener.add(_runState);
+        final changes = _runStateChanges.stream.listen(listener.add);
+        listener.onCancel = changes.cancel;
+      });
+
+  void _setRunState(FolderSyncRunState next) {
+    if (next == _runState) return;
+    _runState = next;
+    _runStateChanges.add(next);
+  }
+
+  void _applyPass(bool folderUsable) =>
+      _setRunState(folderUsable ? FolderSyncRunState.running : FolderSyncRunState.failing);
+
   /// Turn on, resume and turn off run one at a time. Two attaches at once must not
   /// take each other's registration away, and a turn-off must not slip between a
   /// resume reading the binding and its attach recording a cursor.
@@ -225,13 +270,18 @@ class FolderSyncController {
   OpLogFolderPlugin? _starting;
 
   Future<void> _attach(String folderId, SegmentFolder folder) async {
+    // A retry after a failure says nothing until it knows: the failure stands.
+    if (_runState != FolderSyncRunState.failing) _setRunState(FolderSyncRunState.starting);
     // A plugin still attached from an earlier attempt is stopped first, so the
     // host's registration and `_plugin` always name the same one.
     if (_plugin != null) {
       _plugin = null;
       await host.detach(opLogFolderPluginId);
     }
-    final plugin = OpLogFolderPlugin(
+    // What the plugin reported while starting, applied once it is attached.
+    bool? startPassUsable;
+    late final OpLogFolderPlugin plugin;
+    plugin = OpLogFolderPlugin(
       database: database,
       folder: folder,
       keyStore: keyStore,
@@ -239,6 +289,14 @@ class FolderSyncController {
       isEligible: isEligible,
       nowMs: nowMs,
       scanInterval: folderScanInterval,
+      onPassFinished: (folderUsable) {
+        // A report from a plugin that is no longer current is ignored.
+        if (identical(plugin, _plugin)) {
+          _applyPass(folderUsable);
+        } else if (identical(plugin, _starting)) {
+          startPassUsable = folderUsable;
+        }
+      },
     );
     _starting = plugin;
     try {
@@ -258,6 +316,9 @@ class FolderSyncController {
       _starting = null;
     }
     _plugin = plugin;
+    final reported = startPassUsable;
+    // Nothing was reported if sync was turned off while starting.
+    if (reported != null) _applyPass(reported);
   }
 
   Future<FolderSyncSummary?> summary() async {
@@ -295,6 +356,7 @@ class FolderSyncController {
     return _inLifecycle(() async {
       final binding = await activeBinding();
       if (binding == null) {
+        _setRunState(FolderSyncRunState.notRunning);
         await _forgetCursor();
         return;
       }
@@ -309,6 +371,7 @@ class FolderSyncController {
 
   Future<void> _turnOffBinding(FolderSyncBindingRow binding) async {
     _plugin = null;
+    _setRunState(FolderSyncRunState.notRunning);
     _attachNeedsRetry = false;
     await host.detach(opLogFolderPluginId);
     // The binding goes off first and the cursor is forgotten second. Stopping
@@ -321,6 +384,7 @@ class FolderSyncController {
       // The folder is still on with its plugin stopped: the next foreground or
       // timer tick attaches it again.
       _attachNeedsRetry = true;
+      _setRunState(FolderSyncRunState.failing);
       rethrow;
     }
     try {

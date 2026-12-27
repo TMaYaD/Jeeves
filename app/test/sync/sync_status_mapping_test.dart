@@ -13,9 +13,12 @@
 /// while asserting something else.
 library;
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/providers/sync_status_provider.dart';
+import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/sync_health.dart';
 
@@ -241,6 +244,50 @@ void main() {
         indicationOf(EnrolmentState.notEnrolled, [handled]).status,
         SyncStatus.localOnly,
       );
+    });
+  });
+
+  group('through a folder', () {
+    SyncIndication indicationFor(FolderSyncRunState runState, List<SyncHealth> health) =>
+        folderSyncIndicationFor(runState: runState, health: health);
+
+    SyncStatus statusFor(FolderSyncRunState runState, SyncHealth health) =>
+        indicationFor(runState, [health]).status;
+
+    test('a folder that cannot be used is an error, and so is an actionable alarm', () {
+      expect(statusFor(FolderSyncRunState.failing, clean), SyncStatus.error);
+      expect(statusFor(FolderSyncRunState.running, accused), SyncStatus.error);
+      expect(statusFor(FolderSyncRunState.starting, accused), SyncStatus.error);
+    });
+
+    test('until it is running it is connecting', () {
+      expect(statusFor(FolderSyncRunState.starting, clean), SyncStatus.connecting);
+      expect(statusFor(FolderSyncRunState.notRunning, clean), SyncStatus.connecting);
+      // A queue behind a plugin that is not running is not moving.
+      expect(statusFor(FolderSyncRunState.starting, busy), SyncStatus.connecting);
+    });
+
+    test('running, it says syncing, worth knowing, or syncing through a folder', () {
+      expect(statusFor(FolderSyncRunState.running, busy), SyncStatus.syncing);
+      expect(statusFor(FolderSyncRunState.running, handled), SyncStatus.worthKnowing);
+      expect(statusFor(FolderSyncRunState.running, clean), SyncStatus.syncingThroughFolder);
+    });
+
+    test('a failing folder still has its refusals to open', () {
+      final indication = indicationFor(FolderSyncRunState.failing, [refusing]);
+      expect(indication.status, SyncStatus.error);
+      expect(indication.hasSomethingToReport, isTrue);
+    });
+
+    testWidgets('syncing through a folder has its own glyph and tooltip', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: SyncIndicator(
+          indication: (status: SyncStatus.syncingThroughFolder, hasSomethingToReport: false),
+        ),
+      ));
+
+      expect(find.byIcon(Icons.folder_shared), findsOneWidget);
+      expect(find.byTooltip('Syncing through a folder'), findsOneWidget);
     });
   });
 }
