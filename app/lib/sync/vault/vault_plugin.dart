@@ -409,21 +409,7 @@ class VaultPlugin implements SyncPlugin {
             // holds says the same thing. It stays.
             continue;
           }
-          // The copy is removed only if it still holds what was read: a
-          // syncer that replaced it while the vault was reading put a
-          // revision there that nobody has read.
-          final String? current;
-          try {
-            current = await _folder.read(extra.path);
-          } on Object catch (error) {
-            debugPrint('vault: ${extra.path} not read: $error');
-            continue;
-          }
-          if (current != extra.text) {
-            debugPrint('vault: ${extra.path} changed: not removed');
-            continue;
-          }
-          // Nor while the copy that is kept is not what was read at its path:
+          // Not while the copy that is kept is not what was read at its path:
           // this one may then be the only copy of the page left.
           final kept = copies.firstWhere((copy) => copy.path == held);
           final String? keptNow;
@@ -435,6 +421,23 @@ class VaultPlugin implements SyncPlugin {
           }
           if (keptNow != kept.text) {
             debugPrint('vault: ${kept.path} changed: ${extra.path} not removed');
+            continue;
+          }
+          // The copy is removed only if it still holds what was read: a
+          // syncer that replaced it while the vault was reading put a
+          // revision there that nobody has read. This check is the last step
+          // before the removal, because that revision would be lost. The
+          // folder cannot remove conditionally, so a change to either copy
+          // after its check is not seen.
+          final String? current;
+          try {
+            current = await _folder.read(extra.path);
+          } on Object catch (error) {
+            debugPrint('vault: ${extra.path} not read: $error');
+            continue;
+          }
+          if (current != extra.text) {
+            debugPrint('vault: ${extra.path} changed: not removed');
             continue;
           }
           try {
@@ -488,6 +491,14 @@ class VaultPlugin implements SyncPlugin {
         debugPrint('vault: $namedPath not read: $error');
         return null;
       }
+    }
+    // The scan's read may have found a file that has since left this path, and
+    // a name it no longer has is not taken.
+    try {
+      if (await _folder.read(moved.path) != moved.text) return null;
+    } on Object catch (error) {
+      debugPrint('vault: ${moved.path} not read: $error');
+      return null;
     }
     final stem = _stemOf(moved.path);
     try {

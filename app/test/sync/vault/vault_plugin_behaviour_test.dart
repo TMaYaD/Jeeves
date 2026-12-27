@@ -219,6 +219,9 @@ class _InterruptingFolder implements VaultFolder {
   String? path;
   void Function()? afterNextRead;
 
+  /// Whether only a read that looks at the folder again counts as the next one.
+  bool freshReadsOnly = false;
+
   @override
   Future<List<String>> listMarkdownFiles(String subfolder) =>
       inner.listMarkdownFiles(subfolder);
@@ -227,7 +230,7 @@ class _InterruptingFolder implements VaultFolder {
   Future<String?> read(String relativePath,
       {bool allowRememberedId = false}) async {
     final text = await inner.read(relativePath);
-    if (relativePath == path) {
+    if (relativePath == path && !(freshReadsOnly && allowRememberedId)) {
       final action = afterNextRead;
       afterNextRead = null;
       action?.call();
@@ -404,6 +407,69 @@ void main() {
     await plugin.rescan();
 
     expect(await folder.read(copyPath), page);
+  });
+
+  test('a duplicate that changes while the kept copy is read is not removed',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _InterruptingFolder(DirectoryVaultFolder(directory))
+      ..freshReadsOnly = true;
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final path = (await folder.listMarkdownFiles('Outcomes')).single;
+    final page = (await folder.read(path))!;
+    // Sorts after the page, so the page is the copy the vault keeps.
+    final copyPath = path.replaceFirst('.md', '~copy.md');
+    await folder.writeAtomically(copyPath, page);
+    final later = page.replaceFirst('title: Plan', 'title: Later');
+    folder.path = path;
+    folder.afterNextRead =
+        () => File('${directory.path}/$copyPath').writeAsStringSync(later);
+
+    await plugin.rescan();
+
+    expect(folder.afterNextRead, isNull, reason: 'the kept copy was read again');
+    expect(await folder.read(copyPath), later);
+  });
+
+  test('a rename is not taken from a file that left before it was read',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final path = (await folder.listMarkdownFiles('Outcomes')).single;
+    final page = (await folder.read(path))!;
+    // The page is gone, and the file listed under another name holds something
+    // else by the time it is read: only its remembered id still gets the page.
+    await folder.remove(path);
+    const otherPath = 'Outcomes/by-hand.md';
+    folder.moved[otherPath] = page;
+    await folder.writeAtomically(otherPath, 'notes');
+
+    await plugin.rescan();
+
+    expect(await folder.read(path), isNotNull,
+        reason: 'the page was not written back under its recorded name');
+    expect(await folder.read(otherPath), 'notes');
   });
 
   // The copy kept is read afresh before a duplicate at another path is removed.
