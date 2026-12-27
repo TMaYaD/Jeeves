@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
  *   read({tree, path, offset, maxBytes}) -> ByteArray
  *   readAll({tree, path}) -> ByteArray?             null if it does not exist
  *   append({tree, path, bytes}) -> null             creates the file if needed
- *   createIfAbsent({tree, path, bytes}) -> Boolean  false if it exists; a failed write leaves nothing
+ *   createIfAbsent({tree, path, bytes}) -> Boolean  false if it exists; a failed write is cleaned up best-effort
  *   writeAtomically({tree, path, bytes}) -> null    replaces the file
  *   remove({tree, path}) -> null                    deletes the file, if it is there
  *

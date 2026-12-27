@@ -36,8 +36,9 @@ abstract class SegmentFolder {
   Future<void> append(String path, Uint8List bytes);
 
   /// Create [path] with [bytes] unless it already exists. Returns whether it was
-  /// created. If the write fails, nothing is left at [path] and the error is
-  /// rethrown.
+  /// created. If the write fails, the error is rethrown and the file is removed
+  /// on a best-effort basis: a removal that fails leaves the empty or partial
+  /// file behind, and the next call then finds it and returns false.
   Future<bool> createIfAbsent(String path, Uint8List bytes);
 }
 

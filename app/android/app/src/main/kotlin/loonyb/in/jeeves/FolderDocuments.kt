@@ -53,10 +53,11 @@ class FolderDocuments(private val tree: DocumentTree) {
     /**
      * Create the file at [path] with [bytes], unless it is already there.
      *
-     * A write that fails leaves nothing under the name: the document is
-     * removed before the failure is reported, so the next setup finds the name
-     * free and creates the file again. A file left empty or half-written
-     * would be read as whole by the next setup, and would refuse the folder.
+     * When the write fails, the document is removed before the failure is
+     * reported, so the next setup normally finds the name free and creates
+     * the file again. The removal is best-effort: a provider that refuses it
+     * keeps the document, and the next setup then reads the empty or
+     * half-written file as whole and refuses the folder.
      */
     fun createIfAbsent(path: String, bytes: ByteArray): Boolean {
         if (documentIdOf(path) != null) return false
