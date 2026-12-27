@@ -53,6 +53,9 @@ class FakeDocumentTree : DocumentTree {
             mutationCount = 0
         }
 
+    /** Whether a renamed document keeps its id, as some providers' do. */
+    var keepsIdOnRename = false
+
     /** Runs once, as another program would, just before the next rename. */
     var beforeNextRename: (() -> Unit)? = null
 
@@ -215,6 +218,10 @@ class FakeDocumentTree : DocumentTree {
     }
 
     private fun move(documentId: String, newName: String): String {
+        if (keepsIdOnRename) {
+            node(documentId).name = newName
+            return documentId
+        }
         val node = nodes.remove(documentId)!!
         node.name = newName
         return add(node)
@@ -240,6 +247,11 @@ class FakeDocumentTree : DocumentTree {
         /** A taken name gets a suffix, as Android's own provider does. */
         val collides: RenameRule = { _, newName, isTaken ->
             if (isTaken) RenameOutcome.LandsSuffixed else RenameOutcome.Lands
+        }
+
+        /** A free name is taken on; renaming onto a taken one throws [exception]. */
+        fun throwsTaken(exception: Exception): RenameRule = { _, _, isTaken ->
+            if (isTaken) RenameOutcome.Throws(exception) else RenameOutcome.Lands
         }
 
         /** A taken name is refused. */

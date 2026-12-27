@@ -45,12 +45,12 @@ class FolderDocumentsWriteCostTest {
         documentIdForRead(PAGE)?.let(tree::contentOf)
 
     @Test
-    fun `replacing a page whose rename lands on its name lists each folder once`() {
+    fun `replacing a page whose rename lands on its name lists its folder twice`() {
         val tree = treeWithPage(FakeDocumentTree.replaces)
 
         FolderDocuments(tree).writePage("B")
 
-        assertListings(tree, root = 1, folder = 1)
+        assertListings(tree, root = 1, folder = 2)
         assertEquals("B", tree.read(PAGE))
     }
 
@@ -105,7 +105,7 @@ class FolderDocumentsWriteCostTest {
     }
 
     @Test
-    fun `a page that arrives during the write is replaced, with nothing left over`() {
+    fun `a page that arrives during the write is kept, unless the provider writes over it`() {
         for ((ruleName, rule) in READY_MADE_RULES) {
             val tree = FakeDocumentTree().apply {
                 put("$FOLDER/other.md", "x")
@@ -113,10 +113,19 @@ class FolderDocumentsWriteCostTest {
                 beforeNextRename = { put(PAGE, "from a syncer") }
             }
 
-            FolderDocuments(tree).writePage("B")
+            // A provider whose rename replaces the file cannot be stopped from
+            // doing so; with any other, the write fails and is owed.
+            if (ruleName == "replaces") {
+                FolderDocuments(tree).writePage("B")
+            } else {
+                assertThrows(ruleName, IOException::class.java) {
+                    FolderDocuments(tree).writePage("B")
+                }
+            }
 
             assertEquals(ruleName, listOf("other.md", "page.md"), tree.names(FOLDER))
-            assertEquals(ruleName, "B", tree.read(PAGE))
+            val kept = if (ruleName == "replaces") "B" else "from a syncer"
+            assertEquals(ruleName, kept, tree.read(PAGE))
         }
     }
 
@@ -126,6 +135,7 @@ class FolderDocumentsWriteCostTest {
         val tree = FakeDocumentTree().apply {
             put(PAGE, "A")
             put("Archive/other.md", "x")
+            keepsIdOnRename = true
             renameRule = { current, new, isTaken ->
                 if (refusals-- > 0) {
                     RenameOutcome.Refused
@@ -135,12 +145,13 @@ class FolderDocumentsWriteCostTest {
             }
             beforeNextRename = { moveDirectly(PAGE, "Archive/page.md") }
         }
+        val movedId = tree.idOf(PAGE)
 
-        FolderDocuments(tree).writePage("B")
+        assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
 
+        assertEquals(movedId, tree.idOf("Archive/page.md"))
         assertEquals("A", tree.read("Archive/page.md"))
-        assertEquals("B", tree.read(PAGE))
-        assertEquals(listOf("page.md"), tree.names(FOLDER))
+        assertEquals(emptyList<String>(), tree.names(FOLDER))
     }
 
     @Test
@@ -148,6 +159,7 @@ class FolderDocumentsWriteCostTest {
         val tree = FakeDocumentTree().apply {
             put(PAGE, "A")
             put("Archive/other.md", "x")
+            keepsIdOnRename = true
             renameRule = FakeDocumentTree.refusesTaken
             beforeNextRename = {
                 moveDirectly(PAGE, "Archive/page.md")
@@ -156,11 +168,11 @@ class FolderDocumentsWriteCostTest {
         }
         val movedId = tree.idOf(PAGE)
 
-        FolderDocuments(tree).writePage("B")
+        assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
 
         assertEquals(movedId, tree.idOf("Archive/page.md"))
         assertEquals("A", tree.read("Archive/page.md"))
-        assertEquals("B", tree.read(PAGE))
+        assertEquals("from a syncer", tree.read(PAGE))
         assertEquals(listOf("page.md"), tree.names(FOLDER))
     }
 
@@ -169,6 +181,7 @@ class FolderDocumentsWriteCostTest {
         val tree = FakeDocumentTree().apply {
             put(PAGE, "A")
             put("Archive/other.md", "x")
+            keepsIdOnRename = true
             beforeNextRename = {
                 moveDirectly(PAGE, "Archive/page.md")
                 put(PAGE, "from a syncer")
@@ -176,11 +189,11 @@ class FolderDocumentsWriteCostTest {
         }
         val movedId = tree.idOf(PAGE)
 
-        FolderDocuments(tree).writePage("B")
+        assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
 
         assertEquals(movedId, tree.idOf("Archive/page.md"))
         assertEquals("A", tree.read("Archive/page.md"))
-        assertEquals("B", tree.read(PAGE))
+        assertEquals("from a syncer", tree.read(PAGE))
         assertEquals(listOf("page.md"), tree.names(FOLDER))
     }
 
@@ -189,6 +202,7 @@ class FolderDocumentsWriteCostTest {
         val tree = FakeDocumentTree().apply {
             put(PAGE, "A")
             put("Archive/other.md", "x")
+            keepsIdOnRename = true
             beforeNextRename = {
                 moveDirectly(PAGE, "Archive/page.md")
                 put(PAGE, "from a syncer")
@@ -204,13 +218,46 @@ class FolderDocumentsWriteCostTest {
         assertEquals(listOf("other.md", "page.md"), tree.names("Archive"))
     }
 
+    /** A page about to be moved to another folder, just before it is set aside. */
+    private fun treeWithPageAboutToMove(rule: RenameRule, replaced: Boolean) =
+        treeWithPage(rule).apply {
+            put("Archive/other.md", "x")
+            keepsIdOnRename = true
+            beforeNextRename = {
+                moveDirectly(PAGE, "Archive/page.md")
+                if (replaced) put(PAGE, "from a syncer")
+            }
+        }
+
+    @Test
+    fun `a page moved just before it is set aside keeps its name, and the write fails`() {
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            for (replaced in listOf(false, true)) {
+                val context = "$ruleName, a new page put on the name: $replaced"
+                val tree = treeWithPageAboutToMove(rule, replaced)
+                val movedId = tree.idOf(PAGE)
+
+                assertThrows(context, IOException::class.java) {
+                    FolderDocuments(tree).writePage("B")
+                }
+
+                assertEquals(context, movedId, tree.idOf("Archive/page.md"))
+                assertEquals(context, "A", tree.read("Archive/page.md"))
+                assertEquals(context, listOf("other.md", "page.md"), tree.names("Archive"))
+                val left = if (replaced) listOf("page.md") else emptyList()
+                assertEquals(context, left, tree.names(FOLDER))
+                if (replaced) assertEquals(context, "from a syncer", tree.read(PAGE))
+            }
+        }
+    }
+
     @Test
     fun `new bytes that miss the name a second time are deleted where they went`() {
         var renames = 0
         val tree = treeWithPage { current, new, isTaken ->
-            // The first misses the taken name, the second moves the old page
-            // aside, the third is the new bytes going onto the freed name.
-            if (++renames == 3) {
+            // The first moves the old page aside, the second is the new bytes
+            // going onto the freed name.
+            if (++renames == 2) {
                 RenameOutcome.LandsAs("page (2).md")
             } else {
                 FakeDocumentTree.collides(current, new, isTaken)
@@ -242,7 +289,7 @@ class FolderDocumentsWriteCostTest {
         var renames = 0
         lateinit var tree: FakeDocumentTree
         tree = treeWithPage { current, new, isTaken ->
-            if (++renames == 3) {
+            if (++renames == 2) {
                 tree.displayNamesToWithhold = 1
                 RenameOutcome.LandsAs("page (2).md")
             } else {
@@ -262,8 +309,8 @@ class FolderDocumentsWriteCostTest {
         val tree = treeWithPage { current, new, isTaken ->
             when (++renames) {
                 // The new bytes miss the freed name, and so does the old page.
-                3 -> RenameOutcome.LandsAs("page (2).md")
-                4 -> RenameOutcome.LandsAs("page (7).md")
+                2 -> RenameOutcome.LandsAs("page (2).md")
+                3 -> RenameOutcome.LandsAs("page (7).md")
                 else -> FakeDocumentTree.collides(current, new, isTaken)
             }
         }
@@ -294,8 +341,8 @@ class FolderDocumentsWriteCostTest {
         lateinit var tree: FakeDocumentTree
         tree = treeWithPage { current, new, isTaken ->
             when (++renames) {
-                3 -> RenameOutcome.LandsAs("page (2).md")
-                4 -> {
+                2 -> RenameOutcome.LandsAs("page (2).md")
+                3 -> {
                     tree.loseTrackOfNextRename("$FOLDER/page (7).md", "Archive/page.md")
                     RenameOutcome.LandsAs("page (7).md")
                 }

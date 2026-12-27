@@ -6,6 +6,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.FileNotFoundException
 import java.io.IOException
 
 /**
@@ -114,25 +115,17 @@ class FolderDocumentsTest {
 
     @Test
     fun `a refused last rename puts the old page back`() {
-        // The first rename, from the temporary document, is refused in one run
-        // and lands on another name in the other. Only the backup gets back.
-        val firstRenames = mapOf(
-            "refused" to RenameOutcome.Refused,
-            "on another name" to RenameOutcome.LandsAs("page (1).md"),
-        )
-        for ((run, firstRename) in firstRenames) {
-            val tree = treeWithPage { current, new, _ ->
-                when {
-                    new != "page.md" || current == "page.md.jeeves-bak" -> RenameOutcome.Lands
-                    current == "page.md.jeeves-tmp" -> firstRename
-                    else -> RenameOutcome.Refused
-                }
+        val tree = treeWithPage { current, new, _ ->
+            if (current == "page.md.jeeves-tmp" && new == "page.md") {
+                RenameOutcome.Refused
+            } else {
+                RenameOutcome.Lands
             }
-
-            tree.writeFails("B")
-
-            assertClean(tree, "A", run)
         }
+
+        tree.writeFails("B")
+
+        assertClean(tree, "A")
     }
 
     @Test
@@ -216,9 +209,8 @@ class FolderDocumentsTest {
     @Test
     fun `a failure at any step loses nothing, and the next write works`() {
         // The number of calls that change the folder in a write that succeeds.
-        val stepCounts = mapOf("replaces" to 3, "collides" to 6, "refusesTaken" to 6)
+        val stepCount = 5
         for ((ruleName, rule) in READY_MADE_RULES) {
-            val stepCount = stepCounts.getValue(ruleName)
             val unbroken = treeWithPage(rule).apply { failAtMutation = null }
             unbroken.writePage("B")
             assertEquals(ruleName, stepCount, unbroken.mutationCount)
@@ -235,9 +227,8 @@ class FolderDocumentsTest {
 
         tree.writeFails("B")
 
-        // The last step of a write that set the old page aside deletes the
-        // backup, so by then the new page is in place.
-        if (step == stepCount && ruleName != "replaces") {
+        // The last step deletes the backup, so by then the new page is in place.
+        if (step == stepCount) {
             assertEquals(context, "B", tree.read(PAGE))
             assertEquals(context, "A", tree.read(BACKUP))
         } else if (tree.read(PAGE) != null) {
@@ -249,17 +240,7 @@ class FolderDocumentsTest {
         tree.failAtMutation = null
         tree.writePage("C")
 
-        if (ruleName == "collides" && step in 4..5) {
-            // Known leftover: the new bytes stay under the suffixed name the
-            // provider gave them. A later write does not clean it, because
-            // recovery looks only for the `.jeeves-*` names; the vault's next
-            // pass removes one of the two files.
-            assertEquals(context, listOf("page (1).md", "page.md"), tree.names(FOLDER))
-            assertEquals(context, "B", tree.read("$FOLDER/page (1).md"))
-            assertEquals(context, "C", tree.read(PAGE))
-        } else {
-            assertClean(tree, "C", context)
-        }
+        assertClean(tree, "C", context)
     }
 
     @Test
@@ -287,13 +268,84 @@ class FolderDocumentsTest {
 
         assertSame(failure, tree.writeFails("B"))
 
-        assertEquals("A", tree.read(PAGE))
-        assertNull(tree.read(BACKUP))
-        assertEquals(listOf("page.md", "page.md.jeeves-tmp"), tree.names(FOLDER))
+        assertClean(tree, "A")
 
         tree.renameRule = FakeDocumentTree.collides
         tree.writePage("C")
 
         assertClean(tree, "C")
+    }
+
+    @Test
+    fun `a provider that throws for a taken name still saves the page`() {
+        val refusals = listOf(
+            FileNotFoundException("no free name"),
+            IllegalStateException("Failed to rename"),
+            IllegalArgumentException("bad name"),
+            UnsupportedOperationException("no rename"),
+        )
+        for (refusal in refusals) {
+            val tree = treeWithPage(FakeDocumentTree.throwsTaken(refusal))
+
+            tree.writePage("B")
+
+            assertClean(tree, "B", refusal.javaClass.simpleName)
+        }
+    }
+
+    @Test
+    fun `a security exception from either rename reaches the caller and keeps the page`() {
+        val denied = SecurityException("no access")
+        val throwingRenames = mapOf(
+            "setting aside" to ("page.md" to "page.md.jeeves-bak"),
+            "the last one" to ("page.md.jeeves-tmp" to "page.md"),
+        )
+        for ((run, throwingRename) in throwingRenames) {
+            val tree = treeWithPage { current, new, _ ->
+                if (current to new == throwingRename) {
+                    RenameOutcome.Throws(denied)
+                } else {
+                    RenameOutcome.Lands
+                }
+            }
+
+            assertSame(run, denied, assertThrows(SecurityException::class.java) { tree.writePage("B") })
+
+            assertClean(tree, "A", run)
+        }
+    }
+
+    @Test
+    fun `a file of the user's with a similar name is never touched`() {
+        val rules = mapOf("saved" to FakeDocumentTree.collides, "failed" to refusesEveryRename)
+        for ((run, rule) in rules) {
+            val tree = treeWithPage(rule).apply { put("$FOLDER/page (1).md", "mine") }
+
+            if (run == "saved") tree.writePage("B") else tree.writeFails("B")
+
+            assertEquals(run, listOf("page (1).md", "page.md"), tree.names(FOLDER))
+            assertEquals(run, "mine", tree.read("$FOLDER/page (1).md"))
+        }
+    }
+
+    @Test
+    fun `a page that appears before the last rename is kept and the write fails`() {
+        for (hasOldPage in listOf(true, false)) {
+            val context = "old page: $hasOldPage"
+            val tree = FakeDocumentTree().apply {
+                put("$FOLDER/other.md", "x")
+                if (hasOldPage) put(PAGE, "A")
+                renameRule = FakeDocumentTree.collides
+            }
+            val appear = { tree.put(PAGE, "from a syncer") }
+            // With an old page, the last rename is the second one.
+            tree.beforeNextRename =
+                if (hasOldPage) ({ tree.beforeNextRename = appear }) else appear
+
+            tree.writeFails("B")
+
+            assertEquals(context, listOf("other.md", "page.md"), tree.names(FOLDER))
+            assertEquals(context, "from a syncer", tree.read(PAGE))
+        }
     }
 }

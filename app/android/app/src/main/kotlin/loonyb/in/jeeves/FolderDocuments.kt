@@ -166,32 +166,44 @@ class FolderDocuments(private val tree: DocumentTree) {
      * the bytes go to a sibling temporary document and that document is renamed
      * onto the page's name.
      *
-     * How that rename behaves is the provider's business, and the three
-     * behaviours are handled:
+     * It is never renamed onto a taken name. Providers answer that in different
+     * ways: they replace the file, put the document on another name such as
+     * "page (1).md", or throw. So an old page is first renamed to a backup name,
+     * the temporary document is then renamed onto the free name, and only then
+     * is the backup deleted. Both renames must land on exactly the name asked
+     * for. While a page is being replaced its files are only ever called by the
+     * page's name, the backup name or the temporary name, so nothing has to be
+     * found by a similar name and a file the user made is never deleted.
      *
-     *  - it lands on the name: the page is replaced, and the old page is gone
-     *    with it;
-     *  - it lands on another name (a provider that renames on a collision):
-     *    the old page is moved aside to a backup name first, so the name is
-     *    free and the rename lands on it exactly;
-     *  - it fails: the same fallback runs.
-     *
-     * The fallback keeps the old page until the new one is in place. The old
-     * page is renamed to a backup name, the document holding the new bytes is
-     * renamed onto the name, and only then is the backup deleted. If any of
-     * those steps fails, the backup is renamed back onto the name, so a failed
-     * write leaves the page as it was rather than leaving nothing there. An old
-     * page that cannot be put back is left under the backup name when that
-     * rename is refused, or under the other name the provider gives it.
+     * A rename that throws, is refused or lands on another name is undone and
+     * fails the write, so a failed write leaves the page as it was rather than
+     * leaving nothing there.
      *
      * A crash in the middle leaves a backup and no page, or a page and a
      * backup; the next write recovers from either before it starts.
      *
+     * The old page is found by the id its listing gave, and another program may
+     * have moved it since: where ids survive a move, the rename follows it. So
+     * the folder is listed again after that rename, and a page that is not in it
+     * is given its name back where it is now, never deleted, and the write
+     * fails.
+     *
+     * What this leaves open:
+     *  - another program takes the page's name during the write, the provider
+     *    puts the new document on another name, and either the app stops before
+     *    the undo or that rename also throws, so the document's id is not known.
+     *    Nothing marks that file as ours, so it stays;
+     *  - a page moved by another program keeps the backup name in its new
+     *    folder if the app stops before it is given its name back. It is hidden,
+     *    not deleted;
+     *  - a page another program renames inside its folder during the write,
+     *    where ids survive a rename, cannot be told from the page: the new page
+     *    takes the name and the renamed file is deleted as the backup.
+     *
      * The page's folder is resolved once. Every name is looked up in its
      * listing, which follows each create, rename and delete made here. It is
-     * listed again when the first rename does not land on the page's name, so
-     * the fallback takes for the old page only what is there now: another
-     * program may have moved the page away, or put one there, since.
+     * listed again after the old page is set aside, and to undo a failed
+     * replacement.
      *
      * The temporary and backup names do not end in `.md`, so a leftover of
      * either is never listed as a page.
@@ -222,52 +234,110 @@ class FolderDocuments(private val tree: DocumentTree) {
         recover(parentId, name, backupName)
 
         val temporary = freshTemporary(parentId, temporaryName, bytes)
-        val renamed = rename(parentId, temporary, name)
-        if (renamed != null && renamed.name == name) {
-            // The provider put the document on the name: the page is replaced.
-            return
-        }
-
-        // The provider either renamed the document onto another name (a
-        // collision) or refused the rename. Either way the document holding the
-        // new bytes is under a name of its own, and the old page is moved aside
-        // so that the name is free for the rename that follows.
-        val candidate = renamed?.id ?: temporary
-        val candidateName = if (renamed == null) tree.displayName(temporary) else renamed.name
-        list(parentId)
         val old = inListing(parentId, name)
-        var backup: String? = null
-        if (old != null) {
-            val moved = rename(parentId, old.id, backupName)
-            if (moved == null || moved.name != backupName) {
-                // The old page could not be moved aside: it stays where it is,
-                // and the write fails rather than losing it.
-                if (moved != null) rename(parentId, moved.id, name)
-                discard(parentId, candidateName, name)
-                throw java.io.IOException("could not set the old $name aside")
+        // The latest ids known, for the undo: a rename may change an id.
+        var setAsideId: String? = null
+        var temporaryId = temporary
+        try {
+            if (old != null) {
+                val moved = rename(parentId, old.id, backupName)
+                setAsideId = moved?.id
+                if (moved == null || moved.name != backupName) {
+                    throw java.io.IOException("could not set the old $name aside")
+                }
+                if (list(parentId).none { it.id == moved.id }) {
+                    throw java.io.IOException("$name was moved away during the write")
+                }
             }
-            backup = moved.id
+            val replaced = rename(parentId, temporary, name)
+            temporaryId = replaced?.id ?: temporary
+            if (replaced == null || replaced.name != name) {
+                throw java.io.IOException("could not replace $name")
+            }
+        } catch (failure: Exception) {
+            undo(parentId, name, backupName, setAsideId, temporaryId, failure)
+            throw failure
         }
+        // The new page is in place: the backup is not needed any more.
+        if (old != null) deleteChild(parentId, backupName)
+    }
 
-        val replaced = rename(parentId, candidate, name)
-        if (replaced != null && replaced.name == name) {
-            // The new page is in place: the backup is not needed any more.
-            deleteChild(parentId, backupName)
+    /**
+     * Take back a replacement that failed with [failure], as far as possible.
+     *
+     * It works from a fresh listing, not from what the renames answered: a
+     * provider can throw after the rename took effect. What goes wrong here is
+     * dropped, so that the caller sees [failure], except that an old page which
+     * cannot be put back into this folder is reported with where it is.
+     */
+    private fun undo(
+        parentId: String,
+        name: String,
+        backupName: String,
+        setAsideId: String?,
+        temporaryId: String,
+        failure: Exception,
+    ) {
+        val children = try {
+            list(parentId)
+        } catch (error: Exception) {
+            // Nothing is known, so nothing is touched: the next write recovers.
             return
         }
-        // The replacement failed: the old page goes back where it was. A rename
-        // that missed again has moved the new bytes to yet another name.
-        val leftoverName = if (replaced == null) candidateName else replaced.name
-        if (backup != null) {
-            val restored = rename(parentId, backup, name)
-            if (restored == null || restored.name != name) {
-                discard(parentId, leftoverName, name)
-                val oldPageName = oldPageName(restored, backupName)
-                throw java.io.IOException("could not replace $name; the old page is at $oldPageName")
+
+        // A document that was set aside and is not here was moved by another
+        // program before the rename. It gets its name back where it is. This
+        // comes before [putBack], which deletes a backup when the page's name is
+        // taken. The rename goes straight to the provider: the document is not
+        // this folder's to list.
+        if (setAsideId != null && children.none { it.id == setAsideId }) {
+            try {
+                tree.rename(setAsideId, name)
+            } catch (error: Exception) {
+                // It stays where it is, under the backup name.
             }
         }
-        discard(parentId, leftoverName, name)
-        throw java.io.IOException("could not replace $name")
+
+        val old = children.firstOrNull {
+            (it.id == setAsideId || it.name == backupName) && it.name != name
+        }
+        val oldPageLeftAt = old?.let {
+            try {
+                putBack(parentId, name, it)
+            } catch (error: Exception) {
+                if (inListing(parentId, name) != null) null else it.name
+            }
+        }
+
+        // Under the page's name it is the new page, from a rename that worked.
+        val temporary = children.firstOrNull { it.id == temporaryId && it.name != name }
+        if (temporary != null) {
+            try {
+                delete(parentId, temporary)
+            } catch (error: Exception) {
+                // The next write deletes it.
+            }
+        }
+
+        if (oldPageLeftAt != null) {
+            throw java.io.IOException(
+                "could not replace $name; the old page is at $oldPageLeftAt",
+                failure,
+            )
+        }
+    }
+
+    /**
+     * Delete [backup] if the page is there, and otherwise rename it onto the
+     * page's name. Null when that is done, and otherwise where the old page is.
+     */
+    private fun putBack(parentId: String, name: String, backup: TreeDocument): String? {
+        if (inListing(parentId, name) != null) {
+            delete(parentId, backup)
+            return null
+        }
+        val restored = rename(parentId, backup.id, name)
+        return if (restored?.name == name) null else oldPageName(restored, backup.name)
     }
 
     /**
@@ -280,21 +350,14 @@ class FolderDocuments(private val tree: DocumentTree) {
      */
     private fun recover(parentId: String, name: String, backupName: String) {
         val backup = inListing(parentId, backupName) ?: return
-        if (inListing(parentId, name) != null) {
-            deleteChild(parentId, backupName)
-            return
-        }
-        val restored = rename(parentId, backup.id, name)
-        if (restored == null || restored.name != name) {
-            val oldPageName = oldPageName(restored, backupName)
-            throw java.io.IOException("the previous $name could not be put back and is at $oldPageName")
-        }
+        val oldPageLeftAt = putBack(parentId, name, backup) ?: return
+        throw java.io.IOException("the previous $name could not be put back and is at $oldPageLeftAt")
     }
 
     /**
      * Where the old page is after a restore that did not put it on its name:
-     * still at the backup when the rename was refused, and otherwise wherever
-     * the provider put it.
+     * still under [backupName] when the rename was refused, and otherwise
+     * wherever the provider put it.
      */
     private fun oldPageName(restored: Renamed?, backupName: String): String =
         if (restored == null) backupName else restored.name ?: "an unknown name"
@@ -354,17 +417,5 @@ class FolderDocuments(private val tree: DocumentTree) {
         listing.values.removeAll { it.id == documentId }
         listing[actual] = TreeDocument(newId, actual, false)
         return Renamed(newId, actual)
-    }
-
-    /**
-     * Delete the document called [candidateName], unless it is the page itself.
-     *
-     * A document that was renamed onto another name — a provider that renames
-     * on a collision — is left in the folder otherwise, and a leftover that
-     * ends in `.md` would be listed as a page of its own.
-     */
-    private fun discard(parentId: String, candidateName: String?, name: String) {
-        if (candidateName == null || candidateName == name) return
-        deleteChild(parentId, candidateName)
     }
 }
