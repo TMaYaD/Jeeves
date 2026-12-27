@@ -169,6 +169,14 @@ class FolderDocuments(private val tree: DocumentTree) {
      * landed on another name and the listing holds no page: another program
      * has put one there since.
      *
+     * One case is not covered, to keep a replacement at one listing where a
+     * taken name gets a suffix. If ids also survive a move there, and another
+     * program moves the page away and puts a new one on its name after the
+     * listing and before the first rename, the fallback moves the old id aside
+     * where it now is. It is then deleted if the new page is gone by the second
+     * rename, or left under the backup name if its own name is taken before it
+     * is put back. Android's own provider is not affected: its ids are paths.
+     *
      * The temporary and backup names do not end in `.md`, so a leftover of
      * either is never listed as a page.
      */
@@ -209,7 +217,9 @@ class FolderDocuments(private val tree: DocumentTree) {
         // new bytes is under a name of its own, and the old page is moved aside
         // so that the name is free for the rename that follows.
         val candidate = renamed?.id ?: temporary
-        val candidateName = tree.displayName(candidate)
+        val candidateName = if (renamed == null) tree.displayName(temporary) else renamed.name
+        // A suffixed rename over a listed page does not look again: see the
+        // limit described on writeAtomically.
         if (renamed == null || inListing(parentId, name) == null) list(parentId)
         val old = inListing(parentId, name)
         var backup: String? = null
@@ -233,7 +243,7 @@ class FolderDocuments(private val tree: DocumentTree) {
         }
         // The replacement failed: the old page goes back where it was. A rename
         // that missed again has moved the new bytes to yet another name.
-        val leftoverName = replaced?.name ?: candidateName
+        val leftoverName = if (replaced == null) candidateName else replaced.name
         if (backup != null) {
             val restored = rename(parentId, backup, name)
             if (restored == null || restored.name != name) {

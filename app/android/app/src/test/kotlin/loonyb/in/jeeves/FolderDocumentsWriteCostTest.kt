@@ -128,7 +128,30 @@ class FolderDocumentsWriteCostTest {
     }
 
     @Test
-    fun `a page moved away and replaced during the write loses neither`() {
+    fun `a page moved away and replaced is left alone where a taken name is refused`() {
+        val tree = FakeDocumentTree().apply {
+            put(PAGE, "A")
+            put("Archive/other.md", "x")
+            renameRule = FakeDocumentTree.refusesTaken
+            beforeNextRename = {
+                moveDirectly(PAGE, "Archive/page.md")
+                put(PAGE, "from a syncer")
+            }
+        }
+        val movedId = tree.idOf(PAGE)
+
+        FolderDocuments(tree).writePage("B")
+
+        assertEquals(movedId, tree.idOf("Archive/page.md"))
+        assertEquals("A", tree.read("Archive/page.md"))
+        assertEquals("B", tree.read(PAGE))
+        assertEquals(listOf("page.md"), tree.names(FOLDER))
+    }
+
+    // Where a taken name gets a suffix, the moved page is not left alone: it is
+    // renamed aside where it now is and renamed back. See writeAtomically.
+    @Test
+    fun `a page moved away and replaced is put back where a taken name is suffixed`() {
         val tree = FakeDocumentTree().apply {
             put(PAGE, "A")
             put("Archive/other.md", "x")
@@ -143,6 +166,25 @@ class FolderDocumentsWriteCostTest {
         assertEquals("A", tree.read("Archive/page.md"))
         assertEquals("from a syncer", tree.read(PAGE))
         assertEquals(listOf("page.md"), tree.names(FOLDER))
+    }
+
+    @Test
+    fun `new bytes that miss the name a second time are deleted where they went`() {
+        var renames = 0
+        val tree = treeWithPage { current, new, isTaken ->
+            // The first misses the taken name, the second moves the old page
+            // aside, the third is the new bytes going onto the freed name.
+            if (++renames == 3) {
+                RenameOutcome.LandsAs("page (2).md")
+            } else {
+                FakeDocumentTree.collides(current, new, isTaken)
+            }
+        }
+
+        assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
+
+        assertEquals(listOf("page.md"), tree.names(FOLDER))
+        assertEquals("A", tree.read(PAGE))
     }
 
     @Test
