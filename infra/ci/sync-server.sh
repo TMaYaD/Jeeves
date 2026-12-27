@@ -45,7 +45,9 @@ fail() {
   exit 1
 }
 
-server_is_healthy() { curl -fsS -o /dev/null "$health_url" 2>/dev/null; }
+# Each probe is bounded, or a listener that never answers would outlast the
+# deadline around it.
+server_is_healthy() { curl -fsS -m 5 -o /dev/null "$health_url" 2>/dev/null; }
 
 set_up_services() {
   brew install "$postgres_formula" redis
