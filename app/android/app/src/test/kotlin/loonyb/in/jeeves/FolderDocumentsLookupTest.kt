@@ -79,7 +79,12 @@ class FolderDocumentsLookupTest {
 
     @Test
     fun `a remembered page that cannot be opened is looked up again`() {
-        for (failure in listOf<() -> String?>({ null }, { throw java.io.IOException("gone") })) {
+        val failures = listOf<() -> String?>(
+            { null },
+            { throw java.io.IOException("gone") },
+            { throw IllegalArgumentException("gone") },
+        )
+        for (failure in failures) {
             tree.put(PAGE, "old")
             read(PAGE)
             var replaced = false

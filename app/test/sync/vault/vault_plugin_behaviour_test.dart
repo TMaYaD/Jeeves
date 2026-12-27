@@ -254,6 +254,10 @@ class _MovedPageFolder implements VaultFolder {
   /// What the moved page at each path says.
   final Map<String, String> moved = {};
 
+  /// Whether writes are refused, and what the last refused one would have said.
+  bool failing = false;
+  String? refused;
+
   @override
   Future<List<String>> listMarkdownFiles(String subfolder) =>
       inner.listMarkdownFiles(subfolder);
@@ -266,8 +270,13 @@ class _MovedPageFolder implements VaultFolder {
   }
 
   @override
-  Future<void> writeAtomically(String relativePath, String text) =>
-      inner.writeAtomically(relativePath, text);
+  Future<void> writeAtomically(String relativePath, String text) {
+    if (failing) {
+      refused = text;
+      throw StateError('the folder cannot be written');
+    }
+    return inner.writeAtomically(relativePath, text);
+  }
 
   @override
   Future<void> remove(String relativePath) => inner.remove(relativePath);
@@ -397,6 +406,7 @@ void main() {
     expect(await folder.read(copyPath), page);
   });
 
+  // The copy kept is read afresh before a duplicate at another path is removed.
   test('the old page stays when another was moved from its new path', () async {
     final device = HostDevice.open('a');
     addTearDown(device.close);
@@ -434,6 +444,51 @@ void main() {
 
     expect(await folder.read(newPath), 'notes');
     expect(await folder.read(path), old);
+  });
+
+  test('a match only a moved page shows records and removes nothing', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+    final health = <VaultHealth>[];
+    plugin.health.listen(health.add);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final path = (await folder.listMarkdownFiles('Outcomes')).single;
+    final old = (await folder.read(path))!;
+    const newPath = 'Outcomes/renamed.md';
+    // The rename's write is refused, which leaves what it would have said.
+    folder.failing = true;
+    await host.applyRemote('test', [
+      Change(
+        collection: vaultOutcomePageNamesCollection,
+        entityId: _outcomeId,
+        fields: {'file_stem': ClockedValue('renamed', host.mintClock())},
+      ),
+    ]);
+    await host.deliverAll();
+    folder.failing = false;
+    // That page is at the new path through a remembered id only.
+    folder.moved[newPath] = folder.refused!;
+    await folder.writeAtomically(newPath, 'notes');
+
+    await plugin.deliver([
+      SequencedChange(1, await host.mergedEntity('todos', _outcomeId)),
+    ]);
+    await pumpEventQueue();
+
+    expect(await folder.read(newPath), 'notes');
+    expect(await folder.read(path), old, reason: 'the old page is not removed');
+    expect(await _baseCount(device, newPath), 0, reason: 'nothing is recorded');
+    expect(health.last.owedWriteBackCount, 1, reason: 'the write is owed');
   });
 
   test('a crash between the page and its base copy changes nothing', () async {
@@ -1727,6 +1782,15 @@ Future<int> _actionCount(HostDevice device) async {
   final row = await device.domain.customSelect(
     'SELECT COUNT(*) AS c FROM actions WHERE outcome_id = ?',
     variables: [Variable<String>(_outcomeId)],
+  ).getSingle();
+  return row.read<int>('c');
+}
+
+/// How many base copies are kept for the page at [path].
+Future<int> _baseCount(HostDevice device, String path) async {
+  final row = await device.sync.customSelect(
+    'SELECT COUNT(*) AS c FROM vault_page_bases WHERE page_path = ?',
+    variables: [Variable<String>(path)],
   ).getSingle();
   return row.read<int>('c');
 }
