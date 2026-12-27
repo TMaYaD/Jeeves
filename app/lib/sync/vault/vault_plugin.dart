@@ -302,11 +302,15 @@ class VaultPlugin implements SyncPlugin {
       // at its path.
       final unidentified = <String>{};
       for (final path in paths) {
-        final String? text;
+        String? text;
         try {
-          // A page is read once per pass, so this read may be the cheap one.
-          // Removing a copy reads it again, from the folder as it is now.
+          // The cheap read is enough for a page that still says what this
+          // device last saw. Anything else is read again from the folder as it
+          // is now: a page that was moved and then edited is not taken.
           text = await _folder.read(path, allowRememberedId: true);
+          if (text != null && text != await _baseOf(path)) {
+            text = await _folder.read(path);
+          }
         } on Object catch (error) {
           // A file that cannot be read is left alone: the rest of the folder
           // is still read. It is counted, so the failure is reported.
@@ -1006,10 +1010,10 @@ class VaultPlugin implements SyncPlugin {
         return;
       }
       var path = await _pathFor(key, text);
-      final String? existing;
+      String? existing;
       try {
         // May be the cheap read: the page is read again, from the folder as
-        // it is now, before anything is written over.
+        // it is now, before anything is taken from it or written over.
         existing = await _folder.read(path, allowRememberedId: true);
       } on Object catch (error) {
         // A file that cannot be read is left alone: the other pages are still
@@ -1020,6 +1024,11 @@ class VaultPlugin implements SyncPlugin {
         rethrow;
       }
       final base = await _baseOf(path);
+      // A page that says something else holds an edit to take, and it is taken
+      // only from the folder as it is now.
+      if (existing != null && existing != text && existing != base) {
+        existing = await _rereadForWrite(key, path);
+      }
       if (existing == text) {
         // The page already says what the app holds. Where that would record
         // something or remove an old page, the page is read from the folder as

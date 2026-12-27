@@ -78,9 +78,9 @@ class _RefusingFolder implements VaultFolder {
 /// A folder where a path is replaced while the vault works, as a syncer that
 /// writes while the vault reads would.
 ///
-/// [arm] says what a path will hold, and the replacement happens on the
-/// second read after that: the read the vault made, and the one it makes
-/// before it writes.
+/// [arm] says what a path will hold, and the replacement happens on a later
+/// read: by default the second, after the read the vault made and as it makes
+/// the one before it writes.
 class _SwappingFolder implements VaultFolder {
   _SwappingFolder(this.inner);
 
@@ -95,8 +95,12 @@ class _SwappingFolder implements VaultFolder {
   /// How many times each armed path has been read.
   final Map<String, int> reads = {};
 
-  /// Arm [relativePath]: it will hold [text] on the second read from now.
-  void arm(String relativePath, String text) {
+  /// Which read from arming sees the replacement.
+  final Map<String, int> replacedOnRead = {};
+
+  /// Arm [relativePath]: it will hold [text] on the [onRead]th read from now.
+  void arm(String relativePath, String text, {int onRead = 2}) {
+    replacedOnRead[relativePath] = onRead;
     armed.add(relativePath);
     replacements[relativePath] = text;
     reads[relativePath] = 0;
@@ -112,7 +116,7 @@ class _SwappingFolder implements VaultFolder {
     if (armed.contains(relativePath)) {
       final count = (reads[relativePath] ?? 0) + 1;
       reads[relativePath] = count;
-      if (count == 2) {
+      if (count == replacedOnRead[relativePath]) {
         armed.remove(relativePath);
         await inner.writeAtomically(
             relativePath, replacements[relativePath]!);
@@ -261,6 +265,12 @@ class _MovedPageFolder implements VaultFolder {
   bool failing = false;
   String? refused;
 
+  /// Whether removals are refused.
+  bool failingRemoval = false;
+
+  /// The reads that looked at the folder again.
+  final List<String> freshReads = [];
+
   @override
   Future<List<String>> listMarkdownFiles(String subfolder) =>
       inner.listMarkdownFiles(subfolder);
@@ -268,6 +278,7 @@ class _MovedPageFolder implements VaultFolder {
   @override
   Future<String?> read(String relativePath,
       {bool allowRememberedId = false}) async {
+    if (!allowRememberedId) freshReads.add(relativePath);
     final remembered = allowRememberedId ? moved[relativePath] : null;
     return remembered ?? await inner.read(relativePath);
   }
@@ -282,7 +293,10 @@ class _MovedPageFolder implements VaultFolder {
   }
 
   @override
-  Future<void> remove(String relativePath) => inner.remove(relativePath);
+  Future<void> remove(String relativePath) {
+    if (failingRemoval) throw StateError('the file cannot be removed');
+    return inner.remove(relativePath);
+  }
 }
 
 void main() {
@@ -372,9 +386,15 @@ void main() {
 
     final path = (await folder.listMarkdownFiles('Outcomes')).single;
     final old = (await folder.read(path))!;
-    // Another Outcome's page was here, and has since moved away.
-    folder.moved[path] = old.replaceFirst(
+    // Another Outcome's page was here, and has since moved away. It is what
+    // this device last saw at the path, so the cheap read is trusted.
+    final other = old.replaceFirst(
         _outcomeId, '99999999-9999-4999-8999-999999999999');
+    await device.sync.customStatement(
+      'UPDATE vault_page_bases SET page_text = ? WHERE page_path = ?',
+      [other, path],
+    );
+    folder.moved[path] = other;
 
     await device.domain.todoDao
         .updateFields(_outcomeId, title: 'Renamed here');
@@ -404,6 +424,12 @@ void main() {
     // Sorts after the page, so it is the copy the vault would remove.
     final copyPath = path.replaceFirst('.md', '~copy.md');
     final arrived = page.replaceFirst('title: Plan', 'title: From a syncer');
+    // The copy is taken but cannot be removed yet, so it has a base copy and
+    // the next pass trusts what its remembered id says.
+    await folder.writeAtomically(copyPath, page);
+    folder.failingRemoval = true;
+    await plugin.rescan();
+    folder.failingRemoval = false;
     folder.moved[copyPath] = page;
     await folder.writeAtomically(copyPath, arrived);
 
@@ -478,7 +504,8 @@ void main() {
     addTearDown(device.close);
     final host = await device.startHost();
     final directory = Directory('${root.path}/vault')..createSync(recursive: true);
-    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final folder = _InterruptingFolder(DirectoryVaultFolder(directory))
+      ..freshReadsOnly = true;
     final plugin = VaultPlugin(folder: folder, sync: device.sync);
     await host.attach(plugin);
 
@@ -489,12 +516,14 @@ void main() {
 
     final path = (await folder.listMarkdownFiles('Outcomes')).single;
     final page = (await folder.read(path))!;
-    // The page is gone, and the file listed under another name holds something
-    // else by the time it is read: only its remembered id still gets the page.
+    // The page is under another name, and that file holds something else right
+    // after the pass has read it.
     await folder.remove(path);
     const otherPath = 'Outcomes/by-hand.md';
-    folder.moved[otherPath] = page;
-    await folder.writeAtomically(otherPath, 'notes');
+    await folder.writeAtomically(otherPath, page);
+    folder.path = otherPath;
+    folder.afterNextRead = () =>
+        File('${directory.path}/$otherPath').writeAsStringSync('notes');
 
     await plugin.rescan();
 
@@ -586,6 +615,82 @@ void main() {
     expect(await folder.read(path), old, reason: 'the old page is not removed');
     expect(await _baseCount(device, newPath), 0, reason: 'nothing is recorded');
     expect(health.last.owedWriteBackCount, 1, reason: 'the write is owed');
+  });
+
+  test('a pass does not merge a page that was moved and then edited',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final path = (await folder.listMarkdownFiles('Outcomes')).single;
+    final page = (await folder.read(path))!;
+    // Moved after the pass listed it: another file has its path by now.
+    folder.moved[path] =
+        page.replaceFirst('title: Plan', 'title: Edited elsewhere');
+    await folder.writeAtomically(path, 'notes');
+
+    await plugin.rescan();
+
+    expect(await _title(device), 'Plan');
+  });
+
+  test('a write-back does not merge a page that was moved and then edited',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final path = (await folder.listMarkdownFiles('Outcomes')).single;
+    final page = (await folder.read(path))!;
+    await folder.remove(path);
+    folder.moved[path] =
+        page.replaceFirst('title: Plan', 'title: Edited elsewhere');
+
+    await device.domain.todoDao
+        .updateFields(_outcomeId, title: 'Renamed here');
+    await host.deliverAll();
+
+    expect(await _title(device), 'Renamed here');
+    expect(await folder.inner.read(path), contains('title: Renamed here'));
+  });
+
+  test('a pass over unchanged pages makes no fresh read', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+    folder.freshReads.clear();
+
+    await plugin.rescan();
+
+    expect(folder.freshReads, isEmpty);
   });
 
   test('a crash between the page and its base copy changes nothing', () async {
@@ -1194,7 +1299,10 @@ void main() {
     await folder.writeAtomically(copy, edited);
 
     // The syncer replaces the copy while the vault is reading it.
-    folder.arm(copy, edited.replaceFirst('title: Plan edited', 'title: Later'));
+    // The pass reads a changed copy twice, so the third read is the one
+    // before the removal.
+    folder.arm(copy, edited.replaceFirst('title: Plan edited', 'title: Later'),
+        onRead: 3);
 
     await plugin.rescan();
 
