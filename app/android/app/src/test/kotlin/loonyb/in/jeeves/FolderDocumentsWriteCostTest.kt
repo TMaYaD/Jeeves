@@ -323,6 +323,41 @@ class FolderDocumentsWriteCostTest {
     }
 
     @Test
+    fun `a backup renamed inside its folder is not taken back by the undo`() {
+        val lastRenames = mapOf(
+            "took effect" to RenameOutcome::LandsThenThrows,
+            "did nothing" to RenameOutcome::Throws,
+        )
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            for ((effect, outcome) in lastRenames) {
+                val context = "$ruleName, the last rename $effect"
+                val failure = IllegalStateException("the provider failed")
+                val throwingLast: RenameRule = { current, new, isTaken ->
+                    if (current == "page.md.jeeves-tmp") {
+                        outcome(failure)
+                    } else {
+                        rule(current, new, isTaken)
+                    }
+                }
+                val tree = treeWithBackupAboutToMove(throwingLast, "$FOLDER/kept.md")
+                val oldId = tree.idOf(PAGE)
+
+                val error = assertThrows(context, IllegalStateException::class.java) {
+                    FolderDocuments(tree).writePage("B")
+                }
+
+                assertSame(context, failure, error)
+                assertEquals(context, oldId, tree.idOf("$FOLDER/kept.md"))
+                assertEquals(context, "A", tree.read("$FOLDER/kept.md"))
+                val newPage = if (effect == "took effect") "B" else null
+                assertEquals(context, newPage, tree.read(PAGE))
+                val names = listOfNotNull("kept.md", newPage?.let { "page.md" })
+                assertEquals(context, names, tree.names(FOLDER))
+            }
+        }
+    }
+
+    @Test
     fun `a listing that fails after the last rename fails the write and loses nothing`() {
         for ((ruleName, rule) in READY_MADE_RULES) {
             val failure = IllegalStateException("no listing")
