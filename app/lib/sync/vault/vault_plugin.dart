@@ -1016,6 +1016,10 @@ class VaultPlugin implements SyncPlugin {
           return;
         }
         if (id != key.entityId) {
+          if (await _movedSinceRead(key, path)) {
+            _pendingWriteBacks.add(key);
+            return;
+          }
           // The path holds another entity's page. This entity needs a path of
           // its own — one every device derives the same way — and the other
           // entity's page is left alone.
@@ -1076,6 +1080,10 @@ class VaultPlugin implements SyncPlugin {
         _pendingWriteBacks.add(key);
         return;
       }
+      if (current == null && await _movedSinceRead(key, path)) {
+        _pendingWriteBacks.add(key);
+        return;
+      }
       try {
         await _folder.writeAtomically(path, text);
       } on Object catch (error) {
@@ -1090,6 +1098,27 @@ class VaultPlugin implements SyncPlugin {
       await _retireOldPath(key, previousPath, path);
       return;
     }
+  }
+
+  /// Whether the Outcome page the vault wrote at [path] is now in a file the
+  /// vault has not read: it was renamed after the last scan looked. Writing the
+  /// page again would undo that, so the write waits for the next scan. A page
+  /// that was deleted is in no other file, and is written.
+  Future<bool> _movedSinceRead(VaultPageKey key, String path) async {
+    if (key.kind != VaultPageKind.outcome || await _baseOf(path) == null) {
+      return false;
+    }
+    for (final other in await _folder.listMarkdownFiles(key.kind.folder)) {
+      if (other == path) continue;
+      try {
+        final text = await _folder.read(other);
+        if (text == null || text == await _baseOf(other)) continue;
+        if (parsePage(text).frontmatter['id'] == key.entityId) return true;
+      } on Object catch (error) {
+        debugPrint('vault: $other not read: $error');
+      }
+    }
+    return false;
   }
 
   // --- Outcome page names ----------------------------------------------------
