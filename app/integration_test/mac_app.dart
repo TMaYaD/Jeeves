@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/main.dart' as app;
 import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/screens/inbox/widgets/capture_list_item.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 import '../test/live_server/mac_journey.dart';
@@ -148,7 +149,14 @@ Future<void> addCapture(WidgetTester tester, String text) async {
   await waitFor(tester, field);
   await tester.enterText(field, text);
   await tapWhenReady(tester, find.text('Add'));
-  await waitFor(tester, find.text(text));
+  // The field still holds [text] until the save ends, so only a row counts.
+  await waitFor(
+    tester,
+    find.descendant(
+      of: find.byType(CaptureListItem),
+      matching: find.text(text),
+    ),
+  );
 }
 
 /// Clarifies the Capture [from] into the Outcome [into], one the user will do,
