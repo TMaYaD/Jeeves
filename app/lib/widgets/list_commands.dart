@@ -84,8 +84,8 @@ ListShortcutKeys listShortcutKeysFor(
       drawerHint: '⌘K',
     );
   }
-  final hasCaptureKey =
-      platform == TargetPlatform.linux || platform == TargetPlatform.windows;
+  final hasCaptureKey = !isWeb &&
+      (platform == TargetPlatform.linux || platform == TargetPlatform.windows);
   return ListShortcutKeys(
     search: const [_ctrlK, _slash],
     capture: hasCaptureKey ? const [_ctrlN] : const [],
@@ -146,8 +146,10 @@ class _ListCommandsHostState extends ConsumerState<ListCommandsHost> {
   late final ListCommandsNotifier _notifier;
   late final ListCommands _commands;
 
-  /// Whether a list screen is the route in front — false while a root-level
-  /// page, the Capture sheet or a dialog covers it.
+  /// Whether a list screen was the route in front when the tree last rebuilt
+  /// — false while a root-level page, the Capture sheet or a dialog covers it.
+  /// This is what the menu bar is offered; a key is checked against the route
+  /// itself, which can be ahead of this flag.
   bool _inFront = false;
 
   @override
@@ -170,7 +172,7 @@ class _ListCommandsHostState extends ConsumerState<ListCommandsHost> {
     // The shell page's own route decides this, so a sheet on the root
     // navigator — Search, Capture, a dialog — takes the commands away, while
     // a sheet inside the list screen's own navigator leaves them standing.
-    final inFront = ModalRoute.isCurrentOf(context) ?? false;
+    final inFront = _routeIsInFront();
     if (inFront == _inFront) return;
     _inFront = inFront;
     // Riverpod refuses a write during a build, and this runs in one.
@@ -195,8 +197,15 @@ class _ListCommandsHostState extends ConsumerState<ListCommandsHost> {
     super.dispose();
   }
 
+  /// Whether this screen's route is the one in front — false while a
+  /// root-level page, the Capture sheet or a dialog covers it.
+  bool _routeIsInFront() => ModalRoute.isCurrentOf(context) ?? false;
+
   KeyEventResult _handleKeyEvent(KeyEvent event) {
-    if (!_inFront) return KeyEventResult.ignored;
+    // The route, not [_inFront]: a key can arrive before the tree rebuilds
+    // and brings the flag up to date, and that window must not open a second
+    // sheet, or Search over the sheet.
+    if (!_routeIsInFront()) return KeyEventResult.ignored;
 
     final keys = listShortcutKeysFor(defaultTargetPlatform, isWeb: kIsWeb);
     for (final activator in keys.search) {

@@ -1163,6 +1163,18 @@ void main() {
       return handled;
     }
 
+    /// Presses a key with Control held and lets no frame run, so the tree
+    /// never learns what the press did.
+    Future<bool> pressCtrlWithoutPumping(
+      WidgetTester tester,
+      LogicalKeyboardKey key,
+    ) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      final handled = await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      return handled;
+    }
+
     Future<bool> pressSlash(WidgetTester tester) =>
         press(tester, LogicalKeyboardKey.slash);
 
@@ -1282,6 +1294,33 @@ void main() {
       await pressCtrlK(tester);
       expect(captureSheet, findsOneWidget);
       expect(searchPage, findsNothing);
+    }, variant: linux);
+
+    testWidgets('a second Ctrl+N pressed before the next frame opens no second '
+        'sheet', (tester) async {
+      await open(tester, '/next');
+
+      // No frame between the presses, so the tree never rebuilds and nothing
+      // tells the list screen that its first press opened the sheet. Only the
+      // navigator's own route stack knows.
+      await pressCtrlWithoutPumping(tester, LogicalKeyboardKey.keyN);
+      await pressCtrlWithoutPumping(tester, LogicalKeyboardKey.keyN);
+      await tester.pumpAndSettle();
+
+      expect(captureSheet, findsOneWidget);
+    }, variant: linux);
+
+    testWidgets('a Ctrl+K pressed before the next frame, right after Ctrl+N, '
+        'opens no Search', (tester) async {
+      await open(tester, '/next');
+
+      await pressCtrlWithoutPumping(tester, LogicalKeyboardKey.keyN);
+      await pressCtrlWithoutPumping(tester, LogicalKeyboardKey.keyK);
+      await tester.pumpAndSettle();
+
+      expect(captureSheet, findsOneWidget);
+      expect(searchPage, findsNothing);
+      expect(_searchOpens, 0);
     }, variant: linux);
 
     testWidgets('the keys do nothing while Search is open, and work again '

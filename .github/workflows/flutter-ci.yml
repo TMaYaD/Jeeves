@@ -152,6 +152,7 @@ jobs:
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
               - 'app/lib/widgets/mac_menu_bar.dart'
+              - 'app/lib/screens/app_shell.dart'
               - 'app/lib/screens/import_screen.dart'
               - 'app/lib/screens/settings/settings_screen.dart'
               - 'app/lib/services/export_service.dart'

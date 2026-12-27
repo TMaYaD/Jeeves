@@ -79,6 +79,25 @@ void main() {
       expect(keys.drawerHint, 'Ctrl+K');
     });
 
+    test('a Linux browser: Ctrl+K and / open Search, and there is no Capture key',
+        () {
+      // The browser owns Ctrl+N for a new window, whatever system it runs on.
+      final keys = listShortcutKeysFor(TargetPlatform.linux, isWeb: true);
+
+      expect(keys.search.map(_nameOf), ['Ctrl+K', '/']);
+      expect(keys.capture, isEmpty);
+      expect(keys.drawerHint, 'Ctrl+K');
+    });
+
+    test('a Windows browser: Ctrl+K and / open Search, and there is no '
+        'Capture key', () {
+      final keys = listShortcutKeysFor(TargetPlatform.windows, isWeb: true);
+
+      expect(keys.search.map(_nameOf), ['Ctrl+K', '/']);
+      expect(keys.capture, isEmpty);
+      expect(keys.drawerHint, 'Ctrl+K');
+    });
+
     test('a held key opens nothing a second time', () {
       for (final (platform, isWeb) in const [
         (TargetPlatform.macOS, false),
@@ -87,6 +106,8 @@ void main() {
         (TargetPlatform.android, false),
         (TargetPlatform.iOS, false),
         (TargetPlatform.macOS, true),
+        (TargetPlatform.linux, true),
+        (TargetPlatform.windows, true),
       ]) {
         final keys = listShortcutKeysFor(platform, isWeb: isWeb);
         expect([...keys.search, ...keys.capture].map(_repeats),
