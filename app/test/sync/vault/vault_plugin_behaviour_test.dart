@@ -354,6 +354,37 @@ void main() {
     expect(await folder.read(path), arrived);
   });
 
+  test('a page whose path only a moved page holds keeps its name', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+    final health = <VaultHealth>[];
+    plugin.health.listen(health.add);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final path = (await folder.listMarkdownFiles('Outcomes')).single;
+    final old = (await folder.read(path))!;
+    // Another Outcome's page was here, and has since moved away.
+    folder.moved[path] = old.replaceFirst(
+        _outcomeId, '99999999-9999-4999-8999-999999999999');
+
+    await device.domain.todoDao
+        .updateFields(_outcomeId, title: 'Renamed here');
+    await host.deliverAll();
+
+    expect(await folder.listMarkdownFiles('Outcomes'), [path],
+        reason: 'no second name was made');
+    expect(health.last.owedWriteBackCount, 1);
+  });
+
   test('a copy put where a duplicate was moved from is not removed', () async {
     final device = HostDevice.open('a');
     addTearDown(device.close);

@@ -1067,6 +1067,13 @@ class VaultPlugin implements SyncPlugin {
             _pendingWriteBacks.add(key);
             return;
           }
+          // The other page may only be remembered there: no new name is made
+          // unless the folder as it is now still holds it.
+          if (await _rereadForWrite(key, path) != existing) {
+            debugPrint('vault: $path changed: left alone');
+            _pendingWriteBacks.add(key);
+            return;
+          }
           path = _ownPath(key, path);
           _paths[key] = path;
           // The record names the file actually written.
