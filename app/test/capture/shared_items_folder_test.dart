@@ -1,6 +1,7 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -83,6 +84,30 @@ void main() {
       );
 
   Future<void> collect() => collectSharedItems(from: from, to: to);
+
+  /// Collects while another program makes its own change: [swap] runs on the
+  /// real files, right after the collector has looked at what is at [path].
+  Future<void> collectSwappingAfterCheckOf(String path, void Function() swap) {
+    var swapped = false;
+    return IOOverrides.runZoned(
+      collect,
+      fseGetType: (checked, followLinks) async {
+        final type = await Zone.root.run(
+          () => FileSystemEntity.type(checked, followLinks: followLinks),
+        );
+        if (!swapped && checked == path) {
+          swapped = true;
+          swap();
+        }
+        return type;
+      },
+    );
+  }
+
+  void replaceWithLink(File file, File target) {
+    file.deleteSync();
+    Link(file.path).createSync(target.path);
+  }
 
   test('an item and its image move into the app folder', () async {
     queueImage();
@@ -172,6 +197,49 @@ void main() {
 
     expect(link.existsSync(), isTrue);
     expect(inTo('share_inbox/linked.json').existsSync(), isFalse);
+    expect(log, isNotEmpty);
+  });
+
+  test('what was read is what arrives, whatever replaces the queued file',
+      () async {
+    final target = write(
+      File(p.join(root.path, 'elsewhere.json')),
+      shareJson(_textId, text: 'Not mine'),
+    );
+    final json = queueImage();
+    final queued = json.readAsStringSync();
+    writeImage(inFrom(_imagePath));
+
+    // The image is looked at after the queued file has been read.
+    await collectSwappingAfterCheckOf(
+      inFrom(_imagePath).path,
+      () => replaceWithLink(json, target),
+    );
+
+    final arrived = inTo('share_inbox/image.json').path;
+    expect(FileSystemEntity.typeSync(arrived, followLinks: false),
+        FileSystemEntityType.file);
+    expect(File(arrived).readAsStringSync(), queued);
+    expect(target.existsSync(), isTrue);
+  });
+
+  test('an image replaced by a link as it is taken does not come in', () async {
+    final target = write(File(p.join(root.path, 'secret.png')), 'secret');
+    final json = queueImage();
+    final image = writeImage(inFrom(_imagePath));
+
+    await collectSwappingAfterCheckOf(
+      image.path,
+      () => replaceWithLink(image, target),
+    );
+
+    expect(
+      FileSystemEntity.typeSync(inTo(_imagePath).path, followLinks: false),
+      FileSystemEntityType.notFound,
+    );
+    expect(json.existsSync(), isTrue);
+    expect(inTo('share_inbox/image.json').existsSync(), isFalse);
+    expect(target.readAsStringSync(), 'secret');
     expect(log, isNotEmpty);
   });
 

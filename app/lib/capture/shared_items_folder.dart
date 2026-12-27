@@ -8,7 +8,11 @@
 ///
 /// **The app does not trust that folder:** other programs the user runs can
 /// write into it. Only a plain file under one of those two names is taken, no
-/// symbolic link is followed, and nothing the app already holds is replaced.
+/// symbolic link is brought in, and nothing the app already holds is replaced.
+/// Such a program can also change a file between the check and the use, so what
+/// arrives in the app folder is what was checked: the queued file is written
+/// from the bytes that were read, and the image is looked at again once it is
+/// there.
 library;
 
 import 'dart:async';
@@ -41,8 +45,8 @@ final Map<String, Future<void>> _passes = {};
 /// Moves the items waiting in [from] into [to], the app's own folder, where
 /// [drainShareInbox] turns them into Captures.
 ///
-/// Each image moves before its JSON, each by rename, so an app killed in
-/// between finishes the move on the next pass. An item that cannot be taken
+/// Each image is moved, by rename, before its JSON is written, and the JSON
+/// leaves [from] last, so an app killed in between finishes on a later pass. An item that cannot be taken
 /// stays where it is and is logged; it does not stop the others.
 ///
 /// Calls that arrive together run one after another: a second pass alongside
@@ -94,17 +98,17 @@ Future<void> _collectItem(
   if (await _typeOf(jsonPath) != FileSystemEntityType.file) {
     throw const FormatException('not a plain file');
   }
-  final share = PendingShare.fromJson(
-    jsonDecode(await File(jsonPath).readAsString()),
-  );
+  final queued = await File(jsonPath).readAsBytes();
+  final share = PendingShare.fromJson(jsonDecode(utf8.decode(queued)));
   final relativePath = share.attachmentRelativePath;
   if (relativePath != null) {
     await _collectAttachment(relativePath, from, to);
   }
-  await _move(
-    jsonPath,
+  await _publish(
+    queued,
     p.join(to.path, shareInboxDirectoryName, p.basename(jsonPath)),
   );
+  await File(jsonPath).delete();
 }
 
 /// Moves the image an item names, or finds it already moved.
@@ -129,6 +133,13 @@ Future<void> _collectAttachment(
   switch (await _typeOf(source)) {
     case FileSystemEntityType.file:
       await _move(source, destination);
+      final moved = await _typeOf(destination);
+      if (moved != FileSystemEntityType.file) {
+        if (moved == FileSystemEntityType.link) {
+          await Link(destination).delete();
+        }
+        throw FileSystemException('the image is not a plain file', source);
+      }
     case FileSystemEntityType.notFound:
       // A pass that stopped between the image and the JSON moved it already.
       if (await _typeOf(destination) != FileSystemEntityType.file) {
@@ -141,11 +152,25 @@ Future<void> _collectAttachment(
 
 /// Renames [source] to [destination], never over something already there.
 Future<void> _move(String source, String destination) async {
+  await _makeRoomFor(destination);
+  await File(source).rename(destination);
+}
+
+/// Writes a queued file at [destination], whole or not at all: the drain reads
+/// only names ending in `.json`.
+Future<void> _publish(List<int> contents, String destination) async {
+  await _makeRoomFor(destination);
+  final temporary = File('$destination.tmp');
+  await temporary.writeAsBytes(contents, flush: true);
+  await temporary.rename(destination);
+}
+
+/// Refuses a [destination] that is taken, and creates the folder it goes in.
+Future<void> _makeRoomFor(String destination) async {
   if (await _typeOf(destination) != FileSystemEntityType.notFound) {
     throw FileSystemException('already in the app folder', destination);
   }
   await Directory(p.dirname(destination)).create(recursive: true);
-  await File(source).rename(destination);
 }
 
 /// What is at [path] itself: a symbolic link is reported as a link.
