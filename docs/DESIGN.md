@@ -642,7 +642,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Waiting For | Person appears in group header | Avoid repeating the person on every row. |
 | Focus | Sprint hint beside estimate; settled title struck | Supports engagement and settlement. |
 | Focus carried-over | Muted and read-only | Records yesterday rather than offering work to act on. |
-| Search | Match snippet, hint and status; also includes Captures | Explains why the item matched. |
+| Search | Match snippet, hint and status; includes Captures, never Trash | Explains why the item matched. |
 | DPR plan summary | Off-Up-Next reason, capacity bar, skipped tone, selection controls | Supports choosing today's Plan. |
 | DPR scheduled | Due-date ordering | Makes deadlines visible first. |
 | ES settled | Estimate-versus-actual ratio colours; zero totals shown as a dash | Estimate accuracy is the purpose of this step. |
