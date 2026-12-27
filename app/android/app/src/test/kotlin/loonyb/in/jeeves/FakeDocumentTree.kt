@@ -56,6 +56,9 @@ class FakeDocumentTree : DocumentTree {
     /** Runs once, as another program would, just before the next rename. */
     var beforeNextRename: (() -> Unit)? = null
 
+    /** How many `displayName` queries from now on answer null. */
+    var displayNamesToWithhold = 0
+
     /** The calls of `create`, `write`, `rename` and `delete`. */
     var mutationCount = 0
         private set
@@ -113,6 +116,10 @@ class FakeDocumentTree : DocumentTree {
     }
 
     override fun displayName(documentId: String): String? {
+        if (displayNamesToWithhold > 0) {
+            displayNamesToWithhold--
+            return null
+        }
         if (missingDocumentsAnswerNull && !exists(documentId)) return null
         return node(documentId).name
     }

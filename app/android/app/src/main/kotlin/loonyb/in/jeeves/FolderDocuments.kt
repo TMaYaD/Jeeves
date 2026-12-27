@@ -174,8 +174,9 @@ class FolderDocuments(private val tree: DocumentTree) {
      * program moves the page away and puts a new one on its name after the
      * listing and before the first rename, the fallback moves the old id aside
      * where it now is. It is then deleted if the new page is gone by the second
-     * rename, or left under the backup name if its own name is taken before it
-     * is put back. Android's own provider is not affected: its ids are paths.
+     * rename. If its own name is taken before it is put back, it is left under
+     * the backup name when that rename is refused, or under the other name the
+     * provider gives it. Android's own provider is not affected: its ids are paths.
      *
      * The temporary and backup names do not end in `.md`, so a leftover of
      * either is never listed as a page.
@@ -248,7 +249,9 @@ class FolderDocuments(private val tree: DocumentTree) {
             val restored = rename(parentId, backup, name)
             if (restored == null || restored.name != name) {
                 discard(parentId, leftoverName, name)
-                throw java.io.IOException("could not replace $name; the old page is at $backupName")
+                // A restore that took another name is no longer at the backup.
+                val oldPageName = if (restored == null) backupName else restored.name
+                throw java.io.IOException("could not replace $name; the old page is at $oldPageName")
             }
         }
         discard(parentId, leftoverName, name)
@@ -271,7 +274,8 @@ class FolderDocuments(private val tree: DocumentTree) {
         }
         val restored = rename(parentId, backup.id, name)
         if (restored == null || restored.name != name) {
-            throw java.io.IOException("the previous $name is at $backupName and could not be put back")
+            val oldPageName = if (restored == null) backupName else restored.name
+            throw java.io.IOException("the previous $name could not be put back and is at $oldPageName")
         }
     }
 
@@ -320,14 +324,15 @@ class FolderDocuments(private val tree: DocumentTree) {
     private fun rename(parentId: String, documentId: String, newName: String): Renamed? {
         val newId = tree.rename(documentId, newName) ?: return null
         val actual = tree.displayName(newId)
-        val listing = childrenByDirectoryIdCache.getValue(parentId)
-        listing.values.removeAll { it.id == documentId }
         if (actual == null) {
             // The provider will not say where the document went: look.
             list(parentId)
-        } else {
-            listing[actual] = TreeDocument(newId, actual, false)
+            val listed = childrenByDirectoryIdCache.getValue(parentId).values
+            return Renamed(newId, listed.firstOrNull { it.id == newId }?.name)
         }
+        val listing = childrenByDirectoryIdCache.getValue(parentId)
+        listing.values.removeAll { it.id == documentId }
+        listing[actual] = TreeDocument(newId, actual, false)
         return Renamed(newId, actual)
     }
 

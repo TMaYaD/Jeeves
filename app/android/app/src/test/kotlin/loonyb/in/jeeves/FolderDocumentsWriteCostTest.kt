@@ -188,6 +188,71 @@ class FolderDocumentsWriteCostTest {
     }
 
     @Test
+    fun `a rename that lands on the name but reports no name has replaced the page`() {
+        lateinit var tree: FakeDocumentTree
+        tree = treeWithPage { _, _, _ ->
+            tree.displayNamesToWithhold = 1
+            RenameOutcome.Lands
+        }
+
+        FolderDocuments(tree).writePage("B")
+
+        assertEquals(listOf("page.md"), tree.names(FOLDER))
+        assertEquals("B", tree.read(PAGE))
+    }
+
+    @Test
+    fun `new bytes that miss the name and report no name are still deleted`() {
+        var renames = 0
+        lateinit var tree: FakeDocumentTree
+        tree = treeWithPage { current, new, isTaken ->
+            if (++renames == 3) {
+                tree.displayNamesToWithhold = 1
+                RenameOutcome.LandsAs("page (2).md")
+            } else {
+                FakeDocumentTree.collides(current, new, isTaken)
+            }
+        }
+
+        assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
+
+        assertEquals(listOf("page.md"), tree.names(FOLDER))
+        assertEquals("A", tree.read(PAGE))
+    }
+
+    @Test
+    fun `a restore that takes another name says where the old page is`() {
+        var renames = 0
+        val tree = treeWithPage { current, new, isTaken ->
+            when (++renames) {
+                // The new bytes miss the freed name, and so does the old page.
+                3 -> RenameOutcome.LandsAs("page (2).md")
+                4 -> RenameOutcome.LandsAs("page (7).md")
+                else -> FakeDocumentTree.collides(current, new, isTaken)
+            }
+        }
+
+        val error = assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
+
+        assertEquals("could not replace page.md; the old page is at page (7).md", error.message)
+        assertEquals("A", tree.read("$FOLDER/page (7).md"))
+        assertEquals(listOf("page (7).md"), tree.names(FOLDER))
+    }
+
+    @Test
+    fun `an interrupted page restored onto another name says where it is`() {
+        val tree = FakeDocumentTree().apply {
+            put("$PAGE.jeeves-bak", "A")
+            renameRule = { _, _, _ -> RenameOutcome.LandsAs("page (7).md") }
+        }
+
+        val error = assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
+
+        assertEquals("the previous page.md could not be put back and is at page (7).md", error.message)
+        assertEquals("A", tree.read("$FOLDER/page (7).md"))
+    }
+
+    @Test
     fun `reading a page just written lists nothing`() {
         for ((ruleName, rule) in READY_MADE_RULES) {
             val tree = treeWithPage(rule)
