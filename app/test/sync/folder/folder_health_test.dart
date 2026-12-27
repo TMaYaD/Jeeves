@@ -8,7 +8,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,14 +41,28 @@ class _AvailablePlatform implements FolderPlatform {
   SegmentFolder open(String location) => throw UnsupportedError('not used');
 }
 
+/// Records every select the store is asked to run.
+class _RecordedSelects extends QueryInterceptor {
+  final statements = <String>[];
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+      QueryExecutor executor, String statement, List<Object?> args) {
+    statements.add(statement);
+    return super.runSelect(executor, statement, args);
+  }
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
   late SyncDatabase database;
   late ProviderContainer container;
+  late _RecordedSelects selects;
 
   setUp(() {
-    database = SyncDatabase(NativeDatabase.memory());
+    selects = _RecordedSelects();
+    database = SyncDatabase(NativeDatabase.memory().interceptWith(selects));
     container = ProviderContainer(overrides: [
       syncDatabaseProvider.overrideWith((ref) async => database),
       folderPlatformProvider.overrideWithValue(_AvailablePlatform()),
@@ -250,6 +264,62 @@ void main() {
     await bindFolder();
     await refuseLocalChange();
     await indication(SyncStatus.worthKnowing, true);
+  });
+
+  test('the indicator and the screen show refusals without reading their envelopes',
+      () async {
+    await bindFolder();
+    for (final (detail, releasedAt) in [
+      ('still held', null),
+      ('applied later', DateTime.utc(2026, 12, 2)),
+    ]) {
+      await database.into(database.quarantinedOps).insert(
+            QuarantinedOpsCompanion.insert(
+              workspaceId: _folderId,
+              reason: SyncRejectionReason.hlcInTheFuture.code,
+              detail: detail,
+              envelope: Uint8List(64 * 1024),
+              detectedAt: DateTime.utc(2026, 12, 1),
+              releasedAt: Value(releasedAt),
+            ),
+          );
+    }
+    await refuseLocalChange();
+    // Recording a local refusal compares envelopes on purpose.
+    selects.statements.clear();
+
+    await indication(SyncStatus.worthKnowing, true);
+    final rows = await conditions((list) => list.length == 3);
+    expect(
+      [for (final row in rows) (row.code, row.detail, row.reAdmitted)],
+      [
+        (SyncRejectionReason.hlcInTheFuture.code, 'still held', false),
+        (SyncRejectionReason.hlcInTheFuture.code, 'applied later', true),
+        (SyncRejectionReason.preferenceValueWithoutKey.code, 'no key', false),
+      ],
+    );
+
+    // What each edit causes: the folder's queue changes and the rows are read
+    // again.
+    await database.into(database.folderPendingAppends).insert(
+          FolderPendingAppendsCompanion.insert(
+            folderId: _folderId,
+            opId: 'op-1',
+            authorSeq: 1,
+            record: Uint8List.fromList(List<int>.filled(8, 1)),
+          ),
+        );
+    await indication(SyncStatus.syncing);
+
+    final refusalReads = [
+      for (final statement in selects.statements)
+        if (statement.contains('quarantined_ops')) statement,
+    ];
+    expect(refusalReads, isNotEmpty);
+    expect(
+      refusalReads,
+      everyElement(isNot(anyOf(contains('envelope'), contains('*')))),
+    );
   });
 
   group('the fold over a folder\'s rows', () {
