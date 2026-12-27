@@ -71,6 +71,18 @@ void main() {
     expect(calls.single.arguments, {'tree': tree, 'path': 'f', 'offset': 7, 'maxBytes': 9});
   });
 
+  test('folder sync never allows a remembered document id', () async {
+    final folder = AndroidSegmentFolder(tree);
+
+    await folder.length('ops/a/000001.log');
+    await folder.read('ops/a/000001.log', offset: 0, maxBytes: 8);
+
+    expect(
+      calls.map((call) => (call.arguments as Map).containsKey('allowRememberedId')),
+      [false, false],
+    );
+  });
+
   test('append and createIfAbsent send the bytes', () async {
     final folder = AndroidSegmentFolder(tree);
     await folder.append('f', Uint8List.fromList([1, 2]));

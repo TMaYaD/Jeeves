@@ -22,7 +22,10 @@ class DirectoryVaultFolder implements VaultFolder {
       throw UnsupportedError('the vault needs a folder, and this platform has none');
 
   @override
-  Future<String?> read(String relativePath) async =>
+  Future<String?> read(
+    String relativePath, {
+    bool allowRememberedId = false,
+  }) async =>
       throw UnsupportedError('the vault needs a folder, and this platform has none');
 
   @override

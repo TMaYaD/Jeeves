@@ -496,7 +496,8 @@ class _SlowFolder implements VaultFolder {
   }
 
   @override
-  Future<String?> read(String relativePath) async {
+  Future<String?> read(String relativePath,
+      {bool allowRememberedId = false}) async {
     await _slow();
     return _inner.read(relativePath);
   }
