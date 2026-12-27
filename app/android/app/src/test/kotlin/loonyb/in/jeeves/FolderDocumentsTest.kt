@@ -263,6 +263,24 @@ class FolderDocumentsTest {
     }
 
     @Test
+    fun `a first write that fails leaves nothing under the name`() {
+        // The calls that change the folder, in order: the folder is made, the
+        // file is created, and the bytes are written into it.
+        val tree = FakeDocumentTree().apply { failAtMutation = 3 }
+        val documents = FolderDocuments(tree)
+
+        assertThrows(IOException::class.java) { documents.createIfAbsent(PAGE, "B".toByteArray()) }
+
+        assertNull(tree.read(PAGE))
+        assertEquals(emptyList<String>(), tree.names(FOLDER))
+
+        // The next call finds the name free and creates the file again.
+        tree.failAtMutation = null
+        assertTrue(documents.createIfAbsent(PAGE, "B".toByteArray()))
+        assertEquals("B", tree.read(PAGE))
+    }
+
+    @Test
     fun `a rename that throws reaches the caller, and the next write recovers`() {
         val failure = IOException("the provider failed")
         val tree = treeWithPage { _, _, _ -> RenameOutcome.Throws(failure) }
