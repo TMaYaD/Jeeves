@@ -46,7 +46,7 @@ class FolderDocumentsWriteCostTest {
 
     @Test
     fun `replacing a page lists each folder on its path once`() {
-        for ((ruleName, rule) in READY_MADE_RULES) {
+        for ((ruleName, rule) in READY_MADE_RULES - "refusesTaken") {
             val tree = treeWithPage(rule)
 
             FolderDocuments(tree).writePage("B")
@@ -54,6 +54,16 @@ class FolderDocumentsWriteCostTest {
             assertListings(tree, root = 1, folder = 1, message = ruleName)
             assertEquals(ruleName, "B", tree.read(PAGE))
         }
+    }
+
+    @Test
+    fun `replacing a page whose rename is refused lists its folder again`() {
+        val tree = treeWithPage(FakeDocumentTree.refusesTaken)
+
+        FolderDocuments(tree).writePage("B")
+
+        assertListings(tree, root = 1, folder = 2)
+        assertEquals("B", tree.read(PAGE))
     }
 
     @Test
@@ -92,6 +102,47 @@ class FolderDocumentsWriteCostTest {
             assertEquals(ruleName, listOf("other.md", "page.md"), tree.names(FOLDER))
             assertEquals(ruleName, "B", tree.read(PAGE))
         }
+    }
+
+    @Test
+    fun `a page moved away during the write is left alone when the rename is refused once`() {
+        var refusals = 1
+        val tree = FakeDocumentTree().apply {
+            put(PAGE, "A")
+            put("Archive/other.md", "x")
+            renameRule = { current, new, isTaken ->
+                if (refusals-- > 0) {
+                    RenameOutcome.Refused
+                } else {
+                    FakeDocumentTree.collides(current, new, isTaken)
+                }
+            }
+            beforeNextRename = { moveDirectly(PAGE, "Archive/page.md") }
+        }
+
+        FolderDocuments(tree).writePage("B")
+
+        assertEquals("A", tree.read("Archive/page.md"))
+        assertEquals("B", tree.read(PAGE))
+        assertEquals(listOf("page.md"), tree.names(FOLDER))
+    }
+
+    @Test
+    fun `a page moved away and replaced during the write loses neither`() {
+        val tree = FakeDocumentTree().apply {
+            put(PAGE, "A")
+            put("Archive/other.md", "x")
+            beforeNextRename = {
+                moveDirectly(PAGE, "Archive/page.md")
+                put(PAGE, "from a syncer")
+            }
+        }
+
+        assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
+
+        assertEquals("A", tree.read("Archive/page.md"))
+        assertEquals("from a syncer", tree.read(PAGE))
+        assertEquals(listOf("page.md"), tree.names(FOLDER))
     }
 
     @Test

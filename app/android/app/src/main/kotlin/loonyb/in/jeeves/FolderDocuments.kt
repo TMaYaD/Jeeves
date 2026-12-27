@@ -163,9 +163,11 @@ class FolderDocuments(private val tree: DocumentTree) {
      *
      * The page's folder is resolved once and listed once. Every name is looked
      * up in that listing, which follows each create, rename and delete made
-     * here. It is listed again only when the first rename misses the page's
-     * name and the listing holds no page: the provider refused, or another
-     * program has put a page there since.
+     * here. It is listed again in two cases. The first rename was refused,
+     * which says nothing about the folder: the old page may have been moved
+     * away since, and must not be moved aside and deleted. Or that rename
+     * landed on another name and the listing holds no page: another program
+     * has put one there since.
      *
      * The temporary and backup names do not end in `.md`, so a leftover of
      * either is never listed as a page.
@@ -208,7 +210,7 @@ class FolderDocuments(private val tree: DocumentTree) {
         // so that the name is free for the rename that follows.
         val candidate = renamed?.id ?: temporary
         val candidateName = tree.displayName(candidate)
-        if (inListing(parentId, name) == null) list(parentId)
+        if (renamed == null || inListing(parentId, name) == null) list(parentId)
         val old = inListing(parentId, name)
         var backup: String? = null
         if (old != null) {
@@ -229,15 +231,17 @@ class FolderDocuments(private val tree: DocumentTree) {
             deleteChild(parentId, backupName)
             return
         }
-        // The replacement failed: the old page goes back where it was.
+        // The replacement failed: the old page goes back where it was. A rename
+        // that missed again has moved the new bytes to yet another name.
+        val leftoverName = replaced?.name ?: candidateName
         if (backup != null) {
             val restored = rename(parentId, backup, name)
             if (restored == null || restored.name != name) {
-                discard(parentId, candidateName, name)
+                discard(parentId, leftoverName, name)
                 throw java.io.IOException("could not replace $name; the old page is at $backupName")
             }
         }
-        discard(parentId, candidateName, name)
+        discard(parentId, leftoverName, name)
         throw java.io.IOException("could not replace $name")
     }
 
