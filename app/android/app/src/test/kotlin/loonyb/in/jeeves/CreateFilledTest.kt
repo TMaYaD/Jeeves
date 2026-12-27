@@ -9,9 +9,10 @@ import java.io.IOException
 import java.nio.file.Files
 
 /**
- * Creating a document and then filling it: a failed fill must leave nothing
- * behind under the name, because a half-written file is one the next setup
- * reads as whole.
+ * Creating a document and then filling it: a failed fill is cleaned up before
+ * the failure is reported, because a half-written file is one the next setup
+ * reads as whole. The clean-up is best-effort, so a removal that fails is
+ * reported alongside the original failure instead of replacing it.
  *
  * The document is a real file in a real temporary directory, so the rules are
  * asserted on the file system rather than on a stand-in.
