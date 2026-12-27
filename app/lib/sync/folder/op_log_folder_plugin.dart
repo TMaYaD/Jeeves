@@ -194,6 +194,9 @@ class OpLogFolderPlugin implements SyncPlugin {
     _stopped = true;
     _timer?.cancel();
     _timer = null;
+    // A stalled folder check is not worth holding Turn Off for: it only reads.
+    final folderCheck = _folderCheck;
+    if (folderCheck != null && !folderCheck.isCompleted) folderCheck.complete(false);
     await _serial;
   }
 
@@ -212,15 +215,29 @@ class OpLogFolderPlugin implements SyncPlugin {
     try {
       await _writer.appendPending();
       await _scanPeers();
-      folderUsable = !_reader.lastScanFailed && await _folderIsThere();
+      // Stopped or no longer eligible: nothing more is asked of the folder.
+      folderUsable = !_reader.lastScanFailed && await _mayProceed() && await _folderIsThere();
     } finally {
       if (!_stopped) onPassFinished?.call(folderUsable);
     }
   }
 
+  /// The folder check under way, so that [stop] need not wait for the storage.
+  Completer<bool>? _folderCheck;
+
+  /// [_listsOps], answered false as soon as the plugin is stopped.
+  Future<bool> _folderIsThere() {
+    if (_stopped) return Future.value(false);
+    final check = _folderCheck = Completer<bool>();
+    unawaited(_listsOps().then((listed) {
+      if (!check.isCompleted) check.complete(listed);
+    }));
+    return check.future;
+  }
+
   /// Whether the folder still holds what setting it up put there. A folder that is
   /// not really there can answer every call with nothing instead of an error.
-  Future<bool> _folderIsThere() async {
+  Future<bool> _listsOps() async {
     try {
       return (await folder.listDirectories('')).contains(opsDirectoryName);
     } on Object catch (error) {

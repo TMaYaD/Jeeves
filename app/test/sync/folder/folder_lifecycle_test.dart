@@ -56,6 +56,17 @@ class _TestPlatform implements FolderPlatform {
   /// Makes every operation on a path under this prefix fail while set.
   String? unreadablePrefix;
 
+  /// Every directory whose sub-directories were asked for, in order.
+  final List<String> listed = [];
+
+  /// Holds the listing of a directory's sub-directories until completed: a
+  /// storage provider that has stalled.
+  final Map<String, Completer<void>> listingHolds = {};
+
+  /// Holds every file length read until completed, counting those asked for.
+  Completer<void>? lengthHold;
+  int lengthsHeld = 0;
+
   @override
   bool get isAvailable => true;
 
@@ -84,15 +95,25 @@ class _SwitchableFolder implements SegmentFolder {
   }
 
   @override
-  Future<List<String>> listDirectories(String directory) async =>
-      _guard(directory, () => _inner.listDirectories(directory));
+  Future<List<String>> listDirectories(String directory) async {
+    _platform.listed.add(directory);
+    await _platform.listingHolds[directory]?.future;
+    return _guard(directory, () => _inner.listDirectories(directory));
+  }
 
   @override
   Future<List<String>> listFiles(String directory) async =>
       _guard(directory, () => _inner.listFiles(directory));
 
   @override
-  Future<int?> length(String path) async => _guard(path, () => _inner.length(path));
+  Future<int?> length(String path) async {
+    final hold = _platform.lengthHold;
+    if (hold != null) {
+      _platform.lengthsHeld++;
+      await hold.future;
+    }
+    return _guard(path, () => _inner.length(path));
+  }
 
   @override
   Future<Uint8List> read(String path, {required int offset, required int maxBytes}) async =>
@@ -882,6 +903,54 @@ void main() {
       await turningOff;
 
       expect(controller.runState, FolderSyncRunState.notRunning);
+    });
+
+    int rootListings() => platform.listed.where((directory) => directory.isEmpty).length;
+
+    /// Returns once a pass has got as far as [reached].
+    Future<void> waitFor(bool Function() reached) async {
+      final waited = Stopwatch()..start();
+      while (!reached()) {
+        if (waited.elapsed > const Duration(seconds: 5)) fail('the pass did not get that far');
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    test('turning it off does not wait for a folder check the storage has stalled on', () async {
+      final controller = await turnedOn();
+      final hold = platform.listingHolds[''] = Completer<void>();
+      addTearDown(() {
+        if (!hold.isCompleted) hold.complete();
+      });
+      final listingsBefore = rootListings();
+      final scanning = controller.scanNow();
+      await waitFor(() => rootListings() > listingsBefore);
+
+      await controller.turnOff().timeout(const Duration(seconds: 5));
+
+      expect(await bindingActive(), isFalse);
+      hold.complete();
+      await scanning;
+      expect(controller.runState, FolderSyncRunState.notRunning);
+    });
+
+    test('a pass under way when it is turned off does not go on to check the folder', () async {
+      final controller = await turnedOn();
+      // Something written, so that the pass reads the length of this device's file.
+      await addOutcome(_outcomeA, 'One');
+      final hold = platform.lengthHold = Completer<void>();
+      final listingsBefore = rootListings();
+      final scanning = controller.scanNow();
+      await waitFor(() => platform.lengthsHeld > 0);
+
+      final turningOff = controller.turnOff();
+      await pumpEventQueue();
+      platform.lengthHold = null;
+      hold.complete();
+      await turningOff;
+      await scanning;
+
+      expect(rootListings(), listingsBefore);
     });
 
     test('a listener added before a failing launch sees every step of it', () async {
