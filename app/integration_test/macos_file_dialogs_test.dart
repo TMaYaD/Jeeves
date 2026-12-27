@@ -67,7 +67,9 @@ class _CountedFileDialogs extends FilePickerPlatform {
     required String mimeType,
     String? dialogTitle,
     String? initialDirectory,
+    List<String>? allowedExtensions,
     Function(FilePickerStatus)? onFileSaving,
+    DarwinOptions darwinOptions = const DarwinOptions(),
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
@@ -79,7 +81,11 @@ class _CountedFileDialogs extends FilePickerPlatform {
         mimeType: mimeType,
         dialogTitle: dialogTitle,
         initialDirectory: initialDirectory,
+        // Deprecated, and still passed on so the wrapper changes nothing.
+        // ignore: deprecated_member_use
+        allowedExtensions: allowedExtensions,
         onFileSaving: onFileSaving,
+        darwinOptions: darwinOptions,
         windowsOptions: windowsOptions,
         linuxOptions: linuxOptions,
         webOptions: webOptions,
