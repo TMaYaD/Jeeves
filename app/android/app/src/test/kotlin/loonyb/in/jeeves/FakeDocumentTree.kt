@@ -17,6 +17,12 @@ sealed class RenameOutcome {
     object Refused : RenameOutcome()
 
     class Throws(val exception: Exception) : RenameOutcome()
+
+    /** The rename takes effect, as [Lands], and the call then throws. */
+    class LandsThenThrows(val exception: Exception) : RenameOutcome()
+
+    /** As [Lands], but the first [DocumentTree.displayName] of it answers null. */
+    object LandsUnnamed : RenameOutcome()
 }
 
 typealias RenameRule = (currentName: String, newName: String, isTaken: Boolean) -> RenameOutcome
@@ -53,8 +59,20 @@ class FakeDocumentTree : DocumentTree {
             mutationCount = 0
         }
 
+    /**
+     * The n-th mutating call from now on, and every later one, throws before it
+     * changes anything, until this is cleared: the app stopped there.
+     */
+    var stopAtMutation: Int? = null
+        set(value) {
+            field = value
+            mutationCount = 0
+        }
+
     /** Whether a renamed document keeps its id, as some providers' do. */
     var keepsIdOnRename = false
+
+    private var unnamedOnceId: String? = null
 
     /** Runs once, as another program would, just before the next rename. */
     var beforeNextRename: (() -> Unit)? = null
@@ -110,10 +128,12 @@ class FakeDocumentTree : DocumentTree {
         return when (val outcome = renameRule(node.name, newName, taken)) {
             RenameOutcome.Refused -> null
             is RenameOutcome.Throws -> throw outcome.exception
-            RenameOutcome.Lands -> {
-                childId(node.parentId, newName)?.let { if (it != documentId) nodes.remove(it) }
-                move(documentId, newName)
+            RenameOutcome.Lands -> land(documentId, newName)
+            is RenameOutcome.LandsThenThrows -> {
+                land(documentId, newName)
+                throw outcome.exception
             }
+            RenameOutcome.LandsUnnamed -> land(documentId, newName).also { unnamedOnceId = it }
             RenameOutcome.LandsSuffixed -> move(documentId, suffixed(node.parentId, newName))
             is RenameOutcome.LandsAs -> {
                 check(!isTaken(node.parentId, outcome.otherName)) { "${outcome.otherName} is taken" }
@@ -128,6 +148,10 @@ class FakeDocumentTree : DocumentTree {
             return null
         }
         if (missingDocumentsAnswerNull && !exists(documentId)) return null
+        if (documentId == unnamedOnceId) {
+            unnamedOnceId = null
+            return null
+        }
         return node(documentId).name
     }
 
@@ -217,6 +241,13 @@ class FakeDocumentTree : DocumentTree {
         return id
     }
 
+    /** Rename onto [newName], replacing whatever else is there. */
+    private fun land(documentId: String, newName: String): String {
+        childId(node(documentId).parentId, newName)
+            ?.let { if (it != documentId) nodes.remove(it) }
+        return move(documentId, newName)
+    }
+
     private fun move(documentId: String, newName: String): String {
         if (keepsIdOnRename) {
             node(documentId).name = newName
@@ -237,7 +268,10 @@ class FakeDocumentTree : DocumentTree {
 
     private fun mutate() {
         mutationCount++
-        if (mutationCount == failAtMutation) throw IOException("failure injected at $mutationCount")
+        val stopped = stopAtMutation?.let { mutationCount >= it } ?: false
+        if (stopped || mutationCount == failAtMutation) {
+            throw IOException("failure injected at $mutationCount")
+        }
     }
 
     companion object {

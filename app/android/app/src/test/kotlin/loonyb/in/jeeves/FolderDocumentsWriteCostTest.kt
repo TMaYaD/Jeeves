@@ -252,6 +252,29 @@ class FolderDocumentsWriteCostTest {
     }
 
     @Test
+    fun `a moved page survives an app that stops right after setting it aside`() {
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            val tree = treeWithPageAboutToMove(rule, replaced = false)
+            val movedId = tree.idOf(PAGE)
+            // Create, write and the set-aside rename are made; nothing after.
+            tree.stopAtMutation = 4
+
+            assertThrows(ruleName, IOException::class.java) { FolderDocuments(tree).writePage("B") }
+            tree.stopAtMutation = null
+
+            val movedPath = "Archive/page.md.jeeves-bak"
+            assertEquals(ruleName, movedId, tree.idOf(movedPath))
+            assertEquals(ruleName, "A", tree.read(movedPath))
+
+            FolderDocuments(tree).writePage("C")
+
+            assertEquals(ruleName, listOf("page.md"), tree.names(FOLDER))
+            assertEquals(ruleName, "C", tree.read(PAGE))
+            assertEquals(ruleName, "A", tree.read(movedPath))
+        }
+    }
+
+    @Test
     fun `new bytes that miss the name a second time are deleted where they went`() {
         var renames = 0
         val tree = treeWithPage { current, new, isTaken ->

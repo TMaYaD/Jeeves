@@ -22,6 +22,12 @@ class FolderDocumentsTest {
         const val BACKUP = "$PAGE.jeeves-bak"
         const val TEMPORARY = "$PAGE.jeeves-tmp"
 
+        /** A file the user made, named as a provider would name a copy. */
+        const val USERS = "$FOLDER/page (1).md"
+
+        /** The calls that change the folder in a replacement that succeeds. */
+        const val REPLACEMENT_STEPS = 5
+
         val refusesEveryRename: RenameRule = { _, _, _ -> RenameOutcome.Refused }
 
         val READY_MADE_RULES = mapOf(
@@ -206,41 +212,167 @@ class FolderDocumentsTest {
         assertEquals("A", tree.read(BACKUP))
     }
 
-    @Test
-    fun `a failure at any step loses nothing, and the next write works`() {
-        // The number of calls that change the folder in a write that succeeds.
-        val stepCount = 5
-        for ((ruleName, rule) in READY_MADE_RULES) {
-            val unbroken = treeWithPage(rule).apply { failAtMutation = null }
-            unbroken.writePage("B")
-            assertEquals(ruleName, stepCount, unbroken.mutationCount)
+    /**
+     * A page `A` beside a file of the user's, under one of the ready-made rules.
+     */
+    private fun treeWithUsersFile(rule: RenameRule) =
+        treeWithPage(rule).apply { put(USERS, "mine") }
 
-            for (step in 1..stepCount) {
-                assertFailureAtStep(ruleName, rule, step, stepCount)
+    /** The folder holds the page, with [content], and the user's file. */
+    private fun assertCleanBesideUsersFile(
+        tree: FakeDocumentTree,
+        content: String,
+        message: String,
+    ) {
+        assertEquals(message, listOf("page (1).md", "page.md"), tree.names(FOLDER))
+        assertEquals(message, content, tree.read(PAGE))
+        assertEquals(message, "mine", tree.read(USERS))
+    }
+
+    /**
+     * Nothing is lost by a write of `B` that got no further than [step]: the page
+     * holds `A`, or only the backup does, or both are there.
+     */
+    private fun assertNothingLost(tree: FakeDocumentTree, step: Int, message: String) {
+        assertEquals(message, if (step == 4) null else if (step == 5) "B" else "A", tree.read(PAGE))
+        assertEquals(message, if (step >= 4) "A" else null, tree.read(BACKUP))
+    }
+
+    @Test
+    fun `a write that stops at any step loses nothing, and the next one leaves no copy`() {
+        // What the next write costs, by the step the first one stopped at.
+        val nextStepCounts = listOf(5, 6, 6, 7, 6)
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            for (step in 1..REPLACEMENT_STEPS) {
+                val context = "$ruleName, stopped at step $step"
+                fun stoppedTree() = treeWithUsersFile(rule).also { tree ->
+                    tree.stopAtMutation = step
+                    tree.writeFails("B")
+                    tree.stopAtMutation = null
+                }
+
+                val tree = stoppedTree()
+                assertNothingLost(tree, step, context)
+                tree.writePage("C")
+                assertEquals(context, nextStepCounts[step - 1], tree.mutationCount)
+                assertCleanBesideUsersFile(tree, "C", context)
+
+                // The next write stops too, at each of its own steps.
+                for (nextStep in 1..nextStepCounts[step - 1]) {
+                    val again = "$context, then at step $nextStep"
+                    val twice = stoppedTree()
+                    twice.stopAtMutation = nextStep
+                    twice.writeFails("C")
+                    twice.stopAtMutation = null
+
+                    twice.writePage("D")
+
+                    assertCleanBesideUsersFile(twice, "D", again)
+                }
             }
         }
     }
 
-    private fun assertFailureAtStep(ruleName: String, rule: RenameRule, step: Int, stepCount: Int) {
-        val context = "$ruleName, failure at step $step"
-        val tree = treeWithPage(rule).apply { failAtMutation = step }
+    @Test
+    fun `one failure at any step loses nothing, and the next write works`() {
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            val unbroken = treeWithUsersFile(rule).apply { failAtMutation = null }
+            unbroken.writePage("B")
+            assertEquals(ruleName, REPLACEMENT_STEPS, unbroken.mutationCount)
 
-        tree.writeFails("B")
+            for (step in 1..REPLACEMENT_STEPS) {
+                val context = "$ruleName, failure at step $step"
+                val tree = treeWithUsersFile(rule).apply { failAtMutation = step }
 
-        // The last step deletes the backup, so by then the new page is in place.
-        if (step == stepCount) {
-            assertEquals(context, "B", tree.read(PAGE))
-            assertEquals(context, "A", tree.read(BACKUP))
-        } else if (tree.read(PAGE) != null) {
-            assertEquals(context, "A", tree.read(PAGE))
-        } else {
-            assertEquals(context, "A", tree.read(BACKUP))
+                tree.writeFails("B")
+
+                // The last step deletes the backup, so the new page is in place.
+                // Before that, the undo puts the old one back.
+                val isLast = step == REPLACEMENT_STEPS
+                assertEquals(context, if (isLast) "B" else "A", tree.read(PAGE))
+                assertEquals(context, if (isLast) "A" else null, tree.read(BACKUP))
+
+                tree.failAtMutation = null
+                tree.writePage("C")
+                assertCleanBesideUsersFile(tree, "C", context)
+            }
         }
+    }
 
-        tree.failAtMutation = null
-        tree.writePage("C")
+    @Test
+    fun `a new page stopped at any step is written cleanly by the next write`() {
+        // Create, write and rename.
+        val newPageSteps = 3
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            fun treeWithoutPage() = FakeDocumentTree().apply {
+                put(USERS, "mine")
+                renameRule = rule
+            }
+            val unbroken = treeWithoutPage().apply { failAtMutation = null }
+            unbroken.writePage("B")
+            assertEquals(ruleName, newPageSteps, unbroken.mutationCount)
 
-        assertClean(tree, "C", context)
+            for (step in 1..newPageSteps) {
+                val context = "$ruleName, stopped at step $step"
+                val tree = treeWithoutPage().apply { stopAtMutation = step }
+                tree.writeFails("B")
+                tree.stopAtMutation = null
+
+                tree.writePage("C")
+
+                assertCleanBesideUsersFile(tree, "C", context)
+            }
+        }
+    }
+
+    /**
+     * The two renames of a replacement, with the content the page keeps when the
+     * write fails at that rename.
+     */
+    private val replacementRenames = listOf(
+        Triple("page.md" to "page.md.jeeves-bak", "setting aside", "A"),
+        Triple("page.md.jeeves-tmp" to "page.md", "the last one", "B"),
+    )
+
+    /**
+     * [test] on a page whose [rename] answers [outcome], with a provider that
+     * gives a renamed document a new id and with one that keeps it.
+     */
+    private fun forEitherId(
+        rename: Pair<String, String>,
+        outcome: RenameOutcome,
+        test: (FakeDocumentTree, String) -> Unit,
+    ) {
+        for (keepsId in listOf(false, true)) {
+            val tree = treeWithPage { current, new, _ ->
+                if (current to new == rename) outcome else RenameOutcome.Lands
+            }.apply { keepsIdOnRename = keepsId }
+
+            test(tree, "keeps the id: $keepsId")
+        }
+    }
+
+    @Test
+    fun `a rename that takes effect and then throws is undone`() {
+        val outcome = RenameOutcome.LandsThenThrows(IOException("the provider failed"))
+        for ((rename, run, kept) in replacementRenames) {
+            forEitherId(rename, outcome) { tree, ids ->
+                assertThrows("$run, $ids", IOException::class.java) { tree.writePage("B") }
+
+                assertClean(tree, kept, "$run, $ids")
+            }
+        }
+    }
+
+    @Test
+    fun `a rename that takes effect but gives no name has saved the page`() {
+        for ((rename, run, _) in replacementRenames) {
+            forEitherId(rename, RenameOutcome.LandsUnnamed) { tree, ids ->
+                tree.writePage("B")
+
+                assertClean(tree, "B", "$run, $ids")
+            }
+        }
     }
 
     @Test
