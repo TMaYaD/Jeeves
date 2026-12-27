@@ -423,6 +423,20 @@ class VaultPlugin implements SyncPlugin {
             debugPrint('vault: ${extra.path} changed: not removed');
             continue;
           }
+          // Nor while the copy that is kept is not what was read at its path:
+          // this one may then be the only copy of the page left.
+          final kept = copies.firstWhere((copy) => copy.path == held);
+          final String? keptNow;
+          try {
+            keptNow = await _folder.read(kept.path);
+          } on Object catch (error) {
+            debugPrint('vault: ${kept.path} not read: $error');
+            continue;
+          }
+          if (keptNow != kept.text) {
+            debugPrint('vault: ${kept.path} changed: ${extra.path} not removed');
+            continue;
+          }
           try {
             await _folder.remove(extra.path);
           } on Object catch (error) {
@@ -996,7 +1010,17 @@ class VaultPlugin implements SyncPlugin {
       }
       final base = await _baseOf(path);
       if (existing == text) {
-        // The page already says what the app holds.
+        // The page already says what the app holds. Where that would record
+        // something or remove an old page, the page is read from the folder as
+        // it is now first. An unchanged page costs no second read.
+        final settled = base == text &&
+            !_pendingWriteBacks.contains(key) &&
+            (previousPath == null || previousPath == path);
+        if (!settled && await _rereadForWrite(key, path) != text) {
+          debugPrint('vault: $path changed: left alone');
+          _pendingWriteBacks.add(key);
+          return;
+        }
         if (base != text) await _saveBase(path, text);
         _paths[key] = path;
         _pendingWriteBacks.remove(key);
@@ -1071,14 +1095,7 @@ class VaultPlugin implements SyncPlugin {
       // The folder cannot replace conditionally, so the page is read once more
       // and the write is skipped when it changed: the syncer's revision is
       // there, and the app takes it on the next pass.
-      final String? current;
-      try {
-        current = await _folder.read(path);
-      } on Object catch (error) {
-        debugPrint('vault: $path not read: $error');
-        _pendingWriteBacks.add(key);
-        rethrow;
-      }
+      final current = await _rereadForWrite(key, path);
       if (current != existing) {
         debugPrint('vault: $path changed: not written over');
         _pendingWriteBacks.add(key);
@@ -1101,6 +1118,18 @@ class VaultPlugin implements SyncPlugin {
       _pendingWriteBacks.remove(key);
       await _retireOldPath(key, previousPath, path);
       return;
+    }
+  }
+
+  /// The page at [path] as the folder has it now. A read that fails leaves the
+  /// page owed a write-back.
+  Future<String?> _rereadForWrite(VaultPageKey key, String path) async {
+    try {
+      return await _folder.read(path);
+    } on Object catch (error) {
+      debugPrint('vault: $path not read: $error');
+      _pendingWriteBacks.add(key);
+      rethrow;
     }
   }
 

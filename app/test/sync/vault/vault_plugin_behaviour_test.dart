@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/vault/page_codec.dart';
@@ -366,6 +367,73 @@ void main() {
     await plugin.rescan();
 
     expect(await folder.read(copyPath), arrived);
+  });
+
+  test('a copy is not removed when the page kept was moved from its path',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final path = (await folder.listMarkdownFiles('Outcomes')).single;
+    final page = (await folder.read(path))!;
+    // Sorts after the page, so the page is the copy the vault keeps.
+    final copyPath = path.replaceFirst('.md', '~copy.md');
+    await folder.writeAtomically(copyPath, page);
+    folder.moved[path] = page;
+    await folder.writeAtomically(path, 'notes');
+
+    await plugin.rescan();
+
+    expect(await folder.read(copyPath), page);
+  });
+
+  test('the old page stays when another was moved from its new path', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = _MovedPageFolder(DirectoryVaultFolder(directory));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Plan', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    final path = (await folder.listMarkdownFiles('Outcomes')).single;
+    final old = (await folder.read(path))!;
+    const newPath = 'Outcomes/renamed.md';
+    await host.applyRemote('test', [
+      Change(
+        collection: vaultOutcomePageNamesCollection,
+        entityId: _outcomeId,
+        fields: {'file_stem': ClockedValue('renamed', host.mintClock())},
+      ),
+    ]);
+    await host.deliverAll();
+    await plugin.rescan();
+    final renamed = (await folder.read(newPath))!;
+    // The old page is at its path again, and what the vault would write at the
+    // new path was there and was moved.
+    await folder.writeAtomically(path, old);
+    folder.moved[newPath] = renamed;
+    await folder.writeAtomically(newPath, 'notes');
+
+    await plugin.rescan();
+
+    expect(await folder.read(newPath), 'notes');
+    expect(await folder.read(path), old);
   });
 
   test('a crash between the page and its base copy changes nothing', () async {
