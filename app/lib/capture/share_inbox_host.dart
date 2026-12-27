@@ -13,10 +13,6 @@ import 'share_inbox.dart';
 import 'share_inbox_queue_watch.dart';
 import 'shared_items_folder.dart';
 
-/// Drains the share-sheet queue into the Inbox when the app starts, every
-/// time it returns to the foreground (a share made while Jeeves sat in the
-/// background lands on the next `resumed`), and whenever a file lands in the
-/// queue while this widget is mounted.
 /// What the platform's app is wrapped in so shared items reach the Inbox.
 ///
 /// Android's share receiver queues straight into the app's own folder. A Mac's
@@ -34,6 +30,10 @@ Widget shareInboxHostFor({required Widget child}) {
   };
 }
 
+/// Drains the share-sheet queue into the Inbox when the app starts, every
+/// time it returns to the foreground (a share made while Jeeves sat in the
+/// background lands on the next `resumed`), and whenever a file lands in the
+/// queue while this widget is mounted.
 class ShareInboxHost extends ConsumerStatefulWidget {
   const ShareInboxHost({
     super.key,
