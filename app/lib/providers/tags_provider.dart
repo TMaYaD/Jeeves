@@ -78,10 +78,18 @@ final orderedSublistsProvider = Provider<List<Tag>>((ref) {
 /// on a tap, on a bar that holds no query open, and a stream read at the tap
 /// would arrive too late to open the chooser at all. So this reads the
 /// Sublists and the stored order in one go, and leaves nothing running.
-Future<List<Tag>> readOrderedSublists(WidgetRef ref) async {
-  final database = ref.read(databaseProvider);
+Future<List<Tag>> readOrderedSublists(WidgetRef ref) => readOrderedSublistsFrom(
+      ref.read(databaseProvider),
+      ref.read(currentUserIdProvider),
+    );
+
+/// [readOrderedSublists] for a caller that resolved the database and the user
+/// id at its tap, because it may unmount before the read ends.
+Future<List<Tag>> readOrderedSublistsFrom(
+  GtdDatabase database,
+  String userId,
+) async {
   final sublists = await database.tagDao.tagsByType(sublistTagType);
-  final userId = ref.read(currentUserIdProvider);
   final stored = await database.userPreferencesDao.get(
     userId,
     kSublistOrderPrefKey,

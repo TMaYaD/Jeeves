@@ -1,4 +1,4 @@
-/// The journey: the sync host refuses a local change, the drawer's indicator
+/// The journey: the sync host refuses or cannot read a local change, the drawer's indicator
 /// becomes tappable, and the screen behind it says the change did not sync.
 ///
 /// The refusal is the one the real drain filed, and the real status and detail
@@ -67,35 +67,30 @@ Widget _app(List<QuarantineRow> refusals) {
 void main() {
   setUpAll(configureSqliteForTests);
 
-  late HostDevice device;
-  late List<QuarantineRow> refusals;
+  /// Start a host over an outbox holding [changeJson], and hand back a reader
+  /// of the refusals its drain filed. The store is read in `setUp`, outside the
+  /// widget test's fake time.
+  List<QuarantineRow> Function() drained(String changeJson) {
+    late HostDevice device;
+    late List<QuarantineRow> refusals;
 
-  setUp(() async {
-    device = HostDevice.open('a');
-    // A preference value with no key: the one change the merge refuses. Capture
-    // runs the same guard, so it is put in the outbox directly.
-    await device.domain.customStatement(
-      'INSERT INTO pending_changes (change_id, change_json) VALUES (?, ?)',
-      [
-        'refused-change',
-        jsonEncode(Change(
-          collection: userPreferencesCollection,
-          entityId: 'p1',
-          fields: {
-            preferenceValueField:
-                ClockedValue('dark', Hlc(1700000000000, 1, 'b' * 32)),
-          },
-        ).toJson()),
-      ],
-    );
-    await device.startHost();
-    refusals = await device.sync.select(device.sync.quarantinedOps).get();
-  });
+    setUp(() async {
+      device = HostDevice.open('a');
+      await device.domain.customStatement(
+        'INSERT INTO pending_changes (change_id, change_json) VALUES (?, ?)',
+        ['refused-change', changeJson],
+      );
+      await device.startHost();
+      refusals = await device.sync.select(device.sync.quarantinedOps).get();
+    });
 
-  tearDown(() async => device.close());
+    tearDown(() async => device.close());
 
-  testWidgets('a refused local change is reachable from the drawer and said '
-      'under this device', (tester) async {
+    return () => refusals;
+  }
+
+  Future<void> expectSaidUnderThisDevice(
+      WidgetTester tester, List<QuarantineRow> refusals) async {
     await tester.pumpWidget(_app(refusals));
     await tester.pumpAndSettle();
     tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
@@ -108,5 +103,30 @@ void main() {
     expect(find.text('THIS DEVICE'), findsOneWidget);
     expect(find.text(syncHealthRefusedLocalChangeSentence), findsOneWidget);
     expect(find.text(syncHealthRejectRefusedItemLabel), findsNothing);
+  }
+
+  group('a change the merge refuses', () {
+    // A preference value with no key. Capture runs the same guard, so it is put
+    // in the outbox directly.
+    final refusals = drained(jsonEncode(Change(
+      collection: userPreferencesCollection,
+      entityId: 'p1',
+      fields: {
+        preferenceValueField:
+            ClockedValue('dark', Hlc(1700000000000, 1, 'b' * 32)),
+      },
+    ).toJson()));
+
+    testWidgets('a refused local change is reachable from the drawer and said '
+        'under this device',
+        (tester) => expectSaidUnderThisDevice(tester, refusals()));
+  });
+
+  group('a change the host cannot read', () {
+    final refusals = drained('{"collection":');
+
+    testWidgets('an unreadable local change is reachable from the drawer and '
+        'said under this device',
+        (tester) => expectSaidUnderThisDevice(tester, refusals()));
   });
 }

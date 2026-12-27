@@ -31,7 +31,11 @@ import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../database/gtd_database.dart';
 import '../collection_codecs.dart'
-    show capturesCollection, tagsCollection, todoTagsCollection;
+    show
+        capturesCollection,
+        tagsCollection,
+        todoTagsCollection,
+        vaultOnlyCollections;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
 import '../hlc.dart';
@@ -250,16 +254,20 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     for (final row in rows) {
       final id = row.read<int>('id');
       final changeId = row.read<String>('change_id');
+      final changeJson = row.read<String>('change_json');
       final Change change;
       try {
-        change = Change.fromJson(
-            (jsonDecode(row.read<String>('change_json')) as Map).cast<String, Object?>());
+        change = Change.fromJson((jsonDecode(changeJson) as Map).cast<String, Object?>());
       } on Object catch (error) {
-        debugPrint('sync host: dropped an unreadable pending change $changeId — $error');
+        debugPrint('sync host: unreadable pending change $changeId — $error');
         try {
-          await _deletePending(id);
-        } on Object catch (deleteError) {
-          storageError = deleteError;
+          await _refusePending(
+              id,
+              changeJson,
+              SyncRejection(
+                  SyncRejectionReason.malformedPayload, 'unreadable pending change: $error'));
+        } on Object catch (recordOrDeleteError) {
+          storageError = recordOrDeleteError;
           break;
         }
         continue;
@@ -268,16 +276,8 @@ class SyncHostService implements SyncHost, OutboxDrainer {
         touched.addAll(await _mergeAndSequence(change, changeId, 'local'));
       } on SyncRejection catch (rejection) {
         debugPrint('sync host: refused pending change $changeId — $rejection');
-        // Recorded before it leaves the outbox: a change that cannot be
-        // recorded stays, with everything behind it, for the next drain.
         try {
-          await recordOutboxRefusal(
-            _sync,
-            changeJson: row.read<String>('change_json'),
-            rejection: rejection,
-            detectedAtUtc: DateTime.now().toUtc(),
-          );
-          await _deletePending(id);
+          await _refusePending(id, changeJson, rejection);
         } on Object catch (recordOrDeleteError) {
           storageError = recordOrDeleteError;
           break;
@@ -328,6 +328,20 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     unawaited(_triggerDelivery().catchError((Object error) {
       debugPrint('sync host: delivery failed — $error');
     }));
+  }
+
+  /// Record [rejection] for the pending change [id], whose stored JSON is
+  /// [changeJson], then delete it. Recorded before it leaves the outbox: on a
+  /// storage error this throws and the row stays, with everything behind it,
+  /// for the next drain.
+  Future<void> _refusePending(int id, String changeJson, SyncRejection rejection) async {
+    await recordOutboxRefusal(
+      _sync,
+      changeJson: changeJson,
+      rejection: rejection,
+      detectedAtUtc: DateTime.now().toUtc(),
+    );
+    await _deletePending(id);
   }
 
   Future<void> _deletePending(int id) =>
@@ -475,6 +489,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     // holds. Left waiting, a deleted text would be read here as live.
     await drain();
     for (final entity in await _entitiesInSnapshotOrder()) {
+      if (vaultOnlyCollections.contains(entity.collection)) continue;
       final state = await _readState(entity.collection, entity.entityId);
       final tombstone = state.tombstone;
       yield Change(

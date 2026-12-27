@@ -9,6 +9,8 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/collection_codecs.dart'
+    show vaultOutcomePageNamesCollection;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 
@@ -168,5 +170,24 @@ void main() {
     final merged = await host.mergedEntity(_probeCollection, 'edited-after');
     expect(merged.tombstone, isNull, reason: 'the merged entity is unchanged');
     expect(merged.fields.keys.toSet(), {'title', 'notes', 'at-the-deletion'});
+  });
+
+  test('a vault page-name record is read by plugins and never uploaded', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+
+    await host.applyRemote('vault', [
+      Change(
+        collection: vaultOutcomePageNamesCollection,
+        entityId: 'outcome-1',
+        fields: {'file_stem': ClockedValue('call-sam', host.mintClock())},
+      ),
+    ]);
+
+    expect([for (final c in await host.snapshot().toList()) c.collection],
+        contains(vaultOutcomePageNamesCollection));
+    expect([for (final c in await host.uploadSnapshot().toList()) c.collection],
+        isNot(contains(vaultOutcomePageNamesCollection)));
   });
 }

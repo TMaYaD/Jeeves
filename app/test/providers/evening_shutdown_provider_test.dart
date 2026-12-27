@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/habit_commitment.dart' show habitDayKey;
 import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/time_context.dart';
@@ -361,6 +362,62 @@ void main() {
             ..where((t) => t.id.equals('t1')))
           .getSingle();
       expect(after.intent, equals('maybe'));
+    });
+
+    Future<void> insertSublist(String id) => db.tagDao.upsertTag(
+          TagsCompanion(
+            id: Value(id),
+            name: Value(id),
+            type: const Value('sublist'),
+            userId: const Value(_uid),
+          ),
+        );
+
+    test('closeDay files a deferred Outcome in the held Sublist', () async {
+      await _insertTodo(db, id: 't1');
+      await _openSessionWith(db, ['t1']);
+      await insertSublist('books');
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.deferTask('t1', sublist: const SublistChoice.sublist('books'));
+      expect(await db.tagDao.sublistOfOutcomes({'t1'}), isEmpty);
+      await notifier.closeDay();
+
+      expect((await db.todoDao.getTodo('t1'))?.intent, 'maybe');
+      expect(await db.tagDao.sublistOfOutcomes({'t1'}), {'t1': 'books'});
+    });
+
+    test('closeDay lands the Outcome in the default list when the held Sublist '
+        'has gone', () async {
+      await _insertTodo(db, id: 't1');
+      await _openSessionWith(db, ['t1']);
+      await insertSublist('books');
+      await db.tagDao.setSublistOfOutcome('t1', _uid, 'books');
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.deferTask('t1', sublist: const SublistChoice.sublist('gone'));
+      await notifier.closeDay();
+
+      expect((await db.todoDao.getTodo('t1'))?.intent, 'maybe');
+      expect(await db.tagDao.sublistOfOutcomes({'t1'}), isEmpty);
+    });
+
+    test('Roll Over after a held Someday drops the held Sublist', () async {
+      await _insertTodo(db, id: 't1');
+      await _openSessionWith(db, ['t1']);
+      await insertSublist('books');
+
+      final notifier = container.read(eveningShutdownProvider.notifier);
+      notifier.deferTask('t1', sublist: const SublistChoice.sublist('books'));
+      notifier.rolloverTask('t1');
+      expect(
+        container.read(eveningShutdownProvider).heldSublistByOutcomeId,
+        isEmpty,
+      );
+      await notifier.closeDay();
+
+      expect((await db.todoDao.getTodo('t1'))?.intent, 'next');
+      expect(await db.tagDao.sublistOfOutcomes({'t1'}), isEmpty);
     });
 
     test('closeDay does NOT mutate intent for "leave" disposition', () async {
@@ -1242,6 +1299,12 @@ void main() {
       // accepted by the Review-surface filter — but its only settlement
       // evidence belongs to the rival session. The closing session never saw
       // it resolve, so it must take no implied Disposition here.
+      //
+      // The rival session Settles it as `next`, so its Settlement would mint
+      // a `rollover` — a Disposition the sweep never writes. A rival
+      // Settlement that implied `leave` would be indistinguishable from what
+      // the close itself writes, and the assertion below would hold however
+      // the close read the rival's Settlements.
       await _insertTodo(db, id: 'theirs');
 
       final sessionId = await db.focusSessionDao.openSession(
@@ -1252,7 +1315,7 @@ void main() {
       await _settleInSession(db, sessionId: sessionId, taskId: 'mine');
       await _seedNextMove(db, 'mine');
       await _settleInSession(db, sessionId: _rivalSessionId, taskId: 'theirs');
-      await _delegate(db, 'theirs');
+      await _seedNextMove(db, 'theirs');
 
       // Arm only now: every earlier read of focus_sessions belongs to the
       // fixture, and the gap being asserted is the one inside closeDay.
@@ -1276,9 +1339,13 @@ void main() {
       expect(byTask['mine'], 'rollover',
           reason: 'the closing session\'s own next-Settled Outcome still '
               'carries over; deriving from the rival would drop it');
-      expect(byTask['theirs'], isNull,
+      expect(byTask['theirs'], 'leave',
           reason: 'a Settlement reached in another session must not mint a '
-              'Disposition against this one');
+              'Disposition against this one; the rival session Settles it as '
+              'next, so taking that Settlement would carry it over as '
+              'rollover, while the close leaves the Plan member the review '
+              'said nothing about with the same leave Disposition it gives '
+              'any undecided Plan member');
     });
   });
 

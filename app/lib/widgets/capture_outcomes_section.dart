@@ -208,11 +208,6 @@ class _CaptureOutcomesSectionState
   /// The Outcome ids this Capture claimed as of the last build.
   Set<String> _knownOutcomeIds = const {};
 
-  /// [_knownOutcomeIds] as it stood the instant a routing tap began, before
-  /// that tap's write. Whatever the Capture claims afterwards that is not in
-  /// here is what the carve created.
-  Set<String> _idsBeforeCarve = const {};
-
   ClarificationService get _clarification =>
       ref.read(clarificationServiceProvider);
 
@@ -389,12 +384,6 @@ class _CaptureOutcomesSectionState
   /// written onto the Outcome the routing carves. Reading it at tap time
   /// (rather than at build time) is what lets live controller text win.
   ClarifyDraft _draft() {
-    // Read at tap time by [CaptureSubject.draft], synchronously ahead of the
-    // write it feeds — which is what makes this a reliable "before" snapshot.
-    // Diffing against a value re-read after the write would race the live
-    // stream, and losing that race would silently downgrade a carve to a
-    // merge, so a later retraction would detach instead of deleting.
-    _idsBeforeCarve = Set.of(_knownOutcomeIds);
     final title = _titleCtrl.text.trim();
     final notes = _notesCtrl.text.trim();
     return ClarifyDraft(
@@ -418,19 +407,6 @@ class _CaptureOutcomesSectionState
               timeEstimateMinutes: _timeEstimate,
             ),
     );
-  }
-
-  /// Records the Outcome the routing just carved as this session's, so
-  /// retracting it deletes rather than detaches, and collapses the form.
-  Future<void> _onCarved() async {
-    final ids = await ref
-        .read(databaseProvider)
-        .captureDao
-        .outcomeIdsForCapture(widget.capture.id);
-    _carvedThisSession.addAll(
-      ids.where((id) => !_idsBeforeCarve.contains(id)),
-    );
-    _resetForm(open: false);
   }
 
   /// The slot after Someday while the form is open: **Add to an existing
@@ -584,7 +560,8 @@ class _CaptureOutcomesSectionState
           outcomesKnownEmpty: outcomesKnownEmpty,
           outcomesPending: outcomesPending,
           titleIsBlank: _titleIsBlank,
-          onCarved: _onCarved,
+          onOutcomeCarved: _carvedThisSession.add,
+          onRouted: () => _resetForm(open: false),
           onCompleted: widget.onCompleted,
           onRoutingBusyChanged: _onRoutingBusy,
           // The bar reads its lock live, so a tap whose finger went down
@@ -944,7 +921,8 @@ class _RoutingAndVerdict extends StatelessWidget {
     required this.outcomesKnownEmpty,
     required this.outcomesPending,
     required this.titleIsBlank,
-    required this.onCarved,
+    required this.onOutcomeCarved,
+    required this.onRouted,
     required this.onCompleted,
     this.onRoutingBusyChanged,
     this.isHostLocked,
@@ -966,7 +944,10 @@ class _RoutingAndVerdict extends StatelessWidget {
   final bool outcomesPending;
 
   final bool titleIsBlank;
-  final Future<void> Function() onCarved;
+  final ValueChanged<String> onOutcomeCarved;
+
+  /// Told once a destination has been applied to a carved Outcome.
+  final VoidCallback onRouted;
   final Future<void> Function()? onCompleted;
 
   /// Mirrors the bar's own in-flight state outward — see
@@ -996,6 +977,7 @@ class _RoutingAndVerdict extends StatelessWidget {
         // The parameter that makes this the n-m surface: routing carves one
         // Outcome and leaves the Capture in the Inbox for the next one.
         completesClarification: false,
+        onOutcomeCarved: onOutcomeCarved,
       ),
       include: {
         // Exactly one verdict, chosen on the *list* alone. A form filled in
@@ -1003,11 +985,6 @@ class _RoutingAndVerdict extends StatelessWidget {
         // not turn Discard into Done. The non-destructive verdict is the
         // default: it takes the slot unless the list is known to be empty.
         if (!outcomesKnownEmpty) ProcessAction.completeCapture,
-        // Someday opens the Sublist chooser here too, so an Outcome carved
-        // out of a Capture can be filed into a Sublist as it is routed. The
-        // modifier rides on the Someday button; it renders no button of its
-        // own.
-        ProcessAction.chooseSublist,
       },
       except: {
         // Trash is not a clarify-time destination for an Outcome: trashing
@@ -1056,7 +1033,7 @@ class _RoutingAndVerdict extends StatelessWidget {
             // A destination was applied to a newly carved Outcome: collapse
             // the form into the row the list is about to show, and let the
             // call-to-add offer the next one.
-            await onCarved();
+            onRouted();
         }
       },
     );
