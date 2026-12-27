@@ -1319,6 +1319,40 @@ void main() {
     }
   });
 
+  test('a long name that already ends in the id still finds a free path',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    addTearDown(host.deliverAll);
+    final folder = DirectoryVaultFolder(
+        Directory('${root.path}/vault')..createSync(recursive: true));
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    // As long as a page name may be, and ending in the second Outcome's id.
+    final stem = '${'a' * (199 - _outcomeId.length)}-$_outcomeId';
+    for (final id in [_otherOutcomeId, _outcomeId]) {
+      await host.applyRemote('test', [
+        Change(
+          collection: 'vault_outcome_page_names',
+          entityId: id,
+          fields: {'file_stem': ClockedValue(stem, host.mintClock())},
+        ),
+      ]);
+      await device.domain.todoDao
+          .insertOutcome(id: id, title: 'Plan', userId: _userId);
+      await host.deliverAll();
+    }
+    await plugin.rescan();
+
+    final ids = [
+      for (final path in await folder.listMarkdownFiles('Outcomes'))
+        parsePage((await folder.read(path))!).frontmatter['id'],
+    ];
+    expect(ids, unorderedEquals([_outcomeId, _otherOutcomeId]));
+  });
+
   test('a page another Outcome took over is not removed when the first moves on',
       () async {
     Future<(HostDevice, VaultPlugin, VaultFolder)> open(String label) async {

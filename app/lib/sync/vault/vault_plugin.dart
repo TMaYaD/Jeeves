@@ -12,6 +12,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -1005,6 +1006,14 @@ class VaultPlugin implements SyncPlugin {
     return isUsableOutcomePageStem(stem) ? stem! as String : null;
   }
 
+  /// All of a name record that a sheet's bytes carry: a later clock on the
+  /// same name is a change too.
+  Future<(ClockedValue?, Hlc?)> _nameRecordState(String outcomeId) async {
+    final record =
+        await _host.mergedEntity(vaultOutcomePageNamesCollection, outcomeId);
+    return (record.fields['file_stem'], record.tombstone);
+  }
+
   String _stemOf(String path) {
     final name = path.substring(path.lastIndexOf('/') + 1);
     return name.endsWith('.md') ? name.substring(0, name.length - 3) : name;
@@ -1061,13 +1070,13 @@ class VaultPlugin implements SyncPlugin {
     final namesBefore = {
       for (final change in changes)
         if (change.collection == vaultOutcomePageNamesCollection)
-          change.entityId: await _mergedPageStem(change.entityId),
+          change.entityId: await _nameRecordState(change.entityId),
     };
     try {
       return await _host.applyRemote(id, changes);
     } finally {
       for (final before in namesBefore.entries) {
-        if (await _mergedPageStem(before.key) == before.value) continue;
+        if (await _nameRecordState(before.key) == before.value) continue;
         _register(await _host.mergedEntity(
             vaultOutcomePageNamesCollection, before.key));
         _namedPages.add(VaultPageKey(VaultPageKind.outcome, before.key));
@@ -1156,16 +1165,20 @@ class VaultPlugin implements SyncPlugin {
   /// collision derives the same path. The id is added to the name the entity
   /// wanted, and added again when the name already ends in it: a name that
   /// ends in another entity's id is a name another entity may hold. A name too
-  /// long to take the id is cut, so the result can still be recorded.
+  /// long to take the id is cut, so the result can still be recorded, and cut
+  /// further when it ends in the id already, so the result is never [path].
   String _ownPath(VaultPageKey key, String path) {
     final suffix = '-${key.entityId}';
     final folder = path.substring(0, path.lastIndexOf('/') + 1);
     var stem = _stemOf(path);
     final room = maxOutcomePageStemLength - suffix.length;
     if (stem.length > room) {
+      var keep = stem.endsWith(suffix)
+          ? min(room, stem.length - suffix.length - 1)
+          : room;
       // Never between the two halves of a surrogate pair.
-      final splits = (stem.codeUnitAt(room - 1) & 0xFC00) == 0xD800;
-      stem = stem.substring(0, splits ? room - 1 : room);
+      if ((stem.codeUnitAt(keep - 1) & 0xFC00) == 0xD800) keep--;
+      stem = stem.substring(0, keep);
     }
     return '$folder$stem$suffix.md';
   }

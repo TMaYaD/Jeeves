@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/vault/page_codec.dart';
 import 'package:jeeves/sync/vault/vault_folder.dart';
 import 'package:jeeves/sync/vault/vault_folder_io.dart';
@@ -1175,6 +1176,46 @@ void main() {
 
       for (final path in paths) {
         expect(await b.folder.read(path), await a.folder.read(path),
+            reason: path);
+      }
+    });
+
+    test('a newer clock on the same name reaches every sheet that holds it',
+        () async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await openPlanningSession(a);
+      await openPlanningSession(a);
+      await a.device.host!.deliverAll();
+      await a.plugin.rescan();
+      final paths = await a.folder.listMarkdownFiles('Sessions');
+      for (final path in paths) {
+        await b.folder.writeAtomically(path, (await a.folder.read(path))!);
+      }
+      await b.plugin.rescan();
+
+      // B records the same name again, later.
+      b.device.wall.advance(5000);
+      await b.device.host!.applyRemote('test', [
+        Change(
+          collection: 'vault_outcome_page_names',
+          entityId: _outcomeId,
+          fields: {
+            'file_stem': ClockedValue('call-sam', b.device.host!.mintClock()),
+          },
+        ),
+      ]);
+      await b.device.host!.deliverAll();
+
+      // One of the two sheets brings that clock to A.
+      await a.folder
+          .writeAtomically(paths.first, (await b.folder.read(paths.first))!);
+      await a.plugin.rescan();
+
+      for (final path in paths) {
+        expect(await a.folder.read(path), await b.folder.read(path),
             reason: path);
       }
     });
