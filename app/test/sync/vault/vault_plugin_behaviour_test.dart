@@ -206,6 +206,38 @@ class _CaseBlindFolder implements VaultFolder {
       inner.remove(await _stored(relativePath));
 }
 
+/// A folder where something else happens right after the next read of [path]:
+/// a person renaming files while the vault is between looking and writing.
+class _InterruptingFolder implements VaultFolder {
+  _InterruptingFolder(this.inner);
+
+  final VaultFolder inner;
+  String? path;
+  void Function()? afterNextRead;
+
+  @override
+  Future<List<String>> listMarkdownFiles(String subfolder) =>
+      inner.listMarkdownFiles(subfolder);
+
+  @override
+  Future<String?> read(String relativePath) async {
+    final text = await inner.read(relativePath);
+    if (relativePath == path) {
+      final action = afterNextRead;
+      afterNextRead = null;
+      action?.call();
+    }
+    return text;
+  }
+
+  @override
+  Future<void> writeAtomically(String relativePath, String text) =>
+      inner.writeAtomically(relativePath, text);
+
+  @override
+  Future<void> remove(String relativePath) => inner.remove(relativePath);
+}
+
 void main() {
   late Directory root;
   setUp(() => root = Directory.systemTemp.createTempSync('vault-behaviour'));
@@ -1423,6 +1455,82 @@ void main() {
       expect(paths, hasLength(1));
       expect(parsePage((await inner.read(paths.single))!).frontmatter['id'],
           _outcomeId);
+    });
+  }
+
+  test('renaming only the letter case records no new name on a disk that '
+      'ignores case', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    addTearDown(host.deliverAll);
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final inner = DirectoryVaultFolder(directory);
+    final plugin =
+        VaultPlugin(folder: _CaseBlindFolder(inner), sync: device.sync);
+    await host.attach(plugin);
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+    final page = (await inner.read('Outcomes/call-sam.md'))!;
+
+    File('${directory.path}/Outcomes/call-sam.md')
+        .renameSync('${directory.path}/Outcomes/Call-Sam.md');
+    await plugin.rescan();
+    await plugin.rescan();
+
+    expect(await inner.listMarkdownFiles('Outcomes'), ['Outcomes/Call-Sam.md']);
+    expect(await inner.read('Outcomes/Call-Sam.md'), page);
+    final record = await host.mergedEntity(
+        'vault_outcome_page_names', _outcomeId);
+    expect(record.fields['file_stem']?.value, 'call-sam');
+  });
+
+  for (final nameTaken in [false, true]) {
+    test(
+        'a rename made while a page is being written is not undone'
+        '${nameTaken ? ', when another page takes the old name' : ''}',
+        () async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      final host = await device.startHost();
+      addTearDown(host.deliverAll);
+      final directory = Directory('${root.path}/vault')
+        ..createSync(recursive: true);
+      final folder = _InterruptingFolder(DirectoryVaultFolder(directory));
+      final plugin = VaultPlugin(folder: folder, sync: device.sync);
+      await host.attach(plugin);
+      await device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await device.domain.todoDao.insertOutcome(
+          id: _otherOutcomeId, title: 'Ring Ann', userId: _userId);
+      await host.deliverAll();
+      await plugin.rescan();
+
+      void rename(String from, String to) =>
+          File('${directory.path}/Outcomes/$from.md')
+              .renameSync('${directory.path}/Outcomes/$to.md');
+      folder
+        ..path = 'Outcomes/call-sam.md'
+        ..afterNextRead = () {
+          rename('call-sam', 'sam');
+          if (nameTaken) rename('ring-ann', 'call-sam');
+        };
+      await device.domain.todoDao
+          .updateFields(_outcomeId, title: 'Call Sam today');
+      await host.deliverAll();
+      await plugin.rescan();
+
+      expect(
+          await folder.listMarkdownFiles('Outcomes'),
+          unorderedEquals([
+            'Outcomes/sam.md',
+            nameTaken ? 'Outcomes/call-sam.md' : 'Outcomes/ring-ann.md',
+          ]));
+      final page = parsePage((await folder.read('Outcomes/sam.md'))!);
+      expect(page.frontmatter['id'], _outcomeId);
+      expect(page.frontmatter['title'], 'Call Sam today');
     });
   }
 }
