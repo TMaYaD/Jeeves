@@ -78,6 +78,30 @@ class FolderDocumentsLookupTest {
     }
 
     @Test
+    fun `a remembered page that cannot be opened is looked up again`() {
+        for (failure in listOf<() -> String?>({ null }, { throw java.io.IOException("gone") })) {
+            tree.put(PAGE, "old")
+            read(PAGE)
+            var replaced = false
+
+            val content = documents.openForRead(PAGE, allowRememberedId = true) { id ->
+                if (replaced) {
+                    tree.contentOf(id)
+                } else {
+                    // Another program replaces the page between lookup and open.
+                    tree.deleteDirectly(PAGE)
+                    tree.put(PAGE, "new")
+                    replaced = true
+                    failure()
+                }
+            }
+
+            assertEquals("new", content)
+            tree.deleteDirectly(PAGE)
+        }
+    }
+
+    @Test
     fun `a page deleted by another program is absent`() = forBothProviders {
         tree.put(PAGE, "A")
         assertEquals("A", read(PAGE))

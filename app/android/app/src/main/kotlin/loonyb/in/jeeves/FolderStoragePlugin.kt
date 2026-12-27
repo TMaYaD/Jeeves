@@ -178,14 +178,10 @@ class FolderStoragePlugin :
                 (call.argument<Number>("offset") ?: 0).toLong(),
                 (call.argument<Number>("maxBytes") ?: 0).toInt(),
             )
-            "readAll" -> {
-                val id = if (call.argument<Boolean>("allowRememberedId") == true) {
-                    documents.documentIdForRead(path)
-                } else {
-                    documents.documentIdOf(path)
-                }
-                readAll(id?.let(adapter::uriOf), path)
-            }
+            "readAll" -> documents.openForRead(
+                path,
+                call.argument<Boolean>("allowRememberedId") == true,
+            ) { readAll(adapter.uriOf(it), path) }
             "append" -> {
                 append(adapter, documents, path, call.argument<ByteArray>("bytes") ?: ByteArray(0))
                 null
@@ -252,8 +248,7 @@ class FolderStoragePlugin :
      * different things, so the size is not consulted at all: the bytes are read
      * to the end, and only a document that is not there answers null.
      */
-    private fun readAll(document: Uri?, path: String): ByteArray? {
-        if (document == null) return null
+    private fun readAll(document: Uri, path: String): ByteArray? {
         val stream = try {
             resolver.openInputStream(document)
         } catch (error: FileNotFoundException) {

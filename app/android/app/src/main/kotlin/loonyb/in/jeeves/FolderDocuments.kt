@@ -71,6 +71,27 @@ class FolderDocuments(private val tree: DocumentTree) {
         return documentIdOf(path)
     }
 
+    /**
+     * What [open] makes of the document at [path], or null when there is none.
+     *
+     * With [allowRememberedId] the document is found by [documentIdForRead].
+     * One found that way can be gone by the time it is opened, so when [open]
+     * answers null or fails, the path is looked up again with [documentIdOf].
+     */
+    fun <T : Any> openForRead(path: String, allowRememberedId: Boolean, open: (String) -> T?): T? {
+        if (allowRememberedId) {
+            val remembered = documentIdForRead(path) ?: return null
+            try {
+                open(remembered)?.let { return it }
+            } catch (error: java.io.IOException) {
+                // The fresh lookup below answers, or fails for itself.
+            } catch (error: RuntimeException) {
+                // As above.
+            }
+        }
+        return documentIdOf(path)?.let(open)
+    }
+
     /** List [directoryId] and remember it. The first of two equal names wins. */
     private fun list(directoryId: String): List<TreeDocument> {
         val children = tree.children(directoryId)
