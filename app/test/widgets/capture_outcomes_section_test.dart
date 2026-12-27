@@ -1413,6 +1413,47 @@ void main() {
       expect(await db.todoDao.getTodo('o1'), isNotNull);
     });
 
+    // The Sublist chooser holds the carve open, and a sync can link another
+    // Outcome to the Capture meanwhile. That one is not this session's to
+    // delete.
+    testWidgets(
+        'an Outcome linked while the Sublist chooser is open only detaches',
+        (tester) async {
+      final capture = await _insertCapture(db, 'c1');
+      await db.tagDao.upsertTag(TagsCompanion(
+        id: const Value('books'),
+        name: const Value('Books'),
+        type: const Value('sublist'),
+        userId: const Value(_userId),
+      ));
+      await pumpSection(tester, capture);
+      await tester.enterText(
+        find.byKey(const Key('outcome_title')),
+        'Carved here',
+      );
+      await _pumpFrames(tester);
+      await tester.tap(find.text('Someday'));
+      await settle(tester);
+
+      await tester.runAsync(() async {
+        await db.todoDao
+            .insertOutcome(id: 'o1', title: 'Synced in', userId: _userId);
+        await db.captureDao.linkOutcome('c1', 'o1', _userId);
+      });
+      await tester.tap(find.byKey(const Key('sublist_chooser_books')));
+      await settle(tester);
+      await refresh(tester, 'c1');
+
+      await tester.tap(find.descendant(
+        of: find.byKey(const Key('linked_outcome_o1')),
+        matching: find.byIcon(Icons.close),
+      ));
+      await settle(tester);
+
+      expect(await db.captureDao.outcomeIdsForCapture('c1'), isNot(contains('o1')));
+      expect(await db.todoDao.getTodo('o1'), isNotNull);
+    });
+
     testWidgets('a failed retraction is reported and the surface stays usable',
         (tester) async {
       final capture = await _insertCapture(db, 'c1');

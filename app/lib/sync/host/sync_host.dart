@@ -6,8 +6,16 @@
 /// strategies it already has. Design: `docs/proposals/sync-plugins.md`.
 library;
 
+import '../collection_codecs.dart' show vaultOnlyCollections;
 import '../hlc.dart';
+import '../sync_rejection.dart';
 import 'change.dart';
+
+/// A change the host refused, with the refusal that says why.
+///
+/// The [change] is the very object the host was handed, so a carrier can match
+/// a refusal to what carried it; the [rejection] is the merge's own reason.
+typedef RefusedChange = ({Change change, SyncRejection rejection});
 
 /// What the app gives a plugin.
 abstract interface class SyncHost {
@@ -15,11 +23,12 @@ abstract interface class SyncHost {
   /// attached plugin. Idempotent: a change already merged is a no-op.
   ///
   /// Returns the changes the host **refused** — the ones it could not merge
-  /// deterministically. A refused change is not merged, but it does not stall
-  /// the batch: the changes around it are merged and projected as usual. A
-  /// caller that must know whether its content was taken reads this list: a
-  /// change that is not in it was taken.
-  Future<List<Change>> applyRemote(String sourcePluginId, List<Change> changes);
+  /// deterministically — each with the refusal that says why. A refused change
+  /// is not merged, but it does not stall the batch: the changes around it are
+  /// merged and projected as usual. A caller that must know whether its content
+  /// was taken reads this list: a change that is not in it was taken.
+  Future<List<RefusedChange>> applyRemote(
+      String sourcePluginId, List<Change> changes);
 
   /// Current merged state, for a plugin's first upload or full rewrite.
   ///
@@ -36,6 +45,9 @@ abstract interface class SyncHost {
   /// The deletion is there for a revived entity too, unlike [mergedEntity]: a
   /// receiver that holds the older values needs it to hide them, and no value
   /// older than the deletion leaves this device.
+  ///
+  /// The vault's own bookkeeping ([vaultOnlyCollections]) is left out: it never
+  /// enters an op log. [snapshot] still has it, for the vault.
   Stream<Change> uploadSnapshot();
 
   /// One entity's merged state — every field the host holds with its clock, and

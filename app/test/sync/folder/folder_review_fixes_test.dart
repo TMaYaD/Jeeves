@@ -16,6 +16,8 @@ import 'package:jeeves/sync/folder/folder_reader.dart';
 import 'package:jeeves/sync/folder/folder_refusal.dart';
 import 'package:jeeves/sync/folder/folder_setup.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
+import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/host/sync_host.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_rejection.dart';
 
@@ -152,6 +154,39 @@ void main() {
       expect(bindings.single.isActive, isTrue);
     });
 
+    test('resumes with the saved key when member.json was complete but the binding was not recorded',
+        () async {
+      final directory = _tempFolder();
+      final first = await FolderDevice.open('first', directory);
+      final second = await FolderDevice.open('second', directory);
+      addTearDown(first.close);
+      addTearDown(second.close);
+      await first.bind();
+      // What a setup cut off after its member file leaves: the key saved, the
+      // whole member file, and no binding.
+      final signer = await createFolderSigner(second.keyStore, first.folderId, second.memberId);
+      final expected = MemberFile(
+        folderId: first.folderId,
+        memberId: second.memberId,
+        signPublicKey: signer.signPublicKey,
+        deviceLabel: 'second',
+      ).encode();
+      Directory('${directory.path}/ops/${second.memberId}').createSync(recursive: true);
+      final file = File('${directory.path}/ops/${second.memberId}/member.json')
+        ..writeAsBytesSync(expected);
+
+      await second.bind();
+
+      expect(file.readAsBytesSync(), expected);
+      final bindings =
+          await second.device.sync.select(second.device.sync.folderSyncBindings).get();
+      expect(bindings.single.isActive, isTrue);
+      expect(bindings.single.memberId, second.memberId);
+      expect(bindings.single.nextAuthorSeq, 1);
+      final stored = await readFolderSigner(second.keyStore, first.folderId);
+      expect(stored!.signPublicKey, signer.signPublicKey);
+    });
+
     test('refuses a cut-off member.json that is not the start of its own', () async {
       final directory = _tempFolder();
       final first = await FolderDevice.open('first', directory);
@@ -259,17 +294,29 @@ void main() {
           .insertOutcome(id: _outcomeA, title: 'From A', userId: _userId);
       await a.host.deliverAll();
 
-      final everyPeerRead = await _readerOf(b).scanPeers((changes) async => changes);
+      // The host refuses with a reason of its own, and the row says which.
+      const hostRefusal =
+          SyncRejection(SyncRejectionReason.preferenceValueWithoutKey, 'refused by the host');
+      Future<List<RefusedChange>> refuseEveryOne(List<Change> changes) async {
+        final refused = <RefusedChange>[];
+        for (final change in changes) {
+          refused.add((change: change, rejection: hostRefusal));
+        }
+        return refused;
+      }
+
+      final everyPeerRead = await _readerOf(b).scanPeers(refuseEveryOne);
 
       expect(everyPeerRead, isTrue);
       final refusals = await b.device.sync.select(b.device.sync.quarantinedOps).get();
       expect(refusals, isNotEmpty);
-      expect(refusals.first.reason, SyncRejectionReason.malformedPayload.code);
+      expect(refusals.first.reason, SyncRejectionReason.preferenceValueWithoutKey.code);
+      expect(refusals.first.detail, 'refused by the host');
       final peer = await b.device.sync.select(b.device.sync.folderPeers).getSingle();
       expect(peer.cursorOffsetBytes, greaterThan(0), reason: 'the cursor moves past it');
 
       // Read again: the same bytes are not recorded twice.
-      await _readerOf(b).scanPeers((changes) async => changes);
+      await _readerOf(b).scanPeers(refuseEveryOne);
       expect(await b.device.sync.select(b.device.sync.quarantinedOps).get(),
           hasLength(refusals.length));
     });

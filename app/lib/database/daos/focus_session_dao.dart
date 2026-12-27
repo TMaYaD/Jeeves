@@ -10,6 +10,7 @@ import '../../sync/collection_codecs.dart';
 import '../../sync/ids.dart' show focusSessionTaskIdFor;
 import '../../models/new_outcome_draft.dart';
 import '../../models/routing_kind.dart';
+import '../../models/sublist_choice.dart';
 import '../../models/time_choice.dart';
 import '../../models/time_context.dart';
 import '../gtd_database.dart';
@@ -1020,6 +1021,11 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///
   /// Side effects:
   /// - Each 'maybe' task has its intent updated to 'maybe' on [todos].
+  /// - A 'maybe' task with an entry in [sublistChoices] is filed under that
+  ///   Sublist, with `applyRouting`'s rules: the default list clears the link,
+  ///   and a Sublist that has gone lands it in the default list. A choice
+  ///   needs [userId]. An Outcome that is already done keeps the Sublist it
+  ///   had.
   /// - Disposition values are persisted by membership class: Plan members to
   ///   [focus_session_tasks], off-Plan engaged Outcomes to
   ///   [focus_session_dispositions]. The Plan never auto-grows from
@@ -1027,6 +1033,9 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// - An off-Plan Outcome on the Review surface that the review said nothing
   ///   about — a stint that arrived through sync while the ritual was open —
   ///   leaves with a 'leave' Disposition, written in the same transaction.
+  /// - A Plan member that the review said nothing about — a Plan entry another
+  ///   device added while the ritual was open — leaves with a 'leave'
+  ///   Disposition on its own Plan row, written in the same transaction.
   /// - An Outcome deferred to a time ends on Next: one that was on
   ///   Someday/Maybe has its intent updated to 'next' on [todos].
   /// - A deferred time is written on the Outcome's current Action, when the
@@ -1056,9 +1065,14 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     Map<String, DeferredActionTime> deferredTimes = const {},
     Map<String, int> loggedMinutes = const {},
     Map<String, int> offPlanLoggedMinutes = const {},
+    Map<String, SublistChoice> sublistChoices = const {},
+    String? userId,
     bool requireCompletedSurface = false,
     DateTime? now,
   }) async {
+    if (sublistChoices.isNotEmpty && userId == null) {
+      throw ArgumentError('a Sublist write needs the user id');
+    }
     final tsInstant = (now ?? DateTime.now()).toUtc();
     final ts = tsInstant.toIso8601String();
     // `todos.updated_at` and `last_clarified_at` are `FieldKind.instant`, so their wire form is the millisecond-truncated
@@ -1161,17 +1175,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       for (final entry in dispositions.entries) {
         if (!surfaceTaskIds.contains(entry.key)) continue;
         if (planTaskIds.contains(entry.key)) {
-          await (update(focusSessionTasks)
-                ..where((fst) =>
-                    fst.focusSessionId.equals(sessionId) &
-                    fst.taskId.equals(entry.key)))
-              .write(FocusSessionTasksCompanion(
-            disposition: Value(entry.value),
-          ));
-          attachedDatabase.opCapture.write(
-            collection: focusSessionTasksCollection,
-            entityId: focusSessionTaskIdFor(sessionId, entry.key),
-            fields: {'disposition': entry.value},
+          await _writePlanDisposition(
+            sessionId: sessionId,
+            taskId: entry.key,
+            disposition: entry.value,
           );
         } else {
           // Off-Plan engaged Outcome — no Plan row exists, so its Disposition
@@ -1214,6 +1221,23 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
               'last_clarified_at': encodeInstant(tsInstant),
             },
           );
+          final sublist = sublistChoices[entry.key];
+          if (sublist != null) {
+            // An Outcome completed since the choice was held keeps the
+            // Sublist it had.
+            final outcome = await (select(todos)
+                  ..where((t) => t.id.equals(entry.key)))
+                .getSingleOrNull();
+            if (outcome?.doneAt != null) continue;
+            final chosen = sublist.sublistTagId;
+            final live =
+                await attachedDatabase.tagDao.isLiveSublistTag(chosen);
+            await attachedDatabase.tagDao.setSublistOfOutcome(
+              entry.key,
+              userId!,
+              live ? chosen : null,
+            );
+          }
         }
       }
 
@@ -1409,10 +1433,37 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       // arrived through sync while the ritual was open — is in neither, so it
       // is read from the surface as it stands now and left with 'leave'. It
       // was never planned, so it does not join the Plan (ADR-0002).
+      //
+      // The Plan half of the same gap (issue #1417): a Plan member another
+      // device added while the ritual was open carries no Disposition either,
+      // because the review's map was built before it arrived. It leaves with
+      // 'leave' on its own Plan row, the same value the off-Plan half writes.
+      //
+      // Which Plan rows are undecided is read from the rows themselves, not
+      // from the map: a Disposition the review just wrote, and one another
+      // device wrote earlier, are both on the row, and neither is swept.
+      final undecidedPlanRows = await (select(focusSessionTasks)
+            ..where((fst) =>
+                fst.focusSessionId.equals(sessionId) &
+                fst.disposition.isNull()))
+          .get();
+      final undecidedPlanTaskIds =
+          undecidedPlanRows.map((r) => r.taskId).toSet();
+
       final closingSurface = await getReviewSurface(sessionId);
       for (final outcome in closingSurface) {
-        if (planTaskIds.contains(outcome.id)) continue;
+        // A completed Outcome needs no Disposition (CONTEXT.md § Disposition).
         if (outcome.doneAt != null) continue;
+        if (planTaskIds.contains(outcome.id)) {
+          if (undecidedPlanTaskIds.contains(outcome.id)) {
+            await _writePlanDisposition(
+              sessionId: sessionId,
+              taskId: outcome.id,
+              disposition: 'leave',
+            );
+          }
+          continue;
+        }
         if (offPlanDispositionTaskIds.contains(outcome.id)) continue;
         await _writeOffPlanDisposition(
           session: session,
@@ -1454,6 +1505,32 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
     }
     return ReviewCloseResult(
       unsavedDurationOutcomeIds: unsavedDurationOutcomeIds,
+    );
+  }
+
+  /// Records the Disposition of a Plan member on its own Plan row.
+  ///
+  /// A Plan member's Disposition lives on [focusSessionTasks]: the row is the
+  /// record of the (session, Outcome) pair (CONTEXT.md § Disposition). The
+  /// row id is the derived pair id, so the op addresses the same entity on
+  /// every device (ADR-0025).
+  ///
+  /// Called inside the caller's transaction: the Disposition and the write it
+  /// belongs to land together, or not at all.
+  Future<void> _writePlanDisposition({
+    required String sessionId,
+    required String taskId,
+    required String disposition,
+  }) async {
+    await (update(focusSessionTasks)
+          ..where((fst) =>
+              fst.focusSessionId.equals(sessionId) &
+              fst.taskId.equals(taskId)))
+        .write(FocusSessionTasksCompanion(disposition: Value(disposition)));
+    attachedDatabase.opCapture.write(
+      collection: focusSessionTasksCollection,
+      entityId: focusSessionTaskIdFor(sessionId, taskId),
+      fields: {'disposition': disposition},
     );
   }
 

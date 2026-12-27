@@ -195,4 +195,60 @@ void main() {
     expect(links, isEmpty);
     expect(find.text('Nothing in this Sublist'), findsOneWidget);
   });
+
+  Future<void> selectAllAndPickSomeday(WidgetTester tester) async {
+    await _selectAll(tester, 'Call the plumber');
+    await tester.tap(find.text('Status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Someday'));
+    await _settle(tester);
+  }
+
+  Future<ProviderContainer> pumpTwoNextOutcomes(WidgetTester tester) async {
+    await _real(tester, () async {
+      await _insertOutcome(db, 'n1', 'Call the plumber', intent: 'next');
+      await _insertOutcome(db, 'n2', 'Read a book', intent: 'next');
+      await _insertSublist(db, 'sub1', 'Books to read');
+    });
+    final container = ProviderContainer(
+      overrides: [databaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+    await pumpScreen(tester, container, const NextScreen());
+    return container;
+  }
+
+  testWidgets('bulk Status → Someday files every selected Outcome in the '
+      'chosen Sublist', (tester) async {
+    await pumpTwoNextOutcomes(tester);
+    await selectAllAndPickSomeday(tester);
+
+    expect(find.text('Move to Sublist'), findsOneWidget);
+    // Bulk preselects nothing: the Outcomes may sit in different Sublists.
+    expect(find.byIcon(Icons.check), findsNothing);
+    await tester.tap(find.byKey(const Key('sublist_chooser_sub1')));
+    await _settle(tester);
+
+    final links =
+        await _real(tester, () => db.tagDao.sublistOfOutcomes({'n1', 'n2'}));
+    expect(links, {'n1': 'sub1', 'n2': 'sub1'});
+    final todos = await _real(tester, () => db.select(db.todos).get());
+    expect(todos.map((t) => t.intent), everyElement('maybe'));
+    expect(find.byType(OutcomeSelectionBar), findsNothing);
+  });
+
+  testWidgets('dismissing the chooser from bulk Status writes nothing and '
+      'keeps the selection', (tester) async {
+    await pumpTwoNextOutcomes(tester);
+    await selectAllAndPickSomeday(tester);
+    expect(find.text('Move to Sublist'), findsOneWidget);
+
+    await tester.tapAt(const Offset(10, 10));
+    await _settle(tester);
+
+    expect(find.text('Move to Sublist'), findsNothing);
+    final todos = await _real(tester, () => db.select(db.todos).get());
+    expect(todos.map((t) => t.intent), everyElement('next'));
+    expect(find.byType(OutcomeSelectionBar), findsOneWidget);
+  });
 }

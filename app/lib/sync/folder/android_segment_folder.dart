@@ -42,8 +42,14 @@ class AndroidSegmentFolder implements SegmentFolder {
         ..sort();
 
   @override
-  Future<int?> length(String path) async =>
-      (await _channel.invokeMethod<num>('length', _args(path)))?.toInt();
+  Future<int?> length(String path) async {
+    try {
+      return (await _channel.invokeMethod<num>('length', _args(path)))?.toInt();
+    } on PlatformException catch (error) {
+      if (error.code == 'size_unknown') throw FolderSizeUnknown(path);
+      rethrow;
+    }
+  }
 
   @override
   Future<Uint8List> read(String path, {required int offset, required int maxBytes}) async =>

@@ -4,13 +4,16 @@
 /// and writes the host's merged state back as a page. It never compares two
 /// clocks and never chooses between two values — every value read from a page
 /// goes to [SyncHost.applyRemote] and the host's merge decides. Its only
-/// authorship is a clock for a hand edit, from [SyncHost.mintClock].
+/// authorship is a clock for a hand edit, and the filename of an Outcome's
+/// page (first written under, or renamed to by a person), both from
+/// [SyncHost.mintClock].
 ///
 /// Page text is `page_codec.dart`; which entity sits on which page is
 /// `page_layout.dart`; the folder is a [VaultFolder].
 library;
 
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -78,6 +81,10 @@ class VaultPlugin implements SyncPlugin {
   /// snapshot at start and grown by every delivery and every page read.
   final Map<VaultPageKey, Set<String>> _members = {};
   final Map<VaultPageKey, String> _paths = {};
+
+  /// Outcome pages whose name record was minted, or changed by a page read,
+  /// since the pages holding it were last asked for.
+  final Set<VaultPageKey> _namedPages = {};
   Future<void> _tail = Future<void>.value();
 
   @override
@@ -119,15 +126,26 @@ class VaultPlugin implements SyncPlugin {
               await _host.mergedEntity(change.collection, change.entityId);
           final key = _register(merged);
           if (key != null) dirty.add(key);
-          if (change.collection == tagsCollection) {
-            final ref = '${change.collection}/${change.entityId}';
-            for (final entry in _members.entries) {
-              if (entry.value.contains(ref)) dirty.add(entry.key);
-            }
+          if (change.collection == tagsCollection ||
+              change.collection == vaultOutcomePageNamesCollection) {
+            dirty.addAll(_pagesHolding('${change.collection}/${change.entityId}'));
+          }
+        }
+        // A page may have been renamed since the last scan. Writing at its
+        // recorded path first would undo that, so the folder is read first.
+        var scanned = const <VaultPageKey>{};
+        for (final key in dirty) {
+          if (await _leftItsName(key)) {
+            scanned = await _scanAll();
+            break;
           }
         }
         Object? failure;
-        for (final key in dirty) {
+        final queue = _outcomePagesFirst(dirty);
+        final written = <VaultPageKey>{};
+        for (var i = 0; i < queue.length; i++) {
+          final key = queue[i];
+          if (!written.add(key)) continue;
           try {
             await _writePage(key);
           } on Object catch (error) {
@@ -137,11 +155,38 @@ class VaultPlugin implements SyncPlugin {
             _pendingWriteBacks.add(key);
             failure ??= error;
           }
+          _queueNamedPageHolders(queue, written);
         }
+        if (scanned.isNotEmpty) await _writeAll(scanned);
         _reportSynced();
         if (failure != null) throw failure;
         return changes.isEmpty ? 0 : changes.last.sequence;
       });
+
+  /// Whether an Outcome page the vault wrote at its recorded path is no longer
+  /// there: the file is gone, or it is another entity's page now.
+  Future<bool> _leftItsName(VaultPageKey key) async {
+    if (key.kind != VaultPageKind.outcome) return false;
+    final named = await _mergedPageStem(key.entityId);
+    if (named == null) return false;
+    final path = '${key.kind.folder}/$named.md';
+    if (await _baseOf(path) == null) return false;
+    try {
+      final text = await _folder.read(path);
+      if (text == null) return true;
+      final id = parsePage(text).frontmatter['id'];
+      return id is String && id != key.entityId;
+    } on Object {
+      // A file that cannot be read or parsed is left to the write.
+      return false;
+    }
+  }
+
+  /// Every page that holds the entity `collection/entityId` as a member.
+  Iterable<VaultPageKey> _pagesHolding(String ref) => [
+        for (final entry in _members.entries)
+          if (entry.value.contains(ref)) entry.key,
+      ];
 
   Future<T> _exclusive<T>(Future<T> Function() action) {
     final run = _tail.then((_) => action());
@@ -179,8 +224,11 @@ class VaultPlugin implements SyncPlugin {
   /// an import the vault made is not owed a delivery back to the vault, so
   /// nothing else would ask for the page again.
   Future<void> _writeAll(Set<VaultPageKey> keys) async {
-    final wanted = {...keys, ..._pendingWriteBacks};
-    for (final key in wanted) {
+    final wanted = _outcomePagesFirst({...keys, ..._pendingWriteBacks});
+    final written = <VaultPageKey>{};
+    for (var i = 0; i < wanted.length; i++) {
+      final key = wanted[i];
+      if (!written.add(key)) continue;
       try {
         await _writePage(key);
       } on Object catch (error) {
@@ -188,7 +236,33 @@ class VaultPlugin implements SyncPlugin {
         debugPrint('vault: $key not written: $error');
         _pendingWriteBacks.add(key);
       }
+      _queueNamedPageHolders(wanted, written);
     }
+  }
+
+  /// Outcome pages first: writing one may name its page, and the sheets that
+  /// plan it are then written once, with the link.
+  List<VaultPageKey> _outcomePagesFirst(Set<VaultPageKey> keys) => [
+        ...keys.where((key) => key.kind == VaultPageKind.outcome),
+        ...keys.where((key) => key.kind != VaultPageKind.outcome),
+      ];
+
+  /// Every page that holds a name record in [_namedPages], which is emptied.
+  List<VaultPageKey> _takeNamedPageHolders() {
+    final holders = [
+      for (final named in _namedPages)
+        ..._pagesHolding('$vaultOutcomePageNamesCollection/${named.entityId}'),
+    ];
+    _namedPages.clear();
+    return holders;
+  }
+
+  /// Queue them in a write pass, again if the pass wrote them already.
+  void _queueNamedPageHolders(
+      List<VaultPageKey> queue, Set<VaultPageKey> written) {
+    final holders = _takeNamedPageHolders();
+    written.removeAll(holders);
+    queue.addAll(holders);
   }
 
   VaultPageKey? _register(Change change) {
@@ -196,8 +270,7 @@ class VaultPlugin implements SyncPlugin {
     if (key == null) return null;
     final members = _members.putIfAbsent(key, () => <String>{});
     members.add('${change.collection}/${change.entityId}');
-    final tagId = linkedTagId(change);
-    if (tagId != null) members.add('$tagsCollection/$tagId');
+    members.addAll(linkedEntityRefs(change));
     return key;
   }
 
@@ -225,18 +298,31 @@ class VaultPlugin implements SyncPlugin {
         debugPrint('vault: ${kind.folder} not listed: $error');
         continue;
       }
+      // Files that could be anything: one of them may be the page that belongs
+      // at its path.
+      final unidentified = <String>{};
       for (final path in paths) {
-        final String? text;
+        String? text;
         try {
-          text = await _folder.read(path);
+          // The cheap read is enough for a page that still says what this
+          // device last saw. Anything else is read again from the folder as it
+          // is now: a page that was moved and then edited is not taken.
+          text = await _folder.read(path, allowRememberedId: true);
+          if (text != null && text != await _baseOf(path)) {
+            text = await _folder.read(path);
+          }
         } on Object catch (error) {
           // A file that cannot be read is left alone: the rest of the folder
           // is still read. It is counted, so the failure is reported.
           _unreadablePageCount++;
           debugPrint('vault: $path not read: $error');
+          unidentified.add(path);
           continue;
         }
-        if (text == null) continue;
+        if (text == null) {
+          unidentified.add(path);
+          continue;
+        }
         final PageModel page;
         try {
           page = parsePage(text);
@@ -245,6 +331,7 @@ class VaultPlugin implements SyncPlugin {
           // so a page the app cannot read is reported rather than silent.
           _unreadablePageCount++;
           debugPrint('vault: $path left alone: ${error.message}');
+          unidentified.add(path);
           continue;
         }
         final pageId = page.frontmatter['id'];
@@ -289,6 +376,28 @@ class VaultPlugin implements SyncPlugin {
           _untakenPageCount++;
           _untaken.add(key);
         }
+        if (kind == VaultPageKind.outcome) {
+          final named = await _mergedPageStem(key.entityId);
+          final namedPath = named == null ? null : '${kind.folder}/$named.md';
+          if (namedPath != null &&
+              copies.any((copy) => copy.path == namedPath)) {
+            if (!untaken.contains(namedPath) &&
+                !unreadable.contains(namedPath)) {
+              held = namedPath;
+            }
+          } else if (named != null &&
+              untaken.isEmpty &&
+              unreadable.isEmpty) {
+            // No copy is where the page belongs: it may have been renamed.
+            held = await _adoptRename(
+                    key,
+                    named,
+                    copies,
+                    listed: paths.contains(namedPath),
+                    unidentified: unidentified.contains(namedPath)) ??
+                held;
+          }
+        }
         _paths[key] = held ?? copies.first.path;
         _members.putIfAbsent(key, () => <String>{});
         // Concurrent versions of one page were all read; keep one.
@@ -304,9 +413,26 @@ class VaultPlugin implements SyncPlugin {
             // holds says the same thing. It stays.
             continue;
           }
+          // Not while the copy that is kept is not what was read at its path:
+          // this one may then be the only copy of the page left.
+          final kept = copies.firstWhere((copy) => copy.path == held);
+          final String? keptNow;
+          try {
+            keptNow = await _folder.read(kept.path);
+          } on Object catch (error) {
+            debugPrint('vault: ${kept.path} not read: $error');
+            continue;
+          }
+          if (keptNow != kept.text) {
+            debugPrint('vault: ${kept.path} changed: ${extra.path} not removed');
+            continue;
+          }
           // The copy is removed only if it still holds what was read: a
           // syncer that replaced it while the vault was reading put a
-          // revision there that nobody has read.
+          // revision there that nobody has read. This check is the last step
+          // before the removal, because that revision would be lost. The
+          // folder cannot remove conditionally, so a change to either copy
+          // after its check is not seen.
           final String? current;
           try {
             current = await _folder.read(extra.path);
@@ -329,7 +455,65 @@ class VaultPlugin implements SyncPlugin {
         }
       }
     }
+    // A name record read from one page is shown by every sheet that holds it.
+    touched.addAll(_takeNamedPageHolders());
     return touched;
+  }
+
+  /// Record the filename a person renamed an Outcome's page to, and return the
+  /// path of the renamed page. Null when the page was not renamed.
+  ///
+  /// [named] is the recorded stem, and no copy in [copies] sits at its path. A
+  /// renamed page still records [named] in its own block. A page the vault
+  /// wrote under a name that lost a concurrent naming records the losing name,
+  /// so it is moved back, and two devices cannot keep renaming against each
+  /// other.
+  Future<String?> _adoptRename(
+    VaultPageKey key,
+    String named,
+    List<({String path, String text, PageModel page})> copies, {
+    required bool listed,
+    required bool unidentified,
+  }) async {
+    final folder = '${key.kind.folder}/';
+    final moved = copies.where((copy) {
+      final stem = _stemOf(copy.path);
+      return copy.path == '$folder$stem.md' &&
+          isUsableOutcomePageStem(stem) &&
+          recordedOutcomePageStem(copy.page.block, key.entityId) == named;
+    }).firstOrNull;
+    if (moved == null) return null;
+    final namedPath = '$folder$named.md';
+    if (listed) {
+      if (unidentified) return null;
+    } else {
+      // Storage can answer to a name it lists under another spelling (letter
+      // case, accent encoding). That file is this page, not a renamed one.
+      try {
+        if (await _folder.read(namedPath) != null) return null;
+      } on Object catch (error) {
+        debugPrint('vault: $namedPath not read: $error');
+        return null;
+      }
+    }
+    // The scan's read may have found a file that has since left this path, and
+    // a name it no longer has is not taken.
+    try {
+      if (await _folder.read(moved.path) != moved.text) return null;
+    } on Object catch (error) {
+      debugPrint('vault: ${moved.path} not read: $error');
+      return null;
+    }
+    final stem = _stemOf(moved.path);
+    try {
+      await _mintPageName(key, stem);
+    } on Object catch (error) {
+      debugPrint('vault: $key page name not taken: $error');
+      return null;
+    }
+    if (await _mergedPageStem(key.entityId) != stem) return null;
+    if (!listed) await _dropBase(namedPath);
+    return moved.path;
   }
 
   /// Take what a page says. Returns what the read ended in: the page is left
@@ -355,9 +539,9 @@ class VaultPlugin implements SyncPlugin {
       return _Ingest.unreadable;
     }
     if (carried.isNotEmpty) {
-      final List<Change> refused;
+      final List<RefusedChange> refused;
       try {
-        refused = await _host.applyRemote(id, carried);
+        refused = await _applyNotingNames(carried);
       } on Object catch (error) {
         // A page the app cannot take must not stop the vault: the other pages
         // are still read, and this one is left for the next pass.
@@ -383,7 +567,7 @@ class VaultPlugin implements SyncPlugin {
       return _Ingest.unreadable;
     }
     if (handEdits.isNotEmpty) {
-      final List<Change> refused;
+      final List<RefusedChange> refused;
       try {
         refused = await _host.applyRemote(id, handEdits);
       } on Object catch (error) {
@@ -405,8 +589,7 @@ class VaultPlugin implements SyncPlugin {
     final members = _members.putIfAbsent(key, () => <String>{});
     for (final change in changes) {
       members.add('${change.collection}/${change.entityId}');
-      final tagId = linkedTagId(change);
-      if (tagId != null) members.add('$tagsCollection/$tagId');
+      members.addAll(linkedEntityRefs(change));
     }
   }
 
@@ -817,6 +1000,8 @@ class VaultPlugin implements SyncPlugin {
     }
     var attempts = 0;
     var fallbacks = 0;
+    final previousPath = _paths[key];
+    await _ensureOutcomePageName(key);
     while (true) {
       final text = await _render(key);
       if (text == null) {
@@ -824,10 +1009,12 @@ class VaultPlugin implements SyncPlugin {
         _pendingWriteBacks.remove(key);
         return;
       }
-      var path = _pathFor(key, text);
-      final String? existing;
+      var path = await _pathFor(key, text);
+      String? existing;
       try {
-        existing = await _folder.read(path);
+        // May be the cheap read: the page is read again, from the folder as
+        // it is now, before anything is taken from it or written over.
+        existing = await _folder.read(path, allowRememberedId: true);
       } on Object catch (error) {
         // A file that cannot be read is left alone: the other pages are still
         // written. The page is owed a write-back, and the change that asked
@@ -837,11 +1024,27 @@ class VaultPlugin implements SyncPlugin {
         rethrow;
       }
       final base = await _baseOf(path);
+      // A page that says something else holds an edit to take, and it is taken
+      // only from the folder as it is now.
+      if (existing != null && existing != text && existing != base) {
+        existing = await _rereadForWrite(key, path);
+      }
       if (existing == text) {
-        // The page already says what the app holds.
+        // The page already says what the app holds. Where that would record
+        // something or remove an old page, the page is read from the folder as
+        // it is now first. An unchanged page costs no second read.
+        final settled = base == text &&
+            !_pendingWriteBacks.contains(key) &&
+            (previousPath == null || previousPath == path);
+        if (!settled && await _rereadForWrite(key, path) != text) {
+          debugPrint('vault: $path changed: left alone');
+          _pendingWriteBacks.add(key);
+          return;
+        }
         if (base != text) await _saveBase(path, text);
         _paths[key] = path;
         _pendingWriteBacks.remove(key);
+        await _retireOldPath(key, previousPath, path);
         return;
       }
       if (existing != null) {
@@ -861,6 +1064,10 @@ class VaultPlugin implements SyncPlugin {
           return;
         }
         if (id != key.entityId) {
+          if (await _movedSinceRead(key, path)) {
+            _pendingWriteBacks.add(key);
+            return;
+          }
           // The path holds another entity's page. This entity needs a path of
           // its own — one every device derives the same way — and the other
           // entity's page is left alone.
@@ -869,8 +1076,19 @@ class VaultPlugin implements SyncPlugin {
             _pendingWriteBacks.add(key);
             return;
           }
+          // The other page may only be remembered there: no new name is made
+          // unless the folder as it is now still holds it.
+          if (await _rereadForWrite(key, path) != existing) {
+            debugPrint('vault: $path changed: left alone');
+            _pendingWriteBacks.add(key);
+            return;
+          }
           path = _ownPath(key, path);
           _paths[key] = path;
+          // The record names the file actually written.
+          if (key.kind == VaultPageKind.outcome) {
+            await _mintPageName(key, _stemOf(path));
+          }
           fallbacks++;
           continue;
         }
@@ -904,16 +1122,13 @@ class VaultPlugin implements SyncPlugin {
       // The folder cannot replace conditionally, so the page is read once more
       // and the write is skipped when it changed: the syncer's revision is
       // there, and the app takes it on the next pass.
-      final String? current;
-      try {
-        current = await _folder.read(path);
-      } on Object catch (error) {
-        debugPrint('vault: $path not read: $error');
-        _pendingWriteBacks.add(key);
-        rethrow;
-      }
+      final current = await _rereadForWrite(key, path);
       if (current != existing) {
         debugPrint('vault: $path changed: not written over');
+        _pendingWriteBacks.add(key);
+        return;
+      }
+      if (current == null && await _movedSinceRead(key, path)) {
         _pendingWriteBacks.add(key);
         return;
       }
@@ -928,13 +1143,165 @@ class VaultPlugin implements SyncPlugin {
       await _saveBase(path, text);
       _paths[key] = path;
       _pendingWriteBacks.remove(key);
+      await _retireOldPath(key, previousPath, path);
       return;
+    }
+  }
+
+  /// The page at [path] as the folder has it now. A read that fails leaves the
+  /// page owed a write-back.
+  Future<String?> _rereadForWrite(VaultPageKey key, String path) async {
+    try {
+      return await _folder.read(path);
+    } on Object catch (error) {
+      debugPrint('vault: $path not read: $error');
+      _pendingWriteBacks.add(key);
+      rethrow;
+    }
+  }
+
+  /// Whether the Outcome page the vault wrote at [path] is now in a file the
+  /// vault has not read: it was renamed after the last scan looked. Writing the
+  /// page again would undo that, so the write waits for the next scan. A page
+  /// that was deleted is in no other file, and is written.
+  Future<bool> _movedSinceRead(VaultPageKey key, String path) async {
+    if (key.kind != VaultPageKind.outcome || await _baseOf(path) == null) {
+      return false;
+    }
+    for (final other in await _folder.listMarkdownFiles(key.kind.folder)) {
+      if (other == path) continue;
+      try {
+        final text = await _folder.read(other);
+        if (text == null || text == await _baseOf(other)) continue;
+        if (parsePage(text).frontmatter['id'] == key.entityId) return true;
+      } on Object catch (error) {
+        debugPrint('vault: $other not read: $error');
+      }
+    }
+    return false;
+  }
+
+  // --- Outcome page names ----------------------------------------------------
+
+  /// The filename stem every device agreed on for an Outcome's page, or null
+  /// when merged state has no usable one.
+  Future<String?> _mergedPageStem(String outcomeId) async {
+    final record =
+        await _host.mergedEntity(vaultOutcomePageNamesCollection, outcomeId);
+    if (record.tombstone != null) return null;
+    final stem = record.fields['file_stem']?.value;
+    return isUsableOutcomePageStem(stem) ? stem! as String : null;
+  }
+
+  /// All of a name record that a sheet's bytes carry: a later clock on the
+  /// same name is a change too.
+  Future<(ClockedValue?, Hlc?)> _nameRecordState(String outcomeId) async {
+    final record =
+        await _host.mergedEntity(vaultOutcomePageNamesCollection, outcomeId);
+    return (record.fields['file_stem'], record.tombstone);
+  }
+
+  String _stemOf(String path) {
+    final name = path.substring(path.lastIndexOf('/') + 1);
+    return name.endsWith('.md') ? name.substring(0, name.length - 3) : name;
+  }
+
+  /// Record the filename an Outcome's page is first written under, once, so a
+  /// session sheet can link to it. Nothing re-mints while a usable record
+  /// exists, so a retitle never changes it.
+  Future<void> _ensureOutcomePageName(VaultPageKey key) async {
+    if (key.kind != VaultPageKind.outcome) return;
+    final outcome = await _host.mergedEntity(todosCollection, key.entityId);
+    if (outcome.fields.isEmpty && outcome.tombstone == null) return;
+    if (await _mergedPageStem(key.entityId) != null) return;
+    var path = _paths[key] ??
+        '${key.kind.folder}/${_slug(outcome.fields['title']?.value)}.md';
+    try {
+      final held = await _folder.read(path);
+      if (held != null) {
+        final id = parsePage(held).frontmatter['id'];
+        if (id is! String) return;
+        if (id != key.entityId) path = _ownPath(key, path);
+      }
+    } on Object {
+      // A path that cannot be read or parsed is left to the write below.
+      return;
+    }
+    final stem = _stemOf(path);
+    // A hand-named legacy file is not a name a link can use: the page keeps
+    // its path and the sheet names the Outcome without a link.
+    if (!isUsableOutcomePageStem(stem)) return;
+    await _mintPageName(key, stem);
+  }
+
+  Future<void> _mintPageName(VaultPageKey key, String stem) async {
+    if (!isUsableOutcomePageStem(stem)) return;
+    final refused = await _applyNotingNames([
+      Change(
+        collection: vaultOutcomePageNamesCollection,
+        entityId: key.entityId,
+        fields: {'file_stem': ClockedValue(stem, _host.mintClock())},
+      ),
+    ]);
+    if (refused.isNotEmpty) {
+      debugPrint('vault: $key page name not taken: the host refused it');
+    }
+  }
+
+  /// Apply [changes], and note every page name they changed, so the pages that
+  /// show it are written again.
+  ///
+  /// Noted even when the host throws: it can merge a change and then fail, and
+  /// the retry would find the name already merged.
+  Future<List<RefusedChange>> _applyNotingNames(List<Change> changes) async {
+    final namesBefore = {
+      for (final change in changes)
+        if (change.collection == vaultOutcomePageNamesCollection)
+          change.entityId: await _nameRecordState(change.entityId),
+    };
+    try {
+      return await _host.applyRemote(id, changes);
+    } finally {
+      for (final before in namesBefore.entries) {
+        if (await _nameRecordState(before.key) == before.value) continue;
+        _register(await _host.mergedEntity(
+            vaultOutcomePageNamesCollection, before.key));
+        _namedPages.add(VaultPageKey(VaultPageKind.outcome, before.key));
+      }
+    }
+  }
+
+  /// Remove the file a page moved away from, when it is this page as this
+  /// device last saw it. Anything else is left for the next scan to read.
+  Future<void> _retireOldPath(
+      VaultPageKey key, String? oldPath, String newPath) async {
+    if (oldPath == null || oldPath == newPath) return;
+    try {
+      // Storage that ignores letter case answers to both names with one file,
+      // so the two must be listed as two. Listed first, so that as little as
+      // possible happens between reading the old file and removing it.
+      final listed = await _folder.listMarkdownFiles(key.kind.folder);
+      if (!listed.contains(oldPath) || !listed.contains(newPath)) return;
+      final current = await _folder.read(oldPath);
+      if (current == null || current != await _baseOf(oldPath)) return;
+      // A syncer may have put another entity's page there, and a scan read it.
+      if (parsePage(current).frontmatter['id'] != key.entityId) return;
+      await _folder.remove(oldPath);
+      await _dropBase(oldPath);
+    } on Object catch (error) {
+      debugPrint('vault: $oldPath not removed: $error');
     }
   }
 
   Future<String?> _render(VaultPageKey key) async {
     final members = _members[key];
     if (members == null || members.isEmpty) return null;
+    if (key.kind == VaultPageKind.outcome) {
+      // A page-name record learnt from a session sheet is not an Outcome: no
+      // page is written until the Outcome itself is known.
+      final outcome = await _host.mergedEntity(todosCollection, key.entityId);
+      if (outcome.fields.isEmpty && outcome.tombstone == null) return null;
+    }
     final changes = <Change>[];
     for (final ref in members.toList()..sort()) {
       final slash = ref.indexOf('/');
@@ -952,7 +1319,11 @@ class VaultPlugin implements SyncPlugin {
   /// The name is a reading of the entity, never its identity — the frontmatter
   /// id is. Two entities can want the same name, and the one that finds the
   /// name taken moves to a path of its own ([_ownPath]).
-  String _pathFor(VaultPageKey key, String text) {
+  Future<String> _pathFor(VaultPageKey key, String text) async {
+    if (key.kind == VaultPageKind.outcome) {
+      final named = await _mergedPageStem(key.entityId);
+      if (named != null) return '${key.kind.folder}/$named.md';
+    }
     final known = _paths[key];
     if (known != null) return known;
     final page = parsePage(text);
@@ -980,12 +1351,23 @@ class VaultPlugin implements SyncPlugin {
   /// Derived from the entity's id, so every device that meets the same
   /// collision derives the same path. The id is added to the name the entity
   /// wanted, and added again when the name already ends in it: a name that
-  /// ends in another entity's id is a name another entity may hold.
+  /// ends in another entity's id is a name another entity may hold. A name too
+  /// long to take the id is cut, so the result can still be recorded, and cut
+  /// further when it ends in the id already, so the result is never [path].
   String _ownPath(VaultPageKey key, String path) {
     final suffix = '-${key.entityId}';
-    final stem =
-        path.endsWith('.md') ? path.substring(0, path.length - 3) : path;
-    return '$stem$suffix.md';
+    final folder = path.substring(0, path.lastIndexOf('/') + 1);
+    var stem = _stemOf(path);
+    final room = maxOutcomePageStemLength - suffix.length;
+    if (stem.length > room) {
+      var keep = stem.endsWith(suffix)
+          ? min(room, stem.length - suffix.length - 1)
+          : room;
+      // Never between the two halves of a surrogate pair.
+      if ((stem.codeUnitAt(keep - 1) & 0xFC00) == 0xD800) keep--;
+      stem = stem.substring(0, keep);
+    }
+    return '$folder$stem$suffix.md';
   }
 
   String _slug(Object? title) {

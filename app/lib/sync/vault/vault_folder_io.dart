@@ -96,7 +96,10 @@ class DirectoryVaultFolder implements VaultFolder {
   }
 
   @override
-  Future<String?> read(String relativePath) async {
+  Future<String?> read(
+    String relativePath, {
+    bool allowRememberedId = false,
+  }) async {
     final file = await _containedFile(relativePath);
     if (!await file.exists()) return null;
     return file.readAsString();

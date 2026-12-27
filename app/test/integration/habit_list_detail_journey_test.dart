@@ -23,6 +23,7 @@ import 'package:jeeves/providers/current_location_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/habit_progress_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
+import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/habits/habit_detail_pane.dart';
 import 'package:jeeves/screens/habits/habits_screen.dart';
@@ -90,6 +91,7 @@ void main() {
     addTearDown(tester.view.reset);
     container = ProviderContainer(
       overrides: [
+        outboxRefusalsProvider.overrideWith((_) => Stream.value(const [])),
         databaseProvider.overrideWithValue(db),
         if (clock != null) clockProvider.overrideWithValue(clock),
         locationSourceProvider.overrideWithValue(location),

@@ -9,14 +9,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show Variable;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/envelope.dart';
+import 'package:jeeves/sync/folder/folder_health.dart';
 import 'package:jeeves/sync/folder/folder_metadata.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
 import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/op_payload.dart';
 import 'package:jeeves/sync/sync_database.dart';
+import 'package:jeeves/sync/sync_health_detail.dart';
 
 import '../harness/reduced_state.dart';
 import '../host/host_harness.dart';
@@ -526,6 +529,108 @@ void main() {
         }
         expect(scanned, greaterThanOrEqualTo(4), reason: 'folder.json, two member.json, segments');
       }
+    });
+  });
+
+  group('a change the merge refuses', () {
+    test('is quarantined once, under the reason the merge refused it for, and the '
+        'cursor moves only after the row is written', () async {
+      final (:directory, :a, :b) = await _pair();
+
+      // No writer in the app can author this change — capture runs the same merge
+      // guard — so it goes straight into A's change sequence, as a build that did
+      // not check would leave it for the folder to carry.
+      const refusedEntityId = '6c5a4f71-8d9e-4fab-a123-4d5e6f708192';
+      await a.device.sync.customStatement(
+        'INSERT INTO change_sequence (change_id, source, change_json) VALUES (?, ?, ?)',
+        [
+          'merge-refused',
+          'local',
+          jsonEncode(Change(
+            collection: 'user_preferences',
+            entityId: refusedEntityId,
+            fields: {
+              'value': ClockedValue(
+                  jsonEncode('2026-03-01T00:00:00.000Z'), a.host.mintClock()),
+            },
+          ).toJson()),
+        ],
+      );
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeA, title: 'From A', userId: _userId);
+
+      Future<List<QuarantineRow>> quarantined() =>
+          b.device.sync.select(b.device.sync.quarantinedOps).get();
+      Future<FolderPeerRow> cursorForA() =>
+          b.device.sync.select(b.device.sync.folderPeers).getSingle();
+
+      // The row cannot be written: nothing is recorded, and the cursor stays
+      // where it was, so the refusal is read again.
+      final before = await cursorForA();
+      await b.device.sync.customStatement(
+        "CREATE TRIGGER merge_refused BEFORE INSERT ON quarantined_ops "
+        "BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
+      );
+      await propagate(a, b);
+      expect(await quarantined(), isEmpty);
+      final unmoved = await cursorForA();
+      expect(unmoved.cursorSegment, before.cursorSegment);
+      expect(unmoved.cursorOffsetBytes, before.cursorOffsetBytes);
+      expect(unmoved.headAuthorSeq, before.headAuthorSeq);
+      expect(unmoved.headEnvelopeHash, before.headEnvelopeHash);
+
+      // The row can be written: it is recorded under the merge's own reason, with
+      // the bytes that carried it, and the cursor moves only after that.
+      await b.device.sync.customStatement('DROP TRIGGER merge_refused');
+      await b.plugin!.scan();
+      final rows = await quarantined();
+      expect(rows, hasLength(1));
+      final row = rows.single;
+      expect(row.reason, 'preference_value_without_key');
+      expect(row.detail, isNot('The sync host refused this change.'));
+      expect(row.detail, contains(refusedEntityId));
+      expect(row.authorMemberId, a.memberId);
+      final header = OpHeader.parse(row.envelope);
+      expect(row.authorSeq, header.authorSeq);
+      final payload = OpPayload.decode(parseBody(splitEnvelope(row.envelope).body));
+      expect(payload.collection, 'user_preferences');
+      expect(payload.entityId, refusedEntityId);
+      expect(payload.fields.keys, ['value']);
+
+      // The rest of the batch applied, and the cursor moved past the refusal.
+      expect([for (final todo in await _todoRows(b.device)) todo['id']], [_outcomeA]);
+      final moved = await cursorForA();
+      expect(moved.cursorOffsetBytes, greaterThan(before.cursorOffsetBytes));
+      expect(moved.headAuthorSeq, greaterThan(before.headAuthorSeq));
+
+      // Reading the same records again does not record the refusal twice.
+      await (b.device.sync.update(b.device.sync.folderPeers)).write(
+        const FolderPeersCompanion(
+          cursorOffsetBytes: Value(0),
+          headAuthorSeq: Value(0),
+          headEnvelopeHash: Value(null),
+          cursorFrameHash: Value(null),
+        ),
+      );
+      await b.plugin!.scan();
+      expect(await quarantined(), hasLength(1));
+
+      // What the person sees: one refused row, under the reason the merge gave.
+      final folderRows = await readFolderSyncRows(b.device.sync, b.folderId);
+      final conditions = syncHealthConditionsFor(
+        workspaceId: folderRows.folderId,
+        alarms: folderRows.alarms,
+        refusals: folderRows.refusals,
+        offerResolutions: false,
+        oversizeSkippedCount: folderRows.oversizeSkippedCount,
+      );
+      expect(
+        [
+          for (final condition in conditions)
+            if (condition.source == SyncConditionSource.refusedItem) condition.code,
+        ],
+        ['preference_value_without_key'],
+      );
     });
   });
 

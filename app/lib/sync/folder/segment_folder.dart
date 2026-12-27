@@ -23,6 +23,10 @@ abstract class SegmentFolder {
   Future<List<String>> listFiles(String directory);
 
   /// Size of [path] in bytes, or null if it does not exist.
+  ///
+  /// Throws [FolderSizeUnknown] when the file exists but the storage provider
+  /// does not say how large it is. That is not "missing" and not 0 bytes: a
+  /// caller must not read it as either.
   Future<int?> length(String path);
 
   /// Up to [maxBytes] bytes of [path] from [offset]. Missing file → empty.
@@ -32,8 +36,21 @@ abstract class SegmentFolder {
   Future<void> append(String path, Uint8List bytes);
 
   /// Create [path] with [bytes] unless it already exists. Returns whether it was
-  /// created.
+  /// created. If the write fails, the error is rethrown and the file is removed
+  /// on a best-effort basis: a removal that fails leaves the empty or partial
+  /// file behind, and the next call then finds it and returns false.
   Future<bool> createIfAbsent(String path, Uint8List bytes);
+}
+
+/// The file exists but its storage provider does not report its size.
+class FolderSizeUnknown implements Exception {
+  const FolderSizeUnknown(this.path);
+
+  /// The path, relative to the folder, whose size is unknown.
+  final String path;
+
+  @override
+  String toString() => 'FolderSizeUnknown: the size of $path is not reported';
 }
 
 /// A relative path made only of safe components, or an [ArgumentError].

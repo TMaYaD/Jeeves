@@ -109,4 +109,85 @@ void main() {
       expect(page.block!.every((entry) => entry.hasCarriedValue), isTrue);
     });
   });
+
+  group('a session sheet links to the Outcome page by its recorded name', () {
+    const sessionKey = VaultPageKey(VaultPageKind.session, 's1');
+    final session = _change('focus_sessions', 's1', {'started_at': '2026-11-17T09:00:00.000Z'});
+    final row = _change('focus_session_tasks', 'r1',
+        {'focus_session_id': 's1', 'task_id': 'o1', 'position': 0});
+    Change record(Object? stem) =>
+        _change('vault_outcome_page_names', 'o1', {'file_stem': stem});
+    List<String> lines(List<Change> entities) => [
+          for (final l in layOutPage(sessionKey, entities).checklist) l.text
+        ];
+
+    test('the line is a link to the recorded filename', () {
+      expect(lines([session, row, record('call-sam')]), ['[[Outcomes/call-sam]]']);
+    });
+
+    test('without a record the line is the plain id', () {
+      expect(lines([session, row]), ['o1']);
+    });
+
+    test('an unusable stem gives the plain id too', () {
+      for (final stem in ['../x', 'a|b', '', '.hidden', 'a]b', 7]) {
+        expect(lines([session, row, record(stem)]), ['o1'], reason: '$stem');
+      }
+    });
+
+    test('entity order does not change the bytes', () {
+      final a = renderPage(layOutPage(sessionKey, [session, row, record('call-sam')]));
+      final b = renderPage(layOutPage(sessionKey, [record('call-sam'), row, session]));
+      expect(a, b);
+    });
+
+    test('the record belongs on the Outcome page and is linked from the sheet', () {
+      expect(pageOwning(record('call-sam')), key);
+      expect(linkedEntityRefs(row), ['vault_outcome_page_names/o1']);
+      expect(linkedEntityRefs(link), ['tags/t1']);
+      expect(linkedEntityRefs(outcome), isEmpty);
+    });
+  });
+
+  group('recordedOutcomePageStem', () {
+    BlockEntry entry(Object? value, {String? digestFor, String id = 'o1'}) =>
+        BlockEntry(
+          collection: 'vault_outcome_page_names',
+          entityId: id,
+          field: 'file_stem',
+          hlc: _at(1700000000000),
+          digest: digestOf(digestFor ?? value),
+          hasCarriedValue: true,
+          carriedValue: value,
+        );
+
+    test('a carried entry gives the stem', () {
+      expect(recordedOutcomePageStem([entry('call-sam')], 'o1'), 'call-sam');
+    });
+
+    test('the last entry wins', () {
+      expect(recordedOutcomePageStem([entry('a'), entry('b')], 'o1'), 'b');
+    });
+
+    test('nothing usable gives null', () {
+      expect(recordedOutcomePageStem(null, 'o1'), isNull);
+      expect(recordedOutcomePageStem([], 'o1'), isNull);
+      expect(recordedOutcomePageStem([entry('x', id: 'o2')], 'o1'), isNull);
+      expect(
+          recordedOutcomePageStem([entry('x', digestFor: 'y')], 'o1'), isNull);
+      expect(recordedOutcomePageStem([entry(7)], 'o1'), isNull);
+      expect(
+          recordedOutcomePageStem([
+            entry('x'),
+            BlockEntry(
+              collection: 'vault_outcome_page_names',
+              entityId: 'o1',
+              field: BlockEntry.tombstoneField,
+              hlc: _at(1700000000001),
+              digest: digestOf(null),
+            ),
+          ], 'o1'),
+          isNull);
+    });
+  });
 }

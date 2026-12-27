@@ -67,6 +67,7 @@ const Map<IntegrityAlarmKind, List<AlarmResolution>> _decisionsByKind = {
   // --- nothing to decide: the condition closes by mechanism ---------------
   IntegrityAlarmKind.ownWriteRefusedPermanently: [],
   IntegrityAlarmKind.segmentRolledBack: [],
+  IntegrityAlarmKind.folderSizeUnknown: [],
   IntegrityAlarmKind.epochKeySetUnpublishable: [],
   IntegrityAlarmKind.authorStreamReordered: [],
   IntegrityAlarmKind.stalePrefixServed: [],
@@ -119,6 +120,7 @@ void main() {
         unorderedEquals([
           IntegrityAlarmKind.ownWriteRefusedPermanently,
           IntegrityAlarmKind.segmentRolledBack,
+          IntegrityAlarmKind.folderSizeUnknown,
           IntegrityAlarmKind.epochKeySetUnpublishable,
           IntegrityAlarmKind.authorStreamReordered,
           IntegrityAlarmKind.stalePrefixServed,

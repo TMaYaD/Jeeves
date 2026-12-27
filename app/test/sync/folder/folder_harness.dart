@@ -6,6 +6,7 @@
 /// journeys can run without the screen; the setup has its own tests.
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -16,6 +17,7 @@ import 'package:jeeves/sync/folder/folder_setup.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_folder_io.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
+import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/host/sync_host_service.dart';
 
 import '../host/host_harness.dart';
@@ -153,3 +155,18 @@ List<Uint8List> envelopesOf(Directory root, String memberId) {
 }
 
 OpHeader headerOf(Uint8List envelope) => OpHeader.parse(envelope);
+
+/// Runs [body] and collects the real periodic timers it starts at the folder scan
+/// interval, so a test can tell whether the plugin's scan timer is still alive.
+Future<T> recordingScanTimers<T>(List<Timer> into, Future<T> Function() body) {
+  return runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      createPeriodicTimer: (self, parent, zone, period, callback) {
+        final timer = parent.createPeriodicTimer(zone, period, callback);
+        if (period == folderScanInterval) into.add(timer);
+        return timer;
+      },
+    ),
+  );
+}

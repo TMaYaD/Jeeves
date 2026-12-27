@@ -23,9 +23,11 @@ import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/providers/sync_lifecycle_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/sync/device_key_store.dart';
+import 'package:jeeves/sync/outbox_refusals.dart';
 import 'package:jeeves/sync/pending_rotation_store.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_health_detail.dart';
+import 'package:jeeves/sync/sync_rejection.dart';
 import 'package:jeeves/sync/sync_stack.dart';
 import 'package:jeeves/sync/workspace_key_store.dart';
 
@@ -144,5 +146,48 @@ void main() {
     );
     expect(last, hasLength(1));
     expect(last.single.resolutions, isEmpty);
+  });
+
+  test('a local change the merge refused is listed under this device, with no '
+      'decision', () async {
+    final stack = await SyncStack.assemble(
+      userId: _userId,
+      database: database,
+      keyStore: InMemoryDeviceKeyStore(),
+      userTransport: DeviceLink(FakeSyncServer().connectAsUser(_userId)),
+      workspaceKeys: InMemoryWorkspaceKeyStore(),
+      pendingRotations: InMemoryPendingRotationStore(),
+      kdfParameters: harnessKdfParameters,
+      kdfFloor: harnessKdfParameters,
+      nowMs: () => _nowMs,
+    );
+    await recordOutboxRefusal(
+      database,
+      changeJson: '{}',
+      rejection: const SyncRejection(
+          SyncRejectionReason.preferenceValueWithoutKey, 'no key'),
+      detectedAtUtc: DateTime.utc(2026, 8, 1),
+    );
+
+    final seen = <List<SyncHealthCondition>>[];
+    final container = ProviderContainer(overrides: [
+      currentUserIdProvider.overrideWith(_SignedInAs.new),
+      syncLifecycleProvider.overrideWith((ref) async => null),
+      syncStackProvider.overrideWith((ref) async => stack),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(syncHealthDetailProvider, (_, next) {
+      final value = next.asData?.value;
+      if (value != null) seen.add(value);
+    });
+
+    await _waitFor(() => seen.any((conditions) => conditions.isNotEmpty));
+
+    final condition = seen.last.single;
+    expect(condition.workspaceId, outboxRefusalScopeId);
+    expect(condition.source, SyncConditionSource.refusedItem);
+    expect(condition.code,
+        SyncRejectionReason.preferenceValueWithoutKey.code);
+    expect(condition.resolutions, isEmpty);
   });
 }

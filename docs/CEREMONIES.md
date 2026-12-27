@@ -133,9 +133,9 @@ duplicated into each Trigger.
   **Someday/Maybe**. With no current Action, only Someday/Maybe is offered.
 - A Time context leaves the Outcome on Next with the `leave` Disposition: a time
   gates Next and no other List, so one on Someday/Maybe would never come back at
-  the hour the user chose. Someday/Maybe gives it `maybe`. Both are held
-  until Close Day, so going back and choosing again replaces them and leaves
-  nothing behind. A **Time spent** typed on the card is held with the choice,
+  the hour the user chose. Someday/Maybe gives it `maybe`, in the Sublist chosen.
+  Both are held until Close Day; choosing again replaces them and leaves nothing
+  behind. A **Time spent** typed on the card is held with the choice,
   and Close Day writes it as one closed stint on the Action. A Done writes its
   own minutes at once, so minutes held with an earlier choice go with it, not a
   second stint. For what the values mean,

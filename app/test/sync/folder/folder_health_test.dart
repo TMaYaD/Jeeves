@@ -8,7 +8,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +20,8 @@ import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/folder/folder_health.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
+import 'package:jeeves/sync/folder_sync_controller.dart';
+import 'package:jeeves/sync/outbox_refusals.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_health_detail.dart';
 import 'package:jeeves/sync/sync_rejection.dart';
@@ -40,18 +42,38 @@ class _AvailablePlatform implements FolderPlatform {
   SegmentFolder open(String location) => throw UnsupportedError('not used');
 }
 
+/// Records every select the store is asked to run.
+class _RecordedSelects extends QueryInterceptor {
+  final statements = <String>[];
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+      QueryExecutor executor, String statement, List<Object?> args) {
+    statements.add(statement);
+    return super.runSelect(executor, statement, args);
+  }
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
   late SyncDatabase database;
   late ProviderContainer container;
+  late _RecordedSelects selects;
+
+  /// The app's providers over [database], with folder sync in the run state
+  /// [runState] reports.
+  ProviderContainer containerWith(Stream<FolderSyncRunState> Function() runState) =>
+      ProviderContainer(overrides: [
+        syncDatabaseProvider.overrideWith((ref) async => database),
+        folderPlatformProvider.overrideWithValue(_AvailablePlatform()),
+        folderSyncRunStateProvider.overrideWith((ref) => runState()),
+      ]);
 
   setUp(() {
-    database = SyncDatabase(NativeDatabase.memory());
-    container = ProviderContainer(overrides: [
-      syncDatabaseProvider.overrideWith((ref) async => database),
-      folderPlatformProvider.overrideWithValue(_AvailablePlatform()),
-    ]);
+    selects = _RecordedSelects();
+    database = SyncDatabase(NativeDatabase.memory().interceptWith(selects));
+    container = containerWith(() => Stream.value(FolderSyncRunState.running));
   });
 
   tearDown(() async {
@@ -86,10 +108,20 @@ void main() {
         ),
       );
 
-  /// The indicator once it says [status]. The provider rebuilds as the folder's
-  /// rows arrive, so this listens until the value it is waiting for shows up
-  /// rather than reading the first one.
-  Future<SyncIndication> indication([SyncStatus? status]) async {
+  Future<void> refuseLocalChange() => recordOutboxRefusal(
+        database,
+        changeJson: '{}',
+        rejection: const SyncRejection(
+            SyncRejectionReason.preferenceValueWithoutKey, 'no key'),
+        detectedAtUtc: DateTime.utc(2026, 12, 1),
+      );
+
+  /// The indicator once it says [status] — and, when [reportable], once there is
+  /// something behind it to open. The provider rebuilds as the folder's rows
+  /// arrive, so this listens until the value it is waiting for shows up rather
+  /// than reading the first one.
+  Future<SyncIndication> indication(
+      [SyncStatus? status, bool reportable = false]) async {
     final completer = Completer<SyncIndication>();
     final subscription = container.listen<AsyncValue<SyncIndication>>(
       syncStatusProvider,
@@ -97,6 +129,7 @@ void main() {
         final value = next.value;
         if (value != null &&
             (status == null || value.status == status) &&
+            (!reportable || value.hasSomethingToReport) &&
             !completer.isCompleted) {
           completer.complete(value);
         }
@@ -132,10 +165,17 @@ void main() {
     expect(await conditions((_) => true), isEmpty);
   });
 
-  test('a folder with nothing wrong says synced', () async {
+  test('a folder with nothing wrong says it is syncing through a folder', () async {
     await bindFolder();
-    final result = await indication(SyncStatus.synced);
+    final result = await indication(SyncStatus.syncingThroughFolder);
     expect(result.hasSomethingToReport, isFalse);
+  });
+
+  test('a run state that cannot be had is an error', () async {
+    container.dispose();
+    container = containerWith(() => Stream.error(StateError('no controller')));
+    await bindFolder();
+    await indication(SyncStatus.error);
   });
 
   test('a rolled-back segment makes the indicator an error, and the screen has a row for it',
@@ -176,7 +216,7 @@ void main() {
             lastDetectedAt: DateTime.utc(2026, 12, 1),
           ),
         );
-    await indication(SyncStatus.synced);
+    await indication(SyncStatus.syncingThroughFolder);
   });
 
   test('changes too large for the folder show as a row, not only as an indicator', () async {
@@ -210,6 +250,90 @@ void main() {
     addTearDown(keepAlive.close);
     expect(await container.read(folderSyncRowsProvider.future), isNull);
     await indication(SyncStatus.localOnly);
+  });
+
+  for (final folderBound in [false, true]) {
+    test('a refused local change is listed with no decision, '
+        '${folderBound ? 'with' : 'without'} a folder', () async {
+      if (folderBound) await bindFolder();
+      await refuseLocalChange();
+
+      final rows = await conditions((list) => list.isNotEmpty);
+      expect(rows.single.workspaceId, outboxRefusalScopeId);
+      expect(rows.single.code,
+          SyncRejectionReason.preferenceValueWithoutKey.code);
+      expect(rows.single.resolutions, isEmpty);
+    });
+  }
+
+  test('a refused local change makes a local-only indicator open sync health',
+      () async {
+    await refuseLocalChange();
+    final result = await indication(SyncStatus.localOnly, true);
+    expect(result.hasSomethingToReport, isTrue);
+  });
+
+  test('a refused local change is worth knowing on a device that syncs a folder',
+      () async {
+    await bindFolder();
+    await refuseLocalChange();
+    await indication(SyncStatus.worthKnowing, true);
+  });
+
+  test('the indicator and the screen show refusals without reading their envelopes',
+      () async {
+    await bindFolder();
+    for (final (detail, releasedAt) in [
+      ('still held', null),
+      ('applied later', DateTime.utc(2026, 12, 2)),
+    ]) {
+      await database.into(database.quarantinedOps).insert(
+            QuarantinedOpsCompanion.insert(
+              workspaceId: _folderId,
+              reason: SyncRejectionReason.hlcInTheFuture.code,
+              detail: detail,
+              envelope: Uint8List(64 * 1024),
+              detectedAt: DateTime.utc(2026, 12, 1),
+              releasedAt: Value(releasedAt),
+            ),
+          );
+    }
+    await refuseLocalChange();
+    // Recording a local refusal compares envelopes on purpose.
+    selects.statements.clear();
+
+    await indication(SyncStatus.worthKnowing, true);
+    final rows = await conditions((list) => list.length == 3);
+    expect(
+      [for (final row in rows) (row.code, row.detail, row.reAdmitted)],
+      [
+        (SyncRejectionReason.hlcInTheFuture.code, 'still held', false),
+        (SyncRejectionReason.hlcInTheFuture.code, 'applied later', true),
+        (SyncRejectionReason.preferenceValueWithoutKey.code, 'no key', false),
+      ],
+    );
+
+    // What each edit causes: the folder's queue changes and the rows are read
+    // again.
+    await database.into(database.folderPendingAppends).insert(
+          FolderPendingAppendsCompanion.insert(
+            folderId: _folderId,
+            opId: 'op-1',
+            authorSeq: 1,
+            record: Uint8List.fromList(List<int>.filled(8, 1)),
+          ),
+        );
+    await indication(SyncStatus.syncing);
+
+    final refusalReads = [
+      for (final statement in selects.statements)
+        if (statement.contains('quarantined_ops')) statement,
+    ];
+    expect(refusalReads, isNotEmpty);
+    expect(
+      refusalReads,
+      everyElement(isNot(anyOf(contains('envelope'), contains('*')))),
+    );
   });
 
   group('the fold over a folder\'s rows', () {

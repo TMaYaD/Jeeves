@@ -11,7 +11,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart' show TagsCompanion;
-import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
+import 'package:jeeves/sync/collection_codecs.dart'
+    show todoTagsCollection, vaultOutcomePageNamesCollection;
 import 'package:jeeves/sync/domain_reconciler.dart' show DomainReconciler;
 import 'package:jeeves/sync/envelope.dart'
     show
@@ -23,6 +24,7 @@ import 'package:jeeves/sync/envelope.dart'
         splitEnvelope,
         suiteAeadV1;
 import 'package:jeeves/sync/hlc.dart';
+import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/host/merge_state.dart' show CollectionRegistry;
 import 'package:jeeves/sync/ids.dart'
     show preferenceEntityId, todoTagIdFor, userPreferencesWorkspaceId;
@@ -665,6 +667,29 @@ void main() {
         expect(await todoCountFor(phone, _outcomeBeforeEnrolment), 1);
         expect(await theme(phone), '"dark"');
       }
+    });
+
+    test('a page name another device minted survives a rebuild', () async {
+      final phone = await enrolledPhoneWithBothWorkspaces();
+      await phone.host!.applyRemote('vault', [
+        Change(
+          collection: vaultOutcomePageNamesCollection,
+          entityId: _outcomeAfterEnrolment,
+          fields: {
+            'file_stem':
+                ClockedValue('call-sam', Hlc(clock.asDateTime.millisecondsSinceEpoch, 0, 'a' * 32)),
+          },
+        ),
+      ]);
+      final before =
+          await mergeStateOf(phone, vaultOutcomePageNamesCollection);
+      expect(before.join(), contains('call-sam'));
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+
+      expect(
+          await mergeStateOf(phone, vaultOutcomePageNamesCollection), before);
     });
 
     test('rebuilding preferences keeps the GTD merge state and rows', () async {

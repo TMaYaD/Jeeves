@@ -19,6 +19,7 @@ import '../../providers/sync_health_detail_provider.dart';
 import '../../sync/alarm_resolution.dart';
 import '../../sync/device_re_enrolment.dart';
 import '../../sync/hlc.dart';
+import '../../sync/outbox_refusals.dart';
 import '../../sync/recovery_escrow.dart';
 import '../../sync/sync_condition_class.dart';
 import '../../sync/sync_health_detail.dart';
@@ -152,6 +153,11 @@ String sentenceForCondition(
     switch (condition.source) {
       SyncConditionSource.standingCondition =>
         sentenceForAlarmCode(condition.code, device: device),
+      // A change made here was never received, so the sentences for a refused
+      // incoming change do not fit it.
+      SyncConditionSource.refusedItem
+          when condition.workspaceId == outboxRefusalScopeId =>
+        syncHealthRefusedLocalChangeSentence,
       SyncConditionSource.refusedItem =>
         sentenceForRefusalCode(condition.code, device: device),
     };

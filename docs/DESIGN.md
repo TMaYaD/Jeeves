@@ -511,24 +511,23 @@ report: any unresolved integrity alarm, or any unreleased refusal whose reason i
 not self-healing. **A device with nothing to report has no entry point at all.**
 There is deliberately no permanent way into this screen from Settings or the
 drawer, and that is a decision rather than an omission: a standing way to check on
-a subsystem that is working is a standing invitation to worry about it, and the
-second presentation of sync state is exactly where the last untruth lived (the
-deleted Settings tile that read "Sync active" on a device syncing nothing). A
-device whose only condition is a wrap in flight also has no entry point — that is
-not an event.
+a subsystem that is working is a standing invitation to worry about it. A device
+whose only condition is a wrap in flight also has no entry point — that is not an
+event.
 
-**An error** — the indicator is red if and only if an *actionable* alarm stands:
-four of eighteen kinds, the ones where something of the user's is stuck or lost.
-Fourteen kinds and every refusal report instead. Across the device's two
-Workspaces the worst *undecided* news wins, so a calm Workspace beside one holding
-an actionable alarm still renders red.
+**An error** — the indicator is red if and only if something of the user's is
+stuck or lost: an *actionable* alarm stands, or the folder this device syncs
+through cannot be used. Every other alarm kind and every refusal report instead.
+Across the device's two Workspaces the worst *undecided* news wins, so a calm
+Workspace beside one holding an actionable alarm still renders red.
 
 **Worth knowing** — the calm state between them: amber `#F59E0B` with
 `Icons.cloud_done_outlined`, against healthy's green `#16A34A` with the filled
 `Icons.cloud_done`. **Both glyph and tone differ, because colour alone is not an
 accessible difference** — amber against green can collapse under deuteranopia at
 20px, and the outlined-versus-filled shape reads with no colour at all. Tooltip:
-*A few things worth knowing*.
+*A few things worth knowing*. A device syncing through a folder rests on
+`Icons.folder_shared` in the same green, tooltip *Syncing through a folder*.
 
 A resolution in flight is the blue Syncing indicator plus a row-level progress bar,
 never amber.
@@ -604,11 +603,12 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | DPR plan summary — `screens/planning/steps/plan_summary_step.dart` | Title, off-Up-Next reason ("Not open before Evening Shutdown" when time-gated), estimate, energy | Framed `OutcomeRow`; Up Next rows carry a `schedule` glyph with "from HH:MM" when the time opens later today; Add to Today's Plan shares mark and reason; checkbox and selection controls | Peek, long-press selection, Select/Skip/Undo |
 | Estimate note — `screens/planning/steps/estimate_note.dart` | Jeeves-speak pair, `history_toggle_off` glyph | Neutral grey row under the capacity summary; never a status colour, never above the bar | Swipe or Dismiss hides it for the local day on this device |
 | Re-clarify prompt — `widgets/reclarify_prompt_sheet.dart` | Heading, lead, four verdicts (Outcome achieved / More to do… / Waiting on someone… / Defer) | Bottom sheet; the shared `ProcessToHandlers` bar | Defer opens the chooser (`widgets/defer_chooser_sheet.dart`); More to do… opens the next-action dialog |
+| Sublist chooser — `widgets/sublist_chooser_sheet.dart` | Default Someday/Maybe list, the Sublists in the user's order, New Sublist | Bottom sheet; on Someday it opens only when a Sublist exists, with the Outcome's current Sublist preselected | Opens on Someday from the clarify card, the n-m section, DPR re-clarify, Weekly review Next and Waiting For, the re-clarify prompt's Defer → Someday/Maybe, Task detail's status menu (Someday, Restore to Someday/Maybe), bulk Status → Someday (nothing preselected) and ES Defer → Someday/Maybe (held until Close Day); dismissing leaves the Outcome as it was, though a Sublist already being created may still be saved. Guided clarify does not open it on Someday: it shows an optional Sublist row that does, and "File it" works without it |
 | DPR re-clarify — `screens/planning/steps/task_review_step.dart` | Hint, people, title, Priority, notes, current Action | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | `ProcessToHandlers` |
 | DPR scheduled — `screens/planning/steps/scheduled_review_step.dart` | Title, due, estimate | Framed `OutcomeRow` | None |
 | Calendar offer — `screens/planning/steps/calendar_offer_row.dart` | One line on reading the calendar for today's time and the read-only note; after a refusal, the refusal and where to allow it | In the Time Check's agenda box in place of "No calendar connected", only where a calendar exists, while the switch is off and until "Don't ask again" | Grant (asks the OS, then turns the switch on) / Ask again / Don't ask again (device-local; turning the switch on clears it) |
 | ES settled — `screens/shutdown/steps/settled_review_step.dart` | Group heading and icon, title, estimate vs actual, added-during-the-day tag | Framed `OutcomeRow` | None |
-| ES disposition — `screens/shutdown/steps/unfinished_tasks_step.dart` | Title, Priority, current Action, notes, estimate, logged, added-during-the-day tag, and the optional Time spent field above Done | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Done (verdict sheet; a Time spent writes one closed stint on the completed Action; a refused write says so on the card) / Roll over (with a not-open note) / Return to Next / Defer (opens the chooser, widgets/defer_chooser_sheet.dart: Time context or Someday/Maybe; only Someday/Maybe when there is no current Action) |
+| ES disposition — `screens/shutdown/steps/unfinished_tasks_step.dart` | Title, Priority, current Action, notes, estimate, logged, added-during-the-day tag, and the optional Time spent field above Done | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Done (verdict sheet; a Time spent writes one closed stint on the completed Action; a refused write says so on the card) / Roll over (with a not-open note) / Return to Next / Defer (opens the chooser, widgets/defer_chooser_sheet.dart: Time context or Someday/Maybe, which asks for the Sublist; only Someday/Maybe when there is no current Action) |
 | Weekly review — `screens/periodic_review/steps/list_review_step.dart` | Banner, people, title, Priority, current Action, notes, coming-week time (Next step) | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Injected `ProcessToHandlers` |
 | Focus — `screens/focus_screen.dart` | Title, due, estimate, sprint hint, added-during-the-day tag; carried-over: muted title, estimate | Flat `OutcomeRow`, trailing Start/status | Open detail; Start/Resume |
 | Search — `screens/search/widgets/search_result_tile.dart` | Title, snippet, match hint, status | Flat `OutcomeRow` | Capture → clarify; Outcome → detail |
@@ -642,7 +642,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Waiting For | Person appears in group header | Avoid repeating the person on every row. |
 | Focus | Sprint hint beside estimate; settled title struck | Supports engagement and settlement. |
 | Focus carried-over | Muted and read-only | Records yesterday rather than offering work to act on. |
-| Search | Match snippet, hint and status; also includes Captures | Explains why the item matched. |
+| Search | Match snippet, hint and status; includes Captures, never Trash | Explains why the item matched. |
 | DPR plan summary | Off-Up-Next reason, capacity bar, skipped tone, selection controls | Supports choosing today's Plan. |
 | DPR scheduled | Due-date ordering | Makes deadlines visible first. |
 | ES settled | Estimate-versus-actual ratio colours; zero totals shown as a dash | Estimate accuracy is the purpose of this step. |

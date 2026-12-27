@@ -147,7 +147,7 @@ whose clock is kept whole: the upload will not find it, so the rebuild carries i
 across when no op carries it; where an op does, the replay decides. A change
 merged under a member id is kept in the sync store until the op-log bridge has
 authored it, refused it for good, or handed it back, so a process killed in
-between authors it next launch.
+between authors it next launch. Refused or unreadable local changes are recorded before leaving the outbox.
 
 Rows that predate the host are seeded into merge state once per device, before any
 plugin attaches. Seeding inserts only fields merge state holds no value or clock
@@ -168,9 +168,9 @@ Remote changes are projected on arrival, or by the next pull.
 
 The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plugins.md)). It carries the device's merged state to a folder of pages a person can read and edit, and brings back their changes. It needs no account and no server: a file syncer of the person's choosing carries the folder between devices.
 
-**It is a carrier, like any plugin.** It turns a page into changes and writes the host's merged state back as a page. It never chooses between two values and never writes a value the host did not give it; the one thing it authors is a clock for a hand edit, minted with `SyncHost.mintClock()`.
+**It is a carrier, like any plugin.** It turns a page into changes and writes the host's merged state back as a page. It never chooses between two values. It authors only a clock for a hand edit and each Outcome page's filename, which stays out of every op log.
 
-**What is on a page.** One page per Outcome (`Outcomes/`), one sheet per FocusSession (`Sessions/`), one per Capture (`Inbox/`), and read-only `Jeeves/` pages for preferences, Tags and Sprints. A sheet's name carries the session's UTC date and id, so sittings never collide. A page's identity is the `id` in its frontmatter, never its path. **What a person can edit is what a page shows**: an Outcome's title, intent, due date and notes, its Actions as a checklist, a Capture's clarification stamp, and the Labels and Area the page shows. The rest of a page is the app's to write.
+**What is on a page.** One page per Outcome (`Outcomes/`), one sheet per FocusSession (`Sessions/`), one per Capture (`Inbox/`), and read-only `Jeeves/` pages for preferences, Tags and Sprints. A sheet's name carries the session's UTC date and id. A page's identity is its frontmatter `id`, never its path. An Outcome page keeps its filename through retitles and follows a hand rename; session sheets link to it. **What a person can edit is what a page shows**: an Outcome's title, intent, due date and notes, its Actions as a checklist, a Capture's clarification stamp, and the Labels and Area the page shows.
 
 **A page is a pure function of merged state**: the same state always renders the same bytes, in the same order and in UTC, so two devices in the same state write the same file and a file syncer never sees a conflict between them. The readable part is frontmatter, notes, and a final `## Actions` heading that is always written; everything between the frontmatter and that heading is the notes, byte for byte.
 
@@ -234,9 +234,8 @@ deletion's transaction; a peer's tombstone drops the projected row, authoring
 nothing. A removal of a link this device never had authors nothing:
 it would drop an assignment a peer just made.
 
-`SyncHealth.clean` is a derived getter over queue depth, unresolved alarms and
-quarantine count — never a stored status, so a wedged device cannot report itself
-healthy by writing it down.
+`SyncHealth.clean` is derived from queue depth and unresolved alarms, never
+stored, so a wedged device cannot report itself healthy.
 
 ## Refusals
 
