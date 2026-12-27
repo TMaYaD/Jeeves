@@ -327,7 +327,9 @@ class _FakeFolder implements VaultFolder {
   }
 
   @override
-  Future<String?> read(String relativePath) async => pages[relativePath];
+  Future<String?> read(String relativePath,
+          {bool allowRememberedId = false}) async =>
+      pages[relativePath];
 
   @override
   Future<void> writeAtomically(String relativePath, String text) async {

@@ -304,7 +304,9 @@ class VaultPlugin implements SyncPlugin {
       for (final path in paths) {
         final String? text;
         try {
-          text = await _folder.read(path);
+          // A page is read once per pass, so this read may be the cheap one.
+          // Removing a copy reads it again, from the folder as it is now.
+          text = await _folder.read(path, allowRememberedId: true);
         } on Object catch (error) {
           // A file that cannot be read is left alone: the rest of the folder
           // is still read. It is counted, so the failure is reported.
@@ -981,7 +983,9 @@ class VaultPlugin implements SyncPlugin {
       var path = await _pathFor(key, text);
       final String? existing;
       try {
-        existing = await _folder.read(path);
+        // May be the cheap read: the page is read again, from the folder as
+        // it is now, before anything is written over.
+        existing = await _folder.read(path, allowRememberedId: true);
       } on Object catch (error) {
         // A file that cannot be read is left alone: the other pages are still
         // written. The page is owed a write-back, and the change that asked

@@ -67,6 +67,22 @@ class FolderDocumentsWriteCostTest {
     }
 
     @Test
+    fun `writing a page back lists its folder once to check it and twice to replace it`() {
+        val tree = treeWithPage(FakeDocumentTree.collides)
+        val documents = FolderDocuments(tree)
+        documents.children(FOLDER)
+        tree.listingCountByDirectoryId.clear()
+
+        // The vault's write-back: a read that may use what is remembered, a
+        // read that may not, and the write.
+        documents.documentIdForRead(PAGE)
+        documents.documentIdOf(PAGE)
+        documents.writePage("B")
+
+        assertEquals(3, tree.listingCountByDirectoryId[tree.idOf(FOLDER)])
+    }
+
+    @Test
     fun `a new page that lands on its name lists each folder once`() {
         val tree = FakeDocumentTree().apply { put("$FOLDER/other.md", "x") }
 

@@ -40,8 +40,11 @@ class FolderDocuments(private val tree: DocumentTree) {
      * A folder listed before is not listed again, so a remembered id may be
      * stale. The document found that way is asked for its name, which is one
      * row. Anything short of a match walks again with [documentIdOf], so only a
-     * fresh listing can say "not there": write-back reads a page to notice one
-     * a syncer has just put there.
+     * fresh listing can say "not there".
+     *
+     * A match does not prove the document is still at [path]. A caller that
+     * overwrites or removes on the strength of what it reads uses
+     * [documentIdOf].
      */
     fun documentIdForRead(path: String): String? {
         if (path.isEmpty()) return tree.rootId

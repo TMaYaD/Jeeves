@@ -17,7 +17,12 @@ abstract class VaultFolder {
   Future<List<String>> listMarkdownFiles(String subfolder);
 
   /// File text, or null when the file does not exist.
-  Future<String?> read(String relativePath);
+  ///
+  /// [allowRememberedId] lets a folder answer from a document it found
+  /// earlier, which is cheaper but can be a page that has since been moved
+  /// away from this path. It is for a read whose answer is checked again before
+  /// anything is overwritten or removed.
+  Future<String?> read(String relativePath, {bool allowRememberedId = false});
 
   /// Writes through a temporary file and a rename, so a syncer never sees a
   /// half-written page. Creates missing parent folders.

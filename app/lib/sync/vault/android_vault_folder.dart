@@ -72,13 +72,18 @@ class AndroidVaultFolder implements VaultFolder {
   }
 
   @override
-  Future<String?> read(String relativePath) async {
+  Future<String?> read(
+    String relativePath, {
+    bool allowRememberedId = false,
+  }) async {
     // The page is read whole, and the channel answers null only when the
     // document is not there. The size is not asked for: a provider may answer
     // a question about a document's size with nothing, and a page of an
     // unknown size is a page, not a missing one.
-    final bytes =
-        await _channel.invokeMethod<Uint8List>('readAll', _args(relativePath));
+    final bytes = await _channel.invokeMethod<Uint8List>(
+      'readAll',
+      _args(relativePath, {'allowRememberedId': allowRememberedId}),
+    );
     if (bytes == null) return null;
     return utf8.decode(bytes);
   }

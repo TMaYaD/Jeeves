@@ -65,6 +65,19 @@ void main() {
       expect(calls.single.arguments?['path'], 'Outcomes/a.md');
     });
 
+    test('a remembered document id is used only when the vault allows it',
+        () async {
+      final folder = AndroidVaultFolder(tree);
+
+      await folder.read('Outcomes/a.md');
+      await folder.read('Outcomes/a.md', allowRememberedId: true);
+
+      expect(
+        calls.map((call) => call.arguments?['allowRememberedId']),
+        [false, true],
+      );
+    });
+
     test('the size of a page is never asked for', () async {
       // A provider may answer a question about a document's size with
       // nothing. A page of an unknown size is a page, and it is read whole:

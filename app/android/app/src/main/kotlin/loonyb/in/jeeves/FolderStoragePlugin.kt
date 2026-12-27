@@ -32,7 +32,8 @@ import java.util.concurrent.Executors
  *                                                   error "size_unknown" if it exists
  *                                                   but the provider reports no size
  *   read({tree, path, offset, maxBytes}) -> ByteArray
- *   readAll({tree, path}) -> ByteArray?             null if it does not exist
+ *   readAll({tree, path, allowRememberedId?}) -> ByteArray?
+ *                                                   null if it does not exist
  *   append({tree, path, bytes}) -> null             creates the file if needed
  *   createIfAbsent({tree, path, bytes}) -> Boolean  false if it exists; a failed write is cleaned up best-effort
  *   writeAtomically({tree, path, bytes}) -> null    replaces the file
@@ -44,6 +45,10 @@ import java.util.concurrent.Executors
  * answers "there is no page here". It rewrites a whole page and must not leave a
  * half-written one behind, and it removes a page file that has no page in it
  * any more.
+ *
+ * Only `readAll` may answer from a document id found earlier, and only when the
+ * caller sends `allowRememberedId`. Where ids survive a move, such an id can
+ * name a document that is no longer at the path.
  *
  * No new dependency: the framework's DocumentsContract is enough. All work runs on
  * one background thread, in call order, so an append never overtakes a read.
@@ -167,13 +172,20 @@ class FolderStoragePlugin :
         return when (call.method) {
             "listDirectories" -> documents.children(path).filter { it.isDirectory }.map { it.name }
             "listFiles" -> documents.children(path).filter { !it.isDirectory }.map { it.name }
-            "length" -> resolve(adapter, documents, path)?.let { sizeOf(it) }
+            "length" -> documents.documentIdOf(path)?.let { sizeOf(adapter.uriOf(it)) }
             "read" -> read(
-                resolve(adapter, documents, path),
+                documents.documentIdOf(path)?.let(adapter::uriOf),
                 (call.argument<Number>("offset") ?: 0).toLong(),
                 (call.argument<Number>("maxBytes") ?: 0).toInt(),
             )
-            "readAll" -> readAll(resolve(adapter, documents, path), path)
+            "readAll" -> {
+                val id = if (call.argument<Boolean>("allowRememberedId") == true) {
+                    documents.documentIdForRead(path)
+                } else {
+                    documents.documentIdOf(path)
+                }
+                readAll(id?.let(adapter::uriOf), path)
+            }
             "append" -> {
                 append(adapter, documents, path, call.argument<ByteArray>("bytes") ?: ByteArray(0))
                 null
@@ -195,12 +207,6 @@ class FolderStoragePlugin :
     // ---- Documents --------------------------------------------------------
 
     private val resolver: ContentResolver get() = appContext.contentResolver
-
-    private fun resolve(
-        adapter: ContentResolverDocumentTree,
-        documents: FolderDocuments,
-        path: String,
-    ): Uri? = documents.documentIdForRead(path)?.let(adapter::uriOf)
 
     /**
      * The size of [document]; null if it is gone (no row). A row whose size is
