@@ -59,6 +59,9 @@ class FakeDocumentTree : DocumentTree {
     /** How many `displayName` queries from now on answer null. */
     var displayNamesToWithhold = 0
 
+    /** Runs once, as another program would, just before the next listing. */
+    private var beforeNextListing: (() -> Unit)? = null
+
     /** The calls of `create`, `write`, `rename` and `delete`. */
     var mutationCount = 0
         private set
@@ -75,6 +78,7 @@ class FakeDocumentTree : DocumentTree {
     override val rootId = "root"
 
     override fun children(parentId: String): List<TreeDocument> {
+        beforeNextListing?.also { beforeNextListing = null }?.invoke()
         listingCountByDirectoryId.merge(parentId, 1, Int::plus)
         if (missingDocumentsAnswerNull && !exists(parentId)) return emptyList()
         requireDirectory(parentId)
@@ -154,6 +158,15 @@ class FakeDocumentTree : DocumentTree {
         val node = node(idOf(from))
         node.parentId = idOf(to.substringBeforeLast('/', ""))
         node.name = to.substringAfterLast('/')
+    }
+
+    /**
+     * The provider will not name the document the current rename leaves at
+     * [from], and another program moves it to [to] before the next listing.
+     */
+    fun loseTrackOfNextRename(from: String, to: String) {
+        displayNamesToWithhold = 1
+        beforeNextListing = { moveDirectly(from, to) }
     }
 
     /** The content of the document with [documentId]. */

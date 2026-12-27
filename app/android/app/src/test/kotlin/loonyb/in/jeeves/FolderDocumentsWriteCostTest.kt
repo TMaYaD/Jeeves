@@ -45,25 +45,25 @@ class FolderDocumentsWriteCostTest {
         documentIdForRead(PAGE)?.let(tree::contentOf)
 
     @Test
-    fun `replacing a page lists each folder on its path once`() {
-        for ((ruleName, rule) in READY_MADE_RULES - "refusesTaken") {
+    fun `replacing a page whose rename lands on its name lists each folder once`() {
+        val tree = treeWithPage(FakeDocumentTree.replaces)
+
+        FolderDocuments(tree).writePage("B")
+
+        assertListings(tree, root = 1, folder = 1)
+        assertEquals("B", tree.read(PAGE))
+    }
+
+    @Test
+    fun `replacing a page whose rename misses its name lists its folder again`() {
+        for ((ruleName, rule) in READY_MADE_RULES - "replaces") {
             val tree = treeWithPage(rule)
 
             FolderDocuments(tree).writePage("B")
 
-            assertListings(tree, root = 1, folder = 1, message = ruleName)
+            assertListings(tree, root = 1, folder = 2, message = ruleName)
             assertEquals(ruleName, "B", tree.read(PAGE))
         }
-    }
-
-    @Test
-    fun `replacing a page whose rename is refused lists its folder again`() {
-        val tree = treeWithPage(FakeDocumentTree.refusesTaken)
-
-        FolderDocuments(tree).writePage("B")
-
-        assertListings(tree, root = 1, folder = 2)
-        assertEquals("B", tree.read(PAGE))
     }
 
     @Test
@@ -148,10 +148,8 @@ class FolderDocumentsWriteCostTest {
         assertEquals(listOf("page.md"), tree.names(FOLDER))
     }
 
-    // Where a taken name gets a suffix, the moved page is not left alone: it is
-    // renamed aside where it now is and renamed back. See writeAtomically.
     @Test
-    fun `a page moved away and replaced is put back where a taken name is suffixed`() {
+    fun `a page moved away and replaced is left alone where a taken name is suffixed`() {
         val tree = FakeDocumentTree().apply {
             put(PAGE, "A")
             put("Archive/other.md", "x")
@@ -160,12 +158,34 @@ class FolderDocumentsWriteCostTest {
                 put(PAGE, "from a syncer")
             }
         }
+        val movedId = tree.idOf(PAGE)
 
-        assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
+        FolderDocuments(tree).writePage("B")
 
+        assertEquals(movedId, tree.idOf("Archive/page.md"))
         assertEquals("A", tree.read("Archive/page.md"))
-        assertEquals("from a syncer", tree.read(PAGE))
+        assertEquals("B", tree.read(PAGE))
         assertEquals(listOf("page.md"), tree.names(FOLDER))
+    }
+
+    @Test
+    fun `a moved page survives when the file put on its name disappears mid-write`() {
+        val tree = FakeDocumentTree().apply {
+            put(PAGE, "A")
+            put("Archive/other.md", "x")
+            beforeNextRename = {
+                moveDirectly(PAGE, "Archive/page.md")
+                put(PAGE, "from a syncer")
+                beforeNextRename = { deleteDirectly(PAGE) }
+            }
+        }
+        val movedId = tree.idOf(PAGE)
+
+        assertThrows(Exception::class.java) { FolderDocuments(tree).writePage("B") }
+
+        assertEquals(movedId, tree.idOf("Archive/page.md"))
+        assertEquals("A", tree.read("Archive/page.md"))
+        assertEquals(listOf("other.md", "page.md"), tree.names("Archive"))
     }
 
     @Test
@@ -253,6 +273,49 @@ class FolderDocumentsWriteCostTest {
     }
 
     @Test
+    fun `a restored page whose name cannot be found is not reported as null`() {
+        var renames = 0
+        lateinit var tree: FakeDocumentTree
+        tree = treeWithPage { current, new, isTaken ->
+            when (++renames) {
+                3 -> RenameOutcome.LandsAs("page (2).md")
+                4 -> {
+                    tree.loseTrackOfNextRename("$FOLDER/page (7).md", "Archive/page.md")
+                    RenameOutcome.LandsAs("page (7).md")
+                }
+                else -> FakeDocumentTree.collides(current, new, isTaken)
+            }
+        }
+        tree.put("Archive/other.md", "x")
+
+        val error = assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
+
+        assertEquals("could not replace page.md; the old page is at an unknown name", error.message)
+        assertEquals("A", tree.read("Archive/page.md"))
+    }
+
+    @Test
+    fun `an interrupted page whose restored name cannot be found is not reported as null`() {
+        lateinit var tree: FakeDocumentTree
+        tree = FakeDocumentTree().apply {
+            put("$PAGE.jeeves-bak", "A")
+            put("Archive/other.md", "x")
+            renameRule = { _, _, _ ->
+                tree.loseTrackOfNextRename("$FOLDER/page (7).md", "Archive/page.md")
+                RenameOutcome.LandsAs("page (7).md")
+            }
+        }
+
+        val error = assertThrows(IOException::class.java) { FolderDocuments(tree).writePage("B") }
+
+        assertEquals(
+            "the previous page.md could not be put back and is at an unknown name",
+            error.message,
+        )
+        assertEquals("A", tree.read("Archive/page.md"))
+    }
+
+    @Test
     fun `reading a page just written lists nothing`() {
         for ((ruleName, rule) in READY_MADE_RULES) {
             val tree = treeWithPage(rule)
@@ -282,7 +345,7 @@ class FolderDocumentsWriteCostTest {
         tree.listingCountByDirectoryId.clear()
         documents.writePage("C")
 
-        assertListings(tree, root = 1, folder = 1)
+        assertListings(tree, root = 1, folder = 2)
         assertEquals("C", tree.read(PAGE))
         assertEquals(listOf("page.md"), tree.names(FOLDER))
     }

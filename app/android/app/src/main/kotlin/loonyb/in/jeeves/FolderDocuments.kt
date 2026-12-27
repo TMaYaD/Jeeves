@@ -156,27 +156,18 @@ class FolderDocuments(private val tree: DocumentTree) {
      * page is renamed to a backup name, the document holding the new bytes is
      * renamed onto the name, and only then is the backup deleted. If any of
      * those steps fails, the backup is renamed back onto the name, so a failed
-     * write leaves the page as it was rather than leaving nothing there.
+     * write leaves the page as it was rather than leaving nothing there. An old
+     * page that cannot be put back is left under the backup name when that
+     * rename is refused, or under the other name the provider gives it.
      *
      * A crash in the middle leaves a backup and no page, or a page and a
      * backup; the next write recovers from either before it starts.
      *
-     * The page's folder is resolved once and listed once. Every name is looked
-     * up in that listing, which follows each create, rename and delete made
-     * here. It is listed again in two cases. The first rename was refused,
-     * which says nothing about the folder: the old page may have been moved
-     * away since, and must not be moved aside and deleted. Or that rename
-     * landed on another name and the listing holds no page: another program
-     * has put one there since.
-     *
-     * One case is not covered, to keep a replacement at one listing where a
-     * taken name gets a suffix. If ids also survive a move there, and another
-     * program moves the page away and puts a new one on its name after the
-     * listing and before the first rename, the fallback moves the old id aside
-     * where it now is. It is then deleted if the new page is gone by the second
-     * rename. If its own name is taken before it is put back, it is left under
-     * the backup name when that rename is refused, or under the other name the
-     * provider gives it. Android's own provider is not affected: its ids are paths.
+     * The page's folder is resolved once. Every name is looked up in its
+     * listing, which follows each create, rename and delete made here. It is
+     * listed again when the first rename does not land on the page's name, so
+     * the fallback takes for the old page only what is there now: another
+     * program may have moved the page away, or put one there, since.
      *
      * The temporary and backup names do not end in `.md`, so a leftover of
      * either is never listed as a page.
@@ -219,9 +210,7 @@ class FolderDocuments(private val tree: DocumentTree) {
         // so that the name is free for the rename that follows.
         val candidate = renamed?.id ?: temporary
         val candidateName = if (renamed == null) tree.displayName(temporary) else renamed.name
-        // A suffixed rename over a listed page does not look again: see the
-        // limit described on writeAtomically.
-        if (renamed == null || inListing(parentId, name) == null) list(parentId)
+        list(parentId)
         val old = inListing(parentId, name)
         var backup: String? = null
         if (old != null) {
@@ -249,8 +238,7 @@ class FolderDocuments(private val tree: DocumentTree) {
             val restored = rename(parentId, backup, name)
             if (restored == null || restored.name != name) {
                 discard(parentId, leftoverName, name)
-                // A restore that took another name is no longer at the backup.
-                val oldPageName = if (restored == null) backupName else restored.name
+                val oldPageName = oldPageName(restored, backupName)
                 throw java.io.IOException("could not replace $name; the old page is at $oldPageName")
             }
         }
@@ -274,10 +262,18 @@ class FolderDocuments(private val tree: DocumentTree) {
         }
         val restored = rename(parentId, backup.id, name)
         if (restored == null || restored.name != name) {
-            val oldPageName = if (restored == null) backupName else restored.name
+            val oldPageName = oldPageName(restored, backupName)
             throw java.io.IOException("the previous $name could not be put back and is at $oldPageName")
         }
     }
+
+    /**
+     * Where the old page is after a restore that did not put it on its name:
+     * still at the backup when the rename was refused, and otherwise wherever
+     * the provider put it.
+     */
+    private fun oldPageName(restored: Renamed?, backupName: String): String =
+        if (restored == null) backupName else restored.name ?: "an unknown name"
 
     /**
      * A temporary document holding [bytes], beside the page.
