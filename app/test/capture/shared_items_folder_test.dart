@@ -311,6 +311,63 @@ void main() {
     expect(inTo('share_inbox/text.json').existsSync(), isTrue);
   });
 
+  group('what a Share extension stopped part way leaves behind', () {
+    const orphanId = '66666666-6666-4666-8666-666666666666';
+
+    Future<void> collectTwoDaysLater() => collectSharedItems(
+          from: from,
+          to: to,
+          now: DateTime.now().add(const Duration(days: 2)),
+        );
+
+    test('is removed once it is a day old', () async {
+      final image =
+          writeImage(inFrom('capture_attachments/$orphanId.png'));
+      final half =
+          write(inFrom('share_inbox/$orphanId.json.tmp'), '{"version":1');
+
+      await collectTwoDaysLater();
+
+      expect(image.existsSync(), isFalse);
+      expect(half.existsSync(), isFalse);
+    });
+
+    test('stays while it may still be on its way', () async {
+      final image =
+          writeImage(inFrom('capture_attachments/$orphanId.png'));
+      final half =
+          write(inFrom('share_inbox/$orphanId.json.tmp'), '{"version":1');
+
+      await collect();
+
+      expect(image.existsSync(), isTrue);
+      expect(half.existsSync(), isTrue);
+    });
+
+    test('never includes the image of an item still queued', () async {
+      // An item that cannot be taken: the app already holds its image name.
+      write(inTo(_imagePath), 'already stored');
+      final json = write(
+        inFrom('share_inbox/$_imageId.json'),
+        shareJson(_imageId, attachmentPath: _imagePath),
+      );
+      final image = writeImage(inFrom(_imagePath));
+
+      await collectTwoDaysLater();
+
+      expect(json.existsSync(), isTrue);
+      expect(image.existsSync(), isTrue);
+    });
+
+    test('never includes a file the extension did not name', () async {
+      final other = writeImage(inFrom('capture_attachments/holiday.png'));
+
+      await collectTwoDaysLater();
+
+      expect(other.existsSync(), isTrue);
+    });
+  });
+
   test('a folder with nothing in it yet is fine', () async {
     await collect();
 

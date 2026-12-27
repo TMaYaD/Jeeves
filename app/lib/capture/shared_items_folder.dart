@@ -13,6 +13,10 @@
 /// arrives in the app folder is what was checked: the queued file is written
 /// from the bytes that were read, and the image is looked at again once it is
 /// there.
+///
+/// An extension killed part way through a share leaves an image or a half
+/// written queued file that nothing names. Those are removed once they are old
+/// enough not to be on their way.
 library;
 
 import 'dart:async';
@@ -26,6 +30,15 @@ import 'package:path/path.dart' as p;
 import 'share_inbox.dart';
 
 const String _attachmentsDirectoryName = 'capture_attachments';
+
+/// How long after its last change an unfinished share counts as abandoned.
+const Duration _abandonedAfter = Duration(days: 1);
+
+/// The names the extension gives an image and a half written queued file.
+const String _shareIdPattern =
+    '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
+final RegExp _imageName = RegExp('^$_shareIdPattern\\.[a-z0-9]+\$');
+final RegExp _halfQueuedName = RegExp('^$_shareIdPattern\\.json\\.tmp\$');
 
 const MethodChannel _channel = MethodChannel('jeeves/shared_items');
 
@@ -54,6 +67,7 @@ final Map<String, Future<void>> _passes = {};
 Future<void> collectSharedItems({
   required Directory from,
   required Directory to,
+  DateTime? now,
 }) async {
   final previous = _passes[to.path];
   final done = Completer<void>();
@@ -61,6 +75,7 @@ Future<void> collectSharedItems({
   try {
     if (previous != null) await previous;
     await _collect(from, to);
+    await _removeAbandoned(from, now ?? DateTime.now());
   } finally {
     done.complete();
     if (identical(_passes[to.path], done.future)) _passes.remove(to.path);
@@ -84,6 +99,47 @@ Future<void> _collect(Directory from, Directory to) async {
       // Only the kind of error: its text can quote what was shared, as a
       // [FormatException] does with the file it could not parse.
       debugPrint('shared items: leaving ${entry.path}: not collected '
+          '(${error.runtimeType})');
+    }
+  }
+}
+
+/// Removes what an unfinished share left in [from]. These are only ever the
+/// extension's copies, so what was shared is still where it was shared from.
+Future<void> _removeAbandoned(Directory from, DateTime now) async {
+  final inbox = p.join(from.path, shareInboxDirectoryName);
+  if (await _isLink(from.path) || await _isLink(inbox)) return;
+  await _removeOld(
+    p.join(from.path, _attachmentsDirectoryName),
+    now,
+    (name) async {
+      final shareId = _imageName.firstMatch(name)?.group(1);
+      return shareId != null &&
+          await _typeOf(p.join(inbox, '$shareId.json')) ==
+              FileSystemEntityType.notFound;
+    },
+  );
+  await _removeOld(inbox, now, (name) async => _halfQueuedName.hasMatch(name));
+}
+
+/// Deletes the plain files in [folder] that [isUnfinished] names and that have
+/// not changed for [_abandonedAfter].
+Future<void> _removeOld(
+  String folder,
+  DateTime now,
+  Future<bool> Function(String name) isUnfinished,
+) async {
+  if (await _typeOf(folder) != FileSystemEntityType.directory) return;
+  await for (final entry in Directory(folder).list(followLinks: false)) {
+    if (entry is! File) continue;
+    try {
+      if (!await isUnfinished(p.basename(entry.path))) continue;
+      // The time of the last change, not of the last write: a copy keeps the
+      // write time of the file it was made from.
+      final changed = (await entry.stat()).changed;
+      if (now.difference(changed) >= _abandonedAfter) await entry.delete();
+    } on Object catch (error) {
+      debugPrint('shared items: could not remove ${entry.path} '
           '(${error.runtimeType})');
     }
   }
