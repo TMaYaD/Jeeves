@@ -66,6 +66,15 @@ const String userPreferencesCollection = 'user_preferences';
 const String placesCollection = 'places';
 const String timeWindowsCollection = 'time_windows';
 
+/// The filename each Outcome page was first written under (field `file_stem`),
+/// so a session sheet can link to it. It lives only in merge state, with no codec,
+/// so the projector skips it.
+const String vaultOutcomePageNamesCollection = 'vault_outcome_page_names';
+
+/// The vault's own bookkeeping: these never enter an op log, so every upload
+/// route leaves them out.
+const Set<String> vaultOnlyCollections = {vaultOutcomePageNamesCollection};
+
 /// How a column's SQL value maps to and from its JSON field value.
 enum FieldKind {
   /// Pass-through string — including the TEXT timestamp columns.

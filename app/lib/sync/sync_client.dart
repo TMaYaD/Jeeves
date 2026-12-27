@@ -64,7 +64,8 @@ import 'package:uuid/uuid.dart';
 
 import 'alarm_resolution.dart';
 import 'chain_verifier.dart';
-import 'collection_codecs.dart' show userPreferencesCollection;
+import 'collection_codecs.dart'
+    show userPreferencesCollection, vaultOnlyCollections;
 import 'control_payload.dart';
 import 'domain_projector.dart';
 import 'host/change.dart';
@@ -2366,9 +2367,12 @@ class SyncClient {
       // reduced state. Queue it atomically with the wipe for projection retry.
       if (projector != null) await _recordAwaitingProjection(reducedBefore);
       final preferences = isPreferencesWorkspace;
+      // The vault's bookkeeping is never an op, so the log could not put back
+      // what another device minted: it stays.
       Expression<bool> owned(GeneratedColumn<String> collection) => preferences
           ? collection.equals(userPreferencesCollection)
-          : collection.equals(userPreferencesCollection).not();
+          : collection.equals(userPreferencesCollection).not() &
+              collection.isNotIn(vaultOnlyCollections);
       await (_db.delete(_db.reducedFields)..where((row) => owned(row.collection))).go();
       await (_db.delete(_db.fieldClocks)..where((row) => owned(row.collection))).go();
       await (_db.delete(_db.rowTombstones)..where((row) => owned(row.collection))).go();
