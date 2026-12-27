@@ -308,6 +308,21 @@ await check("a link to a symbolic link to an image") {
   expect(type == .typeRegular, "the image is stored, not a link to it")
 }
 
+// A copy keeps its source's permissions, as of an image on a disk image.
+await check("a link to a read-only image file") {
+  let file = try sourceFile("read-only.png", imageBytes)
+  try files.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+  let queued = try await share([extensionItem([NSItemProvider(object: file as NSURL)])])
+  expectImage(queued, extension: "png", mimeType: "image/png")
+}
+
+await check("a link named as an image to a file that is not one") {
+  let target = try sourceFile("private.txt", Data("file contents".utf8))
+  let alias = sources.appendingPathComponent("disguised.png")
+  try files.createSymbolicLink(at: alias, withDestinationURL: target)
+  await expectRefused([extensionItem([NSItemProvider(object: alias as NSURL)])])
+}
+
 await check("a link to a file that is not an image") {
   let file = try sourceFile("notes.txt", Data("file contents".utf8))
   await expectRefused([extensionItem([NSItemProvider(object: file as NSURL)])])

@@ -72,9 +72,10 @@ struct SharedItemQueue {
       attributes: [.posixPermissions: 0o700])
   }
 
-  /// Waits until what was written to `url` is on disk.
+  /// Waits until what was written to `url` is on disk. Opened for reading: an
+  /// image copied from a read-only source is read-only too.
   private func flush(_ url: URL) throws {
-    let handle = try FileHandle(forUpdating: url)
+    let handle = try FileHandle(forReadingFrom: url)
     defer { try? handle.close() }
     try handle.synchronize()
   }

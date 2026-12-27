@@ -131,7 +131,8 @@ enum SharedItemReader {
     _ url: URL,
     into directory: URL
   ) throws -> SharedImage? {
-    guard let type = UTType(filenameExtension: url.pathExtension),
+    // Typed by the file the link leads to, not by the name of the link.
+    guard let type = UTType(filenameExtension: url.resolvingSymlinksInPath().pathExtension),
       type.conforms(to: .image)
     else { return nil }
     let scoped = url.startAccessingSecurityScopedResource()
