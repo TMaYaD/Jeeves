@@ -1,13 +1,18 @@
-/// Driving the real Mac app (issue #1439), for the tests beside this file.
+/// Driving the real desktop app, for the Mac (issue #1439) and Windows (issue
+/// #1472) tests beside this file.
 ///
-/// The ones over the app start it through its own `main()` on a real Mac, with
-/// no provider overrides and no mocks, and they write to the real Jeeves store.
-/// So each test here refuses to run unless the store is named as disposable:
+/// The ones over the app start it through its own `main()` on a real machine,
+/// with no provider overrides and no mocks, and they write to the real Jeeves
+/// store. So each test here refuses to run unless the store is named as
+/// disposable:
 ///
 ///     flutter test integration_test/<file> -d macos \
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true
+///     flutter test integration_test/<file> -d windows \
+///       --dart-define=JEEVES_DISPOSABLE_STORE=true
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,7 +76,7 @@ const outcome = macOutcome;
 
 /// A test over the real app. It starts the app before [body] runs, and runs
 /// [beforeStart] before that.
-void testMacApp(
+void testDesktopApp(
   String description,
   Future<void> Function(WidgetTester tester) body, {
   Future<void> Function()? beforeStart,
@@ -87,7 +92,9 @@ void testMacApp(
       // typing on the runner.
       tester.binding.testTextInput.register();
       await beforeStart?.call();
-      await allowProvisionalNotifications();
+      if (defaultTargetPlatform == TargetPlatform.macOS) {
+        await allowProvisionalNotifications();
+      }
       await app.main();
       await body(tester);
     },
@@ -157,6 +164,30 @@ Future<void> openFromDrawer(WidgetTester tester, String title) async {
 /// Leaves a page that was pushed over the list, by its back button.
 Future<void> goBack(WidgetTester tester) =>
     tapWhenReady(tester, find.byKey(appTitleBarLeadingKey).hitTestable());
+
+/// The drawer rows that are places in the app.
+const drawerPlaces = [
+  'Inbox',
+  'Now',
+  'Next',
+  'Time',
+  'Places',
+  'Waiting For',
+  'Someday/Maybe',
+  'Habits',
+  'Statistics',
+  'Done',
+  'Trash',
+];
+
+/// Opens each of [drawerPlaces] from the drawer, with no exception.
+Future<void> openEveryDrawerPlace(WidgetTester tester) async {
+  for (final place in drawerPlaces) {
+    await openFromDrawer(tester, place);
+    await letRun(tester);
+    expect(tester.takeException(), isNull, reason: place);
+  }
+}
 
 /// Types [text] into the Inbox field.
 Future<void> addCapture(WidgetTester tester, String text) async {
