@@ -59,7 +59,9 @@ export '../models/routing_kind.dart';
 /// `trash`'s red "Discard Capture", and the two are mutually exclusive —
 /// exactly one of them ends a Capture's clarify act.
 /// `keep` stamps `last_clarified_at` on an
-/// Outcome and leaves a Capture in the Inbox;
+/// Outcome, first returning it to the list under review when the card's
+/// earlier choice ([ProcessToHandlers.lastAction]) took it off that list, and
+/// leaves a Capture in the Inbox;
 /// `nextActionDialog` is a modifier on the `next` button (not a standalone
 /// button) — it is on by default, so tapping Next opens [NextActionDialog]
 /// before invoking the `next` mapping unless a callsite removes it via
@@ -991,7 +993,15 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   Future<void> _keep() async {
     switch (widget.subject) {
       case OutcomeSubject(:final todo):
-        if (!await _clarification.stampClarified(todo.id)) return;
+        // The subject is the card's snapshot, taken before any choice, so its
+        // intent names the list under review.
+        final reviewed = todo.intent == 'maybe'
+            ? RoutingKind.maybe
+            : RoutingKind.nextAction;
+        final landed = _movedOff(reviewed)
+            ? await _clarification.restoreToReviewedList(todo.id, to: reviewed)
+            : await _clarification.stampClarified(todo.id);
+        if (!landed) return;
       case CaptureSubject(:final capture):
         // "Keep" on a Capture means leave it in the Inbox: the clarify act is
         // not complete, so `clarified_at` must stay NULL. Stamping here would
@@ -1003,6 +1013,17 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     }
     await _notifyAfterRoute(ProcessAction.keep);
   }
+
+  /// Whether the card's earlier choice took the Outcome off the [reviewed]
+  /// list (Next or Someday/Maybe).
+  bool _movedOff(RoutingKind reviewed) =>
+      switch (widget.lastAction?.toRoutingKind()) {
+        null => false,
+        RoutingKind.done || RoutingKind.trash => true,
+        RoutingKind.maybe => reviewed != RoutingKind.maybe,
+        RoutingKind.nextAction ||
+        RoutingKind.waitingFor => reviewed == RoutingKind.maybe,
+      };
 
   /// Opens the [ClarifyCard] sub-flow as a full-page route. The pushed
   /// card owns its own [ProcessToHandlers], so any routing performed

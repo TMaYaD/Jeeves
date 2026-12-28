@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -353,6 +354,38 @@ void main() {
       expect((await db.actionDao.getCurrentAction(id))?.actionText,
           'Draft the brief',
           reason: 'the current Action must not be reverted going to Someday');
+    });
+
+    for (final label in ['Trash', 'Done', 'Someday']) {
+      testWidgets('$label, back, Still relevant: the Outcome is back on Next',
+          (tester) async {
+        final id = await _insertStaleTask(db);
+        final container = await _enterReviewStep(tester, db);
+
+        await _tapRoute(tester, label);
+        await _reviewBack(tester, container);
+        await _tapRoute(tester, 'Still relevant');
+
+        final task = await db.todoDao.getTodo(id);
+        expect(task?.doneAt, isNull);
+        expect(task?.intent, 'next');
+        expect((await db.actionDao.getCurrentAction(id))?.actionText,
+            'Do the thing');
+        _expectRecorded(container, ReviewActionKind.stillRelevant);
+      });
+    }
+
+    testWidgets(
+        'Still relevant with no earlier choice on the card only stamps the '
+        'Outcome', (tester) async {
+      final id = await _insertStaleTask(db);
+      await _enterReviewStep(tester, db);
+      // Trashed somewhere else after the step loaded its snapshot.
+      await db.todoDao.applyRouting(id, to: RoutingKind.trash);
+
+      await _tapRoute(tester, 'Still relevant');
+
+      expect((await db.todoDao.getTodo(id))?.intent, 'trash');
     });
   });
 }

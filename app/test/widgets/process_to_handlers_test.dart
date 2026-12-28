@@ -693,6 +693,63 @@ void main() {
       expect(row?.intent, 'next');
       expect(row?.doneAt, isNull);
     });
+
+    /// Taps Keep on a card reviewing [list] after [earlier] was chosen and the
+    /// Outcome left as [now], and returns the stored row.
+    Future<Todo> keepAfter(
+      WidgetTester tester, {
+      required String list,
+      required ProcessAction earlier,
+      required RoutingKind now,
+    }) async {
+      final db = _openInMemory();
+      addTearDown(db.close);
+      final snapshot = await _insertTodo(db, id: 'k2', intent: list);
+      await db.todoDao.applyRouting('k2', to: now);
+
+      await tester.pumpWidget(_harness(
+        db,
+        todo: snapshot,
+        include: const {ProcessAction.keep},
+        lastAction: earlier,
+      ));
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      return (await db.todoDao.getTodo('k2'))!;
+    }
+
+    testWidgets('returns a trashed Outcome to Someday/Maybe', (tester) async {
+      final row = await keepAfter(tester,
+          list: 'maybe',
+          earlier: ProcessAction.trash,
+          now: RoutingKind.trash);
+
+      expect(row.intent, 'maybe');
+    });
+
+    testWidgets('returns an Outcome moved to Next to Someday/Maybe',
+        (tester) async {
+      final row = await keepAfter(tester,
+          list: 'maybe',
+          earlier: ProcessAction.next,
+          now: RoutingKind.nextAction);
+
+      expect(row.intent, 'maybe');
+    });
+
+    testWidgets('only stamps a Next Outcome after Waiting For',
+        (tester) async {
+      // Waiting For leaves the Outcome on Next, so there is nothing to undo:
+      // a Trash made elsewhere since then stands.
+      final row = await keepAfter(tester,
+          list: 'next',
+          earlier: ProcessAction.waitingFor,
+          now: RoutingKind.trash);
+
+      expect(row.intent, 'trash');
+    });
   });
 
   group('ProcessToHandlers — cleanup behavior (doneAt)', () {

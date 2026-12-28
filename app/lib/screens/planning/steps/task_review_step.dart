@@ -10,6 +10,9 @@
 /// - Stale delegated tasks show "Still waiting" (same write, waiting-for copy).
 /// - Actionless tasks also offer "Still relevant": it defers the question for
 ///   a review interval rather than answering it.
+///
+/// Choosing either after going back over a Trash, Done or Someday choice also
+/// returns the Outcome to Next.
 library;
 
 import 'package:flutter/material.dart';

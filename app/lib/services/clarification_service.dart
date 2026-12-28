@@ -420,9 +420,11 @@ abstract class ClarificationService {
   /// the user typed and says why they were not written.
   Future<void> completeCurrentAction(String id, {int? loggedMinutes});
 
-  /// The "Keep" / "still relevant" verdict: stamps `last_clarified_at`
-  /// only, leaving every other column untouched. Returns whether the stamp
-  /// landed (`false` when the Outcome is no longer in local storage).
+  /// The "Keep" / "still relevant" verdict on an Outcome still on the list
+  /// under review: stamps `last_clarified_at` only, leaving every other column
+  /// untouched. Returns whether the stamp landed (`false` when the Outcome is
+  /// no longer in local storage). After a choice that took the Outcome off
+  /// that list, the verdict is [restoreToReviewedList] instead.
   Future<bool> stampClarified(String id);
 
   /// Returns an Outcome to the list a review card is reviewing ([to], Next or
