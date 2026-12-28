@@ -849,6 +849,9 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// the clock of the link it removes is offered with that clock whole too — the
   /// removal and the link are two views of one clock — and a link assigned again
   /// after that carries a newer clock, which wins against the removal it hides.
+  ///
+  /// A preference removal is offered with the fields that carry its clock: they
+  /// are hidden, but they are what says whose setting was cleared.
   Future<List<Change>> visibleChangesStampedByDeviceAfter(
     int afterWallMs, {
     Set<String> excludedCollections = const {},
@@ -866,8 +869,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
           (await _readChange(change.collection, change.entityId)).tombstone;
       final fields = {
         for (final field in change.fields.entries)
-          if (field.value.hlc.wallMs > afterWallMs &&
-              (winningTombstone == null || field.value.hlc > winningTombstone))
+          if ((change.collection == userPreferencesCollection &&
+                  field.value.hlc == tombstone) ||
+              (field.value.hlc.wallMs > afterWallMs &&
+                  (winningTombstone == null ||
+                      field.value.hlc > winningTombstone)))
             field.key: field.value,
       };
       if (tombstone == null && fields.isEmpty) continue;

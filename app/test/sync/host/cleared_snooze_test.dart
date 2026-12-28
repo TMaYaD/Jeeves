@@ -99,6 +99,62 @@ void main() {
         reason: 'the cleared setting keeps its row');
   });
 
+  test('a clear reaches a device that joins afterwards', () async {
+    final phone = await firstDevice();
+    await write(phone, _at18);
+    await write(phone, null);
+    await push(phone);
+
+    expect(await read(phone), isNull);
+    final witness = await secondDevice();
+    expect(await read(witness), isNull);
+    expect(await _rowOf(witness.domain, _key), {'value': null});
+  });
+
+  /// Activate again and check that nothing further reached the log.
+  Future<void> expectNoFurtherOp(StackPhone phone) async {
+    await push(phone);
+    final opsBefore = server.storedOps.length;
+    await phone.lifecycle!.deactivate();
+    phone.lifecycle = null;
+    expect(await phone.activate(), SyncActivation.active);
+    await push(phone);
+    expect(server.storedOps.length, opsBefore);
+  }
+
+  test('a clear made before enrolling reaches the account', () async {
+    final phone = await phoneNamed('A');
+    await write(phone, _at18);
+    await write(phone, null);
+    await phone.enrolAsFirstDevice(passphrase: _passphrase);
+    expect(await phone.activate(), SyncActivation.active);
+    await push(phone);
+
+    expect(await read(phone), isNull);
+    final witness = await secondDevice();
+    expect(await read(witness), isNull);
+    await expectNoFurtherOp(phone);
+  });
+
+  test('a clear made enrolled but never authored reaches the account',
+      () async {
+    final phone = await phoneNamed('A');
+    await phone.enrolAsFirstDevice(passphrase: _passphrase);
+    // Silent: the bridge authors nothing and hands the clocks back to the
+    // device's own.
+    phone.capture.unbind();
+    await write(phone, _at18);
+    await write(phone, null);
+    await phone.capture.unauthoredHandedBack;
+    expect(await phone.activate(), SyncActivation.active);
+    await push(phone);
+
+    expect(await read(phone), isNull);
+    final witness = await secondDevice();
+    expect(await read(witness), isNull);
+    await expectNoFurtherOp(phone);
+  });
+
   test('a clear reaches a device that already showed the snooze', () async {
     final phone = await firstDevice();
     await write(phone, _at18);

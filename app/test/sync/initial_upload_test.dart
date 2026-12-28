@@ -7,6 +7,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/initial_upload_plan.dart';
 import 'package:jeeves/sync/initial_upload.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
@@ -132,6 +133,52 @@ void main() {
       expect(second.authoredOpCount, 0);
       expect(second.skippedEntityCount, 1);
       expect(second.reassertedEntityCount, 0);
+    });
+
+    group('a cleared snooze', () {
+      const nodeId = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+
+      PlannedEntity cleared() {
+        const key = 'planning_notification_snoozed_until';
+        final entityId = preferenceEntityId(preferencesClient.workspaceId, key);
+        return PlannedEntity(
+          workspace: InitialUploadWorkspace.preferences,
+          collection: userPreferencesCollection,
+          entityId: entityId,
+          fields: {
+            'user_id': device.userId,
+            'key': key,
+            'value': null,
+            'updated_at': '2027-01-01T10:00:00.000Z',
+          },
+          legacyRowIds: [entityId],
+        );
+      }
+
+      Future<InitialUploadReport> uploadCleared(String clearedByNodeId) =>
+          runInitialUpload(
+            plan: planOf([cleared()]),
+            gtdClient: device.client,
+            preferencesClient: preferencesClient,
+            readReducedCollection: (collection) =>
+                device.registry.register(collection).readAll(),
+            readEffectiveTombstone: (collection, entityId) async =>
+                Hlc(simulationStartWallMs, 0, clearedByNodeId),
+            deviceNodeId: nodeId,
+          );
+
+      test('made on this device is uploaded once, as a removal', () async {
+        expect((await uploadCleared(nodeId)).authoredOpCount, 1);
+        final again = await uploadCleared(nodeId);
+        expect(again.authoredOpCount, 0);
+        expect(again.skippedEntityCount, 1);
+      });
+
+      test('another device made is not written over', () async {
+        final report = await uploadCleared('f' * 32);
+        expect(report.authoredOpCount, 0);
+        expect(report.skippedEntityCount, 1);
+      });
     });
 
     test('re-asserts an entity whose planned fields changed', () async {
