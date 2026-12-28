@@ -103,6 +103,10 @@ void main() {
   // header everywhere, and a starting day that always lies inside the bounds
   // the picker offers — so a stored date outside them cannot trip it.
   group('pickOutcomeDueDate', () {
+    // The clock the picker is handed, and the one the expected days count
+    // from, so local midnight cannot fall between the two.
+    final now = DateTime(2026, 11, 23, 12);
+
     /// The calendar day [days] away from [from].
     ///
     /// Calendar arithmetic rather than a duration, so a daylight-saving change
@@ -129,6 +133,7 @@ void main() {
                 picked = await pickOutcomeDueDate(
                   context,
                   current,
+                  now: now,
                   clarifyBounds: clarifyBounds,
                 );
               },
@@ -155,7 +160,7 @@ void main() {
     testWidgets(
         'opens on today when the date is in the past and the clarify bounds '
         'apply', (tester) async {
-      final today = DateUtils.dateOnly(DateTime.now());
+      final today = DateUtils.dateOnly(now);
 
       final picked = await openAndConfirm(tester,
           current: dayFrom(today, -1), clarifyBounds: true);
@@ -166,7 +171,7 @@ void main() {
 
     testWidgets('keeps a past date reachable without the clarify bounds',
         (tester) async {
-      final yesterday = dayFrom(DateUtils.dateOnly(DateTime.now()), -1);
+      final yesterday = dayFrom(DateUtils.dateOnly(now), -1);
 
       final picked = await openAndConfirm(tester, current: yesterday);
 
@@ -175,7 +180,7 @@ void main() {
     });
 
     testWidgets('opens on tomorrow when no date is set', (tester) async {
-      final tomorrow = dayFrom(DateUtils.dateOnly(DateTime.now()), 1);
+      final tomorrow = dayFrom(DateUtils.dateOnly(now), 1);
 
       final picked = await openAndConfirm(tester);
 
@@ -185,7 +190,7 @@ void main() {
 
     testWidgets('opens on tomorrow when no date is set, with the clarify '
         'bounds', (tester) async {
-      final tomorrow = dayFrom(DateUtils.dateOnly(DateTime.now()), 1);
+      final tomorrow = dayFrom(DateUtils.dateOnly(now), 1);
 
       final picked = await openAndConfirm(tester, clarifyBounds: true);
 
@@ -196,7 +201,7 @@ void main() {
     testWidgets(
         'opens on the last allowed day when the date is more than a year '
         'ahead and the clarify bounds apply', (tester) async {
-      final today = DateUtils.dateOnly(DateTime.now());
+      final today = DateUtils.dateOnly(now);
 
       final picked = await openAndConfirm(tester,
           current: dayFrom(today, 400), clarifyBounds: true);

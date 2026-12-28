@@ -24,6 +24,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/clarify_mode.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/providers/clarify_mode_provider.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/outcome_suggestion_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -348,10 +349,14 @@ Widget _harness(
   List<Tag> personTags = const <Tag>[],
   // The phone's built-in model, for a test that must see it is never asked.
   FakeOnDeviceModel? model,
+  // The app's clock. Passed by the tests that assert on a day counted from
+  // today, so the card and the expectation share one reading.
+  DateTime Function()? clock,
 }) {
   return ProviderScope(
     overrides: [
       ...pinAllOnOneScreen,
+      if (clock != null) clockProvider.overrideWithValue(clock),
       databaseProvider.overrideWithValue(db),
       if (model != null) onDeviceModelProvider.overrideWithValue(model),
       // Static streams so drift's StreamQueryStore doesn't leave a pending
@@ -3180,7 +3185,7 @@ void main() {
         'day', (tester) async {
       // Calendar arithmetic, so a daylight-saving change inside the span
       // cannot move the day this expects.
-      final now = DateTime.now();
+      final now = DateTime(2026, 11, 23, 12);
       final beyond = DateTime(now.year, now.month, now.day + 400);
       final lastAllowed = DateTime(now.year, now.month, now.day + 365);
 
@@ -3190,7 +3195,7 @@ void main() {
           () => db.todoDao.updateFields('t', dueDate: beyond));
       final todo =
           (await tester.runAsync(() => db.todoDao.getTodo('t'))) ?? seeded;
-      await tester.pumpWidget(_harness(db, todo: todo));
+      await tester.pumpWidget(_harness(db, todo: todo, clock: () => now));
       await _pumpFrames(tester, frames: 5);
 
       await _scrollAndTap(tester, formatDueDateLabel(beyond));

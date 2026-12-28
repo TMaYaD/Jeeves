@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Intent, Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/current_action_provider.dart';
 import 'package:go_router/go_router.dart';
 
@@ -140,6 +141,9 @@ Future<void> _seedOpenStint(
   // like the other row streams above; the Waiting For journey test owns the
   // controller, so the screen sees the routed Outcome as a live watch would.
   Stream<List<Tag>>? tagsStream,
+  // The app's clock. Passed by the tests that assert on a day counted from
+  // today, so the screen and the expectation share one reading.
+  DateTime Function()? clock,
 }) {
   final router = GoRouter(
     initialLocation: '/inbox',
@@ -164,6 +168,7 @@ Future<void> _seedOpenStint(
   final widget = ProviderScope(
     overrides: [
       ...pinAllOnOneScreen,
+      if (clock != null) clockProvider.overrideWithValue(clock),
       inboxItemsProvider.overrideWith((_) => Stream.value([])),
       databaseProvider.overrideWithValue(db),
       focusSettingsProvider.overrideWith(_FixedFocusSettings.new),
@@ -548,9 +553,11 @@ void main() {
           outcomeId: 'wf5', text: 'Chase', userId: _userId);
       final alice = await seedAlice();
 
+      final now = DateTime(2026, 11, 23, 12);
       final (widget, router) = _buildScreen(db, 'wf5',
           initialTodo: (await db.todoDao.getTodo('wf5'))!,
-          personTags: [alice]);
+          personTags: [alice],
+          clock: () => now);
       await _showTaskDetail(tester, widget, router, 'wf5');
 
       await tester.tap(find.byKey(const Key('status_pill')));
@@ -574,10 +581,9 @@ void main() {
 
       final action = await db.actionDao.getCurrentAction('wf5');
       expect(action, isNotNull);
-      final today = DateTime.now();
       expect(
         TimeContext.tryParse(action!.timeContext)?.fromDate,
-        DateTime(today.year, today.month, today.day),
+        DateTime(now.year, now.month, now.day),
       );
     });
 
@@ -1727,12 +1733,13 @@ void main() {
         'opens on tomorrow', (tester) async {
       // Calendar arithmetic, so a daylight-saving change overnight cannot
       // move the day this expects.
-      final now = DateTime.now();
+      final now = DateTime(2026, 11, 23, 12);
       final tomorrow = DateTime(now.year, now.month, now.day + 1);
 
       await _insertAt(db, id: 'due2', title: 'No due date');
       final todo = (await tester.runAsync(() => db.todoDao.getTodo('due2')))!;
-      final (widget, router) = _buildScreen(db, 'due2', initialTodo: todo);
+      final (widget, router) = _buildScreen(db, 'due2',
+          initialTodo: todo, clock: () => now);
       await _showTaskDetail(tester, widget, router, 'due2');
 
       final dueChip = find.byKey(const Key('outcome_attribute_due'));
