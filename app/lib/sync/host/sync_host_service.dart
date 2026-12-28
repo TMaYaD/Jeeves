@@ -1067,7 +1067,7 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// further to take.
   Future<void> deliverAll() => _triggerDelivery();
 
-  Future<void> _triggerDelivery() {
+  Future<void> _triggerDelivery() async {
     final runs = <Future<void>>[];
     for (final plugin in _plugins.values.toList()) {
       final previous = _deliveryTails[plugin.id] ?? Future<void>.value();
@@ -1075,7 +1075,9 @@ class SyncHostService implements SyncHost, OutboxDrainer {
       _deliveryTails[plugin.id] = run.then((_) {}, onError: (Object _) {});
       runs.add(run);
     }
-    return Future.wait(runs);
+    // Awaited, not returned: `Future.wait` is a future of a list, which an error
+    // handler returning nothing cannot complete.
+    await Future.wait(runs);
   }
 
   Future<void> _deliverTo(SyncPlugin plugin) async {
