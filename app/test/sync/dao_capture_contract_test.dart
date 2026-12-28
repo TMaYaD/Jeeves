@@ -575,6 +575,27 @@ void main() {
     });
   });
 
+  group('restoring a done Outcome', () {
+    test('captures the reopened Outcome and the reopened Action', () async {
+      final id = await seedOutcome();
+      await db.todoDao.setCurrentActionText(id, 'Draft the memo', now: _ts);
+      await db.todoDao.applyRouting(id, to: RoutingKind.done, now: _ts);
+      capture.clear();
+
+      await db.todoDao.applyRouting(id,
+          to: RoutingKind.nextAction, reopenActionClosedByDone: true);
+
+      final outcome = only(todosCollection);
+      expect(outcome.fields.containsKey('done_at'), isTrue);
+      expect(outcome.fields['done_at'], isNull);
+      final action = only(actionsCollection);
+      expect(action.fields['role'], 'current');
+      expect(action.fields.containsKey('done_at'), isTrue);
+      expect(action.fields['done_at'], isNull);
+      expect(action.fields['updated_at'], isNotNull);
+    });
+  });
+
   group('action_dao', () {
     test('every planned-queue primitive captures', () async {
       final id = await seedOutcome();
