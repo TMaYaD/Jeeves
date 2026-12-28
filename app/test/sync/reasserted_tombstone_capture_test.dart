@@ -22,7 +22,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
-import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
+import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection, userPreferencesCollection;
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/envelope.dart' show OpHeader, opClassCompaction;
 import 'package:jeeves/sync/hlc.dart';
@@ -333,6 +333,31 @@ void main() {
           reason: 'the clock is not moved past a floor beyond the skew bound: a '
               'stamp past the bound would be refused by the reducer that would '
               'apply it, and this device\'s own writes would go with it');
+    });
+
+    test('a deletion\'s identity fields are staged at the deletion\'s clock',
+        () async {
+      const identityFields = {'key': 'focus.snoozed_until', 'user_id': _userId};
+      final earlier =
+          Hlc(wallMs - 60000, 0, '0123456789abcdef0123456789abcdef');
+      for (final reassertAt in [null, earlier]) {
+        await db.customStatement('DELETE FROM pending_changes');
+        await db.capturing(() async {
+          capture.tombstone(
+            collection: userPreferencesCollection,
+            entityId: _linkId,
+            reassertAt: reassertAt,
+            identityFields: identityFields,
+          );
+        });
+
+        final removal = (await stagedRemovals()).single;
+        expect(removal.fields.keys, unorderedEquals(identityFields.keys));
+        for (final field in removal.fields.values) {
+          expect(field.hlc, removal.tombstone);
+        }
+        if (reassertAt != null) expect(removal.tombstone, reassertAt);
+      }
     });
   });
 

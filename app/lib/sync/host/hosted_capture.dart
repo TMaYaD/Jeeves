@@ -83,30 +83,19 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
         );
       }
       final hlc = _clock.send(nodeIdHex: stampWith);
-      final Change change;
-      if (effect.tombstone && reassertAt != null) {
-        change = Change(
-          collection: effect.collection,
-          entityId: effect.entityId,
-          tombstone: reassertAt,
-          stampedAt: hlc,
-        );
-      } else if (effect.tombstone) {
-        change = Change(
-          collection: effect.collection,
-          entityId: effect.entityId,
-          tombstone: hlc,
-        );
-      } else {
-        change = Change(
-          collection: effect.collection,
-          entityId: effect.entityId,
-          fields: {
-            for (final field in effect.fields.entries)
-              field.key: ClockedValue(field.value, hlc),
-          },
-        );
-      }
+      // A deletion's identity fields carry the deletion's own clock, which
+      // the merge hides.
+      final tombstone = effect.tombstone ? reassertAt ?? hlc : null;
+      final change = Change(
+        collection: effect.collection,
+        entityId: effect.entityId,
+        tombstone: tombstone,
+        stampedAt: effect.tombstone && reassertAt != null ? hlc : null,
+        fields: {
+          for (final field in effect.fields.entries)
+            field.key: ClockedValue(field.value, tombstone ?? hlc),
+        },
+      );
       await db.customStatement(
         'INSERT INTO pending_changes (change_id, change_json) VALUES (?, ?)',
         [uuid.v4(), jsonEncode(change.toJson())],

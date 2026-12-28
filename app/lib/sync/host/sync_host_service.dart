@@ -35,6 +35,7 @@ import '../collection_codecs.dart'
         capturesCollection,
         tagsCollection,
         todoTagsCollection,
+        userPreferencesCollection,
         vaultOnlyCollections;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
@@ -697,10 +698,14 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   ///
   /// Only the tombstone travels: the removal says "this link is gone", and the
   /// link's own fields are the link's business.
+  ///
+  /// Preferences are left out. A cleared snooze carries its identity fields at
+  /// its own clock, so it has the same shape without being a link removal.
   Future<List<Change>> reassertedRemovalChanges() async {
     final rows = await _sync.customSelect(
       'SELECT t.collection, t.entity_id, t.wall_ms, t.counter, '
-      't.member_id_hex FROM row_tombstones t WHERE EXISTS ('
+      't.member_id_hex FROM row_tombstones t '
+      "WHERE t.collection <> '$userPreferencesCollection' AND EXISTS ("
       'SELECT 1 FROM field_clocks f WHERE f.collection = t.collection '
       'AND f.entity_id = t.entity_id AND f.wall_ms = t.wall_ms '
       'AND f.counter = t.counter AND f.member_id_hex = t.member_id_hex)',
@@ -844,6 +849,9 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// the clock of the link it removes is offered with that clock whole too — the
   /// removal and the link are two views of one clock — and a link assigned again
   /// after that carries a newer clock, which wins against the removal it hides.
+  ///
+  /// A preference removal is offered with the fields that carry its clock: they
+  /// are hidden, but they are what says whose setting was cleared.
   Future<List<Change>> visibleChangesStampedByDeviceAfter(
     int afterWallMs, {
     Set<String> excludedCollections = const {},
@@ -861,8 +869,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
           (await _readChange(change.collection, change.entityId)).tombstone;
       final fields = {
         for (final field in change.fields.entries)
-          if (field.value.hlc.wallMs > afterWallMs &&
-              (winningTombstone == null || field.value.hlc > winningTombstone))
+          if ((change.collection == userPreferencesCollection &&
+                  field.value.hlc == tombstone) ||
+              (field.value.hlc.wallMs > afterWallMs &&
+                  (winningTombstone == null ||
+                      field.value.hlc > winningTombstone)))
             field.key: field.value,
       };
       if (tombstone == null && fields.isEmpty) continue;
