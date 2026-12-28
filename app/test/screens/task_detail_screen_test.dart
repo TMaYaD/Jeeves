@@ -625,8 +625,8 @@ void main() {
     });
 
     testWidgets(
-        'clearing a date whose Action was replaced says the save failed and '
-        'changes nothing', (tester) async {
+        'clearing a date whose Action was replaced says the Outcome changed '
+        'and changes nothing', (tester) async {
       await _insertAt(db,
           id: 'wf10', title: 'Chase the invoice', intent: 'maybe');
       await seedCurrentAction(db,
@@ -666,7 +666,11 @@ void main() {
       await tester.pumpAndSettle();
       await drainRealAsync(tester);
 
-      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+      expect(
+        find.text('This Outcome changed while you were choosing, so nothing '
+            'was saved. Please choose again.'),
+        findsOneWidget,
+      );
 
       // Nothing was written: the Outcome is still on Someday, waiting on
       // nobody, and the replacement Action keeps the date its own editor set.

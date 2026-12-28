@@ -34,6 +34,7 @@ import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 import '../models/time_context.dart';
 import '../models/routing_kind.dart';
+import '../models/shown_follow_up.dart';
 import '../models/sublist_choice.dart';
 import '../providers/database_provider.dart';
 
@@ -388,6 +389,7 @@ abstract class ClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
   });
@@ -915,6 +917,7 @@ class DaoClarificationService implements ClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
   }) =>
@@ -929,6 +932,7 @@ class DaoClarificationService implements ClarificationService {
         time: time,
         personTagIds: personTagIds,
         followUp: followUp,
+        shownFollowUp: shownFollowUp,
         sublist: sublist,
         userId: userId,
       );

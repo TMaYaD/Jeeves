@@ -18,6 +18,7 @@ import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/time_choice.dart';
+import 'package:jeeves/models/shown_follow_up.dart';
 import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -90,6 +91,7 @@ class _FailingClarificationService extends DaoClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
   }) =>
@@ -1022,6 +1024,119 @@ void main() {
 
       await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('f5'))!.timeContext, isNull);
+    });
+
+    const outcomeChanged = 'This Outcome changed while you were choosing, '
+        'so nothing was saved. Please choose again.';
+
+    DateTime dayFromNow(int days) {
+      final now = DateTime.now();
+      return DateTime(now.year, now.month, now.day + days);
+    }
+
+    Future<DateTime?> currentFollowUp(String outcomeId) async =>
+        TimeContext.tryParse(
+          (await db.actionDao.getCurrentAction(outcomeId))!.timeContext,
+        )?.fromDate;
+
+    /// Opens the sheet on an Outcome whose current Action is dated 10 days
+    /// ahead, with Alice ticked. Returns how often `onAfterRoute` has fired.
+    Future<int Function()> openSheetOnDatedAction(
+        WidgetTester tester, String id) async {
+      final todo = await _insertTodo(db, id: id);
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await seedCurrentAction(db,
+          outcomeId: id, text: 'Chase', userId: _userId);
+      await db.actionDao.setTimeContext(
+          'action-$id', TimeContext.create(fromDate: dayFromNow(10)));
+      var afterCount = 0;
+      await tester.pumpWidget(_harness(db,
+          todo: todo,
+          personTags: [_personTag('alice', 'Alice')],
+          onAfterRoute: (_) async => afterCount++));
+      await openPickerAndSelectAlice(tester);
+      expect(find.byKey(const Key('follow-up-clear')), findsOneWidget);
+      return () => afterCount;
+    }
+
+    /// What sync can do under an open sheet: another Action becomes current,
+    /// carrying a date the user never saw.
+    Future<void> replaceCurrentAction(String id) async {
+      await db.actionDao.supersedeCurrentAction(id,
+          newActionText: 'Chase again');
+      await db.actionDao.setTimeContext(
+          (await db.actionDao.getCurrentAction(id))!.id,
+          TimeContext.create(fromDate: dayFromNow(20)));
+    }
+
+    Future<void> clearDate(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+    }
+
+    /// The removal was refused: the user is told why, and nothing moved.
+    Future<void> expectRefused(String id, Todo before) async {
+      expect(find.text(outcomeChanged), findsOneWidget);
+      expect(find.text('Operation failed. Please try again.'), findsNothing);
+      final after = (await db.todoDao.getTodo(id))!;
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo(id), isEmpty);
+      expect(await currentFollowUp(id), dayFromNow(20));
+    }
+
+    testWidgets('clearing a date whose Action was replaced writes nothing and '
+        'says the Outcome changed', (tester) async {
+      final afterCount = await openSheetOnDatedAction(tester, 'f6');
+      await replaceCurrentAction('f6');
+      final before = (await db.todoDao.getTodo('f6'))!;
+
+      await clearDate(tester);
+      await confirm(tester);
+
+      await expectRefused('f6', before);
+      expect(afterCount(), 0);
+    });
+
+    testWidgets('clearing a date that moved while the sheet was open writes '
+        'nothing and says the Outcome changed', (tester) async {
+      final afterCount = await openSheetOnDatedAction(tester, 'f7');
+      await db.actionDao.setTimeContext(
+          'action-f7', TimeContext.create(fromDate: dayFromNow(20)));
+      final before = (await db.todoDao.getTodo('f7'))!;
+
+      await clearDate(tester);
+      await confirm(tester);
+
+      await expectRefused('f7', before);
+      expect(afterCount(), 0);
+    });
+
+    testWidgets('setting a date lands on the Action that replaced the one the '
+        'sheet showed', (tester) async {
+      final afterCount = await openSheetOnDatedAction(tester, 'f8');
+      await replaceCurrentAction('f8');
+
+      await clearDate(tester);
+      await tester.tap(find.byKey(const Key('follow-up-from')));
+      await tester.pumpAndSettle();
+      // The row is empty, so the date picker opens on today; OK keeps it.
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await confirm(tester);
+
+      expect(find.text(outcomeChanged), findsNothing);
+      expect(afterCount(), 1);
+      expect(await db.todoDao.getPersonTagIdsForTodo('f8'), {'alice'});
+      expect((await db.actionDao.getCurrentAction('f8'))!.actionText,
+          'Chase again');
+      expect(await currentFollowUp('f8'), dayFromNow(0));
     });
   });
 
