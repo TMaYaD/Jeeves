@@ -14,7 +14,6 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jeeves/screens/settings/settings_screen.dart';
 
 import 'mac_app.dart';
 
@@ -127,28 +126,6 @@ Future<void> _throughDialog(
 
 Finder _anywhere(String text) => find.text(text, skipOffstage: false);
 
-/// Brings the Settings row [row] into view, wherever the list was left.
-Future<void> _scrollSettingsTo(WidgetTester tester, Finder row) async {
-  final list = find
-      .descendant(
-        of: find.byType(SettingsScreen),
-        matching: find.byType(Scrollable),
-      )
-      .first;
-  await waitFor(tester, list);
-  tester.state<ScrollableState>(list).position.jumpTo(0);
-  await letRun(tester);
-  await tester.scrollUntilVisible(row, 200, scrollable: list);
-}
-
-/// From Settings, so each import starts on a fresh screen.
-Future<void> _openImport(WidgetTester tester) async {
-  final row = find.text('Import from Nirvana');
-  await _scrollSettingsTo(tester, row);
-  await tapWhenReady(tester, row);
-  await waitFor(tester, titleBar('Import from Nirvana'));
-}
-
 Future<void> _exportData(
   WidgetTester tester,
   _CountedFileDialogs dialogs,
@@ -157,7 +134,7 @@ Future<void> _exportData(
   final tile = find.byKey(const Key('developer_options_export_tile'));
   if (tile.evaluate().isEmpty) {
     final name = find.byKey(const Key('about_jeeves_name'));
-    if (name.evaluate().isEmpty) await _scrollSettingsTo(tester, name);
+    if (name.evaluate().isEmpty) await scrollSettingsTo(tester, name);
     await tester.ensureVisible(name);
     await letRun(tester);
     // The seventh tap unlocks the developer options; later ones do nothing.
@@ -166,7 +143,7 @@ Future<void> _exportData(
       await tester.pump();
     }
     await letRun(tester);
-    await _scrollSettingsTo(tester, tile);
+    await scrollSettingsTo(tester, tile);
   }
   await _throughDialog(tester, dialogs, dialog, tile);
 }
@@ -179,7 +156,7 @@ Future<void> _importThrough(
   int dialog,
   Pattern fileName,
 ) async {
-  await _openImport(tester);
+  await openImport(tester);
   await _throughDialog(tester, dialogs, dialog, find.text('Choose file'));
   await waitFor(
     tester,
@@ -189,22 +166,6 @@ Future<void> _importThrough(
   await tapWhenReady(tester, find.text('Import', skipOffstage: false));
   await waitFor(tester, _anywhere('Import complete'));
   await goBack(tester);
-}
-
-/// Leaves Settings, finds each imported title exactly once, and comes back.
-Future<void> _expectImportedOnce(WidgetTester tester) async {
-  await goBack(tester);
-  await openFromDrawer(tester, 'Inbox');
-  for (final title in ['Call the plumber', 'Ask about the passport']) {
-    await waitFor(tester, find.text(title));
-    expect(find.text(title), findsOneWidget);
-  }
-  await openFromDrawer(tester, 'Next');
-  for (final title in ['Buy a tap washer', 'Book the ferry']) {
-    await waitFor(tester, find.text(title));
-    expect(find.text(title), findsOneWidget);
-  }
-  await openFromDrawer(tester, 'Settings');
 }
 
 void main() {
@@ -219,7 +180,7 @@ void main() {
       await openFromDrawer(tester, 'Settings');
 
       // 1: the open dialog, cancelled.
-      await _openImport(tester);
+      await openImport(tester);
       await _throughDialog(tester, dialogs, 1, find.text('Choose file'));
       expect(
         find.byIcon(Icons.insert_drive_file_outlined, skipOffstage: false),
@@ -242,7 +203,7 @@ void main() {
       // 2 and 3: a Nirvana export of each kind.
       await _importThrough(tester, dialogs, 2, 'nirvana_small.json');
       await _importThrough(tester, dialogs, 3, 'nirvana_small.csv');
-      await _expectImportedOnce(tester);
+      await expectImportedOnce(tester);
 
       // 4: the save dialog, cancelled.
       await _exportData(tester, dialogs, 4);
@@ -255,7 +216,7 @@ void main() {
 
       // 6: the saved export, imported again without duplicates.
       await _importThrough(tester, dialogs, 6, 'jeeves-export-');
-      await _expectImportedOnce(tester);
+      await expectImportedOnce(tester);
     },
     // Six dialogs, each waiting for the script.
     timeout: const Duration(minutes: 10),

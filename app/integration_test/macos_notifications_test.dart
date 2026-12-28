@@ -19,20 +19,6 @@ import 'mac_app.dart';
 const _outcomeId = 'notification-check';
 const _ritualNotificationId = 900;
 
-/// Waits until [condition] holds: macOS takes and drops notifications in its
-/// own time.
-Future<void> _waitUntil(
-  Future<bool> Function() condition, {
-  required String reason,
-  Duration timeout = const Duration(seconds: 10),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!await condition()) {
-    if (DateTime.now().isAfter(deadline)) fail(reason);
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-  }
-}
-
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -76,7 +62,7 @@ void main() {
                 .pendingNotificationRequests())
               request.id: request.payload,
           };
-      await _waitUntil(
+      await waitUntil(
         () async {
           final pending = await pendingPayloads();
           return pending[dueId] == duePayload &&
@@ -85,7 +71,7 @@ void main() {
         reason: 'macOS does not hold both notifications with their payloads',
       );
 
-      await _waitUntil(
+      await waitUntil(
         () async => (await service.dueDateNotificationsOnDevice())
             .delivered
             .contains(dueId),
@@ -95,7 +81,7 @@ void main() {
 
       await service.cancelReminder(dueId);
       await service.cancelReminder(_ritualNotificationId);
-      await _waitUntil(
+      await waitUntil(
         () async {
           final onDevice = await service.dueDateNotificationsOnDevice();
           return !onDevice.delivered.contains(dueId) &&
