@@ -29,8 +29,10 @@ import 'package:jeeves/sync/host/merge_state.dart' show CollectionRegistry;
 import 'package:jeeves/sync/ids.dart'
     show preferenceEntityId, todoTagIdFor, userPreferencesWorkspaceId;
 import 'package:jeeves/sync/op_payload.dart' show OpPayload;
+import 'package:jeeves/sync/sync_database.dart' show SyncCursorsCompanion;
 import 'package:jeeves/sync/sync_lifecycle.dart';
 import 'package:jeeves/sync/sync_rejection.dart' show SyncRejectionReason;
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../test_helpers.dart';
 import '../harness/fake_sync_server.dart';
@@ -182,6 +184,19 @@ void main() {
           'member_id_hex': row.read<String>('member_id_hex'),
         }
     ];
+  }
+
+  /// One collection's merge state, table by table.
+  Future<List<Object?>> mergeStateOf(StackPhone phone, String collection) async {
+    final rows = <String>[];
+    for (final table in ['reduced_fields', 'field_clocks', 'row_tombstones']) {
+      final found = await phone.syncStore
+          .customSelect('SELECT * FROM $table WHERE collection = ? ORDER BY 1, 2, 3',
+              variables: [Variable<String>(collection)])
+          .get();
+      rows.add('$table:${found.map((row) => jsonEncode(row.data)).join('|')}');
+    }
+    return rows;
   }
 
   test('an activation abandoned during its first read stops before the '
@@ -592,19 +607,107 @@ void main() {
     expect(jsonEncode(todo.single.read<String>('title')), '"Write the thing"');
   });
 
-  group('a rebuild of one Workspace leaves the other alone', () {
-    Future<List<Object?>> mergeStateOf(StackPhone phone, String collection) async {
-      final rows = <String>[];
-      for (final table in ['reduced_fields', 'field_clocks', 'row_tombstones']) {
-        final found = await phone.syncStore
-            .customSelect('SELECT * FROM $table WHERE collection = ? ORDER BY 1, 2, 3',
-                variables: [Variable<String>(collection)])
-            .get();
-        rows.add('$table:${found.map((row) => jsonEncode(row.data)).join('|')}');
-      }
-      return rows;
+  group('a replay that fails after its wipe loses nothing (#1120)', () {
+    const retitled = _outcomeAfterEnrolment;
+    const created = '77777777-7777-4777-8777-777777777777';
+    const deleted = '88888888-8888-4888-8888-888888888888';
+
+    /// A phone whose log holds [retitled], [deleted] and a preference, and
+    /// which then signed out and retitled, created and deleted an Outcome:
+    /// three changes that are in merge state and in no op. A rebuild is owed.
+    Future<StackPhone> phoneOwingARebuild() async {
+      final phone = await hostedPhone();
+      await phone.enrolAsFirstDevice();
+      expect(await phone.activate(), SyncActivation.active);
+      await writeOutcome(phone, retitled);
+      await writeOutcome(phone, deleted);
+      await phone.domain.userPreferencesDao.set(_userId, 'theme', '"dark"');
+      await phone.stack.defaultClient.flushOutbox();
+      await (await phone.preferencesClient).flushOutbox();
+      await phone.stack.defaultClient.pull();
+      await (await phone.preferencesClient).pull();
+
+      phone.capture.unbind();
+      clock.advance(1000);
+      await phone.domain.todoDao.updateFields(retitled,
+          title: 'Retitled while signed out', now: clock.asDateTime);
+      await phone.capture.unauthoredHandedBack;
+      await writeOutcome(phone, created);
+      await phone.capture.unauthoredHandedBack;
+      clock.advance(1000);
+      await phone.domain.todoDao.deleteOutcome(deleted);
+      await phone.capture.unauthoredHandedBack;
+
+      final nodeId = phone.host!.deviceNodeId;
+      expect((await titleClock(phone, retitled))[2], nodeId,
+          reason: 'precondition: the retitle is in no op');
+      expect((await titleClock(phone, created))[2], nodeId,
+          reason: 'precondition: the new Outcome is in no op');
+      expect((await tombstoneClock(phone, deleted))?.memberIdHex, nodeId,
+          reason: 'precondition: the deletion is in no op');
+
+      await (phone.syncStore.update(phone.syncStore.syncCursors)
+            ..where((row) => row.workspaceId
+                .equals(phone.stack.defaultClient.workspaceId)))
+          .write(SyncCursorsCompanion(
+              rebuildRequiredAt: Value(clock.asDateTime)));
+      return phone;
     }
 
+    Future<List<Object?>> stateOf(StackPhone phone) async => [
+          await mergeStateOf(phone, 'todos'),
+          await mergeStateOf(phone, 'user_preferences'),
+          [
+            for (final row in await phone.domain
+                .customSelect('SELECT * FROM todos ORDER BY id')
+                .get())
+              row.data,
+          ],
+        ];
+
+    Future<DateTime?> rebuildOwedSince(StackPhone phone) async =>
+        (await (phone.syncStore.select(phone.syncStore.syncCursors)
+                  ..where((row) => row.workspaceId
+                      .equals(phone.stack.defaultClient.workspaceId)))
+                .getSingle())
+            .rebuildRequiredAt;
+
+    /// Fails one pull's rebuild on the first `field_clocks` row [faultWhen]
+    /// matches, then pulls again without the fault. Nothing may move.
+    Future<void> expectNothingLost(
+      StackPhone phone,
+      String faultWhen,
+    ) async {
+      final before = await stateOf(phone);
+      await phone.syncStore.customStatement(
+          'CREATE TRIGGER storage_fault BEFORE INSERT ON field_clocks '
+          'WHEN $faultWhen '
+          "BEGIN SELECT RAISE(ABORT, 'storage fault'); END");
+
+      await expectLater(
+          phone.stack.defaultClient.pull(), throwsA(isA<SqliteException>()));
+      expect(await stateOf(phone), before, reason: 'after the failed replay');
+      expect(await rebuildOwedSince(phone), isNotNull);
+
+      await phone.syncStore.customStatement('DROP TRIGGER storage_fault');
+      await phone.stack.defaultClient.pull();
+      expect(await stateOf(phone), before, reason: 'after the next replay');
+      expect(await rebuildOwedSince(phone), isNull);
+    }
+
+    test('when it fails during the replay', () async {
+      final phone = await phoneOwingARebuild();
+      await expectNothingLost(phone, "NEW.entity_id = '$retitled'");
+    });
+
+    test('when it fails while restoring what the log never held', () async {
+      final phone = await phoneOwingARebuild();
+      await expectNothingLost(
+          phone, "NEW.member_id_hex = '${phone.host!.deviceNodeId}'");
+    });
+  });
+
+  group('a rebuild of one Workspace leaves the other alone', () {
     Future<StackPhone> enrolledPhoneWithBothWorkspaces() async {
       final phone = await hostedPhone();
       await phone.enrolAsFirstDevice();
