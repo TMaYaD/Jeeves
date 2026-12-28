@@ -15,6 +15,7 @@ Produces:
   app/web/icons/Icon-maskable-512.png            – Maskable 512×512
   app/web/apple-touch-icon.png                   – Pointillist app icon 180×180
   app/macos/…/AppIcon.appiconset/app_icon_*.png  – Pointillist app icon, 16 to 1024
+  app/windows/runner/resources/app_icon.ico      – Pointillist app icon, 16, 32, 48 and 256
 """
 
 import math
@@ -198,6 +199,18 @@ def encode_png(buf, w, h):
     )
 
 
+def encode_ico(png_by_size):
+    """An .ico holding one PNG image per (size, png_bytes) pair, sizes up to 256."""
+    header = struct.pack('<HHH', 0, 1, len(png_by_size))
+    offset = len(header) + 16 * len(png_by_size)
+    entries = b''
+    for size, png in png_by_size:
+        side = size % 256  # the directory writes 256 as 0
+        entries += struct.pack('<BBBBHHII', side, side, 0, 0, 1, 32, len(png), offset)
+        offset += len(png)
+    return header + entries + b''.join(png for _, png in png_by_size)
+
+
 def save(buf, w, h, path):
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
     with open(path, 'wb') as f:
@@ -310,6 +323,17 @@ def main():
     for sz in (16, 32, 64, 128, 256, 512, 1024):
         buf = render_pointillist_appicon(sz)
         save(buf, sz, sz, os.path.join(iconset, f'app_icon_{sz}.png'))
+
+    # 8. Windows app icon, one file holding every size
+    print('\nWindows:')
+    ico_path = os.path.join(BASE, 'windows/runner/resources/app_icon.ico')
+    ico_sizes = (16, 32, 48, 256)
+    with open(ico_path, 'wb') as f:
+        f.write(encode_ico([
+            (sz, encode_png(render_pointillist_appicon(sz), sz, sz))
+            for sz in ico_sizes
+        ]))
+    print(f'  wrote {ico_path}  {ico_sizes}')
 
     print('\nDone. Run `dart run flutter_launcher_icons` in app/ to regenerate platform icons.')
 
