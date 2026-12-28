@@ -118,10 +118,14 @@ class _TaskStatusRowState extends ConsumerState<TaskStatusRow> {
       final currentAction = await db.actionDao.getCurrentAction(todo.id);
       if (!mounted) return;
       final shownDate = followUpDateOf(currentAction);
+      final timeWindows =
+          await db.actionDao.currentTimeWindowsOf({todo.id});
+      if (!mounted) return;
       final picked = await showWaitingForPicker(
         context,
         currentPeople: personTags,
         currentFollowUpDate: shownDate,
+        currentTimeWindows: timeWindows,
       );
       if (picked == null) return;
       // The picker showed the date this Action carried when it opened, so a
