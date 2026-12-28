@@ -15,6 +15,7 @@ on:
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
+      - "infra/ci/macos-dev-keychain-check.sh"
       - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
@@ -38,6 +39,7 @@ on:
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
+      - "infra/ci/macos-dev-keychain-check.sh"
       - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
@@ -146,6 +148,7 @@ jobs:
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
+              - 'infra/ci/macos-dev-keychain-check.sh'
               - 'infra/ci/macos-sync-check.sh'
               - 'infra/ci/macos-sync-build-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
@@ -549,10 +552,10 @@ jobs:
         run: flutter test integration_test/macos_first_launch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
 
       # Only a Mac shows whether the Keychain options the stores pass work for
-      # an app with no Keychain entitlement. The test leaves no item behind.
+      # an app with no Keychain entitlement, and that they leave the release
+      # app's credentials alone. No item is left behind.
       - name: Save and delete credentials in the login Keychain
-        working-directory: app
-        run: flutter test integration_test/macos_keychain_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
+        run: ./infra/ci/macos-dev-keychain-check.sh
 
       - name: Open the app again
         working-directory: app
