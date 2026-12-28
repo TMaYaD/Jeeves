@@ -153,22 +153,31 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   Future<void>? _seeding;
 
   /// Walk the domain rows this device already holds into merge state, once per
-  /// device (see [MergeStateSeeder]). Concurrent callers share one walk; after a
-  /// failure the next call walks again, picking up only what is still missing.
-  /// Never touches the domain store beyond reading it.
+  /// device, then seed the Captures merge state never recorded and owe them to
+  /// the plugins with a cursor, once per host (see [MergeStateSeeder]).
+  /// Concurrent callers share one run; after a failure the next call runs again,
+  /// picking up only what is still missing. Never touches the domain store
+  /// beyond reading it.
   Future<void> ensureMergeStateSeeded() {
     final existing = _seeding;
     if (existing != null) return existing;
-    final run = MergeStateSeeder(
+    final seeder = MergeStateSeeder(
       sync: _sync,
       domain: _domain,
       core: _core,
       deviceNodeId: deviceNodeId,
-    ).runIfIncomplete();
-    // A walk that ran gave older links their first clock: that is when an
-    // exclusive-link repair skipped for want of one can be made.
-    final shared = run.then((report) async {
+    );
+    final shared = seeder.runIfIncomplete().then((report) async {
+      // A walk that ran gave older links their first clock: that is when an
+      // exclusive-link repair skipped for want of one can be made.
       if (report != null) await _resolveExclusiveLinks();
+      await seeder.seedUnreportedCaptures(
+        onSeeded: (seeded) => _appendToSequence(
+          seeded,
+          'seeded-capture:${seeded.entityId}',
+          'local',
+        ),
+      );
     });
     _seeding = shared;
     shared.then((_) {}, onError: (Object _) {
@@ -354,16 +363,25 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   ) =>
       _sync.transaction(() async {
         final affected = await _core.apply(change);
-        if (await _hasCursors()) {
-          await _sync.customStatement(
-            'INSERT OR IGNORE INTO change_sequence (change_id, source, change_json) '
-            'VALUES (?, ?, ?)',
-            [changeId, source, jsonEncode(change.toJson())],
-          );
-        }
+        await _appendToSequence(change, changeId, source);
         await _recordUnauthored(change, changeId, source);
         return affected;
       });
+
+  /// Owe [change] to the plugins that have a cursor. Runs inside the caller's
+  /// sync-store transaction.
+  Future<void> _appendToSequence(
+    Change change,
+    String changeId,
+    String source,
+  ) async {
+    if (!await _hasCursors()) return;
+    await _sync.customStatement(
+      'INSERT OR IGNORE INTO change_sequence (change_id, source, change_json) '
+      'VALUES (?, ?, ?)',
+      [changeId, source, jsonEncode(change.toJson())],
+    );
+  }
 
   /// Record a merged change that still needs an op.
   ///
