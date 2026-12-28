@@ -23,6 +23,7 @@ import '../../providers/habits_provider.dart';
 import '../../providers/location_source_provider.dart';
 import '../../providers/place_gate_provider.dart';
 import '../../providers/places_provider.dart';
+import '../../utils/failed_save_message.dart';
 import '../../widgets/apply_place_choice.dart';
 import '../../widgets/outcome_attribute_editors.dart';
 import '../../widgets/place_picker_sheet.dart';
@@ -119,6 +120,8 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   Future<void> _notesWrites = Future<void>.value();
   List<Tag> _draftLabels = const [];
   late final HabitActions _habitActions;
+  // Outlives the pane: a write can fail after the user has left it.
+  late ScaffoldMessengerState _messenger;
 
   bool get _isDraft => widget.habitId == null;
   String get _today => habitDayKey(ref.read(clockProvider)());
@@ -138,6 +141,12 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
         _flash = HabitFlash.created;
       }
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.of(context);
   }
 
   @override
@@ -162,6 +171,25 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   }
 
   // --- writes ---------------------------------------------------------------
+
+  /// Runs one write of a saved Habit's [field]. A throw is a save that did
+  /// not land, and the user is told; a write dropped on purpose does not throw.
+  Future<void> _saveOrReport(
+    String field,
+    Future<void> Function() write,
+  ) async {
+    try {
+      await write();
+    } catch (e) {
+      debugPrint('HabitDetailPane: saving the $field failed: $e');
+      _reportFailedSave(field);
+    }
+  }
+
+  void _reportFailedSave(String field) {
+    if (!_messenger.mounted) return;
+    _messenger.showSnackBar(SnackBar(content: Text(failedSaveMessage(field))));
+  }
 
   // Each field's writes run one after another. A failed write is swallowed
   // here (the caller learns of it through the result) so the queue tail never
@@ -526,7 +554,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               commitment,
               apply: apply,
             );
-            if (next != null) await _setCommitment(habit, next);
+            if (next != null) {
+              await _setCommitment(habit, next, field: 'Check-in kind');
+            }
           },
         ),
         _FieldRow(
@@ -539,7 +569,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               commitment,
               apply: apply,
             );
-            if (next != null) await _setCommitment(habit, next);
+            if (next != null) {
+              await _setCommitment(habit, next, field: 'repeat rule');
+            }
           },
         ),
         if (pendingNote != null)
@@ -654,12 +686,19 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     }
   }
 
-  Future<void> _setCommitment(Habit? habit, HabitCommitmentDraft next) async {
+  Future<void> _setCommitment(
+    Habit? habit,
+    HabitCommitmentDraft next, {
+    required String field,
+  }) async {
     if (habit == null) {
       setState(() => _draft.commitment = next);
       return;
     }
-    await _habitActions.setCommitment(habit.id, next);
+    await _saveOrReport(
+      field,
+      () => _habitActions.setCommitment(habit.id, next),
+    );
   }
 
   Future<void> _editAnchor(
@@ -677,12 +716,15 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       setState(() => _draft.anchor = next);
       return;
     }
-    await _habitActions.setAnchor(
-      habit.id,
-      kind: next.kind,
-      partOfDay: next.partOfDay,
-      clockTime: next.clockTime,
-      anchorHabitId: next.anchorHabitId,
+    await _saveOrReport(
+      'Anchor',
+      () => _habitActions.setAnchor(
+        habit.id,
+        kind: next.kind,
+        partOfDay: next.partOfDay,
+        clockTime: next.clockTime,
+        anchorHabitId: next.anchorHabitId,
+      ),
     );
   }
 
