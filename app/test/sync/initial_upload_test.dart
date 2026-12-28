@@ -96,6 +96,7 @@ void main() {
       int flushEveryOpCount = initialUploadFlushEveryOpCount,
       int progressEveryEntityCount = initialUploadProgressEveryEntityCount,
       void Function(InitialUploadProgress)? onProgress,
+      bool Function()? isCancelled,
     }) =>
         runInitialUpload(
           plan: plan,
@@ -106,6 +107,7 @@ void main() {
           flushEveryOpCount: flushEveryOpCount,
           progressEveryEntityCount: progressEveryEntityCount,
           onProgress: onProgress,
+          isCancelled: isCancelled,
         );
 
     PlannedEntity tag(String label, {String name = 'Home'}) => PlannedEntity(
@@ -190,6 +192,39 @@ void main() {
       // The head-of-collection emission and then one per entity. Without the
       // in-walk emission this is `[0]` and the screen's line never moves.
       expect(completedCounts, [0, 1, 2, 3, 4]);
+    });
+
+    test('a cancelled pass stops partway, and the next one authors the rest',
+        () async {
+      final plan = planOf([
+        for (var index = 0; index < 5; index++) tag('tag/cancel-$index'),
+      ]);
+      var stopped = false;
+      await expectLater(
+        upload(
+          plan,
+          progressEveryEntityCount: 1,
+          onProgress: (progress) =>
+              stopped = progress.completedEntityCount == 2,
+          isCancelled: () => stopped,
+        ),
+        throwsA(isA<AuthoringCancelled>()),
+      );
+
+      final resumed = await upload(plan);
+      expect(resumed.authoredOpCount, 3);
+      expect(resumed.skippedEntityCount, 2);
+    });
+
+    test('a cancelled pass throws even when every entity would be skipped',
+        () async {
+      final plan = planOf([tag('tag/one')]);
+      await upload(plan);
+
+      await expectLater(
+        upload(plan, isCancelled: () => true),
+        throwsA(isA<AuthoringCancelled>()),
+      );
     });
 
     test('a preference value with no key is refused at the call site',

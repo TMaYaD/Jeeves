@@ -8,9 +8,11 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
 import 'package:jeeves/sync/envelope.dart'
     show opClassCompaction, opClassContent;
 import 'package:jeeves/sync/host/change.dart';
@@ -29,8 +31,7 @@ const String _passphrase = 'correct horse battery staple';
 const String _firstId = '91111111-1111-4111-8111-111111111111';
 const String _secondId = '92222222-2222-4222-8222-222222222222';
 
-/// The production host, with a hook on the read the upload of signed-out
-/// changes starts from.
+/// The production host, with a hook on the read each upload starts from.
 class _HookedHost extends SyncHostService {
   _HookedHost({
     required super.sync,
@@ -39,6 +40,7 @@ class _HookedHost extends SyncHostService {
   });
 
   void Function()? onSignedOutRead;
+  void Function(String collection)? onDeviceStampedRead;
 
   @override
   Future<List<Change>> visibleChangesStampedByDeviceAfter(
@@ -51,6 +53,13 @@ class _HookedHost extends SyncHostService {
     );
     onSignedOutRead?.call();
     return changes;
+  }
+
+  @override
+  Future<Set<String>> entityIdsStampedByDevice(String collection) async {
+    final ids = await super.entityIdsStampedByDevice(collection);
+    onDeviceStampedRead?.call(collection);
+    return ids;
   }
 }
 
@@ -201,6 +210,69 @@ void main() {
       await activateAgain(phone);
 
       expect(opCount(opClassCompaction), 1);
+    });
+  });
+
+  group('a sign-out during the first upload', () {
+    /// Enrolled and never activated, holding writes made before it.
+    Future<StackPhone> phoneWithUnsent(List<String> ids) async {
+      final phone = await phoneA();
+      for (final id in ids) {
+        await insert(phone, id, 'local');
+      }
+      await phone.enrolAsFirstDevice(passphrase: _passphrase);
+      return phone;
+    }
+
+    Future<Object?> markerOf(StackPhone phone) =>
+        InitialUploadMarkerStore(phone.syncStore).read(_userId);
+
+    test('queues nothing further, and resumes at the next sign-in', () async {
+      final phone = await phoneWithUnsent([_firstId, _secondId]);
+      final before = opCount(opClassContent);
+
+      // Armed once the walk reaches the Outcomes, so that only their lookups
+      // are counted.
+      (phone.host! as _HookedHost).onDeviceStampedRead = (collection) {
+        if (collection != todosCollection) return;
+        (phone.host! as _HookedHost).onDeviceStampedRead = null;
+        signOutOnKeyLookup(phone, 2);
+      };
+      expect(await phone.activate(), SyncActivation.deactivated);
+      await flush(phone);
+
+      expect(opCount(opClassContent), before + 1);
+      expect(await ownersOf(phone), unorderedEquals([_userId, 'local']));
+      expect(await markerOf(phone), isNull);
+
+      phone.lifecycle = null;
+      await activateAgain(phone);
+
+      expect(opCount(opClassContent), before + 2);
+      expect(await markerOf(phone), isNotNull);
+    });
+
+    test('leaves the marker unset when it lands during the last flush',
+        () async {
+      final phone = await phoneWithUnsent([_firstId]);
+      final before = opCount(opClassContent);
+      final gate = Completer<void>();
+      phone.link.postGate = gate;
+
+      final activation = phone.activate();
+      await phone.link.postGateReached.future;
+      await phone.lifecycle!.deactivate();
+      phone.link.postGate = null;
+      gate.complete();
+
+      expect(await activation, SyncActivation.deactivated);
+      expect(await markerOf(phone), isNull);
+
+      phone.lifecycle = null;
+      await activateAgain(phone);
+
+      expect(await markerOf(phone), isNotNull);
+      expect(opCount(opClassContent), before + 1);
     });
   });
 }

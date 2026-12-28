@@ -164,6 +164,10 @@ bool plannedFieldsAlreadyReduced(
 /// is intact by contract, the entities already authored are in reduced state, and
 /// the next run skips them. Hiding the failure would leave the user believing the
 /// server holds ops it has never seen.
+///
+/// A sign-out, reported by [isCancelled], stops the pass, the op being built
+/// included. A cancelled pass throws [AuthoringCancelled] and returns no report,
+/// so no completion marker can be written for it.
 Future<InitialUploadReport> runInitialUpload({
   required InitialUploadPlan plan,
   required SyncClient gtdClient,
@@ -173,6 +177,7 @@ Future<InitialUploadReport> runInitialUpload({
   void Function(InitialUploadProgress)? onProgress,
   int flushEveryOpCount = initialUploadFlushEveryOpCount,
   int progressEveryEntityCount = initialUploadProgressEveryEntityCount,
+  bool Function()? isCancelled,
 }) async {
   var authored = 0;
   var skipped = 0;
@@ -183,9 +188,16 @@ Future<InitialUploadReport> runInitialUpload({
 
   var authoredSinceFlush = 0;
 
+  // `capture` asks too, but a skipped row and a flush never reach it.
+  void stopIfCancelled() {
+    if (isCancelled?.call() ?? false) throw const AuthoringCancelled();
+  }
+
   Future<void> flush() async {
     authoredSinceFlush = 0;
+    stopIfCancelled();
     await gtdClient.flushOutbox();
+    stopIfCancelled();
     await preferencesClient.flushOutbox();
   }
 
@@ -213,6 +225,7 @@ Future<InitialUploadReport> runInitialUpload({
     reportProgress();
 
     for (final entity in entities) {
+      stopIfCancelled();
       completed++;
       final existing = reduced[entity.entityId];
       if (!deviceStamped.contains(entity.entityId) &&
@@ -228,6 +241,7 @@ Future<InitialUploadReport> runInitialUpload({
           collection: entity.collection,
           entityId: entity.entityId,
           fields: entity.fields,
+          isCancelled: isCancelled,
         );
         authored++;
         authoredSinceFlush++;

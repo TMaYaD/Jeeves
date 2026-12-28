@@ -47,7 +47,8 @@
 ///    could not.
 /// 5. **Initial upload, if the marker is unset.** On a completed pass the marker
 ///    is set with the report. A transport failure mid-walk propagates, the marker
-///    stays unset, and the next activation resumes through the diff skip. With the
+///    stays unset, and the next activation resumes through the diff skip. A
+///    sign-out stops the walk and leaves the marker unset too. With the
 ///    marker set, the signed-out upload authors what the device wrote under its own
 ///    node id since that pass completed — creates, edits and deletes — and then
 ///    the unsent Capture upload sends the Captures no op ever created (#1597).
@@ -549,7 +550,11 @@ class SyncLifecycle {
       preferencesClient: preferencesClient,
       readReducedCollection: readReduced,
       readDeviceStampedEntityIds: _host?.entityIdsStampedByDevice,
+      isCancelled: deactivated,
     );
+    // The marker's time is the cut-off for signed-out changes, so writing it
+    // after a sign-out would hide the changes made since.
+    if (deactivated()) return;
     await _markers.markComplete(
       userId: _stack.userId,
       completedAtUtcMs: _stack.nowMs(),
