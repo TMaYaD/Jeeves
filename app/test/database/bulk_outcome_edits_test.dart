@@ -11,12 +11,15 @@ import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/daos/todo_dao.dart'
     show
         FollowUpDateNotApplicableException,
+        StaleFollowUpActionException,
+        StaleFollowUpDateException,
         StalePersonSelectionException,
         UnmentionedTimeWindowException;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/shown_follow_up.dart';
 import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
@@ -533,40 +536,49 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
 
-    test('a follow-up removal is refused at the batch boundary', () async {
-      // The bulk sheet opens with no date, so it can only keep what each
-      // Outcome carries or set one date for all of them. Nothing in a batch
-      // shows which Action's date a removal would take off, so the batch route
-      // does not accept one.
+    final shownDay = DateTime(2026, 7, 30);
+    final otherDay = DateTime(2026, 8, 3);
+
+    /// Gives [id] a current Action, carrying a Time context built from [from]
+    /// and [days].
+    Future<void> seedAction(String id, {DateTime? from, Set<int>? days}) async {
+      await seedCurrentAction(db, outcomeId: id, text: id, userId: _userId);
+      final action = (await db.actionDao.getCurrentAction(id))!;
+      await db.actionDao.setTimeContext(
+          action.id, TimeContext.create(fromDate: from, days: days));
+    }
+
+    Future<TimeContext?> timeContextOf(String id) async => TimeContext.tryParse(
+        (await db.actionDao.getCurrentAction(id))?.timeContext);
+
+    Future<Set<String>> clearFollowUps(
+      Set<String> ids,
+      Map<String, ShownFollowUp?>? shown, {
+      Set<String>? personTagIds,
+    }) =>
+        db.todoDao.applyRoutingToOutcomes(ids,
+            to: RoutingKind.waitingFor,
+            personTagIds: personTagIds,
+            followUp: const FollowUpChange.remove(),
+            shownFollowUps: shown,
+            userId: _userId,
+            now: _bulkTs);
+
+    test('a follow-up removal without what was shown is refused', () async {
       await seed(['a']);
-      await seedCurrentAction(db, outcomeId: 'a', text: 'A', userId: _userId);
-      final action = (await db.actionDao.getCurrentAction('a'))!;
-      final day = DateTime(2026, 7, 30);
-      await db.actionDao
-          .setTimeContext(action.id, TimeContext.create(fromDate: day));
+      await seedAction('a', from: shownDay);
       final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
       capture.clear();
       final before = await row('a');
 
       await expectLater(
-        db.todoDao.applyRoutingToOutcomes({'a'},
-            to: RoutingKind.waitingFor,
-            personTagIds: {sam},
-            followUp: const FollowUpChange.remove(),
-            userId: _userId,
-            now: _bulkTs),
-        throwsArgumentError,
-      );
+          clearFollowUps({'a'}, null, personTagIds: {sam}),
+          throwsArgumentError);
 
       expect((await row('a')).intent, before.intent);
       expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
       expect(await tagIdsOf('a'), isEmpty);
-      expect(
-          TimeContext.tryParse(
-                  (await db.actionDao.getCurrentAction('a'))!.timeContext)
-              ?.fromDate,
-          day,
-          reason: 'a date nobody in the batch was shown is left alone');
+      expect((await timeContextOf('a'))?.fromDate, shownDay);
       expect(capture.recorded, isEmpty);
     });
 
@@ -608,6 +620,148 @@ void main() {
         expect(action.timeContext, isNull, reason: id);
       }
       expect(capture.recorded, isEmpty);
+    });
+
+    test('a follow-up removal clears each shown date and mints no Action',
+        () async {
+      await seed(['a', 'b', 'c']);
+      await seedAction('a', from: shownDay, days: {4});
+      await seedAction('b', from: otherDay);
+      // 'c' is Actionless.
+      final shown = await db.todoDao.followUpsShownFor({'a', 'b', 'c'});
+      capture.clear();
+
+      final landed = await clearFollowUps({'a', 'b', 'c'}, shown);
+
+      expect(landed, {'a', 'b', 'c'});
+      expect((await timeContextOf('a'))?.fromDate, isNull);
+      expect((await timeContextOf('a'))?.days, {4},
+          reason: 'the weekly window stays');
+      expect((await timeContextOf('b'))?.fromDate, isNull);
+      expect(await db.actionDao.getCurrentAction('c'), isNull);
+    });
+
+    test('a follow-up removal leaves a named time window in place', () async {
+      await seed(['a']);
+      await seedCurrentAction(db, outcomeId: 'a', text: 'A', userId: _userId);
+      await db.into(db.timeWindows).insert(TimeWindowsCompanion(
+            id: const Value('w1'),
+            userId: const Value(_userId),
+            name: const Value('Work hours'),
+            hours: const Value('[{"day":4,"start":"09:00","end":"17:00"}]'),
+            createdAt: Value(_seedTs),
+          ));
+      final action = (await db.actionDao.getCurrentAction('a'))!;
+      await db.actionDao.setTimeWindow(action.id, 'w1');
+      final shown = await db.todoDao.followUpsShownFor({'a'});
+      capture.clear();
+
+      await clearFollowUps({'a'}, shown);
+
+      expect((await db.actionDao.getCurrentAction('a'))!.timeWindowId, 'w1');
+      expect(capture.forCollection(actionsCollection), isEmpty);
+    });
+
+    test('a follow-up removal skips an Outcome deleted since it was shown',
+        () async {
+      await seed(['a', 'b']);
+      await seedAction('a', from: shownDay);
+      // 'b' showed no date; it gains one and then loses its row, so its
+      // Action rows remain.
+      await seedAction('b');
+      final shown = await db.todoDao.followUpsShownFor({'a', 'b'});
+      final late = (await db.actionDao.getCurrentAction('b'))!;
+      await db.actionDao.setTimeContext(
+          late.id, TimeContext.create(fromDate: otherDay));
+      await db.uncapturedTransaction(
+          () => db.customStatement("DELETE FROM todos WHERE id = 'b'"));
+
+      final landed = await clearFollowUps({'a', 'b'}, shown);
+
+      expect(landed, {'a'});
+      expect((await timeContextOf('a'))?.fromDate, isNull);
+    });
+
+    for (final (name, change, refusal) in <(
+      String,
+      Future<void> Function(),
+      Matcher
+    )>[
+      (
+        'the shown date has changed',
+        () async {
+          final action = (await db.actionDao.getCurrentAction('b'))!;
+          await db.actionDao.setTimeContext(
+              action.id, TimeContext.create(fromDate: otherDay));
+        },
+        isA<StaleFollowUpDateException>()
+      ),
+      (
+        'another Action has become current',
+        () async => seedCurrentAction(db,
+            outcomeId: 'b',
+            text: 'newer',
+            userId: _userId,
+            id: 'action-b-newer',
+            createdAt: DateTime.now().add(const Duration(days: 1))),
+        isA<StaleFollowUpActionException>()
+      ),
+    ]) {
+      test('a follow-up removal refuses the whole batch when $name', () async {
+        await seed(['a', 'b']);
+        await seedAction('a', from: shownDay);
+        await seedAction('b', from: shownDay);
+        final shown = await db.todoDao.followUpsShownFor({'a', 'b'});
+        await change();
+        final before = await row('a');
+        final bBefore = await timeContextOf('b');
+        capture.clear();
+
+        await expectLater(
+            clearFollowUps({'a', 'b'}, shown), throwsA(refusal));
+
+        expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+        expect((await timeContextOf('a'))?.fromDate, shownDay);
+        expect((await timeContextOf('b'))?.fromDate, bBefore?.fromDate);
+        expect(capture.recorded, isEmpty);
+      });
+    }
+
+    test('a follow-up removal refuses the whole batch when a date appeared '
+        'where none was shown', () async {
+      await seed(['a', 'b']);
+      await seedAction('a', from: shownDay);
+      await seedAction('b');
+      final shown = await db.todoDao.followUpsShownFor({'a', 'b'});
+      final action = (await db.actionDao.getCurrentAction('b'))!;
+      await db.actionDao.setTimeContext(
+          action.id, TimeContext.create(fromDate: otherDay));
+      final before = await row('a');
+      capture.clear();
+
+      await expectLater(clearFollowUps({'a', 'b'}, shown),
+          throwsA(isA<StaleFollowUpDateException>()));
+
+      expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect((await timeContextOf('a'))?.fromDate, shownDay);
+      expect((await timeContextOf('b'))?.fromDate, otherDay);
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('followUpsShownFor reads each present Outcome and omits a deleted one',
+        () async {
+      await seed(['dated', 'undated', 'actionless']);
+      await seedAction('dated', from: shownDay);
+      await seedAction('undated');
+
+      final shown = await db.todoDao
+          .followUpsShownFor({'dated', 'undated', 'actionless', 'gone'});
+
+      expect(shown.keys.toSet(), {'dated', 'undated', 'actionless'});
+      expect(shown['dated']!.actionId, 'action-dated');
+      expect(shown['dated']!.date, shownDay);
+      expect(shown['undated'], isNull);
+      expect(shown['actionless'], isNull);
     });
   });
 
