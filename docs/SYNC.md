@@ -16,13 +16,11 @@ What remains is one question per field: **two writes to the same field of the sa
 
 ## The tombstone invariant
 
-Deletion in `user_preferences` is modelled as a **tombstone** — a present row with `value = NULL` — never a physical row removal (`UserPreferencesDao.set(userId, key, null)`). The invariant is what makes the merge rules unambiguous:
+Deletion in `user_preferences` is modelled as a **tombstone** — a present row with `value = NULL` — never a physical row removal (`UserPreferencesDao.set(userId, key, null)`). Clearing a snooze key is authored as a tombstone op; any other key is cleared by writing NULL. The invariant is what makes the merge rules unambiguous:
 
 > A genuinely **absent** value can only mean "no device has ever written this key." A real cross-device **delete** arrives as a present tombstone, not an absence.
 
-So "absent → keep whatever is local" can never swallow a legitimate delete.
-
-The same shape holds at the entity level: the reducer tombstones an entity rather than forgetting it, so a rebuild of the domain read model from the log deletes a row it has to rather than silently resurrecting it (`sync/domain_rebuild.dart`).
+Entities likewise: the reducer tombstones rather than forgets, so a rebuild from the log deletes rows instead of resurrecting them (`sync/domain_rebuild.dart`).
 
 ## The strategy registry (executable contract)
 

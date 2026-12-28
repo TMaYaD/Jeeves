@@ -368,12 +368,14 @@ void main() {
       expect(resolveSnoozeFloorAmong(const []), isNull);
     });
 
+    PreferenceRow clearAt(int hour) => PreferenceRow(
+        value: null, updatedAt: DateTime.utc(2026, 1, 1, hour));
+
     test('gives the same row for every order of floor, clear and re-snooze',
         () {
-      // The greatest live value wins; the clear and the order do not matter.
+      // The clear ends the floor written before it, not the one written after.
       final floor = live('2026-01-01T18:00:00.000Z', 9);
-      final clear =
-          PreferenceRow(value: null, updatedAt: DateTime.utc(2026, 1, 1, 10));
+      final clear = clearAt(10);
       final resnooze = live('2026-01-01T12:00:00.000Z', 11);
       final orders = [
         [floor, clear, resnooze],
@@ -384,14 +386,26 @@ void main() {
         [resnooze, clear, floor],
       ];
       for (final rows in orders) {
-        expect(resolveSnoozeFloorAmong(rows), same(floor));
+        expect(resolveSnoozeFloorAmong(rows), same(resnooze));
       }
     });
 
-    test('a clear never replaces a live floor, however much newer', () {
+    test('a clear ends a floor written before it or at the same instant', () {
       final floor = live('2026-01-01T18:00:00.000Z', 9);
-      final clear =
-          PreferenceRow(value: null, updatedAt: DateTime.utc(2026, 1, 1, 10));
+      for (final clear in [clearAt(10), clearAt(9)]) {
+        expect(resolveSnoozeFloorAmong([floor, clear]), same(clear));
+        expect(resolveSnoozeFloorAmong([clear, floor]), same(clear));
+      }
+    });
+
+    test('a clear leaves a floor written after it', () {
+      final floor = live('2026-01-01T18:00:00.000Z', 11);
+      expect(resolveSnoozeFloorAmong([floor, clearAt(10)]), same(floor));
+    });
+
+    test('a clear with no readable timestamp never beats a live floor', () {
+      final floor = live('2026-01-01T18:00:00.000Z', 9);
+      const clear = PreferenceRow(value: null, updatedAt: null);
       expect(resolveSnoozeFloorAmong([floor, clear]), same(floor));
       expect(resolveSnoozeFloorAmong([clear, floor]), same(floor));
     });
