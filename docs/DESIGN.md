@@ -528,6 +528,7 @@ accessible difference** — amber against green can collapse under deuteranopia 
 20px, and the outlined-versus-filled shape reads with no colour at all. Tooltip:
 *A few things worth knowing*. A device syncing through a folder rests on
 `Icons.folder_shared` in the same green, tooltip *Syncing through a folder*.
+Before the state is known: grey `Icons.cloud_outlined`, *Checking sync*.
 
 A resolution in flight is the blue Syncing indicator plus a row-level progress bar,
 never amber.
