@@ -172,8 +172,9 @@ class FolderDocuments(private val tree: DocumentTree) {
      * the temporary document is then renamed onto the free name, and only then
      * is the backup deleted. Both renames must land on exactly the name asked
      * for. While a page is being replaced its files are only ever called by the
-     * page's name, the backup name or the temporary name, so nothing has to be
-     * found by a similar name and a file the user made is never deleted.
+     * page's name, the backup name or the temporary name, so nothing is found by
+     * a similar name. A file already at the backup name is treated as a
+     * leftover backup of the page.
      *
      * A rename that throws, is refused or lands on another name is undone and
      * fails the write, so a failed write leaves the page as it was rather than
@@ -197,6 +198,9 @@ class FolderDocuments(private val tree: DocumentTree) {
      * taken the backup name is left to the next write.
      *
      * What this leaves open:
+     *  - another program takes the page's name during the write and the write
+     *    is undone: its file is kept and the old page is deleted, so that no
+     *    second file stays. The new content is still owed to a later write;
      *  - another program takes the page's name during the write, the provider
      *    puts the new document on another name, and either the app stops before
      *    the undo, or the undo cannot run, or that rename also throws, so the
@@ -331,7 +335,13 @@ class FolderDocuments(private val tree: DocumentTree) {
             try {
                 putBack(parentId, name, it)
             } catch (error: Exception) {
-                if (inListing(parentId, name) != null) null else it.name
+                // The rename may have taken effect and then thrown: look again.
+                try {
+                    list(parentId)
+                    if (inListing(parentId, name) != null) null else it.name
+                } catch (unlisted: Exception) {
+                    "an unknown name"
+                }
             }
         }
 

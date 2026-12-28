@@ -536,4 +536,56 @@ class FolderDocumentsTest {
             }
         }
     }
+
+    /**
+     * A page whose last rename throws [failure], and whose restore then takes
+     * effect and throws too, after running [onRestore].
+     */
+    private fun treeWithThrowingRestore(
+        failure: IOException,
+        onRestore: (FakeDocumentTree) -> Unit = {},
+    ): FakeDocumentTree {
+        val tree = treeWithPage(FakeDocumentTree.replaces)
+        tree.renameRule = { current, new, _ ->
+            when (current to new) {
+                "page.md.jeeves-tmp" to "page.md" -> RenameOutcome.Throws(failure)
+                "page.md.jeeves-bak" to "page.md" -> {
+                    onRestore(tree)
+                    RenameOutcome.LandsThenThrows(IOException("the restore failed"))
+                }
+                else -> RenameOutcome.Lands
+            }
+        }
+        return tree
+    }
+
+    @Test
+    fun `a restore that takes effect and then throws passes the first failure on`() {
+        for (keepsId in listOf(false, true)) {
+            val context = "keeps the id: $keepsId"
+            val failure = IOException("the provider failed")
+            val tree = treeWithThrowingRestore(failure).apply { keepsIdOnRename = keepsId }
+
+            assertSame(context, failure, tree.writeFails("B"))
+
+            assertClean(tree, "A", context)
+        }
+    }
+
+    @Test
+    fun `a restore that throws where the folder cannot be listed reports an unknown location`() {
+        val failure = IOException("the provider failed")
+        val tree = treeWithThrowingRestore(failure) {
+            it.beforeNextListing = { throw IOException("the listing failed") }
+        }
+
+        val reported = tree.writeFails("B")
+
+        assertEquals(
+            "could not replace page.md; the old page is at an unknown name",
+            reported.message,
+        )
+        assertSame(failure, reported.cause)
+        assertClean(tree, "A")
+    }
 }
