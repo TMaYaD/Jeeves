@@ -110,8 +110,10 @@ never deleted; the only cost is sending the tar stream. Use `--no-sync` only
 when you know nobody else uses the machine.
 
 To keep the disk from filling with leftovers, each call also removes the
-connecting user's entries in `/tmp` older than two days, and the Dart analysis
-cache once it passes 3 GB (the next analysis rebuilds it). Gradle caches are
+connecting user's entries in `/tmp` with nothing newer than two days inside
+(sockets and the directories of long-lived daemons stay), and the Dart analysis
+cache once it passes 3 GB (the next analysis rebuilds it). A call under another
+`JEEVES_BUILD_LOCK` leaves both alone. Gradle caches are
 never touched. When the command ends, processes still in its process group are
 killed, so a stray test process cannot linger; daemons that start their own
 session (Gradle, Kotlin) stay warm.

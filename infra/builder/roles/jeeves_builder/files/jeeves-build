@@ -36,10 +36,11 @@
 # With under 1 GB free there, TMPDIR is left as it is. Set
 # JEEVES_BUILD_TMP_BASE= (empty) on the builder to turn this off.
 #
-# Disk upkeep: each call removes its user's entries in /tmp older than two days,
-# and the Dart analysis cache once it is over 3 GB. When the command ends,
-# whatever is left in its process group is killed; daemons that start a session
-# of their own (Gradle, Kotlin) live on.
+# Disk upkeep: each call removes its user's entries in /tmp with nothing newer
+# than two days inside (sockets and daemon directories stay), and the Dart
+# analysis cache once it is over 3 GB; a call under another JEEVES_BUILD_LOCK
+# leaves both alone. When the command ends, whatever is left in its process group
+# is killed; daemons that start a session of their own (Gradle, Kotlin) live on.
 #
 # Why one lock around sync *and* build: the warm checkouts are shared. Syncing
 # outside the lock lets one caller's `rsync --delete` replace the tree while
@@ -61,11 +62,18 @@ MAX_IDLE_DAYS="${JEEVES_BUILD_MAX_IDLE_DAYS:-14}"
 MIN_FREE_KB="${JEEVES_BUILD_MIN_FREE_KB:-15728640}"
 NEW_TREE_MIN_CHANGES="${JEEVES_BUILD_NEW_TREE_MIN_CHANGES:-150}"
 CLONE_SPARE_KB="${JEEVES_BUILD_CLONE_SPARE_KB:-4194304}"
-SCRATCH_DIR="${JEEVES_BUILD_SCRATCH_DIR-/tmp}"
+# /tmp and the analysis cache belong to whoever holds the builder's own lock. A
+# call under any other lock leaves them alone unless it names them itself.
+DEFAULT_LOCK="$HOME/.jeeves-build.lock"
+LOCK="${JEEVES_BUILD_LOCK:-$DEFAULT_LOCK}"
+DEFAULT_SCRATCH_DIR="" DEFAULT_ANALYSIS_CACHE=""
+if [ "$LOCK" = "$DEFAULT_LOCK" ]; then
+  DEFAULT_SCRATCH_DIR=/tmp DEFAULT_ANALYSIS_CACHE="$HOME/.dartServer/.analysis-driver"
+fi
+SCRATCH_DIR="${JEEVES_BUILD_SCRATCH_DIR-$DEFAULT_SCRATCH_DIR}"
 SCRATCH_MAX_AGE_HOURS="${JEEVES_BUILD_SCRATCH_MAX_AGE_HOURS:-48}"
-ANALYSIS_CACHE="${JEEVES_BUILD_ANALYSIS_CACHE-$HOME/.dartServer/.analysis-driver}"
+ANALYSIS_CACHE="${JEEVES_BUILD_ANALYSIS_CACHE-$DEFAULT_ANALYSIS_CACHE}"
 ANALYSIS_CACHE_MAX_KB="${JEEVES_BUILD_ANALYSIS_CACHE_MAX_KB:-3145728}"
-LOCK="${JEEVES_BUILD_LOCK:-$HOME/.jeeves-build.lock}"
 STAGE="${JEEVES_BUILD_STAGE:-$HOME/.jeeves-build-stage}"
 TMP_BASE="${JEEVES_BUILD_TMP_BASE-/dev/shm}"
 TMP_MIN_FREE_KB="${JEEVES_BUILD_TMP_MIN_FREE_KB:-1048576}"
@@ -74,7 +82,7 @@ TIMEOUT_MINUTES=30
 MAX_TIMEOUT_MINUTES=120
 SYNC=1
 
-usage() { sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,55p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -259,15 +267,30 @@ prune_pool() {  # $1 = tree to keep (may be empty)
 
 # Room taken by leftovers rather than by any tree. Runs under the lock, so no
 # build of ours is using them.
+
+# Entries of ours in SCRATCH_DIR with nothing newer than the age limit anywhere
+# inside. Sockets and the directories of long-lived daemons stay whatever their
+# age: the process holding them does not touch them.
+tidy_scratch() {
+  local age_minutes=$(( SCRATCH_MAX_AGE_HOURS * 60 )) entry in_use
+  while IFS= read -r -d '' entry; do
+    # A search that fails cannot show the entry is unused, so it stays.
+    in_use=$(find "$entry" \( -mmin -"$age_minutes" -o -type s \) -print -quit 2>/dev/null) || continue
+    [ -n "$in_use" ] || rm -rf "$entry" 2>/dev/null || true
+  done < <(find "$SCRATCH_DIR" -mindepth 1 -maxdepth 1 -user "$(id -u)" -mmin +"$age_minutes" \
+    ! -name 'hsperfdata_*' ! -name 'ssh-*' ! -name 'tmux-*' -print0 2>/dev/null)
+}
+
 tidy_disk() {
-  if [ -n "$SCRATCH_DIR" ] && [ -d "$SCRATCH_DIR" ]; then
-    find "$SCRATCH_DIR" -mindepth 1 -maxdepth 1 -user "$(id -u)" \
-      -mmin +"$(( SCRATCH_MAX_AGE_HOURS * 60 ))" -exec rm -rf {} + 2>/dev/null || true
-  fi
-  if [ -n "$ANALYSIS_CACHE" ] && [ -d "$ANALYSIS_CACHE" ] \
-    && [ "$(du -sk "$ANALYSIS_CACHE" | cut -f1)" -gt "$ANALYSIS_CACHE_MAX_KB" ]; then
-    echo "jeeves-build: removing the analysis cache (over its size limit)" >&2
-    rm -rf "$ANALYSIS_CACHE"
+  local cache_kb
+  if [ -n "$SCRATCH_DIR" ] && [ -d "$SCRATCH_DIR" ]; then tidy_scratch; fi
+  if [ -n "$ANALYSIS_CACHE" ] && [ -d "$ANALYSIS_CACHE" ]; then
+    # Upkeep that fails must not stop the build.
+    cache_kb=$(du -sk "$ANALYSIS_CACHE" 2>/dev/null | cut -f1) || true
+    if [ "${cache_kb:-0}" -gt "$ANALYSIS_CACHE_MAX_KB" ]; then
+      echo "jeeves-build: removing the analysis cache (over its size limit)" >&2
+      rm -rf "$ANALYSIS_CACHE" || true
+    fi
   fi
 }
 
@@ -376,6 +399,8 @@ wait "$job"
 rc=$?
 # A test process that outlives its run holds memory, and the disk space of files
 # since deleted, for as long as the machine is up.
-kill -KILL -- "-$job" 2>/dev/null
+# When the watchdog is stopping the build, it does this itself after its grace
+# period.
+[ -e "$STATE/stopping" ] || kill -KILL -- "-$job" 2>/dev/null
 set -e
 exit "$rc"   # cleanup waits for or stops the watchdog, and turns a time-limit stop into 124

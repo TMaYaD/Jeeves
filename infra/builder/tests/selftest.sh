@@ -11,16 +11,7 @@ SCRIPT=$1; REPO=$2
 read -r -a _opts <<< "${BUILDER_SSH_OPTS:-}"
 SSH=(ssh -o BatchMode=yes "${_opts[@]}" "$BUILDER_SSH")
 vm() { "${SSH[@]}" "$@"; }
-vm 'rm -rf ~/jb-selftest && mkdir -p ~/jb-selftest && cat > ~/jb-selftest/jeeves-build.real && chmod +x ~/jb-selftest/jeeves-build.real' < "$SCRIPT"
-# Every call goes through this wrapper, which turns disk upkeep off unless a
-# case points it at a fixture: the test must not clear the builder's own /tmp or
-# analysis cache from under a real build.
-vm 'cat > ~/jb-selftest/jeeves-build && chmod +x ~/jb-selftest/jeeves-build' <<'WRAPPER'
-#!/bin/sh
-export JEEVES_BUILD_SCRATCH_DIR="${JEEVES_BUILD_SCRATCH_DIR-}"
-export JEEVES_BUILD_ANALYSIS_CACHE="${JEEVES_BUILD_ANALYSIS_CACHE-}"
-exec "$HOME/jb-selftest/jeeves-build.real" "$@"
-WRAPPER
+vm 'rm -rf ~/jb-selftest && mkdir -p ~/jb-selftest && cat > ~/jb-selftest/jeeves-build && chmod +x ~/jb-selftest/jeeves-build' < "$SCRIPT"
 
 # Start a caller and kill its ssh client outright, as when an agent run is
 # killed mid-build. The ssh process itself is backgrounded (not a function
@@ -66,8 +57,10 @@ sleep 3
 vm "$JB --no-sync --wait 2 -- true" </dev/null >/dev/null 2>&1; check "second caller waits, then 75" 75 $?
 wait
 # ...but a daemon left behind by a build must not keep the lock.
-vm "$JB --no-sync -- 'nohup sleep 20 >/dev/null 2>&1 & true'" </dev/null >/dev/null 2>&1
+vm "$JB --no-sync -- 'setsid -f sleep 73 >/dev/null 2>&1; sleep 1'" </dev/null >/dev/null 2>&1
+check "  (the daemon outlives its build)" 1 "$(vm 'pgrep -u "$USER" -f "^sleep 73$" | wc -l' </dev/null | tr -d ' ')"
 vm "$JB --no-sync --wait 2 -- true" </dev/null >/dev/null 2>&1; check "leftover daemon does not hold the lock" 0 $?
+vm 'pkill -u "$USER" -f "^sleep 73$"' </dev/null
 # ...and a caller killed mid-build releases it and stops its build.
 kill_caller_during "$JB --no-sync -- 'sleep 30'"
 vm "$JB --no-sync --wait 15 -- true" </dev/null >/dev/null 2>&1; check "killed caller releases the lock" 0 $?
@@ -174,12 +167,23 @@ rm -rf "$SCRATCH_ROOM"
 # goes once it is over its limit.
 TIDYJB="env JEEVES_BUILD_SCRATCH_DIR=\$HOME/jb-selftest/scratch JEEVES_BUILD_ANALYSIS_CACHE=\$HOME/jb-selftest/analysis ${JB#env }"
 vm 'rm -rf ~/jb-selftest/scratch ~/jb-selftest/analysis && mkdir -p ~/jb-selftest/scratch/old_dir ~/jb-selftest/scratch/new_dir ~/jb-selftest/analysis && touch -d "5 days ago" ~/jb-selftest/scratch/old_dir && head -c 65536 /dev/zero > ~/jb-selftest/analysis/blob' </dev/null
+# Old directories that must stay: one with a recent file deep inside, one holding
+# a socket, and a daemon's. Each is aged after its contents are made.
+vm 'cd ~/jb-selftest/scratch && mkdir -p live_dir/sub sock_dir hsperfdata_x && touch live_dir/sub/active.db && python3 -c "import socket; socket.socket(socket.AF_UNIX).bind(\"sock_dir/s\")" && touch -d "5 days ago" sock_dir/s sock_dir hsperfdata_x live_dir/sub live_dir' </dev/null
 vm "$TIDYJB --no-sync -- true" </dev/null >/dev/null 2>&1
 vm 'test ! -e ~/jb-selftest/scratch/old_dir' </dev/null; check "old scratch entry is removed" 0 $?
 vm 'test -d ~/jb-selftest/scratch/new_dir' </dev/null; check "recent scratch entry is kept" 0 $?
+vm 'test -f ~/jb-selftest/scratch/live_dir/sub/active.db' </dev/null; check "old directory with a recent file inside is kept" 0 $?
+vm 'test -S ~/jb-selftest/scratch/sock_dir/s' </dev/null; check "old directory holding a socket is kept" 0 $?
+vm 'test -d ~/jb-selftest/scratch/hsperfdata_x' </dev/null; check "old daemon directory is kept" 0 $?
 vm 'test -f ~/jb-selftest/analysis/blob' </dev/null; check "analysis cache under its limit is kept" 0 $?
 vm "env JEEVES_BUILD_ANALYSIS_CACHE_MAX_KB=16 ${TIDYJB#env } --no-sync -- true" </dev/null >/dev/null 2>&1
 vm 'test ! -e ~/jb-selftest/analysis' </dev/null; check "analysis cache over its limit is removed" 0 $?
+# Under a lock of its own and naming no directory, a call leaves the default
+# analysis cache alone (a made-up HOME stands in for the builder's).
+vm 'mkdir -p ~/jb-selftest/home/.dartServer/.analysis-driver && head -c 65536 /dev/zero > ~/jb-selftest/home/.dartServer/.analysis-driver/blob' </dev/null
+vm "env -u JEEVES_BUILD_ANALYSIS_CACHE JEEVES_BUILD_SCRATCH_DIR= JEEVES_BUILD_ANALYSIS_CACHE_MAX_KB=16 JEEVES_BUILD_TREE=\$HOME/jb-selftest/tree JEEVES_BUILD_LOCK=\$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=\$HOME/jb-selftest/stage HOME=\$HOME/jb-selftest/home \$HOME/jb-selftest/jeeves-build --no-sync -- true" </dev/null >/dev/null 2>&1; check "  (build under its own lock runs)" 0 $?
+vm 'test -f ~/jb-selftest/home/.dartServer/.analysis-driver/blob' </dev/null; check "another lock: default analysis cache is left alone" 0 $?
 
 # A process the command leaves in its own process group is stopped with it; one
 # that starts its own session (as the Gradle daemon does) lives on.
