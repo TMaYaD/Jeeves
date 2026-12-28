@@ -4,6 +4,7 @@
 /// is the store's own and the rows keep reading what is stored.
 library;
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,6 +75,21 @@ void main() {
     await location.dispose();
     await db.close();
   });
+
+  Future<void> seedArea(String id, String name) => db.into(db.tags).insert(
+        TagsCompanion(
+          id: Value(id),
+          name: Value(name),
+          type: const Value(habitAreaTagType),
+          userId: const Value('local'),
+        ),
+      );
+
+  /// What the Area picker reads.
+  Finder areaReads(String name) => find.descendant(
+        of: find.byKey(const Key('habit_area_picker')),
+        matching: find.text(name),
+      );
 
   /// Opens the saved Habit's detail and runs [body] against it.
   Future<void> withDetail(
@@ -173,6 +189,80 @@ void main() {
 
       await _tapKey(tester, 'habit_row_repeat');
       await _tapKey(tester, 'habit_sheet_cancel');
+
+      expect(find.textContaining("Couldn't save"), findsNothing);
+    });
+  });
+
+  testWidgets('an Area that does not save is reported', (tester) async {
+    await seedArea('area-home', 'Home');
+    await seedArea('area-work', 'Work');
+    await db.habitDao.setArea(
+      habitId: habitId,
+      userId: 'local',
+      areaTagId: 'area-home',
+    );
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_tags');
+
+      await _tapKey(tester, 'habit_area_picker');
+      await _tap(tester, find.text('Work'));
+
+      expect(_failedSave('Area'), findsOneWidget);
+      expect(areaReads('Home'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a new Area that cannot be created is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON tags');
+
+      await _tapKey(tester, 'habit_area_picker');
+      await _tap(tester, find.text('New Area'));
+      await tester.enterText(find.byType(TextField).last, 'Garden');
+      await _settle(tester);
+      await _tap(tester, find.text('Create'));
+
+      expect(_failedSave('Area'), findsOneWidget);
+      expect(areaReads('Garden'), findsNothing);
+    });
+  });
+
+  testWidgets('an energy level that does not save is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await _tapKey(tester, 'habit_row_energy');
+      await _tap(tester, find.text('High'));
+
+      expect(_failedSave('energy level'), findsOneWidget);
+      expect(_rowValue(tester, 'habit_row_energy'), 'Not set');
+    });
+  });
+
+  testWidgets('a time estimate that does not save is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await _tapKey(tester, 'habit_row_estimate');
+      await _tapKey(tester, 'estimate_sheet_more');
+      await _tapKey(tester, 'estimate_sheet_save');
+
+      expect(_failedSave('time estimate'), findsOneWidget);
+      // The sheet has closed, so the message is not hidden behind it.
+      expect(find.byKey(const Key('estimate_sheet_save')), findsNothing);
+      expect(_rowValue(tester, 'habit_row_estimate'), 'Not set');
+    });
+  });
+
+  testWidgets('an estimate saved without being moved reports nothing', (
+    tester,
+  ) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await _tapKey(tester, 'habit_row_estimate');
+      await _tapKey(tester, 'estimate_sheet_save');
 
       expect(find.textContaining("Couldn't save"), findsNothing);
     });

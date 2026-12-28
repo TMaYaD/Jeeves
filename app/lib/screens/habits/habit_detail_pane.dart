@@ -616,6 +616,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             currentTag: area,
             onAssign: (tag) => _setArea(habit, tag),
             onClear: () => _setArea(habit, null),
+            onCreateFailed: () => _reportFailedSave('Area'),
           ),
         ),
         _FieldRow(
@@ -734,7 +735,10 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       setState(() => _draft.area = tag);
       return;
     }
-    await _habitActions.setArea(habit.id, tag?.id);
+    await _saveOrReport(
+      'Area',
+      () => _habitActions.setArea(habit.id, tag?.id),
+    );
   }
 
   void _editLabels(Habit? habit) {
@@ -852,7 +856,10 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       setState(() => _draft.energyLevel = level);
       return;
     }
-    await _habitActions.setEnergy(habit.id, level);
+    await _saveOrReport(
+      'energy level',
+      () => _habitActions.setEnergy(habit.id, level),
+    );
   }
 
   Future<void> _setEstimate(Habit? habit, int? minutes) async {
@@ -860,7 +867,10 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       setState(() => _draft.estimateMinutes = minutes);
       return;
     }
-    await _habitActions.setEstimate(habit.id, minutes);
+    await _saveOrReport(
+      'time estimate',
+      () => _habitActions.setEstimate(habit.id, minutes),
+    );
   }
 
   // --- pause / archive --------------------------------------------------------
