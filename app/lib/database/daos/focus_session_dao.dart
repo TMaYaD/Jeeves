@@ -978,9 +978,15 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
 
   /// Atomically records per-task dispositions and closes [sessionId].
   ///
-  /// [dispositions] maps task IDs to 'rollover' | 'leave' | 'maybe'.
-  /// Done tasks (those with doneAt != null) must not appear in this map —
-  /// the caller is responsible for filtering them out.
+  /// [dispositions] holds the user's own choices: task IDs to
+  /// 'rollover' | 'leave' | 'maybe'. They are written as given, over a value
+  /// already on the row. Done tasks (those with doneAt != null) must not
+  /// appear in this map — the caller is responsible for filtering them out.
+  ///
+  /// [impliedDispositions] maps task IDs to the values the caller derived from
+  /// Settlements. One is used only for an Outcome on the Review surface that is
+  /// not completed and has no Disposition once the user's choices are written,
+  /// so it never replaces a value already on the row.
   ///
   /// [deferredTimes] maps task IDs to a time chosen for that Outcome's
   /// current Action, held in memory until now (issue #1235). The time is
@@ -995,9 +1001,9 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// [offPlanLoggedMinutes] maps Outcome IDs to the minutes the user stated
   /// they spent on an Outcome that is not on the Plan (issue #1349). Each
   /// entry becomes one closed stint on that Outcome's current Action,
-  /// attributed to this session, with a 'leave' Disposition — the Outcome was
-  /// never planned and stays off the Plan. An Outcome already on the Review
-  /// surface keeps the Disposition the ritual decided for it.
+  /// attributed to this session. The Outcome was never planned and stays off
+  /// the Plan. Its Disposition is the one already decided for it, else the
+  /// implied one, else 'leave'.
   ///
   /// A stint that cannot be written throws [ManualTimeLogRefused]: the
   /// Outcome has no Action and none can be minted for it, so the minutes the
@@ -1030,12 +1036,12 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///   [focus_session_tasks], off-Plan engaged Outcomes to
   ///   [focus_session_dispositions]. The Plan never auto-grows from
   ///   an off-Plan disposition (ADR-0002).
-  /// - An off-Plan Outcome on the Review surface that the review said nothing
-  ///   about — a stint that arrived through sync while the ritual was open —
-  ///   leaves with a 'leave' Disposition, written in the same transaction.
-  /// - A Plan member that the review said nothing about — a Plan entry another
-  ///   device added while the ritual was open — leaves with a 'leave'
-  ///   Disposition on its own Plan row, written in the same transaction.
+  /// - A non-completed Outcome on the Review surface with no Disposition —
+  ///   neither chosen by the user nor already on its row, for example one that
+  ///   arrived through sync while the ritual was open — leaves with its implied
+  ///   Disposition, or 'leave' when none is implied, written in the same
+  ///   transaction: on its own Plan row for a Plan member, in
+  ///   [focus_session_dispositions] otherwise.
   /// - An Outcome deferred to a time ends on Next: one that was on
   ///   Someday/Maybe has its intent updated to 'next' on [todos].
   /// - A deferred time is written on the Outcome's current Action, when the
@@ -1062,6 +1068,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   Future<ReviewCloseResult> reviewAndCloseSession({
     required String sessionId,
     required Map<String, String> dispositions,
+    Map<String, String> impliedDispositions = const {},
     Map<String, DeferredActionTime> deferredTimes = const {},
     Map<String, int> loggedMinutes = const {},
     Map<String, int> offPlanLoggedMinutes = const {},
@@ -1167,10 +1174,6 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         }
       }
 
-      // Off-Plan Outcomes that got a Disposition in this close; the sweep
-      // below gives one to every other off-Plan Outcome on the surface.
-      final offPlanDispositionTaskIds = <String>{};
-
       // Persist dispositions to the correct home (Review-surface members only).
       for (final entry in dispositions.entries) {
         if (!surfaceTaskIds.contains(entry.key)) continue;
@@ -1190,7 +1193,6 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
             taskId: entry.key,
             disposition: entry.value,
           );
-          offPlanDispositionTaskIds.add(entry.key);
         }
       }
 
@@ -1400,48 +1402,32 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         }
         wroteOffPlanTime = true;
         if (manual.wroteAction) wroteOffPlanAction = true;
-        // The Disposition this Outcome leaves the session with.
-        //
-        // The review's own Disposition for it stands — a choice the user
-        // made, or one the rule implied for a Settled Outcome — and was
-        // written above when the Outcome was already on the surface. An
-        // Outcome the review said nothing about is 'leave': it was never
-        // planned, and a stint is not a Plan.
-        //
-        // Surface membership is not proof of a Disposition. An Outcome can
-        // join the surface after the review was taken — a stint that arrived
-        // through sync while the ritual was open — and carry none, and the
-        // stint written above has just put it on the surface.
-        final decided = dispositions[entry.key];
-        final decidedAbove =
-            decided != null && surfaceTaskIds.contains(entry.key);
-        if (!decidedAbove) {
+        // A choice for an Outcome that was not on the surface was not written
+        // above; the stint has just put it there, so the choice is written
+        // now. Every other case is left to the sweep below, which reads the
+        // surface with this stint on it.
+        final chosen = dispositions[entry.key];
+        if (chosen != null && !surfaceTaskIds.contains(entry.key)) {
           await _writeOffPlanDisposition(
             session: session,
             sessionId: sessionId,
             taskId: entry.key,
-            disposition: decided ?? 'leave',
+            disposition: chosen,
           );
-          offPlanDispositionTaskIds.add(entry.key);
         }
       }
 
       // Every non-completed Outcome on the Review surface leaves the session
-      // with a Disposition (CONTEXT.md § Disposition). The loops above cover
-      // the Outcomes the review decided and the ones the user typed time for;
-      // an off-Plan Outcome that joined the surface in between — a stint that
-      // arrived through sync while the ritual was open — is in neither, so it
-      // is read from the surface as it stands now and left with 'leave'. It
-      // was never planned, so it does not join the Plan (ADR-0002).
+      // with a Disposition (CONTEXT.md § Disposition). The loops above write
+      // the user's choices; every Outcome still undecided gets the value
+      // implied for it, or 'leave'. That includes one that joined the surface
+      // while the ritual was open — a Plan entry another device added (issue
+      // #1417), or a stint that arrived through sync. An off-Plan Outcome stays
+      // off the Plan (ADR-0002).
       //
-      // The Plan half of the same gap (issue #1417): a Plan member another
-      // device added while the ritual was open carries no Disposition either,
-      // because the review's map was built before it arrived. It leaves with
-      // 'leave' on its own Plan row, the same value the off-Plan half writes.
-      //
-      // Which Plan rows are undecided is read from the rows themselves, not
-      // from the map: a Disposition the review just wrote, and one another
-      // device wrote earlier, are both on the row, and neither is swept.
+      // Which Outcomes are undecided is read from the rows themselves, not from
+      // the map: a Disposition the review just wrote, and one another device
+      // wrote earlier, are both on the row, and neither is swept.
       final undecidedPlanRows = await (select(focusSessionTasks)
             ..where((fst) =>
                 fst.focusSessionId.equals(sessionId) &
@@ -1449,27 +1435,35 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
           .get();
       final undecidedPlanTaskIds =
           undecidedPlanRows.map((r) => r.taskId).toSet();
+      final decidedOffPlanRows = await (select(focusSessionDispositions)
+            ..where((d) =>
+                d.focusSessionId.equals(sessionId) &
+                d.disposition.isNotNull()))
+          .get();
+      final decidedOffPlanTaskIds =
+          decidedOffPlanRows.map((r) => r.taskId).toSet();
 
       final closingSurface = await getReviewSurface(sessionId);
       for (final outcome in closingSurface) {
         // A completed Outcome needs no Disposition (CONTEXT.md § Disposition).
         if (outcome.doneAt != null) continue;
+        final disposition = impliedDispositions[outcome.id] ?? 'leave';
         if (planTaskIds.contains(outcome.id)) {
           if (undecidedPlanTaskIds.contains(outcome.id)) {
             await _writePlanDisposition(
               sessionId: sessionId,
               taskId: outcome.id,
-              disposition: 'leave',
+              disposition: disposition,
             );
           }
           continue;
         }
-        if (offPlanDispositionTaskIds.contains(outcome.id)) continue;
+        if (decidedOffPlanTaskIds.contains(outcome.id)) continue;
         await _writeOffPlanDisposition(
           session: session,
           sessionId: sessionId,
           taskId: outcome.id,
-          disposition: 'leave',
+          disposition: disposition,
         );
       }
 
