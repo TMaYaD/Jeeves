@@ -109,7 +109,8 @@ class _OutcomeSuggestionRowState extends ConsumerState<OutcomeSuggestionRow> {
   /// something the user typed.
   Widget _frame(BuildContext context, {required Widget child}) => Container(
     key: const Key('outcome_suggestion'),
-    constraints: const BoxConstraints(minHeight: 64),
+    constraints: BoxConstraints(minHeight: _reservedHeight(context)),
+    alignment: Alignment.centerLeft,
     margin: const EdgeInsets.only(top: 8),
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
@@ -118,6 +119,34 @@ class _OutcomeSuggestionRowState extends ConsumerState<OutcomeSuggestionRow> {
     ),
     child: child,
   );
+
+  /// The height the frame holds in every phase: its own padding, the label and
+  /// two lines of the suggestion, which is what the usual answer takes beside
+  /// the buttons on a phone.
+  ///
+  /// A minimum of one line was not enough: a suggestion that wraps made the
+  /// frame taller on arrival and moved the fields below it. An answer longer
+  /// than this, or a label that wraps at a large text size, still grows the
+  /// frame — the suggestion is never cut short to hold a height.
+  double _reservedHeight(BuildContext context) {
+    final theme = Theme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    double lineHeight(TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: 'Ag', style: style),
+        textScaler: scaler,
+        textDirection: direction,
+      )..layout();
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    return 16 +
+        lineHeight(theme.textTheme.labelMedium) +
+        2 * lineHeight(theme.textTheme.bodyMedium);
+  }
 
   Widget _offered(BuildContext context, String text) {
     final theme = Theme.of(context);

@@ -38,6 +38,7 @@ import 'package:jeeves/widgets/context_tag_picker.dart';
 import 'package:jeeves/widgets/filing_report.dart';
 import 'package:jeeves/widgets/meta_chip.dart' show formatDueDateLabel;
 import 'package:jeeves/widgets/next_action_dialog.dart';
+import 'package:jeeves/widgets/outcome_suggestion_row.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 import 'package:jeeves/widgets/project_picker.dart';
@@ -3454,6 +3455,68 @@ void main() {
 
       expect(titleText(tester), suggestion,
           reason: 'the retained draft carries the accepted title');
+      expect(find.byKey(const Key('outcome_suggestion')), findsNothing,
+          reason: 'an accepted suggestion is not offered again');
+      expect(model.prompts, hasLength(1),
+          reason: 'the model is asked once');
+    });
+
+    testWidgets('an accepted suggestion is not offered again after scrolling',
+        (tester) async {
+      // A short window, so the row near the top of the card can be scrolled
+      // past the list's cache and built again on the way back.
+      tester.view.physicalSize = const Size(400, 320);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final capture = await _insertCapture(db, id: 'x', title: 'call dentist');
+      final model = FakeOnDeviceModel(answer: suggestion);
+
+      await tester.pumpWidget(
+        _captureHarness(db, capture: capture, model: model),
+      );
+      await _pumpFrames(tester, frames: 5);
+      await tester.runAsync(() => pumpEventQueue());
+
+      await tester.tap(find.byKey(const Key('outcome_suggestion_use')));
+      await _pumpFrames(tester, frames: 5);
+      // The person words the suggestion their own way before filing it.
+      await tester.enterText(
+        find.byKey(const Key('clarify_title')),
+        'Teeth cleaned',
+      );
+      await _pumpFrames(tester, frames: 5);
+
+      // The card's body is a ListView, so scrolling far enough drops the row
+      // and coming back builds a new one from what the card last built. A
+      // card that never told its row the field had moved on would offer the
+      // accepted suggestion a second time here.
+      //
+      // A row that is merely off screen still lives in the list's cache, so
+      // it is looked for offstage too: only past the cache is it really gone.
+      final list = find.byType(Scrollable).first;
+      final row = find.byType(OutcomeSuggestionRow, skipOffstage: false);
+      for (var i = 0; i < 20 && row.evaluate().isNotEmpty; i++) {
+        await tester.drag(list, const Offset(0, -400));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(
+        row,
+        findsNothing,
+        reason: 'the row never left the list cache, so this proves nothing',
+      );
+
+      // Back far enough for the title field to be on screen again, which puts
+      // the row right under it back on screen too.
+      final title = find.byKey(const Key('clarify_title'));
+      for (var i = 0; i < 20 && title.evaluate().isEmpty; i++) {
+        await tester.drag(list, const Offset(0, 400));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await _pumpFrames(tester, frames: 5);
+
+      expect(row, findsOneWidget);
       expect(find.byKey(const Key('outcome_suggestion')), findsNothing,
           reason: 'an accepted suggestion is not offered again');
       expect(model.prompts, hasLength(1),

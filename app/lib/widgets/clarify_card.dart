@@ -689,6 +689,13 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     // Setting a controller does not fire `onChanged`, so the blank-title gate
     // and the routing buttons it opens are told here.
     _onTextChanged();
+    // One nonblank title replacing another leaves that gate as it was, so the
+    // card has not rebuilt and the suggestion row still holds the untouched
+    // state it was built with. The row reads that state from the build, and
+    // the body is a list: a row scrolled past its cache and back is built
+    // again from what the card last built, and would offer the accepted
+    // suggestion a second time. Rebuilding here is what tells it otherwise.
+    setState(() {});
     return true;
   }
 

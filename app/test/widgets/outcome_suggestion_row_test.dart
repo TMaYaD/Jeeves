@@ -142,6 +142,87 @@ void main() {
     expect(offered, thinking);
   });
 
+  testWidgets('a suggestion that wraps to two lines keeps the frame height',
+      (tester) async {
+    // On a phone the suggestion sits beside its two buttons, and the usual
+    // answer takes two lines there. The frame holds room for both while the
+    // model answers, so the fields below it stay where they were.
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    // The test font draws every glyph a full em wide, so this wraps to two
+    // lines at this width where the app's font wraps a longer answer.
+    model.answer = 'Teeth cleaned and checked';
+    final hold = Completer<void>();
+    model.holdAnswer = hold;
+    await mount(tester, await insertCapture(title: 'passport'));
+    await _settle(tester);
+    final thinking = tester
+        .getSize(find.byKey(const Key('outcome_suggestion')))
+        .height;
+
+    hold.complete();
+    await _settle(tester);
+    final offered = tester
+        .getSize(find.byKey(const Key('outcome_suggestion')))
+        .height;
+
+    final style = Theme.of(
+      tester.element(find.byType(OutcomeSuggestionRow)),
+    ).textTheme.bodyMedium;
+    final oneLine = TextPainter(
+      text: TextSpan(text: 'x', style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    addTearDown(oneLine.dispose);
+    expect(
+      tester.getSize(find.text('Teeth cleaned and checked')).height,
+      oneLine.height * 2,
+      reason: 'the premise: the answer takes two lines',
+    );
+    expect(offered, thinking);
+  });
+
+  testWidgets('a long suggestion is shown whole, not cut short',
+      (tester) async {
+    // The clean-up takes an answer of up to 120 characters, which beside the
+    // buttons on a narrow phone wraps to several lines. The frame grows to
+    // hold all of it: a suggestion nobody can read is one nobody can accept.
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const long =
+        'Teeth cleaned and checked for the year, with the appointment booked '
+        'and the old filling replaced by my dentist';
+    expect(long.length, lessThanOrEqualTo(120),
+        reason: 'the clean-up takes an answer this long');
+    model.answer = long;
+    final hold = Completer<void>();
+    model.holdAnswer = hold;
+    await mount(tester, await insertCapture());
+    await _settle(tester);
+    final thinking = tester
+        .getSize(find.byKey(const Key('outcome_suggestion')))
+        .height;
+
+    hold.complete();
+    await _settle(tester);
+
+    expect(find.text(long), findsOneWidget);
+    final text = tester.widget<Text>(find.text(long));
+    expect(text.maxLines, isNull, reason: 'the suggestion is never cut short');
+    expect(text.overflow, isNull, reason: 'the suggestion is never cut short');
+    final offered = tester
+        .getSize(find.byKey(const Key('outcome_suggestion')))
+        .height;
+    expect(offered, greaterThan(thinking),
+        reason: 'the frame grows for a long answer instead of clipping it');
+  });
+
   testWidgets('Use puts the text in the field and takes the row away',
       (tester) async {
     await mount(tester, await insertCapture());
