@@ -92,8 +92,10 @@ sent, so a repeat build of a branch finds its caches warm instead of
 regenerating another branch's code (a cold APK build is many times slower than a
 warm one). A source unlike every copy gets a new copy cloned from the nearest.
 The least recently used copy is removed when the pool is full, when a copy has
-been idle for 14 days, or when the disk has under 15 GB free. Callers never name
-a copy. The command runs in that copy's `app/` through a login shell, and the
+been idle for 14 days, or when the disk has under 15 GB free. If a clone would
+still not fit with 4 GB to spare, the nearest copy is reused instead: the build
+runs, and that copy's warm output now belongs to the new source. Callers never
+name a copy. The command runs in that copy's `app/` through a login shell, and the
 build stops if the caller's SSH session ends, so an abandoned build cannot hold
 the machine.
 
@@ -106,6 +108,13 @@ nothing changed. That stays warm: the sync compares file contents, so unchanged
 files keep their mtimes, and `.git`, `build/`, `.dart_tool/` and `.gradle/` are
 never deleted; the only cost is sending the tar stream. Use `--no-sync` only
 when you know nobody else uses the machine.
+
+To keep the disk from filling with leftovers, each call also removes the
+connecting user's entries in `/tmp` older than two days, and the Dart analysis
+cache once it passes 3 GB (the next analysis rebuilds it). Gradle caches are
+never touched. When the command ends, processes still in its process group are
+killed, so a stray test process cannot linger; daemons that start their own
+session (Gradle, Kotlin) stay warm.
 
 Exit codes: the command's own; `64` usage; `65` not a Jeeves tree; `75` lock
 wait timed out (nothing ran — retry); `124` the build ran past its time limit
