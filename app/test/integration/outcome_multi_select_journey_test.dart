@@ -601,6 +601,124 @@ void main() {
     });
   });
 
+  group('bulk Waiting For over Outcomes that carry follow-up dates', () {
+    // Future days: a follow-up date still to come keeps an Outcome off Next,
+    // so these journeys start on Waiting For.
+    final today = DateTime.now();
+    final sooner = DateTime(today.year, today.month, today.day + 10);
+    final later = DateTime(today.year, today.month, today.day + 20);
+
+    /// Makes [id] wait on Sam, with a current Action carrying [date] — or, for
+    /// a null [date], with no Action at all.
+    Future<void> seedWait(String id, DateTime? date) async {
+      await db.tagDao.assignTag(id, 'sam', 'local');
+      if (date == null) return;
+      await seedCurrentAction(db, outcomeId: id, text: id, userId: 'local');
+      await db.actionDao
+          .setTimeContext('action-$id', TimeContext.create(fromDate: date));
+    }
+
+    Future<DateTime?> followUpOf(WidgetTester tester, String id) async {
+      final action =
+          await _real(tester, () => db.actionDao.getCurrentAction(id));
+      return TimeContext.tryParse(action?.timeContext)?.fromDate;
+    }
+
+    Future<void> openSheet(WidgetTester tester, List<String> ids) async {
+      await pumpApp(tester, start: '/waiting-for');
+      await tester.longPress(find.text('Outcome ${ids.first}'));
+      await _settle(tester);
+      for (final id in ids.skip(1)) {
+        await tester.tap(find.text('Outcome $id'));
+        await _settle(tester);
+      }
+      await tester.tap(find.text('Status'));
+      await _settle(tester);
+      // The screen behind says 'Waiting For' and 'Sam' too.
+      await tester.tap(find.widgetWithText(ListTile, 'Waiting For'));
+      await _settle(tester);
+    }
+
+    Finder onFollowUpRow(String label) => find.descendant(
+        of: find.byKey(const Key('follow-up-from')),
+        matching: find.text(label));
+
+    Future<void> confirmWithSam(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Sam'));
+      await _settle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await _settle(tester);
+    }
+
+    testWidgets('one Outcome with a date shows it', (tester) async {
+      await seedWait('o1', sooner);
+      await openSheet(tester, ['o1']);
+
+      final localizations = MaterialLocalizations.of(
+          tester.element(find.byKey(const Key('follow-up-from'))));
+      expect(
+          onFollowUpRow(
+              'Follow up from ${localizations.formatShortMonthDay(sooner)}'),
+          findsOneWidget);
+    });
+
+    testWidgets('different dates are said to differ and are left alone',
+        (tester) async {
+      await seedWait('o1', sooner);
+      await seedWait('o2', later);
+      await openSheet(tester, ['o1', 'o2']);
+
+      expect(onFollowUpRow('Follow-up dates differ'), findsOneWidget);
+      await confirmWithSam(tester);
+
+      expect(await followUpOf(tester, 'o1'), sooner);
+      expect(await followUpOf(tester, 'o2'), later);
+      expect(find.textContaining('selected'), findsNothing);
+    });
+
+    testWidgets('clearing removes every date and mints no Action',
+        (tester) async {
+      await seedWait('o1', sooner);
+      await seedWait('o2', later);
+      await seedWait('o3', null);
+      await openSheet(tester, ['o1', 'o2', 'o3']);
+
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await _settle(tester);
+      await confirmWithSam(tester);
+
+      expect(await followUpOf(tester, 'o1'), isNull);
+      expect(await followUpOf(tester, 'o2'), isNull);
+      expect(await _real(tester, () => db.actionDao.getCurrentAction('o3')),
+          isNull);
+    });
+
+    testWidgets('a date changed while the sheet is open refuses the clear',
+        (tester) async {
+      await seedWait('o1', sooner);
+      await seedWait('o2', sooner);
+      await openSheet(tester, ['o1', 'o2']);
+
+      // A sync write from another device lands behind the open sheet.
+      await _real(
+          tester,
+          () => db.actionDao.setTimeContext(
+              'action-o2', TimeContext.create(fromDate: later)));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await _settle(tester);
+      await confirmWithSam(tester);
+
+      expect(
+          find.text('A follow-up date changed. Nothing was saved. '
+              'Choose again.'),
+          findsOneWidget);
+      expect(await followUpOf(tester, 'o1'), sooner);
+      expect(await followUpOf(tester, 'o2'), later);
+      expect(find.text('2 selected'), findsOneWidget);
+    });
+  });
+
   testWidgets('deselecting the last Outcome exits; back exits', (tester) async {
     await pumpApp(tester);
     await tester.longPress(find.text('Outcome o1'));

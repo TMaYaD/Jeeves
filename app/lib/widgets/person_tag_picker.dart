@@ -79,6 +79,7 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
   /// The named time windows [followUpNotice] is about, carried on a date the
   /// sheet hands back (see [FollowUpChange.replacesTimeWindowIds]).
   final Map<String, String> replacesTimeWindowIds;
+
   /// The Outcomes the sheet stands for do not share one follow-up date. Until
   /// the user picks a date or clears, the row says so and the result carries no
   /// change.
