@@ -62,7 +62,8 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
     this.initialFollowUpDate,
     this.followUpNotice,
     this.replacesTimeWindowIds = const {},
-  });
+    this.followUpDatesDiffer = false,
+  }) : assert(!followUpDatesDiffer || initialFollowUpDate == null);
 
   /// Shows the optional "Follow up from" date row. Waiting For routes ask for
   /// it through `showWaitingForPicker`, which every such route goes through.
@@ -78,6 +79,10 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
   /// The named time windows [followUpNotice] is about, carried on a date the
   /// sheet hands back (see [FollowUpChange.replacesTimeWindowIds]).
   final Map<String, String> replacesTimeWindowIds;
+  /// The Outcomes the sheet stands for do not share one follow-up date. Until
+  /// the user picks a date or clears, the row says so and the result carries no
+  /// change.
+  final bool followUpDatesDiffer;
 
   /// The Outcome to write person tags to. Null in selection-only mode.
   final String? todoId;
@@ -116,6 +121,15 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
 
   /// The follow-up date on the row; starts at [initialFollowUpDate].
   DateTime? _followUpDate;
+
+  /// True once the user has picked a date or cleared the row. Opening the date
+  /// picker and cancelling does not count.
+  bool _followUpTouched = false;
+
+  /// True while the row stands for dates that differ and nothing has been
+  /// chosen over them.
+  bool get _showsDifferingDates =>
+      widget.followUpDatesDiffer && !_followUpTouched;
 
   @override
   void initState() {
@@ -196,10 +210,12 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
 
   Widget _followUpRow(BuildContext context) {
     final date = _followUpDate;
-    final label = date == null
-        ? 'Follow up from…'
-        : 'Follow up from '
-            '${MaterialLocalizations.of(context).formatShortMonthDay(date)}';
+    final label = _showsDifferingDates
+        ? 'Follow-up dates differ'
+        : date == null
+            ? 'Follow up from…'
+            : 'Follow up from '
+                '${MaterialLocalizations.of(context).formatShortMonthDay(date)}';
     return Row(
       children: [
         TextButton.icon(
@@ -208,13 +224,12 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
           icon: const Icon(Icons.event, size: 18),
           label: Text(label),
         ),
-        if (date != null)
+        if (date != null || _showsDifferingDates)
           IconButton(
             key: const Key('follow-up-clear'),
             tooltip: 'Clear follow-up date',
             icon: const Icon(Icons.close, size: 18),
-            onPressed:
-                _committing ? null : () => setState(() => _followUpDate = null),
+            onPressed: _committing ? null : () => _chooseFollowUpDate(null),
           ),
       ],
     );
@@ -227,18 +242,25 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
       initialDay: _followUpDate,
     );
     if (picked != null && mounted) {
-      setState(() => _followUpDate = picked);
+      _chooseFollowUpDate(picked);
     }
   }
 
+  void _chooseFollowUpDate(DateTime? date) => setState(() {
+        _followUpDate = date;
+        _followUpTouched = true;
+      });
+
   /// The follow-up change to hand back: null unless the row was offered and the
-  /// date now differs from the one the sheet opened with.
+  /// date now differs from the one the sheet opened with — or, where the dates
+  /// differed, the user chose a date or cleared them.
   FollowUpChange? _followUpChange() {
-    if (!widget.offerFollowUp) return null;
+    if (!widget.offerFollowUp || _showsDifferingDates) return null;
     final initial = widget.initialFollowUpDate;
     final initialDay =
         initial == null ? null : DateTime(initial.year, initial.month, initial.day);
-    if (_followUpDate == initialDay) return null;
+    // Over dates that differ every choice is a change, "no date" included.
+    if (!widget.followUpDatesDiffer && _followUpDate == initialDay) return null;
     final date = _followUpDate;
     return date == null
         ? const FollowUpChange.remove()
@@ -584,6 +606,7 @@ Future<PersonPickerResult?> showPersonPicker(
   DateTime? initialFollowUpDate,
   String? followUpNotice,
   Map<String, String> replacesTimeWindowIds = const {},
+  bool followUpDatesDiffer = false,
 }) {
   return showModalBottomSheet<PersonPickerResult>(
     context: context,
@@ -598,6 +621,7 @@ Future<PersonPickerResult?> showPersonPicker(
       initialFollowUpDate: initialFollowUpDate,
       followUpNotice: followUpNotice,
       replacesTimeWindowIds: replacesTimeWindowIds,
+      followUpDatesDiffer: followUpDatesDiffer,
     ),
   );
 }
