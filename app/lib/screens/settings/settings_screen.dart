@@ -675,9 +675,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   /// Turn the vault on, or off.
   ///
-  /// Turning it on asks the person for a folder (the system picker on Android);
-  /// turning it off only stops this device syncing through it — the folder and
-  /// everything in it are left exactly where they are.
+  /// Turning it on asks the person for a folder; turning it off only stops
+  /// this device syncing through it — the folder and everything in it are left
+  /// exactly where they are.
   Future<void> _toggleVault(
     BuildContext context,
     WidgetRef ref, {
@@ -708,7 +708,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       VaultTurnOutcome.changed => null,
       VaultTurnOutcome.cancelled => null,
       VaultTurnOutcome.pickerFailed =>
-        'The folder picker could not be opened. Try again.',
+        'The folder could not be chosen. Try again.',
       VaultTurnOutcome.notPersisted =>
         'The folder setting could not be saved. Try again.',
     };

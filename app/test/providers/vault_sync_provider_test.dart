@@ -12,8 +12,12 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,8 +26,10 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
+import 'package:jeeves/sync/mac_folder_access.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/vault/vault_folder.dart';
+import 'package:jeeves/sync/vault/vault_folder_factory.dart';
 
 import '../test_helpers.dart';
 
@@ -56,7 +62,11 @@ void main() {
       databaseProvider.overrideWith((ref) => db),
       syncDatabaseProvider.overrideWith((ref) async => syncDb),
       vaultFolderSettingProvider.overrideWithValue(setting),
-      vaultFolderFactoryProvider.overrideWithValue((reference) => folder),
+      // A folder picked on the Mac is the real one, over a real directory.
+      vaultFolderFactoryProvider.overrideWithValue((reference) =>
+          reference.startsWith(macFolderScheme)
+              ? openVaultFolder(reference)
+              : folder),
     ]);
     db = GtdDatabase(
       NativeDatabase.memory(),
@@ -91,6 +101,65 @@ void main() {
     });
     await tester.pump();
   }
+
+  group('the folder picker', () {
+    test('there is one on Android and macOS, and not on Linux or Windows', () {
+      try {
+        for (final (platform, available) in [
+          (TargetPlatform.android, true),
+          (TargetPlatform.macOS, true),
+          (TargetPlatform.linux, false),
+          (TargetPlatform.windows, false),
+        ]) {
+          debugDefaultTargetPlatformOverride = platform;
+          expect(vaultFolderPickerAvailable(), available, reason: '$platform');
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    test('a folder picked on the Mac gets the pages', () async {
+      final root = await Directory.systemTemp.createTemp('vault_on_the_mac');
+      addTearDown(() => root.delete(recursive: true));
+      final systemPicker = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = _FakeFolderDialog(root);
+      addTearDown(() => FilePickerPlatform.instance = systemPicker);
+      const channel = MethodChannel('jeeves/mac_folder');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method == 'createBookmark'
+              ? {'path': root.path, 'bookmark': Uint8List.fromList([1])}
+              : null);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      setting.reference = null;
+      await db.todoDao.insertOutcome(
+        id: 'outcome-1',
+        title: 'Ship the vault',
+        userId: _userId,
+      );
+      await settle();
+
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        expect(await container.read(vaultControllerProvider).turnOn(),
+            VaultTurnOutcome.changed);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+      expect(setting.reference, startsWith(macFolderScheme));
+      expect(await container.read(vaultPluginProvider.future), isNotNull);
+
+      final pages = Directory('${root.path}/Outcomes')
+          .listSync()
+          .whereType<File>()
+          .map((file) => file.readAsStringSync());
+      expect(pages, [contains('Ship the vault')]);
+    });
+  });
 
   group('the vault runs where the op log does not', () {
     test('a device that has not enrolled runs the vault', () async {
@@ -274,6 +343,23 @@ Future<void> _settleUntil(WidgetTester tester, bool Function() done) async {
   fail('the vault did not settle in time');
 }
 
+
+/// The system's folder dialog, answering with [chosen].
+class _FakeFolderDialog extends FilePickerPlatform {
+  _FakeFolderDialog(this.chosen);
+
+  final Directory chosen;
+
+  @override
+  Future<Uri?> pickDirectory({
+    String? dialogTitle,
+    String? initialDirectory,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async => chosen.uri;
+}
 
 /// The vault's folder setting, in a test's hands.
 class _FakeSetting implements VaultFolderSetting {

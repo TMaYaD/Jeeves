@@ -130,7 +130,7 @@ void main() {
       await tester.tap(find.byKey(const Key('vault_folder_tile')));
       await tester.pumpAndSettle();
 
-      expect(find.text('The folder picker could not be opened. Try again.'),
+      expect(find.text('The folder could not be chosen. Try again.'),
           findsOneWidget);
       expect(find.text('Stop syncing through this folder'), findsNothing);
     });
