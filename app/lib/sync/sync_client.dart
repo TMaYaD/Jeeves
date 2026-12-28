@@ -783,11 +783,14 @@ class SyncClient {
   /// would apply is a thrown [SyncRejection] here rather than an op every peer
   /// quarantines. It does not reconcile, the same as [capture]: a removal
   /// removes a link, and no domain row is left to duplicate.
+  ///
+  /// [isCancelled] is the one [capture] describes.
   Future<String> captureReassertedTombstone({
     required String collection,
     required String entityId,
     required Hlc tombstoneClock,
     Hlc? clock,
+    bool Function()? isCancelled,
   }) async {
     final opClock = clock ?? _implicitStampPast(tombstoneClock);
     if (!(tombstoneClock < opClock)) {
@@ -823,6 +826,7 @@ class SyncClient {
       opClass: opClassCompaction,
       payload: wireBytes,
       keyEpoch: await epochFloor(),
+      isCancelled: isCancelled,
     );
     final affected =
         await _reducer.apply(decoded, authorMemberIdHex: identity.memberIdHex);

@@ -526,6 +526,7 @@ class SyncLifecycle {
         gtdClient: gtdClient,
         preferencesClient: preferencesClient,
         completedAtUtcMs: marker.completedAtUtcMs,
+        deactivated: deactivated,
       );
       await _uploadUnsentCaptures(
           gtdClient: gtdClient, deactivated: deactivated);
@@ -569,6 +570,7 @@ class SyncLifecycle {
     required SyncClient gtdClient,
     required SyncClient preferencesClient,
     required int completedAtUtcMs,
+    required bool Function() deactivated,
   }) async {
     final host = _host;
     if (host == null) return;
@@ -581,8 +583,9 @@ class SyncLifecycle {
       gtdClient: gtdClient,
       preferencesClient: preferencesClient,
       userId: _stack.userId,
+      isCancelled: deactivated,
     );
-    if (report.authoredOpCount > 0) _scheduleOutboxFlush();
+    if (report.authoredOpCount > 0 && !deactivated()) _scheduleOutboxFlush();
   }
 
   /// Captures no op ever created, after this account's initial upload. Without
