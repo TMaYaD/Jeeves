@@ -21,6 +21,7 @@ import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/sync_health/sync_health_copy.dart';
 import 'package:jeeves/screens/sync_health/sync_health_screen.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
+import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/merge_strategy.dart';

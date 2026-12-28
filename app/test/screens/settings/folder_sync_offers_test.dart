@@ -20,6 +20,7 @@ import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
 import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:shared_preferences/shared_preferences.dart';
