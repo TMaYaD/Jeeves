@@ -250,24 +250,14 @@ class _StatusMenuSheet extends ConsumerWidget {
               ),
             ),
             const Divider(color: Color(0xFFF3F4F6)),
-            // Next — only shown when currently waiting
-            if (isWaiting)
+            // Next — only shown when currently waiting or in Someday/Maybe
+            if (isWaiting || isMaybe)
               ListTile(
                 leading: Icon(next.icon, color: next.color),
                 title: Text(next.label),
                 onTap: () async {
                   closeForOtherTile();
-                  await notifier.clearAllPersonTags();
-                },
-              ),
-            // Next — only shown when currently in Someday/Maybe
-            if (isMaybe)
-              ListTile(
-                leading: Icon(next.icon, color: next.color),
-                title: Text(next.label),
-                onTap: () async {
-                  closeForOtherTile();
-                  await notifier.routeTo(RoutingKind.nextAction);
+                  await notifier.routeToNextAction();
                 },
               ),
             // Waiting For >

@@ -785,6 +785,61 @@ void main() {
       expect(await db.todoDao.getPersonTagIdsForTodo('wf9'), isEmpty);
     });
     // -------------------------------------------------------------------------
+    // Next Action from the status menu (#1567): one tile, and one tap leaves
+    // the Outcome on Next with nobody left to wait on.
+    // -------------------------------------------------------------------------
+
+    /// Assigns Alice to [todo] in the store, opens the status menu, taps its
+    /// one Next Action tile and expects the Outcome on Next with no People.
+    Future<void> tapOnlyNextAction(WidgetTester tester, Todo todo) async {
+      // A phone-height window: the five-tile menu of a Waiting For Outcome
+      // does not fit the default 800x600 one.
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final alice = await seedAlice();
+      await db.tagDao.assignTag(todo.id, alice.id, _userId);
+      final (widget, router) = _buildScreen(db, todo.id,
+          initialTodo: todo, initialTags: [alice]);
+      await _showTaskDetail(tester, widget, router, todo.id);
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      final nextAction = find.widgetWithText(ListTile, 'Next Action');
+      expect(nextAction, findsOneWidget);
+
+      await tester.tap(nextAction);
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final routed = (await db.todoDao.getTodo(todo.id))!;
+      expect(routed.intent, 'next');
+      expect(routed.doneAt, isNull);
+      expect(await db.todoDao.getPersonTagIdsForTodo(todo.id), isEmpty);
+    }
+
+    testWidgets(
+        'Someday with a Person → one Next Action tile puts the Outcome on Next',
+        (tester) async {
+      final todo = await _insertAt(db, id: 'na1', intent: 'maybe');
+      await tapOnlyNextAction(tester, todo);
+    });
+
+    testWidgets('Waiting For → Next Action puts the Outcome on Next',
+        (tester) async {
+      final todo = await _insertAt(db, id: 'na2');
+      await tapOnlyNextAction(tester, todo);
+    });
+
+    testWidgets('Done with a Person → Next Action brings it back to Next',
+        (tester) async {
+      await _insertAt(db, id: 'na3');
+      await db.todoDao.markDone('na3');
+      final todo = (await db.todoDao.getTodo('na3'))!;
+      await tapOnlyNextAction(tester, todo);
+    });
+
+    // -------------------------------------------------------------------------
     // Ad-hoc engagement (issue #180, D1): the task detail screen carries a
     // "Start focus" affordance that works without an open FocusSession —
     // engagement is independent of FocusSession (ADR-0005); the TimeLog is

@@ -1096,7 +1096,7 @@ void main() {
       await notifier.setPersonTags({alice, bob});
       capture.clear();
 
-      expect(await notifier.clearAllPersonTags(), isTrue);
+      expect(await notifier.routeToNextAction(), isTrue);
 
       final junctions = capture.forCollection(todoTagsCollection);
       expect(junctions, hasLength(2));
@@ -1188,7 +1188,7 @@ void main() {
 
       await expectLater(
         db.capturing(() async {
-          await notifier.clearAllPersonTags();
+          await notifier.routeToNextAction();
           throw StateError('rolled back after the clear');
         }),
         throwsStateError,
@@ -1197,6 +1197,24 @@ void main() {
       expect(await db.select(db.todoTags).get(), hasLength(2));
       expect(capture.recorded, isEmpty,
           reason: 'the tombstones cannot escape the clear\'s transaction');
+    });
+
+    test('a failed link removal leaves the Outcome unrouted', () async {
+      final id = await seedOutcome();
+      final alice = await db.tagDao.createPersonTag('Alice', _userId);
+      final notifier = notifierFor(id);
+      await notifier.setPersonTags({alice});
+      await notifier.routeTo(RoutingKind.maybe);
+      capture.clear();
+      await db.customStatement(
+          'CREATE TRIGGER todo_tags_delete_fails BEFORE DELETE ON todo_tags '
+          "BEGIN SELECT RAISE(ABORT, 'todo_tags is unwritable'); END");
+
+      await expectLater(notifier.routeToNextAction(), throwsA(anything));
+
+      expect((await db.todoDao.getTodo(id))!.intent, 'maybe');
+      expect(await db.select(db.todoTags).get(), hasLength(1));
+      expect(capture.recorded, isEmpty);
     });
   });
 
