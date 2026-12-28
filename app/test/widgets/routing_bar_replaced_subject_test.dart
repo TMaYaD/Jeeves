@@ -200,6 +200,10 @@ void main() {
     expect(other?.intent, 'maybe');
     expect(other?.lastClarifiedAt, isNull);
     expect(await currentActionOf('o2'), 'Other action');
+    expect(
+      (await db.actionDao.getCurrentAction('o2'))?.timeContext,
+      isNull,
+    );
     expect(await db.actionDao.getTerminatedActions('o2'), isEmpty);
     expect(await db.todoDao.getPersonTagIdsForTodo('o2'), {'bob'});
     expect(routed, isEmpty, reason: 'a report would advance the replacement');
@@ -312,6 +316,27 @@ void main() {
       );
 
       await tap(tester, find.text('Waiting For'));
+      shownTitle = second.title;
+      await replace(tester, subject, OutcomeSubject(second));
+      await pickAlice(tester);
+
+      expect(await currentActionOf('o1'), 'First');
+      await expectReplacementUntouched();
+    });
+
+    testWidgets('takes the title read at the tap when the bar is given '
+        'another Outcome before the picker opens', (tester) async {
+      var shownTitle = first.title;
+      final subject = await pumpReplaceable(
+        tester,
+        OutcomeSubject(first),
+        titleAsActionOnWaitingFor: true,
+        liveTitle: () async => shownTitle,
+      );
+
+      // No pump between the tap and the replacement: the bar is still reading
+      // from storage.
+      await tester.tap(find.text('Waiting For'));
       shownTitle = second.title;
       await replace(tester, subject, OutcomeSubject(second));
       await pickAlice(tester);

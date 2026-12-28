@@ -1488,6 +1488,19 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // picker is open.
     final subject = _frozen(widget.subject);
 
+    // Only the ClarifyCard asks for the title to stand in as the Action; it
+    // travels in the routing transaction so the two cannot diverge (#709). A
+    // Capture carries its mirror in the draft instead.
+    //
+    // Read before anything is awaited: [ProcessToHandlers.liveTitle] answers
+    // for whatever item the bar shows when it is called.
+    String? fallbackTitle;
+    if (widget.titleAsActionOnWaitingFor && subject is OutcomeSubject) {
+      final title = ((await widget.liveTitle?.call()) ?? subject.title).trim();
+      if (title.isNotEmpty) fallbackTitle = title;
+      if (!mounted) return;
+    }
+
     // A Capture's People come from its *current* hints, read from storage
     // rather than from the draft: removing a Person drops their hint, so a
     // draft that still names them would pre-select a Person the app has
@@ -1543,15 +1556,6 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     final existingFollowUp = followUpDateOf(currentAction);
     if (!mounted) return;
 
-    // Only the ClarifyCard asks for the title to stand in as the Action; it
-    // travels in the routing transaction so the two cannot diverge (#709). A
-    // Capture carries its mirror in the draft instead.
-    String? fallbackTitle;
-    if (widget.titleAsActionOnWaitingFor && subject is OutcomeSubject) {
-      final title = ((await widget.liveTitle?.call()) ?? subject.title).trim();
-      if (title.isNotEmpty) fallbackTitle = title;
-      if (!mounted) return;
-    }
     final picked = await showWaitingForPicker(
       context,
       currentPeople: assignedTags,
@@ -1564,7 +1568,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // transaction, so confirming into a row that vanished while the picker was
     // open writes nothing and does not notify.
     // Routing to waitingFor is intent-only unless the host opts into the
-    // title-as-action fallback below; the Action is otherwise on the
+    // title-as-action fallback above; the Action is otherwise on the
     // orthogonal "what's the action?" axis (the `nextActionDialog` modifier
     // edits an existing phrase).
     if (!await _commit(
