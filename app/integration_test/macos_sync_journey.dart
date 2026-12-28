@@ -139,6 +139,15 @@ Future<void> _expectOn(
 }
 
 Future<void> _found(WidgetTester tester) async {
+  // Before anything is written: this run creates an account and prints its
+  // recovery passphrase, and an app built for another server would do both there.
+  const serverOverride = String.fromEnvironment('JEEVES_API_URL');
+  if (_environment['CI'] != 'true' ||
+      serverOverride != 'http://localhost:8000') {
+    fail('This run creates an account and prints its recovery passphrase, so '
+        'it runs only in CI against the local server.');
+  }
+
   await tapWhenReady(tester, find.text('Start fresh'));
   await addCapture(tester, macCapture);
   await addCapture(tester, macClarifiedCapture);
@@ -159,12 +168,6 @@ Future<void> _found(WidgetTester tester) async {
   await waitFor(tester, passphrase);
   // Printed for the script, which hands it to the other devices. Only ever the
   // throwaway account's, on a CI runner's own server.
-  const serverOverride = String.fromEnvironment('JEEVES_API_URL');
-  if (_environment['CI'] != 'true' ||
-      serverOverride != 'http://localhost:8000') {
-    fail('This run prints a recovery passphrase, so it runs only in CI '
-        'against the local server.');
-  }
   await _say(
       'SYNC-RUN-PASSPHRASE ${tester.widget<SelectableText>(passphrase).data}');
   await tapKey(tester, 'enrolment_written_down_checkbox');
