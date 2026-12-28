@@ -697,8 +697,8 @@ void main() {
     });
 
     test(
-        'a done-Settled Outcome gets no Disposition in either home — '
-        'reviewAndCloseSession leaves that filter to its caller', () async {
+        'a done-Settled Outcome gets no Disposition in either home',
+        () async {
       final sessionId = await stageOneOfEach();
 
       final notifier = container.read(eveningShutdownProvider.notifier);
