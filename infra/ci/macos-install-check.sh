@@ -70,6 +70,13 @@ while IFS= read -r -d '' file; do
   esac
   program_count=$((program_count + 1))
 
+  # Where @executable_path points: beside the program of the bundle holding this
+  # file, which for the Share extension is its own, not the app's.
+  case "$file" in
+    *.appex/*) executable_dir="${file%.appex/*}.appex/Contents/MacOS" ;;
+    *) executable_dir="${installed_app}/Contents/MacOS" ;;
+  esac
+
   architectures="$(lipo -archs "$file")" || fail "Could not read ${file}."
   for architecture in x86_64 arm64; do
     case " ${architectures} " in
@@ -91,11 +98,13 @@ while IFS= read -r -d '' file; do
     is_portable "$library" ||
       fail "${file} loads ${library}, which another Mac does not have."
     case "$library" in
-      @rpath/*)
-        [ -e "${installed_app}/Contents/Frameworks/${library#@rpath/}" ] ||
-          fail "${file} loads ${library}, which is not in Contents/Frameworks."
-        ;;
+      @rpath/*) expected="${installed_app}/Contents/Frameworks/${library#@rpath/}" ;;
+      @loader_path/*) expected="$(dirname "$file")/${library#@loader_path/}" ;;
+      @executable_path/*) expected="${executable_dir}/${library#@executable_path/}" ;;
+      *) continue ;;
     esac
+    [ -e "$expected" ] ||
+      fail "${file} loads ${library}, which is not at ${expected}."
   done <<<"$libraries"
 done <"${work_dir}/files"
 [ "$program_count" -gt 0 ] || fail "No program found in ${installed_app}."
