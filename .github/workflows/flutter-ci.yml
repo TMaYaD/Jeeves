@@ -16,6 +16,7 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-dev-keychain-check.sh"
+      - "infra/ci/macos-dev-app-check.sh"
       - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
@@ -40,6 +41,7 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-dev-keychain-check.sh"
+      - "infra/ci/macos-dev-app-check.sh"
       - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
@@ -149,6 +151,7 @@ jobs:
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
               - 'infra/ci/macos-dev-keychain-check.sh'
+              - 'infra/ci/macos-dev-app-check.sh'
               - 'infra/ci/macos-sync-check.sh'
               - 'infra/ci/macos-sync-build-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
@@ -603,3 +606,13 @@ jobs:
       # The real Share service and the real extension, with Jeeves closed.
       - name: Check sharing into Jeeves
         run: ./infra/ci/macos-share-check.sh /Applications/Jeeves.app
+
+      # The build folder's debug app is a test build until it is built again.
+      - name: Build the development app
+        working-directory: app
+        run: flutter build macos --debug
+
+      - name: Check the development and release apps stay apart
+        run: >-
+          ./infra/ci/macos-dev-app-check.sh /Applications/Jeeves.app
+          "app/build/macos/Build/Products/Debug/Jeeves dev.app"
