@@ -128,6 +128,15 @@ enum _HoleDecision {
   contested,
 }
 
+/// A clock an op names: an entity's [field] at that clock or, with a null
+/// field, the entity's removal at it.
+typedef _NamedClock = ({
+  String collection,
+  String entityId,
+  String? field,
+  Hlc clock,
+});
+
 /// One logged op that writes to a particular entity — what a compaction pass needs
 /// to know about a candidate target without re-decoding it.
 ///
@@ -321,7 +330,7 @@ class SyncClient {
   DomainReconciler? reconciler;
 
   /// The app-owned sync host, when one exists. The rebuild consults it to carry
-  /// across merge state the log never held (writes made under the device node id).
+  /// across merge state no op names.
   SyncHostService? host;
 
   SyncTransport? _transport;
@@ -912,13 +921,7 @@ class SyncClient {
     return first?.capturedAt.millisecondsSinceEpoch;
   }
 
-  /// The removal this op carries, when it carries one.
-  ///
-  /// A removal the log carries is the replay's to decide: the op names the
-  /// clock of the removal it carries, and the verdict on that op — applied or
-  /// refused — settles whether the removal survives the rebuild. The question
-  /// is the same in both places: does this op carry a removal, and at which
-  /// clock?
+  /// The removal this op carries at a clock of its own, when it carries one.
   (String, String, Hlc)? _removalCarriedBy(OpPayload payload) {
     final removal = payload.tombstoneHlc;
     if (!payload.tombstone || removal == null) return null;
@@ -2323,12 +2326,13 @@ class SyncClient {
   /// devices — the exact failure `refusedReason` exists to prevent. Only
   /// `no_live_grant` is recomputed, because that is the verdict the fork changed.
   ///
-  /// **What the log never held is carried across**: the changes this device made
-  /// under its own node id, and a removal no op carries, are merged back after
-  /// the replay — or the projector would delete rows the user wrote, and a link
-  /// a removal hides would come back. A removal the op log *does* carry is not
-  /// carried across: the op names the clock of the removal it carries, so the
-  /// verdict on that op — applied or refused — settles it.
+  /// **What no op names is carried across**, whichever device stamped it: every
+  /// value and removal merge state held whose clock no logged or taken-upstream
+  /// op writes is merged back after the replay — or the projector would delete
+  /// rows the user has, and a link a removal hides would come back. Where an op
+  /// does name the clock, the verdict on that op — applied or refused — settles
+  /// it. Only the winning value is held, so what a refused op had overwritten
+  /// cannot be brought back.
   ///
   /// **Idempotent**: running it twice from the same winning chain is a no-op, so
   /// the recovery path can never oscillate. #555 inherits this entry point, since
@@ -2377,21 +2381,15 @@ class SyncClient {
         if (ownsCollection(entity.collection)) entity,
     };
 
-    // Merge state whose winning clock is this device's own node id was never an
-    // op: the log cannot rebuild it, and wiping it would make the projector delete
-    // rows the user wrote. Saved here, merged back after the replay.
-    final deviceStamped = [
-      for (final change in await host?.changesStampedByDevice() ?? const <Change>[])
-        if (ownsCollection(change.collection)) change,
-    ];
-    // A removal re-asserted at the clock of the link it removes carries the
-    // link's clock whole, so no op of this device's carries it and the log
-    // holds no op for it: the log cannot rebuild it, and wiping it would
-    // leave the link live again. The removal is carried across too.
-    final reassertedRemovals = [
-      for (final change
-          in await host?.reassertedRemovalChanges() ?? const <Change>[])
-        if (ownsCollection(change.collection)) change,
+    // What the log cannot rebuild: whatever no op names, whichever device
+    // stamped it — an import from the vault or a folder, a write not yet pulled
+    // back. Wiping it would make the projector delete rows the user has. Read
+    // here, and merged back after the replay.
+    final heldBefore = [
+      for (final change in await host?.allMergeState() ?? const <Change>[])
+        if (ownsCollection(change.collection) &&
+            !vaultOnlyCollections.contains(change.collection))
+          change,
     ];
 
     // Derived state only. The op log, the outbox, the applied control log and the
@@ -2411,10 +2409,9 @@ class SyncClient {
     await (_db.delete(_db.rowTombstones)..where((row) => owned(row.collection))).go();
 
     final view = await grantsView();
-    // The removals the op log carries: an op names the clock of the removal it
-    // carries, so the verdict on that op is what settles whether the removal
-    // survives the rebuild.
-    final removalsCarriedByOps = <(String, String, Hlc)>{};
+    // The clocks the op log names. The verdict on an op, applied or refused, is
+    // what settles whether the values and removal it names survive the rebuild.
+    final namedByOps = <_NamedClock>{};
     final affected = <AffectedEntity>{};
     for (final row in rows) {
       final OpHeader header;
@@ -2445,13 +2442,13 @@ class SyncClient {
         }
         // Bytes that no longer parse cannot be re-applied, and the row stays as
         // the evidence it is. Refusing to replay it is the fail-closed answer.
+        // It still names its clocks: what it wrote is not carried across.
+        _nameClocks(namedByOps, await _readUnjudged(row.envelope));
         continue;
       }
 
-      // The op names the clock of the removal it carries, whatever the verdict
-      // on the op turns out to be.
-      final removal = _removalCarriedBy(payload);
-      if (removal != null) removalsCarriedByOps.add(removal);
+      // Named whatever the verdict on the op turns out to be.
+      _nameClocks(namedByOps, payload);
 
       final refused = row.refusedReason;
       if (refused != null && refused != SyncRejectionReason.noLiveGrant.code) {
@@ -2529,16 +2526,13 @@ class SyncClient {
           ..orderBy([(row) => OrderingTerm(expression: row.seq)]))
         .get();
     for (final row in takenUpstream) {
+      _nameClocks(namedByOps, await _readUnjudged(row.envelope));
       affected.addAll(await _applyHeldChange(row));
     }
-    // A removal the op log carries is the replay's to decide: the op names the
-    // clock of the removal it carries, so the verdict on that op — applied or
-    // refused — settles whether the removal survives the rebuild. Carrying it
-    // across as well would let a refused op's removal outlive its refusal, and
-    // two devices could then disagree about the link.
+    // Carrying a named value across as well would let a refused op's change
+    // outlive its refusal, on this device only.
     final carriedAcrossRebuild = <Change>[
-      for (final change in [...deviceStamped, ...reassertedRemovals])
-        ?_carriedChange(change, removalsCarriedByOps),
+      for (final change in heldBefore) ?_unnamedPart(change, namedByOps),
     ];
     if (carriedAcrossRebuild.isNotEmpty) {
       await host!.restore(carriedAcrossRebuild);
@@ -2549,31 +2543,75 @@ class SyncClient {
     return affected..addAll(reducedBefore);
   }
 
-  /// The change a rebuild carries across, when the op log carries its removal.
-  ///
-  /// A removal the op log carries is the replay's to decide: the op names the
-  /// clock of the removal it carries, and the verdict on that op — applied or
-  /// refused — settles whether the removal survives the rebuild. Carrying such
-  /// a removal across as well would let a refused op's removal outlive its
-  /// refusal, and two devices would then disagree about the link it hides.
-  ///
-  /// Only the removal is the op's business, so a change that carries fields as
-  /// well travels on without it. Null when nothing is left to carry.
-  Change? _carriedChange(
-    Change change,
-    Set<(String, String, Hlc)> removalsCarriedByOps,
-  ) {
+  /// The payload of a logged or held [envelope], read without judging its
+  /// epoch, for the clocks it names. Null when the bytes cannot be read, for
+  /// want of a key or otherwise.
+  Future<OpPayload?> _readUnjudged(Uint8List envelope) async {
+    try {
+      final parts = splitEnvelope(envelope);
+      final header = OpHeader.parse(parts.header);
+      var body = parts.body;
+      if (header.suite == suiteAeadV1) {
+        final key = await workspaceKeys.keyFor(workspaceId, header.keyEpoch);
+        if (key == null) return null;
+        body = await openBody(
+          headerBytes: parts.header,
+          body: body,
+          workspaceKey: key,
+        );
+      }
+      return OpPayload.decode(parseBody(body));
+    } on SyncRejection {
+      return null;
+    }
+  }
+
+  /// Add every clock [payload] writes, a field's or its removal's, to [named].
+  void _nameClocks(Set<_NamedClock> named, OpPayload? payload) {
+    if (payload == null) return;
+    final change = payload.toChange();
+    final collection = change.collection;
+    final entityId = change.entityId;
+    for (final field in change.fields.entries) {
+      named.add((
+        collection: collection,
+        entityId: entityId,
+        field: field.key,
+        clock: field.value.hlc,
+      ));
+    }
     final tombstone = change.tombstone;
-    if (tombstone == null) return change;
-    final carriedByOp = removalsCarriedByOps
-        .contains((change.collection, change.entityId, tombstone));
-    if (!carriedByOp) return change;
-    if (change.fields.isEmpty) return null;
+    if (tombstone != null) {
+      named.add((
+        collection: collection,
+        entityId: entityId,
+        field: null,
+        clock: tombstone,
+      ));
+    }
+  }
+
+  /// What of [change] no op names, and so what a rebuild carries across. Null
+  /// when nothing is left.
+  Change? _unnamedPart(Change change, Set<_NamedClock> namedByOps) {
+    bool isNamed(String? field, Hlc clock) => namedByOps.contains((
+          collection: change.collection,
+          entityId: change.entityId,
+          field: field,
+          clock: clock,
+        ));
+    final fields = {
+      for (final field in change.fields.entries)
+        if (!isNamed(field.key, field.value.hlc)) field.key: field.value,
+    };
+    var tombstone = change.tombstone;
+    if (tombstone != null && isNamed(null, tombstone)) tombstone = null;
+    if (fields.isEmpty && tombstone == null) return null;
     return Change(
       collection: change.collection,
       entityId: change.entityId,
-      fields: change.fields,
-      stampedAt: change.stampedAt,
+      fields: fields,
+      tombstone: tombstone,
     );
   }
 

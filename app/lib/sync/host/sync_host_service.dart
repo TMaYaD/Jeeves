@@ -691,6 +691,47 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   Future<List<Change>> changesStampedByDevice() async => changesStampedBy(
       _deviceNodeId ?? (await readClockIdentity(_domain)).deviceNodeId);
 
+  /// Everything merge state holds, each value and removal at its own clock.
+  ///
+  /// The removal is the **stored** one, unlike [mergedEntity]'s: a rebuild puts
+  /// back what it wiped, and visibility is decided when it is read.
+  Future<List<Change>> allMergeState() async {
+    AffectedEntity entityOf(QueryRow row) => (
+          collection: row.read<String>('collection'),
+          entityId: row.read<String>('entity_id'),
+        );
+    Hlc clockOf(QueryRow row) => Hlc(row.read<int>('wall_ms'),
+        row.read<int>('counter'), row.read<String>('member_id_hex'));
+
+    final fields = <AffectedEntity, Map<String, ClockedValue>>{};
+    for (final row in await _sync.customSelect(
+      'SELECT f.collection, f.entity_id, f.field, f.value_json, '
+      'c.wall_ms, c.counter, c.member_id_hex '
+      'FROM reduced_fields f JOIN field_clocks c '
+      'ON c.collection = f.collection AND c.entity_id = f.entity_id '
+      'AND c.field = f.field',
+    ).get()) {
+      (fields[entityOf(row)] ??= {})[row.read<String>('field')] = ClockedValue(
+          jsonDecode(row.read<String>('value_json')), clockOf(row));
+    }
+    final tombstones = <AffectedEntity, Hlc>{
+      for (final row in await _sync
+          .customSelect('SELECT collection, entity_id, wall_ms, counter, '
+              'member_id_hex FROM row_tombstones')
+          .get())
+        entityOf(row): clockOf(row),
+    };
+    return [
+      for (final entity in {...fields.keys, ...tombstones.keys})
+        Change(
+          collection: entity.collection,
+          entityId: entity.entityId,
+          fields: fields[entity] ?? const {},
+          tombstone: tombstones[entity],
+        ),
+    ];
+  }
+
   /// The removals that no op of this device's carries, and that a rebuild from
   /// the op log would therefore lose.
   ///
