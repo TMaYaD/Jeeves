@@ -6,6 +6,14 @@ import Foundation
 /// (#1458). The folder is laid out like the app's own: `share_inbox` and
 /// `capture_attachments`.
 enum SharedItemsFolder {
+  /// A development build has a folder of its own, so it never takes what was
+  /// shared to the real Inbox (#1596). The entitlements name the same one.
+  #if JEEVES_DEV
+    private static let name = "loonyb.in.jeeves.dev.shared"
+  #else
+    private static let name = "loonyb.in.jeeves.shared"
+  #endif
+
   /// The folder, under the user's real home folder. Inside the sandbox
   /// `NSHomeDirectory()` is the program's own container instead.
   static func url() throws -> URL {
@@ -14,7 +22,7 @@ enum SharedItemsFolder {
     }
     return URL(fileURLWithPath: String(cString: home), isDirectory: true)
       .appendingPathComponent(
-        "Library/Application Support/loonyb.in.jeeves.shared", isDirectory: true)
+        "Library/Application Support/\(name)", isDirectory: true)
   }
 
   /// Makes `url` if it is not there, readable by the user alone. Either of the

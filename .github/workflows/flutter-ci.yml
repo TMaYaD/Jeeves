@@ -541,9 +541,8 @@ jobs:
             --predicate 'subsystem == "com.apple.usernotifications" OR process == "usernoted"' \
             | tail -n 200
 
-      # The real app over the real store, in this order. The script drives the
-      # release app's menus and quits it with a real ⌘Q, and the last step
-      # finds that what the first one left behind survived that. The runner is
+      # The development app over its own real store, in this order. A debug
+      # build is "Jeeves dev", apart from the release app (#1596). The runner is
       # thrown away afterwards, which is what makes its store safe to write to.
       - name: Use the app for the first time
         working-directory: app
@@ -555,19 +554,12 @@ jobs:
         working-directory: app
         run: flutter test integration_test/macos_keychain_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
 
-      - name: Check the menu bar, quitting and the sandbox
-        run: ./infra/ci/macos-app-check.sh /Applications/Jeeves.app
-
       - name: Open the app again
         working-directory: app
         run: flutter test integration_test/macos_relaunch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
 
       - name: Import and export through the macOS dialogs
         run: ./infra/ci/macos-file-dialogs-check.sh
-
-      # The real Share service and the real extension, with Jeeves closed.
-      - name: Check sharing into Jeeves
-        run: ./infra/ci/macos-share-check.sh /Applications/Jeeves.app
 
       # The real backend, over Postgres and Redis on the runner, and two devices
       # without a screen that sync through it.
@@ -586,9 +578,9 @@ jobs:
       # joins again, signs out, is notified and imports. A release build, signed
       # as the app we ship is, and the server has to be named or it would use the
       # live one. Built once and never rebuilt between runs, so macOS does not ask
-      # for the login password to open its Keychain items. Last, because it puts
-      # a second release copy of Jeeves in the build folder, which could answer
-      # for the Share menu.
+      # for the login password to open its Keychain items. The first opening of
+      # the release app: it asks for the silent permission to notify before it
+      # starts, so no permission prompt is left unanswered on the runner.
       - name: Build the app that syncs
         working-directory: app
         run: >-
@@ -599,3 +591,12 @@ jobs:
 
       - name: Sync, notify and import in the release build
         run: ./infra/ci/macos-sync-check.sh app/build/macos/Build/Products/Release/Jeeves.app
+
+      # The script drives the installed release app's menus and quits it with a
+      # real ⌘Q.
+      - name: Check the menu bar, quitting and the sandbox
+        run: ./infra/ci/macos-app-check.sh /Applications/Jeeves.app
+
+      # The real Share service and the real extension, with Jeeves closed.
+      - name: Check sharing into Jeeves
+        run: ./infra/ci/macos-share-check.sh /Applications/Jeeves.app
