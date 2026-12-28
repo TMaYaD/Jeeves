@@ -150,9 +150,10 @@ authored it, refused it for good, or handed it back, so a process killed in
 between authors it next launch. Refused or unreadable local changes are recorded before leaving the outbox.
 
 Rows that predate the host are seeded into merge state once per device, before any
-plugin attaches. Seeding inserts only fields merge state holds no value or clock
-for, each at the floor clock `Hlc(0, 0, <device node id>)`, so any real write beats
-a seeded value; it writes no domain row, tombstone or change.
+plugin attaches. Seeding inserts only fields merge state lacks, at the floor clock
+`Hlc(0, 0, <device node id>)`, which any real write beats; it writes no domain row
+or tombstone. Each launch seeds Captures without a `created_at` clock, queued for
+attached plugins.
 
 Each activation after the upload also sends this device's never-sent Captures: only
 fields without a real clock, stamped with creation time, so later edits and deletions
