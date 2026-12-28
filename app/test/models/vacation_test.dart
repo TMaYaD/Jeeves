@@ -157,6 +157,63 @@ void main() {
     });
   });
 
+  group('nextAnchorOutsideSilences', () {
+    const week = Duration(days: 7);
+    // 1 to 14 April, quiet from 1 April 08:00 to 15 April 08:00.
+    final first = _vacation(
+      firstYear: 2026,
+      firstMonth: 4,
+      firstDay: 1,
+      lastYear: 2026,
+      lastMonth: 4,
+      lastDay: 14,
+    ).silence(_eightAm)!;
+
+    DateTime next(DateTime anchor, [List<VacationSilence>? silences]) =>
+        nextAnchorOutsideSilences(anchor,
+            period: week, silences: silences ?? [first]);
+
+    test('an anchor outside every silence is unchanged', () {
+      expect(next(DateTime(2026, 3, 28, 12)), DateTime(2026, 3, 28, 12));
+      expect(next(DateTime(2026, 4, 20, 12)), DateTime(2026, 4, 20, 12));
+    });
+
+    test('an anchor inside moves by whole periods to the first one after the '
+        'end', () {
+      final oneAway = DateTime(2026, 4, 10, 12);
+      expect(next(oneAway), oneAway.add(week));
+
+      final twoAway = DateTime(2026, 4, 3, 12);
+      expect(next(twoAway), twoAway.add(week * 2));
+    });
+
+    test('an anchor at the start moves; one at the end does not', () {
+      expect(next(first.start), first.start.add(week * 2));
+      expect(next(first.end), first.end);
+    });
+
+    test('an anchor exactly one period before the end lands on the end', () {
+      final anchor = first.end.subtract(week);
+      expect(next(anchor), first.end);
+    });
+
+    test('an anchor that lands in a second Vacation moves again, whatever the '
+        'order of the silences', () {
+      final second = _vacation(
+        firstYear: 2026,
+        firstMonth: 4,
+        firstDay: 16,
+        lastYear: 2026,
+        lastMonth: 4,
+        lastDay: 20,
+      ).silence(_eightAm)!;
+      final anchor = DateTime(2026, 4, 3, 12);
+
+      expect(next(anchor, [first, second]), anchor.add(week * 3));
+      expect(next(anchor, [second, first]), anchor.add(week * 3));
+    });
+  });
+
   group('stored form', () {
     test('round trips through the stored value', () {
       final vacation = Vacation(
