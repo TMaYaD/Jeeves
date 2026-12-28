@@ -13,6 +13,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     answerDeviceName(on: flutterViewController.engine.binaryMessenger)
     nameSharedItemsFolder(to: flutterViewController.engine.binaryMessenger)
+    _ = FolderAccess(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }
