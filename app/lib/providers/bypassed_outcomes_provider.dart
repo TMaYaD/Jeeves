@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/focus_session_dao.dart' show BypassedOutcome;
+import '../database/daos/todo_dao.dart' show OutcomeAlreadyDoneException;
 import '../database/gtd_database.dart';
 import '../models/bypassed_outcome.dart';
 import '../models/routing_kind.dart' show RoutingKind;
@@ -90,8 +91,8 @@ class BypassActions {
   final Ref _ref;
 
   /// Both decisions return whether the routing landed. `false` means the
-  /// Outcome no longer exists, so nothing was routed or logged and the caller
-  /// must not credit a decision.
+  /// Outcome no longer exists, or is done where the move would reopen it, so
+  /// nothing was routed or logged and the caller must not credit a decision.
   Future<bool> moveToSomedayMaybe(String outcomeId) =>
       _decide(outcomeId, BypassDecision.maybe, RoutingKind.maybe);
 
@@ -107,35 +108,42 @@ class BypassActions {
     final userId = _ref.read(currentUserIdProvider);
     final decidedAt = DateTime.now().toUtc();
     var landed = false;
-    await db.capturing(() async {
-      final routed = await _ref
-          .read(clarificationServiceProvider)
-          .clarifyToOutcome(outcomeId, to: routing, userId: userId);
-      // A vanished Outcome has nothing to log.
-      if (!routed) return;
-      final decisionId = uuid.v4();
-      await db.into(db.outcomeBypassDecisions).insert(
-            OutcomeBypassDecisionsCompanion(
-              id: Value(decisionId),
-              taskId: Value(outcomeId),
-              decision: Value(decision.name),
-              decidedAt: Value(decidedAt),
-              userId: Value(userId),
-            ),
-          );
-      db.opCapture.write(
-        collection: outcomeBypassDecisionsCollection,
-        entityId: decisionId,
-        fields: {
-          'task_id': outcomeId,
-          'decision': decision.name,
-          'decided_at': encodeInstant(decidedAt),
-          'user_id': userId,
-        },
-      );
-      db.notifyFocusSessionsViewWrite();
-      landed = true;
-    });
+    try {
+      await db.capturing(() async {
+        // The step walks a snapshot, so a move to Someday/Maybe may be for an
+        // Outcome completed since, which the user has not seen (#1568).
+        final routed = await _ref
+            .read(clarificationServiceProvider)
+            .clarifyToOutcome(outcomeId,
+                to: routing, userId: userId, refuseIfDone: true);
+        // A vanished Outcome has nothing to log.
+        if (!routed) return;
+        final decisionId = uuid.v4();
+        await db.into(db.outcomeBypassDecisions).insert(
+              OutcomeBypassDecisionsCompanion(
+                id: Value(decisionId),
+                taskId: Value(outcomeId),
+                decision: Value(decision.name),
+                decidedAt: Value(decidedAt),
+                userId: Value(userId),
+              ),
+            );
+        db.opCapture.write(
+          collection: outcomeBypassDecisionsCollection,
+          entityId: decisionId,
+          fields: {
+            'task_id': outcomeId,
+            'decision': decision.name,
+            'decided_at': encodeInstant(decidedAt),
+            'user_id': userId,
+          },
+        );
+        db.notifyFocusSessionsViewWrite();
+        landed = true;
+      });
+    } on OutcomeAlreadyDoneException {
+      // Nothing was written, so there is no decision to credit.
+    }
     _ref.invalidate(bypassedOutcomesProvider);
     return landed;
   }

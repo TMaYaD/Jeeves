@@ -14,6 +14,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/organising_outcome.dart';
 import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
@@ -566,4 +567,59 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
   });
+
+  group('A bulk move never reopens a done Outcome (#1568)', () {
+    for (final to in [
+      RoutingKind.nextAction,
+      RoutingKind.waitingFor,
+      RoutingKind.maybe,
+    ]) {
+      test('${to.name} skips it and lands on the rest', () async {
+        await seed(['a', 'b']);
+        await db.todoDao.markDone('a');
+        capture.clear();
+        final before = await row('a');
+
+        final landed = await db.todoDao.applyRoutingToOutcomes({'a', 'b'},
+            to: to, userId: _userId, now: _bulkTs);
+
+        expect(landed, {'b'});
+        final after = await row('a');
+        expect(after.intent, before.intent);
+        expect(after.doneAt, before.doneAt);
+        expect(after.lastClarifiedAt, before.lastClarifiedAt);
+        expect(capture.recorded.map((o) => o.entityId), isNot(contains('a')));
+        expect((await row('b')).lastClarifiedAt!.toUtc(), _bulkTs);
+      });
+    }
+
+    test('and does not file it in the chosen Sublist', () async {
+      await seed(['a', 'b']);
+      await db.todoDao.markDone('a');
+      final sublist = await db.tagDao.findOrCreateTag('Books', 'sublist', _userId);
+
+      await db.todoDao.applyRoutingToOutcomes({'a', 'b'},
+          to: RoutingKind.maybe,
+          sublist: SublistChoice.sublist(sublist),
+          userId: _userId,
+          now: _bulkTs);
+
+      expect(await tagIdsOf('a'), isEmpty);
+      expect(await tagIdsOf('b'), {sublist});
+    });
+
+    test('Done and Trash still land on it', () async {
+      await seed(['a']);
+      await db.todoDao.markDone('a');
+
+      for (final to in [RoutingKind.done, RoutingKind.trash]) {
+        expect(
+            await db.todoDao.applyRoutingToOutcomes({'a'}, to: to, now: _bulkTs),
+            {'a'});
+      }
+      expect((await row('a')).intent, 'trash');
+      expect((await row('a')).doneAt, isNotNull);
+    });
+  });
 }
+

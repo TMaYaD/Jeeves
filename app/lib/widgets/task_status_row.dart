@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/daos/todo_dao.dart' show OutcomeAlreadyDoneException;
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
 import '../models/shown_follow_up.dart';
+import '../models/sublist_choice.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'outcome_status.dart';
@@ -95,6 +97,9 @@ class _TaskStatusRowState extends ConsumerState<TaskStatusRow> {
     // user id, so it stays usable once the sheet has closed.
     final db = ref.read(databaseProvider);
     final notifier = ref.read(taskDetailNotifierProvider(todo.id));
+    // As the menu is about to show it: a completion that lands from here on
+    // is one the user has not seen.
+    final wasDone = todo.doneAt != null;
     final choice = await showModalBottomSheet<_StatusChoice>(
       context: context,
       backgroundColor: Colors.white,
@@ -132,7 +137,13 @@ class _TaskStatusRowState extends ConsumerState<TaskStatusRow> {
           followUp: picked.followUp,
           shownFollowUp: currentAction == null || shownDate == null
               ? null
-              : ShownFollowUp(actionId: currentAction.id, date: shownDate));
+              : ShownFollowUp(actionId: currentAction.id, date: shownDate),
+          refuseIfDone: !wasDone);
+    } on OutcomeAlreadyDoneException {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text(kOutcomeAlreadyDoneMessage)),
+      );
     } catch (e) {
       debugPrint('TaskStatusRow: routing to Waiting For failed: $e');
       if (!mounted) return;
@@ -213,16 +224,34 @@ class _StatusMenuSheet extends ConsumerWidget {
       Navigator.pop(context);
     }
 
+    // Read now: the menu has closed by the time a refused move is reported.
+    final messenger = ScaffoldMessenger.maybeOf(context);
+
+    Future<void> route(
+      RoutingKind to, {
+      SublistChoice? sublist,
+      required bool refuseIfDone,
+    }) async {
+      try {
+        await notifier.routeTo(to,
+            sublist: sublist, refuseIfDone: refuseIfDone);
+      } on OutcomeAlreadyDoneException {
+        messenger?.showSnackBar(
+          const SnackBar(content: Text(kOutcomeAlreadyDoneMessage)),
+        );
+      }
+    }
+
     // Someday/Maybe asks for the Sublist over the still-open menu, so a
     // dismissed chooser leaves the user where they were (issue #1521).
-    Future<void> routeToSomeday() async {
+    Future<void> routeToSomeday({required bool refuseIfDone}) async {
       if (use.askingSomeday) return;
       use.askingSomeday = true;
       final tap = ++use.taps.count;
       final answer = await askSublistForSomedayWithRef(
         context,
         ref,
-        messenger: ScaffoldMessenger.maybeOf(context),
+        messenger: messenger,
         outcomeId: todo.id,
       ).whenComplete(() => use.askingSomeday = false);
       // Nothing is written for a dismissed chooser, or once the user has
@@ -234,7 +263,8 @@ class _StatusMenuSheet extends ConsumerWidget {
       if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context);
       }
-      await notifier.routeTo(RoutingKind.maybe, sublist: answer.sublist);
+      await route(RoutingKind.maybe,
+          sublist: answer.sublist, refuseIfDone: refuseIfDone);
     }
 
     return SafeArea(
@@ -271,7 +301,7 @@ class _StatusMenuSheet extends ConsumerWidget {
                 title: Text(next.label),
                 onTap: () async {
                   closeForOtherTile();
-                  await notifier.routeTo(RoutingKind.nextAction);
+                  await route(RoutingKind.nextAction, refuseIfDone: !isDone);
                 },
               ),
             // Waiting For >
@@ -290,7 +320,7 @@ class _StatusMenuSheet extends ConsumerWidget {
               ListTile(
                 leading: Icon(someday.icon, color: someday.color),
                 title: Text(someday.label),
-                onTap: routeToSomeday,
+                onTap: () => routeToSomeday(refuseIfDone: true),
               ),
             // Done — not shown when already done
             if (!isDone)
@@ -328,7 +358,7 @@ class _StatusMenuSheet extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
                 title: const Text('Restore to Someday/Maybe'),
-                onTap: routeToSomeday,
+                onTap: () => routeToSomeday(refuseIfDone: false),
               ),
             ] else if (isDone)
               ListTile(

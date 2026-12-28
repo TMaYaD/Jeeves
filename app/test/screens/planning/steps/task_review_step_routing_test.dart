@@ -198,6 +198,31 @@ void main() {
     }
   });
 
+  group('TaskReviewStep — a completion that lands after the snapshot (#1568)',
+      () {
+    testWidgets('Someday keeps it Done and records nothing', (tester) async {
+      final id = await _insertStaleTask(db);
+      final container = await _enterReviewStep(tester, db);
+      final doneAt = await tester.runAsync(() async {
+        await db.todoDao.markDone(id);
+        return (await db.todoDao.getTodo(id))!.doneAt;
+      });
+
+      await _tapRoute(tester, 'Someday');
+
+      final task = await db.todoDao.getTodo(id);
+      expect(task?.doneAt, doneAt);
+      expect(task?.intent, 'next');
+      expect(
+          find.text('This Outcome is already done, so it was not moved. '
+              'To reopen it, use Restore.'),
+          findsOneWidget);
+      final state = container.read(focusSessionPlanningProvider);
+      expect(state.reviewNav.index, 0);
+      expect(state.reviewActions, isEmpty);
+    });
+  });
+
   group('TaskReviewStep — routing a Stale Outcome', () {
     testWidgets('Still relevant takes it out of the review queue',
         (tester) async {

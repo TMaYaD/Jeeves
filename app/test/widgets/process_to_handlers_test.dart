@@ -94,6 +94,7 @@ class _FailingClarificationService extends DaoClarificationService {
     ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
+    bool refuseIfDone = false,
   }) =>
       Future<bool>.error(StateError('write failed'));
 
@@ -2808,6 +2809,201 @@ void main() {
 
       await openDialog(tester);
       expect(find.byKey(const Key('next_action_promote_p1')), findsNothing);
+    });
+  });
+
+  group('ProcessToHandlers — a completion the bar never showed (#1568)', () {
+    const alreadyDone = 'This Outcome is already done, so it was not moved. '
+        'To reopen it, use Restore.';
+
+    late GtdDatabase db;
+    late List<ProcessAction> fired;
+
+    setUp(() {
+      db = _openInMemory();
+      fired = [];
+    });
+    tearDown(() async => db.close());
+
+    Widget bar(
+      Todo todo, {
+      Set<ProcessAction> include = const {},
+      Set<ProcessAction> except = const {},
+      ProcessAction? lastAction,
+    }) =>
+        _harness(
+          db,
+          todo: todo,
+          include: include,
+          except: except,
+          lastAction: lastAction,
+          personTags: [_personTag('alice', 'Alice')],
+          onAfterRoute: (action) async => fired.add(action),
+        );
+
+    /// The completion, as a sync pull would land it under the open bar.
+    Future<String> complete(WidgetTester tester, String id) async {
+      final doneAt = await tester.runAsync(() async {
+        await db.todoDao.markDone(id);
+        return (await db.todoDao.getTodo(id))!.doneAt!;
+      });
+      return doneAt!;
+    }
+
+    Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> expectKept(
+      String id, {
+      required String doneAt,
+      String intent = 'maybe',
+    }) async {
+      final row = (await db.todoDao.getTodo(id))!;
+      expect(row.doneAt, doneAt);
+      expect(row.intent, intent);
+      expect(find.text(alreadyDone), findsOneWidget);
+      expect(fired, isEmpty);
+    }
+
+    testWidgets('Someday is refused', (tester) async {
+      final todo = await _insertTodo(db, id: 'k1');
+      await tester.pumpWidget(bar(todo));
+      final doneAt = await complete(tester, 'k1');
+
+      await tapAndSettle(tester, find.text('Someday'));
+
+      await expectKept('k1', doneAt: doneAt, intent: 'next');
+    });
+
+    testWidgets('Next is refused when it lands while the dialog is open',
+        (tester) async {
+      final todo = await _insertTodo(db, id: 'k2', intent: 'maybe');
+      await tester.pumpWidget(bar(todo));
+      await tapAndSettle(tester, find.text('Next Action'));
+      final doneAt = await complete(tester, 'k2');
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(NextActionDialog),
+          matching: find.byType(TextField),
+        ),
+        'Draft the outline',
+      );
+      await tester.pump();
+      await tapAndSettle(tester, find.widgetWithText(FilledButton, 'Save'));
+
+      expect(await db.actionDao.getCurrentAction('k2'), isNull);
+      await expectKept('k2', doneAt: doneAt);
+    });
+
+    testWidgets('Waiting For is refused', (tester) async {
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      final todo = await _insertTodo(db, id: 'k3', intent: 'maybe');
+      await tester.pumpWidget(bar(todo));
+      await tapAndSettle(tester, find.text('Waiting For'));
+      final doneAt = await complete(tester, 'k3');
+
+      await tapAndSettle(tester, find.text('Alice'));
+      await tapAndSettle(tester, find.widgetWithText(FilledButton, 'Done'));
+
+      expect(await db.todoDao.getPersonTagIdsForTodo('k3'), isEmpty);
+      await expectKept('k3', doneAt: doneAt);
+    });
+
+    testWidgets('promoting a planned Action is refused', (tester) async {
+      final todo = await _insertTodo(db, id: 'k4', intent: 'maybe');
+      await seedPlannedAction(db,
+          outcomeId: 'k4',
+          text: 'Step one',
+          userId: _userId,
+          id: 'p1',
+          position: 0);
+      await tester.pumpWidget(bar(todo));
+      await tapAndSettle(tester, find.text('Next Action'));
+      final doneAt = await complete(tester, 'k4');
+
+      await tapAndSettle(tester, find.text('Step one'));
+
+      expect(await db.actionDao.getCurrentAction('k4'), isNull);
+      expect((await db.actionDao.getPlannedActions('k4')).map((a) => a.id),
+          ['p1']);
+      await expectKept('k4', doneAt: doneAt);
+    });
+
+    testWidgets('a timed Defer is refused', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      addTearDown(() async => tester.binding.setSurfaceSize(null));
+      final todo = await _insertTodo(db, id: 'k5', intent: 'maybe');
+      await tester.pumpWidget(_harness(
+        db,
+        todo: todo,
+        include: const {ProcessAction.deferUntilTime},
+        labels: const {ProcessAction.someday: 'Defer'},
+        onAfterRoute: (action) async => fired.add(action),
+      ));
+      await tapAndSettle(tester, find.text('Defer'));
+      await tapAndSettle(
+          tester, find.byKey(const Key('defer_chooser_time_context')));
+      final doneAt = await complete(tester, 'k5');
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(NextActionDialog),
+          matching: find.byType(TextField),
+        ),
+        'Draft the outline',
+      );
+      await tester.pump();
+      await tapAndSettle(tester, find.widgetWithText(FilledButton, 'Save'));
+      await tapAndSettle(
+          tester, find.byKey(const Key('time_context_day_4')));
+      await tapAndSettle(tester, find.byKey(const Key('time_context_save')));
+
+      expect(await db.actionDao.getCurrentAction('k5'), isNull);
+      await expectKept('k5', doneAt: doneAt);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
+
+    testWidgets('a live update to the bar does not count as having seen it',
+        (tester) async {
+      final todo = await _insertTodo(db, id: 'k6');
+      await tester.pumpWidget(bar(todo));
+      final doneAt = await complete(tester, 'k6');
+      final fresh =
+          await tester.runAsync(() => db.todoDao.getTodo('k6')) as Todo;
+      await tester.pumpWidget(bar(fresh));
+      await tester.pumpAndSettle();
+
+      await tapAndSettle(tester, find.text('Someday'));
+
+      await expectKept('k6', doneAt: doneAt, intent: 'next');
+    });
+
+    testWidgets('the user who marked it Done from this card can reopen it',
+        (tester) async {
+      // A review walks a snapshot, so after Done and Back the copy of the
+      // Outcome still says it is not done.
+      final todo = await _insertTodo(db, id: 'k7', intent: 'maybe');
+      await complete(tester, 'k7');
+      await tester.pumpWidget(bar(
+        todo,
+        lastAction: ProcessAction.done,
+        except: const {ProcessAction.nextActionDialog},
+      ));
+
+      await tapAndSettle(tester, find.text('Next Action'));
+
+      final row = (await db.todoDao.getTodo('k7'))!;
+      expect(row.doneAt, isNull);
+      expect(row.intent, 'next');
+      expect(find.text(alreadyDone), findsNothing);
     });
   });
 }

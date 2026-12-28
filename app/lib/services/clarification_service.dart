@@ -378,6 +378,9 @@ abstract class ClarificationService {
   /// Books Sublist stays in the Books Sublist. [SublistChoice.defaultList] is
   /// the choice: it clears the link and leaves the Outcome in the default
   /// Someday/Maybe list.
+  ///
+  /// [refuseIfDone] throws [OutcomeAlreadyDoneException], writing nothing,
+  /// where the route would reopen a done Outcome. See [TodoDao.applyRouting].
   Future<bool> clarifyToOutcome(
     String id, {
     required RoutingKind to,
@@ -392,6 +395,7 @@ abstract class ClarificationService {
     ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
+    bool refuseIfDone = false,
   });
 
   /// Marks the Outcome achieved — stamps Completion (`done_at`) and
@@ -920,6 +924,7 @@ class DaoClarificationService implements ClarificationService {
     ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
+    bool refuseIfDone = false,
   }) =>
       _db.todoDao.applyRouting(
         id,
@@ -935,6 +940,7 @@ class DaoClarificationService implements ClarificationService {
         shownFollowUp: shownFollowUp,
         sublist: sublist,
         userId: userId,
+        refuseIfDone: refuseIfDone,
       );
 
   @override

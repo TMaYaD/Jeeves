@@ -182,6 +182,99 @@ void main() {
     expect((await db.todoDao.getTodo('o1'))?.intent, 'maybe');
   });
 
+  group('a completion that lands while the menu is open (#1568)', () {
+    const alreadyDone = 'This Outcome is already done, so it was not moved. '
+        'To reopen it, use Restore.';
+
+    Future<void> openMenu(WidgetTester tester, Todo todo) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home:
+                Scaffold(body: TaskStatusRow(todo: todo, tags: const <Tag>[])),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+    }
+
+    /// The completion, as a sync pull would land it under the open picker.
+    Future<String> complete(WidgetTester tester) async {
+      final doneAt = await tester.runAsync(() async {
+        await db.todoDao.markDone('o1');
+        return (await db.todoDao.getTodo('o1'))!.doneAt!;
+      });
+      return doneAt!;
+    }
+
+    Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Someday with no Sublist keeps it', (tester) async {
+      final todo = await _insertOutcome(db);
+      await openMenu(tester, todo);
+      final doneAt = await complete(tester);
+
+      await tapAndSettle(tester, find.text('Someday'));
+
+      final row = (await db.todoDao.getTodo('o1'))!;
+      expect(row.doneAt, doneAt);
+      expect(row.intent, 'next');
+      expect(find.text(alreadyDone), findsOneWidget);
+    });
+
+    testWidgets('Someday keeps it when it lands while the chooser is open',
+        (tester) async {
+      final todo = await _insertOutcome(db);
+      await _insertSublist(db);
+      await openMenu(tester, todo);
+      await tapAndSettle(tester, find.text('Someday'));
+      final doneAt = await complete(tester);
+
+      await tapAndSettle(
+          tester, find.byKey(const Key('sublist_chooser_sub-books')));
+
+      final row = (await db.todoDao.getTodo('o1'))!;
+      expect(row.doneAt, doneAt);
+      expect(row.intent, 'next');
+      expect(await _sublistOf(db), isNull);
+      expect(find.text(alreadyDone), findsOneWidget);
+    });
+
+    testWidgets('Next on a Someday Outcome keeps it', (tester) async {
+      final todo = await _insertOutcome(db, intent: 'maybe');
+      await openMenu(tester, todo);
+      final doneAt = await complete(tester);
+
+      await tapAndSettle(tester, find.text('Next Action'));
+
+      final row = (await db.todoDao.getTodo('o1'))!;
+      expect(row.doneAt, doneAt);
+      expect(row.intent, 'maybe');
+      expect(find.text(alreadyDone), findsOneWidget);
+    });
+
+    testWidgets('Restore to Next still reopens it', (tester) async {
+      final todo = await _insertOutcome(db, intent: 'trash');
+      await openMenu(tester, todo);
+      await complete(tester);
+
+      await tapAndSettle(tester, find.text('Restore to Next'));
+
+      final row = (await db.todoDao.getTodo('o1'))!;
+      expect(row.doneAt, isNull);
+      expect(row.intent, 'next');
+      expect(find.text(alreadyDone), findsNothing);
+    });
+  });
+
   /// Opens the menu over a screen pushed on a home route, so that a menu that
   /// closes twice takes the screen with it.
   Future<void> openMenuOnPushedScreen(WidgetTester tester, Todo todo) async {
