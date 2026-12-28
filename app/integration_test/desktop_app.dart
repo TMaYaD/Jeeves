@@ -265,7 +265,12 @@ Future<void> _passListStep(WidgetTester tester, String title) async {
 }
 
 /// Performs Daily Planning from Now, choosing the Outcome [chosen].
-Future<void> planTheDay(WidgetTester tester, String chosen) async {
+/// [atTimeCheck] looks at the Time Check step while it is on screen.
+Future<void> planTheDay(
+  WidgetTester tester,
+  String chosen, {
+  Future<void> Function()? atTimeCheck,
+}) async {
   await _openDailyPlanning(tester);
   await tapKey(tester, 'planning_next_step'); // The introduction.
   await _passListStep(tester, 'Clarify Inbox');
@@ -273,6 +278,7 @@ Future<void> planTheDay(WidgetTester tester, String chosen) async {
   await waitFor(tester, find.text('Energy Check'));
   await tapKey(tester, 'planning_next_step');
   await waitFor(tester, find.text('Time Check'));
+  await atTimeCheck?.call();
   await tapKey(tester, 'planning_next_step');
   await waitFor(tester, find.text(chosen));
   await tapWhenReady(tester, find.byTooltip('Select for today'));

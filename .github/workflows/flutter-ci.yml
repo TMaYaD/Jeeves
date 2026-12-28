@@ -26,6 +26,7 @@ on:
       - "infra/ci/macos-share-check.sh"
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
+      - "infra/ci/windows-app-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -51,6 +52,7 @@ on:
       - "infra/ci/macos-share-check.sh"
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
+      - "infra/ci/windows-app-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -200,6 +202,7 @@ jobs:
               - 'app/windows/**'
               - 'app/lib/services/platform_helper_io.dart'
               - 'app/lib/auth/sws/wallet_signer.dart'
+              - 'infra/ci/windows-app-check.ps1'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -688,3 +691,27 @@ jobs:
       - name: Build the app
         working-directory: app
         run: flutter build windows --debug
+
+      # The real app over the real store, in this order, with no network: the
+      # last step finds that what the first one left behind survived the app
+      # closing. The runner is thrown away afterwards, which is what makes its
+      # store safe to write to, and its firewall safe to change.
+      - name: Cut the app off from the network
+        run: |
+          if (-not (Test-NetConnection 1.1.1.1 -Port 443 -InformationLevel Quiet)) {
+            throw 'The runner cannot reach 1.1.1.1:443, so blocking the app would show nothing.'
+          }
+          Set-NetFirewallProfile -All -Enabled True
+          New-NetFirewallRule -DisplayName 'Block Jeeves' -Direction Outbound -Action Block `
+            -Program "$env:GITHUB_WORKSPACE\app\build\windows\x64\runner\Debug\jeeves.exe"
+
+      - name: Use the app for the first time
+        working-directory: app
+        run: flutter test integration_test/windows_first_launch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Open and close the app with make windows
+        run: ./infra/ci/windows-app-check.ps1
+
+      - name: Open the app again
+        working-directory: app
+        run: flutter test integration_test/windows_relaunch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
