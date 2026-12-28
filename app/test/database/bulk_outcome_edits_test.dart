@@ -9,7 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/daos/todo_dao.dart'
-    show FollowUpDateNotApplicableException, StalePersonSelectionException;
+    show
+        FollowUpDateNotApplicableException,
+        StalePersonSelectionException,
+        UnmentionedTimeWindowException;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/organising_outcome.dart';
@@ -563,6 +566,46 @@ void main() {
               ?.fromDate,
           day,
           reason: 'a date nobody in the batch was shown is left alone');
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('one unmentioned time window refuses the whole batch', () async {
+      await seed(['a', 'b']);
+      await db.into(db.timeWindows).insert(TimeWindowsCompanion(
+            id: const Value('mornings'),
+            userId: const Value(_userId),
+            name: const Value('Tuesday mornings'),
+            hours: const Value('[{"day":2,"start":"09:00","end":"12:00"}]'),
+            createdAt: Value(_seedTs),
+          ));
+      for (final id in ['a', 'b']) {
+        await seedCurrentAction(db, outcomeId: id, text: id, userId: _userId);
+      }
+      await db.update(db.actions).write(
+          const ActionsCompanion(timeWindowId: Value('mornings')));
+      final sam = await db.tagDao.findOrCreateTag('Sam', 'person', _userId);
+      capture.clear();
+      final before = await row('a');
+
+      await expectLater(
+        db.todoDao.applyRoutingToOutcomes({'a', 'b'},
+            to: RoutingKind.waitingFor,
+            personTagIds: {sam},
+            followUp: FollowUpChange.set(DateTime(2026, 7, 30),
+                replacesTimeWindowIds: const {'a': 'mornings'}),
+            userId: _userId,
+            now: _bulkTs),
+        throwsA(isA<UnmentionedTimeWindowException>()),
+      );
+
+      expect((await row('a')).intent, before.intent);
+      expect((await row('a')).lastClarifiedAt, before.lastClarifiedAt);
+      expect(await tagIdsOf('a'), isEmpty);
+      for (final id in ['a', 'b']) {
+        final action = (await db.actionDao.getCurrentAction(id))!;
+        expect(action.timeWindowId, 'mornings', reason: id);
+        expect(action.timeContext, isNull, reason: id);
+      }
       expect(capture.recorded, isEmpty);
     });
   });
