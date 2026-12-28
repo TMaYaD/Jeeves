@@ -875,7 +875,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   Future<void> _onTap(ProcessAction action) async {
     switch (action) {
       case ProcessAction.keep:
-        await _runOnce(_keep);
+        await _runOnce(() => _keep(widget.subject));
       case ProcessAction.reclarify:
         await _runOnce(_reclarify);
       case ProcessAction.next:
@@ -1040,8 +1040,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     }
   }
 
-  Future<void> _keep() async {
-    switch (widget.subject) {
+  /// Keeps [subject], the item the user was looking at when they chose to.
+  Future<void> _keep(ClarifySubject subject) async {
+    switch (subject) {
       case OutcomeSubject(:final todo):
         if (!await _clarification.stampClarified(todo.id)) return;
       case CaptureSubject(:final capture):
@@ -1053,7 +1054,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
         // is the one snapshot read that stands in for it.
         if (!await _clarification.captureExists(capture.id)) return;
     }
-    await _notifyAfterRoute(ProcessAction.keep);
+    await _notifyIfStillShown(subject, ProcessAction.keep);
   }
 
   /// Opens the [ClarifyCard] sub-flow as a full-page route. The pushed
@@ -1087,10 +1088,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     );
     if (!mounted) return;
     if (routed == null) {
-      await _keep();
+      await _keep(subject);
       return;
     }
-    await _notifyAfterRoute(routed);
+    await _notifyIfStillShown(subject, routed);
   }
 
   /// The n-m surface's completing verdict: stamp `clarified_at`, create
@@ -1414,7 +1415,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     );
     if (!landed) return;
     _rememberLandedRoute(subject.id, RoutingKind.nextAction);
-    await _notifyAfterRoute(ProcessAction.deferUntilTime);
+    await _notifyIfStillShown(subject, ProcessAction.deferUntilTime);
   }
 
   /// The Someday/Maybe verdict, asking for the Sublist unless the callsite

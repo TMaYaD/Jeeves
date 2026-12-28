@@ -16,9 +16,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
+import 'package:jeeves/providers/task_detail_provider.dart';
+import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
 
+import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
@@ -33,7 +36,9 @@ Future<Todo> _insertOutcome(
   required String title,
 }) async {
   final now = DateTime.now();
-  await db.into(db.todos).insert(
+  await db
+      .into(db.todos)
+      .insert(
         TodosCompanion(
           id: Value(id),
           title: Value(title),
@@ -113,6 +118,8 @@ void main() {
     WidgetTester tester,
     ClarifySubject initial, {
     Set<ProcessAction> include = const {},
+    Map<ProcessAction, String> labels = const {},
+    List<Object> overrides = const [],
     bool titleAsActionOnWaitingFor = false,
     Future<String> Function()? liveTitle,
   }) async {
@@ -123,6 +130,7 @@ void main() {
         overrides: [
           databaseProvider.overrideWithValue(db),
           personTagsProvider.overrideWith((_) => Stream.value(const [_alice])),
+          ...overrides.cast(),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -131,6 +139,7 @@ void main() {
               builder: (_, value, _) => ProcessToHandlers(
                 subject: value,
                 include: include,
+                labels: labels,
                 titleAsActionOnWaitingFor: titleAsActionOnWaitingFor,
                 liveTitle: liveTitle,
                 onAfterRoute: (action) async => routed.add(action),
@@ -194,6 +203,57 @@ void main() {
     expect(await db.actionDao.getTerminatedActions('o2'), isEmpty);
     expect(await db.todoDao.getPersonTagIdsForTodo('o2'), {'bob'});
     expect(routed, isEmpty, reason: 'a report would advance the replacement');
+  }
+
+  /// A bar whose Someday/Maybe button is Defer, on a surface tall enough for
+  /// its sheets.
+  Future<ValueNotifier<ClarifySubject>> pumpDefer(
+    WidgetTester tester,
+    ClarifySubject initial,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() async => tester.binding.setSurfaceSize(null));
+    return pumpReplaceable(
+      tester,
+      initial,
+      include: const {ProcessAction.deferUntilTime},
+      labels: const {ProcessAction.someday: 'Defer'},
+    );
+  }
+
+  /// Unmounts the bar and runs the timers its sheets' Drift streams leave.
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  /// Picks Thursday in the open time sheet.
+  Future<void> pickThursday(WidgetTester tester) async {
+    await tap(tester, find.byKey(const Key('time_context_day_4')));
+    await tap(tester, find.byKey(const Key('time_context_save')));
+  }
+
+  /// A bar offering Re-clarify…, with the providers its page watches for the
+  /// first Outcome.
+  Future<ValueNotifier<ClarifySubject>> pumpReclarify(
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() async => tester.binding.setSurfaceSize(null));
+    return pumpReplaceable(
+      tester,
+      OutcomeSubject(first),
+      include: const {ProcessAction.reclarify},
+      overrides: [
+        ...pinAllOnOneScreen,
+        taskDetailTodoProvider('o1').overrideWith((_) => Stream.value(first)),
+        ...clarifyHostOverrides(db, 'o1'),
+        taskTagsProvider('o1').overrideWith((_) => Stream.value(const <Tag>[])),
+        contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+        projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+      ],
+    );
   }
 
   /// Captures behind one set of host fields, which follow the item on screen.
@@ -370,6 +430,99 @@ void main() {
 
       expect(await currentActionOf('o1'), 'Call the shop');
       expect(routed, [ProcessAction.nextActionDialog]);
+    });
+  });
+
+  group('Defer until a time', () {
+    testWidgets('times the Action typed for the Outcome that was tapped', (
+      tester,
+    ) async {
+      final subject = await pumpDefer(tester, OutcomeSubject(first));
+
+      await tap(tester, find.text('Defer'));
+      await tap(tester, find.byKey(const Key('defer_chooser_time_context')));
+      await saveNextAction(tester, 'Call the shop');
+      await replace(tester, subject, OutcomeSubject(second));
+      await pickThursday(tester);
+
+      final action = await db.actionDao.getCurrentAction('o1');
+      expect(action?.actionText, 'Call the shop');
+      expect(action?.timeContext, isNotNull);
+      await expectReplacementUntouched();
+      await unmount(tester);
+    });
+
+    testWidgets('promotes over the tapped Outcome\'s current Action', (
+      tester,
+    ) async {
+      await seedCurrentAction(
+        db,
+        outcomeId: 'o1',
+        text: 'Old step',
+        userId: _userId,
+      );
+      await seedPlannedAction(
+        db,
+        outcomeId: 'o1',
+        text: 'Planned step',
+        userId: _userId,
+        id: 'p1',
+        position: 0,
+      );
+      final subject = await pumpDefer(
+        tester,
+        OutcomeSubject(first, currentActionText: 'Old step'),
+      );
+
+      await tap(tester, find.text('Defer'));
+      await tap(tester, find.byKey(const Key('defer_chooser_time_context')));
+      await replace(tester, subject, OutcomeSubject(second));
+      await tap(tester, find.text('Planned step'));
+
+      expect(find.textContaining('Old step'), findsOneWidget);
+      expect(find.textContaining('Other action'), findsNothing);
+      await tap(tester, find.byKey(const Key('plan_replace_confirm')));
+      await pickThursday(tester);
+
+      final action = await db.actionDao.getCurrentAction('o1');
+      expect(action?.actionText, 'Planned step');
+      expect(action?.timeContext, isNotNull);
+      await expectReplacementUntouched();
+      await unmount(tester);
+    });
+  });
+
+  group('Re-clarify…', () {
+    testWidgets('backed out of keeps the Outcome that was tapped', (
+      tester,
+    ) async {
+      final subject = await pumpReclarify(tester);
+
+      await tap(tester, find.text('Re-clarify…'));
+      await replace(tester, subject, OutcomeSubject(second));
+      await tester.pageBack();
+      await settle(tester);
+
+      expect(find.byType(ClarifyCard), findsNothing);
+      final kept = await db.todoDao.getTodo('o1');
+      expect(kept?.lastClarifiedAt, isNotNull);
+      expect(kept?.intent, 'maybe');
+      expect(await currentActionOf('o1'), isNull);
+      await expectReplacementUntouched();
+    });
+
+    testWidgets('gives its verdict to the Outcome that was tapped', (
+      tester,
+    ) async {
+      final subject = await pumpReclarify(tester);
+
+      await tap(tester, find.text('Re-clarify…'));
+      await replace(tester, subject, OutcomeSubject(second));
+      await tap(tester, find.text('Trash'));
+
+      expect(find.byType(ClarifyCard), findsNothing);
+      expect((await db.todoDao.getTodo('o1'))?.intent, 'trash');
+      await expectReplacementUntouched();
     });
   });
 }
