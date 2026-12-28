@@ -480,4 +480,60 @@ class FolderDocumentsTest {
             assertEquals(context, "from a syncer", tree.read(PAGE))
         }
     }
+
+    @Test
+    fun `a file that takes the backup name while a page is created is left alone`() {
+        for (keepsId in listOf(false, true)) {
+            val context = "keeps the id: $keepsId"
+            val failure = IOException("the provider failed")
+            val tree = FakeDocumentTree().apply {
+                put("$FOLDER/other.md", "x")
+                keepsIdOnRename = keepsId
+                renameRule = { _, _, _ -> RenameOutcome.LandsThenThrows(failure) }
+            }
+            lateinit var arrivedId: String
+            tree.beforeNextRename = {
+                tree.put(BACKUP, "from a syncer")
+                arrivedId = tree.idOf(BACKUP)
+            }
+
+            assertSame(context, failure, tree.writeFails("B"))
+
+            assertEquals(
+                context,
+                listOf("other.md", "page.md", "page.md.jeeves-bak"),
+                tree.names(FOLDER),
+            )
+            assertEquals(context, "B", tree.read(PAGE))
+            assertEquals(context, arrivedId, tree.idOf(BACKUP))
+            assertEquals(context, "from a syncer", tree.contentOf(arrivedId))
+        }
+    }
+
+    @Test
+    fun `a file that takes the backup name before the page is set aside is left alone`() {
+        val rules = mapOf(
+            "collides" to FakeDocumentTree.collides,
+            "refusesTaken" to FakeDocumentTree.refusesTaken,
+            "throwsTaken" to FakeDocumentTree.throwsTaken(IOException("the name is taken")),
+        )
+        for ((run, rule) in rules) {
+            for (keepsId in listOf(false, true)) {
+                val context = "$run, keeps the id: $keepsId"
+                val tree = treeWithPage(rule).apply { keepsIdOnRename = keepsId }
+                lateinit var arrivedId: String
+                tree.beforeNextRename = {
+                    tree.put(BACKUP, "from a syncer")
+                    arrivedId = tree.idOf(BACKUP)
+                }
+
+                tree.writeFails("B")
+
+                assertEquals(context, listOf("page.md", "page.md.jeeves-bak"), tree.names(FOLDER))
+                assertEquals(context, "A", tree.read(PAGE))
+                assertEquals(context, arrivedId, tree.idOf(BACKUP))
+                assertEquals(context, "from a syncer", tree.contentOf(arrivedId))
+            }
+        }
+    }
 }

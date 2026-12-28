@@ -192,6 +192,9 @@ class FolderDocuments(private val tree: DocumentTree) {
      * undo goes by the same rule once the set-aside rename has answered with
      * the backup name. A backup renamed since then stays where it was put, and
      * if the new page is not in place either, the page's name is left empty.
+     * The undo looks for an old page only when this write tried to set one
+     * aside and the page is no longer on its name, so a file that has since
+     * taken the backup name is left to the next write.
      *
      * What this leaves open:
      *  - another program takes the page's name during the write, the provider
@@ -208,6 +211,8 @@ class FolderDocuments(private val tree: DocumentTree) {
      *  - the rename to the backup name can follow a moved page into a folder
      *    that already has a backup of that name, left by an interrupted write,
      *    and a provider that replaces on rename then overwrites it;
+     *  - a file another program puts at the backup name just before the old
+     *    page is set aside is overwritten by such a provider too;
      *  - a page another program renames inside its folder just before it is set
      *    aside, where ids survive a rename, cannot be told from the page: the
      *    new page takes the name and the renamed file is deleted as the backup.
@@ -267,7 +272,7 @@ class FolderDocuments(private val tree: DocumentTree) {
                 throw java.io.IOException("could not replace $name")
             }
         } catch (failure: Exception) {
-            undo(parentId, name, backupName, setAsideId, isSetAside, temporaryId, failure)
+            undo(parentId, name, backupName, old?.id, setAsideId, isSetAside, temporaryId, failure)
             throw failure
         }
         // The new page is in place: the backup is not needed any more.
@@ -297,6 +302,7 @@ class FolderDocuments(private val tree: DocumentTree) {
         parentId: String,
         name: String,
         backupName: String,
+        oldId: String?,
         setAsideId: String?,
         isSetAside: Boolean,
         temporaryId: String,
@@ -309,15 +315,17 @@ class FolderDocuments(private val tree: DocumentTree) {
             return
         }
 
-        // Once the old page is known to have taken the backup name, anything
-        // else is another program's doing and is left alone. Before that, the
-        // rename may have taken effect without saying so: either sign will do.
-        val old = children.firstOrNull {
-            if (isSetAside) {
-                it.id == setAsideId && it.name == backupName
-            } else {
-                (it.id == setAsideId || it.name == backupName) && it.name != name
-            }
+        // Only setting the old page aside can have moved it. Once it is known
+        // to have taken the backup name, anything else is another program's
+        // doing and is left alone. Before that, the rename may have taken
+        // effect without saying so: unless the page is still on its name, look
+        // for the id the rename answered, and then for the backup name.
+        val old = when {
+            oldId == null -> null
+            isSetAside -> children.firstOrNull { it.id == setAsideId && it.name == backupName }
+            children.any { it.id == oldId && it.name == name } -> null
+            else -> children.firstOrNull { it.id == setAsideId && it.name != name }
+                ?: children.firstOrNull { it.name == backupName }
         }
         val oldPageLeftAt = old?.let {
             try {
