@@ -351,13 +351,9 @@ Ritual's notification time over the coming week — and, for Evening Shutdown, a
 each Daily Planning time and at an open session's due time, where its banner
 is raised afresh — whether that Ritual would hold the queue head then — over the same predicates the live queue uses, with current
 facts frozen — and arms only those. It re-plans whenever the facts change and
-whenever the app opens or resumes. Seven counted days are planned ahead and,
-apart from the return day below, no further. Reminders stop once those planned
-days have passed with the app unopened; a day that lies wholly inside a Vacation
-is skipped rather than counted, so the days after it are planned even when the
-app stays closed through it. If a Vacation starts on the seventh counted day,
-its exact return day is armed as a boundary. Planning stops 100 days from today,
-where alarm ids repeat.
+whenever the app opens or resumes. Seven days are planned ahead and no more, so reminders
+stop when the app stays unopened. Days wholly inside a Vacation are skipped, not
+counted, and the day a Vacation ends is planned too, up to 100 days from today.
 
 ## Vacation
 
@@ -370,6 +366,10 @@ While it runs Jeeves says nothing: every Ritual's Nudge on both surfaces, Inbox
 too full, and due-date, follow-up, arrival and Habit notifications. A tap on
 Snooze records the snooze but arms no alarm inside the silence. An open
 FocusSession stays open.
+
+Afterwards each Ritual resumes from its next Cadence anchor. A Weekly Review that
+falls due inside the silence is due on the first weekly anchor after it instead;
+one already due before the silence began is still due.
 
 Habits sit out the Vacation days, first to last day, or up to the day it is
 ended early. Such a day is neither kept nor missed and is left out of the rates;
