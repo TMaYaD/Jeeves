@@ -275,15 +275,22 @@ Future<void> openImport(WidgetTester tester) async {
 }
 
 /// Leaves Settings, finds each imported title exactly once, and comes back.
-Future<void> expectImportedOnce(WidgetTester tester) async {
+///
+/// The defaults are what the small JSON and CSV exports hold between them; a
+/// journey that imports only one names its titles.
+Future<void> expectImportedOnce(
+  WidgetTester tester, {
+  List<String> inbox = const ['Call the plumber', 'Ask about the passport'],
+  List<String> next = const ['Buy a tap washer', 'Book the ferry'],
+}) async {
   await goBack(tester);
   await openFromDrawer(tester, 'Inbox');
-  for (final title in ['Call the plumber', 'Ask about the passport']) {
+  for (final title in inbox) {
     await waitFor(tester, find.text(title));
     expect(find.text(title), findsOneWidget);
   }
   await openFromDrawer(tester, 'Next');
-  for (final title in ['Buy a tap washer', 'Book the ferry']) {
+  for (final title in next) {
     await waitFor(tester, find.text(title));
     expect(find.text(title), findsOneWidget);
   }

@@ -257,7 +257,12 @@ Future<void> _import(WidgetTester tester) async {
   await tapWhenReady(tester, find.text('Import', skipOffstage: false));
   await waitFor(tester, find.text('Import complete', skipOffstage: false));
   await goBack(tester);
-  await expectImportedOnce(tester);
+  // What the JSON export holds.
+  await expectImportedOnce(
+    tester,
+    inbox: ['Call the plumber'],
+    next: ['Buy a tap washer'],
+  );
 }
 
 /// Schedules a Daily Planning notification and waits for macOS to deliver it.
