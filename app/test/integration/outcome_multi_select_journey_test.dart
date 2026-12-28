@@ -480,6 +480,34 @@ void main() {
     expect(homeChipSelected(), isFalse);
   });
 
+  testWidgets(
+      'a Label stays applied when a selected Outcome is deleted under the open '
+      'sheet', (tester) async {
+    await db.tagDao.assignTag('o1', 'home', 'local');
+    await db.tagDao.assignTag('o2', 'home', 'local');
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    await tester.tap(find.text('Labels'));
+    await _settle(tester);
+
+    bool homeChipSelected() => tester.widget<TagText>(_homeChipInCloud).selected;
+    expect(homeChipSelected(), isTrue);
+
+    // Sync removes one of the selected Outcomes underneath the open sheet.
+    await _real(tester, () => db.todoDao.deleteOutcome('o2'));
+    await _settle(tester);
+    expect(homeChipSelected(), isTrue);
+
+    // The tap reaches the remove path for the surviving Outcome.
+    await tester.tap(_homeChipInCloud);
+    await _settle(tester);
+    expect(await tagIdsOf(tester, 'o1'), isEmpty);
+    expect(homeChipSelected(), isFalse);
+  });
+
   testWidgets('a Labels sheet outliving its selection writes nothing',
       (tester) async {
     await pumpApp(tester);
