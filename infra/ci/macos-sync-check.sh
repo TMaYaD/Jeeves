@@ -2,8 +2,9 @@
 # Prove that the real Mac app syncs with other devices (#1440): it founds an
 # account, keeps working while the server is gone, catches up when it returns,
 # joins again from nothing and signs out, with a second device without a screen
-# looking on. It is then notified, and imports a Nirvana export through the real
-# open dialog.
+# looking on. It is then notified, imports a Nirvana export through the real
+# open dialog, and keeps a vault folder picked through it (#1460): across a
+# quit, and after the folder is moved.
 #
 # The app is a release build, signed with the entitlements and Hardened Runtime
 # of the app we ship (#1444), so what passes here passes in that one.
@@ -52,8 +53,9 @@ passphrase=""
 launch_count=0
 
 files_dir="$(mktemp -d "${HOME}/jeeves-import.XXXXXX")"
+vault_root="$(mktemp -d "${HOME}/jeeves-vault.XXXXXX")"
 cleanup_import() {
-  rm -rf "$files_dir"
+  rm -rf "$files_dir" "$vault_root"
   cleanup
 }
 trap cleanup_import EXIT
@@ -119,6 +121,35 @@ second_device() {
       test/live_server/second_device_test.dart \
       --plain-name 'sees what the Mac made'
   ) || fail "The second device did not see what the Mac made ($1)."
+}
+
+sheet_is_closed() { [ "$(exists_in_app 'sheet 1 of window "Jeeves"')" = "false" ]; }
+
+# Answers the folder dialog, once the run has opened it, with the folder $1.
+choose_folder() {
+  expect_soon 30 "the folder dialog" sheet_is_open
+  bring_to_front
+  choose "$1"
+  expect_soon 30 "the folder dialog to close" sheet_is_closed
+}
+
+# Prints the one Outcome page in the vault folder $1 that has the title $2;
+# fails while there is none, or more than one.
+outcome_page() {
+  local pages
+  pages="$(grep -l -x -F "title: $2" "$1"/Outcomes/*.md 2>/dev/null)" || return 1
+  [ "$(printf '%s\n' "$pages" | wc -l)" -eq 1 ] || return 1
+  printf '%s\n' "$pages"
+}
+
+# What another editor does: in the vault folder $1, retitles the Outcome page
+# titled $2 as $3.
+retitle() {
+  local page
+  wait_up_to 60 outcome_page "$1" "$2" >/dev/null ||
+    fail "Not exactly one page titled '$2' in $1/Outcomes: $(ls -R "$1")"
+  page="$(outcome_page "$1" "$2")"
+  sed -i '' "s/^title: $2\$/title: $3/" "$page"
 }
 
 [ -d "$app_path" ] || fail "No app at ${app_path}."
@@ -203,6 +234,42 @@ choose "${files_dir}/nirvana_small.json"
 await_line "SYNC-RUN-PASSED import" 600
 quit_app
 echo "OK: the Inbox items and the Next tasks each appear once"
+
+# The titles are those of app/integration_test/macos_sync_journey.dart.
+vault_dir="${vault_root}/notes"
+moved_dir="${vault_root}/moved"
+mkdir "$vault_dir"
+
+echo "CHECK: the release build writes pages to a picked folder and reads edits"
+delete_keychain_items
+open_run vault
+await_line "SYNC-RUN-CHOOSE" 600
+choose_folder "$vault_dir"
+await_line "SYNC-RUN-READY" 300
+retitle "$vault_dir" "Car insurance renewed" "Vault edit one"
+await_line "SYNC-RUN-PASSED vault" 300
+quit_app
+echo "OK: the Outcome's page appeared, and an edit to it came back"
+
+echo "CHECK: after a relaunch the folder is still in use, with nothing picked"
+open_run vault-reopened
+await_line "SYNC-RUN-READY" 600
+retitle "$vault_dir" "Vault edit one" "Vault edit two"
+await_line "SYNC-RUN-PASSED vault-reopened" 300
+quit_app
+echo "OK: an edit came back after the relaunch"
+
+echo "CHECK: a moved folder needs attention, and can be picked at its new place"
+mv "$vault_dir" "$moved_dir"
+open_run vault-moved
+await_line "SYNC-RUN-CHOOSE" 600
+[ ! -e "$vault_dir" ] || fail "The app wrote where the folder was: $(ls -R "$vault_dir")"
+choose_folder "$moved_dir"
+await_line "SYNC-RUN-READY" 300
+retitle "$moved_dir" "Vault edit two" "Vault edit three"
+await_line "SYNC-RUN-PASSED vault-moved" 300
+quit_app
+echo "OK: offered to choose again, and carried on in the moved folder"
 
 check_system_log
 

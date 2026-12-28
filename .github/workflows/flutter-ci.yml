@@ -586,7 +586,8 @@ jobs:
         run: flutter test --tags live-server --run-skipped test/live_server/
 
       # The real app against that server: it founds an account, works offline,
-      # joins again, signs out, is notified and imports. A release build, signed
+      # joins again, signs out, is notified, imports, and keeps a vault folder
+      # across a quit and a move. A release build, signed
       # as the app we ship is, and the server has to be named or it would use the
       # live one. Built once and never rebuilt between runs, so macOS does not ask
       # for the login password to open its Keychain items. Last, because it puts
@@ -600,5 +601,5 @@ jobs:
           --dart-define=JEEVES_DISPOSABLE_STORE=true
           --dart-define=JEEVES_API_URL=http://localhost:8000
 
-      - name: Sync, notify and import in the release build
+      - name: Sync, notify, import and use a vault folder in the release build
         run: ./infra/ci/macos-sync-check.sh app/build/macos/Build/Products/Release/Jeeves.app
