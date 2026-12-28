@@ -2001,6 +2001,10 @@ AND ${nextPersonArmSql('todos')}''';
   ///
   /// Returns the ids the routing landed on.
   ///
+  /// A bulk move never reopens a done Outcome, because no list that allows
+  /// selection shows one: for `nextAction`, `waitingFor` and `maybe`, an
+  /// Outcome that is done in storage was completed unseen and is skipped.
+  ///
   /// [followUp] puts a date to come back on the current Action of every
   /// Outcome that lands, minting the Action from the title when there is
   /// none — the same fallback the routing bar gets. Like [applyRouting], it
@@ -2057,6 +2061,7 @@ AND ${nextPersonArmSql('todos')}''';
       // whole batch before any write.
       await _refuseStalePersonSelection(to, personTagIds);
       for (final id in outcomeIds) {
+        if (_reopensDoneOutcome(to) && await _isStoredDone(id)) continue;
         final landed = await _routeWithinTransaction(
           id,
           to: to,
