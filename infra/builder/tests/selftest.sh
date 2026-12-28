@@ -11,7 +11,16 @@ SCRIPT=$1; REPO=$2
 read -r -a _opts <<< "${BUILDER_SSH_OPTS:-}"
 SSH=(ssh -o BatchMode=yes "${_opts[@]}" "$BUILDER_SSH")
 vm() { "${SSH[@]}" "$@"; }
-vm 'rm -rf ~/jb-selftest && mkdir -p ~/jb-selftest && cat > ~/jb-selftest/jeeves-build && chmod +x ~/jb-selftest/jeeves-build' < "$SCRIPT"
+vm 'rm -rf ~/jb-selftest && mkdir -p ~/jb-selftest && cat > ~/jb-selftest/jeeves-build.real && chmod +x ~/jb-selftest/jeeves-build.real' < "$SCRIPT"
+# Every call goes through this wrapper, which turns disk upkeep off unless a
+# case points it at a fixture: the test must not clear the builder's own /tmp or
+# analysis cache from under a real build.
+vm 'cat > ~/jb-selftest/jeeves-build && chmod +x ~/jb-selftest/jeeves-build' <<'WRAPPER'
+#!/bin/sh
+export JEEVES_BUILD_SCRATCH_DIR="${JEEVES_BUILD_SCRATCH_DIR-}"
+export JEEVES_BUILD_ANALYSIS_CACHE="${JEEVES_BUILD_ANALYSIS_CACHE-}"
+exec "$HOME/jb-selftest/jeeves-build.real" "$@"
+WRAPPER
 
 # Start a caller and kill its ssh client outright, as when an agent run is
 # killed mid-build. The ssh process itself is backgrounded (not a function
