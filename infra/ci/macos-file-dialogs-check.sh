@@ -51,20 +51,10 @@ trap cleanup_dialogs EXIT
 cp "${repository}/app/test/fixtures/nirvana_small.json" \
   "${repository}/app/test/fixtures/nirvana_small.csv" "$files_dir"
 
-# Fails with what System Events sees of the app, which is what there is to go on
-# when a dialog was not found.
-fail_with_windows() {
-  echo "--- the app's windows, as System Events sees them ---"
-  system_events "tell process \"${process_name}\" to get entire contents of every window" 2>&1 |
-    tr ',' '\n' | tail -100 || true
-  fail "$1"
-}
-
 test_has_ended() { ! kill -0 "$test_pid" 2>/dev/null; }
 test_has_said() { grep -q -F "JEEVES-DIALOG $1" "$test_output"; }
 
-# Waits up to $1 seconds for the command after $2, which names what is waited
-# for. Stops at once if the test has ended.
+# In place of the library's: stops at once if the test has ended.
 expect_soon() {
   local seconds="$1" what="$2"
   local deadline=$((SECONDS + seconds))
@@ -80,37 +70,7 @@ expect_soon() {
   done
 }
 
-# Whether $1, an AppleScript reference within the app's process, exists: prints
-# true or false.
-exists_in_app() {
-  system_events "tell process \"${process_name}\" to exists $1" 2>/dev/null
-}
-
-sheet_is_open() { [ "$(exists_in_app 'sheet 1 of window "Jeeves"')" = "true" ]; }
-go_to_is_open() {
-  [ "$(exists_in_app 'sheet 1 of sheet 1 of window "Jeeves"')" = "true" ]
-}
-go_to_is_closed() {
-  [ "$(exists_in_app 'sheet 1 of sheet 1 of window "Jeeves"')" = "false" ]
-}
-
-# Points the open or save dialog at $1, through its "Go to" field.
-go_to() {
-  press 'keystroke "g" using {command down, shift down}'
-  expect_soon 30 "the Go to field" go_to_is_open
-  press "keystroke \"$1\""
-  press 'key code 36'
-  expect_soon 30 "the Go to field to close" go_to_is_closed
-}
-
 cancel() { press 'key code 53'; }
-
-# Return opens the file that is selected, or saves into the folder shown under
-# the suggested name.
-choose() {
-  go_to "$1"
-  press 'key code 36'
-}
 
 # Answers dialog $1, which the test has $2 seconds to open, with the command
 # that follows.

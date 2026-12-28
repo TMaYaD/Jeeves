@@ -49,6 +49,22 @@ with email and password; an account made with a Solana wallet cannot sign in on
 a Mac. After a rebuild, macOS asks for your login password to let Jeeves read
 its saved items: choose "Always Allow".
 
+### Install Jeeves on a Mac
+
+After `make setup`:
+
+```sh
+cd app && flutter build macos --release
+```
+
+Copy `app/build/macos/Build/Products/Release/Jeeves.app` to Applications. It runs
+there, or on another Mac, without Flutter or Xcode. The app is not signed with an
+Apple certificate, so macOS blocks the first opening of a copy that was
+downloaded or sent by AirDrop. Up to macOS 14, right-click the app and choose
+Open. From macOS 15, try to open it, then choose System Settings → Privacy &
+Security → Open Anyway. To sign and notarise it, see
+[`docs/RELEASES.md`](docs/RELEASES.md#mac-app-a-distributable-build).
+
 To share text, links and images into Jeeves from other apps, switch it on in the Share menu:
 open Jeeves once, then choose Share → Edit Extensions, or System Settings → General → Login
 Items & Extensions → Sharing (on macOS 12, System Preferences → Extensions → Share Menu).

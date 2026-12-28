@@ -1,13 +1,15 @@
 /// The Mac app syncing with other devices, against a real server (issue #1440).
 ///
-/// Built **once** as an app of its own and then opened four times by
+/// Built **once** as an app of its own and then opened once per run by
 /// `infra/ci/macos-sync-check.sh`, which says which run each opening is through
 /// `JEEVES_SYNC_RUN`. One build, because macOS asks for the login password when
 /// a differently signed app reads a Keychain item, and nobody answers on a
-/// runner:
+/// runner. A release build, so it is signed as the app we ship is (#1444); the
+/// server has to be named, or it would use the live one:
 ///
-///     flutter build macos --debug -t integration_test/macos_sync_journey.dart \
-///       --dart-define=JEEVES_DISPOSABLE_STORE=true
+///     flutter build macos --release -t integration_test/macos_sync_journey.dart \
+///       --dart-define=JEEVES_DISPOSABLE_STORE=true \
+///       --dart-define=JEEVES_API_URL=http://localhost:8000
 ///
 /// - `found`: on an empty device, work without an account, then create one and
 ///   found its sync.
@@ -15,6 +17,10 @@
 /// - `online`: the server is back. The other device sees that work, and what it
 ///   makes appears here while the app stays open.
 /// - `join`: on an empty device again, join with the passphrase, then sign out.
+/// - `notify`: without starting the app, macOS delivers a Daily Planning
+///   notification.
+/// - `import`: on an empty device, import a Nirvana export through the real
+///   open dialog, which the script answers.
 ///
 /// A run reports on stdout and then keeps the app open, for the script to end
 /// it the way a user does.
@@ -22,11 +28,14 @@ library;
 
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/sync_status_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/services/notification_service.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -130,6 +139,15 @@ Future<void> _expectOn(
 }
 
 Future<void> _found(WidgetTester tester) async {
+  // Before anything is written: this run creates an account and prints its
+  // recovery passphrase, and an app built for another server would do both there.
+  const serverOverride = String.fromEnvironment('JEEVES_API_URL');
+  if (_environment['CI'] != 'true' ||
+      serverOverride != 'http://localhost:8000') {
+    fail('This run creates an account and prints its recovery passphrase, so '
+        'it runs only in CI against the local server.');
+  }
+
   await tapWhenReady(tester, find.text('Start fresh'));
   await addCapture(tester, macCapture);
   await addCapture(tester, macClarifiedCapture);
@@ -150,13 +168,6 @@ Future<void> _found(WidgetTester tester) async {
   await waitFor(tester, passphrase);
   // Printed for the script, which hands it to the other devices. Only ever the
   // throwaway account's, on a CI runner's own server.
-  const serverOverride = String.fromEnvironment('JEEVES_API_URL');
-  if (_environment['CI'] != 'true' ||
-      !kDebugMode ||
-      serverOverride.isNotEmpty) {
-    fail('This run prints a recovery passphrase, so it runs only in CI '
-        'against the local server.');
-  }
   await _say(
       'SYNC-RUN-PASSPHRASE ${tester.widget<SelectableText>(passphrase).data}');
   await tapKey(tester, 'enrolment_written_down_checkbox');
@@ -234,33 +245,107 @@ Future<void> _join(WidgetTester tester) async {
   await waitFor(tester, find.byKey(const Key('sign_in_to_sync_tile')));
 }
 
+Future<void> _import(WidgetTester tester) async {
+  await tapWhenReady(tester, find.text('Start fresh'));
+  await openFromDrawer(tester, 'Settings');
+  await openImport(tester);
+  await tapWhenReady(tester, find.text('Choose file'));
+  // The script now chooses the file in the macOS dialog.
+  await _say('SYNC-RUN-CHOOSE');
+  await waitFor(
+    tester,
+    find.textContaining('nirvana_small.json', skipOffstage: false),
+    timeout: const Duration(minutes: 2),
+  );
+  await tapWhenReady(tester, find.text('Import', skipOffstage: false));
+  await waitFor(tester, find.text('Import complete', skipOffstage: false));
+  await goBack(tester);
+  // What the JSON export holds.
+  await expectImportedOnce(
+    tester,
+    inbox: ['Call the plumber'],
+    next: ['Buy a tap washer'],
+  );
+}
+
+/// Schedules a Daily Planning notification and waits for macOS to deliver it.
+/// The app is not started: this is about what macOS takes from a release build.
+Future<void> _notify(WidgetTester tester) async {
+  requireDisposableStore();
+  await NotificationService.initialize();
+  final service = NotificationService.instance;
+  await allowProvisionalNotifications();
+
+  const id = 900;
+  final fireAt = DateTime.now().add(const Duration(seconds: 10));
+  await service.scheduleRitualNotification(
+    id: id,
+    ritual: RitualId.dailyPlanning,
+    fireAt: fireAt,
+    payload: ritualNotificationPayload(
+      RitualId.dailyPlanning,
+      edge: fireAt,
+      snoozeMinutes: 10,
+      fireAt: fireAt,
+    ),
+  );
+  await waitUntil(
+    () async => (await FlutterLocalNotificationsPlugin()
+            .getActiveNotifications())
+        .any((shown) => shown.id == id),
+    reason: 'the Daily Planning notification was never delivered',
+    timeout: const Duration(seconds: 60),
+  );
+  await service.cancelReminder(id);
+}
+
+/// The runs over the started app.
 const _runs = {
   'found': _found,
   'offline': _offline,
   'online': _online,
   'join': _join,
+  'import': _import,
 };
 
 /// The runs that begin on a device with nothing on it.
-const _onANewDevice = {'found', 'join'};
+const _onANewDevice = {'found', 'join', 'import'};
+
+/// Runs [body] as the run [run] and tells the script how it ended.
+Future<void> _reported(
+  WidgetTester tester,
+  String? run,
+  Future<void> Function() body,
+) async {
+  try {
+    await body();
+    expect(tester.takeException(), isNull);
+    await _say('SYNC-RUN-PASSED $run');
+  } catch (error, stackTrace) {
+    await _say('SYNC-RUN-FAILED $run: $error\n$stackTrace');
+    rethrow;
+  }
+  // The script quits the app with ⌘Q while it is still running.
+  await letRun(tester, const Duration(minutes: 3));
+}
 
 void main() {
   final run = _environment['JEEVES_SYNC_RUN'];
+  if (run == 'notify') {
+    IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+    testWidgets(
+      'is notified by a release build',
+      (tester) => _reported(tester, run, () => _notify(tester)),
+      timeout: const Timeout(Duration(minutes: 5)),
+    );
+    return;
+  }
   testMacApp(
     'syncs with other devices: $run',
-    (tester) async {
-      try {
-        final body = _runs[run] ?? (throw StateError('No run named "$run"'));
-        await body(tester);
-        expect(tester.takeException(), isNull);
-        await _say('SYNC-RUN-PASSED $run');
-      } catch (error, stackTrace) {
-        await _say('SYNC-RUN-FAILED $run: $error\n$stackTrace');
-        rethrow;
-      }
-      // The script quits the app with ⌘Q while it is still running.
-      await letRun(tester, const Duration(minutes: 3));
-    },
+    (tester) => _reported(tester, run, () {
+      final body = _runs[run] ?? (throw StateError('No run named "$run"'));
+      return body(tester);
+    }),
     beforeStart: _onANewDevice.contains(run) ? _emptyTheApp : null,
     timeout: const Duration(minutes: 30),
   );

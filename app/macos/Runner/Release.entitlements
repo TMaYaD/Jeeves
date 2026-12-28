@@ -2,6 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- The release build runs with Hardened Runtime, which lets an app load only
+	     libraries signed by its own team or by Apple. A build signed without an
+	     Apple certificate has no team, so without this it stops at launch on its
+	     own Flutter frameworks. Developer ID signing removes it: see
+	     docs/RELEASES.md. -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>

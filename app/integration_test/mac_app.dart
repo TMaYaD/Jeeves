@@ -15,6 +15,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/main.dart' as app;
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/inbox/widgets/capture_list_item.dart';
+import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
 import '../test/live_server/mac_journey.dart';
@@ -46,6 +47,20 @@ Future<void> allowProvisionalNotifications() async {
   expect(granted, isTrue,
       reason: 'macOS refused the provisional permission request; its log '
           'says why');
+}
+
+/// Waits until [condition] holds: macOS takes and drops notifications in its
+/// own time.
+Future<void> waitUntil(
+  Future<bool> Function() condition, {
+  required String reason,
+  Duration timeout = const Duration(seconds: 10),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!await condition()) {
+    if (DateTime.now().isAfter(deadline)) fail(reason);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
 }
 
 /// What the first launch leaves behind: a Capture left in the Inbox, one that
@@ -235,4 +250,49 @@ Future<void> planTheDay(WidgetTester tester, String chosen) async {
   await tapWhenReady(tester, find.text('Start Day'));
   await waitFor(tester, titleBar('Now'));
   await waitFor(tester, find.text(chosen));
+}
+
+/// Brings the Settings row [row] into view, wherever the list was left.
+Future<void> scrollSettingsTo(WidgetTester tester, Finder row) async {
+  final list = find
+      .descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  await waitFor(tester, list);
+  tester.state<ScrollableState>(list).position.jumpTo(0);
+  await letRun(tester);
+  await tester.scrollUntilVisible(row, 200, scrollable: list);
+}
+
+/// From Settings, so each import starts on a fresh screen.
+Future<void> openImport(WidgetTester tester) async {
+  final row = find.text('Import from Nirvana');
+  await scrollSettingsTo(tester, row);
+  await tapWhenReady(tester, row);
+  await waitFor(tester, titleBar('Import from Nirvana'));
+}
+
+/// Leaves Settings, finds each imported title exactly once, and comes back.
+///
+/// The defaults are what the small JSON and CSV exports hold between them; a
+/// journey that imports only one names its titles.
+Future<void> expectImportedOnce(
+  WidgetTester tester, {
+  List<String> inbox = const ['Call the plumber', 'Ask about the passport'],
+  List<String> next = const ['Buy a tap washer', 'Book the ferry'],
+}) async {
+  await goBack(tester);
+  await openFromDrawer(tester, 'Inbox');
+  for (final title in inbox) {
+    await waitFor(tester, find.text(title));
+    expect(find.text(title), findsOneWidget);
+  }
+  await openFromDrawer(tester, 'Next');
+  for (final title in next) {
+    await waitFor(tester, find.text(title));
+    expect(find.text(title), findsOneWidget);
+  }
+  await openFromDrawer(tester, 'Settings');
 }

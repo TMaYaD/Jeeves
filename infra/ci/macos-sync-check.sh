@@ -2,7 +2,11 @@
 # Prove that the real Mac app syncs with other devices (#1440): it founds an
 # account, keeps working while the server is gone, catches up when it returns,
 # joins again from nothing and signs out, with a second device without a screen
-# looking on.
+# looking on. It is then notified, and imports a Nirvana export through the real
+# open dialog.
+#
+# The app is a release build, signed with the entitlements and Hardened Runtime
+# of the app we ship (#1444), so what passes here passes in that one.
 #
 # The app is built once from app/integration_test/macos_sync_journey.dart and
 # never rebuilt between runs: macOS asks for the login password when a
@@ -13,8 +17,8 @@
 # in CI only.
 #
 # Usage: infra/ci/macos-sync-check.sh <app-path>
-#   <app-path>  the Jeeves.app built from the journey, relative to the current
-#               directory
+#   <app-path>  the release Jeeves.app built from the journey, relative to the
+#               current directory
 #
 # Needs the server already started (infra/ci/sync-server.sh start), and flutter
 # and uv on PATH.
@@ -46,6 +50,13 @@ email="sync-check-$(date +%s)@example.com"
 password="throwaway-password"
 passphrase=""
 launch_count=0
+
+files_dir="$(mktemp -d "${HOME}/jeeves-import.XXXXXX")"
+cleanup_import() {
+  rm -rf "$files_dir"
+  cleanup
+}
+trap cleanup_import EXIT
 
 keychain_prompt_is_up() {
   pgrep -x SecurityAgent >/dev/null &&
@@ -111,6 +122,24 @@ second_device() {
 }
 
 [ -d "$app_path" ] || fail "No app at ${app_path}."
+
+# Before anything opens it, and before flutter runs again and rewrites the
+# record of the build.
+echo "CHECK: a release build for the server here, signed as the app we ship is"
+refusal="$("${script_dir}/macos-sync-build-check.sh" \
+  "${app_dir}/macos/Flutter/ephemeral/Flutter-Generated.xcconfig" 2>&1)" ||
+  fail "$refusal"
+# A debug build fails this: it may also accept connections and compile code.
+codesign -d --entitlements - --xml "$app_path" >"$work_dir/entitlements.plist" 2>"$work_dir/codesign.err" ||
+  fail "Could not read the entitlements of ${app_path}: $(cat "$work_dir/codesign.err")"
+refusal="$("${script_dir}/macos-entitlements-check.sh" <"$work_dir/entitlements.plist" 2>&1)" ||
+  fail "$refusal"
+signature="$(codesign -dv "$app_path" 2>&1)" ||
+  fail "Could not read the signature of ${app_path}: ${signature}"
+printf '%s\n' "$signature" | grep -q -E 'flags=0x[0-9a-f]+\([a-z,-]*runtime' ||
+  fail "${app_path} is not signed with Hardened Runtime: ${signature}"
+echo "OK: release mode, the local server, the shipped entitlements, Hardened Runtime"
+
 delete_keychain_items
 
 echo "CHECK: found an account on the Mac"
@@ -156,6 +185,24 @@ await_line "SYNC-RUN-PASSED join" 900
 quit_app
 expect_signed_out
 echo "OK: everything came back on joining, and signing out removed the session"
+
+echo "CHECK: macOS delivers a Daily Planning notification from the release build"
+open_run notify
+await_line "SYNC-RUN-PASSED notify" 300
+quit_app
+echo "OK: delivered"
+
+echo "CHECK: the release build imports a Nirvana export through the open dialog"
+cp "${app_dir}/test/fixtures/nirvana_small.json" "$files_dir"
+delete_keychain_items
+open_run import
+await_line "SYNC-RUN-CHOOSE" 600
+expect_soon 30 "the open dialog" sheet_is_open
+bring_to_front
+choose "${files_dir}/nirvana_small.json"
+await_line "SYNC-RUN-PASSED import" 600
+quit_app
+echo "OK: the Inbox items and the Next tasks each appear once"
 
 check_system_log
 

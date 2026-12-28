@@ -130,8 +130,6 @@ import sys
 
 entitlements = plistlib.loads(sys.stdin.buffer.read().rstrip(b"\0"))
 exception = "com.apple.security.temporary-exception.files.home-relative-path.read-write"
-# Xcode adds this one itself to a locally signed build.
-entitlements.pop("com.apple.security.get-task-allow", None)
 expected = {"com.apple.security.app-sandbox": True, exception: [sys.argv[1]]}
 if entitlements != expected:
     sys.exit("The extension is entitled to %r, not %r." % (entitlements, expected))
@@ -142,7 +140,7 @@ echo "OK: the sandbox and the shared folder, nothing else"
 echo "CHECK: macOS offers the release app's extension"
 # The integration tests leave a Debug copy of the app registered, with an
 # extension of the same identifier.
-debug_app="$(dirname "$(dirname "$app_path")")/Debug/${process_name}.app"
+debug_app="${script_dir}/../../app/build/macos/Build/Products/Debug/${process_name}.app"
 if [ -d "$debug_app" ]; then
   "$lsregister" -u "$debug_app" || echo "::warning::Could not unregister ${debug_app}."
 fi

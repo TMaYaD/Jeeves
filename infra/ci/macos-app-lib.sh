@@ -117,6 +117,56 @@ ${denials}"
   echo "OK: no unhandled exception and no sandbox denial"
 }
 
+# The macOS open and save dialogs, as sheets of the main window.
+
+# Fails with what System Events sees of the app, which is what there is to go on
+# when a dialog was not found.
+fail_with_windows() {
+  echo "--- the app's windows, as System Events sees them ---"
+  system_events "tell process \"${process_name}\" to get entire contents of every window" 2>&1 |
+    tr ',' '\n' | tail -100 || true
+  fail "$1"
+}
+
+# Waits up to $1 seconds for the command after $2, which names what is waited
+# for. A check that has more to watch while it waits redefines this.
+expect_soon() {
+  local seconds="$1" what="$2"
+  shift 2
+  wait_up_to "$seconds" "$@" ||
+    fail_with_windows "Waited ${seconds} seconds for ${what}."
+}
+
+# Whether $1, an AppleScript reference within the app's process, exists: prints
+# true or false.
+exists_in_app() {
+  system_events "tell process \"${process_name}\" to exists $1" 2>/dev/null
+}
+
+sheet_is_open() { [ "$(exists_in_app 'sheet 1 of window "Jeeves"')" = "true" ]; }
+go_to_is_open() {
+  [ "$(exists_in_app 'sheet 1 of sheet 1 of window "Jeeves"')" = "true" ]
+}
+go_to_is_closed() {
+  [ "$(exists_in_app 'sheet 1 of sheet 1 of window "Jeeves"')" = "false" ]
+}
+
+# Points the open or save dialog at $1, through its "Go to" field.
+go_to() {
+  press 'keystroke "g" using {command down, shift down}'
+  expect_soon 30 "the Go to field" go_to_is_open
+  press "keystroke \"$1\""
+  press 'key code 36'
+  expect_soon 30 "the Go to field to close" go_to_is_closed
+}
+
+# Return opens the file that is selected, or saves into the folder shown under
+# the suggested name.
+choose() {
+  go_to "$1"
+  press 'key code 36'
+}
+
 # The Keychain checks. The script that uses them sets `keychain_service`.
 
 # `security` exits with this for errSecItemNotFound. Any other failure says

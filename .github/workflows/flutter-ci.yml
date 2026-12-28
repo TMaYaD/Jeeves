@@ -16,7 +16,9 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-sync-check.sh"
+      - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/macos-install-check.sh"
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
@@ -37,7 +39,9 @@ on:
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
       - "infra/ci/macos-sync-check.sh"
+      - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
+      - "infra/ci/macos-install-check.sh"
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
@@ -143,7 +147,9 @@ jobs:
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
               - 'infra/ci/macos-sync-check.sh'
+              - 'infra/ci/macos-sync-build-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
+              - 'infra/ci/macos-install-check.sh'
               - 'infra/ci/sync-server.sh'
               - 'infra/ci/macos-share-queue-check.sh'
               - 'infra/ci/macos-share-check.sh'
@@ -514,6 +520,11 @@ jobs:
         working-directory: app
         run: flutter build macos --release
 
+      # Zipped, unzipped into /Applications and removed from the build folder,
+      # as another Mac would get it. The checks of the release app below drive
+      # that installed copy.
+      - name: Install the release app as another Mac receives it
+        run: ./infra/ci/macos-install-check.sh app/build/macos/Build/Products/Release/Jeeves.app
 
       # Whether macOS takes notifications from this app, which carries no
       # Apple certificate. Ahead of the app's own launches, so no permission
@@ -545,7 +556,7 @@ jobs:
         run: flutter test integration_test/macos_keychain_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
 
       - name: Check the menu bar, quitting and the sandbox
-        run: ./infra/ci/macos-app-check.sh app/build/macos/Build/Products/Release/Jeeves.app
+        run: ./infra/ci/macos-app-check.sh /Applications/Jeeves.app
 
       - name: Open the app again
         working-directory: app
@@ -556,7 +567,7 @@ jobs:
 
       # The real Share service and the real extension, with Jeeves closed.
       - name: Check sharing into Jeeves
-        run: ./infra/ci/macos-share-check.sh app/build/macos/Build/Products/Release/Jeeves.app
+        run: ./infra/ci/macos-share-check.sh /Applications/Jeeves.app
 
       # The real backend, over Postgres and Redis on the runner, and two devices
       # without a screen that sync through it.
@@ -572,12 +583,19 @@ jobs:
         run: flutter test --tags live-server --run-skipped test/live_server/
 
       # The real app against that server: it founds an account, works offline,
-      # joins again and signs out. Built once and never rebuilt between runs, so
-      # macOS does not ask for the login password to open its Keychain items.
-      # Last, because the build replaces what the steps above built.
+      # joins again, signs out, is notified and imports. A release build, signed
+      # as the app we ship is, and the server has to be named or it would use the
+      # live one. Built once and never rebuilt between runs, so macOS does not ask
+      # for the login password to open its Keychain items. Last, because it puts
+      # a second release copy of Jeeves in the build folder, which could answer
+      # for the Share menu.
       - name: Build the app that syncs
         working-directory: app
-        run: flutter build macos --debug -t integration_test/macos_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true
+        run: >-
+          flutter build macos --release
+          -t integration_test/macos_sync_journey.dart
+          --dart-define=JEEVES_DISPOSABLE_STORE=true
+          --dart-define=JEEVES_API_URL=http://localhost:8000
 
-      - name: Found, work offline, join and sign out on the Mac
-        run: ./infra/ci/macos-sync-check.sh app/build/macos/Build/Products/Debug/Jeeves.app
+      - name: Sync, notify and import in the release build
+        run: ./infra/ci/macos-sync-check.sh app/build/macos/Build/Products/Release/Jeeves.app

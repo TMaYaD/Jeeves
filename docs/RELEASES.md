@@ -1,6 +1,6 @@
 # Releases
 
-How the Jeeves **app** versions and tags builds. Distribution channel wiring (Firebase App Distribution groups, Play Store tracks) is **not** covered here yet — see follow-up work.
+How the Jeeves **app** versions and tags builds. Distribution channel wiring (Firebase App Distribution groups, Play Store tracks) is **not** covered here yet — see follow-up work. The Mac app is built and signed by hand, under [Mac app](#mac-app-a-distributable-build).
 
 ## Server releases
 
@@ -212,6 +212,62 @@ To rotate:
 5. Communicate to testers that they must uninstall the old build before installing the new one.
 
 The dev key may be rotated more freely — PR APKs are throwaway and installed only by internal testers.
+
+## Mac app: a distributable build
+
+A build from the README is signed without a certificate. These steps turn it into
+a signed, notarised app that opens on any Mac without approval. **Nobody has run
+them with a certificate yet.**
+
+1. Once: join the Apple Developer Program and install a *Developer ID
+   Application* certificate (`security find-identity -v -p codesigning` shows
+   it). Then run `xcrun notarytool store-credentials jeeves-notary`. It asks for
+   the password; never put that on the command line or in the repository.
+2. Build in `app/` with `flutter build macos --release`, giving `--build-name`
+   and `--build-number` as under [Versioning model](#versioning-model).
+3. From the repository root, sign from the inside out, never with `--deep`. The
+   app's own entitlements drop the exception that lets a build without a
+   certificate load its frameworks:
+
+   ```sh
+   APP=app/build/macos/Build/Products/Release/Jeeves.app
+   ID="Developer ID Application: <name> (<team id>)"
+   cp app/macos/Runner/Release.entitlements /tmp/jeeves.entitlements
+   /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.cs.disable-library-validation' /tmp/jeeves.entitlements
+   for code in "$APP"/Contents/Frameworks/*; do
+     codesign --force --options runtime --timestamp --sign "$ID" "$code"
+   done
+   codesign --force --options runtime --timestamp --sign "$ID" \
+     --entitlements app/macos/ShareExtension/ShareExtension.entitlements \
+     "$APP/Contents/PlugIns/JeevesShare.appex"
+   codesign --force --options runtime --timestamp --sign "$ID" \
+     --entitlements /tmp/jeeves.entitlements "$APP"
+   ```
+
+4. Check the result, then **open the app**, because macOS now checks every
+   library it loads:
+
+   ```sh
+   codesign --verify --deep --strict "$APP"
+   codesign -dvv "$APP"                  # `runtime` in flags, our team, a timestamp
+   codesign -d --entitlements - "$APP"   # no disable-library-validation, no get-task-allow
+   ```
+
+5. Notarise:
+
+   ```sh
+   ditto -c -k --keepParent "$APP" Jeeves.zip
+   xcrun notarytool submit Jeeves.zip --keychain-profile jeeves-notary --wait
+   ```
+
+   If it is refused, `xcrun notarytool log <submission id> --keychain-profile
+   jeeves-notary` says why.
+6. Staple with `xcrun stapler staple "$APP"`. `spctl -a -vv "$APP"` then says
+   `accepted`, `source=Notarized Developer ID`.
+7. Zip the **stapled** app again. That zip is what users get.
+
+The first signed build may ask for the login password once for each saved item;
+choose "Always Allow".
 
 ## Not yet wired
 
