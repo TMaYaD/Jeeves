@@ -17,6 +17,7 @@ import '../../providers/calendar_timeline_provider.dart';
 import '../../providers/clarify_layout_provider.dart';
 import '../../providers/clarify_mode_provider.dart';
 import '../../providers/device_names_provider.dart';
+import '../../providers/clock_provider.dart';
 import '../../providers/dev_options_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
 import '../../providers/focus_settings_provider.dart';
@@ -467,7 +468,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// A dated default name so successive exports do not clobber one another; the
   /// user can still rename it in the save dialog.
   String _exportFileName() {
-    final now = DateTime.now();
+    final now = ref.read(clockProvider)();
     final year = now.year.toString().padLeft(4, '0');
     final month = now.month.toString().padLeft(2, '0');
     final day = now.day.toString().padLeft(2, '0');
