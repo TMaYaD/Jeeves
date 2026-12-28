@@ -7,7 +7,9 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/envelope.dart' show parseBody, splitEnvelope;
 import 'package:jeeves/sync/hlc.dart';
+import 'package:jeeves/sync/op_payload.dart';
 import 'package:jeeves/sync/initial_upload_plan.dart';
 import 'package:jeeves/sync/initial_upload.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
@@ -169,6 +171,13 @@ void main() {
 
       test('made on this device is uploaded once, as a removal', () async {
         expect((await uploadCleared(nodeId)).authoredOpCount, 1);
+        final authored = await preferencesClient.authoredEnvelopes();
+        final payload =
+            OpPayload.decode(parseBody(splitEnvelope(authored.last).body));
+        expect(payload.tombstone, isTrue);
+        expect(payload.tombstoneHlc, Hlc(simulationStartWallMs, 0, nodeId));
+        expect(payload.fields.keys,
+            unorderedEquals(['user_id', 'key', 'updated_at']));
         final again = await uploadCleared(nodeId);
         expect(again.authoredOpCount, 0);
         expect(again.skippedEntityCount, 1);

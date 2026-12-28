@@ -10,6 +10,8 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/sync/collection_codecs.dart'
+    show userPreferencesCollection;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/sync_host_service.dart';
 import 'package:jeeves/sync/sync_database.dart';
@@ -224,11 +226,21 @@ void main() {
       );
     }
 
-    await SyncHostService(
+    final host = SyncHostService(
       sync: sync,
       domain: domain,
       clock: HlcClock(memberIdHex: '0' * 32, nowMs: () => clock.nowMs),
-    ).start();
+    );
+    await host.start();
+    await host.ensureMergeStateSeeded();
+    final seeded = await host.registry
+        .register(userPreferencesCollection)
+        .readAll();
+    expect(seeded, hasLength(stored.length));
+    await host.projector.project([
+      for (final entityId in seeded.keys)
+        (collection: userPreferencesCollection, entityId: entityId),
+    ]);
 
     for (final setting in stored.entries) {
       expect(await _rowOf(domain, setting.key), {'value': setting.value});

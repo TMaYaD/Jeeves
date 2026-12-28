@@ -410,6 +410,18 @@ void main() {
       expect(resolveSnoozeFloorAmong([clear, floor]), same(floor));
     });
 
+    test('an unreadable clear does not hide a real one, however old', () {
+      final floor = live('1969-12-31T18:00:00.000Z', 9);
+      const unreadable = PreferenceRow(value: null, updatedAt: null);
+      final clear = PreferenceRow(value: null, updatedAt: DateTime.utc(1970));
+      final earlier = PreferenceRow(
+        value: floor.value,
+        updatedAt: DateTime.utc(1969, 12, 31),
+      );
+      expect(resolveSnoozeFloorAmong([earlier, unreadable, clear]), same(clear));
+      expect(resolveSnoozeFloorAmong([earlier, clear, unreadable]), same(clear));
+    });
+
     test('with no live floor the newest clear is the result', () {
       final older =
           PreferenceRow(value: null, updatedAt: DateTime.utc(2026, 1, 1, 9));

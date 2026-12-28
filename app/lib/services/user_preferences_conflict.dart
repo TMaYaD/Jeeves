@@ -259,10 +259,12 @@ ResolvedPreference _maxTimestampValue(
 PreferenceRow? resolveSnoozeFloorAmong(Iterable<PreferenceRow> rows) {
   PreferenceRow? newestClear;
   for (final row in rows) {
-    if (row.isTombstone &&
-        (newestClear == null ||
-            (row.updatedAt ?? _epoch)
-                .isAfter(newestClear.updatedAt ?? _epoch))) {
+    if (!row.isTombstone) continue;
+    // A clear with no readable timestamp is older than every clear with one.
+    final at = row.updatedAt;
+    final newestAt = newestClear?.updatedAt;
+    if (newestClear == null ||
+        (at != null && (newestAt == null || at.isAfter(newestAt)))) {
       newestClear = row;
     }
   }
