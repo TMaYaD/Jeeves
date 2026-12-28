@@ -1439,6 +1439,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Reports the choice of the menu item [id], and lets no frame run, so the
+    /// tree never learns what the choice did. The tests read the ids before
+    /// the first choice, so that both choices reach the items the menu bar
+    /// held then.
+    Future<void> chooseWithoutPumping(WidgetTester tester, Object? id) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.menu.name,
+        SystemChannels.menu.codec.encodeMethodCall(
+          MethodCall('Menu.selectedCallback', id),
+        ),
+        (_) {},
+      );
+    }
+
     testWidgets('both items are enabled on every main list screen',
         (tester) async {
       for (final location in shellRouteTitles.keys) {
@@ -1494,6 +1508,35 @@ void main() {
 
       expect(enabled('New Capture'), isFalse);
       expect(enabled('Search'), isFalse);
+    }, variant: mac);
+
+    testWidgets('a second New Capture chosen before the next frame opens no '
+        'second sheet', (tester) async {
+      await open(tester, '/next');
+      final newCapture = itemLabelled('New Capture')['id'];
+
+      // No frame between the choices, so the menu bar still holds the
+      // commands of the list screen that the first choice covered. Only the
+      // navigator's own route stack knows that the sheet is open.
+      await chooseWithoutPumping(tester, newCapture);
+      await chooseWithoutPumping(tester, newCapture);
+      await tester.pumpAndSettle();
+
+      expect(captureSheet, findsOneWidget);
+    }, variant: mac);
+
+    testWidgets('Search chosen before the next frame, right after New Capture, '
+        'opens no Search', (tester) async {
+      await open(tester, '/next');
+      final newCapture = itemLabelled('New Capture')['id'];
+      final search = itemLabelled('Search')['id'];
+
+      await chooseWithoutPumping(tester, newCapture);
+      await chooseWithoutPumping(tester, search);
+      await tester.pumpAndSettle();
+
+      expect(captureSheet, findsOneWidget);
+      expect(searchPage, findsNothing);
     }, variant: mac);
   });
 }

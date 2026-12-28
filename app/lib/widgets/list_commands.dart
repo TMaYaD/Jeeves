@@ -148,17 +148,26 @@ class _ListCommandsHostState extends ConsumerState<ListCommandsHost> {
 
   /// Whether a list screen was the route in front when the tree last rebuilt
   /// — false while a root-level page, the Capture sheet or a dialog covers it.
-  /// This is what the menu bar is offered; a key is checked against the route
-  /// itself, which can be ahead of this flag.
+  /// This is what the menu bar is offered, and so which items it greys out. A
+  /// key and a chosen menu item are checked against the route itself, which
+  /// can be ahead of this flag.
   bool _inFront = false;
 
   @override
   void initState() {
     super.initState();
     _notifier = ref.read(listCommandsProvider.notifier);
+    // Whoever calls these — the menu bar, a key — they act only while this
+    // screen is the route in front. The menu bar can hold the commands of a
+    // screen that a sheet has just covered, or of one that has gone, until it
+    // is sent the next set of menus, and the route says so before that.
     _commands = ListCommands(
-      openSearch: () => widget.openSearch(),
-      openCapture: () => widget.openCapture(),
+      openSearch: () {
+        if (mounted && _routeIsInFront()) widget.openSearch();
+      },
+      openCapture: () {
+        if (mounted && _routeIsInFront()) widget.openCapture();
+      },
     );
     // A late handler runs after the focus tree has let a key through, so the
     // keys work with the focus anywhere: on a list row, on a button, or
