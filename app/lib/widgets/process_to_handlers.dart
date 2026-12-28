@@ -838,6 +838,16 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     }
   }
 
+  /// Reports [action] for [tapped], unless the host has since given the bar
+  /// another item: its [ProcessToHandlers.onAfterRoute] would advance that one.
+  Future<void> _notifyIfStillShown(
+    ClarifySubject tapped,
+    ProcessAction action,
+  ) async {
+    if (widget.subject.id != tapped.id) return;
+    await _notifyAfterRoute(action);
+  }
+
   void _report(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(
@@ -1125,7 +1135,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// that write nothing (cancel, blank phrase over a blank title, a promote
   /// whose row vanished, a declined replace confirm) return without notifying.
   Future<void> _nextWithDialog() async {
-    final subject = widget.subject;
+    // Held from the tap: the host may give the bar another item while a sheet
+    // is open.
+    final subject = _frozen(widget.subject);
 
     // The live title for a host whose title is edited in an unsaved controller
     // (ClarifyCard), else the subject's DB title. Read up front so both the
@@ -1168,18 +1180,24 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
 
     switch (result) {
       case NextActionPromote(:final actionId):
-        await _promoteFromQueue(actionId, planned);
+        await _promoteFromQueue(subject, actionId, planned);
       case NextActionPhrase(text: final phrase) when phrase.isEmpty:
-        await _blankSaveFallback(title.trim());
+        await _blankSaveFallback(subject, title.trim());
       case NextActionPhrase(text: final phrase):
-        if (!await _commit(RoutingKind.nextAction, actionText: phrase)) return;
-        await _notifyAfterRoute(ProcessAction.nextActionDialog);
+        if (!await _commit(
+          RoutingKind.nextAction,
+          actionText: phrase,
+          subject: subject,
+        )) {
+          return;
+        }
+        await _notifyIfStillShown(subject, ProcessAction.nextActionDialog);
     }
   }
 
   /// The blank-save title-as-action fallback: route to Next and let the
   /// Outcome's [title] stand in as its current Action (issue #691).
-  Future<void> _blankSaveFallback(String title) async {
+  Future<void> _blankSaveFallback(ClarifySubject subject, String title) async {
     if (title.isEmpty) {
       // Nothing to stand in as the Action, so stalling is the honest outcome:
       // routing here would leave the row on Next while Actionless, and it
@@ -1199,13 +1217,17 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // failed Action write leaves the row unrouted (#709) and a `current`
     // Action landed by sync cannot be clobbered (#501). On a Capture the
     // argument is ignored; the draft already carries the mirror.
-    if (!await _commit(RoutingKind.nextAction, actionTextIfActionless: title)) {
+    if (!await _commit(
+      RoutingKind.nextAction,
+      actionTextIfActionless: title,
+      subject: subject,
+    )) {
       return;
     }
     // The Capture arm needs nothing here: `d.withActionPhrase(null)` returns the
     // draft's own Action, which already carries the title mirror, written as
     // the Outcome is minted.
-    await _notifyAfterRoute(ProcessAction.nextActionDialog);
+    await _notifyIfStillShown(subject, ProcessAction.nextActionDialog);
   }
 
   /// Promote the chosen planned [actionId] to `current` and route the Outcome
@@ -1222,17 +1244,21 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// row vanished (removed on another device between the snapshot and the
   /// tap) or the Outcome did: the item is left unresolved and recoverable
   /// rather than stranded on Next without the Action the user picked.
-  Future<void> _promoteFromQueue(String actionId, List<Action> planned) async {
+  Future<void> _promoteFromQueue(
+    ClarifySubject subject,
+    String actionId,
+    List<Action> planned,
+  ) async {
     // Only an Outcome can have a queue; the dialog never returns a promote for
     // a Capture (its queue is always empty), so this is defensively no-op there.
-    if (widget.subject is! OutcomeSubject) return;
-    final outcomeId = widget.subject.id;
-    final stopsAtLimitId =
-        (widget.subject as OutcomeSubject).stopsActionAtLimitId;
+    if (subject is! OutcomeSubject) return;
+    final outcomeId = subject.id;
+    final stopsAtLimitId = subject.stopsActionAtLimitId;
 
     final chosen = planned.where((a) => a.id == actionId);
     final decision = await _confirmReplacingCurrentAction(
       chosen.isEmpty ? '' : chosen.first.actionText,
+      outcomeId: outcomeId,
       stopsAtLimitId: stopsAtLimitId,
     );
     if (decision is _ReplaceDeclined) return; // unresolved, no notify
@@ -1254,7 +1280,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     );
     if (!landed) return;
     _rememberLandedRoute(outcomeId, RoutingKind.nextAction);
-    await _notifyAfterRoute(ProcessAction.nextActionDialog);
+    await _notifyIfStillShown(subject, ProcessAction.nextActionDialog);
   }
 
   /// Asks the shared "Replace current action" confirm, when there is a current
@@ -1271,9 +1297,9 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// the transaction.
   Future<_ReplaceOutcome> _confirmReplacingCurrentAction(
     String newText, {
+    required String outcomeId,
     required String? stopsAtLimitId,
   }) async {
-    final outcomeId = widget.subject.id;
     final current = await _clarification.getCurrentAction(outcomeId);
     if (current == null || stopsAtLimitId != null) {
       return const _NoCurrentAction();
@@ -1354,6 +1380,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     if (picked != null) {
       final decision = await _confirmReplacingCurrentAction(
         picked.actionText,
+        outcomeId: subject.id,
         stopsAtLimitId: subject.stopsActionAtLimitId,
       );
       if (decision is _ReplaceDeclined) return;
@@ -1450,18 +1477,21 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       userId: userId,
       subject: subject,
     );
-    if (!landed || widget.subject.id != subject.id) return;
-    await _notifyAfterRoute(ProcessAction.someday);
+    if (!landed) return;
+    await _notifyIfStillShown(subject, ProcessAction.someday);
   }
 
   Future<void> _waitingFor() async {
     final database = ref.read(databaseProvider);
+    // Held from the tap: the host may give the bar another item while the
+    // picker is open.
+    final subject = _frozen(widget.subject);
 
     // A Capture's People come from its *current* hints, read from storage
     // rather than from the draft: removing a Person drops their hint, so a
     // draft that still names them would pre-select a Person the app has
     // already forgotten, and confirming would make them wait again (#1184).
-    final captureHints = switch (widget.subject) {
+    final captureHints = switch (subject) {
       CaptureSubject(:final capture) =>
         await database.captureDao.tagHintsForCapture(capture.id),
       _ => const <Tag>[],
@@ -1470,7 +1500,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // Pre-seed from the existing Outcome's delegates; a Capture has none —
     // its Outcome does not exist yet (ADR-0006) — so it offers the person
     // hints the user tagged it with instead.
-    final assigned = switch (widget.subject) {
+    final assigned = switch (subject) {
       OutcomeSubject(:final todo) => await _clarification.getPersonTagIds(
         todo.id,
       ),
@@ -1483,7 +1513,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
 
     // The People already on this Outcome stay listed in the picker, even when
     // they were removed: the record says the Outcome waits on them (#1184).
-    final assignedTags = switch (widget.subject) {
+    final assignedTags = switch (subject) {
       OutcomeSubject() => await database.tagDao.getTagsByIds(assigned),
       CaptureSubject() => [
         for (final tag in captureHints)
@@ -1502,7 +1532,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // A stop at the limit reads no follow-up from the Action it closes: the
     // Action is going away, so its date is not the one the follow-up should
     // start from (issue #49).
-    final currentAction = switch (widget.subject) {
+    final currentAction = switch (subject) {
       OutcomeSubject(:final todo, :final stopsActionAtLimitId) =>
         stopsActionAtLimitId != null
             ? null
@@ -1511,6 +1541,16 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     };
     final existingFollowUp = followUpDateOf(currentAction);
     if (!mounted) return;
+
+    // Only the ClarifyCard asks for the title to stand in as the Action; it
+    // travels in the routing transaction so the two cannot diverge (#709). A
+    // Capture carries its mirror in the draft instead.
+    String? fallbackTitle;
+    if (widget.titleAsActionOnWaitingFor && subject is OutcomeSubject) {
+      final title = ((await widget.liveTitle?.call()) ?? subject.title).trim();
+      if (title.isNotEmpty) fallbackTitle = title;
+      if (!mounted) return;
+    }
     final picked = await showWaitingForPicker(
       context,
       currentPeople: assignedTags,
@@ -1526,18 +1566,6 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // title-as-action fallback below; the Action is otherwise on the
     // orthogonal "what's the action?" axis (the `nextActionDialog` modifier
     // edits an existing phrase).
-    // Only the ClarifyCard asks for the title to stand in as the Action; it
-    // travels in the routing transaction so the two cannot diverge (#709). A
-    // Capture carries its mirror in the draft instead.
-    String? fallbackTitle;
-    if (widget.titleAsActionOnWaitingFor &&
-        widget.subject is OutcomeSubject) {
-      final title = ((await widget.liveTitle?.call()) ??
-              widget.subject.title)
-          .trim();
-      if (title.isNotEmpty) fallbackTitle = title;
-      if (!mounted) return;
-    }
     if (!await _commit(
       RoutingKind.waitingFor,
       personTagIds: selected,
@@ -1547,10 +1575,11 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       shownFollowUp: currentAction == null || existingFollowUp == null
           ? null
           : ShownFollowUp(actionId: currentAction.id, date: existingFollowUp),
+      subject: subject,
     )) {
       return;
     }
-    await _notifyAfterRoute(ProcessAction.waitingFor);
+    await _notifyIfStillShown(subject, ProcessAction.waitingFor);
   }
 
   Future<void> _route(ProcessAction action, {ClarifySubject? subject}) async {
@@ -1565,8 +1594,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // `someday` / `done` / `trash` without losing its delegate. The picker
     // is the only path that mutates person tags.
     if (!await _commit(to, subject: target)) return;
-    if (widget.subject.id != target.id) return;
-    await _notifyAfterRoute(action);
+    await _notifyIfStillShown(target, action);
   }
 
   @override
