@@ -32,7 +32,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, OrderingTerm;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
@@ -41,6 +41,7 @@ import 'package:jeeves/sync/control_payload.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/ids.dart';
+import 'package:jeeves/sync/sync_client.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:sqlite3/common.dart' show SqliteException;
 import 'package:uuid/uuid.dart';
@@ -214,13 +215,17 @@ void main() {
     /// so the content is refused `no_live_grant` first and only the rebuild can
     /// undo that verdict. The rebuild's replay of it is the write that faults,
     /// so the pull throws with the obligation still owed.
+    ///
+    /// With [failProjectionOn] (`INSERT` or `DELETE`) the rebuild completes and
+    /// the fault moves to the projection that follows it: a trigger on the
+    /// domain store refuses that statement on `todos` until it is dropped.
     Future<
         ({
           int loserContent,
           int winnerContent,
           String loserTodo,
           String winnerTodo,
-        })> stageFailedRebuild() async {
+        })> stageFailedRebuild({String? failProjectionOn}) async {
       final faults = FaultInjectingInterceptor();
       await workspace.close();
       workspace = await SimWorkspace.create(
@@ -285,12 +290,21 @@ void main() {
       workspace.server
         ..omitSeqs.clear()
         ..serveOrder = [winnerContent, winner.seq];
-      faults.failNextInsertInto('reduced_fields');
+      if (failProjectionOn == null) {
+        faults.failNextInsertInto('reduced_fields');
+      } else {
+        await workspace.a.domain.customStatement(
+            'CREATE TRIGGER todos_projection_fails '
+            'BEFORE $failProjectionOn ON todos '
+            "BEGIN SELECT RAISE(ABORT, 'projection fault'); END");
+      }
       await expectLater(
         workspace.a.client.pull(),
         throwsA(isA<SqliteException>()),
       );
-      expect(faults.firedCount, 1, reason: 'the fault hit the rebuild');
+      if (failProjectionOn == null) {
+        expect(faults.firedCount, 1, reason: 'the fault hit the rebuild');
+      }
       expect(await markerOn(workspace.a.syncStore), isNotNull,
           reason: 'the throwing rebuild left the obligation on disk');
       return (
@@ -324,6 +338,90 @@ void main() {
           reason: 'the projection shows the winning branch only');
       expect(todoIds, isNot(contains(staged.loserTodo)),
           reason: 'the row the losing branch put there is gone');
+    }
+
+    Future<Set<(String, String, String)>> awaitingProjection(
+        SyncDatabase store) async {
+      final rows = await store.select(store.entitiesAwaitingProjection).get();
+      return {
+        for (final row in rows)
+          (row.workspaceId, row.collection, row.entityId),
+      };
+    }
+
+    /// Every verdict on record: the quarantine, and each logged op's
+    /// `refused_reason`.
+    Future<List<Object?>> refusals(SyncClient client, SyncDatabase store) async {
+      final quarantined = await client.quarantined(includeReleased: true);
+      final logged = await (store.select(store.opLog)
+            ..orderBy([
+              (r) => OrderingTerm(expression: r.workspaceId),
+              (r) => OrderingTerm(expression: r.seq),
+            ]))
+          .get();
+      return [
+        for (final row in quarantined)
+          (row.seq, row.reason, row.releasedAt, row.resolution),
+        for (final row in logged) (row.workspaceId, row.seq, row.refusedReason),
+      ];
+    }
+
+    const projectionFaults = {
+      'INSERT': 'an admitted change',
+      'DELETE': 'a removal',
+    };
+    for (final MapEntry(key: statement, value: subject)
+        in projectionFaults.entries) {
+      for (final restart in [false, true]) {
+        final when = restart ? 'after a restart' : 'by the next pull';
+        test('$subject whose projection failed is retried $when (#1111)',
+            () async {
+          final staged =
+              await stageFailedRebuild(failProjectionOn: statement);
+          final workspaceId = workspace.workspaceId;
+          final awaiting = {
+            (workspaceId, todosCollection, staged.loserTodo),
+            (workspaceId, todosCollection, staged.winnerTodo),
+          };
+          Future<Set<Object?>> shownTodoIds() async =>
+              {for (final row in await _todoRows(workspace.a)) row['id']};
+
+          expect(await reducedTodoIds(workspace.a.syncStore),
+              {staged.winnerTodo},
+              reason: 'the rebuild itself finished');
+          expect(await shownTodoIds(), {staged.loserTodo},
+              reason: 'and nothing of it has reached the domain');
+          expect(await awaitingProjection(workspace.a.syncStore), awaiting);
+
+          var client = workspace.a.client;
+          if (restart) {
+            client = await workspace.a.reopenSyncStore(attachTransport: true);
+            expect(await awaitingProjection(workspace.a.syncStore), awaiting);
+          }
+          await workspace.a.domain
+              .customStatement('DROP TRIGGER todos_projection_fails');
+
+          // Not after a restart: the preferences client still holds the store
+          // that was closed.
+          if (!restart) {
+            final preferences = await workspace.a.preferencesClient;
+            await preferences.pull();
+            expect(await shownTodoIds(), {staged.loserTodo},
+                reason: 'another Workspace does not take over the work');
+            expect(await awaitingProjection(workspace.a.syncStore), awaiting);
+            expect(await markerOn(workspace.a.syncStore), isNotNull);
+          }
+
+          final refusalsBefore =
+              await refusals(client, workspace.a.syncStore);
+          await client.pull();
+
+          await expectVerdictFixed(
+              workspace.a.syncStore, workspace.a, staged);
+          expect(await awaitingProjection(workspace.a.syncStore), isEmpty);
+          expect(await refusals(client, workspace.a.syncStore), refusalsBefore);
+        });
+      }
     }
 
     test('a restart before the rebuild finishes still gets it on the first pull',
