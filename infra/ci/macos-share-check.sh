@@ -140,7 +140,7 @@ echo "OK: the sandbox and the shared folder, nothing else"
 echo "CHECK: macOS offers the release app's extension"
 # The integration tests leave a Debug copy of the app registered, with an
 # extension of the same identifier.
-debug_app="$(dirname "$(dirname "$app_path")")/Debug/${process_name}.app"
+debug_app="${script_dir}/../../app/build/macos/Build/Products/Debug/${process_name}.app"
 if [ -d "$debug_app" ]; then
   "$lsregister" -u "$debug_app" || echo "::warning::Could not unregister ${debug_app}."
 fi
