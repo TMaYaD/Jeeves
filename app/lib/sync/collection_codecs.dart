@@ -221,6 +221,10 @@ class CollectionCodec {
   /// Columns a row cannot be inserted without. An entity whose live fields do
   /// not yet satisfy these is **held back**, not errored: out-of-causal-order
   /// arrival is routine, and reduced state converges.
+  ///
+  /// A deleted entity comes back only when the fields written after the
+  /// deletion can build a whole row, meaning every column here. Otherwise it
+  /// stays deleted.
   final Set<String> requiredColumns;
 
   /// How the projector locates the row this entity already occupies. `id` for
@@ -232,6 +236,10 @@ class CollectionCodec {
 
   bool get identifiedById =>
       identityColumns.length == 1 && identityColumns.single == 'id';
+
+  /// Whether [liveFields] hold every one of [requiredColumns].
+  bool canBuildRowFrom(Iterable<String> liveFields) =>
+      requiredColumns.difference(liveFields.toSet()).isEmpty;
 }
 
 const Map<String, FieldKind> _junctionUserId = {'user_id': FieldKind.text};

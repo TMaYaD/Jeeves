@@ -1,0 +1,203 @@
+/// An entity deleted on one device and edited on another ends up the same on
+/// both (issue #1584).
+///
+/// The edit is newer than the deletion, so merge state holds a deletion and one
+/// live field. That field cannot rebuild a row, so no device may keep one: the
+/// device that made the edit must remove the row it still holds.
+///
+/// The acts run through the **real DAOs** on two simulated devices: A deletes,
+/// and B, offline and not yet knowing, edits afterwards.
+@TestOn('!browser')
+library;
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/ids.dart' show jeevesWorkspaceNamespace;
+import 'package:uuid/uuid.dart';
+
+import '../test_helpers.dart';
+import 'harness/reduced_state.dart';
+import 'harness/sim_device.dart';
+import 'harness/sim_workspace.dart';
+import 'host/host_harness.dart';
+
+const String _userId = 'sim-user';
+
+String _id(String label) =>
+    const Uuid().v5(jeevesWorkspaceNamespace, 'sim/$label');
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  Future<String> fingerprint(List<SimDevice> devices) async {
+    final parts = <String>[];
+    for (final device in devices) {
+      final depths = await device.database
+          .customSelect('SELECT (SELECT COUNT(*) FROM op_log) AS ops, '
+              '(SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL) AS unsent')
+          .getSingle();
+      parts.add('${device.label}=${depths.read<int>('ops')}ops/'
+          '${depths.read<int>('unsent')}unsent/'
+          '${await canonicalReducedState(device.database)}');
+    }
+    return parts.join('|');
+  }
+
+  Future<void> settle(List<SimDevice> order, {int maxRounds = 12}) async {
+    var before = await fingerprint(order);
+    for (var round = 1; round <= maxRounds; round++) {
+      for (final device in order) {
+        await device.syncIfOnline();
+      }
+      final after = await fingerprint(order);
+      if (after == before) return;
+      before = after;
+    }
+    fail('sync did not reach a fixpoint in $maxRounds rounds over '
+        '${order.map((device) => device.label).join(", ")}');
+  }
+
+  Future<List<Object?>> idsOn(SimDevice device, String table) async =>
+      [for (final row in await domainRows(device.domain, table)) row['id']];
+
+  Future<void> expectSameEverywhere(
+      SimDevice a, SimDevice b, String table) async {
+    expect(await domainRows(b.domain, table), await domainRows(a.domain, table),
+        reason: 'the two devices hold different $table rows');
+    expect(await canonicalReducedState(b.database),
+        await canonicalReducedState(a.database),
+        reason: 'reduced state diverged between A and B');
+  }
+
+  for (final bFirst in [false, true]) {
+    final order = bFirst ? 'B syncs first' : 'A syncs first';
+
+    test('an Outcome deleted on A and edited on B is gone from both ($order)',
+        () async {
+      final workspace = await SimWorkspace.create();
+      addTearDown(workspace.close);
+      final a = workspace.a;
+      final b = workspace.b;
+      final clock = workspace.clock;
+
+      final outcome = _id('deleted-then-edited');
+      await a.domain.todoDao.insertOutcome(
+        id: outcome,
+        title: 'Deleted then edited',
+        notes: 'old notes',
+        userId: _userId,
+        now: clock.asDateTime,
+      );
+      await workspace.syncAll();
+      expect(await idsOn(b, 'todos'), [outcome]);
+
+      b.goOffline();
+      clock.advance(1000);
+      await a.domain.todoDao.deleteOutcome(outcome);
+      clock.advance(60000);
+      await b.domain.todoDao.updateFields(outcome,
+          notes: 'written after the deletion', now: clock.asDateTime);
+
+      b.goOnline();
+      await settle(bFirst ? [b, a] : [a, b]);
+
+      expect(await idsOn(a, 'todos'), isEmpty);
+      expect(await idsOn(b, 'todos'), isEmpty);
+      await expectSameEverywhere(a, b, 'todos');
+    });
+
+    test('an Action removed on A and reworded on B is gone from both ($order)',
+        () async {
+      final workspace = await SimWorkspace.create();
+      addTearDown(workspace.close);
+      final a = workspace.a;
+      final b = workspace.b;
+      final clock = workspace.clock;
+
+      final outcome = _id('keeps-its-outcome');
+      await a.domain.todoDao.insertOutcome(
+        id: outcome,
+        title: 'Still here',
+        userId: _userId,
+        now: clock.asDateTime,
+      );
+      await a.domain.actionDao
+          .addPlannedAction(outcome, 'old wording', now: clock.asDateTime);
+      await workspace.syncAll();
+      final action = (await idsOn(b, 'actions')).single! as String;
+
+      b.goOffline();
+      clock.advance(1000);
+      await a.domain.actionDao
+          .removePlannedAction(action, now: clock.asDateTime);
+      clock.advance(60000);
+      await b.domain.actionDao
+          .editAction(action, text: 'new wording', now: clock.asDateTime);
+
+      b.goOnline();
+      await settle(bFirst ? [b, a] : [a, b]);
+
+      expect(await idsOn(a, 'actions'), isEmpty);
+      expect(await idsOn(b, 'actions'), isEmpty);
+      await expectSameEverywhere(a, b, 'actions');
+    });
+  }
+
+  test('an Outcome created again after its deletion is on both', () async {
+    final workspace = await SimWorkspace.create();
+    addTearDown(workspace.close);
+    final a = workspace.a;
+    final b = workspace.b;
+    final clock = workspace.clock;
+
+    final outcome = _id('created-again');
+    Future<void> create(String title) => a.domain.todoDao.insertOutcome(
+          id: outcome,
+          title: title,
+          userId: _userId,
+          now: clock.asDateTime,
+        );
+    await create('First life');
+    await workspace.syncAll();
+    clock.advance(1000);
+    await a.domain.todoDao.deleteOutcome(outcome);
+    await workspace.syncAll();
+    expect(await idsOn(b, 'todos'), isEmpty);
+
+    clock.advance(1000);
+    await create('Second life');
+    await workspace.syncAll();
+
+    expect(await idsOn(b, 'todos'), [outcome]);
+    await expectSameEverywhere(a, b, 'todos');
+  });
+
+  test('a row is left alone when fields are missing and nothing was deleted',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final outcome = _id('partly-arrived');
+    await device.domain.uncapturedTransaction(() async {
+      await device.domain.into(device.domain.todos).insert(TodosCompanion(
+            id: Value(outcome),
+            title: const Value('Held'),
+            userId: const Value(_userId),
+            createdAt: Value(DateTime.utc(2026)),
+          ));
+    });
+    final before = await domainRows(device.domain, 'todos');
+
+    await host.applyRemote('peer', [
+      Change(
+        collection: 'todos',
+        entityId: outcome,
+        fields: {'notes': ClockedValue('only the notes', host.mintClock())},
+      ),
+    ]);
+
+    expect(await domainRows(device.domain, 'todos'), before);
+  });
+}

@@ -140,8 +140,8 @@ void main() {
       expect(written, isNot(contains('combination 4471')));
     });
 
-    test('a peer that holds the older values converges on merge state for a deletion and '
-        'a later edit', () async {
+    test('a peer that holds the older values converges for a deletion and a later edit',
+        () async {
       final (:directory, :a, :b) = await _pair();
       final dao = a.device.domain.todoDao;
       await dao.insertOutcome(
@@ -159,9 +159,8 @@ void main() {
       await a.attach();
       await _exchange(a, b);
 
-      // Merge state only. The rows still differ: the projector leaves b's row
-      // standing when the live fields cannot build one, with or without folder
-      // sync (https://github.com/TMaYaD/Jeeves/issues/1584).
+      expect(await _todoRows(a.device), isEmpty);
+      expect(await _todoRows(b.device), isEmpty);
       expect(await canonicalReducedState(b.device.sync),
           await canonicalReducedState(a.device.sync));
       expect(await _alarms(b), isEmpty);

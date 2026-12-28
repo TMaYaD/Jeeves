@@ -164,7 +164,14 @@ class DomainProjector {
           if (awaitingMerge.contains(entity)) continue;
           final view = registry.register(entity.collection);
           final live = await view.readEntity(entity.entityId);
-          final changed = live == null || live.isEmpty
+          // A deleted entity whose newer fields cannot build a row is still
+          // deleted: a device that holds the old row must drop it (#1584).
+          // The columns are checked first, so the extra read is rare.
+          final deleted = live == null ||
+              live.isEmpty ||
+              (!codec.canBuildRowFrom(live.keys) &&
+                  await view.hasTombstone(entity.entityId));
+          final changed = deleted
               ? await _delete(codec, entity.entityId, view)
               : await _upsert(codec, entity.entityId, live);
           if (changed) touched.add(entity.collection);
@@ -262,11 +269,10 @@ class DomainProjector {
     String entityId,
     Map<String, Object?> live,
   ) async {
-    for (final required in codec.requiredColumns) {
-      // Held back, not errored: reduced state converges, so the row lands on a
-      // later pass once its remaining fields arrive.
-      if (!live.containsKey(required)) return false;
-    }
+    // Held back, not errored: reduced state converges, so the row lands on a
+    // later pass once its remaining fields arrive. Only an entity with no
+    // deletion on record gets this far without them.
+    if (!codec.canBuildRowFrom(live.keys)) return false;
     final values = <String, Variable<Object>>{'id': Variable<String>(entityId)};
     for (final entry in codec.columns.entries) {
       if (!live.containsKey(entry.key)) continue;

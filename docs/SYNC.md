@@ -22,7 +22,7 @@ Deletion in `user_preferences` is modelled as a **tombstone** — a present row 
 
 So "absent → keep whatever is local" can never swallow a legitimate delete.
 
-The same shape holds at the entity level: the reducer tombstones an entity rather than forgetting it, so a rebuild of the domain read model from the log deletes a row it has to rather than silently resurrecting it (`sync/domain_rebuild.dart`).
+Entities are tombstoned too, never forgotten, so a rebuild deletes the row rather than resurrecting it. A later write brings a deleted entity back only if it carries every required column; a lone field edit leaves it deleted on every device (`collection_codecs.dart`).
 
 ## The strategy registry (executable contract)
 
