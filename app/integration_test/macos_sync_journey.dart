@@ -30,7 +30,6 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/services/notification_service.dart';
 
@@ -169,11 +168,9 @@ const _macRunsOnANewDevice = {'import', 'vault'};
 void main() {
   final run = syncEnvironment['JEEVES_SYNC_RUN'];
   if (run == 'notify') {
-    IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-    testWidgets(
+    testOnMac(
       'is notified by a release build',
       (tester) => reported(tester, run, () => _notify(tester)),
-      timeout: const Timeout(Duration(minutes: 5)),
     );
     return;
   }
@@ -189,6 +186,5 @@ void main() {
             syncRunsOnANewDevice.contains(run)
         ? emptyTheApp
         : null,
-    timeout: const Duration(minutes: 30),
   );
 }
