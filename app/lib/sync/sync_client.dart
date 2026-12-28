@@ -2311,6 +2311,11 @@ class SyncClient {
   /// the recovery path can never oscillate. #555 inherits this entry point, since
   /// compaction needs the same one and must keep it correct under pruning.
   ///
+  /// **It commits whole or not at all.** What is carried across is held only in
+  /// memory between the wipe and the restore, so the reads, the wipe, the replay
+  /// and the restore share one sync-store transaction: a throw or a kill leaves
+  /// merge state as it was (#1120).
+  ///
   /// This is the replay only. Owing it, and clearing what is owed, is the pull
   /// tail's job: the stored marker stays set until the rebuild **and** the
   /// projection of what it changed have finished, so a throw part-way leaves it
@@ -2324,13 +2329,19 @@ class SyncClient {
   /// is unioned into the return value, so such an entity reaches
   /// [DomainProjector.project] with no live field and is deleted there.
   ///
-  /// The pre-wipe set is the *reduced* state's memory of the entity, and the
-  /// reduced state is wiped before the replay — so a rebuild that threw leaves
-  /// the next rebuild with nothing to read it from. The op log is the evidence
-  /// that outlives the wipe: an op that was applied and that the corrected view
-  /// now refuses names its entity here, so the entity reaches the projector
-  /// either way.
-  Future<Set<AffectedEntity>> rebuildFromOpLog() async {
+  /// The pre-wipe set is the *reduced* state's memory of the entity, and a
+  /// device whose rebuild failed before #1120 was fixed can hold reduced state
+  /// that was wiped and not rebuilt, with nothing to read it from. The op log is
+  /// the evidence that outlived that wipe: an op that was applied and that the
+  /// corrected view now refuses names its entity here, so the entity reaches the
+  /// projector either way.
+  Future<Set<AffectedEntity>> rebuildFromOpLog() =>
+      _db.transaction(_wipeAndReplayOpLog);
+
+  /// The body of [rebuildFromOpLog], run only inside its transaction. It must
+  /// not read the domain store: the projector holds that store while it waits
+  /// for this one, so the two would deadlock.
+  Future<Set<AffectedEntity>> _wipeAndReplayOpLog() async {
     final rows = await (_db.select(_db.opLog)
           ..where((row) => row.workspaceId.equals(workspaceId))
           ..orderBy([(row) => OrderingTerm(expression: row.seq)]))
@@ -2362,21 +2373,19 @@ class SyncClient {
 
     // Derived state only. The op log, the outbox, the applied control log and the
     // quarantine are all evidence, and evidence is not edited.
-    await _db.transaction(() async {
-      // Once wiped, an entity removed by replay cannot be rediscovered from
-      // reduced state. Queue it atomically with the wipe for projection retry.
-      if (projector != null) await _recordAwaitingProjection(reducedBefore);
-      final preferences = isPreferencesWorkspace;
-      // The vault's bookkeeping is never an op, so the log could not put back
-      // what another device minted: it stays.
-      Expression<bool> owned(GeneratedColumn<String> collection) => preferences
-          ? collection.equals(userPreferencesCollection)
-          : collection.equals(userPreferencesCollection).not() &
-              collection.isNotIn(vaultOnlyCollections);
-      await (_db.delete(_db.reducedFields)..where((row) => owned(row.collection))).go();
-      await (_db.delete(_db.fieldClocks)..where((row) => owned(row.collection))).go();
-      await (_db.delete(_db.rowTombstones)..where((row) => owned(row.collection))).go();
-    });
+    // Once wiped, an entity removed by replay cannot be rediscovered from
+    // reduced state. Queue it atomically with the wipe for projection retry.
+    if (projector != null) await _recordAwaitingProjection(reducedBefore);
+    final preferences = isPreferencesWorkspace;
+    // The vault's bookkeeping is never an op, so the log could not put back
+    // what another device minted: it stays.
+    Expression<bool> owned(GeneratedColumn<String> collection) => preferences
+        ? collection.equals(userPreferencesCollection)
+        : collection.equals(userPreferencesCollection).not() &
+            collection.isNotIn(vaultOnlyCollections);
+    await (_db.delete(_db.reducedFields)..where((row) => owned(row.collection))).go();
+    await (_db.delete(_db.fieldClocks)..where((row) => owned(row.collection))).go();
+    await (_db.delete(_db.rowTombstones)..where((row) => owned(row.collection))).go();
 
     final view = await grantsView();
     // The removals the op log carries: an op names the clock of the removal it
@@ -2452,10 +2461,10 @@ class SyncClient {
           // reduced state, and the entity it belonged to has to be re-surfaced
           // so the projector hears of the removal. The pre-wipe reduced state
           // names that entity — but only while it still holds it, and a rebuild
-          // that threw has already wiped it. The op log is the evidence that
-          // outlives the wipe, so the entity is named from there: `applied_at`
-          // says the op was applied, and the corrected view says it no longer
-          // may be.
+          // that failed before #1120 was fixed left it wiped. The op log is the
+          // evidence that outlived that wipe, so the entity is named from there:
+          // `applied_at` says the op was applied, and the corrected view says it
+          // no longer may be.
           if (row.appliedAt != null && ownsCollection(payload.collection)) {
             affected.add((
               collection: payload.collection,
