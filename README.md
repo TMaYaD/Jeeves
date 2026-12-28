@@ -40,6 +40,10 @@ make macos
 
 The app works offline, without an account.
 
+To share text, links and images into Jeeves from other apps, switch it on in the Share menu:
+open Jeeves once, then choose Share → Edit Extensions, or System Settings → General → Login
+Items & Extensions → Sharing (on macOS 12, System Preferences → Extensions → Share Menu).
+
 ## Testing Builds on Android
 
 Every PR against `master` that touches `app/` automatically produces a profile APK of the dev flavor, uploaded to Firebase App Distribution. The GitHub check **PR APK Build** on the PR reflects build success or failure.
