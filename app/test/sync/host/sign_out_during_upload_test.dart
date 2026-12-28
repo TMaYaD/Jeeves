@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
 import 'package:jeeves/sync/envelope.dart'
@@ -100,6 +101,22 @@ void main() {
     );
     addTearDown(phone.close);
     return phone;
+  }
+
+  /// The account's other device, which holds what the log carries.
+  Future<List<Object?>> idsOnAnotherDevice() async {
+    final witness = await StackPhone.create(
+      label: 'B',
+      userId: _userId,
+      server: server,
+      clock: clock,
+      hosted: true,
+    );
+    addTearDown(witness.close);
+    await witness.enrolWithPassphrase(_passphrase);
+    expect(await witness.activate(), SyncActivation.active);
+    final rows = await witness.domain.customSelect('SELECT id FROM todos').get();
+    return [for (final row in rows) row.data['id']];
   }
 
   Future<void> flush(StackPhone phone) =>
@@ -273,6 +290,36 @@ void main() {
 
       expect(await markerOf(phone), isNotNull);
       expect(opCount(opClassContent), before + 1);
+    });
+  
+    test('sends a deletion made after it stopped, once', () async {
+      final phone = await phoneWithUnsent([_firstId, _secondId]);
+      (phone.host! as _HookedHost).onDeviceStampedRead = (collection) {
+        if (collection != todosCollection) return;
+        (phone.host! as _HookedHost).onDeviceStampedRead = null;
+        signOutOnKeyLookup(phone, 2);
+      };
+      expect(await phone.activate(), SyncActivation.deactivated);
+      await flush(phone);
+      phone.lifecycle = null;
+
+      final sent = (await phone.domain
+              .customSelect('SELECT id FROM todos WHERE user_id = ?',
+                  variables: [const Variable<String>(_userId)])
+              .getSingle())
+          .data['id']! as String;
+      final kept = sent == _firstId ? _secondId : _firstId;
+      clock.advance(1000);
+      await phone.domain.todoDao.deleteOutcome(sent);
+
+      await activateAgain(phone);
+
+      expect(await idsOnAnotherDevice(), [kept]);
+
+      final opsAfterResume = server.storedOps.length;
+      await activateAgain(phone);
+
+      expect(server.storedOps.length, opsAfterResume);
     });
   });
 }

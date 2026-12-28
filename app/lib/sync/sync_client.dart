@@ -893,6 +893,18 @@ class SyncClient {
     return removals;
   }
 
+  /// When this device first authored into the Workspace, under any key, or null
+  /// when it never has. Enrolment writes the first row and acknowledged rows are
+  /// kept, so this is when the device joined the account.
+  Future<int?> firstAuthoredAtUtcMs() async {
+    final first = await (_db.select(_db.outbox)
+          ..where((row) => row.workspaceId.equals(workspaceId))
+          ..orderBy([(row) => OrderingTerm(expression: row.id)])
+          ..limit(1))
+        .getSingleOrNull();
+    return first?.capturedAt.millisecondsSinceEpoch;
+  }
+
   /// The removal this op carries, when it carries one.
   ///
   /// A removal the log carries is the replay's to decide: the op names the
