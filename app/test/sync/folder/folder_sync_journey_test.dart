@@ -403,6 +403,45 @@ void main() {
     });
   });
 
+  group('a damaged record\'s alarm', () {
+    test('stays while the damage is there and clears once the file is repaired', () async {
+      final (:directory, :a, :b) = await _pair();
+      for (var index = 0; index < 2; index++) {
+        a.device.wall.advance();
+        await a.device.domain.todoDao.insertOutcome(
+          id: const [_outcomeA, _outcomeB][index],
+          title: 'Outcome $index',
+          userId: _userId,
+        );
+      }
+      await a.host.deliverAll();
+      final segment = File('${directory.path}/ops/${a.memberId}/000001.log');
+      final whole = segment.readAsBytesSync();
+      final envelopes = [for (final record in readRecords(whole)) record.envelope];
+      final damaged = Uint8List.fromList(envelopes.last)..[envelopes.last.length - 1] ^= 1;
+      segment.writeAsBytesSync([
+        for (final envelope in envelopes.take(envelopes.length - 1)) ...encodeRecord(envelope),
+        ...encodeRecord(damaged),
+      ]);
+      Future<List<String>> openKinds() async =>
+          [for (final row in await _alarms(b)) if (row.resolvedAt == null) row.kind];
+
+      await b.plugin!.scan();
+      expect(await openKinds(), ['signature_invalid']);
+      await b.plugin!.scan();
+      expect(await openKinds(), ['signature_invalid']);
+
+      segment.writeAsBytesSync(whole);
+      await b.plugin!.scan();
+      await b.host.deliverAll();
+
+      expect(await openKinds(), isEmpty);
+      final health = folderHealthOf(await readFolderSyncRows(b.device.sync, b.folderId));
+      expect(health.unresolvedAlarmCount, 0);
+      expect(await _todoRows(b.device), await _todoRows(a.device));
+    });
+  });
+
   group('criterion 5: delivering the same changes twice writes one copy', () {
     test('a redelivered batch and a restarted plugin add no records', () async {
       final (:directory, :a, :b) = await _pair();
