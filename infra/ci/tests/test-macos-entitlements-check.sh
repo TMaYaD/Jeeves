@@ -32,6 +32,15 @@ entitlement() { printf '<key>%s</key><%s/>' "$1" "$2"; }
 sandbox='com.apple.security.app-sandbox'
 client='com.apple.security.network.client'
 files='com.apple.security.files.user-selected.read-write'
+shared='com.apple.security.temporary-exception.files.home-relative-path.read-write'
+shared_path='/Library/Application Support/loonyb.in.jeeves.shared/'
+
+# The temporary exception for home-relative paths, holding the paths given.
+exception() {
+  printf '<key>%s</key><array>' "$shared"
+  [ "$#" -eq 0 ] || printf '<string>%s</string>' "$@"
+  printf '</array>'
+}
 
 # Runs the script over $2 and expects exit status $1. The input ends in a NUL,
 # as what codesign writes does; a shell variable cannot hold one.
@@ -46,28 +55,48 @@ expect() {
   fi
 }
 
-# What a good build carries: the sandbox, and the files the user picks. Every
-# case that must fail for one reason holds the rest of it, so it cannot fail for
-# another.
+# What a good build carries. Every case that must fail for one reason holds the
+# rest of it, so it cannot fail for another.
 sandboxed="$(entitlement "$sandbox" true)"
+connects="$(entitlement "$client" true)"
 picks_files="$(entitlement "$files" true)"
+reads_shares="$(exception "$shared_path")"
+good="${sandboxed}${connects}${picks_files}${reads_shares}"
 
-expect 0 "$(plist "${sandboxed}${picks_files}")" \
-  'a sandboxed app with no network entitlement passes'
-expect 0 "$(plist "${sandboxed}${picks_files}$(entitlement "$client" false)")" \
-  'a network entitlement that is switched off passes'
-expect 1 "$(plist "$(entitlement "$sandbox" false)${picks_files}")" \
+expect 0 "$(plist "$good")" \
+  'a sandboxed app that may connect out, use picked files and reach the shared folder passes'
+expect 1 "$(plist "$(entitlement "$sandbox" false)${connects}${picks_files}${reads_shares}")" \
   'a sandbox entitlement that is switched off fails'
-expect 1 "$(plist "$picks_files")" \
+expect 1 "$(plist "${connects}${picks_files}${reads_shares}")" \
   'no sandbox entitlement fails'
-expect 1 "$(plist "<key>${sandbox}</key><string>true</string>${picks_files}")" \
+expect 1 "$(plist "<key>${sandbox}</key><string>true</string>${connects}${picks_files}${reads_shares}")" \
   'a sandbox entitlement that is not a Boolean fails'
-expect 1 "$(plist "${sandboxed}${picks_files}$(entitlement "$client" true)")" \
-  'a sandboxed app that may open connections fails'
-expect 1 "$(plist "$sandboxed")" \
+expect 1 "$(plist "${sandboxed}${picks_files}${reads_shares}")" \
+  'no network client entitlement fails: the app could not reach the server'
+expect 1 "$(plist "${sandboxed}${picks_files}$(entitlement "$client" false)${reads_shares}")" \
+  'a network client entitlement that is switched off fails'
+expect 1 "$(plist "${sandboxed}${connects}${reads_shares}")" \
   'an app that may not open or save the files the user picks fails'
-expect 1 "$(plist "${sandboxed}$(entitlement "$files" false)")" \
+expect 1 "$(plist "${sandboxed}${connects}$(entitlement "$files" false)${reads_shares}")" \
   'a file entitlement that is switched off fails'
+expect 1 "$(plist "${good}$(entitlement com.apple.security.network.server true)")" \
+  'an app that may accept incoming connections fails'
+expect 1 "$(plist "${good}<key>keychain-access-groups</key><array/>")" \
+  'a Keychain access group fails'
+expect 1 "$(plist "${good}$(entitlement com.apple.security.files.downloads.read-write true)")" \
+  'a further file permission fails'
+expect 1 "$(plist "${good}$(entitlement com.apple.security.device.camera false)")" \
+  'an extra entitlement fails even switched off'
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}")" \
+  'an app that may not reach the folder the Share extension writes to fails'
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception)")" \
+  'a shared folder exception with no path fails'
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception '/Library/Application Support/')")" \
+  'a shared folder exception for another path fails'
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception "$shared_path" '/Documents/')")" \
+  'a second path beside the shared folder fails'
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(entitlement "$shared" true)")" \
+  'a shared folder exception that is not a list of paths fails'
 expect 1 '' \
   'no entitlements at all fails'
 expect 1 "Executable=/x/Jeeves.app ${sandbox}" \

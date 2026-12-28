@@ -42,11 +42,15 @@ flutter run
 flutter run -d chrome
 ```
 
-On a Mac (macOS 12.0 or later, with Xcode), from the repository root:
+On a Mac (macOS 12.0 or later, with Xcode), from the repository root, run
+`make setup` once, then **one** of the two commands below. They are
+alternatives: switching between them, in either direction, reuses the same saved
+session and data. See the root [`README.md`](../README.md#running-on-a-mac)
+before you switch.
 
 ```bash
-make setup
-make macos
+make macos          # either: debug build, against a server on localhost
+make macos-release  # or: release build, against the live server
 ```
 
 ## Architecture

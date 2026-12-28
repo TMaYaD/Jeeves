@@ -1,5 +1,5 @@
 /// The next launch of the Mac app (issue #1439): everything
-/// `macos_first_launch_test.dart` did is still there, offline.
+/// `macos_first_launch_test.dart` did is still there.
 library;
 
 import 'package:flutter/material.dart';

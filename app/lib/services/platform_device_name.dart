@@ -4,7 +4,7 @@
 /// the implementation at build time, the same rule `lib/sync/sync_store.dart`
 /// follows (docs/ARCHITECTURE.md §"Platform I/O Adapters"):
 ///   - dart:io available (native — Android, desktop):
-///       platform_device_name_io.dart   →  a method channel to the Android side
+///       platform_device_name_io.dart   →  a method channel to the platform side
 ///   - otherwise (web):
 ///       platform_device_name_web.dart  →  the browser's user agent
 ///

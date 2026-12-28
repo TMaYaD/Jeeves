@@ -15,6 +15,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../services/mac_keychain.dart';
+
 /// The 32-byte seeds behind a Device's two keypairs, plus the id they belong to.
 class StoredDeviceKeys {
   const StoredDeviceKeys({
@@ -75,12 +77,13 @@ class InMemoryDeviceKeyStore implements DeviceKeyStore {
 /// A Device's seeds *are* its Member identity, so two properties are named here
 /// instead of left to the plugin's defaults:
 ///
-/// - **Apple platforms: `first_unlock_this_device`.** The default is
+/// - **iOS: `first_unlock_this_device`.** The default is
 ///   `KeychainAccessibility.unlocked`, which migrates the item to a new device
 ///   through an encrypted backup — restoring a backup onto a second handset
 ///   would then produce two Devices signing as one Member, which is precisely
 ///   the fork the per-author chain refuses. `first_unlock_this_device` keeps a
 ///   relaunched Device the same Member and keeps the seed on the one device.
+///   A Mac cannot hold it to that: see `jeevesMacOsOptions`.
 /// - **Android: `resetOnError: false`.** The default silently *deletes* the
 ///   entry when it cannot be decrypted, which would turn a Keystore hiccup into
 ///   a Device that quietly loses its identity and re-enrols as a stranger. A
@@ -91,11 +94,6 @@ class InMemoryDeviceKeyStore implements DeviceKeyStore {
 const IOSOptions _seedIosOptions = IOSOptions(
   accessibility: KeychainAccessibility.first_unlock_this_device,
 );
-const MacOsOptions _seedMacOsOptions = MacOsOptions(
-  accessibility: KeychainAccessibility.first_unlock_this_device,
-  // The data-protection Keychain needs an entitlement an unsigned build lacks.
-  usesDataProtectionKeychain: false,
-);
 const AndroidOptions _seedAndroidOptions = AndroidOptions(resetOnError: false);
 
 /// The production store: Keychain on iOS/macOS, Keystore-backed on Android.
@@ -103,7 +101,7 @@ class SecureStorageDeviceKeyStore implements DeviceKeyStore {
   const SecureStorageDeviceKeyStore([
     this._storage = const FlutterSecureStorage(
       iOptions: _seedIosOptions,
-      mOptions: _seedMacOsOptions,
+      mOptions: jeevesMacOsOptions,
       aOptions: _seedAndroidOptions,
     ),
   ]);

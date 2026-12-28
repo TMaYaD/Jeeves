@@ -31,6 +31,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../services/mac_keychain.dart';
 import 'envelope.dart' show workspaceKeyBytes;
 
 /// The `epoch -> key` map, as stored.
@@ -134,17 +135,13 @@ class InMemoryWorkspaceKeyStore extends WorkspaceKeyStore {
 /// The storage policy an epoch key is held under, stated rather than inherited.
 ///
 /// The same two properties the device seeds are named for in `device_key_store.dart`
-/// — Apple `first_unlock_this_device` so the item never migrates to a second
+/// — iOS `first_unlock_this_device` so the item never migrates to a second
 /// handset through an encrypted backup, and Android `resetOnError: false` so a
 /// Keystore hiccup is a loud read failure rather than a device that silently loses
-/// the keys to its own history.
+/// the keys to its own history. A Mac cannot hold the first: see
+/// `jeevesMacOsOptions`.
 const IOSOptions _epochKeyIosOptions = IOSOptions(
   accessibility: KeychainAccessibility.first_unlock_this_device,
-);
-const MacOsOptions _epochKeyMacOsOptions = MacOsOptions(
-  accessibility: KeychainAccessibility.first_unlock_this_device,
-  // The data-protection Keychain needs an entitlement an unsigned build lacks.
-  usesDataProtectionKeychain: false,
 );
 const AndroidOptions _epochKeyAndroidOptions = AndroidOptions(resetOnError: false);
 
@@ -153,7 +150,7 @@ class SecureStorageWorkspaceKeyStore extends WorkspaceKeyStore {
   SecureStorageWorkspaceKeyStore([
     this._storage = const FlutterSecureStorage(
       iOptions: _epochKeyIosOptions,
-      mOptions: _epochKeyMacOsOptions,
+      mOptions: jeevesMacOsOptions,
       aOptions: _epochKeyAndroidOptions,
     ),
   ]);
