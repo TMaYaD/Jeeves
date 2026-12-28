@@ -137,7 +137,11 @@ class _TaskStatusRowState extends ConsumerState<TaskStatusRow> {
       debugPrint('TaskStatusRow: routing to Waiting For failed: $e');
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text(_kWriteFailedMessage)),
+        SnackBar(
+          content: Text(isStaleFollowUp(e)
+              ? kOutcomeChangedMessage
+              : _kWriteFailedMessage),
+        ),
       );
     }
   }

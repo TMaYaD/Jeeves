@@ -26,6 +26,7 @@ import '../models/outcome_priority.dart';
 import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 import '../models/routing_kind.dart';
+import '../models/shown_follow_up.dart';
 import '../models/sublist_choice.dart';
 import '../models/time_context.dart';
 import '../providers/auth_provider.dart';
@@ -764,7 +765,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     widget.onProcessingChanged?.call(true);
     try {
       await action();
-    } catch (_) {
+    } catch (e) {
       // This widget owns the tap handler, so no callsite can wrap the write in
       // its own try/catch — an uncaught failure here escapes as an unhandled
       // async error and the tap silently does nothing. Report it instead.
@@ -774,7 +775,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       // Only *write* failures reach here: [_notifyAfterRoute] handles the
       // callback separately, so this message never claims a landed write
       // failed.
-      _report(_kWriteFailedMessage);
+      _report(
+          isStaleFollowUp(e) ? kOutcomeChangedMessage : _kWriteFailedMessage);
     } finally {
       if (mounted) setState(() => _processing = false);
       widget.onProcessingChanged?.call(false);
@@ -901,6 +903,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     String? actionTextIfActionless,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     ClarificationService? clarification,
     String? userId,
@@ -919,6 +922,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           stopAtLimitActionId: stopsActionAtLimitId,
           personTagIds: personTagIds,
           followUp: followUp,
+          shownFollowUp: shownFollowUp,
           sublist: sublist,
           // The Sublist link is authored like the Person tags are, so the
           // user id has to be there when one of them is written.
@@ -1452,13 +1456,14 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     // A stop at the limit reads no follow-up from the Action it closes: the
     // Action is going away, so its date is not the one the follow-up should
     // start from (issue #49).
-    final existingFollowUp = switch (widget.subject) {
+    final currentAction = switch (widget.subject) {
       OutcomeSubject(:final todo, :final stopsActionAtLimitId) =>
         stopsActionAtLimitId != null
             ? null
-            : followUpDateOf(await _clarification.getCurrentAction(todo.id)),
+            : await _clarification.getCurrentAction(todo.id),
       CaptureSubject() => null,
     };
+    final existingFollowUp = followUpDateOf(currentAction);
     if (!mounted) return;
     final picked = await showWaitingForPicker(
       context,
@@ -1492,6 +1497,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       personTagIds: selected,
       actionTextIfActionless: fallbackTitle,
       followUp: picked.followUp,
+      // A removal is bound to the Action and date the sheet showed.
+      shownFollowUp: currentAction == null || existingFollowUp == null
+          ? null
+          : ShownFollowUp(actionId: currentAction.id, date: existingFollowUp),
     )) {
       return;
     }
