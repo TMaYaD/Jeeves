@@ -298,10 +298,13 @@ void main() {
             'BEFORE $failProjectionOn ON todos '
             "BEGIN SELECT RAISE(ABORT, 'projection fault'); END");
       }
-      await expectLater(
-        workspace.a.client.pull(),
-        throwsA(isA<SqliteException>()),
-      );
+      var fault = isA<SqliteException>();
+      if (failProjectionOn != null) {
+        // Any other SQLite error would leave the same state behind, without the
+        // trigger having fired.
+        fault = fault.having((e) => e.message, 'message', 'projection fault');
+      }
+      await expectLater(workspace.a.client.pull(), throwsA(fault));
       if (failProjectionOn == null) {
         expect(faults.firedCount, 1, reason: 'the fault hit the rebuild');
       }
