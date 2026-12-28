@@ -57,8 +57,10 @@ sleep 3
 vm "$JB --no-sync --wait 2 -- true" </dev/null >/dev/null 2>&1; check "second caller waits, then 75" 75 $?
 wait
 # ...but a daemon left behind by a build must not keep the lock.
-vm "$JB --no-sync -- 'nohup sleep 20 >/dev/null 2>&1 & true'" </dev/null >/dev/null 2>&1
+vm "$JB --no-sync -- 'setsid -f sleep 73 >/dev/null 2>&1; sleep 1'" </dev/null >/dev/null 2>&1
+check "  (the daemon outlives its build)" 1 "$(vm 'pgrep -u "$USER" -f "^sleep 73$" | wc -l' </dev/null | tr -d ' ')"
 vm "$JB --no-sync --wait 2 -- true" </dev/null >/dev/null 2>&1; check "leftover daemon does not hold the lock" 0 $?
+vm 'pkill -u "$USER" -f "^sleep 73$"' </dev/null
 # ...and a caller killed mid-build releases it and stops its build.
 kill_caller_during "$JB --no-sync -- 'sleep 30'"
 vm "$JB --no-sync --wait 15 -- true" </dev/null >/dev/null 2>&1; check "killed caller releases the lock" 0 $?
@@ -149,5 +151,45 @@ vm "env JEEVES_BUILD_TIMEOUT_SECONDS=4 ${RAMJB#env } --no-sync -- 'sleep 43'" </
 check "a stopped build's TMPDIR is removed" 0 "$(ram_dirs)"
 vm "env TMPDIR=/var/tmp JEEVES_BUILD_TMP_MIN_FREE_KB=999999999999 JEEVES_BUILD_TMP_BASE=\$HOME/jb-selftest/ram ${JB#env } --no-sync -- 'test \"\$TMPDIR\" = /var/tmp'" </dev/null >/dev/null 2>&1; check "too little room: TMPDIR left alone" 0 $?
 vm "env TMPDIR=/var/tmp JEEVES_BUILD_TMP_BASE= ${JB#env } --no-sync -- 'test \"\$TMPDIR\" = /var/tmp'" </dev/null >/dev/null 2>&1; check "empty base: TMPDIR left alone" 0 $?
+
+# No room for a clone: an unlike source takes over the nearest copy (its warm
+# output included) and runs, rather than failing part-way through the copy.
+ROOMJB="env JEEVES_BUILD_CLONE_SPARE_KB=999999999999 ${POOLJB#env }"
+vm 'rm -rf ~/jb-selftest/pool' </dev/null
+git archive --format=tar HEAD | vm "$POOLJB -- 'mkdir -p build && touch build/marker_room'" >/dev/null 2>&1
+SCRATCH_ROOM=$(mktemp -d); git archive --format=tar HEAD | tar -xf - -C "$SCRATCH_ROOM"
+for i in 1 2 3 4 5 6 7 8; do echo "$i" > "$SCRATCH_ROOM/app/selftest_room_$i.txt"; done
+tar -cf - -C "$SCRATCH_ROOM" . | vm "$ROOMJB -- 'test -f selftest_room_1.txt && test -f build/marker_room'" >/dev/null 2>&1; check "no room to clone: the nearest copy is reused" 0 $?
+check "no room to clone: no second copy" 1 "$(vm 'ls -d ~/jb-selftest/pool/*/ | wc -l' </dev/null | tr -d ' ')"
+rm -rf "$SCRATCH_ROOM"
+
+# Disk upkeep: old scratch entries go, recent ones stay, and the analysis cache
+# goes once it is over its limit.
+TIDYJB="env JEEVES_BUILD_SCRATCH_DIR=\$HOME/jb-selftest/scratch JEEVES_BUILD_ANALYSIS_CACHE=\$HOME/jb-selftest/analysis ${JB#env }"
+vm 'rm -rf ~/jb-selftest/scratch ~/jb-selftest/analysis && mkdir -p ~/jb-selftest/scratch/old_dir ~/jb-selftest/scratch/new_dir ~/jb-selftest/analysis && touch -d "5 days ago" ~/jb-selftest/scratch/old_dir && head -c 65536 /dev/zero > ~/jb-selftest/analysis/blob' </dev/null
+# Old directories that must stay: one with a recent file deep inside, one holding
+# a socket, and a daemon's. Each is aged after its contents are made.
+vm 'cd ~/jb-selftest/scratch && mkdir -p live_dir/sub sock_dir hsperfdata_x && touch live_dir/sub/active.db && python3 -c "import socket; socket.socket(socket.AF_UNIX).bind(\"sock_dir/s\")" && touch -d "5 days ago" sock_dir/s sock_dir hsperfdata_x live_dir/sub live_dir' </dev/null
+vm "$TIDYJB --no-sync -- true" </dev/null >/dev/null 2>&1
+vm 'test ! -e ~/jb-selftest/scratch/old_dir' </dev/null; check "old scratch entry is removed" 0 $?
+vm 'test -d ~/jb-selftest/scratch/new_dir' </dev/null; check "recent scratch entry is kept" 0 $?
+vm 'test -f ~/jb-selftest/scratch/live_dir/sub/active.db' </dev/null; check "old directory with a recent file inside is kept" 0 $?
+vm 'test -S ~/jb-selftest/scratch/sock_dir/s' </dev/null; check "old directory holding a socket is kept" 0 $?
+vm 'test -d ~/jb-selftest/scratch/hsperfdata_x' </dev/null; check "old daemon directory is kept" 0 $?
+vm 'test -f ~/jb-selftest/analysis/blob' </dev/null; check "analysis cache under its limit is kept" 0 $?
+vm "env JEEVES_BUILD_ANALYSIS_CACHE_MAX_KB=16 ${TIDYJB#env } --no-sync -- true" </dev/null >/dev/null 2>&1
+vm 'test ! -e ~/jb-selftest/analysis' </dev/null; check "analysis cache over its limit is removed" 0 $?
+# Under a lock of its own and naming no directory, a call leaves the default
+# analysis cache alone (a made-up HOME stands in for the builder's).
+vm 'mkdir -p ~/jb-selftest/home/.dartServer/.analysis-driver && head -c 65536 /dev/zero > ~/jb-selftest/home/.dartServer/.analysis-driver/blob' </dev/null
+vm "env -u JEEVES_BUILD_ANALYSIS_CACHE JEEVES_BUILD_SCRATCH_DIR= JEEVES_BUILD_ANALYSIS_CACHE_MAX_KB=16 JEEVES_BUILD_TREE=\$HOME/jb-selftest/tree JEEVES_BUILD_LOCK=\$HOME/jb-selftest/lock JEEVES_BUILD_STAGE=\$HOME/jb-selftest/stage HOME=\$HOME/jb-selftest/home \$HOME/jb-selftest/jeeves-build --no-sync -- true" </dev/null >/dev/null 2>&1; check "  (build under its own lock runs)" 0 $?
+vm 'test -f ~/jb-selftest/home/.dartServer/.analysis-driver/blob' </dev/null; check "another lock: default analysis cache is left alone" 0 $?
+
+# A process the command leaves in its own process group is stopped with it; one
+# that starts its own session (as the Gradle daemon does) lives on.
+vm "$JB --no-sync -- 'sleep 71 >/dev/null 2>&1 & setsid -f sleep 72 >/dev/null 2>&1; sleep 1'" </dev/null >/dev/null 2>&1
+check "leftover process is stopped when the command ends" 0 "$(vm 'pgrep -u "$USER" -f "^sleep 71$" | wc -l' </dev/null | tr -d ' ')"
+check "a daemon in its own session survives" 1 "$(vm 'pgrep -u "$USER" -f "^sleep 72$" | wc -l' </dev/null | tr -d ' ')"
+vm 'pkill -u "$USER" -f "^sleep 72$"' </dev/null
 
 echo "passed=$pass failed=$fail"
