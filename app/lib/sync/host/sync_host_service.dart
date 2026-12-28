@@ -35,6 +35,7 @@ import '../collection_codecs.dart'
         capturesCollection,
         tagsCollection,
         todoTagsCollection,
+        userPreferencesCollection,
         vaultOnlyCollections;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
@@ -697,10 +698,14 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   ///
   /// Only the tombstone travels: the removal says "this link is gone", and the
   /// link's own fields are the link's business.
+  ///
+  /// Preferences are left out. A cleared snooze carries its identity fields at
+  /// its own clock, so it has the same shape without being a link removal.
   Future<List<Change>> reassertedRemovalChanges() async {
     final rows = await _sync.customSelect(
       'SELECT t.collection, t.entity_id, t.wall_ms, t.counter, '
-      't.member_id_hex FROM row_tombstones t WHERE EXISTS ('
+      't.member_id_hex FROM row_tombstones t '
+      "WHERE t.collection <> '$userPreferencesCollection' AND EXISTS ("
       'SELECT 1 FROM field_clocks f WHERE f.collection = t.collection '
       'AND f.entity_id = t.entity_id AND f.wall_ms = t.wall_ms '
       'AND f.counter = t.counter AND f.member_id_hex = t.member_id_hex)',

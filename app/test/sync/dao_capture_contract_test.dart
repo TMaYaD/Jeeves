@@ -1803,6 +1803,28 @@ void main() {
             reason: 'value write on ${op.entityId} carries no string key');
       }
     });
+
+    test('clearing a snooze is a deletion that names its setting', () async {
+      const key = 'planning_notification_snoozed_until';
+      await db.userPreferencesDao.set(_userId, key, '"2027-06-01T18:00:00.000Z"');
+      capture.clear();
+      await db.userPreferencesDao.set(_userId, key, null);
+
+      final op = only(userPreferencesCollection);
+      expect(op.tombstone, isTrue);
+      expect(op.fields.keys, unorderedEquals(['user_id', 'key', 'updated_at']));
+      expect(op.fields['key'], key);
+    });
+
+    test('clearing any other setting still writes a null value', () async {
+      await db.userPreferencesDao.set(_userId, 'theme', '"dark"');
+      capture.clear();
+      await db.userPreferencesDao.set(_userId, 'theme', null);
+
+      final op = only(userPreferencesCollection);
+      expect(op.tombstone, isFalse);
+      expect(op.fields, containsPair('value', null));
+    });
   });
 
   group('the seam itself', () {

@@ -4,7 +4,9 @@
 /// (`preferenceEntityId(userPreferencesWorkspaceId(userId), key)`), so the local
 /// row and the op log address one entity from the moment it is created. The
 /// UNIQUE(user_id, key) constraint gives upsert semantics. NULL value is a
-/// tombstone — excluded from getAll()/get()/watch() results.
+/// tombstone — excluded from getAll()/get()/watch() results. Clearing a snooze
+/// keeps that NULL row and authors the clear as a deletion op, which the merge
+/// honours; any other key is cleared by writing a null value.
 library;
 
 import 'package:drift/drift.dart';
@@ -89,16 +91,27 @@ class UserPreferencesDao {
           updates: {_db.userPreferences},
         );
       }
-      _db.opCapture.write(
-        collection: userPreferencesCollection,
-        entityId: entityId,
-        fields: {
-          'user_id': userId,
-          'key': key,
-          'value': jsonValue,
-          'updated_at': timestamp,
-        },
-      );
+      final identityFields = <String, Object?>{
+        'user_id': userId,
+        'key': key,
+        'updated_at': timestamp,
+      };
+      // The snooze floor's value join ranks null lowest, so a written null loses
+      // to the snooze it means to clear. A deletion is what the merge honours.
+      if (jsonValue == null &&
+          strategyForKey(key) == ConflictStrategy.maxTimestampValue) {
+        _db.opCapture.tombstone(
+          collection: userPreferencesCollection,
+          entityId: entityId,
+          identityFields: identityFields,
+        );
+      } else {
+        _db.opCapture.write(
+          collection: userPreferencesCollection,
+          entityId: entityId,
+          fields: {...identityFields, 'value': jsonValue},
+        );
+      }
     });
   }
 
