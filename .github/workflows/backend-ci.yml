@@ -139,6 +139,8 @@ jobs:
         run: ./infra/ci/tests/test-macos-entitlements-check.sh
       - name: macOS Keychain check tests
         run: ./infra/ci/tests/test-macos-keychain-check.sh
+      - name: macos-sandbox-denials.sh tests
+        run: ./infra/ci/tests/test-macos-sandbox-denials.sh
       - name: pre-commit hook tests
         run: ./.githooks/tests/test-pre-commit-hook.sh
       - name: prepare-commit-msg hook tests

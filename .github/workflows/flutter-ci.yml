@@ -18,6 +18,10 @@ on:
       - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/sync-server.sh"
+      - "infra/ci/macos-share-queue-check.sh"
+      - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sandbox-denials.sh"
+      - "infra/ci/share-to-jeeves.swift"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -35,6 +39,10 @@ on:
       - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/sync-server.sh"
+      - "infra/ci/macos-share-queue-check.sh"
+      - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sandbox-denials.sh"
+      - "infra/ci/share-to-jeeves.swift"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -102,6 +110,7 @@ jobs:
               - 'app/pubspec.lock'
               - 'app/.fvmrc'
               - 'app/lib/main.dart'
+              - 'app/lib/capture/**'
               - 'app/lib/services/platform_features.dart'
               - 'app/lib/services/notification_service.dart'
               - 'app/lib/services/due_date_notifications.dart'
@@ -136,6 +145,10 @@ jobs:
               - 'infra/ci/macos-sync-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
               - 'infra/ci/sync-server.sh'
+              - 'infra/ci/macos-share-queue-check.sh'
+              - 'infra/ci/macos-share-check.sh'
+              - 'infra/ci/macos-sandbox-denials.sh'
+              - 'infra/ci/share-to-jeeves.swift'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -482,6 +495,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # What the Share extension reads and queues, checked with the compiler
+      # alone, so a fault shows before the long build.
+      - name: Check how a shared item is queued
+        run: ./infra/ci/macos-share-queue-check.sh
+
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version-file: app/.fvmrc
@@ -535,6 +554,10 @@ jobs:
       - name: Import and export through the macOS dialogs
         run: ./infra/ci/macos-file-dialogs-check.sh
 
+      # The real Share service and the real extension, with Jeeves closed.
+      - name: Check sharing into Jeeves
+        run: ./infra/ci/macos-share-check.sh app/build/macos/Build/Products/Release/Jeeves.app
+
       # The real backend, over Postgres and Redis on the runner, and two devices
       # without a screen that sync through it.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -551,7 +574,7 @@ jobs:
       # The real app against that server: it founds an account, works offline,
       # joins again and signs out. Built once and never rebuilt between runs, so
       # macOS does not ask for the login password to open its Keychain items.
-      # Last, because the build replaces what the test steps above built.
+      # Last, because the build replaces what the steps above built.
       - name: Build the app that syncs
         working-directory: app
         run: flutter build macos --debug -t integration_test/macos_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true
