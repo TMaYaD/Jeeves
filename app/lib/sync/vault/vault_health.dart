@@ -2,9 +2,9 @@
 ///
 /// The shared plugin health, plus the things only the vault knows: how many
 /// pages in the folder the app could not use, how many it could not take, how
-/// many it owes a write, and whether the folder could be reached at all.
-/// Nothing reads these yet — the drawer indicator folds plugin health in
-/// later — so a broken vault is reported and logged, and stays quiet on
+/// many it owes a write, and whether the folder could be reached at all. Only
+/// the last reaches the screen: a folder that cannot be reached turns the
+/// drawer indicator red. The counts are reported and logged, and stay quiet on
 /// screen.
 library;
 

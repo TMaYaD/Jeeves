@@ -241,6 +241,14 @@ final vaultPluginProvider = FutureProvider<VaultPlugin?>((ref) async {
   return plugin;
 });
 
+/// Whether the vault's folder cannot be opened, so the person has to act: it
+/// was moved or deleted, or its disk is not connected.
+final vaultNeedsAttentionProvider = StreamProvider<bool>((ref) {
+  final plugin = ref.watch(vaultPluginProvider).value;
+  if (plugin == null) return Stream.value(false);
+  return plugin.watchFolderReachable().map((reachable) => !reachable);
+});
+
 /// One vault's attachment to the host.
 ///
 /// Owns the plugin, the timer that reads the folder again and the observer
