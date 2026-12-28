@@ -4,9 +4,11 @@
 @TestOn('!browser')
 library;
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -57,6 +59,7 @@ void main() {
   late RecordingDomainOpCapture capture;
   late GtdDatabase db;
   late String lastRoute;
+  late ProviderContainer appContainer;
 
   setUp(() async {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -118,6 +121,7 @@ void main() {
     final container = ProviderContainer(
         overrides: [databaseProvider.overrideWithValue(db)]);
     addTearDown(container.dispose);
+    appContainer = container;
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: MaterialApp.router(routerConfig: router),
@@ -334,6 +338,142 @@ void main() {
           reason: id);
     }
     expect((await row(tester, 'o1')).intent, 'next');
+  });
+
+  group('bulk Waiting For over named time windows (#1579)', () {
+    final line = find.byKey(const Key('follow-up-replaces-time-window'));
+
+    // Open all week, so the time gate never hides a row from the Next list.
+    final allWeek = jsonEncode([
+      for (var day = 1; day <= 7; day++)
+        {'day': day, 'start': '00:00', 'end': '23:59'},
+    ]);
+
+    setUp(() async {
+      await db.into(db.timeWindows).insert(TimeWindowsCompanion(
+            id: const Value('always'),
+            userId: const Value('local'),
+            name: const Value('Any time'),
+            hours: Value(allWeek),
+            createdAt: Value(DateTime.utc(2026, 7, 1)),
+          ));
+      for (final id in ['o1', 'o2']) {
+        await seedCurrentAction(db, outcomeId: id, text: id, userId: 'local');
+      }
+    });
+
+    Future<void> attach(String outcomeId) => (db.update(db.actions)
+          ..where((a) => a.outcomeId.equals(outcomeId)))
+        .write(const ActionsCompanion(timeWindowId: Value('always')));
+
+    Future<void> openSheet(WidgetTester tester, List<String> ids) async {
+      await pumpApp(tester);
+      await tester.longPress(find.text('Outcome ${ids.first}'));
+      await _settle(tester);
+      for (final id in ids.skip(1)) {
+        await tester.tap(find.text('Outcome $id'));
+        await _settle(tester);
+      }
+      await tester.tap(find.text('Status'));
+      await _settle(tester);
+      await tester.tap(find.text('Waiting For'));
+      await _settle(tester);
+      await tester.tap(find.text('Sam'));
+      await _settle(tester);
+    }
+
+    Future<void> confirm(WidgetTester tester, {required bool withDate}) async {
+      if (withDate) {
+        await tester.tap(find.byKey(const Key('follow-up-from')));
+        await _settle(tester);
+        await tester.tap(find.text('OK'));
+        await _settle(tester);
+      }
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await _settle(tester);
+    }
+
+    Future<Action?> action(WidgetTester tester, String id) =>
+        _real(tester, () => db.actionDao.getCurrentAction(id));
+
+    /// A window still on a row keeps the Next list's boundary timer armed, and
+    /// the test binding refuses a timer that outlives the test.
+    Future<void> closeApp(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      appContainer.dispose();
+      await _settle(tester);
+    }
+
+    testWidgets('the sheet counts them, and a date replaces them',
+        (tester) async {
+      await attach('o1');
+      await attach('o2');
+      await openSheet(tester, ['o1', 'o2', 'o3']);
+      expect(
+          find.text('Setting a follow-up date replaces the time window on 2 '
+              'of the selected Outcomes.'),
+          findsOneWidget);
+
+      await confirm(tester, withDate: true);
+
+      for (final id in ['o1', 'o2', 'o3']) {
+        final current = (await action(tester, id))!;
+        expect(current.timeWindowId, isNull, reason: id);
+        expect(TimeContext.tryParse(current.timeContext)?.fromDate, isNotNull,
+            reason: id);
+      }
+      await closeApp(tester);
+    });
+
+    testWidgets('confirming without a date keeps them', (tester) async {
+      await attach('o1');
+      await attach('o2');
+      await openSheet(tester, ['o1', 'o2', 'o3']);
+
+      await confirm(tester, withDate: false);
+
+      expect((await row(tester, 'o1')).intent, 'next');
+      expect(await tagIdsOf(tester, 'o1'), {'sam'});
+      for (final id in ['o1', 'o2']) {
+        expect((await action(tester, id))!.timeWindowId, 'always', reason: id);
+      }
+      await closeApp(tester);
+    });
+
+    testWidgets('one selected Outcome: the line names the window',
+        (tester) async {
+      await attach('o1');
+      await openSheet(tester, ['o1']);
+
+      expect(
+          find.text('Setting a follow-up date replaces the time window '
+              '\u201cAny time\u201d.'),
+          findsOneWidget);
+      await closeApp(tester);
+    });
+
+    testWidgets('a window attached while the sheet is open changes nothing',
+        (tester) async {
+      await attach('o1');
+      await openSheet(tester, ['o1', 'o2']);
+      expect(line, findsOneWidget);
+      await _real(tester, () => attach('o2'));
+
+      await confirm(tester, withDate: true);
+
+      expect(
+          find.text('A time window changed on a selected Outcome. Nothing was '
+              'changed. Choose again.'),
+          findsOneWidget);
+      for (final id in ['o1', 'o2']) {
+        expect(await tagIdsOf(tester, id), isEmpty, reason: id);
+        final current = (await action(tester, id))!;
+        expect(current.timeWindowId, 'always', reason: id);
+        expect(current.timeContext, isNull, reason: id);
+      }
+      expect(find.text('2 selected'), findsOneWidget);
+      await closeApp(tester);
+    });
   });
 
   testWidgets('deselecting the last Outcome exits; back exits', (tester) async {
