@@ -507,6 +507,40 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     }
   }
 
+  /// Sets the end alert of the Sprint or Break in progress again, from the
+  /// record. For when the OS starts to allow notifications: it kept nothing
+  /// scheduled before that. Past its end there is nothing to alert.
+  Future<void> setEndAlertAgain() async {
+    try {
+      await _reload();
+    } catch (error) {
+      debugPrint('Sprint end alert not set again: $error');
+      return;
+    }
+    // An action in progress has its own alert to set or take back, and may
+    // already have done the latter. No await between this check and the
+    // scheduling call, so no action can begin in between.
+    if (_disposed || state.isProcessing) return;
+    final endAt = DateTime.now().add(state.remaining);
+    switch (state.phase) {
+      case SprintPhase.focus:
+        final reset = _scheduleEndNotification(
+          endAt,
+          isFocus: true,
+          taskTitle: state.activeTaskTitle,
+        );
+        _sprintAlertReset = reset;
+        await reset;
+        if (identical(_sprintAlertReset, reset)) _sprintAlertReset = null;
+      case SprintPhase.break_:
+        await _scheduleBreakEnd(endAt, state.currentBreakDurationMinutes);
+      case SprintPhase.idle:
+      case SprintPhase.focusOvertime:
+      case SprintPhase.breakOvertime:
+        return;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Private helpers
   // ---------------------------------------------------------------------------
@@ -715,6 +749,9 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     unawaited(_scheduleBreakEnd(endAt, next.currentBreakDurationMinutes));
   }
 
+  /// The Sprint-end alert being set again, or null. Never fails.
+  Future<void>? _sprintAlertReset;
+
   /// Bumped by every cancel, so a schedule that was already in flight when
   /// the Break was cancelled can tell it is stale.
   int _breakNotificationGeneration = 0;
@@ -789,6 +826,9 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     _breakReminderRetryNotBefore = null;
     _scheduledBreakEndAt = null;
     _scheduledBreakMinutes = null;
+    // An alert still being set again would land after the cancel and fire for
+    // a Sprint that is over.
+    await _sprintAlertReset;
     final svc = ref.read(notificationServiceProvider);
     await svc.cancelSprintNotifications();
   }
