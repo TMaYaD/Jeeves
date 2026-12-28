@@ -34,6 +34,7 @@ client='com.apple.security.network.client'
 files='com.apple.security.files.user-selected.read-write'
 shared='com.apple.security.temporary-exception.files.home-relative-path.read-write'
 shared_path='/Library/Application Support/loonyb.in.jeeves.shared/'
+libraries='com.apple.security.cs.disable-library-validation'
 
 # The temporary exception for home-relative paths, holding the paths given.
 exception() {
@@ -61,23 +62,24 @@ sandboxed="$(entitlement "$sandbox" true)"
 connects="$(entitlement "$client" true)"
 picks_files="$(entitlement "$files" true)"
 reads_shares="$(exception "$shared_path")"
-good="${sandboxed}${connects}${picks_files}${reads_shares}"
+loads_libraries="$(entitlement "$libraries" true)"
+good="${sandboxed}${connects}${picks_files}${reads_shares}${loads_libraries}"
 
 expect 0 "$(plist "$good")" \
-  'a sandboxed app that may connect out, use picked files and reach the shared folder passes'
-expect 1 "$(plist "$(entitlement "$sandbox" false)${connects}${picks_files}${reads_shares}")" \
+  'a sandboxed app that may connect out, use picked files, reach the shared folder and load its frameworks passes'
+expect 1 "$(plist "$(entitlement "$sandbox" false)${connects}${picks_files}${reads_shares}${loads_libraries}")" \
   'a sandbox entitlement that is switched off fails'
-expect 1 "$(plist "${connects}${picks_files}${reads_shares}")" \
+expect 1 "$(plist "${connects}${picks_files}${reads_shares}${loads_libraries}")" \
   'no sandbox entitlement fails'
-expect 1 "$(plist "<key>${sandbox}</key><string>true</string>${connects}${picks_files}${reads_shares}")" \
+expect 1 "$(plist "<key>${sandbox}</key><string>true</string>${connects}${picks_files}${reads_shares}${loads_libraries}")" \
   'a sandbox entitlement that is not a Boolean fails'
-expect 1 "$(plist "${sandboxed}${picks_files}${reads_shares}")" \
+expect 1 "$(plist "${sandboxed}${picks_files}${reads_shares}${loads_libraries}")" \
   'no network client entitlement fails: the app could not reach the server'
-expect 1 "$(plist "${sandboxed}${picks_files}$(entitlement "$client" false)${reads_shares}")" \
+expect 1 "$(plist "${sandboxed}${picks_files}$(entitlement "$client" false)${reads_shares}${loads_libraries}")" \
   'a network client entitlement that is switched off fails'
-expect 1 "$(plist "${sandboxed}${connects}${reads_shares}")" \
+expect 1 "$(plist "${sandboxed}${connects}${reads_shares}${loads_libraries}")" \
   'an app that may not open or save the files the user picks fails'
-expect 1 "$(plist "${sandboxed}${connects}$(entitlement "$files" false)${reads_shares}")" \
+expect 1 "$(plist "${sandboxed}${connects}$(entitlement "$files" false)${reads_shares}${loads_libraries}")" \
   'a file entitlement that is switched off fails'
 expect 1 "$(plist "${good}$(entitlement com.apple.security.network.server true)")" \
   'an app that may accept incoming connections fails'
@@ -87,16 +89,22 @@ expect 1 "$(plist "${good}$(entitlement com.apple.security.files.downloads.read-
   'a further file permission fails'
 expect 1 "$(plist "${good}$(entitlement com.apple.security.device.camera false)")" \
   'an extra entitlement fails even switched off'
-expect 1 "$(plist "${sandboxed}${connects}${picks_files}")" \
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}${loads_libraries}")" \
   'an app that may not reach the folder the Share extension writes to fails'
-expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception)")" \
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception)${loads_libraries}")" \
   'a shared folder exception with no path fails'
-expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception '/Library/Application Support/')")" \
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception '/Library/Application Support/')${loads_libraries}")" \
   'a shared folder exception for another path fails'
-expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception "$shared_path" '/Documents/')")" \
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(exception "$shared_path" '/Documents/')${loads_libraries}")" \
   'a second path beside the shared folder fails'
-expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(entitlement "$shared" true)")" \
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}$(entitlement "$shared" true)${loads_libraries}")" \
   'a shared folder exception that is not a list of paths fails'
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}${reads_shares}")" \
+  'an app that may not load its own frameworks fails: it would not start'
+expect 1 "$(plist "${sandboxed}${connects}${picks_files}${reads_shares}$(entitlement "$libraries" false)")" \
+  'a library validation exception that is switched off fails'
+expect 1 "$(plist "${good}$(entitlement com.apple.security.get-task-allow true)")" \
+  'an app that other programs may debug fails: Apple would not notarise it'
 expect 1 '' \
   'no entitlements at all fails'
 expect 1 "Executable=/x/Jeeves.app ${sandbox}" \

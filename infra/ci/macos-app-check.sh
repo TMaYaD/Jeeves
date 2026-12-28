@@ -74,19 +74,27 @@ expect_clipboard() {
     fail "$2: the clipboard holds '${found}', not '$1'."
 }
 
-echo "CHECK: the app holds exactly its entitlements and states its minimum macOS"
+echo "CHECK: Hardened Runtime, exactly the expected entitlements and the minimum macOS"
 [ -d "$app_path" ] || fail "No app at ${app_path}."
 codesign -d --entitlements - --xml "$app_path" >"$work_dir/entitlements.plist" 2>"$work_dir/codesign.err" ||
   fail "Could not read the entitlements of ${app_path}: $(cat "$work_dir/codesign.err")"
-# Exactly the sandbox, outgoing connections, the files the user picks and the
-# folder shared items arrive in.
+# Exactly the sandbox, outgoing connections, the files the user picks, the
+# folder shared items arrive in and the app's own frameworks.
 refusal="$("$(dirname "$0")/macos-entitlements-check.sh" <"$work_dir/entitlements.plist" 2>&1)" ||
   fail "$refusal"
+# Hardened Runtime does not show in the entitlements, only in the signature's
+# flags. The Share extension is a program of its own and is signed separately.
+for program in "$app_path" "$app_path/Contents/PlugIns/JeevesShare.appex"; do
+  signature="$(codesign -dv "$program" 2>&1)" ||
+    fail "Could not read the signature of ${program}: ${signature}"
+  printf '%s\n' "$signature" | grep -q -E 'flags=0x[0-9a-f]+\([a-z,-]*runtime' ||
+    fail "${program} is not signed with Hardened Runtime: ${signature}"
+done
 minimum_version="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app_path/Contents/Info.plist")" ||
   fail "The app states no minimum macOS version."
 [ "$minimum_version" = "12.0" ] ||
   fail "The minimum macOS version is ${minimum_version}, not 12.0."
-echo "OK: sandboxed, outgoing connections, picked files and the shared folder only, macOS 12.0 or later"
+echo "OK: Hardened Runtime, the listed entitlements only, macOS 12.0 or later"
 
 end_any_earlier_app
 

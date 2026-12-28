@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Check the entitlements the release Mac app was signed with against an exact
 # list: the App Sandbox, outgoing network connections, the files the user picks
-# may be opened and saved, and the one folder the Share extension writes to,
-# and nothing else (#1439, #1440, #1442, #1458). Anything added later, such as a
-# Keychain permission, fails until it is added here on purpose.
+# may be opened and saved, the one folder the Share extension writes to, and the
+# loading of the app's own frameworks, and nothing else (#1439, #1440, #1442,
+# #1444, #1458). Anything added later, such as a Keychain permission, fails
+# until it is added here on purpose.
 #
 # It reads the values, not only the names: an app can carry the sandbox
 # entitlement set to false.
@@ -22,7 +23,9 @@ import sys
 # Without network.client the sandbox refuses every connection to the server.
 # Without files.user-selected it blocks the open and save dialogs that import
 # and export go through. The temporary exception is how the app reads what the
-# Share extension leaves, and it names that folder and no other.
+# Share extension leaves, and it names that folder and no other. Under Hardened
+# Runtime a build signed without an Apple certificate cannot load its own
+# Flutter frameworks unless library validation is off.
 EXPECTED = {
     "com.apple.security.app-sandbox": True,
     "com.apple.security.network.client": True,
@@ -30,6 +33,7 @@ EXPECTED = {
     "com.apple.security.temporary-exception.files.home-relative-path.read-write": [
         "/Library/Application Support/loonyb.in.jeeves.shared/"
     ],
+    "com.apple.security.cs.disable-library-validation": True,
 }
 
 try:
