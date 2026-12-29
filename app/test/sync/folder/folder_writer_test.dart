@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/folder/folder_alarms.dart';
+import 'package:jeeves/sync/folder/folder_codec.dart';
 import 'package:jeeves/sync/folder/folder_writer.dart';
 import 'package:jeeves/sync/folder/segment_folder_io.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
@@ -67,7 +68,7 @@ class _Rig {
       ];
 }
 
-Future<_Rig> _rig() async {
+Future<_Rig> _rig({bool snapshotEnqueued = true}) async {
   final directory = Directory.systemTemp.createTempSync('folder-writer-');
   addTearDown(() => directory.deleteSync(recursive: true));
   final database = SyncDatabase(NativeDatabase.memory());
@@ -79,7 +80,7 @@ Future<_Rig> _rig() async {
           memberId: _member,
           deviceLabel: 'Device',
           isActive: true,
-          snapshotEnqueued: false,
+          snapshotEnqueued: snapshotEnqueued,
           nextAuthorSeq: 1,
           segmentNumber: firstSegmentNumber,
           segmentLengthBytes: 0,
@@ -156,7 +157,7 @@ void main() {
     });
 
     test('the snapshot is enqueued once per binding', () async {
-      final rig = await _rig();
+      final rig = await _rig(snapshotEnqueued: false);
       final writer = rig.writer();
       Stream<Change> snapshot() => Stream.fromIterable([
             _change(rig, 1).change,
@@ -319,6 +320,149 @@ void main() {
     });
   });
 
+  group('the snapshot replaces what was queued before it', () {
+    /// Queue a change per title, as a delivery does, and append nothing.
+    Future<void> queue(_Rig rig, FolderWriter writer, List<String> titles, {int after = 0}) =>
+        writer.enqueueDelivered([
+          for (final (index, title) in titles.indexed)
+            _change(rig, after + index + 1, entity: after + index, value: title),
+        ]);
+
+    /// What the person still has when the folder is turned on again.
+    Stream<Change> snapshot(_Rig rig) => Stream.value(_change(rig, 9, value: 'Kept').change);
+
+    /// The same folder turned on again: the merged state is uploaded once more.
+    Future<void> turnOnAgain(_Rig rig, FolderWriter writer) async {
+      await rig.database
+          .update(rig.database.folderSyncBindings)
+          .write(const FolderSyncBindingsCompanion(snapshotEnqueued: Value(false)));
+      await writer.enqueueSnapshotOnce(() => snapshot(rig));
+      await writer.appendPending();
+    }
+
+    Future<Uint8List> firstPendingRecord(_Rig rig) async => Uint8List.fromList(
+        (await rig.database.select(rig.database.folderPendingAppends).get()).first.record);
+
+    List<Uint8List> envelopes(_Rig rig) =>
+        [for (final record in readRecords(rig.segment().readAsBytesSync())) record.envelope];
+
+    /// The titles in the file, read out of each record's plaintext body.
+    List<Object?> titles(_Rig rig) => [
+          for (final envelope in envelopes(rig))
+            changeOfEnvelope(OpHeader.parse(envelope), envelope,
+                    folderId: _folderId, nowMs: rig.wall)
+                .fields['title']!
+                .value,
+        ];
+
+    void expectUnbrokenChain(_Rig rig) {
+      final written = envelopes(rig);
+      final headers = [for (final envelope in written) OpHeader.parse(envelope)];
+      expect(headers.map((h) => h.authorSeq), [for (var i = 1; i <= written.length; i++) i]);
+      expect(headers.first.prevAuthorHash, Uint8List(32));
+      for (var i = 1; i < written.length; i++) {
+        expect(headers[i].prevAuthorHash, envelopeHash(written[i - 1]));
+      }
+    }
+
+    test('when nothing was ever written, only the snapshot reaches the file', () async {
+      final rig = await _rig();
+      final writer = rig.writer();
+      await queue(rig, writer, ['Deleted one', 'Deleted two']);
+
+      await turnOnAgain(rig, writer);
+
+      expect(titles(rig), ['Kept']);
+      expectUnbrokenChain(rig);
+      expect(await rig.pendingCount(), 0);
+    });
+
+    test('a record already written stays, and the snapshot chains to it', () async {
+      final rig = await _rig();
+      final writer = rig.writer();
+      await queue(rig, writer, ['Written']);
+      await writer.appendPending();
+      final written = rig.segment().readAsBytesSync();
+      await queue(rig, writer, ['Deleted one', 'Deleted two'], after: 1);
+
+      await turnOnAgain(rig, writer);
+
+      expect(rig.segment().readAsBytesSync().sublist(0, written.length), written);
+      expect(titles(rig), ['Written', 'Kept']);
+      expectUnbrokenChain(rig);
+    });
+
+    test('a record partly in the file is completed, and the later ones are dropped', () async {
+      final rig = await _rig();
+      final writer = rig.writer();
+      await queue(rig, writer, ['Partly written', 'Deleted']);
+      final record = await firstPendingRecord(rig);
+      rig.segment()
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(record.sublist(0, 5));
+
+      await turnOnAgain(rig, writer);
+
+      expect(rig.segment().readAsBytesSync().sublist(0, record.length), record);
+      expect(titles(rig), ['Partly written', 'Kept']);
+      expectUnbrokenChain(rig);
+      expect(await rig.openAlarms(), isEmpty);
+    });
+
+    test('a record wholly in the file but not recorded is there once', () async {
+      final rig = await _rig();
+      final writer = rig.writer();
+      await queue(rig, writer, ['Unrecorded', 'Deleted']);
+      rig.segment()
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(await firstPendingRecord(rig));
+
+      await turnOnAgain(rig, writer);
+
+      expect(titles(rig), ['Unrecorded', 'Kept']);
+      expectUnbrokenChain(rig);
+      expect(await rig.openAlarms(), isEmpty);
+    });
+
+    test('nothing is changed while the file is shorter than what was written', () async {
+      final rig = await _rig();
+      final writer = rig.writer();
+      await queue(rig, writer, ['Written']);
+      await writer.appendPending();
+      final whole = rig.segment().readAsBytesSync();
+      await queue(rig, writer, ['Deleted'], after: 1);
+      rig.segment().writeAsBytesSync(Uint8List(0));
+
+      await turnOnAgain(rig, writer);
+
+      expect(rig.segment().lengthSync(), 0);
+      expect(await rig.pendingCount(), 1);
+      expect((await rig.binding()).snapshotEnqueued, isFalse);
+      expect((await rig.openAlarms()).map((a) => a.kind),
+          [IntegrityAlarmKind.segmentRolledBack.code]);
+
+      rig.segment().writeAsBytesSync(whole);
+      await writer.enqueueSnapshotOnce(() => snapshot(rig));
+      await writer.appendPending();
+
+      expect(titles(rig), ['Written', 'Kept']);
+      expectUnbrokenChain(rig);
+      expect(await rig.openAlarms(), isEmpty);
+    });
+
+    test('an unwritten snapshot is replaced by the next one', () async {
+      final rig = await _rig(snapshotEnqueued: false);
+      final writer = rig.writer();
+      await writer.enqueueSnapshotOnce(() => snapshot(rig));
+      expect(await rig.pendingCount(), 1);
+
+      await turnOnAgain(rig, writer);
+
+      expect(titles(rig), ['Kept']);
+      expectUnbrokenChain(rig);
+    });
+  });
+
   test('a writer that is no longer allowed appends nothing more, between records', () async {
     final rig = await _rig();
     var allowedChecks = 0;
@@ -333,7 +477,7 @@ void main() {
 
   test('a writer that stops being allowed while the snapshot is collected queues nothing',
       () async {
-    final rig = await _rig();
+    final rig = await _rig(snapshotEnqueued: false);
     var allowed = true;
     final writer = rig.writer(mayProceed: () async => allowed);
     await writer.enqueueSnapshotOnce(() async* {

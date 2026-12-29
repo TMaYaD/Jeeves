@@ -34,6 +34,8 @@ fi
 repository="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=infra/ci/macos-app-lib.sh
 . "${repository}/infra/ci/macos-app-lib.sh"
+# The test is a debug build, which is the development app.
+process_name="Jeeves dev"
 
 files_dir="$(mktemp -d "${HOME}/jeeves-dialogs.XXXXXX")"
 test_output="${work_dir}/output-test.out"

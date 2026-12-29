@@ -549,6 +549,7 @@ class TaskDetailNotifier {
     Set<String> people, {
     FollowUpChange? followUp,
     ShownFollowUp? shownFollowUp,
+    bool refuseIfDone = false,
   }) =>
       _db.todoDao.applyRouting(
         _todoId,
@@ -557,6 +558,7 @@ class TaskDetailNotifier {
         followUp: followUp,
         shownFollowUp: shownFollowUp,
         userId: _userId,
+        refuseIfDone: refuseIfDone,
       );
 
   // --- Planned queue (ADR-0004 story 5, issue #475) ---
@@ -661,12 +663,17 @@ class TaskDetailNotifier {
   ///
   /// [sublist] is the Sublist the user chose on the way to Someday/Maybe; an
   /// absent choice leaves the membership alone.
-  Future<bool> routeTo(RoutingKind to, {SublistChoice? sublist}) =>
+  Future<bool> routeTo(
+    RoutingKind to, {
+    SublistChoice? sublist,
+    bool refuseIfDone = false,
+  }) =>
       _ifOutcomePresent(() => _db.todoDao.applyRouting(
             _todoId,
             to: to,
             sublist: sublist,
             userId: sublist == null ? null : _userId,
+            refuseIfDone: refuseIfDone,
           ));
 
   /// Watch all tag associations for this todo (returns Drift [Tag] rows),

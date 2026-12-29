@@ -39,13 +39,19 @@
 /// serialised authoring tail. (The only path that re-derives a head from the log
 /// is the superseded-genesis rewind, which an upload never reaches.)
 ///
-/// No tombstones are authored. The upload asserts what exists; absence from the
-/// domain store is "never authored", not "deleted".
+/// Absence from the domain store is "never authored", not "deleted", so the
+/// upload authors no deletion for it. The one deletion it does author is a
+/// snooze cleared on this device before anything carried it: its NULL row is
+/// planned, and writing that null would revive the snooze it cleared.
 library;
 
 import 'dart:convert';
 
+import '../services/user_preferences_conflict.dart'
+    show ConflictStrategy, strategyForKey;
+import 'collection_codecs.dart' show userPreferencesCollection;
 import 'envelope.dart' show SyncRejection;
+import 'hlc.dart';
 import 'initial_upload_plan.dart';
 import 'sync_client.dart';
 
@@ -154,7 +160,21 @@ bool plannedFieldsAlreadyReduced(
   return true;
 }
 
+/// Whether [entity] is a snooze setting with no snooze on it.
+bool _isClearedSnooze(PlannedEntity entity) {
+  final key = entity.fields['key'];
+  return entity.collection == userPreferencesCollection &&
+      key is String &&
+      entity.fields['value'] == null &&
+      strategyForKey(key) == ConflictStrategy.maxTimestampValue;
+}
+
 /// Author every entity in [plan] that the spine does not already hold.
+///
+/// [readEffectiveTombstone] answers the clock of the deletion that currently
+/// hides an entity, and [deviceNodeId] says which of those this device made
+/// and no op carries. A cleared snooze under such a deletion is authored as that
+/// deletion, at its own clock; one another member made is already on the log.
 ///
 /// [readReducedCollection] is read once per collection: the diff needs the whole
 /// collection's reduced state anyway, and one read beats one query per entity on a
@@ -170,6 +190,9 @@ Future<InitialUploadReport> runInitialUpload({
   required SyncClient preferencesClient,
   required ReducedCollectionReader readReducedCollection,
   Future<Set<String>> Function(String collection)? readDeviceStampedEntityIds,
+  Future<Hlc?> Function(String collection, String entityId)?
+      readEffectiveTombstone,
+  String? deviceNodeId,
   void Function(InitialUploadProgress)? onProgress,
   int flushEveryOpCount = initialUploadFlushEveryOpCount,
   int progressEveryEntityCount = initialUploadProgressEveryEntityCount,
@@ -182,6 +205,8 @@ Future<InitialUploadReport> runInitialUpload({
   final anomalies = <InitialUploadAnomaly>[];
 
   var authoredSinceFlush = 0;
+  // The removals the preferences outbox already carries, read on first need.
+  Set<(String, String, Hlc)>? carriedRemovals;
 
   Future<void> flush() async {
     authoredSinceFlush = 0;
@@ -215,7 +240,18 @@ Future<InitialUploadReport> runInitialUpload({
     for (final entity in entities) {
       completed++;
       final existing = reduced[entity.entityId];
-      if (!deviceStamped.contains(entity.entityId) &&
+      final clearedAt = _isClearedSnooze(entity)
+          ? await readEffectiveTombstone?.call(collection, entity.entityId)
+          : null;
+      if (clearedAt != null) {
+        carriedRemovals ??= await preferencesClient.removalsCarriedByOutbox();
+        if (clearedAt.memberIdHex != deviceNodeId ||
+            carriedRemovals.contains(
+                (collection, entity.entityId, clearedAt))) {
+          skipped++;
+          continue;
+        }
+      } else if (!deviceStamped.contains(entity.entityId) &&
           plannedFieldsAlreadyReduced(entity.fields, existing)) {
         skipped++;
         continue;
@@ -224,11 +260,21 @@ Future<InitialUploadReport> runInitialUpload({
           ? preferencesClient
           : gtdClient;
       try {
-        await client.capture(
-          collection: entity.collection,
-          entityId: entity.entityId,
-          fields: entity.fields,
-        );
+        if (clearedAt != null) {
+          await client.captureReassertedTombstone(
+            collection: entity.collection,
+            entityId: entity.entityId,
+            tombstoneClock: clearedAt,
+            fields: {...entity.fields}..remove('value'),
+          );
+          carriedRemovals!.add((collection, entity.entityId, clearedAt));
+        } else {
+          await client.capture(
+            collection: entity.collection,
+            entityId: entity.entityId,
+            fields: entity.fields,
+          );
+        }
         authored++;
         authoredSinceFlush++;
         if (existing != null) reasserted++;

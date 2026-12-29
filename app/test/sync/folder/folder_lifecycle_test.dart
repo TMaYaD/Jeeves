@@ -1031,6 +1031,7 @@ void main() {
       expect(shown, isNot(contains(SyncStatus.syncingThroughFolder)));
       expect(shown, isNot(contains(SyncStatus.syncing)));
       expect(shown, isNot(contains(SyncStatus.synced)));
+      expect(shown, isNot(contains(SyncStatus.localOnly)));
 
       shown.clear();
       await controller.retryAttachIfNeeded();

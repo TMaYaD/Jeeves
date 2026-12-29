@@ -40,9 +40,8 @@ make macos-release
 
 `make macos-release` uses the live server, so it signs in to your real account.
 `make macos` is the debug build and expects a server on `localhost` (`make
-backend`). The two share one data folder and one set of saved credentials, so do
-not run `make macos` on a Mac that is signed in to a real account
-([#1596](https://github.com/TMaYaD/Jeeves/issues/1596)).
+backend`). It opens "Jeeves dev", with its own data and sign-in, and can stay
+open beside the real app.
 
 The app works offline, without an account. To sync, create an account or sign in
 with email and password; an account made with a Solana wallet cannot sign in on

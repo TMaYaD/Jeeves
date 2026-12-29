@@ -244,29 +244,36 @@ ResolvedPreference _maxTimestampValue(
 /// [ConflictStrategy.maxTimestampValue] key) to the one that holds, in a way
 /// that does not depend on the order of [rows].
 ///
-/// This is the rule the sync merge itself applies to these keys: the greatest
-/// live value ever written wins and "no value" ranks below every live value, so
-/// a clear never replaces a live snooze. A caller that wrote a clear here would
-/// have it undone by the host, so the device's own reductions follow the same
-/// rule instead of inventing a stronger one.
+/// This follows the sync merge for these keys, where a clear is a deletion that
+/// hides what was written before it, and the greatest value written after it
+/// wins.
 ///
-///   * live rows (a non-null value) always beat clears;
-///   * among live rows the later snooze value wins, ties going to the later
-///     write and then to the lexically greater value; a value that is not a
-///     timestamp counts as the lowest;
-///   * with no live row the newest clear is the result.
+///   * the newest clear ends every snooze written no later than it;
+///   * among the snoozes written after it the later snooze value wins, ties
+///     going to the later write and then to the lexically greater value; a
+///     value that is not a timestamp counts as the lowest;
+///   * with no such snooze the newest clear is the result;
+///   * a clear with no readable timestamp ends nothing.
 ///
 /// Returns null only when [rows] is empty. The returned row is one of [rows].
 PreferenceRow? resolveSnoozeFloorAmong(Iterable<PreferenceRow> rows) {
   PreferenceRow? newestClear;
+  for (final row in rows) {
+    if (!row.isTombstone) continue;
+    // A clear with no readable timestamp is older than every clear with one.
+    final at = row.updatedAt;
+    final newestAt = newestClear?.updatedAt;
+    if (newestClear == null ||
+        (at != null && (newestAt == null || at.isAfter(newestAt)))) {
+      newestClear = row;
+    }
+  }
+  final clearedAt = newestClear?.updatedAt;
   PreferenceRow? best;
   DateTime? bestUntil;
   for (final row in rows) {
-    if (row.isTombstone) {
-      if (newestClear == null ||
-          (row.updatedAt ?? _epoch).isAfter(newestClear.updatedAt ?? _epoch)) {
-        newestClear = row;
-      }
+    if (row.isTombstone) continue;
+    if (clearedAt != null && !(row.updatedAt ?? _epoch).isAfter(clearedAt)) {
       continue;
     }
     final until = _parseTimestampValue(row.value);

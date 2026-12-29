@@ -220,6 +220,40 @@ void main() {
     expect(await domainRows(device.domain, 'focus_session_tasks'), before);
   });
 
+  test('a cleared snooze keeps its row when a later write cannot rebuild it',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final setting = _id('snooze-setting');
+    Change change(Map<String, Object?> values, {bool deletes = false}) {
+      final clock = host.mintClock();
+      return Change(
+        collection: 'user_preferences',
+        entityId: setting,
+        tombstone: deletes ? clock : null,
+        fields: {
+          for (final MapEntry(:key, :value) in values.entries)
+            key: ClockedValue(value, clock),
+        },
+      );
+    }
+
+    Future<void> apply(Change change) => host.applyRemote('peer', [change]);
+    const identity = {
+      'user_id': _userId,
+      'key': 'planning_snoozed_until',
+      'updated_at': '2026-01-01T00:00:00Z',
+    };
+
+    await apply(change({...identity, 'value': '"2026-01-02T00:00:00Z"'}));
+    await apply(change(identity, deletes: true));
+    await apply(change({'value': '"2026-01-03T00:00:00Z"'}));
+
+    final rows = await domainRows(device.domain, 'user_preferences');
+    expect(rows.single['value'], isNull);
+  });
+
   test('a row is left alone when fields are missing and nothing was deleted',
       () async {
     final device = HostDevice.open('a');
