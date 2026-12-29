@@ -339,21 +339,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           THIS_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          gh api "repos/${REPO}/actions/workflows/cd-app.yml/runs?event=workflow_run&status=success&branch=main&per_page=30" \
-            --jq '.workflow_runs[].head_sha' | sort -u > shipped_shas.txt
-          while read -r OTHER_SHA; do
-            [ -z "$OTHER_SHA" ] && continue
-            [ "$OTHER_SHA" = "$THIS_SHA" ] && continue
-            RELATION=$(gh api "repos/${REPO}/compare/${THIS_SHA}...${OTHER_SHA}" --jq .status)
-            if [ "$RELATION" = "ahead" ]; then
-              echo "::notice::Skipping distribution: ${OTHER_SHA} is newer than ${THIS_SHA} and already shipped"
-              echo "stale=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done < shipped_shas.txt
-          echo "stale=false" >> "$GITHUB_OUTPUT"
+        run: ./infra/ci/newer-android-build-shipped.sh "$REPO" "$THIS_SHA" >> "$GITHUB_OUTPUT"
 
       - if: steps.freshness.outputs.stale != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
