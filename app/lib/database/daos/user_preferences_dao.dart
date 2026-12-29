@@ -4,12 +4,15 @@
 /// (`preferenceEntityId(userPreferencesWorkspaceId(userId), key)`), so the local
 /// row and the op log address one entity from the moment it is created. The
 /// UNIQUE(user_id, key) constraint gives upsert semantics. NULL value is a
-/// tombstone — excluded from getAll()/get()/watch() results.
+/// tombstone — excluded from getAll()/get()/watch() results. Clearing a snooze
+/// keeps that NULL row and authors the clear as a deletion op, which the merge
+/// honours; any other key is cleared by writing a null value.
 library;
 
 import 'package:drift/drift.dart';
 
 import '../../sync/collection_codecs.dart' show userPreferencesCollection;
+import '../../sync/hlc.dart';
 import '../../sync/ids.dart'
     show preferenceEntityId, userPreferencesWorkspaceId;
 import '../../services/user_preferences_conflict.dart'
@@ -42,6 +45,18 @@ class UserPreferencesDao {
     String key,
     String? jsonValue, {
     String? updatedAt,
+  }) =>
+      _write(userId, key, jsonValue, updatedAt: updatedAt);
+
+  /// [set], with the clock a carried clear was made at: [clearedAt] puts the
+  /// deletion there instead of now, so it cannot erase a snooze another device
+  /// set in the meantime.
+  Future<void> _write(
+    String userId,
+    String key,
+    String? jsonValue, {
+    String? updatedAt,
+    Hlc? clearedAt,
   }) async {
     final timestamp = updatedAt ?? DateTime.now().toUtc().toIso8601String();
     // The KV entity id policy: `uuid5(workspace_id, key)`, so two devices that
@@ -89,16 +104,28 @@ class UserPreferencesDao {
           updates: {_db.userPreferences},
         );
       }
-      _db.opCapture.write(
-        collection: userPreferencesCollection,
-        entityId: entityId,
-        fields: {
-          'user_id': userId,
-          'key': key,
-          'value': jsonValue,
-          'updated_at': timestamp,
-        },
-      );
+      final identityFields = <String, Object?>{
+        'user_id': userId,
+        'key': key,
+        'updated_at': timestamp,
+      };
+      // The snooze floor's value join ranks null lowest, so a written null loses
+      // to the snooze it means to clear. A deletion is what the merge honours.
+      if (jsonValue == null &&
+          strategyForKey(key) == ConflictStrategy.maxTimestampValue) {
+        _db.opCapture.tombstone(
+          collection: userPreferencesCollection,
+          entityId: entityId,
+          reassertAt: clearedAt,
+          identityFields: identityFields,
+        );
+      } else {
+        _db.opCapture.write(
+          collection: userPreferencesCollection,
+          entityId: entityId,
+          fields: {...identityFields, 'value': jsonValue},
+        );
+      }
     });
   }
 
@@ -250,11 +277,9 @@ class UserPreferencesDao {
         final key = entry.key;
         final mine = current[key];
         if (strategyForKey(key) == ConflictStrategy.maxTimestampValue) {
-          // A snooze floor: the sync merge keeps the greatest live value and
-          // ranks "no value" lowest, so a clear can never replace a live
-          // snooze (a clear written here would be undone by the host). The
-          // carry follows the same rule: every copy on the device is reduced
-          // together, in an order-independent way, and a live value wins.
+          // A snooze floor: a clear ends the snoozes written before it, and the
+          // greatest value written after it wins. Every copy on the device is
+          // reduced together, in an order-independent way.
           final candidates = <QueryRow>[?mine, ...entry.value];
           final winnerRow = resolveSnoozeFloorAmong(
             candidates.map(preferenceRowOf),
@@ -292,13 +317,28 @@ class UserPreferencesDao {
       }
       if (carries.isEmpty) return;
 
+      String? deviceNodeId;
       for (final carry in carries) {
         final source = carry.value;
-        await set(
+        final value = source.read<String?>('value');
+        final updatedAt = source.read<String?>('updated_at');
+        Hlc? clearedAt;
+        if (value == null &&
+            strategyForKey(carry.key) == ConflictStrategy.maxTimestampValue) {
+          final madeAt = _parseTimestamp(updatedAt);
+          // A clear that does not say when it was made cannot be placed
+          // against a snooze set elsewhere, so it is not carried.
+          if (madeAt == null) continue;
+          deviceNodeId ??=
+              (await _db.ensureDeviceClockIdentity()).deviceNodeId;
+          clearedAt = Hlc(madeAt.millisecondsSinceEpoch, 0, deviceNodeId);
+        }
+        await _write(
           userId,
           carry.key,
-          source.read<String?>('value'),
-          updatedAt: source.read<String?>('updated_at'),
+          value,
+          updatedAt: updatedAt,
+          clearedAt: clearedAt,
         );
       }
     });

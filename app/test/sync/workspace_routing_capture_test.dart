@@ -10,6 +10,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +19,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
+import 'package:jeeves/sync/envelope.dart' show parseBody, splitEnvelope;
+import 'package:jeeves/sync/op_payload.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/ids.dart';
@@ -207,6 +211,112 @@ void main() {
     // the op queued behind it.
     expect(await queuedWorkspaceIds(), [defaultWorkspaceId(_userId)],
         reason: 'the discarded preference does not hold the drain open');
+  });
+
+  group('a preference deletion that names its setting', () {
+    const snoozeKey = 'focus.snoozed_until';
+
+    String entityFor(String userId) => preferenceEntityId(
+          userPreferencesWorkspaceId(userId),
+          snoozeKey,
+        );
+
+    Map<String, Object?> identityOf(String userId) => {
+          'user_id': userId,
+          'key': snoozeKey,
+          'updated_at': '2026-02-01T10:00:00.000Z',
+        };
+
+    Future<void> clearFor(String userId, {Hlc? reassertAt}) =>
+        capturing(() => capture.tombstone(
+              collection: userPreferencesCollection,
+              entityId: entityFor(userId),
+              reassertAt: reassertAt,
+              identityFields: identityOf(userId),
+            ));
+
+    Future<List<OpPayload>> queuedPayloads() async => [
+          for (final envelope in await preferencesClient.authoredEnvelopes())
+            OpPayload.decode(parseBody(splitEnvelope(envelope).body)),
+        ];
+
+    setUp(() => capture.bind(
+        gtdClient: gtdClient, preferencesClient: preferencesClient));
+
+    test('is authored into the preferences Workspace, with no value', () async {
+      await clearFor(_userId);
+
+      expect(await queuedWorkspaceIds(), [userPreferencesWorkspaceId(_userId)]);
+      final payload = (await queuedPayloads()).single;
+      expect(payload.tombstone, isTrue);
+      expect(payload.fields.keys, unorderedEquals(['user_id', 'key', 'updated_at']));
+    });
+
+    test('is authored at an earlier clock when re-asserted', () async {
+      final madeAt = Hlc(_nowMs - 1000, 0, identity.memberIdHex);
+      await clearFor(_userId, reassertAt: madeAt);
+
+      final payload = (await queuedPayloads()).single;
+      expect(payload.tombstoneHlc, madeAt);
+      expect(payload.fields.keys, unorderedEquals(['user_id', 'key', 'updated_at']));
+      for (final name in payload.fields.keys) {
+        expect(payload.clockFor(name), madeAt, reason: name);
+      }
+    });
+
+    test('under another user id is not authored', () async {
+      await clearFor('local');
+
+      expect(await queuedWorkspaceIds(), isEmpty);
+    });
+
+    test('followed by a write in the same scope gives a plain write', () async {
+      await capturing(() {
+        capture.tombstone(
+          collection: userPreferencesCollection,
+          entityId: entityFor(_userId),
+          identityFields: identityOf(_userId),
+        );
+        capture.write(
+          collection: userPreferencesCollection,
+          entityId: entityFor(_userId),
+          fields: {...identityOf(_userId), 'value': '"later"'},
+        );
+      });
+
+      final payload = (await queuedPayloads()).single;
+      expect(payload.tombstone, isFalse);
+      expect(payload.fields['value']?.value, '"later"');
+    });
+
+    test('keeps its fields out of a nested scope', () async {
+      await capturing(() {
+        final inner = capture.beginScope();
+        unawaited(capture.runInScope(inner, () async {
+          capture.tombstone(
+            collection: userPreferencesCollection,
+            entityId: entityFor(_userId),
+            identityFields: identityOf(_userId),
+          );
+        }));
+        unawaited(capture.commitScope(inner));
+      });
+
+      expect((await queuedPayloads()).single.fields.keys,
+          unorderedEquals(['user_id', 'key', 'updated_at']));
+    });
+
+    test('leaves an ordinary deletion with no fields', () async {
+      await capturing(writeOutcome);
+      await capturing(() => capture.tombstone(
+          collection: todosCollection, entityId: _outcomeId));
+
+      final envelopes = await gtdClient.authoredEnvelopes();
+      final payload =
+          OpPayload.decode(parseBody(splitEnvelope(envelopes.last).body));
+      expect(payload.tombstone, isTrue);
+      expect(payload.fields, isEmpty);
+    });
   });
 
   group('a client refuses a change belonging to the other Workspace', () {

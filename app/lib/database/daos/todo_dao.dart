@@ -1855,10 +1855,17 @@ AND ${nextPersonArmSql('todos')}''';
     FollowUpChange? followUp,
     ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
+    bool reopenActionClosedByDone = false,
     String? userId,
     DateTime? now,
     bool refuseIfDone = false,
   }) async {
+    if (reopenActionClosedByDone &&
+        to != RoutingKind.nextAction &&
+        to != RoutingKind.maybe) {
+      throw ArgumentError.value(to, 'to',
+          'reopenActionClosedByDone is only valid for nextAction / maybe');
+    }
     if (followUp != null && to != RoutingKind.waitingFor) {
       throw ArgumentError.value(
           to, 'to', 'followUp is only valid for waitingFor');
@@ -1956,6 +1963,7 @@ AND ${nextPersonArmSql('todos')}''';
         personTagIds: personTagIds,
         followUp: followUp,
         shownFollowUp: shownFollowUp,
+        reopenActionClosedByDone: reopenActionClosedByDone,
         userId: userId,
       );
       if (!landed) return false;
@@ -2146,6 +2154,7 @@ AND ${nextPersonArmSql('todos')}''';
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     ShownFollowUp? shownFollowUp,
+    bool reopenActionClosedByDone = false,
     String? userId,
   }) async {
     final tsIso = ts.toIso8601String();
@@ -2282,6 +2291,13 @@ AND ${nextPersonArmSql('todos')}''';
     };
     await (update(todos)..where((t) => t.id.equals(todoId))).write(companion);
     _captureTodo(todoId, captured);
+
+    if (reopenActionClosedByDone && storedDoneAt != null) {
+      final reopened = await attachedDatabase.actionDao
+          .applyReopenActionClosedByDone(todoId,
+              outcomeDoneAt: DateTime.parse(storedDoneAt), ts: ts);
+      effects.actionReopened = effects.actionReopened || reopened;
+    }
 
     if (effects.touchesAction && actionText != null) {
       final normalised = _normaliseText(actionText);
@@ -2457,7 +2473,8 @@ AND ${nextPersonArmSql('todos')}''';
         effects.wroteFallbackAction ||
         effects.timeContextChanged ||
         effects.promotedPlannedAction ||
-        effects.stoppedAtLimit) {
+        effects.stoppedAtLimit ||
+        effects.actionReopened) {
       attachedDatabase.notifyActionsViewWrite();
     }
     // A supersede or completion in the cascade closes the current Action's open
@@ -2868,6 +2885,9 @@ class _RoutingEffects {
   bool logChanged = false;
   bool promotedPlannedAction = false;
   bool timeContextChanged = false;
+
+  /// The Action that Done closed is current again.
+  bool actionReopened = false;
 
   /// An Action was closed at its Timeboxed limit (issue #49). The `actions`
   /// row changed, so the actions view must be notified.

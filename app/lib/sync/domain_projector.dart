@@ -51,6 +51,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../database/gtd_database.dart';
+import '../services/user_preferences_conflict.dart'
+    show ConflictStrategy, strategyForKey;
 import 'collection_codecs.dart';
 import 'host/merge_state.dart';
 
@@ -164,13 +166,36 @@ class DomainProjector {
           if (awaitingMerge.contains(entity)) continue;
           final view = registry.register(entity.collection);
           final live = await view.readEntity(entity.entityId);
-          final changed = live == null || live.isEmpty
+          final row = live == null || live.isEmpty
+              ? await _clearedSnooze(entity, view)
+              : live;
+          final changed = row == null
               ? await _delete(codec, entity.entityId, view)
-              : await _upsert(codec, entity.entityId, live);
+              : await _upsert(codec, entity.entityId, row);
           if (changed) touched.add(entity.collection);
         }
         return touched;
       });
+
+  /// The row a cleared snooze leaves behind — its hidden fields with a null
+  /// value — or null when [entity] is not a snooze setting.
+  ///
+  /// The setting's row stays when its snooze is cleared: a missing row reads as
+  /// "never set", which would leave the old snooze showing and give a carry
+  /// between users nothing to carry.
+  Future<Map<String, Object?>?> _clearedSnooze(
+    AffectedEntity entity,
+    CollectionView view,
+  ) async {
+    if (entity.collection != userPreferencesCollection) return null;
+    final hidden = await view.readEntityIncludingHidden(entity.entityId);
+    final key = hidden['key'];
+    if (key is! String ||
+        strategyForKey(key) != ConflictStrategy.maxTimestampValue) {
+      return null;
+    }
+    return {...hidden, 'value': null};
+  }
 
   /// The entities with a local change committed to the outbox and not merged
   /// yet. Their domain rows are **ahead** of merge state, so a whole-store walk

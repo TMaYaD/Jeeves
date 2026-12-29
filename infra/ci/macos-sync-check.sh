@@ -276,3 +276,7 @@ check_system_log
 echo "CHECK: no Keychain error in any run"
 expect_no_keychain_errors
 echo "OK: no Keychain error"
+
+# The checks that follow open the app signed out, and macOS would ask for the
+# login password before a build signed differently could read an item.
+delete_keychain_items

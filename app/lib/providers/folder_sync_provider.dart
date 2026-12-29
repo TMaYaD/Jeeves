@@ -10,18 +10,16 @@
 library;
 
 import 'dart:async' show Timer;
-import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/widgets.dart'
     show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/session_gate.dart';
-import '../sync/folder/android_segment_folder.dart';
 import '../sync/folder/folder_health.dart';
-import '../sync/folder/segment_folder.dart';
-import '../sync/folder/segment_folder_factory.dart';
+import '../sync/folder/folder_platform.dart';
+import '../sync/folder/folder_platform_impl.dart';
 import '../sync/folder_sync_controller.dart';
 import '../sync/host/hosted_capture.dart';
 import '../sync/sync_database.dart';
@@ -32,51 +30,8 @@ import 'sync_stack_provider.dart';
 import 'user_constants.dart';
 import 'vault_sync_provider.dart';
 
-/// What a platform gives folder sync: a way to choose a folder, and to open the
-/// one that was chosen.
-abstract class FolderPlatform {
-  bool get isAvailable;
-
-  /// Show the folder picker; the stored location, or null if cancelled.
-  Future<String?> pickFolder();
-
-  SegmentFolder open(String location);
-}
-
-class AndroidFolderPlatform implements FolderPlatform {
-  const AndroidFolderPlatform();
-
-  @override
-  bool get isAvailable => true;
-
-  @override
-  Future<String?> pickFolder() => pickAndroidSegmentFolder();
-
-  @override
-  SegmentFolder open(String location) => openSegmentFolder(location);
-}
-
-/// Web and any other platform: the entry is not shown.
-class UnavailableFolderPlatform implements FolderPlatform {
-  const UnavailableFolderPlatform();
-
-  @override
-  bool get isAvailable => false;
-
-  @override
-  Future<String?> pickFolder() async => null;
-
-  @override
-  SegmentFolder open(String location) =>
-      throw UnsupportedError('Folder sync is not available on this platform');
-}
-
-final Provider<FolderPlatform> folderPlatformProvider = Provider<FolderPlatform>(
-  // `Platform`, not `defaultTargetPlatform`: a widget test reports Android there.
-  (ref) => !kIsWeb && Platform.isAndroid
-      ? const AndroidFolderPlatform()
-      : const UnavailableFolderPlatform(),
-);
+final Provider<FolderPlatform> folderPlatformProvider =
+    Provider<FolderPlatform>((ref) => createFolderPlatform());
 
 /// Whether this device has a folder binding that is turned on. Read again after
 /// any change to it: [FolderSyncController.onBindingChanged] invalidates it.

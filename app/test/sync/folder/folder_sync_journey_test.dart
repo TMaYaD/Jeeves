@@ -63,6 +63,34 @@ Future<void> _exchange(FolderDevice a, FolderDevice b) async {
   await propagate(a, b);
 }
 
+const String _stuckCapture = '6c5a4f71-8d9e-4fb0-a123-4d5e6f708192';
+
+/// A Capture typed before #1597: in the domain store and never reported. The
+/// DAO reports every insert, so it can no longer make one.
+Future<void> _insertStuck(HostDevice device) => device.domain.customInsert(
+      'INSERT INTO captures (id, title, user_id, created_at) '
+      "VALUES (?, 'Buy milk', ?, '2026-01-01T10:00:00.000Z')",
+      variables: [
+        const Variable<String>(_stuckCapture),
+        const Variable<String>(_userId),
+      ],
+    );
+
+Future<List<String>> _inboxTitles(FolderDevice device) async => [
+      for (final capture in await device.device.domain.captureDao.watchInbox().first)
+        capture.title,
+    ];
+
+/// The next launch of [device], with folder sync already on: its plugin is
+/// detached keeping the cursor, and a new host attaches it again.
+Future<void> _relaunch(FolderDevice device) async {
+  await device.host.detach(opLogFolderPluginId);
+  final host = await device.device.startHost();
+  addTearDown(() => host.detach(opLogFolderPluginId));
+  await host.attach(device.buildPlugin());
+  await host.deliverAll();
+}
+
 void main() {
   group('what was deleted is not uploaded', () {
     test('turning folder sync on writes none of the text of what was deleted', () async {
@@ -403,6 +431,45 @@ void main() {
     });
   });
 
+  group('a damaged record\'s alarm', () {
+    test('stays while the damage is there and clears once the file is repaired', () async {
+      final (:directory, :a, :b) = await _pair();
+      for (var index = 0; index < 2; index++) {
+        a.device.wall.advance();
+        await a.device.domain.todoDao.insertOutcome(
+          id: const [_outcomeA, _outcomeB][index],
+          title: 'Outcome $index',
+          userId: _userId,
+        );
+      }
+      await a.host.deliverAll();
+      final segment = File('${directory.path}/ops/${a.memberId}/000001.log');
+      final whole = segment.readAsBytesSync();
+      final envelopes = [for (final record in readRecords(whole)) record.envelope];
+      final damaged = Uint8List.fromList(envelopes.last)..[envelopes.last.length - 1] ^= 1;
+      segment.writeAsBytesSync([
+        for (final envelope in envelopes.take(envelopes.length - 1)) ...encodeRecord(envelope),
+        ...encodeRecord(damaged),
+      ]);
+      Future<List<String>> openKinds() async =>
+          [for (final row in await _alarms(b)) if (row.resolvedAt == null) row.kind];
+
+      await b.plugin!.scan();
+      expect(await openKinds(), ['signature_invalid']);
+      await b.plugin!.scan();
+      expect(await openKinds(), ['signature_invalid']);
+
+      segment.writeAsBytesSync(whole);
+      await b.plugin!.scan();
+      await b.host.deliverAll();
+
+      expect(await openKinds(), isEmpty);
+      final health = folderHealthOf(await readFolderSyncRows(b.device.sync, b.folderId));
+      expect(health.unresolvedAlarmCount, 0);
+      expect(await _todoRows(b.device), await _todoRows(a.device));
+    });
+  });
+
   group('criterion 5: delivering the same changes twice writes one copy', () {
     test('a redelivered batch and a restarted plugin add no records', () async {
       final (:directory, :a, :b) = await _pair();
@@ -631,6 +698,56 @@ void main() {
         ],
         ['preference_value_without_key'],
       );
+    });
+  });
+
+  group('a Capture typed before #1597 and never reported', () {
+    test('reaches the other device when folder sync is turned on after the update', () async {
+      final directory = Directory.systemTemp.createTempSync('folder-sync-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      await (await device.startHost()).ensureMergeStateSeeded();
+      await _insertStuck(device);
+
+      final a = await FolderDevice.open('a', directory, existing: device);
+      final b = await FolderDevice.open('b', directory);
+      addTearDown(b.close);
+      await a.bind();
+      await b.bind();
+      await a.pairWith(b);
+      await b.pairWith(a);
+      await a.attach();
+      await b.attach();
+      await _exchange(a, b);
+
+      expect(await _inboxTitles(b), ['Buy milk']);
+    });
+
+    test('reaches the other device when folder sync was on before the update', () async {
+      final (directory: _, :a, :b) = await _pair();
+      await _exchange(a, b);
+      await _insertStuck(a.device);
+
+      await _relaunch(a);
+      await b.plugin!.scan();
+      await b.host.deliverAll();
+
+      expect(await _inboxTitles(b), ['Buy milk']);
+    });
+
+    test('keeps a newer title', () async {
+      final (directory: _, :a, :b) = await _pair();
+      await _exchange(a, b);
+      await _insertStuck(a.device);
+      a.device.wall.advance();
+      await a.device.domain.captureDao.updateFields(_stuckCapture, title: 'Buy oat milk');
+
+      await _relaunch(a);
+      await b.plugin!.scan();
+      await b.host.deliverAll();
+
+      expect(await _inboxTitles(b), ['Buy oat milk']);
     });
   });
 

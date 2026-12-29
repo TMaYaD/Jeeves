@@ -35,6 +35,7 @@ import '../collection_codecs.dart'
         capturesCollection,
         tagsCollection,
         todoTagsCollection,
+        userPreferencesCollection,
         vaultOnlyCollections;
 import '../domain_projector.dart';
 import '../domain_reconciler.dart';
@@ -153,22 +154,31 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   Future<void>? _seeding;
 
   /// Walk the domain rows this device already holds into merge state, once per
-  /// device (see [MergeStateSeeder]). Concurrent callers share one walk; after a
-  /// failure the next call walks again, picking up only what is still missing.
-  /// Never touches the domain store beyond reading it.
+  /// device, then seed the Captures merge state never recorded and owe them to
+  /// the plugins with a cursor, once per host (see [MergeStateSeeder]).
+  /// Concurrent callers share one run; after a failure the next call runs again,
+  /// picking up only what is still missing. Never touches the domain store
+  /// beyond reading it.
   Future<void> ensureMergeStateSeeded() {
     final existing = _seeding;
     if (existing != null) return existing;
-    final run = MergeStateSeeder(
+    final seeder = MergeStateSeeder(
       sync: _sync,
       domain: _domain,
       core: _core,
       deviceNodeId: deviceNodeId,
-    ).runIfIncomplete();
-    // A walk that ran gave older links their first clock: that is when an
-    // exclusive-link repair skipped for want of one can be made.
-    final shared = run.then((report) async {
+    );
+    final shared = seeder.runIfIncomplete().then((report) async {
+      // A walk that ran gave older links their first clock: that is when an
+      // exclusive-link repair skipped for want of one can be made.
       if (report != null) await _resolveExclusiveLinks();
+      await seeder.seedUnreportedCaptures(
+        onSeeded: (seeded) => _appendToSequence(
+          seeded,
+          'seeded-capture:${seeded.entityId}',
+          'local',
+        ),
+      );
     });
     _seeding = shared;
     shared.then((_) {}, onError: (Object _) {
@@ -354,16 +364,25 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   ) =>
       _sync.transaction(() async {
         final affected = await _core.apply(change);
-        if (await _hasCursors()) {
-          await _sync.customStatement(
-            'INSERT OR IGNORE INTO change_sequence (change_id, source, change_json) '
-            'VALUES (?, ?, ?)',
-            [changeId, source, jsonEncode(change.toJson())],
-          );
-        }
+        await _appendToSequence(change, changeId, source);
         await _recordUnauthored(change, changeId, source);
         return affected;
       });
+
+  /// Owe [change] to the plugins that have a cursor. Runs inside the caller's
+  /// sync-store transaction.
+  Future<void> _appendToSequence(
+    Change change,
+    String changeId,
+    String source,
+  ) async {
+    if (!await _hasCursors()) return;
+    await _sync.customStatement(
+      'INSERT OR IGNORE INTO change_sequence (change_id, source, change_json) '
+      'VALUES (?, ?, ?)',
+      [changeId, source, jsonEncode(change.toJson())],
+    );
+  }
 
   /// Record a merged change that still needs an op.
   ///
@@ -697,10 +716,14 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   ///
   /// Only the tombstone travels: the removal says "this link is gone", and the
   /// link's own fields are the link's business.
+  ///
+  /// Preferences are left out. A cleared snooze carries its identity fields at
+  /// its own clock, so it has the same shape without being a link removal.
   Future<List<Change>> reassertedRemovalChanges() async {
     final rows = await _sync.customSelect(
       'SELECT t.collection, t.entity_id, t.wall_ms, t.counter, '
-      't.member_id_hex FROM row_tombstones t WHERE EXISTS ('
+      't.member_id_hex FROM row_tombstones t '
+      "WHERE t.collection <> '$userPreferencesCollection' AND EXISTS ("
       'SELECT 1 FROM field_clocks f WHERE f.collection = t.collection '
       'AND f.entity_id = t.entity_id AND f.wall_ms = t.wall_ms '
       'AND f.counter = t.counter AND f.member_id_hex = t.member_id_hex)',
@@ -844,6 +867,9 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// the clock of the link it removes is offered with that clock whole too — the
   /// removal and the link are two views of one clock — and a link assigned again
   /// after that carries a newer clock, which wins against the removal it hides.
+  ///
+  /// A preference removal is offered with the fields that carry its clock: they
+  /// are hidden, but they are what says whose setting was cleared.
   Future<List<Change>> visibleChangesStampedByDeviceAfter(
     int afterWallMs, {
     Set<String> excludedCollections = const {},
@@ -861,8 +887,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
           (await _readChange(change.collection, change.entityId)).tombstone;
       final fields = {
         for (final field in change.fields.entries)
-          if (field.value.hlc.wallMs > afterWallMs &&
-              (winningTombstone == null || field.value.hlc > winningTombstone))
+          if ((change.collection == userPreferencesCollection &&
+                  field.value.hlc == tombstone) ||
+              (field.value.hlc.wallMs > afterWallMs &&
+                  (winningTombstone == null ||
+                      field.value.hlc > winningTombstone)))
             field.key: field.value,
       };
       if (tombstone == null && fields.isEmpty) continue;

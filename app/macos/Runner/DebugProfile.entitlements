@@ -14,7 +14,7 @@
 	<true/>
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
 	<array>
-		<string>/Library/Application Support/loonyb.in.jeeves.shared/</string>
+		<string>/Library/Application Support/loonyb.in.jeeves.dev.shared/</string>
 	</array>
 </dict>
 </plist>
