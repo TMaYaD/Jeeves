@@ -26,8 +26,8 @@ in Application Support, with notifications but not the ongoing Focus one,
 and syncs as Android does; no
 Mac build is distributed. Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
-AppData, without notifications or location, and syncs as Android does. Linux has
-no project here.
+AppData, without notifications or location, and syncs as Android does. Linux runs
+it too, kept in the XDG data folder, without notifications, location or sync.
 
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it

@@ -62,6 +62,9 @@ make windows          # either: debug build, against a server on localhost
 make windows-release  # or: release build, against the live server
 ```
 
+On Linux, run `make linux` from the repository root. See
+[what it needs](../README.md#running-on-linux).
+
 ## Architecture
 
 ```
