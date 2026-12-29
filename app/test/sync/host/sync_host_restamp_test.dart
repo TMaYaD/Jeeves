@@ -305,7 +305,7 @@ void main() {
             'id could sort above the removal that hides it');
   });
 
-  test('after the re-stamp, changesStampedByDevice returns the change',
+  test('after the re-stamp, the change is stamped by the device node id',
       () async {
     final device = await openDeviceEnrolledAs(_memberIdHex);
     final host = device.host!;
@@ -315,7 +315,7 @@ void main() {
         .insertOutcome(id: _outcomeA, title: 'First', userId: _userId);
     final clock = merged.first.fields['title']!.hlc;
 
-    expect(await host.changesStampedByDevice(), isEmpty,
+    expect(await host.changesStampedBy(host.deviceNodeId), isEmpty,
         reason: 'nothing the device made is under the device node id yet');
 
     await host.restampUnauthoredClocksAsDevice([
@@ -327,7 +327,7 @@ void main() {
       ),
     ]);
 
-    final changes = await host.changesStampedByDevice();
+    final changes = await host.changesStampedBy(host.deviceNodeId);
     expect(changes.length, 1);
     expect(changes.single.collection, todosCollection);
     expect(changes.single.entityId, _outcomeA);

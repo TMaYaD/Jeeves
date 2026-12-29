@@ -875,7 +875,7 @@ void main() {
     });
 
     test('cleared people are gone on the other device', () async {
-      await notifierOn(a).clearAllPersonTags();
+      await notifierOn(a).routeToNextAction();
       await settle([a, b]);
 
       await expectLinkGone([a, b], personTag,

@@ -939,12 +939,36 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
   /// A Keep stamps the Outcome exactly as a Skip does, so nothing the
   /// database holds says which it was; the sitting records it here, in
   /// memory, like the rest of its bookkeeping.
+  ///
+  /// A Keep also undoes an earlier move, so the Outcome's routing is dropped.
+  /// The exception is Waiting For chosen on the Next step: it added a Person,
+  /// which a Keep does not take off, so that move stands.
   void recordKept(String outcomeId) {
-    if (state.keptOutcomeIds.contains(outcomeId)) return;
     state = state.copyWith(
       keptOutcomeIds: {...state.keptOutcomeIds, outcomeId},
+      waitingForRoutings: _routingsWithout(
+          outcomeId, state.waitingForNav, state.waitingForRoutings),
+      nextRoutings: _routingsWithout(
+          outcomeId, state.nextNav, state.nextRoutings,
+          standing: RoutingKind.waitingFor),
+      somedayRoutings: _routingsWithout(
+          outcomeId, state.somedayNav, state.somedayRoutings),
     );
   }
+
+  /// [routings], keyed by index into [nav]'s snapshot, without the entry for
+  /// [outcomeId] — unless that entry is [standing].
+  static Map<int, RoutingKind> _routingsWithout(
+    String outcomeId,
+    SnapshotNav<Todo> nav,
+    Map<int, RoutingKind> routings, {
+    RoutingKind? standing,
+  }) =>
+      {
+        for (final MapEntry(key: index, value: kind) in routings.entries)
+          if (nav.items?[index].id != outcomeId || kind == standing)
+            index: kind,
+      };
 
   // ---------------------------------------------------------------------------
   // Sitting clock — how long the review was on screen

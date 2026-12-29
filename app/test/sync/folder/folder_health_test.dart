@@ -18,6 +18,7 @@ import 'package:jeeves/providers/sync_status_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/folder/folder_health.dart';
+import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
 import 'package:jeeves/sync/folder_sync_controller.dart';

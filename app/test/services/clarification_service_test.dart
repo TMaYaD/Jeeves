@@ -137,6 +137,16 @@ void main() {
       expect(await service.stampClarified('a'), isTrue);
     });
 
+    test('restoreToReviewedList reports false for a vanished Outcome',
+        () async {
+      expect(
+        await service.restoreToReviewedList('missing',
+            to: RoutingKind.nextAction),
+        isFalse,
+      );
+      expect(await db.select(db.actions).get(), isEmpty);
+    });
+
     test('clarifyToOutcome to nextAction routes and stamps', () async {
       await db.into(db.todos).insert(_capture(id: 'a', title: 'Item'));
 

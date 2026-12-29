@@ -5,10 +5,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/daos/todo_dao.dart'
-    show FollowUpDateNotApplicableException, StalePersonSelectionException;
+    show
+        FollowUpDateNotApplicableException,
+        StaleFollowUpActionException,
+        StaleFollowUpDateException,
+        StalePersonSelectionException,
+        UnmentionedTimeWindowException;
 import '../database/gtd_database.dart';
 import '../models/routing_kind.dart';
+import '../models/shown_follow_up.dart';
 import '../models/sublist_choice.dart';
+import '../models/time_context.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
@@ -317,6 +324,10 @@ List<Tag> _labelsOnEvery(WidgetRef ref, Set<String> ids) {
   return [for (final id in common ?? <String>{}) byId[id]!];
 }
 
+/// Shown when a bulk status change fails to save: the routing bar's words for
+/// a write that did not land.
+const _kWriteFailedMessage = 'Operation failed. Please try again.';
+
 Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     String userId, Set<String> ids, VoidCallback onDone) async {
   final choice = await showModalBottomSheet<RoutingKind>(
@@ -345,10 +356,45 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
   if (choice == null || !context.mounted) return;
   final messenger = ScaffoldMessenger.maybeOf(context);
   PersonPickerResult? picked;
+  Map<String, ShownFollowUp?>? shownFollowUps;
   if (choice == RoutingKind.waitingFor) {
+    try {
+      shownFollowUps = await database.todoDao.followUpsShownFor(ids);
+    } catch (e) {
+      debugPrint('Failed to read follow-up dates: $e');
+      messenger?.showSnackBar(const SnackBar(
+          content: Text('Operation failed. Please try again.')));
+      return;
+    }
+    if (!context.mounted) return;
+    // "No date" counts as a value: a date only part of the selection has is
+    // not one they share.
+    final shownDays = {
+      for (final shown in shownFollowUps.values)
+        shown == null ? null : TimeContext.dateKey(shown.date),
+    };
+    final datesDiffer = shownDays.length > 1;
     // The one Waiting For picker: a Person is required, and the follow-up
     // date is on offer.
-    picked = await showWaitingForPicker(context);
+    final Map<String, TimeWindow> timeWindows;
+    try {
+      timeWindows = await database.actionDao.currentTimeWindowsOf(ids);
+    } catch (e) {
+      debugPrint('Bulk Waiting For: reading time windows failed: $e');
+      messenger?.showSnackBar(const SnackBar(
+          content: Text('Operation failed. Please try again.')));
+      return;
+    }
+    if (!context.mounted) return;
+    picked = await showWaitingForPicker(
+      context,
+      currentFollowUpDate: datesDiffer
+          ? null
+          : shownFollowUps.values.nonNulls.firstOrNull?.date,
+      followUpDatesDiffer: datesDiffer,
+      currentTimeWindows: timeWindows,
+      outcomeCount: ids.length,
+    );
     if (picked == null) return; // cancelled: nothing is written
     if (!context.mounted) return;
   }
@@ -366,6 +412,9 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     sublist = answer.sublist;
   }
   final dao = database.todoDao;
+  const staleFollowUp = SnackBar(
+      content: Text('A follow-up date changed. Nothing was saved. '
+          'Choose again.'));
   try {
     await dao.applyRoutingToOutcomes(
       ids,
@@ -379,6 +428,7 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
       },
       sublist: sublist,
       followUp: picked?.followUp,
+      shownFollowUps: shownFollowUps,
       userId: userId,
     );
   } on StalePersonSelectionException {
@@ -386,11 +436,31 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     messenger?.showSnackBar(const SnackBar(
         content: Text('That Person no longer exists. Choose again.')));
     return;
+  } on UnmentionedTimeWindowException {
+    // Nothing was written; keep the selection so the user can choose again.
+    messenger?.showSnackBar(const SnackBar(
+        content: Text('A time window changed on a selected Outcome. Nothing '
+            'was changed. Choose again.')));
+    return;
+  } on StaleFollowUpActionException {
+    // Nothing was written; keep the selection so the user can choose again.
+    messenger?.showSnackBar(staleFollowUp);
+    return;
+  } on StaleFollowUpDateException {
+    messenger?.showSnackBar(staleFollowUp);
+    return;
   } on FollowUpDateNotApplicableException {
     // Nothing was written; keep the selection so the user can choose again.
     messenger?.showSnackBar(const SnackBar(
         content: Text('An Outcome has no Action and no title, so the follow-up '
             'date cannot be saved. Nothing was changed.')));
+    return;
+  } catch (error, stackTrace) {
+    // The batch is one transaction, so nothing was written; keep the
+    // selection so the user can choose again.
+    debugPrint('Bulk status change failed: $error\n$stackTrace');
+    messenger?.showSnackBar(
+        const SnackBar(content: Text(_kWriteFailedMessage)));
     return;
   }
   onDone();

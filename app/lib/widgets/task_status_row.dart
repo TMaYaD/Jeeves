@@ -123,10 +123,14 @@ class _TaskStatusRowState extends ConsumerState<TaskStatusRow> {
       final currentAction = await db.actionDao.getCurrentAction(todo.id);
       if (!mounted) return;
       final shownDate = followUpDateOf(currentAction);
+      final timeWindows =
+          await db.actionDao.currentTimeWindowsOf({todo.id});
+      if (!mounted) return;
       final picked = await showWaitingForPicker(
         context,
         currentPeople: personTags,
         currentFollowUpDate: shownDate,
+        currentTimeWindows: timeWindows,
       );
       if (picked == null) return;
       // The picker showed the date this Action carried when it opened, so a
@@ -227,20 +231,23 @@ class _StatusMenuSheet extends ConsumerWidget {
     // Read now: the menu has closed by the time a refused move is reported.
     final messenger = ScaffoldMessenger.maybeOf(context);
 
-    Future<void> route(
-      RoutingKind to, {
-      SublistChoice? sublist,
-      required bool refuseIfDone,
-    }) async {
+    Future<void> reportingRefusal(Future<bool> Function() move) async {
       try {
-        await notifier.routeTo(to,
-            sublist: sublist, refuseIfDone: refuseIfDone);
+        await move();
       } on OutcomeAlreadyDoneException {
         messenger?.showSnackBar(
           const SnackBar(content: Text(kOutcomeAlreadyDoneMessage)),
         );
       }
     }
+
+    Future<void> route(
+      RoutingKind to, {
+      SublistChoice? sublist,
+      required bool refuseIfDone,
+    }) =>
+        reportingRefusal(() => notifier.routeTo(to,
+            sublist: sublist, refuseIfDone: refuseIfDone));
 
     // Someday/Maybe asks for the Sublist over the still-open menu, so a
     // dismissed chooser leaves the user where they were (issue #1521).
@@ -284,24 +291,15 @@ class _StatusMenuSheet extends ConsumerWidget {
               ),
             ),
             const Divider(color: Color(0xFFF3F4F6)),
-            // Next — only shown when currently waiting
-            if (isWaiting)
+            // Next — only shown when currently waiting or in Someday/Maybe
+            if (isWaiting || isMaybe)
               ListTile(
                 leading: Icon(next.icon, color: next.color),
                 title: Text(next.label),
                 onTap: () async {
                   closeForOtherTile();
-                  await notifier.clearAllPersonTags();
-                },
-              ),
-            // Next — only shown when currently in Someday/Maybe
-            if (isMaybe)
-              ListTile(
-                leading: Icon(next.icon, color: next.color),
-                title: Text(next.label),
-                onTap: () async {
-                  closeForOtherTile();
-                  await route(RoutingKind.nextAction, refuseIfDone: !isDone);
+                  await reportingRefusal(
+                      () => notifier.routeToNextAction(refuseIfDone: !isDone));
                 },
               ),
             // Waiting For >

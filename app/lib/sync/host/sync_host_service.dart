@@ -693,57 +693,43 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     return changes;
   }
 
-  /// [changesStampedBy] for this device's own node id.
-  Future<List<Change>> changesStampedByDevice() async => changesStampedBy(
-      _deviceNodeId ?? (await readClockIdentity(_domain)).deviceNodeId);
-
-  /// The removals that no op of this device's carries, and that a rebuild from
-  /// the op log would therefore lose.
+  /// Everything merge state holds, each value and removal at its own clock.
   ///
-  /// A removal re-asserted at the clock of the link it removes carries that
-  /// clock whole, member id included: the removal and the link are two views of
-  /// one clock. No op of this device's carries it — the op has to sort after
-  /// the link it removes, and a link's clock can lie beyond the skew bound this
-  /// device accepts, or the device can be signed out when the removal is made —
-  /// so the op log holds no op for it. A rebuild wipes the merge state and
-  /// replays the log, and the link the removal hides would come back.
-  ///
-  /// The removal is found by its shape: **a field of the entity carries the
-  /// tombstone's clock, whole.** That is what a removal re-asserted at the
-  /// clock of the link it removes looks like, and no other removal looks like
-  /// it. A removal this device made at a clock of its own is newer than every
-  /// field it hides, and a removal a peer published is in the op log, which the
-  /// replay restores.
-  ///
-  /// A removal the op log *does* carry is the replay's to decide: the op names
-  /// the clock of the removal it carries, so the verdict on that op — applied or
-  /// refused — settles whether the removal survives the rebuild. The caller
-  /// drops those, so a refused op cannot have its removal carried across.
-  ///
-  /// Only the tombstone travels: the removal says "this link is gone", and the
-  /// link's own fields are the link's business.
-  ///
-  /// Preferences are left out. A cleared snooze carries its identity fields at
-  /// its own clock, so it has the same shape without being a link removal.
-  Future<List<Change>> reassertedRemovalChanges() async {
-    final rows = await _sync.customSelect(
-      'SELECT t.collection, t.entity_id, t.wall_ms, t.counter, '
-      't.member_id_hex FROM row_tombstones t '
-      "WHERE t.collection <> '$userPreferencesCollection' AND EXISTS ("
-      'SELECT 1 FROM field_clocks f WHERE f.collection = t.collection '
-      'AND f.entity_id = t.entity_id AND f.wall_ms = t.wall_ms '
-      'AND f.counter = t.counter AND f.member_id_hex = t.member_id_hex)',
-    ).get();
-    return [
-      for (final row in rows)
-        Change(
+  /// The removal is the **stored** one, unlike [mergedEntity]'s: a rebuild puts
+  /// back what it wiped, and visibility is decided when it is read.
+  Future<List<Change>> allMergeState() async {
+    AffectedEntity entityOf(QueryRow row) => (
           collection: row.read<String>('collection'),
           entityId: row.read<String>('entity_id'),
-          tombstone: Hlc(
-            row.read<int>('wall_ms'),
-            row.read<int>('counter'),
-            row.read<String>('member_id_hex'),
-          ),
+        );
+    Hlc clockOf(QueryRow row) => Hlc(row.read<int>('wall_ms'),
+        row.read<int>('counter'), row.read<String>('member_id_hex'));
+
+    final fields = <AffectedEntity, Map<String, ClockedValue>>{};
+    for (final row in await _sync.customSelect(
+      'SELECT f.collection, f.entity_id, f.field, f.value_json, '
+      'c.wall_ms, c.counter, c.member_id_hex '
+      'FROM reduced_fields f JOIN field_clocks c '
+      'ON c.collection = f.collection AND c.entity_id = f.entity_id '
+      'AND c.field = f.field',
+    ).get()) {
+      (fields[entityOf(row)] ??= {})[row.read<String>('field')] = ClockedValue(
+          jsonDecode(row.read<String>('value_json')), clockOf(row));
+    }
+    final tombstones = <AffectedEntity, Hlc>{
+      for (final row in await _sync
+          .customSelect('SELECT collection, entity_id, wall_ms, counter, '
+              'member_id_hex FROM row_tombstones')
+          .get())
+        entityOf(row): clockOf(row),
+    };
+    return [
+      for (final entity in {...fields.keys, ...tombstones.keys})
+        Change(
+          collection: entity.collection,
+          entityId: entity.entityId,
+          fields: fields[entity] ?? const {},
+          tombstone: tombstones[entity],
         ),
     ];
   }
@@ -773,8 +759,8 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// A change the op-log bridge will never author — the write made before the
   /// session restore answered "signed out" — is left in merge state with a clock
   /// that names a member no op carried. The bridge hands that clock back here,
-  /// and it becomes the device's own: the rebuild from the op log, the
-  /// signed-out upload and the enrolment upload all look for the device node id.
+  /// and it becomes the device's own: the signed-out upload and the enrolment
+  /// upload both look for the device node id.
   ///
   /// The match is on the **exact** clock — wall time, counter and member id —
   /// so a field written again since, or a change an account has already claimed,
@@ -1043,10 +1029,10 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     );
   }
 
-  /// Merge changes saved from before a wipe back in, and project them.
+  /// Merge changes saved from before a wipe back in. The caller projects them.
   Future<void> restore(List<Change> changes) async {
     for (final change in changes) {
-      await _core.apply(change);
+      await _core.restore(change);
     }
   }
 

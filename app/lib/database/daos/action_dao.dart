@@ -1406,6 +1406,27 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     return (id: row.id, hours: hours, name: row.name);
   }
 
+  /// The time window row each Outcome's current Action names, keyed by Outcome
+  /// id; an Outcome with no current Action or no window is absent. An id whose
+  /// row is gone counts as no window.
+  ///
+  /// The hours are not read, so a window whose hours do not parse is still
+  /// here: a follow-up date would replace it all the same.
+  Future<Map<String, TimeWindow>> currentTimeWindowsOf(
+    Set<String> outcomeIds,
+  ) async {
+    final windows = <String, TimeWindow>{};
+    for (final outcomeId in outcomeIds) {
+      final windowId = (await getCurrentAction(outcomeId))?.timeWindowId;
+      if (windowId == null) continue;
+      final window = await (select(timeWindows)
+            ..where((w) => w.id.equals(windowId)))
+          .getSingleOrNull();
+      if (window != null) windows[outcomeId] = window;
+    }
+    return windows;
+  }
+
   /// Whether each Outcome's current Action is Timeboxed (issue #923), keyed
   /// by Outcome id. An absent key means the Outcome is not Timeboxed.
   ///
@@ -1890,6 +1911,47 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     // no Outcome-column cursor to clear — it was deleted outright, along with the adoption pass that would have needed guarding. The caller still
     // fires the `todos` view notification — see [completeCurrentAction].
     return (changed: true, stamped: false, logChanged: closedLog != null);
+  }
+
+  /// Makes the Action that achieving [outcomeId] closed its current Action
+  /// again, for a restore of that done Outcome. Returns whether one was.
+  ///
+  /// [applyCompleteCurrentAction] closes it at the Outcome's own `done_at`, so
+  /// [outcomeDoneAt] identifies it: an Action finished earlier, in a Focus
+  /// session, stays done. Both sides go through [encodeInstant] because a
+  /// synced row carries milliseconds only. An Outcome that already has a
+  /// current Action is left alone. TimeLogs are not reopened.
+  ///
+  /// Never stamps: the restore it serves stamps the Outcome itself. Must run
+  /// inside the caller's `capturing` scope.
+  Future<bool> applyReopenActionClosedByDone(
+    String outcomeId, {
+    required DateTime outcomeDoneAt,
+    required DateTime ts,
+  }) async {
+    if (await getCurrentAction(outcomeId) != null) return false;
+    final doneInstant = encodeInstant(outcomeDoneAt);
+    final done = await (select(actions)
+          ..where((a) => a.outcomeId.equals(outcomeId) & a.role.equals('done')))
+        .get();
+    final closedByDone = done
+        .where((a) => encodeInstant(a.doneAt) == doneInstant)
+        .firstOrNull;
+    if (closedByDone == null) return false;
+
+    await (update(actions)..where((a) => a.id.equals(closedByDone.id))).write(
+      ActionsCompanion(
+        role: const Value('current'),
+        doneAt: const Value(null),
+        updatedAt: Value(ts),
+      ),
+    );
+    _captureAction(closedByDone.id, {
+      'role': 'current',
+      'done_at': null,
+      'updated_at': encodeInstant(ts),
+    });
+    return true;
   }
 
   // ---------------------------------------------------------------------------

@@ -575,6 +575,27 @@ void main() {
     });
   });
 
+  group('restoring a done Outcome', () {
+    test('captures the reopened Outcome and the reopened Action', () async {
+      final id = await seedOutcome();
+      await db.todoDao.setCurrentActionText(id, 'Draft the memo', now: _ts);
+      await db.todoDao.applyRouting(id, to: RoutingKind.done, now: _ts);
+      capture.clear();
+
+      await db.todoDao.applyRouting(id,
+          to: RoutingKind.nextAction, reopenActionClosedByDone: true);
+
+      final outcome = only(todosCollection);
+      expect(outcome.fields.containsKey('done_at'), isTrue);
+      expect(outcome.fields['done_at'], isNull);
+      final action = only(actionsCollection);
+      expect(action.fields['role'], 'current');
+      expect(action.fields.containsKey('done_at'), isTrue);
+      expect(action.fields['done_at'], isNull);
+      expect(action.fields['updated_at'], isNotNull);
+    });
+  });
+
   group('action_dao', () {
     test('every planned-queue primitive captures', () async {
       final id = await seedOutcome();
@@ -1096,7 +1117,7 @@ void main() {
       await notifier.setPersonTags({alice, bob});
       capture.clear();
 
-      expect(await notifier.clearAllPersonTags(), isTrue);
+      expect(await notifier.routeToNextAction(), isTrue);
 
       final junctions = capture.forCollection(todoTagsCollection);
       expect(junctions, hasLength(2));
@@ -1188,7 +1209,7 @@ void main() {
 
       await expectLater(
         db.capturing(() async {
-          await notifier.clearAllPersonTags();
+          await notifier.routeToNextAction();
           throw StateError('rolled back after the clear');
         }),
         throwsStateError,
@@ -1197,6 +1218,24 @@ void main() {
       expect(await db.select(db.todoTags).get(), hasLength(2));
       expect(capture.recorded, isEmpty,
           reason: 'the tombstones cannot escape the clear\'s transaction');
+    });
+
+    test('a failed link removal leaves the Outcome unrouted', () async {
+      final id = await seedOutcome();
+      final alice = await db.tagDao.createPersonTag('Alice', _userId);
+      final notifier = notifierFor(id);
+      await notifier.setPersonTags({alice});
+      await notifier.routeTo(RoutingKind.maybe);
+      capture.clear();
+      await db.customStatement(
+          'CREATE TRIGGER todo_tags_delete_fails BEFORE DELETE ON todo_tags '
+          "BEGIN SELECT RAISE(ABORT, 'todo_tags is unwritable'); END");
+
+      await expectLater(notifier.routeToNextAction(), throwsA(anything));
+
+      expect((await db.todoDao.getTodo(id))!.intent, 'maybe');
+      expect(await db.select(db.todoTags).get(), hasLength(1));
+      expect(capture.recorded, isEmpty);
     });
   });
 

@@ -14,7 +14,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
 
-import 'mac_app.dart';
+import 'desktop_app.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

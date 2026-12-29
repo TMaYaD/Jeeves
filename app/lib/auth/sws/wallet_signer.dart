@@ -52,6 +52,9 @@ class MobileWalletAdapterSigner implements WalletSigner {
 
   static const _channel = MethodChannel('jeeves/mwa');
 
+  /// Only Android implements the channel.
+  static const _noWalletChannel = 'Wallet sign-in works on Android only.';
+
   @override
   Future<String> getPublicKey() async {
     try {
@@ -60,6 +63,8 @@ class MobileWalletAdapterSigner implements WalletSigner {
       return result;
     } on PlatformException catch (e) {
       throw StateError('Wallet error: ${e.message}');
+    } on MissingPluginException {
+      throw StateError(_noWalletChannel);
     }
   }
 
@@ -76,6 +81,8 @@ class MobileWalletAdapterSigner implements WalletSigner {
       );
     } on PlatformException catch (e) {
       throw StateError('Wallet error: ${e.message}');
+    } on MissingPluginException {
+      throw StateError(_noWalletChannel);
     }
   }
 }

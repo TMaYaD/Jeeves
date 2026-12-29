@@ -31,6 +31,15 @@ const int folderApplyBatchSize = 200;
 const int _firstReadChunkBytes = 1024 * 1024;
 const int _lastSegmentNumber = 999999;
 
+/// The alarms that stop an author's stream at the cursor. A verified record read
+/// from there ends all of them.
+const Set<IntegrityAlarmKind> _alarmsThatStopAnAuthor = {
+  IntegrityAlarmKind.signatureInvalid,
+  IntegrityAlarmKind.authorChainGap,
+  IntegrityAlarmKind.prevAuthorHashMismatch,
+  IntegrityAlarmKind.authorChainRewrite,
+};
+
 typedef ApplyRemote = Future<List<RefusedChange>> Function(List<Change> changes);
 
 class FolderReader {
@@ -104,7 +113,7 @@ class FolderReader {
     var readSegment = committedSegment;
     var readOffset = committedOffset;
     var halted = false;
-    var chained = 0;
+    var chainedSinceCursorSaved = 0;
     final batch = <Change>[];
     // Where each change in [batch] came from, so a change the host refuses can
     // be recorded with the bytes that carried it. Keyed by identity: the host
@@ -133,15 +142,23 @@ class FolderReader {
         batch.clear();
         batchSources.clear();
       }
-      await (database.update(database.folderPeers)
-            ..where((row) => row.folderId.equals(folderId) & row.memberId.equals(memberId)))
-          .write(FolderPeersCompanion(
-        cursorSegment: Value(committedSegment),
-        cursorOffsetBytes: Value(committedOffset),
-        headAuthorSeq: Value(headSeq),
-        headEnvelopeHash: Value(headHash),
-        cursorFrameHash: Value(frameHash),
-      ));
+      // One transaction: a cursor saved past the repaired record leaves nothing
+      // to read that could clear the alarm later.
+      await database.transaction(() async {
+        await (database.update(database.folderPeers)
+              ..where((row) => row.folderId.equals(folderId) & row.memberId.equals(memberId)))
+            .write(FolderPeersCompanion(
+          cursorSegment: Value(committedSegment),
+          cursorOffsetBytes: Value(committedOffset),
+          headAuthorSeq: Value(headSeq),
+          headEnvelopeHash: Value(headHash),
+          cursorFrameHash: Value(frameHash),
+        ));
+        if (chainedSinceCursorSaved > 0) {
+          await alarms.resolveAll(_alarmsThatStopAnAuthor, memberId);
+        }
+      });
+      chainedSinceCursorSaved = 0;
       return true;
     }
 
@@ -198,7 +215,7 @@ class FolderReader {
               (authorSeq: outcome.authorSeq!, envelope: record.envelope);
         }
         if (outcome.accepted) {
-          chained += 1;
+          chainedSinceCursorSaved += 1;
           headSeq = outcome.authorSeq!;
           headHash = envelopeHash(record.envelope);
         }
@@ -213,11 +230,6 @@ class FolderReader {
     if (!await flush()) return false;
     for (final alarm in alarmsToRaise) {
       await alarms.raise(alarm.kind, authorMemberId: memberId, detail: alarm.detail);
-    }
-    // The gap alarm stands until a record that chains proves the gap filled: a
-    // scan that reads nothing new has not seen the missing record arrive.
-    if (chained > 0 && !halted) {
-      await alarms.resolve(IntegrityAlarmKind.authorChainGap, memberId);
     }
     // An alarm that halted the scan leaves records unread: partial progress is
     // kept, but the scan is not a success. Nor is a later scan that finds nothing new

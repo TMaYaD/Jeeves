@@ -47,7 +47,10 @@
 ///    could not.
 /// 5. **Initial upload, if the marker is unset.** On a completed pass the marker
 ///    is set with the report. A transport failure mid-walk propagates, the marker
-///    stays unset, and the next activation resumes through the diff skip. With the
+///    stays unset, and the next activation resumes through the diff skip. A
+///    sign-out stops the walk and leaves the marker unset too. The walk sends only
+///    rows that exist, so before the marker is set, deletions made under the
+///    device node id since enrolment are sent. With the
 ///    marker set, the signed-out upload authors what the device wrote under its own
 ///    node id since that pass completed — creates, edits and deletes — and then
 ///    the unsent Capture upload sends the Captures no op ever created (#1597).
@@ -60,7 +63,9 @@
 /// **Refusals do not hold the marker open.** An entity `capture()` refused (#573)
 /// is a permanent data anomaly, not retryable transport state, so retrying it for
 /// ever would mean never setting the marker on a store that contains one. It is
-/// counted in the report the marker row carries.
+/// counted in the report the marker row carries. A refused *removal* since
+/// enrolment is the exception and leaves the marker unset: the walk never sends
+/// removals, and the marker's cut-off would be later than this one.
 library;
 
 import 'dart:async';
@@ -72,6 +77,7 @@ import 'package:drift/drift.dart';
 import '../database/gtd_database.dart';
 import 'collection_codecs.dart' show vaultOnlyCollections;
 import 'domain_op_capture.dart';
+import 'host/change.dart';
 import 'host/hosted_capture.dart' show readClockIdentity;
 import 'host/sync_host_service.dart';
 import 'enrolment_state.dart';
@@ -526,7 +532,8 @@ class SyncLifecycle {
       await _uploadSignedOutChanges(
         gtdClient: gtdClient,
         preferencesClient: preferencesClient,
-        completedAtUtcMs: marker.completedAtUtcMs,
+        afterUtcMs: marker.completedAtUtcMs,
+        deactivated: deactivated,
       );
       await _uploadUnsentCaptures(
           gtdClient: gtdClient, deactivated: deactivated);
@@ -554,7 +561,18 @@ class SyncLifecycle {
           : (collection, entityId) async =>
               (await _host.mergedEntity(collection, entityId)).tombstone,
       deviceNodeId: (await readClockIdentity(_domain)).deviceNodeId,
+      isCancelled: deactivated,
     );
+    final everyRemovalTaken = await _uploadRemovalsSinceEnrolment(
+      gtdClient: gtdClient,
+      preferencesClient: preferencesClient,
+      deactivated: deactivated,
+    );
+    // The marker's time is the cut-off for signed-out changes, so writing it
+    // after a sign-out would hide the changes made since.
+    // A refused removal is older than that cut-off would be, so only an unset
+    // marker gets it sent again.
+    if (deactivated() || !everyRemovalTaken) return;
     await _markers.markComplete(
       userId: _stack.userId,
       completedAtUtcMs: _stack.nowMs(),
@@ -562,8 +580,32 @@ class SyncLifecycle {
     );
   }
 
-  /// What the device wrote while nobody was signed in, after this account's
-  /// initial upload.
+  /// What the device deleted since it joined the account, before the initial
+  /// upload completed. A pass stopped by a sign-out may already have sent a row
+  /// that was deleted while signed out, and the resumed walk sends only rows
+  /// that exist. Deletions from before enrolment stay off the log.
+  ///
+  /// False when a removal was refused.
+  Future<bool> _uploadRemovalsSinceEnrolment({
+    required SyncClient gtdClient,
+    required SyncClient preferencesClient,
+    required bool Function() deactivated,
+  }) async {
+    if (_host == null || deactivated()) return true;
+    final enrolledAtUtcMs = await gtdClient.firstAuthoredAtUtcMs();
+    if (enrolledAtUtcMs == null) return true;
+    final report = await _uploadSignedOutChanges(
+      gtdClient: gtdClient,
+      preferencesClient: preferencesClient,
+      afterUtcMs: enrolledAtUtcMs,
+      removalsOnly: true,
+      deactivated: deactivated,
+    );
+    return report == null || report.refusedEntityCount == 0;
+  }
+
+  /// What the device wrote while nobody was signed in, after [afterUtcMs]. With
+  /// [removalsOnly], only what it deleted, with the fields that identify the row.
   ///
   /// A preference is uploaded only when it is the account's own: its key derives
   /// to the entity id the account's preferences Workspace holds. A setting
@@ -571,24 +613,48 @@ class SyncLifecycle {
   /// account's other devices; a row stored under the signed-out `'local'` id
   /// names an entity that Workspace does not hold, and stays off the log.
   /// Every other collection goes to the default Workspace, as it always has.
-  Future<void> _uploadSignedOutChanges({
+  Future<SignedOutUploadReport?> _uploadSignedOutChanges({
     required SyncClient gtdClient,
     required SyncClient preferencesClient,
-    required int completedAtUtcMs,
+    required int afterUtcMs,
+    required bool Function() deactivated,
+    bool removalsOnly = false,
   }) async {
     final host = _host;
-    if (host == null) return;
-    final report = await runSignedOutUpload(
-      readChanges: () => host.visibleChangesStampedByDeviceAfter(
-        completedAtUtcMs,
+    if (host == null) return null;
+    Future<List<Change>> readChanges() async {
+      final changes = await host.visibleChangesStampedByDeviceAfter(
+        afterUtcMs,
         excludedCollections: vaultOnlyCollections,
-      ),
+      );
+      if (!removalsOnly) return changes;
+      return [
+        for (final change in changes)
+          if (change.tombstone != null)
+            Change(
+              collection: change.collection,
+              entityId: change.entityId,
+              // The fields at the removal's own clock travel inside it.
+              fields: {
+                for (final field in change.fields.entries)
+                  if (field.value.hlc == change.tombstone)
+                    field.key: field.value,
+              },
+              tombstone: change.tombstone,
+            ),
+      ];
+    }
+
+    final report = await runSignedOutUpload(
+      readChanges: readChanges,
       mintClock: host.clockForMember(_stack.identity.memberIdHex).send,
       gtdClient: gtdClient,
       preferencesClient: preferencesClient,
       userId: _stack.userId,
+      isCancelled: deactivated,
     );
-    if (report.authoredOpCount > 0) _scheduleOutboxFlush();
+    if (report.authoredOpCount > 0 && !deactivated()) _scheduleOutboxFlush();
+    return report;
   }
 
   /// Captures no op ever created, after this account's initial upload. Without
