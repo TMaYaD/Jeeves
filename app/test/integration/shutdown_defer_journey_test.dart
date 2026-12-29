@@ -834,7 +834,10 @@ void main() {
         await closeDay(tester);
 
         expect(await sublistOf(tester, _first), 'sub-films');
-        expect(await disposition(tester, _first), 'maybe');
+        expect(await disposition(tester, _first), isNull);
+        expect(
+            (await tester.runAsync(() => db.todoDao.getTodo(_first)))!.intent,
+            'next');
       } finally {
         await unmount(tester);
       }
