@@ -28,6 +28,7 @@ on:
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
       - "infra/ci/windows-single-copy-check.sh"
+      - "infra/ci/windows-sync-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -55,6 +56,7 @@ on:
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
       - "infra/ci/windows-single-copy-check.sh"
+      - "infra/ci/windows-sync-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -210,6 +212,7 @@ jobs:
               - 'app/lib/auth/sws/wallet_signer.dart'
               - 'infra/ci/windows-app-check.ps1'
               - 'infra/ci/windows-single-copy-check.sh'
+              - 'infra/ci/windows-sync-check.sh'
               - 'app/test/live_server/**'
               - 'infra/ci/sync-server.sh'
               - 'Makefile'
@@ -678,7 +681,7 @@ jobs:
     if: needs.android-build-changes.outputs.windows == 'true'
     # Visual Studio 2022, the one the README names.
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -751,3 +754,14 @@ jobs:
       - name: Sync between two devices
         working-directory: app
         run: flutter test --tags live-server --run-skipped test/live_server/
+
+      # The real app against that server: it founds an account, works offline,
+      # joins again and signs out. A release build, and the server has to be
+      # named or it would use the live one.
+      - name: Build the app that syncs
+        working-directory: app
+        run: flutter build windows --release -t integration_test/windows_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true --dart-define=JEEVES_API_URL=http://localhost:8000
+
+      - name: Sync from the app
+        run: ./infra/ci/windows-sync-check.sh app/build/windows/x64/runner/Release/jeeves.exe
+        shell: bash
