@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Run the real Jeeves server on a macOS or Windows CI runner, for the checks
-# that sync through it (#1440, #1473): the backend from this checkout, with its
-# default settings (backend/app/config.py) over Postgres and Redis.
+# Run the real Jeeves server on a macOS, Windows or Linux CI runner, for the
+# checks that sync through it (#1440, #1473, #1466): the backend from this
+# checkout, with its default settings (backend/app/config.py) over Postgres and
+# Redis.
 #   macOS    Postgres and Redis from Homebrew.
 #   Windows  the Postgres the runner image holds, and, as Redis has no Windows
 #            build, fakeredis's server from the backend's dev dependencies.
 #            Run from Git Bash.
+#   Linux    the Postgres and Redis already on ports 5432 and 6379: the job's
+#            services.
 #
 # Usage: infra/ci/sync-server.sh start|stop
 #   start  the first time on a runner, installs and starts Postgres and Redis
@@ -29,9 +32,11 @@ if [ "${CI:-}" != "true" ]; then
   exit 2
 fi
 
+on_windows=false
+on_linux=false
 case "$(uname -s)" in
   MINGW* | MSYS*) on_windows=true ;;
-  *) on_windows=false ;;
+  Linux) on_linux=true ;;
 esac
 
 # The major version infra/docker-compose.yml runs. Homebrew's `redis` formula
@@ -111,7 +116,7 @@ start() {
   else
     uv sync --locked
   fi
-  if [ ! -f "$database_ready" ]; then
+  if ! "$on_linux" && [ ! -f "$database_ready" ]; then
     if "$on_windows"; then
       set_up_windows_services
     else
