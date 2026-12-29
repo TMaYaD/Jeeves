@@ -172,7 +172,8 @@ class DomainProjector {
               (!codec.canBuildRowFrom(live.keys) &&
                   await view.hasTombstone(entity.entityId));
           final changed = deleted
-              ? await _delete(codec, entity.entityId, view)
+              ? await _delete(codec, entity.entityId, view,
+                  spareSuccessor: live != null && live.isNotEmpty)
               : await _upsert(codec, entity.entityId, live);
           if (changed) touched.add(entity.collection);
         }
@@ -317,8 +318,9 @@ class DomainProjector {
   Future<bool> _delete(
     CollectionCodec codec,
     String entityId,
-    CollectionView view,
-  ) async {
+    CollectionView view, {
+    required bool spareSuccessor,
+  }) async {
     // Nothing in the reduced store is deleted by a tombstone, so the entity's
     // last asserted fields are still on record — which is how a junction, whose
     // identity is its pair rather than its id, can still be located.
@@ -332,11 +334,34 @@ class DomainProjector {
     final identity =
         _identity(codec, entityId, hidden) ?? (hidden.isEmpty ? _byRowId(entityId) : null);
     if (identity == null) return false;
+    if (spareSuccessor &&
+        !codec.identifiedById &&
+        await _heldBySuccessor(codec, entityId, identity, view)) {
+      return false;
+    }
     await domain.customUpdate(
       'DELETE FROM "${codec.table}" WHERE ${identity.sql}',
       variables: identity.variables,
     );
     return true;
+  }
+
+  /// Whether the row at [identity] is now a different entity's, one that can
+  /// still build it: a retired id and its successor share a pair.
+  Future<bool> _heldBySuccessor(
+    CollectionCodec codec,
+    String entityId,
+    ({String sql, List<Variable<Object>> variables}) identity,
+    CollectionView view,
+  ) async {
+    final row = await domain.customSelect(
+      'SELECT "id" FROM "${codec.table}" WHERE ${identity.sql} LIMIT 1',
+      variables: identity.variables,
+    ).getSingleOrNull();
+    final rowId = row?.readNullable<String>('id');
+    if (rowId == null || rowId == entityId) return false;
+    final fields = await view.readEntity(rowId);
+    return fields != null && codec.canBuildRowFrom(fields.keys);
   }
 
   static ({String sql, List<Variable<Object>> variables}) _byRowId(String entityId) =>

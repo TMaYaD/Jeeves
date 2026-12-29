@@ -174,6 +174,52 @@ void main() {
     await expectSameEverywhere(a, b, 'todos');
   });
 
+  test('a late edit to a retired Plan entry keeps the live one on its pair',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final session = _id('session');
+    final outcome = _id('planned');
+    final retired = _id('retired-plan-entry');
+    final live = _id('live-plan-entry');
+    Map<String, ClockedValue> fields(Map<String, Object?> values) {
+      final clock = host.mintClock();
+      return {
+        for (final MapEntry(:key, :value) in values.entries)
+          key: ClockedValue(value, clock),
+      };
+    }
+
+    Future<void> apply(Change change) => host.applyRemote('peer', [change]);
+
+    await apply(Change(
+      collection: 'focus_session_tasks',
+      entityId: retired,
+      tombstone: host.mintClock(),
+    ));
+    await apply(Change(
+      collection: 'focus_session_tasks',
+      entityId: live,
+      fields: fields({
+        'focus_session_id': session,
+        'task_id': outcome,
+        'position': 0,
+        'user_id': _userId,
+      }),
+    ));
+    final before = await domainRows(device.domain, 'focus_session_tasks');
+    expect(before.single['id'], live);
+
+    await apply(Change(
+      collection: 'focus_session_tasks',
+      entityId: retired,
+      fields: fields({'focus_session_id': session, 'task_id': outcome}),
+    ));
+
+    expect(await domainRows(device.domain, 'focus_session_tasks'), before);
+  });
+
   test('a row is left alone when fields are missing and nothing was deleted',
       () async {
     final device = HostDevice.open('a');
