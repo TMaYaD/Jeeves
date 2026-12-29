@@ -396,7 +396,8 @@ void main() {
   });
 
   group('showWaitingForPicker over dates that differ', () {
-    Future<_Observed> open(WidgetTester tester) async {
+    Future<_Observed> open(WidgetTester tester,
+        {DateTime Function()? clock}) async {
       await _insertPersonTag(db, id: 'alice', name: 'Alice');
       final observed = _Observed();
       await tester.pumpWidget(_harness(
@@ -404,6 +405,7 @@ void main() {
         observed: observed,
         followUpDatesDiffer: true,
         personTags: [_personTag('alice', 'Alice')],
+        clock: clock,
       ));
       await _openPicker(tester);
       await tester.tap(find.text('Alice'));
@@ -454,14 +456,14 @@ void main() {
     });
 
     testWidgets('a picked date comes back as that date', (tester) async {
-      final observed = await open(tester);
+      final now = DateTime(2026, 11, 23, 12);
+      final observed = await open(tester, clock: () => now);
 
       await pickToday(tester);
       await _tapDone(tester);
 
-      final today = DateTime.now();
       expect(observed.result!.followUp!.date,
-          DateTime(today.year, today.month, today.day));
+          DateTime(now.year, now.month, now.day));
     });
 
     testWidgets('a picked date then cleared comes back as a removal',
