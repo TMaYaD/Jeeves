@@ -27,6 +27,11 @@ bool get ongoingFocusNotificationSupported =>
     const {TargetPlatform.android, TargetPlatform.iOS}
         .contains(defaultTargetPlatform);
 
+/// Whether notifications here are Windows toasts, which the plugin handles
+/// unlike any other platform's.
+bool get windowsToastNotifications =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
 /// Whether the permission to notify works as it does on a Mac: asked once the
 /// app is on screen, because macOS answers only when the user does.
 bool get macNotificationPermissionFlow =>

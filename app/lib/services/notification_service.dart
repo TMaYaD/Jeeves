@@ -29,6 +29,7 @@ import 'habit_notifications.dart'
         HabitNotificationsOnDevice,
         kHabitNotificationPayloadPrefix;
 import 'platform_features.dart';
+import 'windows_toasts.dart';
 
 // Stable notification IDs.
 const _kFocusSessionPlanningNotificationId = 0;
@@ -108,6 +109,12 @@ class NotificationService {
 
   final _plugin = FlutterLocalNotificationsPlugin();
 
+  /// What Jeeves' Windows toasts are for, which Windows does not report.
+  final _toastPayloads = WindowsToastPayloadRecord();
+
+  /// Whether the Windows plugin started. Every call to it throws otherwise.
+  bool _toastsAvailable = false;
+
   /// Registers the plugin's callbacks.
   ///
   /// [onNotificationResponse] is the foreground callback. It runs on the main
@@ -127,7 +134,12 @@ class NotificationService {
     tz_data.initializeTimeZones();
     // flutter_timezone 5.x returns TimezoneInfo; .identifier gives the IANA string.
     final tzInfo = await FlutterTimezone.getLocalTimezone();
-    tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
+    _useTimezone(tzInfo.identifier);
+
+    if (windowsToastNotifications) {
+      await instance._startWindowsToasts(onNotificationResponse);
+      return;
+    }
 
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     // iOS and macOS read the same settings. None of them asks for permission:
@@ -209,6 +221,61 @@ class NotificationService {
       onDidReceiveNotificationResponse: onNotificationResponse,
       onDidReceiveBackgroundNotificationResponse: onBackgroundNotificationResponse,
     );
+  }
+
+  /// Makes [identifier] the zone of `tz.local`. Returns false, keeping the
+  /// current zone, for one the database does not know: Windows has zones that
+  /// are reported as `Etc/Unknown`.
+  static bool _useTimezone(String identifier) {
+    try {
+      tz.setLocalLocation(tz.getLocation(identifier));
+      return true;
+    } on tz.LocationNotFoundException catch (error) {
+      debugPrint('Unknown time zone "$identifier": $error');
+      return false;
+    }
+  }
+
+  /// Starts the Windows plugin. It has no background callback: a press on a
+  /// closed app starts it and arrives here.
+  ///
+  /// A press that arrives while this is still running is held, and passed on
+  /// when it is done: its handler may set a toast, which must not happen
+  /// part-way through starting.
+  Future<void> _startWindowsToasts(
+    void Function(NotificationResponse)? onNotificationResponse,
+  ) async {
+    _toastsAvailable = false;
+    await _toastPayloads.load();
+
+    final held = <NotificationResponse>[];
+    var starting = true;
+    void receive(NotificationResponse response) {
+      final decoded = decodeWindowsToastResponse(response);
+      if (starting) {
+        held.add(decoded);
+      } else {
+        onNotificationResponse?.call(decoded);
+      }
+    }
+
+    try {
+      _toastsAvailable = await _plugin.initialize(
+            settings:
+                InitializationSettings(windows: windowsToastSettings()),
+            onDidReceiveNotificationResponse: receive,
+          ) ??
+          false;
+      if (!_toastsAvailable) debugPrint('Windows notifications did not start');
+    } catch (error) {
+      // Jeeves works without its reminders; it must not fail to start.
+      debugPrint('Windows notifications did not start: $error');
+    } finally {
+      starting = false;
+      for (final response in held) {
+        onNotificationResponse?.call(response);
+      }
+    }
   }
 
   /// Whether the OS currently lets Jeeves show notifications. Unlike
@@ -404,8 +471,7 @@ class NotificationService {
   Future<bool> refreshLocalTimezone() async {
     final info = await FlutterTimezone.getLocalTimezone();
     if (info.identifier == tz.local.name) return false;
-    tz.setLocalLocation(tz.getLocation(info.identifier));
-    return true;
+    return _useTimezone(info.identifier);
   }
 
   // ---------------------------------------------------------------------------
@@ -719,8 +785,13 @@ class NotificationService {
   // Cold-start launch detection
   // ---------------------------------------------------------------------------
 
-  Future<NotificationAppLaunchDetails?> getLaunchDetails() =>
-      _plugin.getNotificationAppLaunchDetails();
+  Future<NotificationAppLaunchDetails?> getLaunchDetails() async {
+    // On Windows the press that started the app also arrives through the
+    // callback [initialize] registers. Answering it here too would do what it
+    // asks twice.
+    if (windowsToastNotifications) return null;
+    return _plugin.getNotificationAppLaunchDetails();
+  }
 
   // ---------------------------------------------------------------------------
   // Helpers
