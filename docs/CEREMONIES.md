@@ -353,7 +353,8 @@ is raised afresh — whether that Ritual would hold the queue head then — over
 facts frozen — and arms only those. It re-plans whenever the facts change and
 whenever the app opens or resumes. Seven days are planned ahead and no more, so reminders
 stop when the app stays unopened. Days wholly inside a Vacation are skipped, not
-counted, and the day a Vacation ends is planned too, up to 100 days from today.
+counted. When a Vacation starts within those seven days, its end day is planned
+too, up to 100 days from today.
 
 ## Vacation
 
