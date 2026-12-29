@@ -2,6 +2,7 @@
 /// (#107): the real screen over a real store, driven by taps.
 library;
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jeeves/database/daos/tag_dao.dart' show sublistTagType;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/providers/bypassed_outcomes_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
@@ -21,17 +24,27 @@ import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
 
-/// Real actions whose first Trash write fails, as a full disk would.
-class _FlakyTrashActions extends BypassActions {
-  _FlakyTrashActions(super.ref);
+/// Real actions whose first write fails, as a full disk would.
+class _FlakyActions extends BypassActions {
+  _FlakyActions(super.ref);
   bool failNext = true;
 
-  @override
-  Future<bool> trash(String outcomeId) {
+  void _failOnce() {
     if (failNext) {
       failNext = false;
       throw StateError('disk full');
     }
+  }
+
+  @override
+  Future<bool> moveToSomedayMaybe(String outcomeId, {SublistChoice? sublist}) {
+    _failOnce();
+    return super.moveToSomedayMaybe(outcomeId, sublist: sublist);
+  }
+
+  @override
+  Future<bool> trash(String outcomeId) {
+    _failOnce();
     return super.trash(outcomeId);
   }
 }
@@ -65,16 +78,15 @@ void main() {
   late ProviderContainer container;
 
   Future<void> mount(WidgetTester tester, List<String> bypassed,
-      {int? budgetMinutes, bool flakyTrash = false}) async {
+      {int? budgetMinutes, bool flaky = false}) async {
     db = GtdDatabase(NativeDatabase.memory());
     await tester.runAsync(() => _stage(db, bypassed));
     container = ProviderContainer(
       overrides: [
         ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
-        if (flakyTrash)
-          bypassActionsProvider
-              .overrideWith((ref) => _FlakyTrashActions(ref)),
+        if (flaky)
+          bypassActionsProvider.overrideWith((ref) => _FlakyActions(ref)),
       ],
     );
     final router = GoRouter(
@@ -119,6 +131,109 @@ void main() {
     await settleWithRealAsync(tester, rounds: 2);
   }
 
+  /// Gives Outcome `a` the Sublist `sub-books`, with `sub-films` beside it.
+  Future<void> seedSublists(WidgetTester tester) => tester.runAsync(() async {
+        for (final (id, name) in [
+          ('sub-books', 'Books to read'),
+          ('sub-films', 'Films to watch'),
+        ]) {
+          await db.tagDao.upsertTag(TagsCompanion(
+            id: Value(id),
+            name: Value(name),
+            type: const Value(sublistTagType),
+            userId: const Value(_userId),
+          ));
+        }
+        await db.tagDao.setSublistOfOutcome('a', _userId, 'sub-books');
+      });
+
+  /// Outcome `a` as stored: its routing, its Sublist and the decision log.
+  Future<({String intent, String? clarifiedAt, String? sublist, List<String> log})>
+      stored(WidgetTester tester) async => (await tester.runAsync(() async {
+            final todo = (await db.todoDao.getTodo('a'))!;
+            final links = await db.tagDao.sublistOfOutcomes({'a'});
+            final log = await db.focusSessionDao.watchBypassDecisions().first;
+            return (
+              intent: todo.intent,
+              clarifiedAt: todo.lastClarifiedAt?.toString(),
+              sublist: links['a'],
+              log: [for (final row in log) row.decision],
+            );
+          }))!;
+
+  testWidgets(
+      'Someday/Maybe asks which Sublist, the current one preselected, and '
+      'files the Outcome in the choice', (tester) async {
+    await mount(tester, ['a']);
+    await seedSublists(tester);
+
+    await tapKey(tester, 'bypassed_someday_maybe');
+    expect(find.text('Move to Sublist'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('sublist_chooser_sub-books')),
+            matching: find.byIcon(Icons.check)),
+        findsOneWidget);
+    expect((await stored(tester)).log, isEmpty,
+        reason: 'nothing is decided until a Sublist is chosen');
+
+    await tapKey(tester, 'sublist_chooser_sub-films');
+    final after = await stored(tester);
+    expect(after.intent, 'maybe');
+    expect(after.sublist, 'sub-films');
+    expect(after.log, ['maybe']);
+    expect(state().bypassedDecidedIds, {'a'});
+    await close(tester);
+  });
+
+  testWidgets('dismissing the Sublist chooser writes nothing', (tester) async {
+    await mount(tester, ['a']);
+    await seedSublists(tester);
+    final before = await stored(tester);
+
+    await tapKey(tester, 'bypassed_someday_maybe');
+    expect(find.text('Move to Sublist'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settleWithRealAsync(tester, rounds: 2);
+    expect(find.text('Move to Sublist'), findsNothing);
+
+    final after = await stored(tester);
+    expect(after.intent, 'next');
+    expect(after.clarifiedAt, before.clarifiedAt);
+    expect(after.sublist, 'sub-books');
+    expect(after.log, isEmpty);
+    expect(state().bypassedNextUndecided!.id, 'a');
+    expect(find.text('Next step'), findsNothing);
+    expect(find.byKey(const Key('bypassed_someday_maybe')), findsOneWidget);
+    expect(find.byKey(const Key('bypassed_trash')), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets(
+      'the snackbar Retry keeps the chosen Sublist after Back unmounts the '
+      'step, without asking again', (tester) async {
+    await mount(tester, ['a'], flaky: true);
+    await seedSublists(tester);
+
+    await tapKey(tester, 'bypassed_someday_maybe');
+    await tapKey(tester, 'sublist_chooser_sub-films');
+    expect(find.text("Couldn't save that decision. Try again."), findsOneWidget);
+
+    await container.read(periodicReviewProvider.notifier).previousStep();
+    await settleWithRealAsync(tester, rounds: 2);
+    expect(find.byKey(const Key('bypassed_someday_maybe')), findsNothing);
+
+    await tester.tap(find.text('Retry'));
+    await settleWithRealAsync(tester, rounds: 2);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Move to Sublist'), findsNothing);
+    final after = await stored(tester);
+    expect(after.intent, 'maybe');
+    expect(after.sublist, 'sub-films');
+    expect(after.log, ['maybe']);
+    await close(tester);
+  });
+
   testWidgets(
       'taps decide each Outcome once; Back-only footer until all are decided; '
       'Back never re-offers a decided Outcome', (tester) async {
@@ -150,6 +265,8 @@ void main() {
     expect(state().bypassedNextUndecided!.id, second);
 
     await tapKey(tester, 'bypassed_someday_maybe');
+    expect(find.text('Move to Sublist'), findsNothing,
+        reason: 'with no Sublist, one tap moves the Outcome');
     expect(state().bypassedAllDecided, isTrue);
     expect(find.text('All Bypassed Outcomes decided'), findsOneWidget);
     expect(find.text('Next step'), findsOneWidget);
@@ -254,7 +371,7 @@ void main() {
   testWidgets(
       'a failed decision write explains itself, keeps the Outcome undecided '
       'and Back-only, and a retry logs exactly once', (tester) async {
-    await mount(tester, ['a', 'b'], flakyTrash: true);
+    await mount(tester, ['a', 'b'], flaky: true);
     final first = state().bypassedNextUndecided!.id;
 
     await tapKey(tester, 'bypassed_trash');
@@ -278,7 +395,7 @@ void main() {
   testWidgets(
       'the snackbar Retry still works after Back unmounts the step, and logs '
       'exactly once', (tester) async {
-    await mount(tester, ['a', 'b'], flakyTrash: true);
+    await mount(tester, ['a', 'b'], flaky: true);
     final first = state().bypassedNextUndecided!.id;
 
     await tapKey(tester, 'bypassed_trash');
