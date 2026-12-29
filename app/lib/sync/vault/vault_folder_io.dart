@@ -43,6 +43,11 @@ class DirectoryVaultFolder implements VaultFolder {
   /// checked through the nearest ancestor that does.
   Future<Directory> _containedFolder(String relativePath) async {
     requireSafeVaultPath(relativePath);
+    // A root that is gone is refused here: the climb below would leave it, for
+    // parents a sandboxed app may not touch.
+    if (!await root.exists()) {
+      throw FileSystemException('the vault folder is not there', root.path);
+    }
     final directory = Directory(_absolute(relativePath));
     var existing = directory;
     while (!await existing.exists()) {

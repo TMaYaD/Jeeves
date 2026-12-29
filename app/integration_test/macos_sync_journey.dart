@@ -1,4 +1,5 @@
-/// The Mac app syncing with other devices, against a real server (issue #1440).
+/// The Mac app syncing with other devices, against a real server (issue #1440),
+/// and with a vault folder of pages (issue #1460).
 ///
 /// Built **once** as an app of its own and then opened once per run by
 /// `infra/ci/macos-sync-check.sh`, which says which run each opening is through
@@ -21,6 +22,12 @@
 ///   notification.
 /// - `import`: on an empty device, import a Nirvana export through the real
 ///   open dialog, which the script answers.
+/// - `vault`: on an empty device, pick a folder for the vault through the real
+///   dialog. A title the script changes in the Outcome's page comes back.
+/// - `vault-reopened`: the app was quit. Nothing is picked, and an edit to the
+///   page still comes back.
+/// - `vault-moved`: the folder was moved while the app was closed. Settings
+///   offers to choose it again, and picking its new place carries on.
 ///
 /// A run reports on stdout and then keeps the app open, for the script to end
 /// it the way a user does.
@@ -49,6 +56,13 @@ String _given(String name) =>
 
 /// How long founding, joining or a first sync may take.
 const Duration _serverWork = Duration(minutes: 3);
+
+/// The titles `macos-sync-check.sh` writes into the vault's Outcome page, one
+/// for each vault run. The app reads the folder every 30 seconds.
+const String _editedInTheVault = 'Vault edit one';
+const String _editedAfterReopening = 'Vault edit two';
+const String _editedAfterMoving = 'Vault edit three';
+const Duration _vaultRead = Duration(seconds: 90);
 
 Future<void> _say(String line) async {
   stdout.writeln(line);
@@ -268,6 +282,62 @@ Future<void> _import(WidgetTester tester) async {
   );
 }
 
+/// Opens Settings at the vault's row.
+Future<void> _openVaultSettings(WidgetTester tester) async {
+  await openFromDrawer(tester, 'Settings');
+  await scrollSettingsTo(tester, find.byKey(const Key('vault_folder_tile')));
+}
+
+/// Tells the script the folder is in use, and waits on Next for the [title] it
+/// then writes into the page.
+Future<void> _expectEdit(WidgetTester tester, String title) async {
+  await _say('SYNC-RUN-READY');
+  await goBack(tester);
+  await openFromDrawer(tester, 'Next');
+  await waitFor(tester, find.text(title), timeout: _vaultRead);
+}
+
+Future<void> _vault(WidgetTester tester) async {
+  await tapWhenReady(tester, find.text('Start fresh'));
+  await addCapture(tester, macClarifiedCapture);
+  await clarifyToNext(tester, macClarifiedCapture, macOutcome);
+
+  await _openVaultSettings(tester);
+  await tapKey(tester, 'vault_folder_tile');
+  // The script now chooses the folder in the macOS dialog.
+  await _say('SYNC-RUN-CHOOSE');
+  await waitFor(
+    tester,
+    find.text('Stop syncing through this folder'),
+    timeout: const Duration(minutes: 2),
+  );
+  await _expectEdit(tester, _editedInTheVault);
+}
+
+Future<void> _vaultReopened(WidgetTester tester) async {
+  await waitFor(tester, titleBar('Inbox'));
+  await _openVaultSettings(tester);
+  await waitFor(tester, find.text('Stop syncing through this folder'));
+  expect(find.byKey(const Key('vault_folder_attention_tile')), findsNothing);
+  await _expectEdit(tester, _editedAfterReopening);
+}
+
+Future<void> _vaultMoved(WidgetTester tester) async {
+  await waitFor(tester, titleBar('Inbox'));
+  await _openVaultSettings(tester);
+  final attention = find.byKey(const Key('vault_folder_attention_tile'));
+  await waitFor(tester, attention);
+  await tapWhenReady(tester, attention);
+  // The script now chooses the folder where it has been moved to.
+  await _say('SYNC-RUN-CHOOSE');
+  final deadline = DateTime.now().add(const Duration(minutes: 2));
+  while (attention.evaluate().isNotEmpty) {
+    if (DateTime.now().isAfter(deadline)) fail('Never went away: $attention');
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await _expectEdit(tester, _editedAfterMoving);
+}
+
 /// Schedules a Daily Planning notification and waits for macOS to deliver it.
 /// The app is not started: this is about what macOS takes from a release build.
 Future<void> _notify(WidgetTester tester) async {
@@ -306,10 +376,13 @@ const _runs = {
   'online': _online,
   'join': _join,
   'import': _import,
+  'vault': _vault,
+  'vault-reopened': _vaultReopened,
+  'vault-moved': _vaultMoved,
 };
 
 /// The runs that begin on a device with nothing on it.
-const _onANewDevice = {'found', 'join', 'import'};
+const _onANewDevice = {'found', 'join', 'import', 'vault'};
 
 /// Runs [body] as the run [run] and tells the script how it ended.
 Future<void> _reported(
