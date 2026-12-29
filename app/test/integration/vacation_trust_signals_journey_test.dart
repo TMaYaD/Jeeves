@@ -17,6 +17,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/providers/system_trust_provider.dart';
+import 'package:jeeves/providers/time_window_provider.dart';
 import 'package:jeeves/providers/vacation_provider.dart';
 import 'package:jeeves/router.dart';
 import 'package:jeeves/screens/settings/system_trust_section.dart';
@@ -259,6 +260,27 @@ void main() {
       await skip(tester, 'passed', DateTime(2026, 11, 24, 15));
       await setClock(tester, DateTime(2026, 11, 24, 17));
       expect(await bypassed(tester), ['passed']);
+    } finally {
+      await tearDownApp(tester);
+    }
+  });
+
+  testWidgets('the app resuming rebuilds the Vacation day spans',
+      (tester) async {
+    try {
+      c.read(timeBoundaryResumeProvider);
+      await goOnVacation(tester);
+      final spans = c.listen(vacationDaySpansProvider, (_, _) {});
+      final before = c.read(vacationDaySpansProvider);
+      expect(before, hasLength(1));
+
+      // A phone can change its time zone in the background: the local
+      // midnights must be built again.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _flush(tester);
+
+      expect(c.read(vacationDaySpansProvider), isNot(same(before)));
+      spans.close();
     } finally {
       await tearDownApp(tester);
     }

@@ -1751,6 +1751,10 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// A pass-over dated inside one of the caller's excluded spans (start
   /// included, end excluded) is not counted; floors are unaffected.
   ///
+  /// A span compares to the millisecond, the first 23 characters: a stored
+  /// instant may carry microseconds, and as text `.000001Z` sorts before a
+  /// bound's `.000Z`.
+  ///
   /// Variables bind in this order: the Follow-up day, the start and end of each
   /// of the [excludedSpanCount] spans, the threshold.
   static String _bypassedOutcomeIdsSql(int excludedSpanCount) => '''
@@ -1787,7 +1791,8 @@ JOIN (
   UNION ALL
   SELECT r.task_id, r.focus_session_id, r.recorded_at
   FROM focus_session_reschedules r
-) p ON p.task_id = f.task_id AND p.passed_at > f.floor_at${' AND NOT (p.passed_at >= ? AND p.passed_at < ?)' * excludedSpanCount}
+) p ON p.task_id = f.task_id AND p.passed_at > f.floor_at${' AND NOT (substr(p.passed_at, 1, 23) >= substr(?, 1, 23)'
+        ' AND substr(p.passed_at, 1, 23) < substr(?, 1, 23))' * excludedSpanCount}
 GROUP BY f.task_id
 HAVING COUNT(DISTINCT p.session_id) >= ?''';
 

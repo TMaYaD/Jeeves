@@ -405,7 +405,33 @@ void main() {
         () async {
       await outcome('o');
       await skipAt(spanStart);
+      expect(await passCount([span]), 0);
       await skipAt(spanEnd);
+      expect(await passCount([span]), 1);
+    });
+
+    // Stored instants carry up to six fractional digits, a span bound three.
+    test('a skip a microsecond after the start of a span is not counted',
+        () async {
+      await outcome('o');
+      await skipAt(spanStart.add(const Duration(microseconds: 1)));
+      expect(await passCount([span]), 0);
+    });
+
+    test('a skip a microsecond after the end of a span is counted', () async {
+      await outcome('o');
+      await skipAt(spanEnd.add(const Duration(microseconds: 1)));
+      expect(await passCount([span]), 1);
+    });
+
+    test('an untouched Plan a microsecond after the end of a span is counted',
+        () async {
+      await outcome('o');
+      final at = spanEnd.add(const Duration(microseconds: 1));
+      final id = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['o'], now: at);
+      await db.focusSessionDao.closeSession(
+          sessionId: id, now: at.add(const Duration(hours: 1)));
       expect(await passCount([span]), 1);
     });
 
