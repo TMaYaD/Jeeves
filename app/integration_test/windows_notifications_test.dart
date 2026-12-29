@@ -31,14 +31,6 @@ void main() {
       final service = NotificationService.instance;
       addTearDown(service.cancelAll);
 
-      // Read through the channel itself: the service answers "allowed" for a
-      // setting it cannot read, which would hide a broken runner.
-      expect(
-        await const MethodChannel('jeeves/windows_shell').invokeMethod<int>(
-            'notificationSetting', kWindowsToastAppUserModelId),
-        isNotNull,
-      );
-
       final dueAt = DateTime.now().add(const Duration(seconds: 10));
       final dueId = dueDateNotificationId(_outcomeId);
       await service.scheduleReminder(
@@ -80,6 +72,15 @@ void main() {
             .contains(dueId),
         reason: 'the due-date toast was never shown',
         timeout: const Duration(seconds: 60),
+      );
+
+      // Read through the channel itself: the service answers "allowed" for a
+      // setting it cannot read, which would hide a broken runner. Not before a
+      // toast has been shown: Windows has no setting for the app until then.
+      expect(
+        await const MethodChannel('jeeves/windows_shell').invokeMethod<int>(
+            'notificationSetting', kWindowsToastAppUserModelId),
+        isNotNull,
       );
 
       await service.cancelReminder(dueId);
