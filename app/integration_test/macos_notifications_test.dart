@@ -14,7 +14,7 @@ import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/services/due_date_notifications.dart';
 import 'package:jeeves/services/notification_service.dart';
 
-import 'mac_app.dart';
+import 'desktop_app.dart';
 
 const _outcomeId = 'notification-check';
 const _ritualNotificationId = 900;
