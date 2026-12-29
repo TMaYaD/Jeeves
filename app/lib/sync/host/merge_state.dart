@@ -133,6 +133,17 @@ ORDER BY f.field
     };
   }
 
+  /// Whether a deletion is on record for [entityId], whatever was written after
+  /// it.
+  Future<bool> hasTombstone(String entityId) async {
+    final row = await _db.customSelect(
+      'SELECT 1 FROM row_tombstones WHERE collection = ? AND entity_id = ?',
+      variables: [Variable<String>(collection), Variable<String>(entityId)],
+      readsFrom: {_db.rowTombstones},
+    ).getSingleOrNull();
+    return row != null;
+  }
+
   /// Every field ever reduced for [entityId], tombstone or not.
   ///
   /// The projector needs it to delete a tombstoned entity's domain row: a

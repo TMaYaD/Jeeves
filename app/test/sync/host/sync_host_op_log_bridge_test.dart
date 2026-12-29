@@ -7,9 +7,11 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show Value, Variable;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/sync/alarm_resolution.dart' show AlarmResolution;
 import 'package:jeeves/database/gtd_database.dart' show TagsCompanion;
 import 'package:jeeves/sync/collection_codecs.dart'
     show todoTagsCollection, vaultOutcomePageNamesCollection;
@@ -29,7 +31,12 @@ import 'package:jeeves/sync/host/merge_state.dart' show CollectionRegistry;
 import 'package:jeeves/sync/ids.dart'
     show preferenceEntityId, todoTagIdFor, userPreferencesWorkspaceId;
 import 'package:jeeves/sync/op_payload.dart' show OpPayload;
-import 'package:jeeves/sync/sync_database.dart' show SyncCursorsCompanion;
+import 'package:jeeves/sync/sync_database.dart'
+    show
+        OpLogCompanion,
+        OpLogRow,
+        QuarantinedOpsCompanion,
+        SyncCursorsCompanion;
 import 'package:jeeves/sync/sync_lifecycle.dart';
 import 'package:jeeves/sync/sync_rejection.dart' show SyncRejectionReason;
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
@@ -823,6 +830,284 @@ void main() {
       expect(await mergeStateOf(phone, 'user_preferences'), preferencesBefore);
       expect(await theme(phone), '"dark"');
       expect(await todoCount(phone), 1);
+    });
+
+    group('keeps what no op names, whichever device stamped it (#1629)', () {
+      /// Another device's node id: what a vault page carries.
+      final otherDevice = 'f' * 32;
+      const imported = '99999999-9999-4999-8999-999999999999';
+
+      Hlc otherClock() {
+        clock.advance(1000);
+        return Hlc(clock.asDateTime.millisecondsSinceEpoch, 0, otherDevice);
+      }
+
+      Change importedOutcome() {
+        final hlc = otherClock();
+        return Change(
+          collection: 'todos',
+          entityId: imported,
+          fields: {
+            'title': ClockedValue('From the vault', hlc),
+            'user_id': ClockedValue(_userId, hlc),
+            'created_at':
+                ClockedValue(clock.asDateTime.toUtc().toIso8601String(), hlc),
+          },
+        );
+      }
+
+      Future<void> importFromVault(StackPhone phone, Change change) async {
+        expect(await phone.host!.applyRemote('vault', [change]), isEmpty);
+      }
+
+      Future<void> rebuild(StackPhone phone) async {
+        final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+        await phone.host!.projector.project(affected);
+      }
+
+      Future<List<String>> titles(StackPhone phone, String id) async => [
+            for (final row in await phone.domain
+                .customSelect('SELECT title FROM todos WHERE id = ?',
+                    variables: [Variable<String>(id)])
+                .get())
+              row.read<String>('title'),
+          ];
+
+      /// The `op_log` rows of the default Workspace.
+      Future<List<OpLogRow>> loggedRows(StackPhone phone) =>
+          (phone.syncStore.select(phone.syncStore.opLog)
+                ..where((row) => row.workspaceId
+                    .equals(phone.stack.defaultClient.workspaceId)))
+              .get();
+
+      test('an imported Outcome survives', () async {
+        final phone = await enrolledPhoneWithBothWorkspaces();
+        await importFromVault(phone, importedOutcome());
+        final before = await mergeStateOf(phone, 'todos');
+
+        await rebuild(phone);
+
+        expect(await mergeStateOf(phone, 'todos'), before);
+        expect(await titles(phone, imported), ['From the vault']);
+      });
+
+      test('an imported retitle, then an imported removal, of a logged '
+          'Outcome both survive', () async {
+        final phone = await enrolledPhoneWithBothWorkspaces();
+        await importFromVault(
+          phone,
+          Change(
+            collection: 'todos',
+            entityId: _outcomeAfterEnrolment,
+            fields: {
+              'title': ClockedValue('Retitled in the vault', otherClock()),
+            },
+          ),
+        );
+        var before = await mergeStateOf(phone, 'todos');
+
+        await rebuild(phone);
+
+        expect(await mergeStateOf(phone, 'todos'), before);
+        expect(await titles(phone, _outcomeAfterEnrolment),
+            ['Retitled in the vault']);
+
+        await importFromVault(
+          phone,
+          Change(
+            collection: 'todos',
+            entityId: _outcomeAfterEnrolment,
+            tombstone: otherClock(),
+          ),
+        );
+        before = await mergeStateOf(phone, 'todos');
+
+        await rebuild(phone);
+
+        expect(await mergeStateOf(phone, 'todos'), before);
+        expect(await titles(phone, _outcomeAfterEnrolment), isEmpty);
+      });
+
+      test('a signed-in write that was not pulled back survives', () async {
+        final phone = await enrolledPhoneWithBothWorkspaces();
+        await writeOutcome(phone, _outcomeBeforeEnrolment);
+        await phone.host!.drain();
+        final before = await mergeStateOf(phone, 'todos');
+        expect(
+            (await titleClock(phone, _outcomeBeforeEnrolment))[2],
+            isNot(phone.host!.deviceNodeId),
+            reason: 'precondition: stamped by the member id');
+
+        await rebuild(phone);
+
+        expect(await mergeStateOf(phone, 'todos'), before);
+        expect(await titles(phone, _outcomeBeforeEnrolment),
+            ['Write the thing']);
+      });
+
+      test('a refused op is dropped while an import beside it is kept',
+          () async {
+        final phone = await enrolledPhoneWithBothWorkspaces();
+        await (phone.syncStore.update(phone.syncStore.opLog)
+              ..where((row) => row.workspaceId
+                  .equals(phone.stack.defaultClient.workspaceId)))
+            .write(OpLogCompanion(
+          refusedReason: Value(SyncRejectionReason.hlcInTheFuture.code),
+          appliedAt: const Value(null),
+        ));
+        await importFromVault(phone, importedOutcome());
+
+        await rebuild(phone);
+
+        expect(await titles(phone, _outcomeAfterEnrolment), isEmpty);
+        expect(await titles(phone, imported), ['From the vault']);
+      });
+
+      test('plaintext content whose epoch key is learned later is dropped',
+          () async {
+        final phone = await enrolledPhoneWithBothWorkspaces();
+        final workspaceId = phone.stack.defaultClient.workspaceId;
+        final keys = await phone.workspaceKeys.read(workspaceId);
+        await phone.workspaceKeys.clear(workspaceId);
+        await writeOutcome(phone, _outcomeBeforeEnrolment);
+        await phone.stack.defaultClient.flushOutbox();
+        await phone.stack.defaultClient.pull();
+        expect(await titles(phone, _outcomeBeforeEnrolment), hasLength(1),
+            reason: 'precondition: the plaintext write was applied');
+        await phone.workspaceKeys.write(
+            workspaceId, keys.isEmpty ? {0: Uint8List(32)} : keys);
+
+        await rebuild(phone);
+
+        expect(await titles(phone, _outcomeBeforeEnrolment), isEmpty);
+      });
+
+      test('a change taken upstream is judged again', () async {
+        final phone = await enrolledPhoneWithBothWorkspaces();
+        final store = phone.syncStore;
+        final logged = (await loggedRows(phone)).where((row) =>
+            OpHeader.parse(splitEnvelope(row.envelope).header).opClass ==
+            opClassContent);
+        final row = logged.single;
+        final header = OpHeader.parse(splitEnvelope(row.envelope).header);
+        await (store.delete(store.opLog)
+              ..where((r) =>
+                  r.workspaceId.equals(row.workspaceId) &
+                  r.seq.equals(row.seq)))
+            .go();
+        await store.into(store.quarantinedOps).insert(
+              QuarantinedOpsCompanion.insert(
+                workspaceId: row.workspaceId,
+                seq: Value(row.seq),
+                reason: SyncRejectionReason.noLiveGrant.code,
+                detail: 'taken upstream',
+                envelope: row.envelope,
+                detectedAt: clock.asDateTime,
+                authorMemberId: Value(header.authorMemberId),
+                authorSeq: Value(header.authorSeq),
+                resolution: Value(AlarmResolution.tookUpstream.code),
+              ),
+            );
+
+        await rebuild(phone);
+
+        expect(await titles(phone, _outcomeAfterEnrolment),
+            ['Write the thing']);
+
+        // Before any Grant: the replay refuses the change now.
+        await store.update(store.quarantinedOps)
+            .write(const QuarantinedOpsCompanion(seq: Value(0)));
+
+        await rebuild(phone);
+
+        expect(await titles(phone, _outcomeAfterEnrolment), isEmpty);
+      });
+
+      // A preference's `key` picks its merge rule, and a change that carries a
+      // `value` without one is refused. A rebuild must not carry one that way.
+      group('a preference value whose key an op names', () {
+        const snooze = 'planning_notification_snoozed_until';
+        const at18 = '"2027-06-01T18:00:00.000Z"';
+        const at20 = '"2027-06-01T20:00:00.000Z"';
+
+        /// Set the snooze here, and let the log learn of it.
+        Future<void> setSnooze(StackPhone phone, String? value) async {
+          clock.advance(1000);
+          await phone.domain.userPreferencesDao.set(_userId, snooze, value);
+          await (await phone.preferencesClient).flushOutbox();
+          await (await phone.preferencesClient).pull();
+        }
+
+        Future<String> snoozeEntityId(StackPhone phone) async =>
+            (await phone.syncStore.customSelect(
+              'SELECT entity_id FROM reduced_fields '
+              "WHERE collection = 'user_preferences' AND field = 'key' "
+              'AND value_json = ?',
+              variables: [Variable<String>(jsonEncode(snooze))],
+            ).getSingle())
+                .read<String>('entity_id');
+
+        /// Another device's later snooze, from a page.
+        Future<void> importSnooze(StackPhone phone) async {
+          final entityId = await snoozeEntityId(phone);
+          final hlc = otherClock();
+          await importFromVault(
+            phone,
+            Change(
+              collection: 'user_preferences',
+              entityId: entityId,
+              fields: {
+                'key': ClockedValue(snooze, hlc),
+                'value': ClockedValue(at20, hlc),
+              },
+            ),
+          );
+        }
+
+        Future<void> rebuildPreferences(StackPhone phone) async {
+          final client = await phone.preferencesClient;
+          await phone.host!.projector.project(await client.rebuildFromOpLog());
+        }
+
+        Future<String?> snoozedUntil(StackPhone phone) =>
+            phone.domain.userPreferencesDao.get(_userId, snooze);
+
+        test('is kept under a cleared snooze, which stays cleared', () async {
+          final phone = await enrolledPhoneWithBothWorkspaces();
+          await setSnooze(phone, at18);
+          await importSnooze(phone);
+          await setSnooze(phone, null);
+          final before = await mergeStateOf(phone, 'user_preferences');
+
+          await rebuildPreferences(phone);
+
+          expect(await mergeStateOf(phone, 'user_preferences'), before);
+          expect(await snoozedUntil(phone), isNull);
+        });
+
+        test('is left out when every op naming the key is refused', () async {
+          final phone = await enrolledPhoneWithBothWorkspaces();
+          await setSnooze(phone, at18);
+          await importSnooze(phone);
+          await setSnooze(phone, null);
+          final preferences = (await phone.preferencesClient).workspaceId;
+          await (phone.syncStore.update(phone.syncStore.opLog)
+                ..where((row) => row.workspaceId.equals(preferences)))
+              .write(OpLogCompanion(
+            refusedReason: Value(SyncRejectionReason.hlcInTheFuture.code),
+            appliedAt: const Value(null),
+          ));
+
+          await rebuildPreferences(phone);
+          final rebuilt = await mergeStateOf(phone, 'user_preferences');
+
+          expect(rebuilt.join(), isNot(contains(snooze)));
+          expect(rebuilt.join(), isNot(contains('2027-06-01T20')));
+          expect(await snoozedUntil(phone), isNull);
+          await rebuildPreferences(phone);
+          expect(await mergeStateOf(phone, 'user_preferences'), rebuilt);
+        });
+      });
     });
   });
 

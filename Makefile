@@ -42,7 +42,7 @@ IOS_DEVICE ?= iPhone 15
 WEB_DEVICE ?=
 WEB_PORT   ?= 8787
 
-.PHONY: help setup backend backend-down macos-release \
+.PHONY: help setup backend backend-down macos-release windows-release \
         android seeker web macos iphone ios windows linux \
         emulator-android emulator-ios \
         detect-chromium \
@@ -186,8 +186,11 @@ macos-release: setup ## Run the macOS release build, against the live server
 linux: setup ## Run app as a Linux desktop build
 	cd $(APP_DIR) && flutter run -d linux
 
-windows: setup ## Run app as a Windows desktop build
+windows: setup ## Run app as a Windows desktop build, against a server on localhost
 	cd $(APP_DIR) && flutter run -d windows
+
+windows-release: setup ## Run the Windows release build, against the live server
+	cd $(APP_DIR) && flutter run -d windows --release
 
 # -----------------------------------------------------------------------------
 # Housekeeping

@@ -340,13 +340,12 @@ void main() {
           .unassignTag(_outcomeA, _tagId, reassertAt: linkClock);
     });
 
-    final changes = await host.changesStampedByDevice();
+    final changes = await host.changesStampedBy(host.deviceNodeId);
     final removals =
         changes.where((change) => change.tombstone != null).toList();
     expect(removals, hasLength(1),
         reason: 'the removal is about the link, and the link is the device\'s '
-            'own state: the rebuild from the op log and the upload both look '
-            'for the device node id');
+            'own state: the upload looks for the device node id');
     final tombstone = removals.single.tombstone!;
     expect(tombstone.wallMs, linkClock.wallMs);
     expect(tombstone.counter, linkClock.counter);
@@ -412,8 +411,8 @@ void main() {
             'clock, so no member id lifts the link over it');
   });
 
-  test('a removal handed back for a link another member wrote is carried '
-      'across a rebuild', () async {
+  test('a removal handed back for a link another member wrote is held for '
+      'a rebuild', () async {
     final device = await openDeviceSignedInAs(_memberIdHex);
     final host = device.host!;
 
@@ -461,7 +460,7 @@ void main() {
       reason: 'the removal keeps the clock it is about, whole',
     );
 
-    final carried = await host.changesStampedByDevice();
+    final carried = await host.changesStampedBy(host.deviceNodeId);
     expect(
       carried
           .where((change) => change.entityId == todoTagIdFor(_outcomeA, _tagId)),
@@ -471,17 +470,16 @@ void main() {
           'device\'s own node id',
     );
 
-    final removals = await host.reassertedRemovalChanges();
+    final held = await host.allMergeState();
     expect(
       [
-        for (final change in removals)
+        for (final change in held)
           if (change.entityId == todoTagIdFor(_outcomeA, _tagId))
             change.tombstone
       ],
       [linkClock],
-      reason: 'no op carries this removal, so a rebuild that wipes the merge '
-          'state would bring the link back: the removal is carried across '
-          'instead',
+      reason: 'no op carries this removal, so a rebuild keeps it only from '
+          'what merge state held',
     );
   });
 

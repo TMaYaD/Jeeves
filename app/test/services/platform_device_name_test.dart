@@ -1,6 +1,9 @@
 @TestOn('!browser')
 library;
 
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/services/platform_device_name.dart';
@@ -18,9 +21,10 @@ void main() {
   final TestDefaultBinaryMessenger messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  tearDown(
-    () => messenger.setMockMethodCallHandler(native.deviceNameChannel, null),
-  );
+  tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    messenger.setMockMethodCallHandler(native.deviceNameChannel, null);
+  });
 
   group('readPlatformDeviceName', () {
     test('returns the platform answer, trimmed', () async {
@@ -53,6 +57,20 @@ void main() {
       });
 
       expect(await readPlatformDeviceName(), isNull);
+    });
+  });
+
+  group('readPlatformDeviceName on Windows', () {
+    test("is the computer's name, without asking the channel", () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(native.deviceNameChannel, (call) async {
+        calls.add(call);
+        return 'a name from the channel';
+      });
+
+      expect(await readPlatformDeviceName(), Platform.localHostname.trim());
+      expect(calls, isEmpty);
     });
   });
 
