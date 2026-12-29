@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/daos/habit_dao.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/screens/focus_screen.dart';
@@ -29,6 +30,10 @@ import '../test_helpers.dart';
 
 const _userId = 'local';
 const _question = 'Did you work on anything else today?';
+
+/// The app's clock in these journeys, which the seeds, the Habit's days and
+/// the session share.
+final _now = DateTime(2026, 11, 23, 12);
 
 Widget _app(GtdDatabase db) {
   final router = GoRouter(
@@ -54,6 +59,7 @@ Widget _app(GtdDatabase db) {
   return ProviderScope(
     overrides: [
       databaseProvider.overrideWithValue(db),
+      clockProvider.overrideWithValue(() => _now),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
       nowTimelineExtrasProvider.overrideWithValue(const NowTimelineExtras()),
     ],
@@ -72,7 +78,7 @@ void main() {
   Future<void> stage({required bool habitDone}) async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
-    final now = DateTime.now();
+    final now = _now;
     await db.into(db.todos).insert(TodosCompanion(
           id: const Value('plan'),
           title: const Value('Outcome plan'),
@@ -83,7 +89,8 @@ void main() {
         ));
     await seedCurrentAction(db,
         outcomeId: 'plan', text: 'work on plan', userId: _userId);
-    await db.focusSessionDao.openSession(userId: _userId, taskIds: ['plan']);
+    await db.focusSessionDao
+        .openSession(userId: _userId, taskIds: ['plan'], now: now);
     await DaoClarificationService(db).completeOutcome('plan');
     habitId = await db.habitDao.createHabit(
       userId: _userId,

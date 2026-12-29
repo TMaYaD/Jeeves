@@ -33,6 +33,7 @@ import '../../database/gtd_database.dart';
 import '../collection_codecs.dart'
     show
         capturesCollection,
+        collectionCodecs,
         tagsCollection,
         todoTagsCollection,
         userPreferencesCollection,
@@ -556,10 +557,11 @@ class SyncHostService implements SyncHost, OutboxDrainer {
   /// The entity's merged state, with the tombstone the host's own rule makes
   /// **effective**.
   ///
-  /// The rule is the merge core's, and the SQL in `merge_state.dart` reads it
-  /// the same way: a field whose clock is newer than the tombstone is live and
-  /// revives the entity. So an entity that was deleted and then written again
-  /// is live again, and its tombstone is history rather than visibility.
+  /// A field whose clock is newer than the tombstone is live, but the entity
+  /// comes back only when those fields can build a whole row
+  /// ([CollectionCodec.requiredColumns]), as the projector reads it. A
+  /// collection with no codec has no row, so any newer field revives it. A
+  /// revived entity's tombstone is history rather than visibility.
   ///
   /// The fields are every field the host holds, live or not: a deleted
   /// entity's hidden values are what a plugin needs to preserve what the
@@ -570,8 +572,12 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     ({Map<String, ClockedValue> fields, Hlc? tombstone}) state,
   ) {
     final tombstone = state.tombstone;
-    final revived = tombstone != null &&
-        state.fields.values.any((field) => field.hlc > tombstone);
+    final newerFields = [
+      for (final field in state.fields.entries)
+        if (tombstone != null && field.value.hlc > tombstone) field.key,
+    ];
+    final revived = newerFields.isNotEmpty &&
+        (collectionCodecs[collection]?.canBuildRowFrom(newerFields) ?? true);
     return Change(
       collection: collection,
       entityId: entityId,

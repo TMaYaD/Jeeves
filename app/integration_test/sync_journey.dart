@@ -202,7 +202,7 @@ Future<void> _online(WidgetTester tester) async {
   await waitFor(
     tester,
     find.text(otherDeviceCapture),
-    timeout: const Duration(minutes: 20),
+    timeout: const Duration(minutes: 5),
   );
 }
 

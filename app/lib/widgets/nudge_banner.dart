@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/ritual.dart';
+import '../providers/clock_provider.dart';
 import '../providers/focus_session_provider.dart'
     show focusModeProvider, liveFocusOutcomeIdProvider;
 import '../providers/focus_session_planning_settings_provider.dart';
@@ -143,6 +144,7 @@ class NudgeSurfaceContent {
 }
 
 NudgeSurfaceContent nudgeSurfaceContent(WidgetRef ref, NudgeSurfaceHead head) {
+  final now = ref.watch(clockProvider)();
   switch (head) {
     case LiveFocusHead(:final outcomeId):
       final skin = _liveFocusSkin;
@@ -172,7 +174,7 @@ NudgeSurfaceContent nudgeSurfaceContent(WidgetRef ref, NudgeSurfaceHead head) {
     case InboxTooFullHead():
       final pair = _inboxTooFullPair(
         count: ref.watch(unprocessedCaptureCountProvider),
-        seed: _dailySeed(DateTime.now()),
+        seed: _dailySeed(now),
       );
       final skin = _inboxTooFullSkin;
       return NudgeSurfaceContent(
@@ -197,14 +199,14 @@ NudgeSurfaceContent nudgeSurfaceContent(WidgetRef ref, NudgeSurfaceHead head) {
       final _Quip quip;
       if (ritual == RitualId.weeklyReview) {
         quip = _weeklyReviewQuip(
-          now: DateTime.now(),
+          now: now,
           unfinished: ref.watch(unfinishedReviewTriggerProvider).isFiring,
           daysLate: ref.watch(weeklyReviewDaysLateProvider),
         );
       } else if (ref.watch(unfinishedCeremonyTriggerProvider(ritual)).isFiring) {
         quip = _unfinishedCeremonyQuip(ritual);
       } else {
-        quip = skin.quipForToday();
+        quip = skin.quipForToday(now);
       }
       return NudgeSurfaceContent(
         title: quip.title,
@@ -356,8 +358,8 @@ class _Skin {
   final double pulseToScale;
   final bool pulses;
 
-  _Quip quipForToday() =>
-      quips[(_dailySeed(DateTime.now()) + quipSeedOffset) % quips.length];
+  _Quip quipForToday(DateTime now) =>
+      quips[(_dailySeed(now) + quipSeedOffset) % quips.length];
 }
 
 final _skins = <RitualId, _Skin>{

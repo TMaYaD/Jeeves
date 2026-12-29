@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart';
 import '../models/outcome_priority.dart';
 import '../models/timeboxed.dart';
+import '../providers/clock_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'meta_chip.dart';
 import 'outcome_attribute_editors.dart';
@@ -274,7 +275,11 @@ class BoundOutcomeAttributeStrip extends ConsumerWidget {
         // The notifier is read before the picker opens: the sheet it opens
         // must keep writing to the Outcome it displays.
         final notifier = ref.read(taskDetailNotifierProvider(outcome.id));
-        final picked = await pickOutcomeDueDate(context, outcome.dueDate);
+        final picked = await pickOutcomeDueDate(
+          context,
+          outcome.dueDate,
+          now: ref.read(clockProvider)(),
+        );
         if (picked != null) {
           unawaited(notifier.setDueDate(picked));
         }

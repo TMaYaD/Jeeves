@@ -166,9 +166,23 @@ class DomainProjector {
           if (awaitingMerge.contains(entity)) continue;
           final view = registry.register(entity.collection);
           final live = await view.readEntity(entity.entityId);
-          final row = live == null || live.isEmpty
-              ? await _clearedSnooze(entity, view)
-              : live;
+          // A deleted entity whose newer fields cannot build a row is still
+          // deleted: a device that holds the old row must drop it (#1584).
+          // The columns are checked first, so the extra read is rare.
+          final deleted = live == null ||
+              live.isEmpty ||
+              (!codec.canBuildRowFrom(live.keys) &&
+                  await view.hasTombstone(entity.entityId));
+          // A late edit to a retired id neither clears nor removes the row its
+          // successor now holds on the same pair.
+          if (deleted &&
+              live != null &&
+              live.isNotEmpty &&
+              await _heldBySuccessor(
+                  codec, entity.entityId, view, awaitingMerge)) {
+            continue;
+          }
+          final row = deleted ? await _clearedSnooze(entity, view) : live;
           final changed = row == null
               ? await _delete(codec, entity.entityId, view)
               : await _upsert(codec, entity.entityId, row);
@@ -287,11 +301,10 @@ class DomainProjector {
     String entityId,
     Map<String, Object?> live,
   ) async {
-    for (final required in codec.requiredColumns) {
-      // Held back, not errored: reduced state converges, so the row lands on a
-      // later pass once its remaining fields arrive.
-      if (!live.containsKey(required)) return false;
-    }
+    // Held back, not errored: reduced state converges, so the row lands on a
+    // later pass once its remaining fields arrive. Only an entity with no
+    // deletion on record gets this far without them.
+    if (!codec.canBuildRowFrom(live.keys)) return false;
     final values = <String, Variable<Object>>{'id': Variable<String>(entityId)};
     for (final entry in codec.columns.entries) {
       if (!live.containsKey(entry.key)) continue;
@@ -356,6 +369,33 @@ class DomainProjector {
       variables: identity.variables,
     );
     return true;
+  }
+
+  /// Whether the row on [entityId]'s pair is now a different entity's, one that
+  /// can still build it or is in [awaitingMerge]: a retired id and its
+  /// successor share a pair.
+  Future<bool> _heldBySuccessor(
+    CollectionCodec codec,
+    String entityId,
+    CollectionView view,
+    Set<AffectedEntity> awaitingMerge,
+  ) async {
+    if (codec.identifiedById) return false;
+    final identity = _identity(
+        codec, entityId, await view.readEntityIncludingHidden(entityId));
+    if (identity == null) return false;
+    final row = await domain.customSelect(
+      'SELECT "id" FROM "${codec.table}" WHERE ${identity.sql} LIMIT 1',
+      variables: identity.variables,
+    ).getSingleOrNull();
+    final rowId = row?.readNullable<String>('id');
+    if (rowId == null || rowId == entityId) return false;
+    if (awaitingMerge.contains(
+        (collection: codec.collection, entityId: rowId))) {
+      return true;
+    }
+    final fields = await view.readEntity(rowId);
+    return fields != null && codec.canBuildRowFrom(fields.keys);
   }
 
   static ({String sql, List<Variable<Object>> variables}) _byRowId(String entityId) =>

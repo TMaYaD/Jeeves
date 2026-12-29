@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/screens/common/gtd_list_screen.dart';
@@ -30,6 +31,9 @@ Future<void> _settle(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 150));
   }
 }
+
+/// The app's clock, and the day the Follow-up is seeded as due.
+final _now = DateTime(2026, 11, 23, 12);
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -58,7 +62,7 @@ void main() {
     );
     await db.actionDao.setTimeContext(
       'action-o1',
-      TimeContext.create(fromDate: DateTime.now())!,
+      TimeContext.create(fromDate: _now)!,
     );
     // Zoe's tag and link come first, so the order the rows arrive in reads
     // "Zoe, Adam". The shared widget has to correct that to alphabetical.
@@ -96,7 +100,10 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => _now),
+        ],
         child: MaterialApp.router(routerConfig: router),
       ),
     );
@@ -135,7 +142,10 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => _now),
+        ],
         child: const MaterialApp(home: Scaffold(body: PlanSummaryStep())),
       ),
     );

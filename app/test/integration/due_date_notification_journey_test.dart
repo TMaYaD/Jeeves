@@ -625,10 +625,13 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final ownDb = GtdDatabase(NativeDatabase.memory());
       final ownOs = FakeOsNotifications()..deviceZone = 'Asia/Kolkata';
+      // The reconciler's clock, and what the due date and the Vacation count
+      // from.
+      final today = DateTime(2026, 11, 23, 12);
       final container = ProviderContainer(overrides: [
         databaseProvider.overrideWithValue(ownDb),
         notificationServiceProvider.overrideWithValue(ownOs),
-        clockProvider.overrideWithValue(DateTime.now),
+        clockProvider.overrideWithValue(() => today),
       ]);
       addTearDown(() async {
         container.dispose();
@@ -636,7 +639,6 @@ void main() {
       });
       await container.read(syncedPreferencesProvider.future);
 
-      final today = DateTime.now();
       await ownDb.todoDao.insertOutcome(
         id: 'p',
         title: 'Title p',

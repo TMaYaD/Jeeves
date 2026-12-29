@@ -119,6 +119,37 @@ void main() {
     expect(await rebuilt.select(rebuilt.todos).get(), isEmpty);
   });
 
+  test('a row left by a deletion and a later edit is removed', () async {
+    final device = await SimDevice.create(
+      label: 'A',
+      userId: _userId,
+      server: server,
+      clock: clock,
+    );
+    addTearDown(device.close);
+    const outcome = '7d6152f8-9eaf-4023-b134-5e6f708192a3';
+    await device.domain.todoDao.insertOutcome(
+      id: outcome,
+      title: 'Left behind',
+      userId: _userId,
+      now: device.clock.asDateTime,
+    );
+    // A store that holds the row as it was before the deletion.
+    final stale = freshDomainStore();
+    await rebuildDomainFromOpLog(sync: device.database, domain: stale);
+    expect(await stale.select(stale.todos).get(), hasLength(1));
+
+    clock.advance(1000);
+    await device.domain.todoDao.deleteOutcome(outcome);
+    clock.advance(1000);
+    await device.domain.todoDao.updateFields(outcome,
+        notes: 'written after the deletion', now: device.clock.asDateTime);
+
+    await rebuildDomainFromOpLog(sync: device.database, domain: stale);
+
+    expect(await stale.select(stale.todos).get(), isEmpty);
+  });
+
   test('running the rebuild twice produces the same store', () async {
     final device = await SimDevice.create(
       label: 'A',

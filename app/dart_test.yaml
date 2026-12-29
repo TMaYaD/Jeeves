@@ -19,6 +19,9 @@
 # When a test genuinely outgrows this, make it do less work — see
 # docs/TESTING.md for the two that were fixed that way.
 #
+# The on-device desktop tests have their own single budget, `desktopTestBudget`
+# in `integration_test/desktop_app.dart`.
+#
 # `flutter_test_config.dart` hands this budget to the binding, because
 # `testWidgets` would otherwise carry Flutter's own ten-minute default and an
 # explicit test-level timeout beats this file.

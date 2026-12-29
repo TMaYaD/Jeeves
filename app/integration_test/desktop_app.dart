@@ -74,32 +74,40 @@ const capture = firstCapture;
 const clarifiedCapture = firstClarifiedCapture;
 const outcome = firstOutcome;
 
+/// The time budget of every on-device desktop test, Mac and Windows. These
+/// drive the real app at the pace of the operating system and a server, so the
+/// suite's 60 seconds (`dart_test.yaml`) does not fit them. It is one number
+/// for all of them: a test that outgrows it should do less work.
+const Duration desktopTestBudget = Duration(minutes: 10);
+
+/// The one way to declare an on-device desktop test.
+void testOnDesktop(
+  String description,
+  Future<void> Function(WidgetTester tester) body,
+) {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(description, body, timeout: const Timeout(desktopTestBudget));
+}
+
 /// A test over the real app. It starts the app before [body] runs, and runs
 /// [beforeStart] before that.
 void testDesktopApp(
   String description,
   Future<void> Function(WidgetTester tester) body, {
   Future<void> Function()? beforeStart,
-  // The suite's 60 seconds is for headless tests.
-  Duration timeout = const Duration(minutes: 5),
 }) {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets(
-    description,
-    (tester) async {
-      requireDisposableStore();
-      // This binding leaves the keyboard to the platform, and no one is
-      // typing on the runner.
-      tester.binding.testTextInput.register();
-      await beforeStart?.call();
-      if (defaultTargetPlatform == TargetPlatform.macOS) {
-        await allowProvisionalNotifications();
-      }
-      await app.main();
-      await body(tester);
-    },
-    timeout: Timeout(timeout),
-  );
+  testOnDesktop(description, (tester) async {
+    requireDisposableStore();
+    // This binding leaves the keyboard to the platform, and no one is
+    // typing on the runner.
+    tester.binding.testTextInput.register();
+    await beforeStart?.call();
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      await allowProvisionalNotifications();
+    }
+    await app.main();
+    await body(tester);
+  });
 }
 
 /// Lets the app work and draw for [duration]. `pumpAndSettle` cannot be used:
