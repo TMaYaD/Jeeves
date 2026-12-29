@@ -693,6 +693,47 @@ void main() {
           isNull);
     });
 
+    testWidgets('clearing differing dates keeps a named time window',
+        (tester) async {
+      await db.into(db.timeWindows).insert(TimeWindowsCompanion(
+            id: const Value('always'),
+            userId: const Value('local'),
+            name: const Value('Any time'),
+            hours: Value(jsonEncode([
+              for (var day = 1; day <= 7; day++)
+                {'day': day, 'start': '00:00', 'end': '23:59'},
+            ])),
+            createdAt: Value(DateTime.utc(2026, 7, 1)),
+          ));
+      await seedWait('o1', sooner);
+      await seedWait('o2', null);
+      await seedCurrentAction(db, outcomeId: 'o2', text: 'o2', userId: 'local');
+      await db.actionDao.setTimeWindow('action-o2', 'always');
+      await openSheet(tester, ['o1', 'o2']);
+
+      expect(onFollowUpRow('Follow-up dates differ'), findsOneWidget);
+      expect(
+          find.text('Setting a follow-up date replaces the time window '
+              'on 1 of the selected Outcomes.'),
+          findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await _settle(tester);
+      await confirmWithSam(tester);
+
+      expect(await followUpOf(tester, 'o1'), isNull);
+      final windowed =
+          await _real(tester, () => db.actionDao.getCurrentAction('o2'));
+      expect(windowed!.timeWindowId, 'always');
+      expect(windowed.timeContext, isNull);
+      expect(find.text('2 selected'), findsNothing);
+
+      // A window still on a row keeps a boundary timer armed.
+      await tester.pumpWidget(const SizedBox());
+      appContainer.dispose();
+      await _settle(tester);
+    });
+
     testWidgets('a date changed while the sheet is open refuses the clear',
         (tester) async {
       await seedWait('o1', sooner);
