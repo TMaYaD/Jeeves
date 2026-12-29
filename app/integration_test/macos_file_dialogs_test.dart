@@ -218,7 +218,5 @@ void main() {
       await _importThrough(tester, dialogs, 6, 'jeeves-export-');
       await expectImportedOnce(tester);
     },
-    // Six dialogs, each waiting for the script.
-    timeout: const Duration(minutes: 10),
   );
 }
