@@ -68,8 +68,9 @@ class WindowsToastPayloadRecord {
   Future<void> load() async {
     final preferences = await SharedPreferences.getInstance();
     _payloads.clear();
-    final stored = preferences.getString(_preferencesKey);
-    if (stored == null) return;
+    // Not `getString`, which throws for a value of another type.
+    final stored = preferences.get(_preferencesKey);
+    if (stored is! String) return;
     try {
       final entries = jsonDecode(stored) as Map<String, dynamic>;
       _payloads.addAll({

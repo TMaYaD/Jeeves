@@ -6,6 +6,8 @@
 // Platform-specific deep OS integration (Siri, Android App Actions) is
 // handled via platform channels in android/ and ios/.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -115,6 +117,10 @@ class NotificationService {
 
   /// Whether the Windows plugin started. Every call to it throws otherwise.
   bool _toastsAvailable = false;
+
+  /// Ends when the latest change to the Windows toasts has; null when none is
+  /// under way. See [_changeToasts].
+  Future<void>? _toastChange;
 
   /// Registers the plugin's callbacks.
   ///
@@ -326,22 +332,42 @@ class NotificationService {
           androidScheduleMode: androidScheduleMode,
         );
     if (!windowsToastNotifications) return schedule();
-    final previous = _toastPayloads.payloadOf(id);
-    // Recorded first: a toast is never held without its record.
-    await _toastPayloads.put(id, payload);
+    await _changeToasts(() async {
+      final previous = _toastPayloads.payloadOf(id);
+      // Recorded first: a toast is never held without its record.
+      await _toastPayloads.put(id, payload);
+      try {
+        await schedule();
+      } catch (_) {
+        await _toastPayloads.put(id, previous);
+        rethrow;
+      }
+    });
+  }
+
+  /// Runs [change], a change to a Windows toast and its record, after those
+  /// asked for before it have finished. One that overlapped another could leave
+  /// a toast without its record, or with an older one.
+  Future<void> _changeToasts(Future<void> Function() change) async {
+    final before = _toastChange;
+    final done = Completer<void>();
+    _toastChange = done.future;
     try {
-      await schedule();
-    } catch (_) {
-      await _toastPayloads.put(id, previous);
-      rethrow;
+      if (before != null) await before;
+      await change();
+    } finally {
+      done.complete();
+      if (identical(_toastChange, done.future)) _toastChange = null;
     }
   }
 
   Future<void> _cancel(int id) async {
     if (!windowsToastNotifications) return _plugin.cancel(id: id);
     if (!_toastsAvailable) return;
-    await _plugin.cancel(id: id);
-    await _toastPayloads.remove(id);
+    await _changeToasts(() async {
+      await _plugin.cancel(id: id);
+      await _toastPayloads.remove(id);
+    });
   }
 
   Future<List<PendingNotificationRequest>> _pendingRequests() async {
@@ -743,8 +769,10 @@ class NotificationService {
   Future<void> cancelAll() async {
     if (!windowsToastNotifications) return _plugin.cancelAll();
     if (!_toastsAvailable) return;
-    await _plugin.cancelAll();
-    await _toastPayloads.clear();
+    await _changeToasts(() async {
+      await _plugin.cancelAll();
+      await _toastPayloads.clear();
+    });
   }
 
   // ---------------------------------------------------------------------------

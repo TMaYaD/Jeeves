@@ -168,6 +168,88 @@ void main() {
       // At start-up there is no earlier zone to keep.
       await expectLater(start(), completes);
     });
+
+    test('a record of another type does not stop the app', () async {
+      SharedPreferences.setMockInitialValues({'windows_toast_payloads': 7});
+
+      await expectLater(start(), completes);
+
+      await service.scheduleReminder(
+          id: 700,
+          title: 'Due',
+          body: 'body',
+          scheduledAt: tomorrow,
+          payload: duePayload);
+      expect((await service.dueDateNotificationsOnDevice()).pending, {700});
+    });
+  });
+
+  // Each call is started before the one before it has finished, as the Snooze
+  // handler and the Nudge scheduler do with a Ritual's one snooze toast.
+  group('overlapping calls', () {
+    Future<void> schedule(String payload, {DateTime? at}) =>
+        service.scheduleReminder(
+            id: 700,
+            title: 'Due',
+            body: 'body',
+            scheduledAt: at ?? tomorrow,
+            payload: payload);
+
+    /// Every toast still held is recorded with [payload], also after a restart.
+    Future<void> expectHeld(String payload) async {
+      expect(center.scheduled.keys, [700]);
+      expect(center.scheduled[700]!.payload, payload);
+      await start();
+      expect(center.scheduled.keys, [700], reason: 'discarded at restart');
+      final record = WindowsToastPayloadRecord();
+      await record.load();
+      expect(record.payloadOf(700), payload);
+    }
+
+    Future<void> expectNothing() async {
+      expect(center.scheduled, isEmpty);
+      final record = WindowsToastPayloadRecord();
+      await record.load();
+      expect(record.payloadOf(700), isNull);
+    }
+
+    test('a cancel after a schedule leaves nothing', () async {
+      await start();
+
+      await Future.wait(
+          [schedule(duePayload), service.cancelReminder(700)]);
+
+      await expectNothing();
+    });
+
+    test('a schedule after a cancel keeps its payload', () async {
+      await start();
+      await schedule(duePayload);
+
+      await Future.wait(
+          [service.cancelReminder(700), schedule(followUpPayload)]);
+
+      await expectHeld(followUpPayload);
+    });
+
+    test('a cancel of everything after a schedule leaves nothing', () async {
+      await start();
+
+      await Future.wait([schedule(duePayload), service.cancelAll()]);
+
+      await expectNothing();
+    });
+
+    test('a failed replacement does not undo a later one', () async {
+      await start();
+      await schedule(duePayload);
+
+      final failed = expectLater(
+          schedule('unused', at: DateTime(2000)), throwsArgumentError);
+      await Future.wait([failed, schedule(followUpPayload)]);
+
+      await expectHeld(followUpPayload);
+    });
   });
 
   group('toasts', () {

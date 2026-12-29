@@ -94,14 +94,22 @@ void main() {
   });
 
   test('a record that cannot be read is empty', () async {
-    for (final stored in ['not json', '[1]', '{"one":"a"}', '{"1":2}']) {
+    for (final stored in <Object>[
+      'not json',
+      '[1]',
+      '{"one":"a"}',
+      '{"1":2}',
+      7,
+      true,
+      ['a'],
+    ]) {
       SharedPreferences.setMockInitialValues(
           {'windows_toast_payloads': stored});
       final record = WindowsToastPayloadRecord();
 
       await record.load();
 
-      expect(record.payloadOf(1), isNull, reason: stored);
+      expect(record.payloadOf(1), isNull, reason: '$stored');
     }
   });
 

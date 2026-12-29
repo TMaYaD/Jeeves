@@ -7,6 +7,7 @@
 library;
 
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/services/due_date_notifications.dart';
@@ -83,13 +84,26 @@ void main() {
       timeout: const Duration(seconds: 60),
     );
 
+    // Asked of Windows itself. The service recognises a toast by its record,
+    // which cancelling removes, so it would miss one Windows had kept.
+    final plugin = FlutterLocalNotificationsPlugin();
+    Future<Set<int?>> scheduledIds() async => {
+      for (final request in await plugin.pendingNotificationRequests())
+        request.id,
+    };
+    Future<Set<int?>> shownIds() async => {
+      for (final shown in await plugin.getActiveNotifications()) shown.id,
+    };
+    expect(await shownIds(), contains(dueId));
+    expect(await scheduledIds(), contains(_ritualNotificationId));
+
     await service.cancelReminder(dueId);
     await service.cancelReminder(_ritualNotificationId);
-    await waitUntil(() async {
-      final due = await service.dueDateNotificationsOnDevice();
-      return !due.delivered.contains(dueId) &&
-          !due.pending.contains(dueId) &&
-          !(await pendingRituals()).contains(_ritualNotificationId);
-    }, reason: 'a cancelled toast is still there');
+    await waitUntil(
+      () async =>
+          !(await shownIds()).contains(dueId) &&
+          !(await scheduledIds()).contains(_ritualNotificationId),
+      reason: 'a cancelled toast is still there',
+    );
   });
 }
