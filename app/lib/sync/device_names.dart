@@ -28,9 +28,12 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../database/gtd_database.dart';
+import 'device_name_text.dart';
 import 'hlc.dart';
 import 'host/hosted_capture.dart';
 import 'sync_client.dart';
+
+export 'device_name_text.dart';
 
 /// The preference key holding the name of the device with [nodeId].
 ///
@@ -51,35 +54,6 @@ String deviceNameKey(String nodeId) {
     );
   }
   return 'device_name.$hex';
-}
-
-/// The longest a device name may be, in Unicode code points.
-const int maxDeviceNameLength = 40;
-
-/// Control characters and whitespace, in runs: they become one space.
-final RegExp _deviceNameWhitespace = RegExp(r'[\x00-\x1F\x7F\s]+');
-
-/// Normalises [raw] into a device name, or `null` when there is no name.
-///
-/// A stored value is untrusted input — it may have been written by another
-/// device — so this runs on read as well as on write: control characters and
-/// runs of whitespace collapse to one space, the result is trimmed, and it is
-/// cut to [maxDeviceNameLength] code points.
-///
-/// The cut is by **code point**, not by UTF-16 code unit: cutting in the
-/// middle of a surrogate pair would leave half a character in the name, which
-/// no peer could render.
-///
-/// Anything that is not a string, and any string that is empty once
-/// normalised, is `null`. "No name" is the whole answer, and every caller
-/// phrases it in its own words.
-String? normaliseDeviceName(Object? raw) {
-  if (raw is! String) return null;
-  final collapsed = raw.replaceAll(_deviceNameWhitespace, ' ').trim();
-  if (collapsed.isEmpty) return null;
-  final runes = collapsed.runes;
-  if (runes.length <= maxDeviceNameLength) return collapsed;
-  return String.fromCharCodes(runes.take(maxDeviceNameLength));
 }
 
 /// Reads and writes the names this device gives itself, and resolves the names

@@ -53,8 +53,17 @@ make macos          # either: debug build, against a server on localhost
 make macos-release  # or: release build, against the live server
 ```
 
-On Windows, run `make windows` from Git Bash at the repository root. See
-[what it needs](../README.md#running-on-windows).
+On Windows, from Git Bash at the repository root, run **one** of the two commands
+below. Both use one data folder and one set of credentials, so do not mix them.
+See [what it needs](../README.md#running-on-windows).
+
+```bash
+make windows          # either: debug build, against a server on localhost
+make windows-release  # or: release build, against the live server
+```
+
+On Linux, run `make linux` from the repository root. See
+[what it needs](../README.md#running-on-linux).
 
 ## Architecture
 

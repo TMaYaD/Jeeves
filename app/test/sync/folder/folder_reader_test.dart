@@ -217,6 +217,24 @@ void main() {
       expect((await rig.openAlarms()).map((a) => a.kind), [IntegrityAlarmKind.signatureInvalid.code]);
     });
 
+    test('an alarm names a stored peer as one line of plain text', () async {
+      final rig = await FilesRig.open();
+      await rig.write([rig.change(1)]);
+      final other = await EnvelopeSigner.fromSeed(Uint8List(32)..fillRange(0, 32, 77));
+      await (rig.readerDatabase.update(rig.readerDatabase.folderPeers)).write(
+          FolderPeersCompanion(
+              deviceLabel: const Value('Kitchen\n\u{202E}tablet'),
+              signPublicKey: Value(other.signPublicKey)));
+
+      await rig.scan();
+      final detail = (await rig.openAlarms()).single.detail;
+      expect(detail, contains("Kitchen tablet's files"));
+      expect(detail, isNot(contains('\n')));
+      expect(detail, isNot(contains('\u{202E}')));
+      expect((await rig.peer()).deviceLabel, 'Kitchen\n\u{202E}tablet',
+          reason: 'cleaned when read, not rewritten');
+    });
+
     test('a record that does not chain from the head raises its chain alarm', () async {
       final rig = await FilesRig.open();
       await rig.write([rig.change(1), rig.change(2, entity: 1), rig.change(3, entity: 2)]);

@@ -101,7 +101,8 @@ class TimeWindowBoundaryTick extends Notifier<int> {
 /// Re-arms the time boundary when the app comes back to the foreground.
 ///
 /// A phone can change its time zone while Jeeves is in the background, and a
-/// Time context, a named window and a Vacation's silence are all wall-clock:
+/// Time context, a named window and a Vacation's silence and days are all
+/// wall-clock:
 /// the flip that mattered may have happened while the app was away. Their
 /// boundary ticks are armed against the clock as it was when they were built,
 /// so a resume invalidates them and the flip applies.
@@ -113,6 +114,7 @@ final timeBoundaryResumeProvider = Provider<int>((ref) {
     ref.invalidate(timeContextBoundaryTickProvider);
     ref.invalidate(timeWindowBoundaryTickProvider);
     ref.invalidate(vacationSilencesProvider);
+    ref.invalidate(vacationDaySpansProvider);
   });
   WidgetsBinding.instance.addObserver(observer);
   ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));

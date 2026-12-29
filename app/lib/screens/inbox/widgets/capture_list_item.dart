@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../database/gtd_database.dart';
+import '../../../providers/clock_provider.dart';
 import '../../../widgets/capture/capture_source_link.dart';
 
 /// A single row in the inbox list — one unclarified [Capture].
-class CaptureListItem extends StatelessWidget {
+class CaptureListItem extends ConsumerWidget {
   const CaptureListItem({super.key, required this.capture, this.onTap});
 
   final Capture capture;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = ref.watch(clockProvider)();
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -42,7 +45,7 @@ class CaptureListItem extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '– ${_formatTime(capture.createdAt)}',
+                    '– ${_formatTime(capture.createdAt, now)}',
                     style: const TextStyle(
                       fontSize: 14,
                       color: Color(0xFF6B7280),
@@ -61,8 +64,7 @@ class CaptureListItem extends StatelessWidget {
     );
   }
 
-  String _formatTime(DateTime createdAt) {
-    final now = DateTime.now();
+  String _formatTime(DateTime createdAt, DateTime now) {
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = today.add(const Duration(days: 1));
     final itemDate = DateTime(createdAt.year, createdAt.month, createdAt.day);

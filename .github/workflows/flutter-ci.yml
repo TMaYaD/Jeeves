@@ -12,6 +12,7 @@ on:
       - "app/**"
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
+      - "infra/ci/linux-app-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -29,6 +30,8 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-single-copy-check.sh"
+      - "infra/ci/windows-sync-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -40,6 +43,7 @@ on:
       - "app/**"
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
+      - "infra/ci/linux-app-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -57,6 +61,8 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-single-copy-check.sh"
+      - "infra/ci/windows-sync-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -89,6 +95,7 @@ jobs:
       app: ${{ steps.filter.outputs.app }}
       hook: ${{ steps.filter.outputs.hook }}
       macos: ${{ steps.filter.outputs.macos }}
+      linux: ${{ steps.filter.outputs.linux }}
       windows: ${{ steps.filter.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,11 +159,13 @@ jobs:
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
               - 'app/lib/widgets/mac_menu_bar.dart'
+              - 'app/lib/screens/app_shell.dart'
               - 'app/lib/screens/import_screen.dart'
               - 'app/lib/screens/settings/settings_screen.dart'
               - 'app/lib/services/export_service.dart'
               - 'app/test/fixtures/nirvana_small.json'
               - 'app/test/fixtures/nirvana_small.csv'
+              - 'app/lib/widgets/list_commands.dart'
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
@@ -205,6 +214,7 @@ jobs:
               - 'app/lib/sync/device_key_store.dart'
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
+              - 'app/lib/services/platform_device_name_io.dart'
               - 'app/lib/screens/import_screen.dart'
               - 'app/lib/screens/settings/settings_screen.dart'
               - 'app/lib/services/export_service.dart'
@@ -212,6 +222,47 @@ jobs:
               - 'app/lib/services/platform_helper_io.dart'
               - 'app/lib/auth/sws/wallet_signer.dart'
               - 'infra/ci/windows-app-check.ps1'
+              - 'infra/ci/windows-single-copy-check.sh'
+              - 'infra/ci/windows-sync-check.sh'
+              - 'app/test/live_server/**'
+              - 'infra/ci/sync-server.sh'
+              - 'Makefile'
+              - '.github/workflows/flutter-ci.yml'
+            # What can break the Linux app: as for the Windows app.
+            linux:
+              - 'app/linux/**'
+              - 'infra/ci/linux-app-check.sh'
+              - 'app/integration_test/**'
+              - 'app/pubspec.yaml'
+              - 'app/pubspec.lock'
+              - 'app/.fvmrc'
+              - 'app/lib/main.dart'
+              - 'app/lib/capture/**'
+              - 'app/lib/services/platform_features.dart'
+              - 'app/lib/services/notification_service.dart'
+              - 'app/lib/services/due_date_notifications.dart'
+              - 'app/lib/services/follow_up_notifications.dart'
+              - 'app/lib/services/habit_notifications.dart'
+              - 'app/lib/services/nudge_notification_scheduler.dart'
+              - 'app/lib/services/habit_notification_response.dart'
+              - 'app/lib/services/ritual_notification_response_handler.dart'
+              - 'app/lib/providers/notification_permission_provider.dart'
+              - 'app/lib/providers/location_source_provider.dart'
+              - 'app/lib/services/geofence_registrar_io.dart'
+              - 'app/lib/services/calendar/calendar_source_io.dart'
+              - 'app/lib/services/auth_service.dart'
+              - 'app/lib/database/local_store_directory.dart'
+              - 'app/lib/database/domain_store_io.dart'
+              - 'app/lib/database/store_schema_io.dart'
+              - 'app/lib/sync/sync_store_io.dart'
+              - 'app/lib/sync/device_key_store.dart'
+              - 'app/lib/sync/workspace_key_store.dart'
+              - 'app/lib/sync/pending_rotation_store.dart'
+              - 'app/lib/screens/import_screen.dart'
+              - 'app/lib/screens/settings/settings_screen.dart'
+              - 'app/lib/services/export_service.dart'
+              - 'app/lib/services/platform_helper_io.dart'
+              - 'app/lib/auth/sws/wallet_signer.dart'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -341,12 +392,12 @@ jobs:
       - name: Test zone-sensitive tests east of UTC
         env:
           TZ: Asia/Kolkata
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/integration/vacation_trust_signals_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
       # The same tests west of UTC, where a local day ends before the suite's UTC day does.
       - name: Test zone-sensitive tests west of UTC
         env:
           TZ: America/Los_Angeles
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/integration/vacation_trust_signals_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
 
   # Real-SDK coverage for the pre-commit hook's Flutter path (#678). Lives here,
   # in the Flutter workflow, rather than the fast SDK-less `Infra & hooks` job
@@ -684,7 +735,7 @@ jobs:
     if: needs.android-build-changes.outputs.windows == 'true'
     # Visual Studio 2022, the one the README names.
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -729,6 +780,105 @@ jobs:
       - name: Open and close the app with make windows
         run: ./infra/ci/windows-app-check.ps1
 
+      # Here, while the built app is still the one `make windows` built.
+      - name: Start the app twice
+        run: ./infra/ci/windows-single-copy-check.sh
+        shell: bash
+
       - name: Open the app again
         working-directory: app
         run: flutter test integration_test/windows_relaunch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # Only Windows shows where the session and keys go, and that they are not
+      # readable there.
+      - name: Store and read back the credentials
+        working-directory: app
+        run: flutter test integration_test/windows_credentials_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # The real backend, over Postgres on the runner, and two devices without a
+      # screen that sync through it.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: backend
+          enable-cache: true
+      - name: Start the server
+        run: ./infra/ci/sync-server.sh start
+        shell: bash
+
+      - name: Sync between two devices
+        working-directory: app
+        run: flutter test --tags live-server --run-skipped test/live_server/
+
+      # The real app against that server: it founds an account, works offline,
+      # joins again and signs out. A release build, and the server has to be
+      # named or it would use the live one.
+      - name: Build the app that syncs
+        working-directory: app
+        run: flutter build windows --release -t integration_test/windows_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true --dart-define=JEEVES_API_URL=http://localhost:8000
+
+      - name: Sync from the app
+        run: ./infra/ci/windows-sync-check.sh app/build/windows/x64/runner/Release/jeeves.exe
+        shell: bash
+
+  # The only place the Linux app is built and run: nobody here has a Linux
+  # machine to do it on. It takes no secrets and publishes nothing.
+  linux-app:
+    name: Linux App
+    needs: android-build-changes
+    if: needs.android-build-changes.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version-file: app/.fvmrc
+          channel: stable
+          cache: true
+
+      # The packages README.md tells a Linux developer to install.
+      - name: Install the Linux build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+
+      # The same command a developer runs on Linux.
+      - run: make setup
+
+      - name: Build the app
+        working-directory: app
+        run: flutter build linux --debug
+
+      - name: Install a display, a window manager and a session bus
+        run: sudo apt-get install -y xvfb openbox wmctrl dbus
+
+      # For the on-device tests: processes of this group reach only loopback.
+      # Never block the runner's own user, which would cut the job off from
+      # GitHub.
+      - name: Block the network for one group
+        run: |
+          timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' ||
+            { echo "::error::The runner itself cannot reach 1.1.1.1:443, so blocking it would prove nothing."; exit 1; }
+          sudo groupadd jeeves-offline
+          sudo usermod -aG jeeves-offline "$(id -un)"
+          for tables in iptables ip6tables; do
+            sudo "$tables" -I OUTPUT ! -o lo -m owner --gid-owner jeeves-offline -j REJECT
+          done
+
+      # The app over its own real store, in this order. The runner is thrown
+      # away afterwards, which is what makes its store safe to write to.
+      - name: Use the app for the first time, offline
+        working-directory: app
+        run: sg jeeves-offline -c 'dbus-run-session -- xvfb-run -a flutter test --no-pub integration_test/linux_first_launch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'
+
+      # Online: `make linux` fetches packages.
+      - name: Run make linux, then close it
+        run: dbus-run-session -- xvfb-run -a ./infra/ci/linux-app-check.sh
+
+      - name: Open the app again, offline
+        working-directory: app
+        run: sg jeeves-offline -c 'dbus-run-session -- xvfb-run -a flutter test --no-pub integration_test/linux_relaunch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'

@@ -16,6 +16,7 @@ import '../../providers/build_version_provider.dart';
 import '../../providers/calendar_timeline_provider.dart';
 import '../../providers/clarify_layout_provider.dart';
 import '../../providers/clarify_mode_provider.dart';
+import '../../providers/clock_provider.dart';
 import '../../providers/device_names_provider.dart';
 import '../../providers/dev_options_provider.dart';
 import '../../providers/focus_session_planning_settings_provider.dart';
@@ -443,11 +444,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// writes [bytes] itself, so this works the same on mobile and desktop.
   Future<void> _exportData(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    // Taken before the await: `ref` is unusable once the screen is left.
+    final clock = ref.read(clockProvider);
     try {
       final json = await ref.read(exportServiceProvider).buildJson();
       final savedUri = await FilePicker.saveFile(
         dialogTitle: 'Export data',
-        fileName: _exportFileName(),
+        fileName: _exportFileName(clock()),
         bytes: Uint8List.fromList(utf8.encode(json)),
       );
       if (savedUri != null && messenger.mounted) {
@@ -466,8 +469,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   /// A dated default name so successive exports do not clobber one another; the
   /// user can still rename it in the save dialog.
-  String _exportFileName() {
-    final now = DateTime.now();
+  String _exportFileName(DateTime now) {
     final year = now.year.toString().padLeft(4, '0');
     final month = now.month.toString().padLeft(2, '0');
     final day = now.day.toString().padLeft(2, '0');

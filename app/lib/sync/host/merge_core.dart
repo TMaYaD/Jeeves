@@ -62,17 +62,62 @@ class MergeCore {
   /// Opens its own transaction, which nests as a savepoint inside a caller's.
   Future<Set<AffectedEntity>> apply(Change change) async {
     guard(change);
+    return _merge(change, _preferenceKeyFor(change));
+  }
+
+  /// Merge back [change], saved from this store before a wipe: what of an entity
+  /// a rebuild did not write again.
+  ///
+  /// It can be a part of an entity, so a preference value can arrive without its
+  /// key, which [apply] refuses. The key the store holds then selects the
+  /// strategy. Where it holds none, the value belongs to no setting and is left
+  /// out.
+  Future<Set<AffectedEntity>> restore(Change change) async {
+    if (change.collection != userPreferencesCollection ||
+        !change.fields.containsKey(preferenceValueField) ||
+        _preferenceKeyFor(change) != null) {
+      return apply(change);
+    }
+    final heldKey = await _heldPreferenceKey(change.entityId);
+    return _merge(
+      heldKey != null
+          ? change
+          : Change(
+              collection: change.collection,
+              entityId: change.entityId,
+              fields: {...change.fields}..remove(preferenceValueField),
+              tombstone: change.tombstone,
+            ),
+      heldKey,
+    );
+  }
+
+  Future<Set<AffectedEntity>> _merge(
+    Change change,
+    String? preferenceKey,
+  ) async {
     await _db.transaction(() async {
       final tombstone = change.tombstone;
       if (tombstone != null) {
         await _applyTombstone(change, tombstone);
       }
-      final preferenceKey = _preferenceKeyFor(change);
       for (final entry in change.fields.entries) {
         await _applyField(change, entry.key, entry.value, preferenceKey);
       }
     });
     return {(collection: change.collection, entityId: change.entityId)};
+  }
+
+  Future<String?> _heldPreferenceKey(String entityId) async {
+    final row = await (_db.select(_db.reducedFields)
+          ..where((row) =>
+              row.collection.equals(userPreferencesCollection) &
+              row.entityId.equals(entityId) &
+              row.field.equals(preferenceKeyField)))
+        .getSingleOrNull();
+    if (row == null) return null;
+    final key = jsonDecode(row.valueJson);
+    return key is String ? key : null;
   }
 
   /// Insert the fields of [planned] that merge state holds **no value or clock

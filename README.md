@@ -78,6 +78,8 @@ To share text, links and images into Jeeves from other apps, switch it on in the
 open Jeeves once, then choose Share → Edit Extensions, or System Settings → General → Login
 Items & Extensions → Sharing (on macOS 12, System Preferences → Extensions → Share Menu).
 
+On any main list screen, ⌘K or `/` opens Search and ⌘N opens Capture, and the menu bar lists both (Edit → Search, File → New Capture).
+
 ## Running on Windows
 
 You need:
@@ -88,15 +90,46 @@ You need:
 - Git for Windows and GNU Make;
 - Developer Mode switched on, which Flutter needs to build plugins.
 
-From Git Bash, at the repository root:
+From Git Bash, at the repository root, run **one** of:
 
 ```sh
+make windows-release
 make windows
 ```
 
+`make windows-release` uses the live server, so it signs in to your real account.
+`make windows` is the debug build and expects a server on `localhost` (`make
+backend`). Both share one data folder and one saved sign-in, so do not switch
+between them. Only one copy of Jeeves runs at a time.
+
 The first build needs the internet. Jeeves then works offline, without an
-account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. Sign-in, reminders,
-and import and export are not supported on Windows yet.
+account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. To sync, create an
+account or sign in with email and password; an account made with a Solana wallet
+cannot sign in on Windows. Reminders, and import and export, are not supported on
+Windows yet.
+
+## Running on Linux
+
+You need these packages. On Ubuntu 24.04 (other distributions name them
+differently):
+
+```sh
+sudo apt-get install git make clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+```
+
+You also need Flutter, in the version `app/.fvmrc` names. From the repository
+root:
+
+```sh
+make linux
+```
+
+The first build needs the internet. Jeeves then works offline, without an
+account, and keeps its data in `~/.local/share/loonyb.in.jeeves`. Sign-in,
+reminders, and import and export are not supported on Linux yet.
+
+Only one copy runs at a time: close Jeeves before `make linux`, or the open
+window comes forward and the command ends.
 
 ## Testing Builds on Android
 

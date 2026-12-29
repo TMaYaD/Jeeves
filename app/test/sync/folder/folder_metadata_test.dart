@@ -63,6 +63,18 @@ void main() {
       expect(parsed.deviceLabel, 'Phone');
     });
 
+    test('the device label is read as one line of plain text', () {
+      final parsed = MemberFile.parse(
+          _json({...memberJson(), 'device_label': 'Kitchen\n\u{202E}tablet\u{2066}'}));
+      expect(parsed.deviceLabel, 'Kitchen tablet');
+    });
+
+    test('a device label with no visible name is refused', () {
+      expect(
+          () => MemberFile.parse(_json({...memberJson(), 'device_label': '\n\u{202E}'})),
+          throwsA(isA<FolderMetadataRefusal>()));
+    });
+
     test('every malformed field is refused', () {
       expect(() => MemberFile.parse(_json({...memberJson(), 'extra': true})),
           throwsA(isA<FolderMetadataRefusal>()));

@@ -157,6 +157,45 @@ void main() {
     });
   });
 
+  group('daysRun', () {
+    Vacation vacation({DateTime? endedEarlyAt}) => Vacation(
+          id: 'v',
+          firstDay: DateTime.utc(2026, 3, 11),
+          lastDay: DateTime.utc(2026, 3, 20),
+          endedEarlyAt: endedEarlyAt,
+        );
+
+    test('a full Vacation runs its first day to its last', () {
+      expect(vacation().daysRun, (
+        firstDay: DateTime.utc(2026, 3, 11),
+        lastDay: DateTime.utc(2026, 3, 20),
+      ));
+    });
+
+    test('one ended on its fourth day ran three days', () {
+      expect(
+        vacation(endedEarlyAt: DateTime(2026, 3, 14, 10).toUtc()).daysRun,
+        (
+          firstDay: DateTime.utc(2026, 3, 11),
+          lastDay: DateTime.utc(2026, 3, 13),
+        ),
+      );
+    });
+
+    test('one ended on its first day ran none', () {
+      expect(
+        vacation(endedEarlyAt: DateTime(2026, 3, 11, 10).toUtc()).daysRun,
+        isNull,
+      );
+    });
+
+    test('a day span starts and ends at local midnight', () {
+      expect(vacationDaySpans([vacation()]), [
+        (start: DateTime(2026, 3, 11), end: DateTime(2026, 3, 21)),
+      ]);
+    });
+  });
+
   group('nextAnchorOutsideSilences', () {
     const week = Duration(days: 7);
     // 1 to 14 April, quiet from 1 April 08:00 to 15 April 08:00.

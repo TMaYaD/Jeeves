@@ -71,6 +71,36 @@ void main() {
       expect(normaliseDeviceName('Pixel${_nul}8'), 'Pixel 8');
     });
 
+    test('turns every control character and separator into one space', () {
+      for (final separator in ['\u{85}', '\u{9F}', '\u{2028}', '\u{2029}']) {
+        expect(normaliseDeviceName('Pixel${separator}8'), 'Pixel 8');
+      }
+    });
+
+    test('removes text-direction characters', () {
+      const directionCharacters = [
+        '\u{61C}', '\u{200E}', '\u{200F}', //
+        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}',
+        '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}', '\u{206A}',
+        '\u{206B}', '\u{206C}', '\u{206D}', '\u{206E}', '\u{206F}',
+      ];
+      for (final character in directionCharacters) {
+        expect(normaliseDeviceName('Pix${character}el 8'), 'Pixel 8');
+      }
+      expect(normaliseDeviceName(directionCharacters.join()), isNull);
+    });
+
+    test('leaves ordinary names in any script unchanged', () {
+      for (final name in [
+        'José’s Mac',
+        'هاتف المطبخ',
+        'הטלפון של דנה',
+        '\u{1F469}\u{200D}\u{1F4BB} laptop',
+      ]) {
+        expect(normaliseDeviceName(name), name);
+      }
+    });
+
     test('cuts to 40 characters', () {
       expect(normaliseDeviceName('x' * 41), 'x' * 40);
       expect(normaliseDeviceName('x' * 40), 'x' * 40);

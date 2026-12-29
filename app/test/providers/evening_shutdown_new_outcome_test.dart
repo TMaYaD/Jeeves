@@ -67,9 +67,12 @@ void main() {
       await db.close();
     });
 
-    /// The local calendar day the open session started on — the day
+    /// The local calendar day the session started on — the day
     /// [EveningShutdownNotifier.closeAfterAllDone] is given.
-    String closingDayNow() => habitDayKey(DateTime.now().toLocal());
+    Future<String> closingDayOfSession(String sessionId) async {
+      final session = await db.focusSessionDao.getSessionById(sessionId);
+      return habitDayKey(DateTime.parse(session!.startedAt).toLocal());
+    }
 
     test('holding a title holds it, and writes nothing', () async {
       final notifier = container.read(eveningShutdownProvider.notifier);
@@ -278,11 +281,12 @@ void main() {
             createdAt: Value(now),
             updatedAt: Value(now),
           ));
-      await _openSessionWith(db, ['A']);
+      final sessionId = await _openSessionWith(db, ['A']);
       final notifier = container.read(eveningShutdownProvider.notifier);
       await notifier.holdNewOutcomeTime('Call the plumber', 45);
 
-      final close = await notifier.closeAfterAllDone(closingDayNow());
+      final close = await notifier
+          .closeAfterAllDone(await closingDayOfSession(sessionId));
 
       expect(close.closed, isFalse);
       expect(await db.focusSessionDao.getActiveSession(), isNotNull,
@@ -298,7 +302,7 @@ void main() {
 
     test('closeAfterAllDone with only a typed entry closes and writes',
         () async {
-      await _openSessionWith(db, []);
+      final sessionId = await _openSessionWith(db, []);
       final notifier = container.read(eveningShutdownProvider.notifier);
       await notifier.holdNewOutcomeTime('Call the plumber', 45);
       final outcomeId = container.read(eveningShutdownProvider)
@@ -307,7 +311,8 @@ void main() {
           .single
           .outcomeId;
 
-      final close = await notifier.closeAfterAllDone(closingDayNow());
+      final close = await notifier
+          .closeAfterAllDone(await closingDayOfSession(sessionId));
       expect(close.closed, isTrue);
       expect(await db.focusSessionDao.getActiveSession(), isNull);
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../providers/clock_provider.dart';
 import '../../providers/time_page_provider.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
@@ -77,8 +78,9 @@ class _TimePageScreenState extends ConsumerState<TimePageScreen> {
                 child: AsyncList<TimePageGroup>(
                   asyncValue: groups,
                   emptyIcon: Icons.schedule_outlined,
-                  emptyTitle: timePageEmptyStatePool[DateTime.now()
-                      .millisecondsSinceEpoch %
+                  emptyTitle: timePageEmptyStatePool[ref
+                          .watch(clockProvider)()
+                          .millisecondsSinceEpoch %
                       timePageEmptyStatePool.length],
                   emptySubtitle:
                       'Outcomes with a time on them land here, hidden or not.',

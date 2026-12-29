@@ -1,5 +1,5 @@
-/// Driving the real desktop app, for the Mac (issue #1439) and Windows (issue
-/// #1472) tests beside this file.
+/// Driving the real desktop app, for the Mac (issue #1439), Windows (issue
+/// #1472) and Linux (issue #1465) tests beside this file.
 ///
 /// The ones over the app start it through its own `main()` on a real machine,
 /// with no provider overrides and no mocks, and they write to the real Jeeves
@@ -10,7 +10,11 @@
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true
 ///     flutter test integration_test/<file> -d windows \
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true
+///     flutter test integration_test/<file> -d linux \
+///       --dart-define=JEEVES_DISPOSABLE_STORE=true
 library;
+
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -23,7 +27,7 @@ import 'package:jeeves/screens/inbox/widgets/capture_list_item.dart';
 import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
-import '../test/live_server/mac_journey.dart';
+import '../test/live_server/app_journey.dart';
 
 const bool _storeIsDisposable =
     bool.fromEnvironment('JEEVES_DISPOSABLE_STORE');
@@ -70,9 +74,24 @@ Future<void> waitUntil(
 
 /// What the first launch leaves behind: a Capture left in the Inbox, one that
 /// is clarified, and the Outcome it became, on Next and on today's plan.
-const capture = macCapture;
-const clarifiedCapture = macClarifiedCapture;
-const outcome = macOutcome;
+const capture = firstCapture;
+const clarifiedCapture = firstClarifiedCapture;
+const outcome = firstOutcome;
+
+/// The time budget of every on-device desktop test, Mac and Windows. These
+/// drive the real app at the pace of the operating system and a server, so the
+/// suite's 60 seconds (`dart_test.yaml`) does not fit them. It is one number
+/// for all of them: a test that outgrows it should do less work.
+const Duration desktopTestBudget = Duration(minutes: 10);
+
+/// The one way to declare an on-device desktop test.
+void testOnDesktop(
+  String description,
+  Future<void> Function(WidgetTester tester) body,
+) {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(description, body, timeout: const Timeout(desktopTestBudget));
+}
 
 /// A test over the real app. It starts the app before [body] runs, and runs
 /// [beforeStart] before that.
@@ -80,26 +99,19 @@ void testDesktopApp(
   String description,
   Future<void> Function(WidgetTester tester) body, {
   Future<void> Function()? beforeStart,
-  // The suite's 60 seconds is for headless tests.
-  Duration timeout = const Duration(minutes: 5),
 }) {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets(
-    description,
-    (tester) async {
-      requireDisposableStore();
-      // This binding leaves the keyboard to the platform, and no one is
-      // typing on the runner.
-      tester.binding.testTextInput.register();
-      await beforeStart?.call();
-      if (defaultTargetPlatform == TargetPlatform.macOS) {
-        await allowProvisionalNotifications();
-      }
-      await app.main();
-      await body(tester);
-    },
-    timeout: Timeout(timeout),
-  );
+  testOnDesktop(description, (tester) async {
+    requireDisposableStore();
+    // This binding leaves the keyboard to the platform, and no one is
+    // typing on the runner.
+    tester.binding.testTextInput.register();
+    await beforeStart?.call();
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      await allowProvisionalNotifications();
+    }
+    await app.main();
+    await body(tester);
+  });
 }
 
 /// Lets the app work and draw for [duration]. `pumpAndSettle` cannot be used:
@@ -332,4 +344,95 @@ Future<void> expectImportedOnce(
     expect(find.text(title), findsOneWidget);
   }
   await openFromDrawer(tester, 'Settings');
+}
+
+/// Fails unless the app really cannot reach the network.
+Future<void> expectOffline() => expectLater(
+      Socket.connect('1.1.1.1', 443, timeout: const Duration(seconds: 5))
+          .then((socket) => socket.destroy()),
+      throwsA(isA<SocketException>()),
+      reason: 'the app can reach the network, so this run proves nothing about '
+          'using it offline',
+    );
+
+/// Scrolls Settings from top to bottom: none of [absent] ever appears, and
+/// every one of [present] does, which shows the whole list was looked at.
+Future<void> _scrollThroughSettings(
+  WidgetTester tester, {
+  required List<String> absent,
+  required List<String> present,
+}) async {
+  final list = find
+      .descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  await waitFor(tester, list);
+  final position = tester.state<ScrollableState>(list).position;
+  position.jumpTo(0);
+  final seen = <String>{};
+  while (true) {
+    await letRun(tester);
+    for (final key in absent) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
+    }
+    seen.addAll(
+        present.where((key) => find.byKey(Key(key)).evaluate().isNotEmpty));
+    if (position.pixels >= position.maxScrollExtent) break;
+    final next = position.pixels + position.viewportDimension / 2;
+    position.jumpTo(next.clamp(0, position.maxScrollExtent));
+  }
+  expect(seen, present.toSet());
+  expect(tester.takeException(), isNull);
+}
+
+/// From Settings, opens Places and starts a new Place: the point can only be
+/// typed. Leaves without saving, back on Settings.
+Future<void> _startAPlace(WidgetTester tester) async {
+  await scrollSettingsTo(
+      tester, find.byKey(const Key('manage_places_tile')));
+  await tapKey(tester, 'manage_places_tile');
+  await waitFor(tester, titleBar('Places'));
+  await tapKey(tester, 'place_management_add');
+  final coordinates = find.byKey(const Key('place_point_coordinates'));
+  await waitFor(tester, coordinates);
+  await letRun(tester, const Duration(seconds: 1));
+  for (final key in [
+    'place_point_use_here',
+    'place_point_address',
+    'place_arrival_switch',
+  ]) {
+    expect(find.byKey(Key(key)), findsNothing, reason: key);
+  }
+  Navigator.of(tester.element(coordinates)).pop();
+  await letRun(tester);
+  await goBack(tester);
+}
+
+/// Starting on Settings, fails if a control only Android has is offered there,
+/// on a new Place or on the sign-in screen.
+Future<void> expectNoAndroidOnlyControls(WidgetTester tester) async {
+  await _scrollThroughSettings(
+    tester,
+    absent: [
+      'vault_folder_tile',
+      'folder_sync_tile',
+      'calendar_timeline_toggle',
+    ],
+    present: [
+      'device_name_tile',
+      'sign_in_to_sync_tile',
+      'manage_places_tile',
+    ],
+  );
+
+  await _startAPlace(tester);
+
+  await scrollSettingsTo(
+      tester, find.byKey(const Key('sign_in_to_sync_tile')));
+  await tapKey(tester, 'sign_in_to_sync_tile');
+  await waitFor(tester, find.text("Don't have an account? Create one"));
+  expect(find.byKey(const Key('connect_wallet_button')), findsNothing);
+  expect(tester.takeException(), isNull);
 }

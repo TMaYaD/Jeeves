@@ -21,6 +21,7 @@ import 'package:jeeves/models/time_choice.dart';
 import 'package:jeeves/models/shown_follow_up.dart';
 import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
@@ -177,10 +178,14 @@ Widget _harness(
   ClarificationService? clarificationService,
   String? currentActionText,
   String? stopsActionAtLimitId,
+  // The app's clock. Passed by the tests that assert on a day counted from
+  // today, so the app and the expectation share one reading.
+  DateTime Function()? clock,
 }) {
   return ProviderScope(
     overrides: [
       ...pinAllOnOneScreen,
+      if (clock != null) clockProvider.overrideWithValue(clock),
       databaseProvider.overrideWithValue(db),
       if (clarificationService != null)
         clarificationServiceProvider.overrideWithValue(clarificationService),
@@ -1024,8 +1029,11 @@ void main() {
         'Action made from the title', (tester) async {
       final todo = await _insertTodo(db, id: 'f3', title: 'Contract');
       await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      final now = DateTime(2026, 11, 23, 12);
       await tester.pumpWidget(_harness(db,
-          todo: todo, personTags: [_personTag('alice', 'Alice')]));
+          todo: todo,
+          personTags: [_personTag('alice', 'Alice')],
+          clock: () => now));
       await openPickerAndSelectAlice(tester);
       await tester.tap(find.byKey(const Key('follow-up-from')));
       await tester.pumpAndSettle();
@@ -1039,9 +1047,8 @@ void main() {
       await drainRealAsync(tester);
       final action = (await db.actionDao.getCurrentAction('f3'))!;
       expect(action.actionText, 'Contract');
-      final today = DateTime.now();
       expect(TimeContext.tryParse(action.timeContext)!.fromDate,
-          DateTime(today.year, today.month, today.day));
+          DateTime(now.year, now.month, now.day));
       expect((await db.todoDao.getTodo('f3'))!.dueDate, isNull);
     });
 
@@ -1091,8 +1098,10 @@ void main() {
     const outcomeChanged = 'This Outcome changed while you were choosing, '
         'so nothing was saved. Please choose again.';
 
+    // The sheet's clock and what the expected days count from.
+    final now = DateTime(2026, 11, 23, 12);
+
     DateTime dayFromNow(int days) {
-      final now = DateTime.now();
       return DateTime(now.year, now.month, now.day + days);
     }
 
@@ -1115,7 +1124,8 @@ void main() {
       await tester.pumpWidget(_harness(db,
           todo: todo,
           personTags: [_personTag('alice', 'Alice')],
-          onAfterRoute: (_) async => afterCount++));
+          onAfterRoute: (_) async => afterCount++,
+          clock: () => now));
       await openPickerAndSelectAlice(tester);
       expect(find.byKey(const Key('follow-up-clear')), findsOneWidget);
       return () => afterCount;

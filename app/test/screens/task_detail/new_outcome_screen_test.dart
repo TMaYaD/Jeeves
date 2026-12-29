@@ -8,11 +8,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:jeeves/models/new_outcome_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/screens/task_detail/new_outcome_screen.dart';
 import 'package:jeeves/widgets/place_chip.dart';
 import 'package:jeeves/widgets/time_context_sheet.dart';
@@ -80,7 +82,12 @@ void main() {
         NewOutcomeScreen.route,
       ],
     );
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        clockProvider.overrideWithValue(() => DateTime(2026, 11, 23, 12)),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('host_open')));
     await tester.pumpAndSettle();

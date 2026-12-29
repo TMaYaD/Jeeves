@@ -447,7 +447,11 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _CaptureCard(capture: row, state: _state),
+              _CaptureCard(
+                capture: row,
+                state: _state,
+                now: ref.watch(clockProvider)(),
+              ),
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
@@ -739,10 +743,15 @@ class _GuidedClarifyState extends ConsumerState<GuidedClarify> {
 /// F2: the card under the header. The Capture's raw words until "Who does
 /// it?", then the Outcome.
 class _CaptureCard extends StatelessWidget {
-  const _CaptureCard({required this.capture, required this.state});
+  const _CaptureCard({
+    required this.capture,
+    required this.state,
+    required this.now,
+  });
 
   final Capture capture;
   final GuidedClarifyState state;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
@@ -754,7 +763,7 @@ class _CaptureCard extends StatelessWidget {
     );
     final outcome = state.answers.outcome.trim();
     final eyebrow = onCapture || outcome.isEmpty
-        ? 'Capture · ${captureAgeLabel(capture.createdAt, DateTime.now())}'
+        ? 'Capture · ${captureAgeLabel(capture.createdAt, now)}'
         : 'Outcome';
     final title = onCapture || outcome.isEmpty ? capture.title : outcome;
     final theme = Theme.of(context);
