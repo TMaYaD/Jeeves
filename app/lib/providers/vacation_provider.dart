@@ -50,6 +50,14 @@ final vacationsProvider = Provider<List<Vacation>?>((ref) {
   return vacations;
 });
 
+/// The days every Vacation ran, as local instants (see [vacationDaySpans]).
+/// `null` while preferences load.
+final vacationDaySpansProvider =
+    Provider<List<({DateTime start, DateTime end})>?>((ref) {
+  final vacations = ref.watch(vacationsProvider);
+  return vacations == null ? null : vacationDaySpans(vacations);
+});
+
 /// One string standing for every `vacation.` row: the key and the value of
 /// each, in key order. `null` while preferences load.
 String? _vacationRows(AsyncValue<SyncedPreferences> async) {

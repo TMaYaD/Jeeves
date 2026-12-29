@@ -41,6 +41,7 @@ import 'synced_preferences_provider.dart';
 import 'periodic_review_settings_provider.dart';
 import 'tags_provider.dart' show kSublistOrderPrefKey, orderSublists;
 import 'time_context_provider.dart';
+import 'vacation_provider.dart';
 
 export '../database/gtd_database.dart' show Todo;
 export '../models/routing_kind.dart';
@@ -447,6 +448,7 @@ class PeriodicReviewNotifier extends Notifier<PeriodicReviewState> {
       .getBypassedOutcomes(
         ref.read(bypassThresholdProvider),
         followUpDay: _reviewFollowUpDay,
+        excludedSpans: ref.read(vacationDaySpansProvider) ?? const [],
       );
 
   /// Outcome ids the Bypassed step owns, whether or not a short session keeps

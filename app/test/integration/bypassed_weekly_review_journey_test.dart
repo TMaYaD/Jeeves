@@ -12,6 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/bypassed_outcomes_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
+import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/vacation_provider.dart';
 
 import '../helpers/periodic_review_test_helpers.dart';
 import '../test_helpers.dart';
@@ -269,6 +271,25 @@ void main() {
       expect(state().nextNav.items!.map((t) => t.id), isNot(contains('c')),
           reason: 'a deferred Bypassed Outcome is not a Next item either');
     });
+  });
+
+  test('plannings on Vacation days pass nothing over', () async {
+    await outcome('away');
+    // The three plannings below all start on 10 January 2030.
+    await container.read(syncedPreferencesProvider.future);
+    await container
+        .read(vacationActionsProvider)
+        .setVacation(DateTime(2030, 1, 10), DateTime(2030, 1, 10));
+    await passOver({'away'});
+
+    await review().loadAllSnapshots();
+    await review().startSession();
+    await review().goToStep(PeriodicReviewNotifier.kStepInbox);
+    await review().advanceStep();
+
+    expect(state().currentStep, PeriodicReviewNotifier.kStepWaitingFor);
+    expect(state().bypassedNav.items, isEmpty);
+    expect(state().nextNav.items!.map((t) => t.id), ['away']);
   });
 
   test('a session with no Bypassed Outcome skips the step', () async {

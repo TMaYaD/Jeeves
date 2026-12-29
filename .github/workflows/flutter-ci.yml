@@ -384,12 +384,12 @@ jobs:
       - name: Test zone-sensitive tests east of UTC
         env:
           TZ: Asia/Kolkata
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/integration/vacation_trust_signals_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
       # The same tests west of UTC, where a local day ends before the suite's UTC day does.
       - name: Test zone-sensitive tests west of UTC
         env:
           TZ: America/Los_Angeles
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/integration/vacation_trust_signals_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
 
   # Real-SDK coverage for the pre-commit hook's Flutter path (#678). Lives here,
   # in the Flutter workflow, rather than the fast SDK-less `Infra & hooks` job
