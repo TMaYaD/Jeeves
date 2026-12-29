@@ -168,7 +168,7 @@ const _macRunsOnANewDevice = {'import', 'vault'};
 void main() {
   final run = syncEnvironment['JEEVES_SYNC_RUN'];
   if (run == 'notify') {
-    testOnMac(
+    testOnDesktop(
       'is notified by a release build',
       (tester) => reported(tester, run, () => _notify(tester)),
     );

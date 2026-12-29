@@ -1,7 +1,7 @@
-/// The on-device Mac tests share one time budget (issue #1639): each is
-/// declared through `testOnMac`, or `testMacApp` over it, both in
-/// `integration_test/mac_app.dart`. A source scan, because those files run
-/// only on a Mac.
+/// The on-device desktop tests share one time budget (issue #1639): each is
+/// declared through `testOnDesktop`, or `testDesktopApp` over it, both in
+/// `integration_test/desktop_app.dart`. A source scan, because those files run
+/// only on a Mac or Windows machine.
 @TestOn('!browser')
 library;
 
@@ -10,13 +10,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('no on-device Mac test sets its own time budget', () {
+  test('no on-device desktop test sets its own time budget', () {
     final files = Directory('integration_test')
         .listSync(recursive: true)
         .whereType<File>()
         .where((file) =>
             file.path.endsWith('.dart') &&
-            file.uri.pathSegments.last != 'mac_app.dart')
+            file.uri.pathSegments.last != 'desktop_app.dart')
         .toList();
     expect(files.length, greaterThan(4), reason: 'the scan found too little');
 
@@ -29,7 +29,7 @@ void main() {
     ]..sort();
 
     expect(offenders, isEmpty,
-        reason: 'declare the test with testOnMac or testMacApp, which give it '
-            'macTestBudget');
+        reason: 'declare the test with testOnDesktop or testDesktopApp, which '
+            'give it desktopTestBudget');
   });
 }

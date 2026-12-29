@@ -74,19 +74,19 @@ const capture = firstCapture;
 const clarifiedCapture = firstClarifiedCapture;
 const outcome = firstOutcome;
 
-/// The time budget of every on-device Mac test. These drive the real app at the
-/// pace of macOS and a server, so the suite's 60 seconds (`dart_test.yaml`)
-/// does not fit them. It is one number for all of them: a test that outgrows it
+/// The time budget of every on-device desktop test, Mac and Windows. These
+/// drive the real app at the pace of the operating system and a server, so the
+/// suite's 60 seconds (`dart_test.yaml`) does not fit them. It is one number for all of them: a test that outgrows it
 /// should do less work.
-const Duration macTestBudget = Duration(minutes: 10);
+const Duration desktopTestBudget = Duration(minutes: 10);
 
-/// The one way to declare an on-device Mac test.
-void testOnMac(
+/// The one way to declare an on-device desktop test.
+void testOnDesktop(
   String description,
   Future<void> Function(WidgetTester tester) body,
 ) {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets(description, body, timeout: const Timeout(macTestBudget));
+  testWidgets(description, body, timeout: const Timeout(desktopTestBudget));
 }
 
 /// A test over the real app. It starts the app before [body] runs, and runs
@@ -96,7 +96,7 @@ void testDesktopApp(
   Future<void> Function(WidgetTester tester) body, {
   Future<void> Function()? beforeStart,
 }) {
-  testOnMac(description, (tester) async {
+  testOnDesktop(description, (tester) async {
     requireDisposableStore();
     // This binding leaves the keyboard to the platform, and no one is
     // typing on the runner.

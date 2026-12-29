@@ -16,7 +16,7 @@ import 'package:jeeves/services/auth_service.dart';
 import 'desktop_app.dart';
 
 void main() {
-  testOnMac('a session is saved, replaced, read and cleared', (tester) async {
+  testOnDesktop('a session is saved, replaced, read and cleared', (tester) async {
     requireDisposableStore();
     // Never sends a request: only its token storage is used.
     final auth = AuthService(

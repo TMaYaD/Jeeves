@@ -19,7 +19,7 @@ const _outcomeId = 'notification-check';
 const _ritualNotificationId = 900;
 
 void main() {
-  testOnMac('macOS holds, delivers and withdraws Jeeves notifications',
+  testOnDesktop('macOS holds, delivers and withdraws Jeeves notifications',
       (tester) async {
     requireDisposableStore();
 
