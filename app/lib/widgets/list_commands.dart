@@ -158,8 +158,9 @@ class _ListCommandsHostState extends ConsumerState<ListCommandsHost> {
   /// Search is pushed through the router, which hands the page to the
   /// navigator in the next frame. Until that frame the route still says this
   /// screen is in front, so a second Search chosen before it would open a
-  /// second page. The Capture sheet goes onto the navigator at once, so the
-  /// route answers for it without this.
+  /// second page, and a Capture chosen before it would open a sheet under
+  /// the page that is on its way. A Capture sheet goes onto the navigator at
+  /// once, so the route answers for a Capture chosen first without this.
   bool _searchAskedFor = false;
 
   @override
@@ -181,7 +182,8 @@ class _ListCommandsHostState extends ConsumerState<ListCommandsHost> {
         widget.openSearch();
       },
       openCapture: () {
-        if (mounted && _routeIsInFront()) widget.openCapture();
+        if (!mounted || _searchAskedFor || !_routeIsInFront()) return;
+        widget.openCapture();
       },
     );
     // A late handler runs after the focus tree has let a key through, so the

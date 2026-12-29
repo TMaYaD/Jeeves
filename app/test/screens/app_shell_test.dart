@@ -1539,6 +1539,27 @@ void main() {
       expect(searchPage, findsNothing);
     }, variant: mac);
 
+    testWidgets('New Capture chosen before the next frame, right after Search, '
+        'opens no Capture sheet', (tester) async {
+      await open(tester, '/next');
+      final newCapture = itemLabelled('New Capture')['id'];
+      final search = itemLabelled('Search')['id'];
+
+      // No frame between the choices, so the route still calls this screen
+      // the one in front and would open the Capture sheet at once — under
+      // the Search page that the first choice has asked the router for, and
+      // that arrives with the frame.
+      await chooseWithoutPumping(tester, search);
+      await chooseWithoutPumping(tester, newCapture);
+      await tester.pumpAndSettle();
+
+      expect(searchPage, findsOneWidget);
+      // The sheet would sit under the Search page, which is opaque, so the
+      // finder has to look under it to see that none was opened.
+      expect(find.byKey(const Key('capture_sheet_field'), skipOffstage: false),
+          findsNothing);
+    }, variant: mac);
+
     testWidgets('a second Search chosen before the next frame opens no second '
         'Search page', (tester) async {
       await open(tester, '/next');
