@@ -13,7 +13,9 @@ library;
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/sync/domain_rebuild.dart';
 import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/host/sync_host_service.dart';
 import 'package:jeeves/sync/ids.dart' show jeevesWorkspaceNamespace;
 import 'package:uuid/uuid.dart';
 
@@ -248,10 +250,87 @@ void main() {
 
     await apply(change({...identity, 'value': '"2026-01-02T00:00:00Z"'}));
     await apply(change(identity, deletes: true));
-    await apply(change({'value': '"2026-01-03T00:00:00Z"'}));
+    final refused = await host.applyRemote('peer', [
+      change({
+        'key': 'planning_snoozed_until',
+        'value': '"2026-01-03T00:00:00Z"',
+      }),
+    ]);
+    expect(refused, isEmpty);
 
     final rows = await domainRows(device.domain, 'user_preferences');
     expect(rows.single['value'], isNull);
+  });
+
+  Change preference(
+    SyncHostService host,
+    String entityId,
+    Map<String, Object?> values, {
+    bool deletes = false,
+  }) {
+    final clock = host.mintClock();
+    return Change(
+      collection: 'user_preferences',
+      entityId: entityId,
+      tombstone: deletes ? clock : null,
+      fields: {
+        for (final MapEntry(:key, :value) in values.entries)
+          key: ClockedValue(value, clock),
+      },
+    );
+  }
+
+  Map<String, Object?> preferenceFields(String key, String value) => {
+        'user_id': _userId,
+        'key': key,
+        'value': value,
+        'updated_at': '2026-01-01T00:00:00Z',
+      };
+
+  test('a late edit to a retired snooze ID keeps the live snooze on its pair',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final retired = _id('retired-snooze');
+    const key = 'planning_snoozed_until';
+    Future<void> apply(Change change) => host.applyRemote('peer', [change]);
+
+    await apply(preference(
+        host, retired, preferenceFields(key, '"2026-01-02T00:00:00Z"')));
+    await apply(preference(host, retired, {'user_id': _userId, 'key': key},
+        deletes: true));
+    await apply(preference(host, _id('live-snooze'),
+        preferenceFields(key, '"2026-01-03T00:00:00Z"')));
+    final before = await domainRows(device.domain, 'user_preferences');
+    expect(before.single['id'], _id('live-snooze'));
+
+    await apply(preference(host, retired, {'key': key}));
+
+    expect(await domainRows(device.domain, 'user_preferences'), before);
+  });
+
+  test('a rebuild keeps a live row on the pair that has not merged yet',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final retired = _id('retired-setting');
+    const key = 'theme';
+    Future<void> apply(Change change) => host.applyRemote('peer', [change]);
+
+    await apply(preference(host, retired, preferenceFields(key, '"light"')));
+    await apply(preference(host, retired, const {}, deletes: true));
+    await apply(preference(host, retired, {'key': key}));
+    // With no host attached the successor stays in the outbox.
+    device.capture.detach();
+    await device.domain.userPreferencesDao.set(_userId, key, '"dark"');
+    final before = await domainRows(device.domain, 'user_preferences');
+    expect(before, hasLength(1));
+
+    await rebuildDomainFromOpLog(sync: device.sync, domain: device.domain);
+
+    expect(await domainRows(device.domain, 'user_preferences'), before);
   });
 
   test('a row is left alone when fields are missing and nothing was deleted',
