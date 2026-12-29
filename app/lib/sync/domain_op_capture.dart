@@ -151,10 +151,15 @@ abstract interface class DomainOpCapture {
   /// removes a link rather than an entity: the removal is re-asserted at that
   /// clock, so a later assignment of the same link beats it. Null for an
   /// ordinary removal, which is stamped with the clock of the removal itself.
+  ///
+  /// [identityFields] say which row the deletion is about, for a deletion whose
+  /// row stays behind. They travel at the tombstone's own clock, so the merge
+  /// hides them and they revive nothing.
   void tombstone({
     required String collection,
     required String entityId,
     Hlc? reassertAt,
+    Map<String, Object?> identityFields = const {},
   });
 
   /// Open a capture scope, returning the token that closes it. Scopes nest;
@@ -222,6 +227,7 @@ class NoopDomainOpCapture implements DomainOpCapture {
     required String collection,
     required String entityId,
     Hlc? reassertAt,
+    Map<String, Object?> identityFields = const {},
   }) {}
 
   @override
@@ -337,10 +343,13 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
     required String collection,
     required String entityId,
     Hlc? reassertAt,
+    Map<String, Object?> identityFields = const {},
   }) {
     final slot = _slotFor(collection, entityId);
     slot.tombstone = true;
-    slot.fields.clear();
+    slot.fields
+      ..clear()
+      ..addAll(identityFields);
     // The later tombstone is the net effect, and it replaces the clock an
     // earlier one named: a plain tombstone says nothing about an earlier clock.
     slot.reassertedTombstoneClock = reassertAt;
@@ -371,7 +380,9 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
         final slot = _slotIn(parent, op.collection, op.entityId);
         slot.tombstone = op.tombstone;
         if (op.tombstone) {
-          slot.fields.clear();
+          slot.fields
+            ..clear()
+            ..addAll(op.fields);
           // The clock travels with the tombstone it belongs to.
           slot.reassertedTombstoneClock = op.reassertedTombstoneClock;
         } else {
@@ -419,6 +430,7 @@ class SyncOpCapture extends BufferedDomainOpCapture {
         collection: op.collection,
         entityId: op.entityId,
         tombstoneClock: reassertAt,
+        fields: op.fields,
         clock: op.clock,
       );
       return;
@@ -697,6 +709,7 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
           collection: op.collection,
           entityId: op.entityId,
           tombstoneClock: reassertAt,
+          fields: op.fields,
           clock: hostClock != null && reassertAt < hostClock ? hostClock : null,
         );
       } else {
@@ -759,10 +772,8 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
         // device made the removal.
         op.reassertedTombstoneClock = change.tombstone;
       }
-      if (!op.tombstone) {
-        for (final entry in change.fields.entries) {
-          op.fields[entry.key] = entry.value.value;
-        }
+      for (final entry in change.fields.entries) {
+        op.fields[entry.key] = entry.value.value;
       }
       try {
         await emit(op);

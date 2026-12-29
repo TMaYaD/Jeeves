@@ -294,13 +294,18 @@ void _showLabelsSheet(BuildContext context, Set<String> ids) {
   );
 }
 
-/// The Labels every one of the selected Outcomes carries. A Tag shows ticked
-/// only when **every** selected Outcome carries it; one tap on an unticked Tag
-/// applies it to all.
+/// The Labels every selected Outcome still in the database carries. A Tag shows
+/// ticked only when **every** such Outcome carries it; one tap on an unticked
+/// Tag applies it to all.
 List<Tag> _labelsOnEvery(WidgetRef ref, Set<String> ids) {
   Set<String>? common;
   final byId = <String, Tag>{};
   for (final id in ids) {
+    // Deleted while the sheet is open: it has no say in what the rest carry.
+    // A row still loading counts as present.
+    final isDeleted = ref.watch(taskDetailTodoProvider(id)
+        .select((todo) => todo.hasValue && todo.value == null));
+    if (isDeleted) continue;
     final tags = ref.watch(taskTagsProvider(id)).asData?.value ?? const <Tag>[];
     final contextTags = tags.where((t) => t.type == 'context');
     for (final t in contextTags) {
@@ -311,6 +316,10 @@ List<Tag> _labelsOnEvery(WidgetRef ref, Set<String> ids) {
   }
   return [for (final id in common ?? <String>{}) byId[id]!];
 }
+
+/// Shown when a bulk status change fails to save: the routing bar's words for
+/// a write that did not land.
+const _kWriteFailedMessage = 'Operation failed. Please try again.';
 
 Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     String userId, Set<String> ids, VoidCallback onDone) async {
@@ -386,6 +395,13 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     messenger?.showSnackBar(const SnackBar(
         content: Text('An Outcome has no Action and no title, so the follow-up '
             'date cannot be saved. Nothing was changed.')));
+    return;
+  } catch (error, stackTrace) {
+    // The batch is one transaction, so nothing was written; keep the
+    // selection so the user can choose again.
+    debugPrint('Bulk status change failed: $error\n$stackTrace');
+    messenger?.showSnackBar(
+        const SnackBar(content: Text(_kWriteFailedMessage)));
     return;
   }
   onDone();

@@ -424,10 +424,18 @@ abstract class ClarificationService {
   /// the user typed and says why they were not written.
   Future<void> completeCurrentAction(String id, {int? loggedMinutes});
 
-  /// The "Keep" / "still relevant" verdict: stamps `last_clarified_at`
-  /// only, leaving every other column untouched. Returns whether the stamp
-  /// landed (`false` when the Outcome is no longer in local storage).
+  /// The "Keep" / "still relevant" verdict on an Outcome still on the list
+  /// under review: stamps `last_clarified_at` only, leaving every other column
+  /// untouched. Returns whether the stamp landed (`false` when the Outcome is
+  /// no longer in local storage). After a choice that took the Outcome off
+  /// that list, the verdict is [restoreToReviewedList] instead.
   Future<bool> stampClarified(String id);
+
+  /// Returns an Outcome to the list a review card is reviewing ([to], Next or
+  /// Someday/Maybe) after an earlier choice took it off: out of Trash, not
+  /// done, with the Action that Done closed current again. Returns `false`
+  /// when the Outcome is no longer in local storage.
+  Future<bool> restoreToReviewedList(String id, {required RoutingKind to});
 
   /// Persists attribute edits made on a clarify card (title / notes /
   /// energy / time estimate / due date). Passing `null` for a typed
@@ -953,6 +961,10 @@ class DaoClarificationService implements ClarificationService {
   @override
   Future<bool> stampClarified(String id) =>
       _db.todoDao.stampLastClarifiedAt(id);
+
+  @override
+  Future<bool> restoreToReviewedList(String id, {required RoutingKind to}) =>
+      _db.todoDao.applyRouting(id, to: to, reopenActionClosedByDone: true);
 
   @override
   Future<void> updateFields(

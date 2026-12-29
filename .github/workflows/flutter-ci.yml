@@ -15,6 +15,8 @@ on:
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
+      - "infra/ci/macos-dev-keychain-check.sh"
+      - "infra/ci/macos-dev-app-check.sh"
       - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
@@ -38,6 +40,8 @@ on:
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
+      - "infra/ci/macos-dev-keychain-check.sh"
+      - "infra/ci/macos-dev-app-check.sh"
       - "infra/ci/macos-sync-check.sh"
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
@@ -146,6 +150,8 @@ jobs:
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
+              - 'infra/ci/macos-dev-keychain-check.sh'
+              - 'infra/ci/macos-dev-app-check.sh'
               - 'infra/ci/macos-sync-check.sh'
               - 'infra/ci/macos-sync-build-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
@@ -280,15 +286,16 @@ jobs:
       # The journeys that failed east of UTC: batch suggestion, vacation reminder, shutdown verdict (#1408).
       # The day-timeline widget test joins them because it guards the timeline's hour
       # framing, which only shows itself outside UTC.
+      # The guided-filing test joins them because it reads a stored due date back as a local day (#1578).
       - name: Test zone-sensitive tests east of UTC
         env:
           TZ: Asia/Kolkata
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
       # The same tests west of UTC, where a local day ends before the suite's UTC day does.
       - name: Test zone-sensitive tests west of UTC
         env:
           TZ: America/Los_Angeles
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
 
   # Real-SDK coverage for the pre-commit hook's Flutter path (#678). Lives here,
   # in the Flutter workflow, rather than the fast SDK-less `Infra & hooks` job
@@ -541,22 +548,18 @@ jobs:
             --predicate 'subsystem == "com.apple.usernotifications" OR process == "usernoted"' \
             | tail -n 200
 
-      # The real app over the real store, in this order. The script drives the
-      # release app's menus and quits it with a real ⌘Q, and the last step
-      # finds that what the first one left behind survived that. The runner is
+      # The development app over its own real store, in this order. A debug
+      # build is "Jeeves dev", apart from the release app (#1596). The runner is
       # thrown away afterwards, which is what makes its store safe to write to.
       - name: Use the app for the first time
         working-directory: app
         run: flutter test integration_test/macos_first_launch_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
 
       # Only a Mac shows whether the Keychain options the stores pass work for
-      # an app with no Keychain entitlement. The test leaves no item behind.
+      # an app with no Keychain entitlement, and that they leave the release
+      # app's credentials alone. No item is left behind.
       - name: Save and delete credentials in the login Keychain
-        working-directory: app
-        run: flutter test integration_test/macos_keychain_test.dart -d macos --dart-define=JEEVES_DISPOSABLE_STORE=true
-
-      - name: Check the menu bar, quitting and the sandbox
-        run: ./infra/ci/macos-app-check.sh /Applications/Jeeves.app
+        run: ./infra/ci/macos-dev-keychain-check.sh
 
       - name: Open the app again
         working-directory: app
@@ -564,10 +567,6 @@ jobs:
 
       - name: Import and export through the macOS dialogs
         run: ./infra/ci/macos-file-dialogs-check.sh
-
-      # The real Share service and the real extension, with Jeeves closed.
-      - name: Check sharing into Jeeves
-        run: ./infra/ci/macos-share-check.sh /Applications/Jeeves.app
 
       # The real backend, over Postgres and Redis on the runner, and two devices
       # without a screen that sync through it.
@@ -586,9 +585,9 @@ jobs:
       # joins again, signs out, is notified and imports. A release build, signed
       # as the app we ship is, and the server has to be named or it would use the
       # live one. Built once and never rebuilt between runs, so macOS does not ask
-      # for the login password to open its Keychain items. Last, because it puts
-      # a second release copy of Jeeves in the build folder, which could answer
-      # for the Share menu.
+      # for the login password to open its Keychain items. The first opening of
+      # the release app: it asks for the silent permission to notify before it
+      # starts, so no permission prompt is left unanswered on the runner.
       - name: Build the app that syncs
         working-directory: app
         run: >-
@@ -599,3 +598,22 @@ jobs:
 
       - name: Sync, notify and import in the release build
         run: ./infra/ci/macos-sync-check.sh app/build/macos/Build/Products/Release/Jeeves.app
+
+      # The script drives the installed release app's menus and quits it with a
+      # real ⌘Q.
+      - name: Check the menu bar, quitting and the sandbox
+        run: ./infra/ci/macos-app-check.sh /Applications/Jeeves.app
+
+      # The real Share service and the real extension, with Jeeves closed.
+      - name: Check sharing into Jeeves
+        run: ./infra/ci/macos-share-check.sh /Applications/Jeeves.app
+
+      # The build folder's debug app is a test build until it is built again.
+      - name: Build the development app
+        working-directory: app
+        run: flutter build macos --debug
+
+      - name: Check the development and release apps stay apart
+        run: >-
+          ./infra/ci/macos-dev-app-check.sh /Applications/Jeeves.app
+          "app/build/macos/Build/Products/Debug/Jeeves dev.app"

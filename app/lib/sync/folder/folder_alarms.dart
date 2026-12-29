@@ -60,11 +60,14 @@ class FolderAlarms {
         );
   }
 
-  Future<void> resolve(IntegrityAlarmKind kind, String authorMemberId) async {
+  Future<void> resolve(IntegrityAlarmKind kind, String authorMemberId) =>
+      resolveAll({kind}, authorMemberId);
+
+  Future<void> resolveAll(Set<IntegrityAlarmKind> kinds, String authorMemberId) async {
     await (database.update(database.integrityAlarms)
           ..where((row) =>
               row.workspaceId.equals(folderId) &
-              row.kind.equals(kind.code) &
+              row.kind.isIn([for (final kind in kinds) kind.code]) &
               row.authorMemberId.equals(authorMemberId) &
               row.resolvedAt.isNull()))
         .write(IntegrityAlarmsCompanion(resolvedAt: Value(_now)));

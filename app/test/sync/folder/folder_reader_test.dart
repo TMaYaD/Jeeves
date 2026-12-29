@@ -16,6 +16,15 @@ import 'package:jeeves/sync/sync_database.dart';
 import 'folder_files_rig.dart';
 
 void main() {
+  Future<void> reframe(FilesRig rig, int index, Uint8List Function(Uint8List) edit) async {
+    final records = readRecords(rig.segment().readAsBytesSync());
+    final out = BytesBuilder();
+    for (var i = 0; i < records.length; i++) {
+      out.add(encodeRecord(i == index ? edit(records[i].envelope) : records[i].envelope));
+    }
+    rig.segment().writeAsBytesSync(out.toBytes());
+  }
+
   group('applying', () {
     test('every record is handed to the host with the author\'s clock, once', () async {
       final rig = await FilesRig.open();
@@ -127,15 +136,6 @@ void main() {
   });
 
   group('refusals that stop the author\'s stream', () {
-    Future<void> reframe(FilesRig rig, int index, Uint8List Function(Uint8List) edit) async {
-      final records = readRecords(rig.segment().readAsBytesSync());
-      final out = BytesBuilder();
-      for (var i = 0; i < records.length; i++) {
-        out.add(encodeRecord(i == index ? edit(records[i].envelope) : records[i].envelope));
-      }
-      rig.segment().writeAsBytesSync(out.toBytes());
-    }
-
     test('a record whose header cannot be read stops the stream, and the genuine record '
         'restored later is applied', () async {
       final rig = await FilesRig.open();
@@ -230,6 +230,130 @@ void main() {
       await rig.scan();
       expect(rig.appliedChanges, hasLength(1));
       expect((await rig.openAlarms()).map((a) => a.kind), [IntegrityAlarmKind.authorChainGap.code]);
+    });
+  });
+
+  group('an alarm that stopped the stream', () {
+    /// A rig holding records 1 to 3, none of them read yet, and the file's bytes.
+    Future<(FilesRig, Uint8List)> threeRecords() async {
+      final rig = await FilesRig.open();
+      await rig.write([rig.change(1), rig.change(2, entity: 1), rig.change(3, entity: 2)]);
+      return (rig, rig.segment().readAsBytesSync());
+    }
+
+    /// Make the segment hold exactly [envelopes], each framed with a valid checksum.
+    void hold(FilesRig rig, List<Uint8List> envelopes) => rig.segment().writeAsBytesSync(
+        [for (final envelope in envelopes) ...encodeRecord(envelope)]);
+
+    List<Uint8List> envelopesOf(Uint8List bytes) =>
+        [for (final record in readRecords(bytes)) record.envelope];
+
+    Future<void> breakSignature(FilesRig rig, int index) => reframe(rig, index,
+        (envelope) => Uint8List.fromList(envelope)..[envelope.length - 1] ^= 1);
+
+    Future<List<String>> openKinds(FilesRig rig) async =>
+        [for (final alarm in await rig.openAlarms()) alarm.kind];
+
+    final damages = <IntegrityAlarmKind, Future<void> Function(FilesRig, Uint8List)>{
+      IntegrityAlarmKind.signatureInvalid: (rig, whole) => breakSignature(rig, 1),
+      IntegrityAlarmKind.authorChainRewrite: (rig, whole) async {
+        final first = envelopesOf(whole).first;
+        hold(rig, [first, first]);
+      },
+      IntegrityAlarmKind.prevAuthorHashMismatch: (rig, whole) async {
+        // The same author and key, but a different first record: the second is
+        // signed correctly and links to something this device never read.
+        final other = await FilesRig.open();
+        await other.write([other.change(1, value: 'Another'), other.change(2, entity: 1)]);
+        hold(rig, [
+          envelopesOf(whole).first,
+          envelopesOf(other.segment().readAsBytesSync())[1],
+        ]);
+      },
+    };
+
+    for (final MapEntry(key: kind, value: damage) in damages.entries) {
+      test('${kind.code} clears once the file is repaired', () async {
+        final (rig, whole) = await threeRecords();
+        await damage(rig, whole);
+
+        await rig.scan();
+        expect(await openKinds(rig), [kind.code]);
+
+        rig.segment().writeAsBytesSync(whole);
+        expect(await rig.scan(), isTrue);
+        expect(await openKinds(rig), isEmpty);
+        expect(rig.appliedChanges, hasLength(3));
+      });
+    }
+
+    test('it stays while the bad record is there', () async {
+      final (rig, _) = await threeRecords();
+      await breakSignature(rig, 1);
+
+      for (var scan = 0; scan < 3; scan++) {
+        await rig.scan();
+        expect(await openKinds(rig), [IntegrityAlarmKind.signatureInvalid.code]);
+      }
+    });
+
+    test('it stays when a scan reads nothing new', () async {
+      final (rig, whole) = await threeRecords();
+      await breakSignature(rig, 1);
+      await rig.scan();
+
+      rig.segment().writeAsBytesSync(
+          Uint8List.sublistView(whole, 0, readRecords(whole).first.endOffset));
+      await rig.scan();
+      expect(await openKinds(rig), [IntegrityAlarmKind.signatureInvalid.code]);
+
+      rig.segment().writeAsBytesSync(whole);
+      await rig.scan();
+      expect(await openKinds(rig), isEmpty);
+    });
+
+    test('a repair followed by a new fault leaves only the new alarm', () async {
+      final (rig, whole) = await threeRecords();
+      await breakSignature(rig, 1);
+      await rig.scan();
+
+      final envelopes = envelopesOf(whole);
+      hold(rig, [envelopes[0], envelopes[1], envelopes[0]]);
+      await rig.scan();
+
+      expect(await openKinds(rig), [IntegrityAlarmKind.authorChainRewrite.code]);
+    });
+
+    test('a filled gap followed by a new fault leaves only the new alarm', () async {
+      final (rig, whole) = await threeRecords();
+      final envelopes = envelopesOf(whole);
+      hold(rig, [envelopes[0], envelopes[2]]);
+      await rig.scan();
+      expect(await openKinds(rig), [IntegrityAlarmKind.authorChainGap.code]);
+
+      rig.segment().writeAsBytesSync(whole);
+      await breakSignature(rig, 2);
+      await rig.scan();
+
+      expect(await openKinds(rig), [IntegrityAlarmKind.signatureInvalid.code]);
+    });
+
+    test('a scan interrupted after a saved batch has already cleared it', () async {
+      final rig = await FilesRig.open();
+      final count = folderApplyBatchSize + 1;
+      await rig.write([for (var i = 1; i <= count; i++) rig.change(i, entity: i % 4)]);
+      final whole = rig.segment().readAsBytesSync();
+      await breakSignature(rig, 1);
+      await rig.scan();
+
+      rig.segment().writeAsBytesSync(whole);
+      var calls = 0;
+      // The scan begins and the first batch is saved; then permission is lost.
+      final reader = rig.reader(mayProceed: () async => calls++ < 2);
+      expect(await rig.scan(reader), isFalse);
+
+      expect((await rig.peer()).headAuthorSeq, count);
+      expect(await openKinds(rig), isEmpty);
     });
   });
 
