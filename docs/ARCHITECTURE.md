@@ -27,13 +27,15 @@ and syncs as Android does; CD
 publishes its builds ([`RELEASES.md`](RELEASES.md#mac-builds)). Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
 AppData, without notifications or location, and syncs as Android does. Linux runs
-it too, kept in the XDG data folder, without notifications or location, and
-syncs as Android does.
+it too, kept in the XDG data folder, with notifications but not the ongoing Focus
+one, without location, and syncs as Android does. There Jeeves
+[holds the schedule itself](../app/lib/services/running_app_notification_schedule.dart)
+and [speaks to the desktop over D-Bus](../app/lib/services/linux_notification_client_io.dart).
 
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it
 into its own folder for the same drain Android uses
-([`shared_items_folder.dart`](../app/lib/capture/shared_items_folder.dart)). It
+([`SharedItemCollector.swift`](../app/macos/Runner/SharedItemCollector.swift)). It
 is an ordinary folder that only those two programs are given sandbox access to,
 not an App Group: these builds carry no Team ID, so macOS would refuse the
 extension a group folder. A development build has its own folder. The app does

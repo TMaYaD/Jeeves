@@ -1,6 +1,9 @@
 import Foundation
 import UniformTypeIdentifiers
 
+/// The item is larger than the app takes.
+struct SharedItemTooLarge: Error {}
+
 /// Writes a shared item into the shared folder for the app to collect.
 ///
 /// The format is version 1 of the share queue, as Android writes it; the
@@ -42,8 +45,12 @@ struct SharedItemQueue {
         "subject": item.subject ?? NSNull(),
         "attachment": attachment,
       ]
-      return try publish(
-        JSONSerialization.data(withJSONObject: json), as: "\(shareId).json")
+      let data = try JSONSerialization.data(withJSONObject: json)
+      // The app refuses a larger one, so it is not accepted here either.
+      guard data.count <= SharedItemsFolder.largestQueuedFileBytes else {
+        throw SharedItemTooLarge()
+      }
+      return try publish(data, as: "\(shareId).json")
     } catch {
       if let stored { try? FileManager.default.removeItem(at: stored) }
       throw error

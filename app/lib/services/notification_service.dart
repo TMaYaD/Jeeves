@@ -28,7 +28,10 @@ import 'habit_notifications.dart'
         HabitNotificationAction,
         HabitNotificationsOnDevice,
         kHabitNotificationPayloadPrefix;
+import 'linux_notification_client.dart';
+import 'linux_shell.dart';
 import 'platform_features.dart';
+import 'running_app_notification_schedule.dart';
 
 // Stable notification IDs.
 const _kFocusSessionPlanningNotificationId = 0;
@@ -108,6 +111,35 @@ class NotificationService {
 
   final _plugin = FlutterLocalNotificationsPlugin();
 
+  /// The reminders Jeeves holds itself on Linux, and the desktop it shows them
+  /// on. Null until [initialize] has started them, and elsewhere.
+  ({
+    LinuxNotificationClient client,
+    RunningAppNotificationSchedule schedule
+  })? _linux;
+  void Function(NotificationResponse)? _onLinuxResponse;
+
+  /// What the desktop gave with the last click, until it is used.
+  String? _linuxActivationToken;
+  String? _linuxBusAddress;
+  DateTime Function()? _linuxNow;
+
+  /// Gives Linux the bus to use and the clock to read, and drops what it holds.
+  /// [initialize] starts it again.
+  @visibleForTesting
+  Future<void> configureLinux({
+    String? busAddress,
+    DateTime Function()? now,
+  }) async {
+    final linux = _linux;
+    _linux = null;
+    _linuxActivationToken = null;
+    _linuxBusAddress = busAddress;
+    _linuxNow = now;
+    linux?.schedule.dispose();
+    await linux?.client.close();
+  }
+
   /// Registers the plugin's callbacks.
   ///
   /// [onNotificationResponse] is the foreground callback. It runs on the main
@@ -127,7 +159,12 @@ class NotificationService {
     tz_data.initializeTimeZones();
     // flutter_timezone 5.x returns TimezoneInfo; .identifier gives the IANA string.
     final tzInfo = await FlutterTimezone.getLocalTimezone();
-    tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
+    _useTimezone(tzInfo.identifier);
+
+    if (linuxDesktopNotifications) {
+      await instance._startLinux(onNotificationResponse);
+      return;
+    }
 
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     // iOS and macOS read the same settings. None of them asks for permission:
@@ -211,11 +248,127 @@ class NotificationService {
     );
   }
 
+  /// Makes [identifier] the zone of `tz.local`. Returns false, keeping the
+  /// current zone, for one the database does not know.
+  static bool _useTimezone(String identifier) {
+    try {
+      tz.setLocalLocation(tz.getLocation(identifier));
+      return true;
+    } on tz.LocationNotFoundException catch (error) {
+      debugPrint('Unknown time zone "$identifier": $error');
+      return false;
+    }
+  }
+
+  /// Starts Jeeves' own notifications on Linux, without the plugin: it has no
+  /// background callback there, so every click arrives at
+  /// [onNotificationResponse].
+  Future<void> _startLinux(
+    void Function(NotificationResponse)? onNotificationResponse,
+  ) async {
+    _onLinuxResponse = onNotificationResponse;
+    if (_linux != null) return;
+    final client = LinuxNotificationClient(address: _linuxBusAddress);
+    final schedule = RunningAppNotificationSchedule(
+      show: client.show,
+      withdraw: client.withdraw,
+      now: _linuxNow,
+    );
+    await client.start(_receiveLinuxClick, onClosed: schedule.closed);
+    await schedule.restore();
+    _linux = (client: client, schedule: schedule);
+  }
+
+  void _receiveLinuxClick(
+    int id,
+    String? actionId,
+    String? payload,
+    String? activationToken,
+  ) {
+    _linuxActivationToken = activationToken;
+    _onLinuxResponse?.call(NotificationResponse(
+      notificationResponseType: actionId == null
+          ? NotificationResponseType.selectedNotification
+          : NotificationResponseType.selectedNotificationAction,
+      id: id,
+      actionId: actionId,
+      payload: payload,
+    ));
+  }
+
+  // ---------------------------------------------------------------------------
+  // The plugin's calls. On Linux Jeeves' own schedule answers them.
+  // ---------------------------------------------------------------------------
+
+  Future<void> _schedule({
+    required int id,
+    required String title,
+    required String body,
+    required String? payload,
+    required tz.TZDateTime scheduledDate,
+    required NotificationDetails details,
+    required AndroidScheduleMode androidScheduleMode,
+    String? linuxSoundName,
+  }) async {
+    if (!linuxDesktopNotifications) {
+      return _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        payload: payload,
+        scheduledDate: scheduledDate,
+        notificationDetails: details,
+        androidScheduleMode: androidScheduleMode,
+      );
+    }
+    await _linux?.schedule.schedule(HeldNotification(
+      id: id,
+      title: title,
+      body: body,
+      payload: payload,
+      fireAt: DateTime.fromMicrosecondsSinceEpoch(
+          scheduledDate.microsecondsSinceEpoch),
+      // The buttons are Android's.
+      buttons: [
+        for (final action
+            in details.android?.actions ?? const <AndroidNotificationAction>[])
+          (actionId: action.id, label: action.title),
+      ],
+      soundName: linuxSoundName,
+    ));
+  }
+
+  Future<void> _cancel(int id) async {
+    if (!linuxDesktopNotifications) return _plugin.cancel(id: id);
+    await _linux?.schedule.cancel(id);
+  }
+
+  Future<List<PendingNotificationRequest>> _pendingRequests() async {
+    if (!linuxDesktopNotifications) {
+      return _plugin.pendingNotificationRequests();
+    }
+    return [
+      for (final held in _linux?.schedule.pending ?? const <HeldNotification>[])
+        PendingNotificationRequest(
+            held.id, held.title, held.body, held.payload),
+    ];
+  }
+
+  Future<List<ActiveNotification>> _activeNotifications() async {
+    if (!linuxDesktopNotifications) return _plugin.getActiveNotifications();
+    return [
+      for (final held in _linux?.schedule.shown ?? const <HeldNotification>[])
+        ActiveNotification(id: held.id, payload: held.payload),
+    ];
+  }
+
   /// Whether the OS currently lets Jeeves show notifications. Unlike
   /// [requestPermissions] this never prompts, so it can be re-read on resume
   /// after the user changes the setting in system settings.
   Future<bool> areNotificationsAllowed() async {
     if (!localNotificationsSupported) return false;
+    // Linux has no common way to ask, so Jeeves never says they are off.
+    if (linuxDesktopNotifications) return true;
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     if (android != null) {
@@ -268,6 +421,20 @@ class NotificationService {
     final macOS = _plugin.resolvePlatformSpecificImplementation<
         MacOSFlutterLocalNotificationsPlugin>();
     return await macOS?.openAppNotificationSettings() ?? false;
+  }
+
+  /// What Linux has still to show.
+  @visibleForTesting
+  List<HeldNotification> get linuxPending =>
+      _linux?.schedule.pending ?? const [];
+
+  /// Brings the app forward after a notification opened a screen in it. Only
+  /// Linux needs telling.
+  Future<void> bringAppToFront() async {
+    if (!linuxDesktopNotifications) return;
+    final token = _linuxActivationToken;
+    _linuxActivationToken = null;
+    await bringLinuxAppForward(token);
   }
 
   // ---------------------------------------------------------------------------
@@ -325,13 +492,13 @@ class NotificationService {
     required String channelDescription,
   }) async {
     final scheduled = tz.TZDateTime.from(scheduledAt, tz.local);
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: id,
       title: title,
       body: body,
       payload: payload,
       scheduledDate: scheduled,
-      notificationDetails: NotificationDetails(
+      details: NotificationDetails(
         android: AndroidNotificationDetails(
           channelId,
           channelName,
@@ -375,7 +542,7 @@ class NotificationService {
   }) async {
     final pending = <int>{};
     final pendingFireAtMillis = <int, int>{};
-    for (final request in await _plugin.pendingNotificationRequests()) {
+    for (final request in await _pendingRequests()) {
       if (outcomeIdOf(request.payload) != null) {
         pending.add(request.id);
         final millis = fireAtMillisOf(request.payload);
@@ -383,7 +550,7 @@ class NotificationService {
       }
     }
     final delivered = <int>{};
-    for (final shown in await _plugin.getActiveNotifications()) {
+    for (final shown in await _activeNotifications()) {
       final id = shown.id;
       // Android reports no payload for active notifications (iOS/macOS only),
       // so recognise ours by channel, or by payload where one is present.
@@ -404,8 +571,7 @@ class NotificationService {
   Future<bool> refreshLocalTimezone() async {
     final info = await FlutterTimezone.getLocalTimezone();
     if (info.identifier == tz.local.name) return false;
-    tz.setLocalLocation(tz.getLocation(info.identifier));
-    return true;
+    return _useTimezone(info.identifier);
   }
 
   // ---------------------------------------------------------------------------
@@ -430,13 +596,13 @@ class NotificationService {
     final darwin = DarwinNotificationDetails(
       categoryIdentifier: button?.actionId,
     );
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: id,
       title: title,
       body: body,
       payload: payload,
       scheduledDate: ritualAlarmScheduledDate(fireAt),
-      notificationDetails: NotificationDetails(
+      details: NotificationDetails(
         android: AndroidNotificationDetails(
           _kHabitChannelId,
           'Habits',
@@ -473,7 +639,7 @@ class NotificationService {
   Future<HabitNotificationsOnDevice> habitNotificationsOnDevice() async {
     final pending = <int>{};
     final pendingPayloads = <int, String>{};
-    for (final request in await _plugin.pendingNotificationRequests()) {
+    for (final request in await _pendingRequests()) {
       final payload = request.payload;
       if (payload == null ||
           !payload.startsWith(kHabitNotificationPayloadPrefix)) {
@@ -483,7 +649,7 @@ class NotificationService {
       pendingPayloads[request.id] = payload;
     }
     final delivered = <int>{};
-    for (final shown in await _plugin.getActiveNotifications()) {
+    for (final shown in await _activeNotifications()) {
       final id = shown.id;
       if (id == null) continue;
       // Android reports no payload for active notifications (iOS/macOS only),
@@ -527,13 +693,13 @@ class NotificationService {
   }) async {
     final cfg = _ritualConfigs[ritual]!;
     final canExact = await canScheduleExactRitualNotifications();
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: id,
       title: cfg.title,
       body: cfg.body,
       payload: payload,
       scheduledDate: ritualAlarmScheduledDate(fireAt),
-      notificationDetails: _ritualNotificationDetails(cfg),
+      details: _ritualNotificationDetails(cfg),
       // Exact when the OS already permits it, so a reminder lands at its
       // configured minute; otherwise Android may deliver it late.
       androidScheduleMode: ritualAndroidScheduleMode(canExact: canExact),
@@ -545,7 +711,7 @@ class NotificationService {
   /// the same payload prefix, or none when scheduled before payloads existed).
   Future<List<({int id, String? payload})>> pendingRitualNotifications() async {
     return [
-      for (final request in await _plugin.pendingNotificationRequests())
+      for (final request in await _pendingRequests())
         if (_isRitualNotification(request.id, request.payload))
           (id: request.id, payload: request.payload),
     ];
@@ -555,7 +721,7 @@ class NotificationService {
   /// reports none, so the Ritual is then recognised by its channel.
   Future<List<({int id, RitualId ritual})>> deliveredRitualNotifications() async {
     final delivered = <({int id, RitualId ritual})>[];
-    for (final shown in await _plugin.getActiveNotifications()) {
+    for (final shown in await _activeNotifications()) {
       final id = shown.id;
       if (id == null) continue;
       RitualId? ritual = ritualIdFromNotificationPayload(shown.payload);
@@ -571,12 +737,11 @@ class NotificationService {
     return delivered;
   }
 
-  Future<void> cancelReminder(int id) async {
-    await _plugin.cancel(id: id);
-  }
+  Future<void> cancelReminder(int id) => _cancel(id);
 
   Future<void> cancelAll() async {
-    await _plugin.cancelAll();
+    if (!linuxDesktopNotifications) return _plugin.cancelAll();
+    await _linux?.schedule.cancelAll();
   }
 
   // ---------------------------------------------------------------------------
@@ -589,18 +754,19 @@ class NotificationService {
     required String taskTitle,
   }) async {
     if (!localNotificationsSupported) return;
-    await _plugin.cancel(id: _kSprintEndNotificationId);
+    await _cancel(_kSprintEndNotificationId);
     final scheduled = tz.TZDateTime.from(endTime, tz.local);
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     final canExact = await android?.canScheduleExactNotifications() ?? false;
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: _kSprintEndNotificationId,
       title: 'Sprint complete!',
       body: 'Time\'s up on "$taskTitle". Mark it done or keep going.',
       payload: 'focus',
       scheduledDate: scheduled,
-      notificationDetails: const NotificationDetails(
+      linuxSoundName: 'complete',
+      details: const NotificationDetails(
         android: AndroidNotificationDetails(
           'sprint_timer',
           'Sprint Timer',
@@ -630,18 +796,19 @@ class NotificationService {
     required int durationMinutes,
   }) async {
     if (!localNotificationsSupported) return;
-    await _plugin.cancel(id: _kBreakEndNotificationId);
+    await _cancel(_kBreakEndNotificationId);
     final scheduled = tz.TZDateTime.from(endTime, tz.local);
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     final canExact = await android?.canScheduleExactNotifications() ?? false;
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: _kBreakEndNotificationId,
       title: 'Break over — back to it!',
       body: 'Your $durationMinutes-minute break has ended. Start the next sprint.',
       payload: 'focus',
       scheduledDate: scheduled,
-      notificationDetails: const NotificationDetails(
+      linuxSoundName: 'complete',
+      details: const NotificationDetails(
         android: AndroidNotificationDetails(
           'sprint_timer',
           'Sprint Timer',
@@ -665,15 +832,15 @@ class NotificationService {
   /// Cancels both sprint-related notifications.
   Future<void> cancelSprintNotifications() async {
     if (!localNotificationsSupported) return;
-    await _plugin.cancel(id: _kSprintEndNotificationId);
-    await _plugin.cancel(id: _kBreakEndNotificationId);
+    await _cancel(_kSprintEndNotificationId);
+    await _cancel(_kBreakEndNotificationId);
   }
 
   /// Cancels only the Break-end reminder, leaving a Sprint-end reminder that
   /// was scheduled for the next Sprint in place.
   Future<void> cancelBreakEndNotification() async {
     if (!localNotificationsSupported) return;
-    await _plugin.cancel(id: _kBreakEndNotificationId);
+    await _cancel(_kBreakEndNotificationId);
   }
 
   // ---------------------------------------------------------------------------
@@ -712,15 +879,18 @@ class NotificationService {
   /// Cancels the active focus session notification.
   Future<void> cancelFocusNotification() async {
     if (!ongoingFocusNotificationSupported) return;
-    await _plugin.cancel(id: _kFocusId);
+    await _cancel(_kFocusId);
   }
 
   // ---------------------------------------------------------------------------
   // Cold-start launch detection
   // ---------------------------------------------------------------------------
 
-  Future<NotificationAppLaunchDetails?> getLaunchDetails() =>
-      _plugin.getNotificationAppLaunchDetails();
+  /// Null on Linux: a notification never starts Jeeves there.
+  Future<NotificationAppLaunchDetails?> getLaunchDetails() async =>
+      linuxDesktopNotifications
+          ? null
+          : await _plugin.getNotificationAppLaunchDetails();
 
   // ---------------------------------------------------------------------------
   // Helpers

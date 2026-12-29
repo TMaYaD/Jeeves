@@ -130,8 +130,8 @@ make linux
 The first build needs the internet. Jeeves then works offline, without an
 account, and keeps its data in `~/.local/share/loonyb.in.jeeves`. To sync, create
 an account or sign in with email and password; an account made with a Solana
-wallet cannot sign in on Linux. Reminders, and import and export, are not
-supported on Linux yet.
+wallet cannot sign in on Linux. Reminders appear as desktop notifications while
+Jeeves is running. Import and export are not supported on Linux yet.
 
 Tokens and keys are kept in your keyring. Once it is unlocked, any program you run
 can read them. A keyring with a blank password, common with automatic login, is
