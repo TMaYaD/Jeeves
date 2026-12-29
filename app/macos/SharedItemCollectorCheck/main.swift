@@ -452,6 +452,175 @@ check("what is published holds only the values that were checked") {
   }
 }
 
+// MARK: - What a share stopped part way leaves behind
+
+let orphanId = "66666666-6666-4666-8666-666666666666"
+
+/// Collects as if two days have passed.
+func collectTwoDaysLater(_ folders: Folders) -> [String] {
+  SharedItemCollector(from: folders.shared, to: folders.app,
+                      now: Date().addingTimeInterval(2 * 24 * 60 * 60)).run()
+}
+
+func leftovers(_ folders: Folders) throws -> (image: URL, half: URL) {
+  (try write(imageBytes, to: folders.inShared("capture_attachments/\(orphanId).png")),
+   try write("{\"version\":1", to: folders.inShared("share_inbox/\(orphanId).json.tmp")))
+}
+
+check("an unfinished share is removed once it is a day old") {
+  let folders = try newFolders()
+  let left = try leftovers(folders)
+
+  expect(collectTwoDaysLater(folders), [], "nothing is reported")
+
+  expect(!isThere(left.image), "the image is removed")
+  expect(!isThere(left.half), "the half written file is removed")
+}
+
+check("an orphan image is removed where there is no queue folder") {
+  let folders = try newFolders()
+  let image = try write(imageBytes, to: folders.inShared("capture_attachments/\(orphanId).png"))
+
+  expect(collectTwoDaysLater(folders), [], "nothing is reported")
+
+  expect(!isThere(image), "the image is removed")
+}
+
+check("an unfinished share stays while it may still be on its way") {
+  let folders = try newFolders()
+  let left = try leftovers(folders)
+
+  expect(folders.collect(), [], "nothing is reported")
+
+  expect(isThere(left.image), "the image stays")
+  expect(isThere(left.half), "the half written file stays")
+}
+
+check("the image of an item still queued is never removed") {
+  let folders = try newFolders()
+  // An item that cannot be taken: the app already holds its image name.
+  try write("already stored", to: folders.inApp(imagePath))
+  let queued = try write(shareJson(imageId, attachmentPath: imagePath),
+                         to: folders.inShared("share_inbox/\(imageId).json"))
+  let image = try write(imageBytes, to: folders.inShared(imagePath))
+
+  expect(collectTwoDaysLater(folders).count, 1, "the item is reported")
+
+  expect(isThere(queued), "the item stays")
+  expect(isThere(image), "and so does its image")
+}
+
+check("a file the extension did not name is never removed") {
+  let folders = try newFolders()
+  let others = [
+    try write(imageBytes, to: folders.inShared("capture_attachments/holiday.png")),
+    try write("{", to: folders.inShared("share_inbox/notes.json.tmp")),
+  ]
+
+  expect(collectTwoDaysLater(folders), [], "nothing is reported")
+
+  expect(others.allSatisfy(isThere), "both stay")
+}
+
+// MARK: - Links that appear during a pass
+
+/// Every path under `root`, with its mode and what it holds or names.
+func snapshot(_ root: URL) -> [String: String] {
+  var found: [String: String] = [:]
+  let paths = [""] + (files.enumerator(atPath: root.path)?.allObjects as? [String] ?? [])
+  for path in paths {
+    let file = path.isEmpty ? root.path : "\(root.path)/\(path)"
+    var info = stat()
+    guard lstat(file, &info) == 0 else { continue }
+    let held: String
+    switch info.st_mode & S_IFMT {
+    case S_IFLNK: held = "link to " + ((try? files.destinationOfSymbolicLink(atPath: file)) ?? "")
+    case S_IFREG: held = (files.contents(atPath: file) ?? Data()).base64EncodedString()
+    default: held = "folder"
+    }
+    found[path] = "\(info.st_mode) \(held)"
+  }
+  return found
+}
+
+/// A queued text item, a queued image item, an old orphan image and an old half
+/// written file, each holding `mark`.
+func fill(_ folder: URL, mark: String) throws {
+  try write(shareJson(textId, text: mark),
+            to: folder.appendingPathComponent("share_inbox/\(textId).json"))
+  try write(shareJson(imageId, text: mark, attachmentPath: imagePath),
+            to: folder.appendingPathComponent("share_inbox/\(imageId).json"))
+  try write("\(mark) image", to: folder.appendingPathComponent(imagePath))
+  try write("\(mark) orphan",
+            to: folder.appendingPathComponent("capture_attachments/\(orphanId).png"))
+  try write("\(mark) half",
+            to: folder.appendingPathComponent("share_inbox/\(orphanId).json.tmp"))
+}
+
+/// Runs a pass two days on over fresh folders, calling `during` before each use
+/// of the shared folder. Returns the folders and the one outside them.
+func pass(during: @escaping (Folders, URL, String) -> Void) throws -> (Folders, URL, [String: String]) {
+  let folders = try newFolders()
+  let outside = folders.root.appendingPathComponent("outside", isDirectory: true)
+  try fill(folders.shared, mark: "INSIDE")
+  try fill(outside, mark: "OUTSIDE")
+  let before = snapshot(outside)
+  var collector = SharedItemCollector(from: folders.shared, to: folders.app)
+  collector.now = Date().addingTimeInterval(2 * 24 * 60 * 60)
+  collector.beforeUse = { during(folders, outside, $0) }
+  _ = collector.run()
+  return (folders, outside, before)
+}
+
+check("a link is never followed, whenever it takes the place of a file or folder") {
+  var uses: [String] = []
+  _ = try pass { _, _, path in uses.append(path) }
+
+  for used in [
+    "", "share_inbox", "capture_attachments", "share_inbox/\(textId).json", imagePath,
+    "capture_attachments/\(orphanId).png", "share_inbox/\(orphanId).json.tmp",
+  ] {
+    expect(uses.contains(used), "\"\(used)\" is announced before it is used")
+  }
+
+  for (index, used) in uses.enumerated() {
+    // What is about to be used, and each folder on the way to it.
+    var targets = [""]
+    for part in used.split(separator: "/") {
+      targets.append(targets.last!.isEmpty ? String(part) : "\(targets.last!)/\(part)")
+    }
+    for target in targets {
+      let when = "\"\(target)\" swapped before use \(index) (\"\(used)\")"
+      var count = 0
+      var swapped = false
+      let (folders, outside, before) = try pass { folders, outside, _ in
+        defer { count += 1 }
+        guard count == index else { return }
+        let real = target.isEmpty ? folders.shared : folders.inShared(target)
+        let namesake = target.isEmpty ? outside : outside.appendingPathComponent(target)
+        do {
+          if isThere(real) {
+            try files.moveItem(at: real, to: folders.root.appendingPathComponent("aside"))
+          }
+          try link(real, to: namesake)
+          swapped = true
+        } catch {
+          failures.append("\(current): \(when): could not swap: \(error)")
+        }
+      }
+
+      expect(swapped, "\(when): the swap happened")
+      expect(snapshot(outside) == before, "\(when): nothing outside changes")
+      for (path, held) in snapshot(folders.app) {
+        expect(!held.contains(" link to "), "\(when): no link arrives at \(path)")
+        let bytes = held.split(separator: " ").last.flatMap { Data(base64Encoded: String($0)) }
+        expect(bytes?.range(of: Data("OUTSIDE".utf8)) == nil,
+               "\(when): nothing from outside arrives at \(path)")
+      }
+    }
+  }
+}
+
 if failures.isEmpty {
   print("The shared item collecting checks passed (\(caseNumber) folders).")
   exit(0)

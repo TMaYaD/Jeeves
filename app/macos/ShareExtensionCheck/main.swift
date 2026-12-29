@@ -371,6 +371,33 @@ await check("the folder is the user's alone") {
   expect(mode(loose), 0o700, "a folder that was already there")
 }
 
+await check("a link where the folder belongs is refused") {
+  let folder = newFolder()
+  let target = folder.deletingLastPathComponent().appendingPathComponent("elsewhere")
+  try files.createDirectory(at: target, withIntermediateDirectories: true,
+                            attributes: [.posixPermissions: 0o755])
+  try files.createSymbolicLink(at: folder, withDestinationURL: target)
+  do {
+    try SharedItemsFolder.create(at: folder)
+    failures.append("\(current): expected a refusal")
+  } catch {}
+  expect(mode(target), 0o755, "what the link names keeps its mode")
+}
+
+await check("an item too large for the app is refused") {
+  let folder = newFolder()
+  let image = SharedImage(file: try sourceFile("large.png", imageBytes), type: .png)
+  let text = String(repeating: "a", count: SharedItemsFolder.largestQueuedFileBytes)
+  do {
+    try SharedItemQueue(folder: folder)
+      .write(SharedItem(text: text, subject: nil, image: image))
+    failures.append("\(current): expected a refusal")
+  } catch {}
+  expect(names(in: folder.appendingPathComponent("share_inbox")), [], "nothing is queued")
+  expect(names(in: folder.appendingPathComponent("capture_attachments")), [],
+         "the image is removed")
+}
+
 await check("where the folder is") {
   let folder = try SharedItemsFolder.url()
   expect(folder.path,

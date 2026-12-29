@@ -48,7 +48,12 @@ enum SharedItemsFolder {
     let ownerOnly: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
     try files.createDirectory(
       at: url, withIntermediateDirectories: true, attributes: ownerOnly)
-    // One that was already there is closed to other users as well.
-    try files.setAttributes(ownerOnly, ofItemAtPath: url.path)
+    // One that was already there is closed to other users as well. The mode is
+    // set on the folder itself: a link in its place is refused.
+    let folder = try openFolder(url.path)
+    defer { close(folder) }
+    guard fchmod(folder, 0o700) == 0 else {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
   }
 }

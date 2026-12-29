@@ -13,11 +13,16 @@ import Foundation
 /// shared folder last, so an app stopped in between finishes on a later pass.
 /// An item that cannot be taken stays where it is and is reported; it does not
 /// stop the others.
+///
+/// An extension stopped part way through a share leaves an image or a half
+/// written queued file that nothing names. Those are removed once they are old
+/// enough not to be on their way.
 struct SharedItemCollector {
   /// The shared folder.
   let from: URL
   /// The app's own folder.
   let to: URL
+  var now = Date()
   /// Called with the path, relative to `from` ("" is the folder itself), just
   /// before each use of it. Only the check program sets it.
   var beforeUse: (String) -> Void = { _ in }
@@ -26,6 +31,11 @@ struct SharedItemCollector {
   private static let attachmentsName = "capture_attachments"
   private static let shareIdPattern =
     "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+  /// The names the extension gives an image and a half written queued file.
+  private static let imageNamePattern = "\(shareIdPattern)\\.[a-z0-9]+"
+  private static let halfQueuedNamePattern = "\(shareIdPattern)\\.json\\.tmp"
+  /// How long after its last change an unfinished share counts as abandoned.
+  private static let abandonedAfter: TimeInterval = 24 * 60 * 60
 
   /// Version 1 of the share queue, as `SharedItemQueue` writes it.
   private struct QueuedShare: Codable {
@@ -63,7 +73,7 @@ struct SharedItemCollector {
     }
   }
 
-  /// Collects. Returns one line per thing left behind: its path relative to
+  /// Collects, then cleans up. Returns one line per thing left behind: its path relative to
   /// `from` and the kind of failure, never its contents.
   func run() -> [String] {
     let root: Int32
@@ -108,7 +118,69 @@ struct SharedItemCollector {
         }
       }
     }
+    removeAbandoned(queue: queue, attachments: attachments, reportingTo: &left)
     return left
+  }
+
+  /// Removes what an unfinished share left. These are only ever the
+  /// extension's copies, so what was shared is still where it was shared from.
+  private func removeAbandoned(
+    queue: Folder, attachments: Folder, reportingTo left: inout [String]
+  ) {
+    if case .open(let folder) = attachments {
+      removeOld(in: folder, named: Self.attachmentsName, reportingTo: &left) { name in
+        guard matches(name, Self.imageNamePattern) else { return false }
+        return !isQueued(String(name.prefix { $0 != "." }), in: queue)
+      }
+    }
+    if case .open(let folder) = queue {
+      removeOld(in: folder, named: Self.queueName, reportingTo: &left) { name in
+        matches(name, Self.halfQueuedNamePattern)
+      }
+    }
+  }
+
+  /// Whether the item `shareId` may still be waiting in the queue.
+  private func isQueued(_ shareId: String, in queue: Folder) -> Bool {
+    guard case .open(let folder) = queue else { return false }
+    let name = "\(shareId).json"
+    var info = stat()
+    beforeUse("\(Self.queueName)/\(name)")
+    return fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT
+  }
+
+  /// Deletes the plain files in the open folder that `isUnfinished` names and
+  /// that have not changed for `abandonedAfter`.
+  private func removeOld(
+    in folder: Int32,
+    named folderName: String,
+    reportingTo left: inout [String],
+    _ isUnfinished: (String) -> Bool
+  ) {
+    let found: [String]
+    do {
+      beforeUse(folderName)
+      found = try names(in: folder)
+    } catch {
+      left.append(line(folderName, error))
+      return
+    }
+    for name in found where isUnfinished(name) {
+      let path = "\(folderName)/\(name)"
+      do {
+        var info = stat()
+        beforeUse(path)
+        try succeeded(fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW))
+        // The time of the last change, not of the last write: a copy keeps the
+        // write time of the file it was made from.
+        let age = now.timeIntervalSince1970 - TimeInterval(info.st_ctimespec.tv_sec)
+        guard isPlainFile(info), age >= Self.abandonedAfter else { continue }
+        beforeUse(path)
+        try succeeded(unlinkat(folder, name, 0))
+      } catch {
+        left.append(line(path, error))
+      }
+    }
   }
 
   /// Moves one queued item. Throws, leaving its queued file where it is, when
@@ -283,7 +355,12 @@ struct SharedItemCollector {
   }
 
   private func isShareId(_ value: String) -> Bool {
-    value.range(of: Self.shareIdPattern, options: .regularExpression)
+    matches(value, Self.shareIdPattern)
+  }
+
+  /// Whether the whole of `value` matches `pattern`.
+  private func matches(_ value: String, _ pattern: String) -> Bool {
+    value.range(of: pattern, options: .regularExpression)
       == value.startIndex..<value.endIndex
   }
 
