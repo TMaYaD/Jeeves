@@ -342,6 +342,16 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
+      # The check below comes from the workflow's own revision: an older commit
+      # whose CI finishes late does not have it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'workflow_run'
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-revision
+          sparse-checkout: infra/ci
+          persist-credentials: false
+
       # Per-push CI runs may finish out of order, so a CD run for an older
       # main commit can reach this job after a newer one already distributed
       # (and versionCode follows run_number, so the older build would win as
@@ -354,7 +364,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           THIS_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: ./infra/ci/newer-android-build-shipped.sh "$REPO" "$THIS_SHA" >> "$GITHUB_OUTPUT"
+        run: ./workflow-revision/infra/ci/newer-android-build-shipped.sh "$REPO" "$THIS_SHA" >> "$GITHUB_OUTPUT"
 
       - if: steps.freshness.outputs.stale != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

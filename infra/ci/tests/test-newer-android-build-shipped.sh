@@ -14,7 +14,8 @@ WORK=$(mktemp -d) || { echo "could not create a work directory" >&2; exit 1; }
 trap 'rm -rf "${WORK}"' EXIT
 FAILURES=0
 
-start_case() { printf '\n%s\n' "$1"; rm -rf "${WORK}/api"; mkdir -p "${WORK}/api"; }
+start_case() { printf '\n%s\n' "$1"; rm -rf "${WORK}/api"; mkdir -p "${WORK}/api"
+  printf '{"commit":{"committer":{"date":"2026-01-02T03:04:05Z"}}}' > "${WORK}/api/commit"; }
 ok()  { printf '  ok   — %s\n' "$1"; }
 bad() { printf '  FAIL — %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -22,15 +23,28 @@ mkdir -p "${WORK}/bin" || exit 1
 cat > "${WORK}/bin/gh" <<'STUB' || exit 1
 #!/usr/bin/env bash
 set -euo pipefail
-[ "$1" = "api" ] && [ "$3" = "--jq" ] || { echo "unexpected call: $*" >&2; exit 2; }
-case "$2" in
-  */actions/workflows/cd-app.yml/runs\?*) answer=runs ;;
-  */compare/*) answer="compare-${2##*...}" ;;
-  */actions/runs/*/jobs\?*) answer="${2%/jobs*}"; answer="jobs-${answer##*/}" ;;
-  *) echo "unexpected path: $2" >&2; exit 2 ;;
+[ "$1" = "api" ] || { echo "unexpected call: $*" >&2; exit 2; }
+shift
+paginate=no
+if [ "$1" = "--paginate" ]; then paginate=yes; shift; fi
+[ "$2" = "--jq" ] || { echo "unexpected call: $*" >&2; exit 2; }
+case "$1" in
+  */actions/workflows/cd-app.yml/runs\?*)
+    answer=runs
+    # Only runs since this commit are asked for: the whole history would cost a
+    # comparison for every older run.
+    [[ "$1" == *"&created=%3E%3D2026-01-02T03:04:05Z"* ]] || { echo "unbounded run list: $1" >&2; exit 2; }
+    ;;
+  */commits/this) answer=commit ;;
+  */compare/*) answer="compare-${1##*...}" ;;
+  */actions/runs/*/jobs\?*) answer="${1%/jobs*}"; answer="jobs-${answer##*/}" ;;
+  *) echo "unexpected path: $1" >&2; exit 2 ;;
 esac
 [ -f "${STUB_API_DIR}/${answer}" ] || { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
-jq -r "$4" "${STUB_API_DIR}/${answer}"
+jq -r "$3" "${STUB_API_DIR}/${answer}"
+if [ "${paginate}" = yes ] && [ -f "${STUB_API_DIR}/${answer}.page2" ]; then
+  jq -r "$3" "${STUB_API_DIR}/${answer}.page2"
+fi
 STUB
 chmod +x "${WORK}/bin/gh" || exit 1
 
@@ -75,6 +89,16 @@ expect stale=false "did not ship"
 start_case "only older runs, this commit's own and a skipped one"
 runs 1:older:success 2:this:success 3:newer:skipped; relation older behind
 expect stale=false "none of them is a newer build"
+
+start_case "a shipped build beyond the first page of runs"
+runs 1:newer:success; mv "${WORK}/api/runs" "${WORK}/api/runs.page2"
+runs 2:other:failure; relation other ahead; distribution 2 failure
+relation newer ahead; distribution 1 success
+expect stale=true "is still found"
+
+start_case "this commit's date cannot be read"
+runs 1:newer:success; relation newer ahead; distribution 1 success; rm "${WORK}/api/commit"
+expect failure "fails the script"
 
 start_case "no runs at all"
 runs

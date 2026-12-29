@@ -50,8 +50,8 @@ else bad "no Mac steps"; fi
 
 start_case "with no previous build"
 for previous in "" none; do
-  if [ "${previous}" = "none" ]; then output=$(notes owner/repo 1.0.0 1)
-  else output=$(notes owner/repo 1.0.0 1 ""); fi
+  if [ "${previous}" = "none" ]; then output=$(notes owner/repo 1.0.0 1) || bad "the script failed (${previous})"
+  else output=$(notes owner/repo 1.0.0 1 "") || bad "the script failed (empty)"; fi
   if [[ "${output}" != *"/compare/"* ]]; then ok "there is no compare link (${previous:-empty})"
   else bad "a compare link appeared (${previous:-empty})"; fi
 done

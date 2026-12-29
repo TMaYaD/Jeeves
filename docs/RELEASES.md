@@ -102,13 +102,13 @@ A `main` commit gets no Mac build when nothing changed since the last published 
 
 If the Mac build fails on `main`, the run is red and the next one tries again; Android delivery is unaffected. On a tag it holds back the GitHub release until "Re-run failed jobs" succeeds.
 
-The Mac shows the same full version as Android: the build replaces the digits-only name Flutter would give it. A tagged build older than an installed development build refuses that build's data rather than damaging it ([Going back to an older build](#going-back-to-an-older-build)).
+The Mac shows the same full version as Android: the build replaces the digits-only name Flutter would give it. A tagged build refuses data whose schema is newer than it supports, such as a later development build may leave, rather than damaging it ([Going back to an older build](#going-back-to-an-older-build)).
 
 ### `DEV_BUILDS_TOKEN`
 
 The key that lets CD publish development builds: a repository secret of this repository holding a fine-grained personal access token, limited to `TMaYaD/Jeeves-dev-builds`, with **Contents: Read and write**. Only the last step of the *Publish development build* job reads it. The development repository needs at least one commit, such as a README.
 
-To replace it, make a new token, save it under the same name, re-run *Publish development build* on the newest App CD run, then delete the old token.
+To replace it, make a new token and save it under the same name. Delete the old token only once *Publish development build* has published with the new one, on a re-run of a failed job or on the next `main` commit that affects the Mac app: a job with nothing new to publish never uses the token.
 
 While the secret is missing, the run stays green with a notice that no development build was published. An expired or refused token fails that job with an error naming the secret.
 

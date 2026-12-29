@@ -17,7 +17,11 @@ fi
 repository="$1"
 this_sha="$2"
 
-runs="$(gh api "repos/${repository}/actions/workflows/cd-app.yml/runs?event=workflow_run&branch=main&per_page=50" \
+# A run for a newer commit cannot be older than this commit, so only the runs
+# since then are listed, and all of them: failed and skipped ones would
+# otherwise push a shipped build off the first page.
+since="$(gh api "repos/${repository}/commits/${this_sha}" --jq .commit.committer.date)"
+runs="$(gh api --paginate "repos/${repository}/actions/workflows/cd-app.yml/runs?event=workflow_run&branch=main&per_page=100&created=%3E%3D${since}" \
   --jq '.workflow_runs[] | select(.conclusion != "skipped") | "\(.id) \(.head_sha)"')"
 
 while read -r run_id other_sha; do
