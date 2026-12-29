@@ -153,7 +153,6 @@ void main() {
     plugin.health.listen(health.add);
     await device.host!.attach(plugin);
     await device.host!.deliverAll();
-    await plugin.rescan();
     return plugin;
   }
 

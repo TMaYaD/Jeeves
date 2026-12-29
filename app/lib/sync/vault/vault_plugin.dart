@@ -373,8 +373,13 @@ class VaultPlugin implements SyncPlugin {
       for (final path in paths) {
         await readPage(path);
       }
+      // Read from the base copies once, and only if a backup needs them.
+      Set<String>? basePageIds;
+      Future<bool> isTaken(String id) async =>
+          byId.containsKey(id) ||
+          (basePageIds ??= await _pageIdsOfBases(kind)).contains(id);
       for (final path in onlyBackedUp) {
-        if (await _restoreBackup(kind, path, byId.containsKey)) {
+        if (await _restoreBackup(path, isTaken)) {
           paths.add(path);
           await readPage(path);
         }
@@ -507,10 +512,10 @@ class VaultPlugin implements SyncPlugin {
   /// A backup is the page as it was before a write, and reading it again would
   /// take an old hand edit for a new one. So it is left alone when this device
   /// has already taken the page, at [path] or under another path (the app has
-  /// it, and writes it), and when [isListed] says a page of the same id was
-  /// read under another name.
-  Future<bool> _restoreBackup(VaultPageKind kind, String path,
-      bool Function(String id) isListed) async {
+  /// it, and writes it), and when a page of the same id was read under another
+  /// name. [isTaken] says whether either holds for the page's id.
+  Future<bool> _restoreBackup(
+      String path, Future<bool> Function(String id) isTaken) async {
     if (await _baseOf(path) != null) return false;
     try {
       final folder = _folder as VaultPageBackups;
@@ -521,7 +526,7 @@ class VaultPlugin implements SyncPlugin {
         _unrestoredPaths.add(path);
         return false;
       }
-      if (isListed(id) || await _hasBaseOfPage(kind, id)) return false;
+      if (await isTaken(id)) return false;
       return await folder.restoreBackup(path);
     } on Object catch (error) {
       // The backup stays, and the rest of the folder is still read.
@@ -1468,19 +1473,22 @@ class VaultPlugin implements SyncPlugin {
     return row?.read<String>('page_text');
   }
 
-  /// Whether a base copy at any path of [kind] is of the page [id].
-  Future<bool> _hasBaseOfPage(VaultPageKind kind, String id) async {
+  /// The ids of the pages that have a base copy at any path of [kind].
+  Future<Set<String>> _pageIdsOfBases(VaultPageKind kind) async {
     final rows = await _sync.customSelect(
       'SELECT page_text FROM vault_page_bases WHERE page_path LIKE ?',
       variables: [Variable<String>('${kind.folder}/%')],
     ).get();
-    return rows.any((row) {
+    final ids = <String>{};
+    for (final row in rows) {
       try {
-        return parsePage(row.read<String>('page_text')).frontmatter['id'] == id;
+        final id = parsePage(row.read<String>('page_text')).frontmatter['id'];
+        if (id is String) ids.add(id);
       } on PageParseException {
-        return false;
+        // A base copy that does not parse names no page.
       }
-    });
+    }
+    return ids;
   }
 
   Future<void> _saveBase(String path, String text) => _sync.customStatement(
