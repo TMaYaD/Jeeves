@@ -27,6 +27,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-single-copy-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -53,6 +54,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-single-copy-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -207,6 +209,7 @@ jobs:
               - 'app/lib/services/platform_helper_io.dart'
               - 'app/lib/auth/sws/wallet_signer.dart'
               - 'infra/ci/windows-app-check.ps1'
+              - 'infra/ci/windows-single-copy-check.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -717,6 +720,11 @@ jobs:
 
       - name: Open and close the app with make windows
         run: ./infra/ci/windows-app-check.ps1
+
+      # Here, while the built app is still the one `make windows` built.
+      - name: Start the app twice
+        run: ./infra/ci/windows-single-copy-check.sh
+        shell: bash
 
       - name: Open the app again
         working-directory: app
