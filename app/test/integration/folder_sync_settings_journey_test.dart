@@ -14,6 +14,7 @@ import 'package:jeeves/auth/session_gate.dart';
 import 'package:jeeves/providers/folder_sync_provider.dart';
 import 'package:jeeves/screens/folder_sync/folder_sync_screen.dart';
 import 'package:jeeves/sync/device_key_store.dart';
+import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_folder_io.dart';

@@ -23,6 +23,7 @@ import 'package:jeeves/providers/sync_status_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
 import 'package:jeeves/sync/device_key_store.dart';
 import 'package:jeeves/sync/folder/folder_metadata.dart';
+import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/folder/folder_refusal.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
