@@ -640,4 +640,43 @@ void main() {
     expect(center.pending.keys, isNot(contains(_sprintEndId)));
 
   });
+
+  /// Starts Focus and a Sprint on a Mac that has not yet allowed
+  /// notifications.
+  Future<SprintTimerNotifier> startUnallowedSprint(WidgetTester tester) async {
+    await launch(tester);
+    await run(
+      tester,
+      () => container
+          .read(focusModeProvider.notifier)
+          .startFocus(_dueOutcomeId),
+    );
+    final outcome = (await db.todoDao.getTodo(_dueOutcomeId))!;
+    final timer = container.read(sprintTimerProvider.notifier);
+    await run(tester, () => timer.startSprint(outcome));
+    expect(center.pending.keys, isNot(contains(_sprintEndId)));
+    return timer;
+  }
+
+  journey('a Sprint started before notifications were allowed gets its end '
+      'alert when they are', (tester) async {
+    await startUnallowedSprint(tester);
+
+    center.userAllows();
+    await settle(tester);
+
+    expect(center.pending.keys, contains(_sprintEndId));
+  });
+
+  journey('a Break started before notifications were allowed gets its end '
+      'alert when they are', (tester) async {
+    final timer = await startUnallowedSprint(tester);
+    await run(tester, timer.completeSprint);
+
+    center.userAllows();
+    await settle(tester);
+
+    expect(center.pending.keys, contains(_breakEndId));
+    expect(center.pending.keys, isNot(contains(_sprintEndId)));
+  });
 }
