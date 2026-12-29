@@ -137,7 +137,7 @@ member id takes over as the tie-break so the wire is unchanged. Clocks stamped u
 the device node id are never ops: the enrolment upload does not skip them,
 rebuilds keep them, and later sign-ins author those made since the upload
 completed (creates, edits, deletes, carried settings). Sign-out stops an upload;
-a stopped first upload resumes at the next sign-in, with deletions made since
+a stopped first upload, or one with a refused deletion, resumes at the next sign-in, with deletions made since
 enrolment. A removal stamped under the device node id is published at its own
 clock, whole, as a class-4 op, so later writes still win the merge. A change
 stamped under a member id that is then never authored (a write made before session

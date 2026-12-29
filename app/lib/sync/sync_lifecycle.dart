@@ -63,7 +63,9 @@
 /// **Refusals do not hold the marker open.** An entity `capture()` refused (#573)
 /// is a permanent data anomaly, not retryable transport state, so retrying it for
 /// ever would mean never setting the marker on a store that contains one. It is
-/// counted in the report the marker row carries.
+/// counted in the report the marker row carries. A refused *removal* since
+/// enrolment is the exception and leaves the marker unset: the walk never sends
+/// removals, and the marker's cut-off would be later than this one.
 library;
 
 import 'dart:async';
@@ -555,14 +557,16 @@ class SyncLifecycle {
       readDeviceStampedEntityIds: _host?.entityIdsStampedByDevice,
       isCancelled: deactivated,
     );
-    await _uploadRemovalsSinceEnrolment(
+    final everyRemovalTaken = await _uploadRemovalsSinceEnrolment(
       gtdClient: gtdClient,
       preferencesClient: preferencesClient,
       deactivated: deactivated,
     );
     // The marker's time is the cut-off for signed-out changes, so writing it
     // after a sign-out would hide the changes made since.
-    if (deactivated()) return;
+    // A refused removal is older than that cut-off would be, so only an unset
+    // marker gets it sent again.
+    if (deactivated() || !everyRemovalTaken) return;
     await _markers.markComplete(
       userId: _stack.userId,
       completedAtUtcMs: _stack.nowMs(),
@@ -574,21 +578,24 @@ class SyncLifecycle {
   /// upload completed. A pass stopped by a sign-out may already have sent a row
   /// that was deleted while signed out, and the resumed walk sends only rows
   /// that exist. Deletions from before enrolment stay off the log.
-  Future<void> _uploadRemovalsSinceEnrolment({
+  ///
+  /// False when a removal was refused.
+  Future<bool> _uploadRemovalsSinceEnrolment({
     required SyncClient gtdClient,
     required SyncClient preferencesClient,
     required bool Function() deactivated,
   }) async {
-    if (_host == null || deactivated()) return;
+    if (_host == null || deactivated()) return true;
     final enrolledAtUtcMs = await gtdClient.firstAuthoredAtUtcMs();
-    if (enrolledAtUtcMs == null) return;
-    await _uploadSignedOutChanges(
+    if (enrolledAtUtcMs == null) return true;
+    final report = await _uploadSignedOutChanges(
       gtdClient: gtdClient,
       preferencesClient: preferencesClient,
       afterUtcMs: enrolledAtUtcMs,
       removalsOnly: true,
       deactivated: deactivated,
     );
+    return report == null || report.refusedEntityCount == 0;
   }
 
   /// What the device wrote while nobody was signed in, after [afterUtcMs]. With
@@ -600,7 +607,7 @@ class SyncLifecycle {
   /// account's other devices; a row stored under the signed-out `'local'` id
   /// names an entity that Workspace does not hold, and stays off the log.
   /// Every other collection goes to the default Workspace, as it always has.
-  Future<void> _uploadSignedOutChanges({
+  Future<SignedOutUploadReport?> _uploadSignedOutChanges({
     required SyncClient gtdClient,
     required SyncClient preferencesClient,
     required int afterUtcMs,
@@ -608,7 +615,7 @@ class SyncLifecycle {
     bool removalsOnly = false,
   }) async {
     final host = _host;
-    if (host == null) return;
+    if (host == null) return null;
     Future<List<Change>> readChanges() async {
       final changes = await host.visibleChangesStampedByDeviceAfter(
         afterUtcMs,
@@ -635,6 +642,7 @@ class SyncLifecycle {
       isCancelled: deactivated,
     );
     if (report.authoredOpCount > 0 && !deactivated()) _scheduleOutboxFlush();
+    return report;
   }
 
   /// Captures no op ever created, after this account's initial upload. Without

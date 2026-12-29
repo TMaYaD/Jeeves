@@ -15,7 +15,11 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
 import 'package:jeeves/sync/envelope.dart'
-    show opClassCompaction, opClassContent;
+    show
+        SyncRejection,
+        SyncRejectionReason,
+        opClassCompaction,
+        opClassContent;
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/host/sync_host_service.dart';
 import 'package:jeeves/sync/sync_lifecycle.dart';
@@ -292,8 +296,9 @@ void main() {
       expect(opCount(opClassContent), before + 1);
     });
   
-    test('sends a deletion made after it stopped, once', () async {
-      final phone = await phoneWithUnsent([_firstId, _secondId]);
+    /// Stopped after one of two Outcomes was sent, which is then deleted while
+    /// signed out. Returns the id of the other one.
+    Future<String> deleteTheSentOutcome(StackPhone phone) async {
       (phone.host! as _HookedHost).onDeviceStampedRead = (collection) {
         if (collection != todosCollection) return;
         (phone.host! as _HookedHost).onDeviceStampedRead = null;
@@ -308,9 +313,14 @@ void main() {
                   variables: [const Variable<String>(_userId)])
               .getSingle())
           .data['id']! as String;
-      final kept = sent == _firstId ? _secondId : _firstId;
       clock.advance(1000);
       await phone.domain.todoDao.deleteOutcome(sent);
+      return sent == _firstId ? _secondId : _firstId;
+    }
+
+    test('sends a deletion made after it stopped, once', () async {
+      final phone = await phoneWithUnsent([_firstId, _secondId]);
+      final kept = await deleteTheSentOutcome(phone);
 
       await activateAgain(phone);
 
@@ -320,6 +330,53 @@ void main() {
       await activateAgain(phone);
 
       expect(server.storedOps.length, opsAfterResume);
+    });
+
+    test('keeps a refused deletion for the next sign-in', () async {
+      final phone = await phoneWithUnsent([_firstId, _secondId]);
+      final kept = await deleteTheSentOutcome(phone);
+
+      // Refuse the one op the deletion pass authors, as a missing key does.
+      final host = phone.host! as _HookedHost;
+      host.onSignedOutRead = () {
+        host.onSignedOutRead = null;
+        keys.onKeyFor = () async {
+          keys.onKeyFor = null;
+          throw const SyncRejection(
+            SyncRejectionReason.missingEpochKey,
+            'no key for this epoch yet',
+          );
+        };
+      };
+      await activateAgain(phone);
+
+      expect(opCount(opClassCompaction), 0);
+      expect(await markerOf(phone), isNull);
+
+      await activateAgain(phone);
+
+      expect(opCount(opClassCompaction), 1);
+      expect(await markerOf(phone), isNotNull);
+
+      await activateAgain(phone);
+
+      expect(opCount(opClassCompaction), 1);
+      expect(await idsOnAnotherDevice(), [kept]);
+    });
+
+    test('leaves a deletion made just before enrolment off the log', () async {
+      final phone = await phoneA();
+      await insert(phone, _firstId, 'local');
+      // Deletion and enrolment one millisecond apart, inside the same second.
+      clock.advance(1000 - clock.nowMs % 1000 + 500);
+      await phone.domain.todoDao.deleteOutcome(_firstId);
+      clock.advance(1);
+      await phone.enrolAsFirstDevice(passphrase: _passphrase);
+
+      expect(await phone.activate(), SyncActivation.active);
+      await flush(phone);
+
+      expect(opCount(opClassCompaction), 0);
     });
   });
 }
