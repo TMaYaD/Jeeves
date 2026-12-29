@@ -139,7 +139,9 @@ start() {
   done
   if "$on_windows"; then
     # Windows's own id, which outlasts this shell: `stop` is another one.
-    cat "/proc/$(cat "$server_pid_file")/winpid" >"$server_pid_file"
+    local shell_pid
+    shell_pid="$(cat "$server_pid_file")"
+    cat "/proc/${shell_pid}/winpid" >"$server_pid_file"
   fi
   echo "The server answers ${health_url}."
 }
