@@ -78,6 +78,46 @@ bring_to_front() {
   sleep 1
 }
 
+window_count() {
+  system_events "count windows of process \"${process_name}\""
+}
+
+has_a_second_window() { [ "$(window_count 2>/dev/null || echo 0)" -ge 2 ]; }
+has_one_window() { [ "$(window_count 2>/dev/null || echo 0)" -eq 1 ]; }
+
+launch_count=0
+
+# Opens the app at `app_path`, which the sourcing script sets. A script that
+# opens the app another way defines its own.
+# shellcheck disable=SC2154
+open_app() {
+  launch_count=$((launch_count + 1))
+  open --stdout "$work_dir/output-${launch_count}.out" \
+    --stderr "$work_dir/output-${launch_count}.err" "$app_path"
+  wait_up_to 30 main_window_is_open ||
+    fail "No window titled Jeeves appeared within 30 seconds."
+  # The window is there before the first frame is.
+  sleep 5
+  bring_to_front
+}
+
+# Clicks the item $2 of the menu $1.
+click_menu() {
+  system_events "tell process \"${process_name}\" to click menu item \"$2\" of menu \"$1\" of menu bar item \"$1\" of menu bar 1" >/dev/null ||
+    fail "Could not click $1 → $2 in the menu bar."
+  sleep 1
+}
+
+# Closes every window but the app's own, such as About.
+close_other_windows() {
+  system_events "tell process \"${process_name}\"
+repeat with w in (every window whose name is not \"${process_name}\")
+click (first button of w whose subrole is \"AXCloseButton\")
+end repeat
+end tell" >/dev/null || fail "Could not close the other window."
+  wait_up_to 10 has_one_window || fail "The other window did not close."
+}
+
 press() {
   system_events "$1" >/dev/null || fail "Could not press a key: $1"
   sleep 1

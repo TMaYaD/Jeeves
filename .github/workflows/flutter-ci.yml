@@ -24,6 +24,8 @@ on:
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/macos-install-check.sh"
+      - "infra/ci/macos-release-build.sh"
+      - "infra/ci/macos-start-check.sh"
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
@@ -55,6 +57,8 @@ on:
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/macos-install-check.sh"
+      - "infra/ci/macos-release-build.sh"
+      - "infra/ci/macos-start-check.sh"
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
@@ -175,6 +179,8 @@ jobs:
               - 'infra/ci/macos-sync-build-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
               - 'infra/ci/macos-install-check.sh'
+              - 'infra/ci/macos-release-build.sh'
+              - 'infra/ci/macos-start-check.sh'
               - 'infra/ci/sync-server.sh'
               - 'infra/ci/macos-share-queue-check.sh'
               - 'infra/ci/macos-share-check.sh'
@@ -629,9 +635,10 @@ jobs:
       # The same command a developer runs on a Mac.
       - run: make setup
 
+      # A sample version, in the form CD gives it, so that a pull request shows
+      # the Mac app carries it unshortened.
       - name: Build the release app
-        working-directory: app
-        run: flutter build macos --release
+        run: ./infra/ci/macos-release-build.sh 1.2.3-alpha.4 567
 
       # Zipped, unzipped into /Applications and removed from the build folder,
       # as another Mac would get it. The checks of the release app below drive
@@ -710,6 +717,11 @@ jobs:
       # real ⌘Q.
       - name: Check the menu bar, quitting and the sandbox
         run: ./infra/ci/macos-app-check.sh /Applications/Jeeves.app
+
+      # The check CD makes of the app it publishes. It comes after the sync
+      # check, which must be the first to open the release app.
+      - name: Check the app starts and shows its version
+        run: ./infra/ci/macos-start-check.sh /Applications/Jeeves.app 1.2.3-alpha.4 567
 
       # The real Share service and the real extension, with Jeeves closed.
       - name: Check sharing into Jeeves
