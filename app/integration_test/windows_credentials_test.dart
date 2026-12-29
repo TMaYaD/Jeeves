@@ -13,7 +13,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
 import 'package:jeeves/sync/device_key_store.dart';
@@ -26,9 +25,7 @@ bool _contains(Uint8List bytes, String text) =>
     latin1.decode(bytes).contains(latin1.decode(utf8.encode(text)));
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-
-  testWidgets('a session and Device keys are stored encrypted, then cleared',
+  testOnDesktop('a session and Device keys are stored encrypted, then cleared',
       (tester) async {
     requireDisposableStore();
     // Never sends a request: only its token storage is used.
