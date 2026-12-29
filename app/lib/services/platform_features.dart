@@ -38,6 +38,13 @@ bool get windowsToastNotifications =>
 bool get macNotificationPermissionFlow =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
+/// Whether the Allow button, still refused after asking, opens the system's
+/// notification settings: macOS and Windows.
+bool get opensSystemNotificationSettings =>
+    !kIsWeb &&
+    const {TargetPlatform.macOS, TargetPlatform.windows}
+        .contains(defaultTargetPlatform);
+
 /// Whether Jeeves reads the location and looks addresses up here: Android and
 /// iOS.
 bool get locationSupported =>

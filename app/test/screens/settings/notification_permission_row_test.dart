@@ -36,6 +36,7 @@ void main() {
   const allowKey = Key('notification_permission_request_button');
   final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
   final android = TargetPlatformVariant.only(TargetPlatform.android);
+  final windows = TargetPlatformVariant.only(TargetPlatform.windows);
 
   testWidgets('on a Mac, Allow opens the system settings when permission is '
       'still refused', (tester) async {
@@ -62,6 +63,22 @@ void main() {
     expect(svc.settingsOpenings, 0);
     expect(find.byKey(rowKey), findsNothing);
   }, variant: mac);
+
+  testWidgets('on Windows, Allow opens the system settings, and the row goes '
+      'once they allow it', (tester) async {
+    final svc = RecordingNotificationService()..notificationsAllowed = false;
+    await _pump(tester, svc);
+
+    await tester.tap(find.byKey(allowKey));
+    await tester.pumpAndSettle();
+    expect(svc.settingsOpenings, 1);
+    expect(find.byKey(rowKey), findsOneWidget);
+
+    svc.notificationsAllowed = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(rowKey), findsNothing);
+  }, variant: windows);
 
   testWidgets('on Android, Allow never opens the system settings',
       (tester) async {

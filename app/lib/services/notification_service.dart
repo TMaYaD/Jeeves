@@ -29,6 +29,7 @@ import 'habit_notifications.dart'
         HabitNotificationsOnDevice,
         kHabitNotificationPayloadPrefix;
 import 'platform_features.dart';
+import 'windows_shell.dart';
 import 'windows_toasts.dart';
 
 // Stable notification IDs.
@@ -367,6 +368,9 @@ class NotificationService {
   /// after the user changes the setting in system settings.
   Future<bool> areNotificationsAllowed() async {
     if (!localNotificationsSupported) return false;
+    if (windowsToastNotifications) {
+      return windowsNotificationsAllowed(kWindowsToastAppUserModelId);
+    }
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     if (android != null) {
@@ -412,13 +416,20 @@ class NotificationService {
     return androidGranted || iosGranted || macOSGranted;
   }
 
-  /// Opens this app's page of the system's notification settings, which is
-  /// where a Mac user takes back a refusal. Returns false where there is no
+  /// Opens the system's notification settings, which is where a Mac or Windows
+  /// user turns Jeeves' notifications back on. Returns false where there is no
   /// such page to open.
   Future<bool> openNotificationSettings() async {
+    if (windowsToastNotifications) return openWindowsNotificationSettings();
     final macOS = _plugin.resolvePlatformSpecificImplementation<
         MacOSFlutterLocalNotificationsPlugin>();
     return await macOS?.openAppNotificationSettings() ?? false;
+  }
+
+  /// Brings the app forward after a notification opened a screen in it. Only
+  /// Windows needs telling; elsewhere the system does it.
+  Future<void> bringAppToFront() async {
+    if (windowsToastNotifications) await bringWindowsAppForward();
   }
 
   // ---------------------------------------------------------------------------
