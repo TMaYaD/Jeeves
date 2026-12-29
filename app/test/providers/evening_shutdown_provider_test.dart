@@ -1655,15 +1655,27 @@ void main() {
 
     test('a time that opens on the next plan\'s day is still a leave, and the '
         'Outcome is not preselected', () async {
+      // This test's own container, on a Monday evening, so the close and the
+      // expected day share one reading.
+      final now = DateTime(2026, 11, 23, 20);
+      final container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(db),
+        notificationServiceProvider
+            .overrideWithValue(StubNotificationService()),
+        clockProvider.overrideWithValue(() => now),
+      ]);
+      addTearDown(container.dispose);
+
       await _insertTodo(db, id: 't1');
       await _seedNextMove(db, 't1');
-      await _openSessionWith(db, ['t1']);
+      await db.focusSessionDao.openSession(
+          userId: _uid, taskIds: ['t1'], now: DateTime(2026, 11, 23, 9));
 
       final notifier = container.read(eveningShutdownProvider.notifier);
       await notifier.loadUnfinishedSnapshot();
 
-      // Tomorrow's weekday, the day the next plan is for.
-      final tomorrow = DateTime.now().weekday % 7 + 1;
+      // Tomorrow's weekday, Tuesday, the day the next plan is for.
+      const tomorrow = DateTime.tuesday;
       notifier.deferUntilTime(
         't1',
         actionId: 'cur-t1',

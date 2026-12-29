@@ -15,6 +15,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../database/gtd_database.dart' show Todo;
 import '../models/time_context.dart';
+import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/vacation_provider.dart' show vacationSilencesProvider;
 import 'due_date_notifications.dart';
@@ -138,6 +139,7 @@ final followUpNotificationReconcilerProvider =
     ),
     // Not known yet: nothing is armed until the Vacations have loaded.
     silences: null,
+    now: () => ref.read(clockProvider)(),
   )..start();
   ref.onDispose(reconciler.dispose);
   // Listened to, never watched: watching would rebuild this provider, and with

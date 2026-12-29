@@ -16,6 +16,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
@@ -26,6 +27,10 @@ import '../test_helpers.dart';
 import '../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
+
+/// The app's clock in these journeys, so the stored completion day and the
+/// expected one come from one reading.
+final _now = DateTime(2026, 11, 23, 12);
 
 /// Bounded stand-in for `pumpAndSettle`: with a staged open session the
 /// ritual's live drift watch-streams keep a timer pending, so settling would
@@ -67,6 +72,7 @@ class _StubPlanningNotifier extends FocusSessionPlanningNotifier {
   final container = ProviderContainer(overrides: [
     ...pinAllOnOneScreen,
     databaseProvider.overrideWithValue(db),
+    clockProvider.overrideWithValue(() => _now),
     notificationServiceProvider.overrideWithValue(StubNotificationService()),
     focusSessionPlanningProvider.overrideWith(() => _StubPlanningNotifier()),
     focusSessionPlanningIntroCountsProvider
@@ -104,7 +110,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
     await _insertOutcome(db, 't1', completed: completed);
-    await db.focusSessionDao.openSession(userId: _userId, taskIds: ['t1']);
+    await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['t1'],
+        now: _now.subtract(const Duration(hours: 3)));
   }
 
   Future<void> expectCommitted(WidgetTester tester,
@@ -124,7 +133,7 @@ void main() {
         .get());
     expect(ended, hasLength(1), reason: 'the staged session has ended_at');
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('shutdown_ritual_completed_date'), planningToday(),
+    expect(prefs.getString('shutdown_ritual_completed_date'), planningToday(_now),
         reason: 'the completion date is stored');
   }
 
