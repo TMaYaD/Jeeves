@@ -177,4 +177,28 @@ VacationSilence? silenceCovering(
   return null;
 }
 
+/// The first of [anchor], [anchor] plus one [period], plus two, and so on that
+/// no silence covers.
+///
+/// An anchor outside every silence is returned as it is. One inside a silence
+/// moves to the first anchor at or after that silence's end, and moves again if
+/// that one falls inside another.
+DateTime nextAnchorOutsideSilences(
+  DateTime anchor, {
+  required Duration period,
+  required List<VacationSilence> silences,
+}) {
+  var next = anchor;
+  var silence = silenceCovering(next, silences);
+  // A silence excludes its end, so every pass moves [next] forward.
+  while (silence != null) {
+    final gap = silence.end.difference(next).inMicroseconds;
+    final step = period.inMicroseconds;
+    // Whole periods, rounded up: the first anchor at or after the end.
+    next = next.add(period * ((gap + step - 1) ~/ step));
+    silence = silenceCovering(next, silences);
+  }
+  return next;
+}
+
 String? _stringOrNull(Object? value) => value is String ? value : null;
