@@ -529,9 +529,14 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
           isFocus: true,
           taskTitle: state.activeTaskTitle,
         );
-        _sprintAlertReset = reset;
-        await reset;
-        if (identical(_sprintAlertReset, reset)) _sprintAlertReset = null;
+        // The permission can change again while an earlier reset is still in
+        // flight, so a cancel has to wait for that one too.
+        final earlier = _sprintAlertReset;
+        final pending =
+            earlier == null ? reset : Future.wait<void>([earlier, reset]);
+        _sprintAlertReset = pending;
+        await pending;
+        if (identical(_sprintAlertReset, pending)) _sprintAlertReset = null;
       case SprintPhase.break_:
         await _scheduleBreakEnd(endAt, state.currentBreakDurationMinutes);
       case SprintPhase.idle:
@@ -749,7 +754,7 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     unawaited(_scheduleBreakEnd(endAt, next.currentBreakDurationMinutes));
   }
 
-  /// The Sprint-end alert being set again, or null. Never fails.
+  /// Every Sprint-end alert still being set again, or null. Never fails.
   Future<void>? _sprintAlertReset;
 
   /// Bumped by every cancel, so a schedule that was already in flight when

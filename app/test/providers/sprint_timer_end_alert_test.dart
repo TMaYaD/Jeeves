@@ -224,6 +224,27 @@ void main() {
     expect(alerts.sprintAlertHeld, isFalse);
   });
 
+  test('a Stop takes back an alert still being set after a later one landed',
+      () async {
+    await record(startedMinutesAgo: 5);
+    final gate = alerts.sprintScheduleGate = Completer<void>();
+    final sprintTimer = timer();
+
+    final first = sprintTimer.setEndAlertAgain();
+    await alerts.sprintScheduleEntered.future;
+    // Only the first call is held: the second one lands straight away.
+    alerts.sprintScheduleGate = null;
+    final second = sprintTimer.setEndAlertAgain();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(alerts.sprintEndTimes, hasLength(2));
+    final stopped = sprintTimer.stopSprint();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    gate.complete();
+    await Future.wait([first, second, stopped]);
+
+    expect(alerts.sprintAlertHeld, isFalse);
+  });
+
   test('a permission change during a Complete sets no Sprint-end alert',
       () async {
     await record(startedMinutesAgo: 5);
