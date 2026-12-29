@@ -268,6 +268,7 @@ class NotificationService {
           ) ??
           false;
       if (_toastsAvailable) {
+        await registerWindowsToasts(kWindowsToastAppUserModelId);
         await _discardUnrecognisedToasts();
       } else {
         debugPrint('Windows notifications did not start');

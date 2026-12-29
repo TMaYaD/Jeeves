@@ -26,6 +26,23 @@ Future<bool> windowsNotificationsAllowed(String appUserModelId) async {
   return true;
 }
 
+/// Makes the app with [appUserModelId] known to Windows' notification platform.
+/// Until a new app has shown a toast, Windows drops the ones it schedules, so
+/// the runner shows one that is never seen. Does nothing once Windows has a
+/// setting for the app.
+Future<void> registerWindowsToasts(String appUserModelId) async {
+  try {
+    final setting = await _channel.invokeMethod<int>(
+        'notificationSetting', appUserModelId);
+    if (setting != null) return;
+    await _channel.invokeMethod<void>('showHiddenToast', appUserModelId);
+  } on PlatformException catch (error) {
+    debugPrint('Windows notifications not registered: $error');
+  } on MissingPluginException catch (error) {
+    debugPrint('Windows notifications not registered: $error');
+  }
+}
+
 /// Brings the app's window in front of the others, restoring it if minimised.
 /// A click on a toast does not do that by itself.
 Future<void> bringWindowsAppForward() async {

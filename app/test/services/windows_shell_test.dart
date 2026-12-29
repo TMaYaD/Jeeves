@@ -5,10 +5,14 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+
+import '../helpers/fake_action_center.dart';
 
 const MethodChannel _shellChannel = MethodChannel('jeeves/windows_shell');
 
@@ -77,6 +81,39 @@ void main() {
 
     expect(await service.areNotificationsAllowed(), isTrue);
     await expectLater(service.bringAppToFront(), completes);
+  });
+
+  test('an app Windows does not know yet shows a hidden toast at start',
+      () async {
+    const timezoneChannel = MethodChannel('flutter_timezone');
+    messenger.setMockMethodCallHandler(timezoneChannel, (call) async => 'UTC');
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(timezoneChannel, null));
+    SharedPreferences.setMockInitialValues({});
+    FlutterLocalNotificationsPlatform.instance = FakeActionCenter();
+
+    // No setting is what Windows answers for an app that has shown no toast;
+    // with one, even "off", the app is known.
+    for (final (answer, registers) in <(Object?, bool)>[
+      (null, true),
+      (0, false),
+      (1, false),
+      (PlatformException(code: 'unreadable'), false),
+    ]) {
+      setting = answer;
+      calls.clear();
+
+      await NotificationService.initialize();
+
+      expect(
+        [
+          for (final call in calls)
+            if (call.method == 'showHiddenToast') call.arguments,
+        ],
+        registers ? ['loonyb.in.jeeves'] : isEmpty,
+        reason: '$answer',
+      );
+    }
   });
 
   test('the system settings page is the notifications one', () async {
