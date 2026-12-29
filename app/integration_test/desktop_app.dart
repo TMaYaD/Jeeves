@@ -1,5 +1,5 @@
-/// Driving the real desktop app, for the Mac (issue #1439) and Linux (issue
-/// #1465) tests beside this file.
+/// Driving the real desktop app, for the Mac (issue #1439), Windows (issue
+/// #1472) and Linux (issue #1465) tests beside this file.
 ///
 /// The ones over the app start it through its own `main()` on a real machine,
 /// with no provider overrides and no mocks, and they write to the real Jeeves
@@ -7,6 +7,8 @@
 /// disposable:
 ///
 ///     flutter test integration_test/<file> -d macos \
+///       --dart-define=JEEVES_DISPOSABLE_STORE=true
+///     flutter test integration_test/<file> -d windows \
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true
 ///     flutter test integration_test/<file> -d linux \
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true

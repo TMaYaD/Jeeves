@@ -18,7 +18,9 @@ import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
+import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/system_trust_provider.dart';
 import 'package:jeeves/providers/vacation_provider.dart';
 import 'package:jeeves/router.dart';
 import 'package:jeeves/services/notification_service.dart';
@@ -348,6 +350,96 @@ void main() {
           reason: 'the Vacation is ended, not deleted');
       expect(vacation.endedEarlyAt, isNotNull);
       expect(find.text('Set a Vacation'), findsOneWidget);
+    } finally {
+      await tearDownApp(tester);
+    }
+  });
+
+  // The Weekly Review falls due on day 1 at 12:00, day 0 being today.
+  DateTime weeklyAnchor() => DateTime(now.year, now.month, now.day + 1, 12);
+  const week = Duration(days: 7);
+  final weeklyReviewBanner =
+      find.byKey(const Key('periodic_review_banner_visible'));
+
+  Iterable<DateTime> weeklyReviewAlarms() =>
+      service.alarmsOf(RitualId.weeklyReview).map((a) => a.fireAt);
+
+  /// Moves the last Weekly Review back so the next one falls due at [anchor],
+  /// then sets a Vacation from today to [lastDay].
+  Future<void> setVacationOverAnchor(
+    WidgetTester tester,
+    DateTime anchor,
+    DateTime lastDay,
+  ) async {
+    await tester.runAsync(() async {
+      await c.read(syncedPreferencesProvider.notifier).set(
+          'periodic_review_last_completed_at',
+          anchor.subtract(week).toIso8601String());
+      await c.read(vacationActionsProvider).setVacation(
+          DateTime.utc(now.year, now.month, now.day), lastDay);
+    });
+    await _flush(tester);
+  }
+
+  testWidgets(
+      'a Vacation over the Weekly Review anchor: one Nudge on return, and the '
+      'review nudges on its following anchor', (tester) async {
+    try {
+      await pumpApp(tester, '/inbox');
+      final anchor = weeklyAnchor();
+      final nextAnchor = anchor.add(week);
+      await setVacationOverAnchor(
+          tester, anchor, DateTime.utc(now.year, now.month, now.day + 2));
+      final silence = c.read(vacationSilencesProvider)!.single;
+
+      await setClock(tester, silence.end.add(const Duration(minutes: 1)));
+
+      expect(planningBanner, findsOneWidget);
+      expect(weeklyReviewBanner, findsNothing);
+      expect(c.read(nudgeQueueProvider), [RitualId.dailyPlanning]);
+      expect(
+          c
+              .read(systemTrustProvider)
+              .signals
+              .singleWhere((s) => s.kind == TrustSignalKind.weeklyReview)
+              .needsAttention,
+          isFalse);
+      // The re-plan the clock move queued crosses zones, and takes several
+      // rounds of pumping to reach the notification service.
+      for (var i = 0; i < 5; i++) {
+        await _flush(tester);
+      }
+      expect(weeklyReviewAlarms(), isNotEmpty);
+      expect(weeklyReviewAlarms().where((at) => at.isBefore(nextAnchor)),
+          isEmpty);
+
+      await setClock(tester, nextAnchor.add(const Duration(minutes: 1)));
+      expect(weeklyReviewBanner, findsOneWidget);
+    } finally {
+      await tearDownApp(tester);
+    }
+  });
+
+  testWidgets('ending a Vacation early behaves the same way', (tester) async {
+    try {
+      await pumpApp(tester, '/inbox');
+      final nextAnchor = weeklyAnchor().add(week);
+      // Nine days past today, so the following anchor is inside the planned
+      // days: only the early end lets it nudge.
+      await setVacationOverAnchor(tester, weeklyAnchor(),
+          DateTime.utc(now.year, now.month, now.day + 9));
+
+      await setClock(
+          tester, DateTime(now.year, now.month, now.day + 2, 10));
+      await tester.runAsync(() => c
+          .read(vacationActionsProvider)
+          .cancelOrEnd(c.read(vacationsProvider)!.single));
+      await _flush(tester);
+
+      expect(c.read(nudgeQueueProvider), [RitualId.dailyPlanning]);
+
+      await setClock(tester, nextAnchor.add(const Duration(minutes: 1)));
+      expect(weeklyReviewBanner, findsOneWidget);
     } finally {
       await tearDownApp(tester);
     }

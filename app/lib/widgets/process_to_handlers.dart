@@ -1575,12 +1575,14 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       CaptureSubject() => null,
     };
     final existingFollowUp = followUpDateOf(currentAction);
+    final timeWindows = await _timeWindowsADateReplaces(database);
     if (!mounted) return;
 
     final picked = await showWaitingForPicker(
       context,
       currentPeople: assignedTags,
       currentFollowUpDate: existingFollowUp,
+      currentTimeWindows: timeWindows,
     );
     if (picked == null || !mounted) return; // user cancelled
     final selected = picked.people;
@@ -1606,6 +1608,27 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       return;
     }
     await _notifyIfStillShown(subject, ProcessAction.waitingFor);
+  }
+
+  /// The named time window a follow-up date on this subject would replace,
+  /// keyed by the subject's id; empty when there is none.
+  Future<Map<String, TimeWindow>> _timeWindowsADateReplaces(
+      GtdDatabase database) async {
+    switch (widget.subject) {
+      case OutcomeSubject(:final todo, :final stopsActionAtLimitId):
+        // A stop at the limit closes the Action, window and all.
+        if (stopsActionAtLimitId != null) return const {};
+        return database.actionDao.currentTimeWindowsOf({todo.id});
+      case CaptureSubject(:final capture, :final draft):
+        // The Capture has no Action yet: its draft holds the window, which
+        // clarifying with a date would not write.
+        final time = draft().action?.time;
+        if (time is! TimeWindowDraft) return const {};
+        final window = await (database.select(database.timeWindows)
+              ..where((w) => w.id.equals(time.windowId)))
+            .getSingleOrNull();
+        return {capture.id: ?window};
+    }
   }
 
   Future<void> _route(ProcessAction action, {ClarifySubject? subject}) async {

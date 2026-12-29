@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/focus_session_planning_settings.dart';
 import 'package:jeeves/models/shutdown_settings.dart';
+import 'package:jeeves/models/vacation.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
@@ -287,6 +288,74 @@ void main() {
       now = DateTime(dueLocal.year, dueLocal.month, dueLocal.day + 30, 12);
       container.invalidate(weeklyReviewDaysLateProvider);
       expect(container.read(weeklyReviewDaysLateProvider), 30);
+    });
+  });
+
+  group('a Weekly Review due inside a Vacation', () {
+    const week = Duration(days: 7);
+    // 1 to 14 April: quiet from 1 April to 15 April, at the planning time.
+    final firstDayBack = DateTime(2026, 4, 15, 9).toUtc();
+    final anchor = DateTime(2026, 4, 3, 12).toUtc();
+
+    Future<void> setVacation({DateTime? endedEarlyAt}) => container
+        .read(syncedPreferencesProvider.notifier)
+        .set(
+          vacationKey('v1'),
+          Vacation(
+            id: 'v1',
+            firstDay: DateTime.utc(2026, 4, 1),
+            lastDay: DateTime.utc(2026, 4, 14),
+            endedEarlyAt: endedEarlyAt,
+          ).toStored(),
+        );
+
+    test('is due on the next weekly anchor, so nothing is late on return',
+        () async {
+      now = firstDayBack;
+      await start(lastReviewed: anchor.subtract(week));
+      await setVacation();
+
+      expect(container.read(weeklyReviewDueAtProvider), anchor.add(week * 2));
+      expect(container.read(weeklyReviewDaysLateProvider), isNull);
+      expect(container.read(systemTrustProvider).allGood, isTrue);
+    });
+
+    test('a review already due before the Vacation is still due on return',
+        () async {
+      final dueBefore = DateTime(2026, 3, 30, 12).toUtc();
+      now = firstDayBack;
+      await start(lastReviewed: dueBefore.subtract(week));
+      await setVacation();
+
+      expect(container.read(weeklyReviewDueAtProvider), dueBefore);
+      expect(container.read(systemTrustProvider).needsAttention, isTrue);
+    });
+
+    test('ended early after the anchor: due on the first anchor after the '
+        'early end', () async {
+      now = firstDayBack;
+      await start(lastReviewed: anchor.subtract(week));
+      await setVacation(endedEarlyAt: DateTime(2026, 4, 5, 10).toUtc());
+
+      expect(container.read(weeklyReviewDueAtProvider), anchor.add(week));
+    });
+
+    test('ended early before the anchor: unchanged', () async {
+      now = firstDayBack;
+      await start(lastReviewed: anchor.subtract(week));
+      await setVacation(endedEarlyAt: DateTime(2026, 4, 2, 10).toUtc());
+
+      expect(container.read(weeklyReviewDueAtProvider), anchor);
+    });
+
+    test('a never-reviewed user follows the same rule from the baseline',
+        () async {
+      now = firstDayBack;
+      await _addCapture(db, 'first', anchor.subtract(week));
+      await start();
+      await setVacation();
+
+      expect(container.read(weeklyReviewDueAtProvider), anchor.add(week * 2));
     });
   });
 

@@ -783,12 +783,15 @@ class SyncClient {
   /// would apply is a thrown [SyncRejection] here rather than an op every peer
   /// quarantines. It does not reconcile, the same as [capture]: a removal
   /// removes a link, and no domain row is left to duplicate.
+  ///
+  /// [isCancelled] is the one [capture] describes.
   Future<String> captureReassertedTombstone({
     required String collection,
     required String entityId,
     required Hlc tombstoneClock,
     Map<String, Object?> fields = const {},
     Hlc? clock,
+    bool Function()? isCancelled,
   }) async {
     final opClock = clock ?? _implicitStampPast(tombstoneClock);
     if (!(tombstoneClock < opClock)) {
@@ -830,6 +833,7 @@ class SyncClient {
       opClass: opClassCompaction,
       payload: wireBytes,
       keyEpoch: await epochFloor(),
+      isCancelled: isCancelled,
     );
     final affected =
         await _reducer.apply(decoded, authorMemberIdHex: identity.memberIdHex);
@@ -894,6 +898,18 @@ class SyncClient {
       if (removal != null) removals.add(removal);
     }
     return removals;
+  }
+
+  /// When this device first authored into the Workspace, under any key, or null
+  /// when it never has. Enrolment writes the first row and acknowledged rows are
+  /// kept, so this is when the device joined the account.
+  Future<int?> firstAuthoredAtUtcMs() async {
+    final first = await (_db.select(_db.outbox)
+          ..where((row) => row.workspaceId.equals(workspaceId))
+          ..orderBy([(row) => OrderingTerm(expression: row.id)])
+          ..limit(1))
+        .getSingleOrNull();
+    return first?.capturedAt.millisecondsSinceEpoch;
   }
 
   /// The removal this op carries, when it carries one.

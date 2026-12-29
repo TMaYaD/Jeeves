@@ -60,6 +60,8 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
     this.requireSelection = false,
     this.offerFollowUp = false,
     this.initialFollowUpDate,
+    this.followUpNotice,
+    this.replacesTimeWindowIds = const {},
   });
 
   /// Shows the optional "Follow up from" date row. Waiting For routes ask for
@@ -69,6 +71,13 @@ class PersonTagPickerSheet extends ConsumerStatefulWidget {
   /// The follow-up date the Outcome already carries, if any. Shown on the row;
   /// the result carries a [FollowUpChange] only if the user moves away from it.
   final DateTime? initialFollowUpDate;
+
+  /// What setting a follow-up date would replace, shown under the row.
+  final String? followUpNotice;
+
+  /// The named time windows [followUpNotice] is about, carried on a date the
+  /// sheet hands back (see [FollowUpChange.replacesTimeWindowIds]).
+  final Map<String, String> replacesTimeWindowIds;
 
   /// The Outcome to write person tags to. Null in selection-only mode.
   final String? todoId;
@@ -150,7 +159,15 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
                     setState(() => _addingPerson = adding),
               ),
             ),
-            if (widget.offerFollowUp) _followUpRow(context),
+            if (widget.offerFollowUp) ...[
+              _followUpRow(context),
+              if (widget.followUpNotice case final notice?)
+                Text(
+                  notice,
+                  key: const Key('follow-up-replaces-time-window'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -225,7 +242,8 @@ class _PersonTagPickerSheetState extends ConsumerState<PersonTagPickerSheet> {
     final date = _followUpDate;
     return date == null
         ? const FollowUpChange.remove()
-        : FollowUpChange.set(date);
+        : FollowUpChange.set(date,
+            replacesTimeWindowIds: widget.replacesTimeWindowIds);
   }
 
   Future<void> _confirm() async {
@@ -564,6 +582,8 @@ Future<PersonPickerResult?> showPersonPicker(
   bool requireSelection = false,
   bool offerFollowUp = false,
   DateTime? initialFollowUpDate,
+  String? followUpNotice,
+  Map<String, String> replacesTimeWindowIds = const {},
 }) {
   return showModalBottomSheet<PersonPickerResult>(
     context: context,
@@ -576,6 +596,8 @@ Future<PersonPickerResult?> showPersonPicker(
       requireSelection: requireSelection,
       offerFollowUp: offerFollowUp,
       initialFollowUpDate: initialFollowUpDate,
+      followUpNotice: followUpNotice,
+      replacesTimeWindowIds: replacesTimeWindowIds,
     ),
   );
 }
