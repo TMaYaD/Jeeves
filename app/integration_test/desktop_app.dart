@@ -23,7 +23,7 @@ import 'package:jeeves/screens/inbox/widgets/capture_list_item.dart';
 import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
-import '../test/live_server/mac_journey.dart';
+import '../test/live_server/app_journey.dart';
 
 const bool _storeIsDisposable =
     bool.fromEnvironment('JEEVES_DISPOSABLE_STORE');
@@ -70,9 +70,9 @@ Future<void> waitUntil(
 
 /// What the first launch leaves behind: a Capture left in the Inbox, one that
 /// is clarified, and the Outcome it became, on Next and on today's plan.
-const capture = macCapture;
-const clarifiedCapture = macClarifiedCapture;
-const outcome = macOutcome;
+const capture = firstCapture;
+const clarifiedCapture = firstClarifiedCapture;
+const outcome = firstOutcome;
 
 /// A test over the real app. It starts the app before [body] runs, and runs
 /// [beforeStart] before that.

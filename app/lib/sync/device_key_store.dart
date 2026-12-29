@@ -91,12 +91,17 @@ class InMemoryDeviceKeyStore implements DeviceKeyStore {
 ///   the plugin's default (AES-GCM data, RSA-OAEP key wrapping, Keystore
 ///   backed); `encryptedSharedPreferences` is deprecated and ignored from
 ///   plugin v10, so passing it would document a hardening that no longer exists.
+/// - **Windows: one DPAPI-encrypted file** for the signed-in Windows user, which
+///   holds every store's entries. The plugin **deletes** it if it cannot be
+///   decrypted, which signs the PC out; signing in again with the recovery
+///   passphrase recovers it.
 const IOSOptions _seedIosOptions = IOSOptions(
   accessibility: KeychainAccessibility.first_unlock_this_device,
 );
 const AndroidOptions _seedAndroidOptions = AndroidOptions(resetOnError: false);
 
-/// The production store: Keychain on iOS/macOS, Keystore-backed on Android.
+/// The production store: Keychain on iOS/macOS, Keystore-backed on Android,
+/// DPAPI on Windows.
 class SecureStorageDeviceKeyStore implements DeviceKeyStore {
   const SecureStorageDeviceKeyStore([
     this._storage = const FlutterSecureStorage(

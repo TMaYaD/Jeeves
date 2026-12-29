@@ -26,9 +26,9 @@ in Application Support, with notifications but not the ongoing Focus one,
 and syncs as Android does; no
 Mac build is distributed. Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
-AppData, with notifications but not the ongoing Focus one, and without location
-or sync. A notification button on a closed Jeeves starts it, as on the Mac, and a
-PC off for more than 5 minutes past a reminder's time misses it.
+AppData, syncing as Android does, with notifications but not the ongoing Focus
+one, and without location. A notification button on a closed Jeeves starts it, as
+on the Mac, and a PC off for more than 5 minutes past a reminder's time misses it.
 [`windows_toasts.dart`](../app/lib/services/windows_toasts.dart) holds the
 identity that must not change and the record of what each notification is for.
 Linux has no project here.
@@ -245,7 +245,7 @@ The places designed to be extended, and the contract each one carries.
 | Merge strategy | `app/lib/sync/merge_strategy.dart` | A per-key registry; every non-LWW entry must be a join-semilattice |
 | Platform features | `app/lib/services/platform_features.dart` | One place says whether this platform has notifications or a location, on only where it is named, read from `defaultTargetPlatform` so a headless test can act as a Mac |
 | Calendar reader | `app/lib/services/calendar/` | A read-only `CalendarSource`: `CalendarPlugin.kt` on Android, nothing on web, in-memory in the harness. Events are never stored, synced or logged |
-| Device key store | `app/lib/sync/` | Keychain/Keystore in production (a Mac uses the login Keychain: [`mac_keychain.dart`](../app/lib/services/mac_keychain.dart) says why), in-memory in the harness — the same closures run in both |
+| Device key store | `app/lib/sync/` | Keychain/Keystore in production (a Mac uses the login Keychain: [`mac_keychain.dart`](../app/lib/services/mac_keychain.dart) says why; Windows, one DPAPI-encrypted file), in-memory in the harness — the same closures run in both |
 | Vault folder | `app/lib/sync/vault/vault_folder.dart` | One port — list, read, write-and-rename, remove — with a `dart:io` implementation, an Android document-tree one over the shared `jeeves/folder` channel, a Mac one over a security-scoped bookmark, and a web stub; the plugin never touches a path itself |
 
 The platform-adapter rule is the one most easily broken by accident: three files

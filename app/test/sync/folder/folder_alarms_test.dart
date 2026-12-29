@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
+import 'package:jeeves/sync/folder/folder_alarms.dart';
 import 'package:jeeves/sync/folder/segment_format.dart';
 
 import 'folder_files_rig.dart';
@@ -159,6 +160,6 @@ void main() {
     await rig.scan();
     final alarm = (await rig.openAlarms()).single;
     expect(alarm.authorMemberId, rigAuthorId);
-    expect(alarm.workspaceId, rigFolderId);
+    expect(alarm.workspaceId, folderAlarmScopeId(rigFolderId));
   });
 }

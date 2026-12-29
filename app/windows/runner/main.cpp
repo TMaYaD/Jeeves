@@ -7,13 +7,10 @@
 
 namespace {
 
-// Held for as long as this copy of Jeeves runs.
-constexpr const wchar_t kSingleCopyMutex[] = L"Local\\loonyb.in.jeeves";
-
-// Shows the window of the copy that is already running.
+// Brings the window of the copy that is already running to the front. There is
+// none yet if that copy is still starting.
 void ShowRunningCopy() {
-  const HWND window =
-      ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Jeeves");
+  HWND window = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Jeeves");
   if (window == nullptr) {
     return;
   }
@@ -27,12 +24,12 @@ void ShowRunningCopy() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  // One copy at a time: two would overwrite each other's preferences,
-  // credentials and record of toasts. Windows releases the mutex when the
-  // process ends.
-  const HANDLE single_copy =
-      ::CreateMutexW(nullptr, FALSE, kSingleCopyMutex);
-  if (single_copy != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+  // One copy at a time: two would share the file that holds the session and the
+  // Device keys, and the credential plugin deletes that file if it reads it half
+  // written. The handle is never closed, so the mutex lasts as long as the
+  // process.
+  ::CreateMutexW(nullptr, FALSE, L"Local\\loonyb.in.jeeves");
+  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
     ShowRunningCopy();
     return EXIT_SUCCESS;
   }
