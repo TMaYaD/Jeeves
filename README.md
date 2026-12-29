@@ -85,8 +85,9 @@ make windows
 ```
 
 The first build needs the internet. Jeeves then works offline, without an
-account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. Sign-in, reminders,
-and import and export are not supported on Windows yet.
+account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. Reminders appear as
+Windows notifications. Sign-in, and import and export, are not supported on Windows
+yet.
 
 ## Testing Builds on Android
 

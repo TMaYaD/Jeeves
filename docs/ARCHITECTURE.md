@@ -26,7 +26,12 @@ in Application Support, with notifications but not the ongoing Focus one,
 and syncs as Android does; no
 Mac build is distributed. Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
-AppData, without notifications, location or sync. Linux has no project here.
+AppData, with notifications but not the ongoing Focus one, and without location
+or sync. A notification button on a closed Jeeves starts it, as on the Mac, and a
+PC off for more than 5 minutes past a reminder's time misses it.
+[`windows_toasts.dart`](../app/lib/services/windows_toasts.dart) holds the
+identity that must not change and the record of what each notification is for.
+Linux has no project here.
 
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it
