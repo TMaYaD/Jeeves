@@ -29,6 +29,7 @@ import 'habit_notifications.dart'
         HabitNotificationsOnDevice,
         kHabitNotificationPayloadPrefix;
 import 'linux_notification_client.dart';
+import 'linux_shell.dart';
 import 'platform_features.dart';
 import 'running_app_notification_schedule.dart';
 
@@ -117,6 +118,9 @@ class NotificationService {
     RunningAppNotificationSchedule schedule
   })? _linux;
   void Function(NotificationResponse)? _onLinuxResponse;
+
+  /// What the desktop gave with the last click, until it is used.
+  String? _linuxActivationToken;
   String? _linuxBusAddress;
   DateTime Function()? _linuxNow;
 
@@ -129,6 +133,7 @@ class NotificationService {
   }) async {
     final linux = _linux;
     _linux = null;
+    _linuxActivationToken = null;
     _linuxBusAddress = busAddress;
     _linuxNow = now;
     linux?.schedule.dispose();
@@ -280,6 +285,7 @@ class NotificationService {
     String? payload,
     String? activationToken,
   ) {
+    _linuxActivationToken = activationToken;
     _onLinuxResponse?.call(NotificationResponse(
       notificationResponseType: actionId == null
           ? NotificationResponseType.selectedNotification
@@ -415,6 +421,15 @@ class NotificationService {
     final macOS = _plugin.resolvePlatformSpecificImplementation<
         MacOSFlutterLocalNotificationsPlugin>();
     return await macOS?.openAppNotificationSettings() ?? false;
+  }
+
+  /// Brings the app forward after a notification opened a screen in it. Only
+  /// Linux needs telling.
+  Future<void> bringAppToFront() async {
+    if (!linuxDesktopNotifications) return;
+    final token = _linuxActivationToken;
+    _linuxActivationToken = null;
+    await bringLinuxAppForward(token);
   }
 
   // ---------------------------------------------------------------------------
