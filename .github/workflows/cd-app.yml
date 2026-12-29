@@ -13,6 +13,10 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+-beta"
       - "v[0-9]+.[0-9]+.[0-9]+-rc"
 
+env:
+  # Where Mac builds of untagged main commits are published. It holds no code.
+  DEV_BUILDS_REPOSITORY: TMaYaD/Jeeves-dev-builds
+
 jobs:
   version:
     name: Compute Version
@@ -27,6 +31,8 @@ jobs:
     outputs:
       version: ${{ steps.compute.outputs.version }}
       pubspec_version: ${{ steps.compute.outputs.pubspec_version }}
+      build_number: ${{ steps.compute.outputs.build_number }}
+      previous_release_tag: ${{ steps.compute.outputs.previous_release_tag }}
       is_release: ${{ steps.compute.outputs.is_release }}
       release_tag: ${{ steps.compute.outputs.release_tag }}
       is_prerelease: ${{ steps.compute.outputs.is_prerelease }}
@@ -39,11 +45,18 @@ jobs:
 
       - name: Compute version
         id: compute
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
 
           GA_PAT='^v[0-9]+\.[0-9]+\.[0-9]+$'
           STAGE_PAT='^v[0-9]+\.[0-9]+\.[0-9]+-(beta|rc)$'
+
+          # The release before this commit, from which a tagged release's notes
+          # start. Server tags (server/v…) do not match.
+          PREVIOUS_RELEASE_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+          echo "previous_release_tag=${PREVIOUS_RELEASE_TAG}" >> "$GITHUB_OUTPUT"
 
           # --- Versioning model ---------------------------------------------
           # Stage tags (v1.3.0-beta, v1.3.0-rc) and the GA tag (v1.3.0) are
@@ -71,10 +84,11 @@ jobs:
           # GA build: HEAD is at a v1.2.3 tag — emit it verbatim, done.
           if [ -n "$HEAD_GA" ]; then
             VERSION="${HEAD_GA#v}"
-            PUBSPEC_VERSION="${VERSION}+${{ github.run_number }}"
+            PUBSPEC_VERSION="${VERSION}+${BUILD_NUMBER}"
             {
               echo "version=${VERSION}"
               echo "pubspec_version=${PUBSPEC_VERSION}"
+              echo "build_number=${BUILD_NUMBER}"
               echo "is_release=true"
               echo "release_tag=${HEAD_GA}"
               echo "is_prerelease=false"
@@ -173,7 +187,7 @@ jobs:
           fi
 
           VERSION="${TARGET}-${STAGE}.${N}"
-          PUBSPEC_VERSION="${VERSION}+${{ github.run_number }}"
+          PUBSPEC_VERSION="${VERSION}+${BUILD_NUMBER}"
 
           # A build is a "release" (gets a GitHub Release entry) when HEAD
           # carries a stage tag that *matches* the computed target — i.e.
@@ -204,6 +218,7 @@ jobs:
           {
             echo "version=${VERSION}"
             echo "pubspec_version=${PUBSPEC_VERSION}"
+            echo "build_number=${BUILD_NUMBER}"
             echo "is_release=${IS_RELEASE}"
             echo "release_tag=${RELEASE_TAG}"
             echo "is_prerelease=true"
@@ -327,6 +342,16 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
+      # The check below comes from the workflow's own revision: an older commit
+      # whose CI finishes late does not have it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'workflow_run'
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-revision
+          sparse-checkout: infra/ci
+          persist-credentials: false
+
       # Per-push CI runs may finish out of order, so a CD run for an older
       # main commit can reach this job after a newer one already distributed
       # (and versionCode follows run_number, so the older build would win as
@@ -339,21 +364,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           THIS_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          gh api "repos/${REPO}/actions/workflows/cd-app.yml/runs?event=workflow_run&status=success&branch=main&per_page=30" \
-            --jq '.workflow_runs[].head_sha' | sort -u > shipped_shas.txt
-          while read -r OTHER_SHA; do
-            [ -z "$OTHER_SHA" ] && continue
-            [ "$OTHER_SHA" = "$THIS_SHA" ] && continue
-            RELATION=$(gh api "repos/${REPO}/compare/${THIS_SHA}...${OTHER_SHA}" --jq .status)
-            if [ "$RELATION" = "ahead" ]; then
-              echo "::notice::Skipping distribution: ${OTHER_SHA} is newer than ${THIS_SHA} and already shipped"
-              echo "stale=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done < shipped_shas.txt
-          echo "stale=false" >> "$GITHUB_OUTPUT"
+        run: ./workflow-revision/infra/ci/newer-android-build-shipped.sh "$REPO" "$THIS_SHA" >> "$GITHUB_OUTPUT"
 
       - if: steps.freshness.outputs.stale != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -584,9 +595,166 @@ jobs:
           name: web-artifact
           path: app/jeeves-web-${{ needs.version.outputs.version }}.tar.gz
 
+  # Whether this run builds the Mac app: always for a release, and otherwise
+  # only when a change since the last development build can affect it.
+  macos-scope:
+    name: Decide on a Mac build
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A release does not ask about the development builds, so nothing wrong
+      # there can hold it up. A tag that names no release builds nothing.
+      - id: scope
+        env:
+          IS_RELEASE: ${{ needs.version.outputs.is_release }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$IS_RELEASE" = "true" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" != "workflow_run" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            ./infra/ci/macos-dev-build-scope.sh "$SOURCE_REPOSITORY" "$DEV_BUILDS_REPOSITORY" |
+              tee -a "$GITHUB_OUTPUT"
+          fi
+
+  # The only new job that runs third-party package code, so it gets no secret
+  # and can write to no repository.
+  build-macos:
+    name: Build macOS
+    needs: [version, macos-scope]
+    if: needs.macos-scope.outputs.build == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version-file: app/.fvmrc
+          channel: stable
+          cache: true
+
+      - run: make setup
+
+      - name: Build the release app
+        run: ./infra/ci/macos-release-build.sh "$VERSION" "$BUILD_NUMBER"
+
+      # The zip it installs from is the one that gets published.
+      - name: Zip the app and install it as another Mac receives it
+        run: >-
+          ./infra/ci/macos-install-check.sh
+          app/build/macos/Build/Products/Release/Jeeves.app
+          "jeeves-macos-${VERSION}-${BUILD_NUMBER}.zip"
+
+      - name: Check the app starts and shows its version
+        run: ./infra/ci/macos-start-check.sh /Applications/Jeeves.app "$VERSION" "$BUILD_NUMBER"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-artifact
+          path: jeeves-macos-*.zip
+          if-no-files-found: error
+
+  # Publishes the Mac build of an untagged main commit. It runs no app or
+  # package code, and only its last step holds the key to the other repository.
+  publish-dev-build:
+    name: Publish development build
+    needs: [version, macos-scope, build-macos]
+    if: needs.version.outputs.is_release != 'true' && needs.macos-scope.outputs.build == 'true'
+    # One at a time and none cancelled, so that each can see what the one
+    # before it published: an older build finishing late then stops.
+    concurrency:
+      group: publish-dev-builds
+      queue: max
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
+      SOURCE_REPOSITORY: ${{ github.repository }}
+    steps:
+      - name: Look for the publishing key
+        id: key
+        env:
+          HAS_TOKEN: ${{ secrets.DEV_BUILDS_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::notice::No development build published: the secret DEV_BUILDS_TOKEN is not set. See \"Mac builds\" in docs/RELEASES.md."
+          fi
+          echo "present=${HAS_TOKEN}" >> "$GITHUB_OUTPUT"
+
+      - if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide again, now that earlier builds are published
+        id: scope
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ./infra/ci/macos-dev-build-scope.sh "$SOURCE_REPOSITORY" "$DEV_BUILDS_REPOSITORY" |
+            tee -a "$GITHUB_OUTPUT"
+
+      - if: steps.scope.outputs.build == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-artifact
+          path: artifacts/macos
+
+      - name: Write the release text
+        if: steps.scope.outputs.build == 'true'
+        env:
+          PREVIOUS_COMMIT: ${{ steps.scope.outputs.previous_commit }}
+        run: >-
+          ./infra/ci/app-release-notes.sh
+          "$SOURCE_REPOSITORY" "$VERSION" "$BUILD_NUMBER" "$PREVIOUS_COMMIT"
+          > artifacts/release-notes.md
+
+      - name: Publish to the development builds repository
+        if: steps.scope.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DEV_BUILDS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! ./infra/ci/publish-app-release.sh "$DEV_BUILDS_REPOSITORY" "v${VERSION}" \
+            --latest \
+            --title "Jeeves ${VERSION} (${BUILD_NUMBER})" \
+            --notes-file artifacts/release-notes.md \
+            "artifacts/macos/jeeves-macos-${VERSION}-${BUILD_NUMBER}.zip"; then
+            echo "::error::Could not publish to ${DEV_BUILDS_REPOSITORY}. The secret DEV_BUILDS_TOKEN may be expired, revoked or without Contents write access to that repository. To replace it, see \"Mac builds\" in docs/RELEASES.md."
+            exit 1
+          fi
+
   publish:
     name: Publish Release
-    needs: [version, build-android, build-seeker, build-web, start-check-android]
+    needs: [version, build-android, build-seeker, build-web, start-check-android, build-macos]
     if: needs.version.outputs.is_release == 'true'
     # Serialize publication per tag, never cancelling the active publisher:
     # the release-state check below must not race another run's upload.
@@ -597,6 +765,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For the release scripts and the commit they describe. It clears the
+      # workspace, so it comes before the downloads.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-artifacts
@@ -611,6 +787,11 @@ jobs:
         with:
           name: web-artifact
           path: artifacts/web
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-artifact
+          path: artifacts/macos
 
       - name: Rename artifacts with version
         env:
@@ -636,30 +817,31 @@ jobs:
       - name: Publish to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.version.outputs.release_tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
+          PREVIOUS_RELEASE_TAG: ${{ needs.version.outputs.previous_release_tag }}
+          IS_PRERELEASE: ${{ needs.version.outputs.is_prerelease }}
         run: |
-          # A tag-push run and a workflow_run for the same commit can both
-          # select this tag; the first to publish wins, the other is a no-op.
-          # An existing *draft* is an interrupted publish (gh creates a draft
-          # before uploading assets): discard it (the tag is kept) and retry.
-          if IS_DRAFT=$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>/dev/null); then
-            if [ "$IS_DRAFT" = "false" ]; then
-              echo "::notice::Release ${RELEASE_TAG} already published; skipping publish"
-              exit 0
-            fi
-            echo "::warning::Release ${RELEASE_TAG} is an incomplete draft; recreating it"
-            gh release delete "$RELEASE_TAG" --repo "${{ github.repository }}" --yes
+          set -euo pipefail
+          ./infra/ci/app-release-notes.sh \
+            "$SOURCE_REPOSITORY" "$VERSION" "$BUILD_NUMBER" "$PREVIOUS_RELEASE_TAG" \
+            > artifacts/release-notes.md
+          FLAGS=()
+          # Without a starting tag GitHub could start from a server release.
+          if [ -n "$PREVIOUS_RELEASE_TAG" ]; then
+            FLAGS+=(--generate-notes --notes-start-tag "$PREVIOUS_RELEASE_TAG")
           fi
-          PRERELEASE_FLAG=""
-          if [ "${{ needs.version.outputs.is_prerelease }}" = "true" ]; then
-            PRERELEASE_FLAG="--prerelease"
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            FLAGS+=(--prerelease)
           fi
-          gh release create "$RELEASE_TAG" \
-            --repo "${{ github.repository }}" \
-            --title "Jeeves ${{ needs.version.outputs.version }}" \
-            --generate-notes \
-            $PRERELEASE_FLAG \
-            "artifacts/android/jeeves-${{ needs.version.outputs.version }}.apk" \
-            "artifacts/android/jeeves-${{ needs.version.outputs.version }}.aab" \
-            "artifacts/seeker/jeeves-seeker-${{ needs.version.outputs.version }}.apk" \
-            "artifacts/web/jeeves-web-${{ needs.version.outputs.version }}.tar.gz"
+          ./infra/ci/publish-app-release.sh "$SOURCE_REPOSITORY" "$RELEASE_TAG" \
+            --title "Jeeves ${VERSION} (${BUILD_NUMBER})" \
+            --notes-file artifacts/release-notes.md \
+            ${FLAGS[@]+"${FLAGS[@]}"} \
+            "artifacts/android/jeeves-${VERSION}.apk" \
+            "artifacts/android/jeeves-${VERSION}.aab" \
+            "artifacts/seeker/jeeves-seeker-${VERSION}.apk" \
+            "artifacts/web/jeeves-web-${VERSION}.tar.gz" \
+            "artifacts/macos/jeeves-macos-${VERSION}-${BUILD_NUMBER}.zip"

@@ -135,6 +135,14 @@ jobs:
         run: ./infra/ci/tests/test-backend-cd-target.sh
       - name: android-start-check.sh tests
         run: ./infra/ci/tests/test-android-start-check.sh
+      - name: newer-android-build-shipped.sh tests
+        run: ./infra/ci/tests/test-newer-android-build-shipped.sh
+      - name: app-release-notes.sh tests
+        run: ./infra/ci/tests/test-app-release-notes.sh
+      - name: publish-app-release.sh tests
+        run: ./infra/ci/tests/test-publish-app-release.sh
+      - name: macos-dev-build-scope.sh tests
+        run: ./infra/ci/tests/test-macos-dev-build-scope.sh
       - name: macos-entitlements-check.sh tests
         run: ./infra/ci/tests/test-macos-entitlements-check.sh
       - name: macos-sync-build-check.sh tests
