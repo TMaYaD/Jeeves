@@ -748,6 +748,35 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
 
+    test('a follow-up removal skips an Outcome completed since it was shown, '
+        'even with a changed date', () async {
+      await seed(['a', 'b']);
+      await seedAction('a', from: shownDay);
+      await seedAction('b', from: shownDay);
+      final shown = await db.todoDao.followUpsShownFor({'a', 'b'});
+      // Completing 'b' also ends its Action, so that row is read by id.
+      final actionId = (await db.actionDao.getCurrentAction('b'))!.id;
+      Future<Action> actionOfB() => (db.select(db.actions)
+            ..where((a) => a.id.equals(actionId)))
+          .getSingle();
+      await db.todoDao.markDone('b');
+      await db.actionDao.setTimeContext(
+          actionId, TimeContext.create(fromDate: otherDay));
+      final before = await row('b');
+      final actionBefore = await actionOfB();
+      capture.clear();
+
+      final landed = await clearFollowUps({'a', 'b'}, shown);
+
+      expect(landed, {'a'});
+      expect((await timeContextOf('a'))?.fromDate, isNull);
+      expect(await row('b'), before);
+      expect(await actionOfB(), actionBefore);
+      expect(TimeContext.tryParse(actionBefore.timeContext)?.fromDate, otherDay);
+      expect(capture.recorded.map((o) => o.entityId),
+          isNot(anyOf(contains('b'), contains(actionId))));
+    });
+
     test('followUpsShownFor reads each present Outcome and omits a deleted one',
         () async {
       await seed(['dated', 'undated', 'actionless']);
