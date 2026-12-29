@@ -369,6 +369,10 @@ await check("the folder is the user's alone") {
                             attributes: [.posixPermissions: 0o755])
   try SharedItemsFolder.create(at: loose)
   expect(mode(loose), 0o700, "a folder that was already there")
+
+  let nested = newFolder()
+  try SharedItemsFolder.create(at: nested)
+  expect(mode(nested), 0o700, "a folder whose parent was missing")
 }
 
 await check("a link where the folder belongs is refused") {

@@ -44,10 +44,17 @@ enum SharedItemsFolder {
   /// Makes `url` if it is not there, readable by the user alone. Either of the
   /// two programs may be the first to need it, so both make it here.
   static func create(at url: URL) throws {
-    let files = FileManager.default
-    let ownerOnly: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
-    try files.createDirectory(
-      at: url, withIntermediateDirectories: true, attributes: ownerOnly)
+    // `mkdir` takes the mode itself. The parent is touched only when it is
+    // missing: the sandbox may deny the program anything more there.
+    var made = mkdir(url.path, 0o700)
+    if made != 0 && errno == ENOENT {
+      try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      made = mkdir(url.path, 0o700)
+    }
+    if made != 0 && errno != EEXIST {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
     // One that was already there is closed to other users as well. The mode is
     // set on the folder itself: a link in its place is refused.
     let folder = try openFolder(url.path)
