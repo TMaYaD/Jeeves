@@ -36,35 +36,8 @@ app_path="$1"
 . "$(dirname "$0")/macos-app-lib.sh"
 container="${HOME}/Library/Containers/${bundle_id}/Data"
 
-launch_count=0
-
-window_count() {
-  system_events "count windows of process \"${process_name}\""
-}
-
-has_a_second_window() { [ "$(window_count 2>/dev/null || echo 0)" -ge 2 ]; }
-has_one_window() { [ "$(window_count 2>/dev/null || echo 0)" -eq 1 ]; }
-
 app_is_hidden() {
   [ "$(system_events "get visible of process \"${process_name}\"" 2>/dev/null)" = "false" ]
-}
-
-open_app() {
-  launch_count=$((launch_count + 1))
-  open --stdout "$work_dir/output-${launch_count}.out" \
-    --stderr "$work_dir/output-${launch_count}.err" "$app_path"
-  wait_up_to 30 main_window_is_open ||
-    fail "No window titled Jeeves appeared within 30 seconds."
-  # The window is there before the first frame is.
-  sleep 5
-  bring_to_front
-}
-
-# Clicks the item $2 of the menu $1.
-click_menu() {
-  system_events "tell process \"${process_name}\" to click menu item \"$2\" of menu \"$1\" of menu bar item \"$1\" of menu bar 1" >/dev/null ||
-    fail "Could not click $1 → $2 in the menu bar."
-  sleep 1
 }
 
 expect_clipboard() {
@@ -105,12 +78,7 @@ echo "OK: window titled Jeeves"
 echo "CHECK: About Jeeves"
 click_menu "Jeeves" "About Jeeves"
 wait_up_to 10 has_a_second_window || fail "About Jeeves opened no window."
-system_events "tell process \"${process_name}\"
-repeat with w in (every window whose name is not \"Jeeves\")
-click (first button of w whose subrole is \"AXCloseButton\")
-end repeat
-end tell" >/dev/null || fail "Could not close the About window."
-wait_up_to 10 has_one_window || fail "The About window did not close."
+close_other_windows
 echo "OK: the About window opened and closed"
 
 echo "CHECK: Hide Jeeves"
