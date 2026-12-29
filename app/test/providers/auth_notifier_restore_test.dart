@@ -25,6 +25,7 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -36,9 +37,12 @@ import 'package:jeeves/auth/auth_mode.dart';
 import 'package:jeeves/auth/password/password_auth_provider.dart';
 import 'package:jeeves/auth/session_gate.dart';
 import 'package:jeeves/providers/auth_provider.dart';
+import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/user_constants.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
+import 'package:jeeves/sync/enrolment_state.dart';
+import 'package:jeeves/sync/sync_stack.dart';
 
 import '../support/locked_keyring.dart';
 
@@ -128,6 +132,17 @@ ResponseBody? Function() _refreshedSuccessWith(String accessToken) =>
           200,
           headers: _jsonHeaders,
         );
+
+/// A stack whose only answer is that this device is not enrolled.
+class _NotEnrolledStack extends Fake implements SyncStack {
+  @override
+  Future<EnrolmentCeremonyStatus> readEnrolmentStatus() async =>
+      const EnrolmentCeremonyStatus(
+        state: EnrolmentState.notEnrolled,
+        workspaceIds: [],
+        registeredWorkspaceIds: [],
+      );
+}
 
 // ---------------------------------------------------------------------------
 // JWTs
@@ -379,6 +394,58 @@ void main() {
       );
       // An error leaked by the un-awaited refresh bookkeeping lands here.
       await pumpEventQueue();
+    });
+  });
+
+  group('AuthNotifier.retrySyncStack', () {
+    /// A restored session whose sync stack is whatever [stack] holds at the
+    /// time it is assembled.
+    Future<ProviderContainer> signedIn(Future<SyncStack> Function() stack) async {
+      final storage = _FakeStorage()
+        ..entries['jwt_token'] = _jwt(_userId, secondsFromNow: 3600)
+        ..entries['refresh_token'] = 'stored-refresh-token';
+      final api = ApiService(
+          baseUrl: 'http://jeeves.invalid',
+          adapter: _ScriptedAdapter(_deadSocket));
+      final container = ProviderContainer(overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        authServiceProvider
+            .overrideWithValue(AuthService(apiService: api, storage: storage)),
+        authImplProvider.overrideWith(PasswordAuthProvider.new),
+        syncStackProvider.overrideWith((ref) => stack()),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(authTokenProvider.future);
+      return container;
+    }
+
+    test('answers the gate from the stack it assembles again', () async {
+      var assembled = 0;
+      final container = await signedIn(() async {
+        assembled++;
+        return _NotEnrolledStack();
+      });
+
+      await container.read(authTokenProvider.notifier).retrySyncStack();
+
+      expect(assembled, 2);
+      expect(sessionGateNotifier.value, SessionGate.signedInNotEnrolled);
+    });
+
+    test('leaves a sign-out that finished while it waited alone', () async {
+      var next = Future<SyncStack>.value(_NotEnrolledStack());
+      final container = await signedIn(() => next);
+      final notifier = container.read(authTokenProvider.notifier);
+      final reassembly = Completer<SyncStack>();
+      next = reassembly.future;
+
+      final retry = notifier.retrySyncStack();
+      await notifier.logout();
+      reassembly.complete(_NotEnrolledStack());
+      await retry;
+
+      expect(container.read(currentUserIdProvider), kLocalUserId);
+      expect(sessionGateNotifier.value, SessionGate.signedOut);
     });
   });
 

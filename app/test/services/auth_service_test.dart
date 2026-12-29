@@ -26,6 +26,14 @@ class _FakeStorage implements SecureStorage {
   Future<void> delete(String key) async => _store.remove(key);
 }
 
+class _LocksAfterFirstDelete extends LockableSecureStorage {
+  @override
+  Future<void> delete(String key) async {
+    await super.delete(key);
+    locked = true;
+  }
+}
+
 class _FakeApiService extends ApiService {
   _FakeApiService() : super(baseUrl: 'http://test.invalid');
 
@@ -361,6 +369,24 @@ void main() {
     await expectLater(sut.clearTokens(), throwsA(isA<PlatformException>()));
 
     expect(api.isAuthenticated, isTrue);
+  });
+
+  test('a keyring that shuts between the two deletes keeps the access token',
+      () async {
+    // The access token alone still names the account at an offline relaunch;
+    // a refresh token alone signs the device out.
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final storage = _LocksAfterFirstDelete()
+      ..entries['jwt_token'] = SessionIssuingAdapter.accessToken
+      ..entries['refresh_token'] = 'refresh';
+    final api = ApiService(
+        baseUrl: 'http://jeeves.invalid', adapter: SessionIssuingAdapter());
+    final sut = AuthService(apiService: api, storage: storage);
+
+    await expectLater(sut.clearTokens(), throwsA(isA<PlatformException>()));
+
+    expect(storage.entries.keys, ['jwt_token']);
   });
 
   group('login and register ask the Linux keyring before the server', () {

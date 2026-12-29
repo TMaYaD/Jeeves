@@ -27,6 +27,7 @@ import 'package:jeeves/auth/auth_mode.dart';
 import 'package:jeeves/auth/password/password_auth_provider.dart';
 import 'package:jeeves/auth/session_gate.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/auth_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
@@ -93,6 +94,11 @@ Future<void> _pumpSettings(
   );
   addTearDown(container.dispose);
   await container.read(syncedPreferencesProvider.future);
+  // The app reaches a signed-in gate only after restoring the session, which is
+  // what names the account; a shut keyring refuses the restore itself.
+  if (keyring != null && !keyring.locked && gate == SessionGate.ready) {
+    await container.read(authTokenProvider.future);
+  }
 
   await tester.pumpWidget(
     UncontrolledProviderScope(

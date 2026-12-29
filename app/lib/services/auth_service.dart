@@ -169,8 +169,10 @@ class AuthService {
 
   Future<void> clearTokens() async {
     try {
-      await _storage.delete(_kAccessTokenKey);
+      // Refresh token first: if only one delete lands, the access token that is
+      // left still names the account at an offline relaunch.
       await _storage.delete(_kRefreshTokenKey);
+      await _storage.delete(_kAccessTokenKey);
     } catch (error) {
       // A shut Linux keyring refuses the sign-out, so the user stays signed in
       // and the client keeps the token it was sending.

@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/linux_keyring.dart';
 import '../sync/enrolment_state.dart';
 import 'sync_stack_provider.dart';
+import 'user_constants.dart';
 
 // ---------------------------------------------------------------------------
 // Current user ID
@@ -162,8 +163,13 @@ class AuthNotifier extends AsyncNotifier<String?> {
   /// Assembles the sync stack again after a shut Linux keyring refused it, and
   /// asks the gate the question that failure left unanswered.
   Future<void> retrySyncStack() async {
+    final userId = ref.read(currentUserIdProvider);
+    if (userId == kLocalUserId) return;
     ref.invalidate(syncStackProvider);
-    sessionGateNotifier.value = await _enrolmentGate();
+    final gate = await _enrolmentGate();
+    // A sign-out can finish while the stack assembles; its answer stands.
+    if (ref.read(currentUserIdProvider) != userId) return;
+    sessionGateNotifier.value = gate;
   }
 
   /// Whether this signed-in device is enrolled, as a [SessionGate].
