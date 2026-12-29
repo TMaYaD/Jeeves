@@ -16,6 +16,7 @@ analyzer:
     - build/**
     - android/**
     - macos/**
+    - linux/**
     - web/**
 
 linter:
