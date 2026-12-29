@@ -887,7 +887,7 @@ void main() {
       await db.tagDao.assignTag('na4', alice.id, _userId);
 
       final (widget, router) =
-          _buildScreen(db, 'na4', initialTodo: todo, personTags: [alice]);
+          _buildScreen(db, 'na4', initialTodo: todo, initialTags: [alice]);
       await _showTaskDetail(tester, widget, router, 'na4');
 
       await tester.tap(find.byKey(const Key('status_pill')));
@@ -896,7 +896,9 @@ void main() {
         await db.todoDao.markDone('na4');
         return (await db.todoDao.getTodo('na4'))!.doneAt;
       });
-      await tester.tap(find.widgetWithText(ListTile, 'Next Action'));
+      final nextAction = find.widgetWithText(ListTile, 'Next Action');
+      expect(nextAction, findsOneWidget);
+      await tester.tap(nextAction);
       await tester.pumpAndSettle();
       await drainRealAsync(tester);
       await tester.pumpAndSettle();
