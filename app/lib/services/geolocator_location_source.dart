@@ -204,8 +204,8 @@ class GeolocatorLocationSource implements LocationSource {
       );
 }
 
-/// The location where there is none ([locationSupported] is false, the web and
-/// macOS): Jeeves never reads where the user is there.
+/// The location where there is none ([locationSupported] is false): Jeeves
+/// never reads where the user is there.
 class WebLocationSource implements LocationSource {
   const WebLocationSource();
 
@@ -264,8 +264,8 @@ class GeocodingAddressGeocoder implements AddressGeocoder {
   }
 }
 
-/// The geocoder where there is none ([locationSupported] is false, the web and
-/// macOS): no address search.
+/// The geocoder where there is none ([locationSupported] is false): no address
+/// search.
 class WebAddressGeocoder implements AddressGeocoder {
   const WebAddressGeocoder();
 

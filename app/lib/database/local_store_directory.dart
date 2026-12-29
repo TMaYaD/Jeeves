@@ -10,11 +10,14 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:path_provider/path_provider.dart';
 
-/// Application Support on macOS, the app documents directory everywhere else.
+/// Application Support on macOS and Linux (the XDG data folder there), the app
+/// documents directory everywhere else.
 ///
 /// The Android path must not move: an installed app's stores are already there,
 /// and nothing migrates them.
-Future<Directory> localStoreDirectory() =>
-    defaultTargetPlatform == TargetPlatform.macOS
-        ? getApplicationSupportDirectory()
-        : getApplicationDocumentsDirectory();
+Future<Directory> localStoreDirectory() => switch (defaultTargetPlatform) {
+      TargetPlatform.macOS ||
+      TargetPlatform.linux =>
+        getApplicationSupportDirectory(),
+      _ => getApplicationDocumentsDirectory(),
+    };
