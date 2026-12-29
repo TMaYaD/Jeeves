@@ -56,6 +56,9 @@ make macos-release  # or: release build, against the live server
 On Windows, run `make windows` from Git Bash at the repository root. See
 [what it needs](../README.md#running-on-windows).
 
+On Linux, run `make linux` from the repository root. See
+[what it needs](../README.md#running-on-linux).
+
 ## Architecture
 
 ```

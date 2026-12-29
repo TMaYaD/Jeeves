@@ -25,8 +25,9 @@ The fleet is one Android phone. macOS runs the app over the native store, kept
 in Application Support, with notifications but not the ongoing Focus one,
 and syncs as Android does; no
 Mac build is distributed. Web compiles and
-carries no storage adapter. Windows runs the app over the native store, kept in
-AppData, without notifications, location or sync. Linux has no project here.
+carries no storage adapter. Windows and Linux run the app over the native store,
+kept in AppData and the XDG data folder, without notifications, location or
+sync.
 
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it

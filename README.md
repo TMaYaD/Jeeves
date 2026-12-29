@@ -88,6 +88,29 @@ The first build needs the internet. Jeeves then works offline, without an
 account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. Sign-in, reminders,
 and import and export are not supported on Windows yet.
 
+## Running on Linux
+
+You need these packages. On Ubuntu 24.04 (other distributions name them
+differently):
+
+```sh
+sudo apt-get install git make clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+```
+
+You also need Flutter, in the version `app/.fvmrc` names. From the repository
+root:
+
+```sh
+make linux
+```
+
+The first build needs the internet. Jeeves then works offline, without an
+account, and keeps its data in `~/.local/share/loonyb.in.jeeves`. Sign-in,
+reminders, and import and export are not supported on Linux yet.
+
+Only one copy runs at a time: close Jeeves before `make linux`, or the open
+window comes forward and the command ends.
+
 ## Testing Builds on Android
 
 Every PR against `master` that touches `app/` automatically produces a profile APK of the dev flavor, uploaded to Firebase App Distribution. The GitHub check **PR APK Build** on the PR reflects build success or failure.
