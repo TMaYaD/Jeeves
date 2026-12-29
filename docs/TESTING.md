@@ -35,7 +35,7 @@ Three tiers: the hook catches the obvious break, `make test` covers the branch, 
 
 The Outcome due-date widget, peek journey and System Trust provider tests also run with
 `TZ=America/Los_Angeles` in CI; the Sublist due-day test runs with `TZ=Europe/London`; the batch
-suggestion, vacation and shutdown journeys and the day-timeline widget test run with
+suggestion, vacation and shutdown journeys and the day-timeline and guided-filing widget tests run with
 `TZ=Asia/Kolkata` and `TZ=America/Los_Angeles`; the suite keeps UTC.
 See [flutter-ci.yml](../.github/workflows/flutter-ci.yml).
 

@@ -250,7 +250,8 @@ void main() {
     expect(find.text('Dec 20, 2026'), findsOneWidget);
 
     await fileIt(tester, 'Filed to Next Action');
-    final dueDate = (await db.select(db.todos).get()).single.dueDate!;
+    // Stored as a UTC instant; the due day is the local one.
+    final dueDate = (await db.select(db.todos).get()).single.dueDate!.toLocal();
     expect(dueDate.year, 2026);
     expect(dueDate.month, 12);
     expect(dueDate.day, 20);
