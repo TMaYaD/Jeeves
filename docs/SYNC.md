@@ -20,7 +20,7 @@ Deletion in `user_preferences` is modelled as a **tombstone** — a present row 
 
 > A genuinely **absent** value can only mean "no device has ever written this key." A real cross-device **delete** arrives as a present tombstone, not an absence.
 
-Entities likewise: the reducer tombstones rather than forgets, so a rebuild from the log deletes rows instead of resurrecting them (`sync/domain_rebuild.dart`).
+Entities likewise are tombstoned, never forgotten, so rebuilds delete rows (`sync/domain_rebuild.dart`). With a codec, deletion holds until later writes fill every required column (`collection_codecs.dart`).
 
 ## The strategy registry (executable contract)
 

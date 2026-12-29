@@ -15,6 +15,9 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/folder_sync_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
+import 'package:jeeves/sync/chain_verifier.dart';
+import 'package:jeeves/sync/folder/folder_alarms.dart';
+import 'package:jeeves/sync/folder/folder_health.dart';
 import 'package:jeeves/sync/folder/folder_metadata.dart';
 import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/folder/folder_refusal.dart';
@@ -24,6 +27,7 @@ import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_folder_io.dart';
 import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/ids.dart';
+import 'package:jeeves/sync/sync_rejection.dart';
 
 import '../../test_helpers.dart';
 import '../harness/fake_sync_server.dart';
@@ -178,6 +182,50 @@ void main() {
       throwsA(isA<FolderSyncRefusal>()),
     );
     expect(directory.listSync(), isEmpty);
+  });
+
+  test('a folder\'s alarms stay the folder\'s after the device enrols', () async {
+    final folderId = defaultWorkspaceId(_userId);
+    File('${directory.path}/$folderFileName')
+        .writeAsBytesSync(FolderFile(folderId: folderId).encode());
+    final folderSync = await controller();
+    await folderSync.turnOn(
+        location: directory.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+    await addOutcome('33333333-3333-4333-8333-333333333333', 'First');
+    final segment = directory
+        .listSync(recursive: true)
+        .whereType<File>()
+        .singleWhere((file) => file.path.endsWith('.log'));
+    segment.writeAsBytesSync(const []);
+    clock.advance(1000);
+    await addOutcome('44444444-4444-4444-8444-444444444444', 'Second');
+    final memberId = (await folderSync.activeBinding())!.memberId;
+    await FolderAlarms(database: phone.syncStore, folderId: folderId, nowMs: () => clock.nowMs)
+        .quarantine(
+      memberId,
+      1,
+      SyncRejection(SyncRejectionReason.badSignature, 'refused from the folder'),
+      Uint8List.fromList([1, 2, 3]),
+    );
+
+    Future<void> expectFolderRows() async {
+      final rows = await readFolderSyncRows(phone.syncStore, folderId);
+      expect([for (final alarm in rows.alarms) alarm.kind],
+          [IntegrityAlarmKind.segmentRolledBack.code]);
+      expect(rows.refusals, hasLength(1));
+    }
+
+    await expectFolderRows();
+    await phone.host!.detach(opLogFolderPluginId);
+    await enrolThenSignOut();
+
+    final account = phone.stack.defaultClient;
+    expect(await account.integrityAlarms(), isEmpty);
+    expect(await account.quarantined(), isEmpty);
+    final health = await account.health();
+    expect(health.unresolvedAlarmCount, 0);
+    expect(health.quarantineCount, 0);
+    await expectFolderRows();
   });
 
   test('a folder\'s keys are kept apart from account keys', () async {

@@ -10,9 +10,10 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/collection_codecs.dart'
-    show vaultOutcomePageNamesCollection;
+    show todosCollection, vaultOutcomePageNamesCollection;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/host/sync_host.dart';
 
 import 'host_harness.dart';
 
@@ -123,6 +124,69 @@ void main() {
     expect(snapshot.tombstone, isNull,
         reason: 'the snapshot holds the same effective visibility');
     expect(snapshot.fields.keys.toSet(), {'title', 'notes'});
+  });
+
+  group('an Outcome written to after its deletion', () {
+    const rowColumns = {
+      'title': 'Ship it',
+      'created_at': '2026-01-01T00:00:00.000Z',
+      'user_id': 'host-user',
+    };
+
+    /// Create the Outcome, delete it, then write [laterFields] to it.
+    Future<SyncHost> deletedThenWritten(Map<String, Object?> laterFields) async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      final host = await device.startHost();
+      Future<void> apply({
+        Map<String, Object?> fields = const {},
+        Hlc? tombstone,
+      }) async {
+        final clock = host.mintClock();
+        await host.applyRemote('peer', [
+          Change(
+            collection: todosCollection,
+            entityId: 'outcome-1',
+            fields: {
+              for (final field in fields.entries)
+                field.key: ClockedValue(field.value, clock),
+            },
+            tombstone: tombstone,
+          ),
+        ]);
+      }
+
+      await apply(fields: rowColumns);
+      await apply(tombstone: host.mintClock());
+      await apply(fields: laterFields);
+      return host;
+    }
+
+    Future<List<Change>> reads(SyncHost host) async => [
+          await host.mergedEntity(todosCollection, 'outcome-1'),
+          await host
+              .snapshot()
+              .firstWhere((change) => change.entityId == 'outcome-1'),
+        ];
+
+    test('stays deleted when the later fields cannot build a row', () async {
+      final host = await deletedThenWritten({'notes': 'written later'});
+
+      for (final read in await reads(host)) {
+        expect(read.tombstone, isNotNull);
+        expect(read.fields.keys.toSet(), {...rowColumns.keys, 'notes'},
+            reason: 'every field the host holds is still reported');
+      }
+    });
+
+    test('is live again when the later fields hold every required column',
+        () async {
+      final host = await deletedThenWritten(rowColumns);
+
+      for (final read in await reads(host)) {
+        expect(read.tombstone, isNull);
+      }
+    });
   });
 
   test('the upload read holds nothing older than an entity\'s deletion', () async {

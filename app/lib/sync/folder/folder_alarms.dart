@@ -2,7 +2,7 @@
 /// refuses.
 ///
 /// The rows live in the sync store's `integrity_alarms` and `quarantined_ops`,
-/// keyed by `workspace_id` — which, for a folder, is the folder id. The reader
+/// whose `workspace_id` holds [folderAlarmScopeId] for a folder. The reader
 /// and the writer share this: one alarm per (folder, kind, author), counted on
 /// repeat and cleared when the condition goes.
 library;
@@ -13,12 +13,18 @@ import '../chain_verifier.dart';
 import '../sync_database.dart';
 import '../sync_rejection.dart';
 
+/// The `workspace_id` a folder's alarms and refused records are filed under.
+/// Never a Workspace id, which is a plain UUID.
+String folderAlarmScopeId(String folderId) => 'folder:$folderId';
+
 class FolderAlarms {
   FolderAlarms({required this.database, required this.folderId, required this.nowMs});
 
   final SyncDatabase database;
   final String folderId;
   final int Function() nowMs;
+
+  String get _scopeId => folderAlarmScopeId(folderId);
 
   DateTime get _now => DateTime.fromMillisecondsSinceEpoch(nowMs(), isUtc: true);
 
@@ -30,7 +36,7 @@ class FolderAlarms {
     final now = _now;
     final existing = await (database.select(database.integrityAlarms)
           ..where((row) =>
-              row.workspaceId.equals(folderId) &
+              row.workspaceId.equals(_scopeId) &
               row.kind.equals(kind.code) &
               row.authorMemberId.equals(authorMemberId))
           ..limit(1))
@@ -49,7 +55,7 @@ class FolderAlarms {
     }
     await database.into(database.integrityAlarms).insert(
           IntegrityAlarmsCompanion.insert(
-            workspaceId: folderId,
+            workspaceId: _scopeId,
             kind: kind.code,
             authorMemberId: Value(authorMemberId),
             detail: detail,
@@ -66,7 +72,7 @@ class FolderAlarms {
   Future<void> resolveAll(Set<IntegrityAlarmKind> kinds, String authorMemberId) async {
     await (database.update(database.integrityAlarms)
           ..where((row) =>
-              row.workspaceId.equals(folderId) &
+              row.workspaceId.equals(_scopeId) &
               row.kind.isIn([for (final kind in kinds) kind.code]) &
               row.authorMemberId.equals(authorMemberId) &
               row.resolvedAt.isNull()))
@@ -76,7 +82,7 @@ class FolderAlarms {
   Future<bool> isRaised(IntegrityAlarmKind kind, String authorMemberId) async =>
       (await (database.select(database.integrityAlarms)
                 ..where((row) =>
-                    row.workspaceId.equals(folderId) &
+                    row.workspaceId.equals(_scopeId) &
                     row.kind.equals(kind.code) &
                     row.authorMemberId.equals(authorMemberId) &
                     row.resolvedAt.isNull())
@@ -95,7 +101,7 @@ class FolderAlarms {
   ) async {
     final already = await (database.select(database.quarantinedOps)
           ..where((row) =>
-              row.workspaceId.equals(folderId) &
+              row.workspaceId.equals(_scopeId) &
               row.authorMemberId.equals(authorMemberId) &
               row.envelope.equals(envelope))
           ..limit(1))
@@ -103,7 +109,7 @@ class FolderAlarms {
     if (already.isNotEmpty) return;
     await database.into(database.quarantinedOps).insert(
           QuarantinedOpsCompanion.insert(
-            workspaceId: folderId,
+            workspaceId: _scopeId,
             reason: rejection.reason.code,
             detail: rejection.message,
             envelope: envelope,

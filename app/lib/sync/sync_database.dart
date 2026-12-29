@@ -919,7 +919,8 @@ class SyncDatabase extends _$SyncDatabase {
   /// reading as half-enrolled (#974); v23 adds the three tables the op-log
   /// folder plugin keeps — its folder binding with this device's author state,
   /// the signed records waiting for the file, and the paired devices with their
-  /// read cursors (#917).
+  /// read cursors (#917); v24 moves a folder's alarms and refused records to the
+  /// folder's own key in `workspace_id`.
   @override
   int get schemaVersion => supportedSchemaVersion;
 
@@ -929,11 +930,11 @@ class SyncDatabase extends _$SyncDatabase {
   /// carrying a **higher** version was written by a newer build, and this
   /// build refuses it: the op log is the evidence every merge verdict is
   /// derived from, and a build that cannot read it must not relabel it.
-  static const int supportedSchemaVersion = 23;
+  static const int supportedSchemaVersion = 24;
 
-  /// Additive only. A device that already holds a log keeps every byte of it:
-  /// each step is `CREATE TABLE`s, an `ADD COLUMN` or a `CREATE INDEX`, and no
-  /// data movement.
+  /// A device that already holds a log keeps every row of it: each step is
+  /// `CREATE TABLE`s, an `ADD COLUMN`, a `CREATE INDEX` or a backfill, and v24
+  /// re-keys rows. No step deletes one.
   ///
   /// The steps are sequential `if (from < n)` rather than exclusive branches so
   /// that a device upgrading straight from v1 runs all of them, in order.
@@ -1181,8 +1182,36 @@ CREATE TABLE integrity_alarms (
             await migrator.createTable(folderPendingAppends);
             await migrator.createTable(folderPeers);
           }
+          if (from < 24) {
+            await _moveFolderRowsToFolderKey();
+          }
         },
       );
+
+  /// Re-key a folder's alarms and refused records from the bare folder id to
+  /// `folder:<folder id>`.
+  ///
+  /// A row is a folder's when it sits under a bound folder's id and names that
+  /// folder's own member or one of its paired peers. A folder's refusal also has
+  /// no `seq`. The `folder:` prefix is written out here because a migration keeps
+  /// the value it shipped with.
+  Future<void> _moveFolderRowsToFolderKey() async {
+    for (final (table, condition) in <(TableInfo, String)>[
+      (integrityAlarms, ''),
+      (quarantinedOps, 'seq IS NULL AND '),
+    ]) {
+      final name = table.actualTableName;
+      await customUpdate(
+        "UPDATE $name SET workspace_id = 'folder:' || workspace_id "
+        'WHERE $condition('
+        'EXISTS (SELECT 1 FROM folder_sync_bindings b '
+        'WHERE b.folder_id = $name.workspace_id AND b.member_id = $name.author_member_id) '
+        'OR EXISTS (SELECT 1 FROM folder_peers p '
+        'WHERE p.folder_id = $name.workspace_id AND p.member_id = $name.author_member_id))',
+        updates: {table},
+      );
+    }
+  }
 
   /// Fill `outbox.author_member_id` from each row's own signed header.
   ///

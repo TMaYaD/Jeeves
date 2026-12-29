@@ -9,7 +9,8 @@
 # The app is a release build, signed with the entitlements and Hardened Runtime
 # of the app we ship (#1444), so what passes here passes in that one.
 #
-# The app is built once from app/integration_test/macos_sync_journey.dart and
+# The app is built once from app/integration_test/macos_sync_journey.dart, whose
+# runs that sync are in sync_journey.dart, and
 # never rebuilt between runs: macOS asks for the login password when a
 # differently signed app reads a Keychain item, and nobody answers on a runner.
 # Each run is one opening of that app, ended with ⌘Q.
@@ -116,11 +117,11 @@ second_device() {
       JEEVES_SYNC_EMAIL="$email" \
       JEEVES_SYNC_PASSWORD="$password" \
       JEEVES_SYNC_PASSPHRASE="$passphrase" \
-      JEEVES_SYNC_MAC_NAME="$(scutil --get ComputerName)" \
+      JEEVES_SYNC_DEVICE_NAME="$(scutil --get ComputerName)" \
       flutter test --tags live-server --run-skipped \
       test/live_server/second_device_test.dart \
-      --plain-name 'sees what the Mac made'
-  ) || fail "The second device did not see what the Mac made ($1)."
+      --plain-name 'sees what the app made'
+  ) || fail "The second device did not see what the app made ($1)."
 }
 
 sheet_is_closed() { [ "$(exists_in_app 'sheet 1 of window "Jeeves"')" = "false" ]; }

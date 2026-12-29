@@ -11,7 +11,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'mac_journey.dart';
+import 'app_journey.dart';
 import 'second_device.dart';
 
 void main() {
@@ -42,14 +42,14 @@ void main() {
     await first.waitForCapture(afterTheJoin);
   });
 
-  // The other device beside the real Mac app. `infra/ci/macos-sync-check.sh`
-  // runs it by name, between the app's runs, and says through
-  // `JEEVES_SYNC_SEEN` how far the app has got.
-  test('sees what the Mac made', () async {
+  // The other device beside the real desktop app. The sync check script runs it
+  // by name, between the app's runs, and says through `JEEVES_SYNC_SEEN` how far
+  // the app has got.
+  test('sees what the app made', () async {
     final environment = Platform.environment;
     final seen = environment['JEEVES_SYNC_SEEN'];
     if (seen == null) {
-      markTestSkipped('needs the Mac app beside it');
+      markTestSkipped('needs the desktop app beside it');
       return;
     }
     HttpOverrides.global = null;
@@ -60,10 +60,10 @@ void main() {
     addTearDown(device.close);
     await device.join(environment['JEEVES_SYNC_PASSPHRASE']!);
 
-    await device.waitForCapture(macCapture);
-    await device.waitForNext(macOutcome);
-    await device.waitForPlanned(macOutcome);
-    await device.waitForDeviceName(environment['JEEVES_SYNC_MAC_NAME']!);
+    await device.waitForCapture(firstCapture);
+    await device.waitForNext(firstOutcome);
+    await device.waitForPlanned(firstOutcome);
+    await device.waitForDeviceName(environment['JEEVES_SYNC_DEVICE_NAME']!);
     if (seen == 'found') return;
 
     await device.waitForCapture(offlineCapture);
