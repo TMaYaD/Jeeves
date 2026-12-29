@@ -61,6 +61,10 @@ class VaultPlugin implements SyncPlugin {
   /// either.
   final Set<VaultPageKey> _unreadable = {};
 
+  /// The paths whose page is only a backup that the last read pass could not
+  /// restore or take for a page. Nothing is written to them.
+  final Set<String> _unrestoredPaths = {};
+
   /// The pages that owe a write-back: the app holds something the folder does
   /// not say yet.
   ///
@@ -283,13 +287,23 @@ class VaultPlugin implements SyncPlugin {
     _untakenPageCount = 0;
     _untaken.clear();
     _unreadable.clear();
+    _unrestoredPaths.clear();
     _unlistableKinds.clear();
     _folderReachable = true;
     for (final kind in VaultPageKind.values) {
       final byId = <String, List<({String path, String text, PageModel page})>>{};
       final List<String> paths;
+      var onlyBackedUp = const <String>[];
       try {
-        paths = await _folder.listMarkdownFiles(kind.folder);
+        final folder = _folder;
+        if (folder is VaultPageBackups) {
+          final listing = await (folder as VaultPageBackups)
+              .listPagesAndBackups(kind.folder);
+          paths = [...listing.pages];
+          onlyBackedUp = listing.onlyBackedUp;
+        } else {
+          paths = [...await folder.listMarkdownFiles(kind.folder)];
+        }
       } on Object catch (error) {
         // A folder that cannot be listed is reported and left alone: the other
         // folders are still read, and nothing is written over.
@@ -301,7 +315,7 @@ class VaultPlugin implements SyncPlugin {
       // Files that could be anything: one of them may be the page that belongs
       // at its path.
       final unidentified = <String>{};
-      for (final path in paths) {
+      Future<void> readPage(String path) async {
         String? text;
         try {
           // The cheap read is enough for a page that still says what this
@@ -317,11 +331,11 @@ class VaultPlugin implements SyncPlugin {
           _unreadablePageCount++;
           debugPrint('vault: $path not read: $error');
           unidentified.add(path);
-          continue;
+          return;
         }
         if (text == null) {
           unidentified.add(path);
-          continue;
+          return;
         }
         final PageModel page;
         try {
@@ -332,11 +346,21 @@ class VaultPlugin implements SyncPlugin {
           _unreadablePageCount++;
           debugPrint('vault: $path left alone: ${error.message}');
           unidentified.add(path);
-          continue;
+          return;
         }
         final pageId = page.frontmatter['id'];
-        if (pageId is! String) continue; // not a Jeeves page
+        if (pageId is! String) return; // not a Jeeves page
         (byId[pageId] ??= []).add((path: path, text: text, page: page));
+      }
+
+      for (final path in paths) {
+        await readPage(path);
+      }
+      for (final path in onlyBackedUp) {
+        if (await _restoreBackup(path, byId.containsKey)) {
+          paths.add(path);
+          await readPage(path);
+        }
       }
       for (final entry in byId.entries) {
         final copies = entry.value..sort((a, b) => a.path.compareTo(b.path));
@@ -458,6 +482,36 @@ class VaultPlugin implements SyncPlugin {
     // A name record read from one page is shown by every sheet that holds it.
     touched.addAll(_takeNamedPageHolders());
     return touched;
+  }
+
+  /// Put back the page at [path], which is only a backup, when the backup is
+  /// all there is of it. True when the page is back and is to be read.
+  ///
+  /// A backup is the page as it was before a write, and reading it again would
+  /// take an old hand edit for a new one. So it is left alone when this device
+  /// has already taken the page at [path] (the app has it, and writes it), and
+  /// when [isListed] says a page of the same id was read under another name.
+  Future<bool> _restoreBackup(
+      String path, bool Function(String id) isListed) async {
+    if (await _baseOf(path) != null) return false;
+    try {
+      final folder = _folder as VaultPageBackups;
+      final text = await folder.readBackup(path);
+      if (text == null) return false;
+      final id = parsePage(text).frontmatter['id'];
+      if (id is! String) {
+        _unrestoredPaths.add(path);
+        return false;
+      }
+      if (isListed(id)) return false;
+      return await folder.restoreBackup(path);
+    } on Object catch (error) {
+      // The backup stays, and the rest of the folder is still read.
+      debugPrint('vault: the backup of $path not restored: $error');
+      _unreadablePageCount++;
+      _unrestoredPaths.add(path);
+      return false;
+    }
   }
 
   /// Record the filename a person renamed an Outcome's page to, and return the
@@ -1022,6 +1076,13 @@ class VaultPlugin implements SyncPlugin {
         debugPrint('vault: $path not read: $error');
         _pendingWriteBacks.add(key);
         rethrow;
+      }
+      if (existing == null && _unrestoredPaths.contains(path)) {
+        // Only a backup is there. A write would put it back as the page and
+        // then replace it, and that backup may be the only copy.
+        debugPrint('vault: $path not written: its backup is not restored');
+        _pendingWriteBacks.add(key);
+        return;
       }
       final base = await _baseOf(path);
       // A page that says something else holds an edit to take, and it is taken
