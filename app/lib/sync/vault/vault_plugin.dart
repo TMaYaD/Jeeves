@@ -43,6 +43,7 @@ class VaultPlugin implements SyncPlugin {
   final SyncDatabase _sync;
   late SyncHost _host;
   final StreamController<VaultHealth> _health = StreamController.broadcast();
+  VaultHealth? _lastHealth;
 
   /// Pages in the folder the app could not read or parse, and left alone.
   int _unreadablePageCount = 0;
@@ -92,6 +93,18 @@ class VaultPlugin implements SyncPlugin {
 
   @override
   Stream<VaultHealth> get health => _health.stream;
+
+  /// Whether the folder could be reached: the last pass's answer on listen,
+  /// then each change.
+  Stream<bool> watchFolderReachable() => Stream<bool>.multi((listener) {
+        // No await between the two, so no report can fall between them.
+        final last = _lastHealth;
+        if (last != null) listener.add(last.folderReachable);
+        final changes = _health.stream
+            .map((health) => health.folderReachable)
+            .listen(listener.add);
+        listener.onCancel = changes.cancel;
+      }).distinct();
 
   @override
   Future<void> start(SyncHost host) async {
@@ -194,13 +207,17 @@ class VaultPlugin implements SyncPlugin {
     return run;
   }
 
-  void _reportSynced() => _health.add(VaultHealth(
-        lastSyncedAt: DateTime.now().toUtc(),
-        unreadablePageCount: _unreadablePageCount,
-        untakenPageCount: _untakenPageCount,
-        owedWriteBackCount: _pendingWriteBacks.length,
-        folderReachable: _folderReachable,
-      ));
+  void _reportSynced() {
+    final report = VaultHealth(
+      lastSyncedAt: DateTime.now().toUtc(),
+      unreadablePageCount: _unreadablePageCount,
+      untakenPageCount: _untakenPageCount,
+      owedWriteBackCount: _pendingWriteBacks.length,
+      folderReachable: _folderReachable,
+    );
+    _lastHealth = report;
+    _health.add(report);
+  }
 
   // --- full pass -------------------------------------------------------------
 

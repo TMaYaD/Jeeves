@@ -57,6 +57,75 @@ void main() {
     });
   });
 
+  group('a folder that cannot be opened', () {
+    const row = Key('vault_folder_attention_tile');
+
+    testWidgets('is offered to be chosen again, and only then',
+        (tester) async {
+      await _pumpSettings(
+        tester,
+        gate: SessionGate.signedOut,
+        setting: _FakeSetting('/tmp/vault'),
+        picker: _FakePicker(),
+      );
+      expect(find.byKey(row), findsNothing);
+
+      await _pumpSettings(
+        tester,
+        gate: SessionGate.signedOut,
+        setting: _FakeSetting('/tmp/vault'),
+        picker: _FakePicker(),
+        needsAttention: true,
+      );
+      expect(find.text('Choose the folder again'), findsOneWidget);
+      expect(find.text('Stop syncing through this folder'), findsOneWidget);
+
+      await _pumpSettings(
+        tester,
+        gate: SessionGate.signedOut,
+        setting: _FakeSetting('/tmp/vault'),
+        picker: _FakePicker(),
+        needsAttention: true,
+        pickerAvailable: false,
+      );
+      expect(find.byKey(row), findsNothing);
+    });
+
+    testWidgets('choosing saves the new folder', (tester) async {
+      final setting = _FakeSetting('/tmp/vault');
+      await _pumpSettings(
+        tester,
+        gate: SessionGate.signedOut,
+        setting: setting,
+        picker: _FakePicker(reference: '/tmp/moved'),
+        needsAttention: true,
+      );
+
+      await tester.tap(find.byKey(row));
+      await tester.pumpAndSettle();
+
+      expect(setting.reference, '/tmp/moved');
+    });
+
+    testWidgets('cancelling keeps the old folder', (tester) async {
+      final setting = _FakeSetting('/tmp/vault');
+      final picker = _FakePicker();
+      await _pumpSettings(
+        tester,
+        gate: SessionGate.signedOut,
+        setting: setting,
+        picker: picker,
+        needsAttention: true,
+      );
+
+      await tester.tap(find.byKey(row));
+      await tester.pumpAndSettle();
+
+      expect(picker.calls, 1);
+      expect(setting.reference, '/tmp/vault');
+    });
+  });
+
   group('where there is no folder picker', () {
     testWidgets('there is no setup, but the folder can still be forgotten',
         (tester) async {
@@ -130,7 +199,7 @@ void main() {
       await tester.tap(find.byKey(const Key('vault_folder_tile')));
       await tester.pumpAndSettle();
 
-      expect(find.text('The folder picker could not be opened. Try again.'),
+      expect(find.text('The folder could not be chosen. Try again.'),
           findsOneWidget);
       expect(find.text('Stop syncing through this folder'), findsNothing);
     });
@@ -179,6 +248,7 @@ Future<void> _pumpSettings(
   required _FakeSetting setting,
   required _FakePicker picker,
   bool pickerAvailable = true,
+  bool needsAttention = false,
 }) async {
   // A viewport tall enough to inflate the whole list, so "the row is not
   // there" cannot be confused with "the row is below the fold".
@@ -199,11 +269,15 @@ Future<void> _pumpSettings(
       vaultFolderSettingProvider.overrideWithValue(setting),
       vaultFolderPickerProvider.overrideWithValue(picker.call),
       vaultFolderPickerAvailableProvider.overrideWithValue(pickerAvailable),
+      vaultNeedsAttentionProvider
+          .overrideWith((ref) => Stream.value(needsAttention)),
     ],
   );
   addTearDown(container.dispose);
   await container.read(syncedPreferencesProvider.future);
 
+  // A second pump in one test replaces the scope rather than updating it.
+  await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
