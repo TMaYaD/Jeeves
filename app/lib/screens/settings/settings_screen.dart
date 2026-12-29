@@ -30,6 +30,7 @@ import '../../providers/shutdown_settings_provider.dart';
 import '../../providers/bypassed_outcomes_provider.dart';
 import '../../providers/vault_sync_provider.dart';
 import '../../services/export_service.dart';
+import '../../services/linux_keyring.dart';
 import '../../sync/device_names.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../enrolment/enrolment_ceremony_screen.dart';
@@ -162,7 +163,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               vaultSetting,
             ),
           if (folderOffer != FolderSyncOffer.none) _folderSyncTile(context, folderOffer),
-          if (!isAuthenticated && competingOffersAllowed) ...[
+          if (!isAuthenticated &&
+              competingOffersAllowed &&
+              _isKeyringShut(ref))
+            ListTile(
+              key: const Key('keyring_unavailable_tile'),
+              leading: const Icon(Icons.lock_outline, color: Color(0xFFDC2626)),
+              title: const Text(
+                "Jeeves can't open your keyring",
+                style: TextStyle(
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF374151),
+                ),
+              ),
+              subtitle: const Text(
+                keyringUnavailableMessage,
+                style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+              ),
+              // Reads the session again: an opened keyring signs the user in.
+              onTap: () => ref.invalidate(authTokenProvider),
+            )
+          else if (!isAuthenticated && competingOffersAllowed) ...[
             ListTile(
               key: const Key('sign_in_to_sync_tile'),
               leading: const Icon(Icons.cloud_upload_outlined,
@@ -764,6 +785,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  bool _isKeyringShut(WidgetRef ref) {
+    // Only Linux has this keyring, so no other platform needs the session here.
+    if (!usesLinuxKeyring) return false;
+    final error = ref.watch(authTokenProvider).error;
+    return error != null && isKeyringUnavailable(error);
+  }
+
   Future<void> _confirmLogout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -787,8 +815,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
-    if (confirmed == true) {
-      await ref.read(authTokenProvider.notifier).logout();
+    if (confirmed == true && context.mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        await ref.read(authTokenProvider.notifier).logout();
+      } on Object catch (error) {
+        if (!isKeyringUnavailable(error)) rethrow;
+        messenger.showSnackBar(
+            const SnackBar(content: Text(keyringSignOutRefusedMessage)));
+      }
       // Stay on Settings; the screen rebuilds to show the signed-out state.
     }
   }

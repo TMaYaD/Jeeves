@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/session_gate.dart';
 import '../../providers/sync_lifecycle_provider.dart';
 import '../../providers/sync_stack_provider.dart';
+import '../../services/linux_keyring.dart';
 import '../../sync/enrolment.dart';
 import '../../sync/enrolment_state.dart';
 import '../../sync/recovery_escrow.dart';
@@ -61,12 +62,18 @@ enum EnrolmentCeremonyFailure {
   /// This surface refused before touching the network.
   refused,
 
+  /// The Linux keyring would not open. The error itself is never shown.
+  keyringUnavailable,
+
   /// Anything else, shown raw.
   unknown,
 }
 
 EnrolmentCeremonyFailure classifyEnrolmentCeremonyFailure(Object error) {
   if (error is EnrolmentCeremonyRefusal) return EnrolmentCeremonyFailure.refused;
+  if (isKeyringUnavailable(error)) {
+    return EnrolmentCeremonyFailure.keyringUnavailable;
+  }
   if (error is SyncTransportException) {
     if (error.isUnreachable) return EnrolmentCeremonyFailure.serverUnreachable;
     // Two codes, one meaning. A fresh device founding an account somebody
@@ -117,6 +124,9 @@ String enrolmentCeremonyFailureMessage(
         'The escrow the server served is not the one this device trusts. '
             'Refusing rather than guessing: $error',
       EnrolmentCeremonyFailure.refused => '$error',
+      EnrolmentCeremonyFailure.keyringUnavailable =>
+        '$keyringUnavailableMessage Keep this passphrase: you need it to '
+            'finish.',
       EnrolmentCeremonyFailure.unknown => 'The ceremony failed: $error',
     };
 

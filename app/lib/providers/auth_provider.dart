@@ -148,8 +148,11 @@ class AuthNotifier extends AsyncNotifier<String?> {
       final refreshToken =
           await ref.read(authServiceProvider).getRefreshToken() ?? '';
       await ref.read(authImplProvider).signOut(refreshToken);
-    } catch (_) {
-      // Best-effort; proceed with local state reset regardless.
+    } catch (error) {
+      // A shut Linux keyring keeps the tokens, so the next launch would be
+      // signed in again: fail before any state changes, and say so.
+      if (isKeyringUnavailable(error)) rethrow;
+      // Otherwise best-effort; proceed with local state reset regardless.
     }
     ref.read(currentUserIdProvider.notifier).reset();
     state = const AsyncData(null);

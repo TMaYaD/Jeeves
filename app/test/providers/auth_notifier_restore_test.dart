@@ -383,6 +383,39 @@ void main() {
   });
 
   group('AuthNotifier.logout', () {
+    test('a sign-out the Linux keyring refuses leaves the user signed in',
+        () async {
+      // Otherwise the tokens stay and the next launch is signed in again.
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final storage = LockableSecureStorage()
+        ..entries['jwt_token'] = _jwt(_userId, secondsFromNow: 3600)
+        ..entries['refresh_token'] = 'stored-refresh-token';
+      final adapter = _ScriptedAdapter(_deadSocket);
+      final api = ApiService(baseUrl: 'http://jeeves.invalid', adapter: adapter);
+      final container = ProviderContainer(overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        authServiceProvider
+            .overrideWithValue(AuthService(apiService: api, storage: storage)),
+        authImplProvider.overrideWith(PasswordAuthProvider.new),
+      ]);
+      addTearDown(container.dispose);
+      final token = await container.read(authTokenProvider.future);
+      storage.locked = true;
+
+      await expectLater(
+        container.read(authTokenProvider.notifier).logout(),
+        throwsA(isA<Exception>()),
+      );
+
+      expect(container.read(currentUserIdProvider), _userId);
+      expect(container.read(authTokenProvider).value, token);
+      expect(sessionGateNotifier.value, SessionGate.ready);
+      expect(storage.entries.keys, ['jwt_token', 'refresh_token']);
+      expect(adapter.requestCount, 0);
+    });
+
+
     test('an explicit sign-out still clears, with no network', () async {
       // The over-correction guard. Retaining credentials through an inconclusive
       // *refresh* must not turn into retaining them through a user decision.

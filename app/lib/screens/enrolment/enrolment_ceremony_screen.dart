@@ -28,6 +28,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../services/linux_keyring.dart';
 import '../../services/secure_screen.dart';
 import '../../sync/enrolment_state.dart';
 import 'enrolment_ceremony_runner.dart';
@@ -213,6 +214,17 @@ class _EnrolmentCeremonyScreenState
     await _loadStatus();
   }
 
+  Future<void> _signOut() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(authTokenProvider.notifier).logout();
+    } on Object catch (error) {
+      if (!isKeyringUnavailable(error)) rethrow;
+      messenger.showSnackBar(
+          const SnackBar(content: Text(keyringSignOutRefusedMessage)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final status = _status;
@@ -228,9 +240,7 @@ class _EnrolmentCeremonyScreenState
             key: const Key('enrolment_sign_out'),
             icon: const Icon(Icons.logout),
             tooltip: 'Sign out',
-            onPressed: _running
-                ? null
-                : () => ref.read(authTokenProvider.notifier).logout(),
+            onPressed: _running ? null : _signOut,
           ),
         ],
       ),
@@ -260,7 +270,10 @@ class _EnrolmentCeremonyScreenState
             ),
           if (_statusError != null)
             Text(
-              'This device\'s enrolment state could not be read: $_statusError',
+              isKeyringUnavailable(_statusError!)
+                  ? keyringUnavailableMessage
+                  : 'This device\'s enrolment state could not be read: '
+                      '$_statusError',
               key: const Key('enrolment_status_error'),
             ),
           if (status != null) ..._forStatus(status),

@@ -13,13 +13,21 @@ const String keyringUnavailableMessage =
     "Sign-in needs your system's keyring, and Jeeves can't open it. Start or "
     'unlock a keyring such as GNOME Keyring or KWallet, then try again.';
 
+/// What the user is told when a sign-out is refused.
+const String keyringSignOutRefusedMessage =
+    "You are still signed in: Jeeves can't open your keyring. Unlock it, then "
+    'sign out again.';
+
+/// Whether this build keeps its credentials in the Linux keyring.
+bool get usesLinuxKeyring =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+
 /// Whether [error] is the Linux keyring refusing to open.
 ///
 /// Only the code is read. The plugin reads the message of a `Libsecret error`
 /// after freeing it, so **never show or log the message**.
 bool isKeyringUnavailable(Object error) =>
-    !kIsWeb &&
-    defaultTargetPlatform == TargetPlatform.linux &&
+    usesLinuxKeyring &&
     error is PlatformException &&
     (error.code == 'KeyringLocked' || error.code == 'Libsecret error');
 
