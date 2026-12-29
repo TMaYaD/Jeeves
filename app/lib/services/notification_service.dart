@@ -423,6 +423,11 @@ class NotificationService {
     return await macOS?.openAppNotificationSettings() ?? false;
   }
 
+  /// What Linux has still to show.
+  @visibleForTesting
+  List<HeldNotification> get linuxPending =>
+      _linux?.schedule.pending ?? const [];
+
   /// Brings the app forward after a notification opened a screen in it. Only
   /// Linux needs telling.
   Future<void> bringAppToFront() async {
