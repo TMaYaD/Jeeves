@@ -6,13 +6,11 @@
 /// next task up, Evening Shutdown does not ask about it again, and it appears
 /// in the day's summary under the verdict it was given.
 ///
-/// Every write here goes through the production seams the re-clarify sheet
-/// itself commits — `ClarificationService.completeCurrentAction` for the Done,
-/// `clarifyToOutcome` for the verdict — so the journey is evidence about the
-/// real flow rather than about a fixture. The blank-save group goes one level
-/// further and taps the sheet itself, because there the behaviour under test
-/// lives in the widget (the title-as-action fallback) rather than on the
-/// service. Per docs/TESTING.md the store is staged in `setUp`, never inside a
+/// The first two groups call the DAO writes behind `ClarificationService` —
+/// `completeCurrentAction` for the Done, `applyRouting` for the verdict — so
+/// that they can set the time of each. The blank-save group still taps the real
+/// re-clarify sheet, because there the behaviour under test lives in the widget
+/// (the title-as-action fallback). Per docs/TESTING.md the store is staged in `setUp`, never inside a
 /// `testWidgets` body.
 library;
 
@@ -34,7 +32,6 @@ import 'package:jeeves/providers/evening_shutdown_provider.dart'
     show eveningShutdownProvider, sessionSettlementGroupsProvider;
 import 'package:jeeves/screens/active_focus_screen.dart' show focusNextTask;
 import 'package:jeeves/screens/focus_screen.dart';
-import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/outcome_row.dart';
 import 'package:jeeves/widgets/reclarify_prompt_sheet.dart';
@@ -43,6 +40,36 @@ import '../helpers/settle.dart';
 import '../test_helpers.dart';
 
 const _userId = 'local';
+
+/// How long after the completion the verdict is given. Settlement compares
+/// the two stored times as text, and Dart leaves out microseconds that are
+/// zero, so inside one millisecond the later time can sort first
+/// ('…789Z' > '…789012Z'). The real sheet is seconds behind the completion.
+const _verdictDelay = Duration(seconds: 2, microseconds: 12);
+
+/// One minute ago, on a whole millisecond.
+DateTime _sessionStart() => DateTime.fromMillisecondsSinceEpoch(
+      DateTime.now().millisecondsSinceEpoch,
+      isUtc: true,
+    ).subtract(const Duration(minutes: 1));
+
+/// Focus "Done" at [doneAt], then the "More to do…" verdict after
+/// [_verdictDelay]: the writes `ClarificationService` hands to these DAOs.
+Future<void> _completeThenMoreToDo(
+  GtdDatabase db,
+  String outcomeId, {
+  required DateTime doneAt,
+  required String actionText,
+}) async {
+  await db.actionDao.completeCurrentAction(outcomeId, now: doneAt);
+  await db.todoDao.applyRouting(
+    outcomeId,
+    to: RoutingKind.nextAction,
+    actionText: actionText,
+    userId: _userId,
+    now: doneAt.add(_verdictDelay),
+  );
+}
 
 Future<void> _insertOutcome(
   GtdDatabase db, {
@@ -99,29 +126,29 @@ void main() {
 
   group('a task resolved to "more work later" is Settled for the session', () {
     late GtdDatabase db;
-    late ClarificationService clarification;
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       db = GtdDatabase(NativeDatabase.memory());
-      clarification = DaoClarificationService(db);
 
       await _insertOutcome(db, id: 'resolved', title: 'Draft the proposal');
       await _insertOutcome(db, id: 'untouched', title: 'Book the venue');
-      final sessionId = await db.focusSessionDao
-          .openSession(userId: _userId, taskIds: ['resolved', 'untouched']);
+      final start = _sessionStart();
+      final sessionId = await db.focusSessionDao.openSession(
+          userId: _userId, taskIds: ['resolved', 'untouched'], now: start);
 
       // Engage it: a session-attributed TimeLog against its current Action.
-      await db.focusSessionDao
-          .setCurrentTask(sessionId: sessionId, taskId: 'resolved');
-      // Focus "Done" — completes the *Action*, stamps nothing on the Outcome.
-      await clarification.completeCurrentAction('resolved');
-      // …then the verdict the re-clarify sheet takes: "More to do…".
-      await clarification.clarifyToOutcome(
+      await db.focusSessionDao.setCurrentTask(
+          sessionId: sessionId,
+          taskId: 'resolved',
+          now: start.add(const Duration(seconds: 1)));
+      // Focus "Done" completes the *Action* and stamps nothing on the Outcome;
+      // then the verdict the re-clarify sheet takes: "More to do…".
+      await _completeThenMoreToDo(
+        db,
         'resolved',
-        to: RoutingKind.nextAction,
+        doneAt: start.add(const Duration(seconds: 10)),
         actionText: 'send it to Trixy for review',
-        userId: _userId,
       );
     });
 
@@ -237,12 +264,10 @@ void main() {
 
   group('a sprint on an Actionless Outcome settles and strikes off (#711)', () {
     late GtdDatabase db;
-    late ClarificationService clarification;
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       db = GtdDatabase(NativeDatabase.memory());
-      clarification = DaoClarificationService(db);
 
       for (final entry in {
         'plan': 'Plan member',
@@ -259,31 +284,42 @@ void main() {
               updatedAt: Value(now),
             ));
       }
-      final sessionId = await db.focusSessionDao
-          .openSession(userId: _userId, taskIds: ['plan', 'unjudged']);
+      final start = _sessionStart();
+      final sessionId = await db.focusSessionDao.openSession(
+          userId: _userId, taskIds: ['plan', 'unjudged'], now: start);
 
       // Start -> Done -> verdict, as the Focus screen and re-clarify sheet do.
-      await db.focusSessionDao
-          .setCurrentTask(sessionId: sessionId, taskId: 'plan');
-      await clarification.completeCurrentAction('plan');
-      await clarification.clarifyToOutcome('plan',
-          to: RoutingKind.nextAction,
-          actionText: 'send it for review',
-          userId: _userId);
+      await db.focusSessionDao.setCurrentTask(
+          sessionId: sessionId,
+          taskId: 'plan',
+          now: start.add(const Duration(seconds: 1)));
+      await _completeThenMoreToDo(
+        db,
+        'plan',
+        doneAt: start.add(const Duration(seconds: 10)),
+        actionText: 'send it for review',
+      );
 
       // Off-Plan: engaged ad hoc against the session.
       await db.timeLogDao.openLog(
-          taskId: 'offplan', userId: _userId, focusSessionId: sessionId);
-      await clarification.completeCurrentAction('offplan');
-      await clarification.clarifyToOutcome('offplan',
-          to: RoutingKind.nextAction,
-          actionText: 'follow up',
-          userId: _userId);
+          taskId: 'offplan',
+          userId: _userId,
+          focusSessionId: sessionId,
+          now: start.add(const Duration(seconds: 20)));
+      await _completeThenMoreToDo(
+        db,
+        'offplan',
+        doneAt: start.add(const Duration(seconds: 30)),
+        actionText: 'follow up',
+      );
 
       // A second sprint, finished but never given a verdict.
-      await db.focusSessionDao
-          .setCurrentTask(sessionId: sessionId, taskId: 'unjudged');
-      await clarification.completeCurrentAction('unjudged');
+      await db.focusSessionDao.setCurrentTask(
+          sessionId: sessionId,
+          taskId: 'unjudged',
+          now: start.add(const Duration(seconds: 40)));
+      await db.actionDao.completeCurrentAction('unjudged',
+          now: start.add(const Duration(seconds: 50)));
     });
 
     tearDown(() async => db.close());
@@ -313,19 +349,21 @@ void main() {
 
   group('a blank "More to do" save settles it just the same', () {
     late GtdDatabase db;
-    late ClarificationService clarification;
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       db = GtdDatabase(NativeDatabase.memory());
-      clarification = DaoClarificationService(db);
 
       await _insertOutcome(db, id: 'blank', title: 'Chase the invoice');
+      final start = _sessionStart();
       final sessionId = await db.focusSessionDao
-          .openSession(userId: _userId, taskIds: ['blank']);
-      await db.focusSessionDao
-          .setCurrentTask(sessionId: sessionId, taskId: 'blank');
-      await clarification.completeCurrentAction('blank');
+          .openSession(userId: _userId, taskIds: ['blank'], now: start);
+      await db.focusSessionDao.setCurrentTask(
+          sessionId: sessionId,
+          taskId: 'blank',
+          now: start.add(const Duration(seconds: 1)));
+      await db.actionDao.completeCurrentAction('blank',
+          now: start.add(const Duration(seconds: 10)));
     });
 
     tearDown(() async => db.close());
