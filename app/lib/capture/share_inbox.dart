@@ -252,7 +252,9 @@ Future<int> _drainOnce({
           ? _QueuedFile.push(entity, PushedCapture.fromJson(json))
           : _QueuedFile.share(entity, PendingShare.fromJson(json)));
     } on Object catch (error) {
-      debugPrint('share inbox: leaving unreadable ${entity.path}: $error');
+      // The file and the kind of error only, as in [collectSharedItems].
+      debugPrint('share inbox: leaving unreadable ${entity.path} '
+          '(${error.runtimeType})');
     }
   }
   queued.sort((a, b) => a.receivedAtUtc.compareTo(b.receivedAtUtc));
@@ -315,7 +317,8 @@ Future<int> _drainOnce({
       }
       await file.delete();
     } on Object catch (error) {
-      debugPrint('share inbox: failed to drain ${file.path}: $error');
+      debugPrint('share inbox: failed to drain ${file.path} '
+          '(${error.runtimeType})');
     }
   }
   return created;
