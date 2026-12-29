@@ -132,20 +132,20 @@ field-grain write) under the strategy registry; the op-log reducer checks the
 op-level guards and converts an op into one. A device with no enrolment still
 clocks and merges its own writes under a random device node id; once enrolled, its
 member id takes over as the tie-break so the wire is unchanged. Clocks stamped under
-the device node id are never ops: the enrolment upload does not skip them, a
-rebuild from the log carries them across, and an account's later sign-in authors
-those made since its upload completed — creates, edits, deletes and carried
-settings. A removal stamped under the device node id is published at the clock it
-carries, whole, as a class-4 op, so a write made after it still wins the merge. A
-change
-stamped under a member id that is then never authored — a write made before session
-restore answered "signed out" — has its clock handed back to the device node id, so
+the device node id are never ops: the enrolment upload does not skip them,
+rebuilds keep them, and later sign-ins author those made since the upload
+completed (creates, edits, deletes, carried settings). Sign-out stops an upload;
+a stopped first upload, or one with a refused deletion, resumes at the next sign-in, with deletions made since
+enrolment. A removal stamped under the device node id is published at its own
+clock, whole, as a class-4 op, so later writes still win the merge. A change
+stamped under a member id that is then never authored (a write made before session
+restore answered "signed out") has its clock handed back to the device node id, so
 the three paths cover it, except a removal re-asserted at a member's link clock,
 whose clock is kept whole: the upload will not find it, so the rebuild carries it
-across when no op carries it; where an op does, the replay decides. A change
-merged under a member id is kept in the sync store until the op-log bridge has
-authored it, refused it for good, or handed it back, so a process killed in
-between authors it next launch. Refused or unreadable local changes are recorded before leaving the outbox.
+across when no op carries it; otherwise replay decides. A change merged under a
+member id is kept in the sync store until the op-log bridge has authored it,
+refused it for good, or handed it back, so a killed process authors it next launch.
+Refused or unreadable local changes are recorded before leaving the outbox.
 
 Rows that predate the host are seeded into merge state once per device, before any
 plugin attaches. Seeding inserts only fields merge state lacks, at the floor clock

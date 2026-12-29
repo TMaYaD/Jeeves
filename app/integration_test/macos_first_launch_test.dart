@@ -7,22 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/services/notification_service.dart';
 
-import 'mac_app.dart';
-
-/// The drawer rows that are places in the app.
-const _places = [
-  'Inbox',
-  'Now',
-  'Next',
-  'Time',
-  'Places',
-  'Waiting For',
-  'Someday/Maybe',
-  'Habits',
-  'Statistics',
-  'Done',
-  'Trash',
-];
+import 'desktop_app.dart';
 
 /// Waits until macOS holds a Ritual reminder the app scheduled.
 Future<void> _waitForRitualReminder(WidgetTester tester) async {
@@ -38,7 +23,7 @@ Future<void> _waitForRitualReminder(WidgetTester tester) async {
 }
 
 void main() {
-  testMacApp('captures, clarifies, plans the day and opens every destination',
+  testDesktopApp('captures, clarifies, plans the day and opens every destination',
       (tester) async {
     await tapWhenReady(tester, find.text('Start fresh'));
     expect(find.byKey(const Key('onboarding_card')), findsNothing);
@@ -53,11 +38,7 @@ void main() {
     await planTheDay(tester, outcome);
     await _waitForRitualReminder(tester);
 
-    for (final place in _places) {
-      await openFromDrawer(tester, place);
-      await letRun(tester);
-      expect(tester.takeException(), isNull, reason: place);
-    }
+    await openEveryDrawerPlace(tester);
 
     await openFromDrawer(tester, 'Search');
     await goBack(tester);

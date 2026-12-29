@@ -8,20 +8,33 @@ library;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
-/// Whether Jeeves shows notifications here. Not on the web.
-bool get localNotificationsSupported => !kIsWeb;
+// A feature is on only on the platforms named for it, so a platform added later
+// starts with everything off.
 
-/// Whether Jeeves keeps a notification up for as long as a Focus Session runs.
-/// Not on the web, and not on macOS, which cannot hold one there.
+/// Whether Jeeves shows notifications here: Android, iOS and macOS.
+bool get localNotificationsSupported =>
+    !kIsWeb &&
+    const {
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+    }.contains(defaultTargetPlatform);
+
+/// Whether Jeeves keeps a notification up for as long as a Focus Session runs:
+/// Android and iOS. macOS cannot hold one there.
 bool get ongoingFocusNotificationSupported =>
-    !kIsWeb && defaultTargetPlatform != TargetPlatform.macOS;
+    !kIsWeb &&
+    const {TargetPlatform.android, TargetPlatform.iOS}
+        .contains(defaultTargetPlatform);
 
 /// Whether the permission to notify works as it does on a Mac: asked once the
 /// app is on screen, because macOS answers only when the user does.
 bool get macNotificationPermissionFlow =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
-/// Whether Jeeves reads the location and looks addresses up here. Not on the
-/// web, and not on macOS.
+/// Whether Jeeves reads the location and looks addresses up here: Android and
+/// iOS.
 bool get locationSupported =>
-    !kIsWeb && defaultTargetPlatform != TargetPlatform.macOS;
+    !kIsWeb &&
+    const {TargetPlatform.android, TargetPlatform.iOS}
+        .contains(defaultTargetPlatform);

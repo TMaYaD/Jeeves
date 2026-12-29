@@ -580,6 +580,96 @@ void main() {
       );
     });
 
+    group('a named time window on the Action (#1579)', () {
+      final line = find.byKey(const Key('follow-up-replaces-time-window'));
+
+      Future<void> seedMornings() =>
+          db.into(db.timeWindows).insert(TimeWindowsCompanion(
+                id: const Value('mornings'),
+                userId: const Value(_userId),
+                name: const Value('Tuesday mornings'),
+                hours:
+                    const Value('[{"day":2,"start":"09:00","end":"12:00"}]'),
+                createdAt: Value(DateTime.utc(2026, 7, 1)),
+              ));
+
+      Future<void> attachMornings() => (db.update(db.actions)
+            ..where((a) => a.outcomeId.equals('tw1')))
+          .write(const ActionsCompanion(timeWindowId: Value('mornings')));
+
+      Future<void> openSheet(WidgetTester tester,
+          {required bool withWindow}) async {
+        await _insertAt(db, id: 'tw1', title: 'Chase the invoice');
+        await seedCurrentAction(db,
+            outcomeId: 'tw1', text: 'Chase', userId: _userId);
+        await seedMornings();
+        if (withWindow) await attachMornings();
+        final alice = await seedAlice();
+        final (widget, router) = _buildScreen(db, 'tw1',
+            initialTodo: (await db.todoDao.getTodo('tw1'))!,
+            personTags: [alice]);
+        await _showTaskDetail(tester, widget, router, 'tw1');
+        await tester.tap(find.byKey(const Key('status_pill')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Waiting For \u203a'));
+        await tester.pumpAndSettle();
+        await drainRealAsync(tester);
+        await tester.tap(aliceInPicker());
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> pickToday(WidgetTester tester) async {
+        await tester.tap(find.byKey(const Key('follow-up-from')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> confirm(WidgetTester tester) async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+        await tester.pumpAndSettle();
+        await drainRealAsync(tester);
+      }
+
+      Future<Action> action(WidgetTester tester) async => (await _real<Action?>(
+          tester, () => db.actionDao.getCurrentAction('tw1')))!;
+
+      testWidgets('the sheet says a date replaces it, and a date does',
+          (tester) async {
+        await openSheet(tester, withWindow: true);
+        expect(line, findsOneWidget);
+
+        await pickToday(tester);
+        await confirm(tester);
+
+        expect((await action(tester)).timeWindowId, isNull);
+        expect((await action(tester)).timeContext, isNotNull);
+      });
+
+      testWidgets('confirming without a date keeps it', (tester) async {
+        await openSheet(tester, withWindow: true);
+
+        await confirm(tester);
+
+        expect((await action(tester)).timeWindowId, 'mornings');
+      });
+
+      testWidgets('one attached while the sheet is open is not replaced',
+          (tester) async {
+        await openSheet(tester, withWindow: false);
+        expect(line, findsNothing);
+        await _real(tester, attachMornings);
+
+        await pickToday(tester);
+        await confirm(tester);
+
+        expect(
+            find.text('Operation failed. Please try again.'), findsOneWidget);
+        expect((await action(tester)).timeWindowId, 'mornings');
+        expect((await action(tester)).timeContext, isNull);
+      });
+    });
+
     testWidgets('the picker opens on the follow-up date the Outcome carries',
         (tester) async {
       await _insertAt(db, id: 'wf6', title: 'Chase the invoice');

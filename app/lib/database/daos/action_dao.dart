@@ -1406,6 +1406,27 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     return (id: row.id, hours: hours, name: row.name);
   }
 
+  /// The time window row each Outcome's current Action names, keyed by Outcome
+  /// id; an Outcome with no current Action or no window is absent. An id whose
+  /// row is gone counts as no window.
+  ///
+  /// The hours are not read, so a window whose hours do not parse is still
+  /// here: a follow-up date would replace it all the same.
+  Future<Map<String, TimeWindow>> currentTimeWindowsOf(
+    Set<String> outcomeIds,
+  ) async {
+    final windows = <String, TimeWindow>{};
+    for (final outcomeId in outcomeIds) {
+      final windowId = (await getCurrentAction(outcomeId))?.timeWindowId;
+      if (windowId == null) continue;
+      final window = await (select(timeWindows)
+            ..where((w) => w.id.equals(windowId)))
+          .getSingleOrNull();
+      if (window != null) windows[outcomeId] = window;
+    }
+    return windows;
+  }
+
   /// Whether each Outcome's current Action is Timeboxed (issue #923), keyed
   /// by Outcome id. An absent key means the Outcome is not Timeboxed.
   ///

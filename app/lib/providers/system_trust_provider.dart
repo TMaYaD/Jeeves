@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/vacation.dart' show nextAnchorOutsideSilences;
 import '../sync/collection_codecs.dart' show decodeInstant;
 import 'clock_provider.dart';
 import 'database_provider.dart';
@@ -16,6 +17,7 @@ import 'periodic_review_settings_provider.dart'
     show
         periodicReviewLastCompletedProvider,
         periodicReviewLastSessionFinishedProvider;
+import 'vacation_provider.dart' show vacationSilencesProvider;
 
 /// The Inbox is too full when it holds more than this many Captures.
 const int kInboxTooFullCaptureLimit = 50;
@@ -47,11 +49,20 @@ final weeklyReviewLastReviewedAtProvider = Provider<DateTime?>((ref) {
 });
 
 /// The instant the Weekly Review falls due: seven days after the last review,
-/// or after the never-reviewed baseline. Null when there is neither.
+/// or after the never-reviewed baseline, moved on by whole weeks when a
+/// Vacation covers it. Null when there is neither, and while the Vacations are
+/// still loading.
 final weeklyReviewDueAtProvider = Provider<DateTime?>((ref) {
+  final silences = ref.watch(vacationSilencesProvider);
   final from = ref.watch(weeklyReviewLastReviewedAtProvider) ??
       ref.watch(neverReviewedBaselineProvider).asData?.value;
-  return from?.add(const Duration(days: _kWeeklyReviewCadenceDays));
+  if (silences == null || from == null) return null;
+  const period = Duration(days: _kWeeklyReviewCadenceDays);
+  return nextAnchorOutsideSilences(
+    from.add(period),
+    period: period,
+    silences: silences,
+  );
 });
 
 /// Local calendar days from the due day to today: 0 on the due day, null

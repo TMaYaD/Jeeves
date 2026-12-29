@@ -26,6 +26,7 @@ on:
       - "infra/ci/macos-share-check.sh"
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
+      - "infra/ci/windows-app-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -51,6 +52,7 @@ on:
       - "infra/ci/macos-share-check.sh"
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
+      - "infra/ci/windows-app-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -83,6 +85,7 @@ jobs:
       app: ${{ steps.filter.outputs.app }}
       hook: ${{ steps.filter.outputs.hook }}
       macos: ${{ steps.filter.outputs.macos }}
+      windows: ${{ steps.filter.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,6 +167,45 @@ jobs:
               - 'infra/ci/macos-share-check.sh'
               - 'infra/ci/macos-sandbox-denials.sh'
               - 'infra/ci/share-to-jeeves.swift'
+              - 'Makefile'
+              - '.github/workflows/flutter-ci.yml'
+            # What can break the Windows app: its project, the on-device tests,
+            # and the shared code that decides what it has, where it keeps data
+            # and whether it starts.
+            windows:
+              - 'app/integration_test/**'
+              - 'app/pubspec.yaml'
+              - 'app/pubspec.lock'
+              - 'app/.fvmrc'
+              - 'app/lib/main.dart'
+              - 'app/lib/capture/**'
+              - 'app/lib/services/platform_features.dart'
+              - 'app/lib/services/notification_service.dart'
+              - 'app/lib/services/due_date_notifications.dart'
+              - 'app/lib/services/follow_up_notifications.dart'
+              - 'app/lib/services/habit_notifications.dart'
+              - 'app/lib/services/nudge_notification_scheduler.dart'
+              - 'app/lib/services/habit_notification_response.dart'
+              - 'app/lib/services/ritual_notification_response_handler.dart'
+              - 'app/lib/providers/notification_permission_provider.dart'
+              - 'app/lib/providers/location_source_provider.dart'
+              - 'app/lib/services/geofence_registrar_io.dart'
+              - 'app/lib/services/calendar/calendar_source_io.dart'
+              - 'app/lib/services/auth_service.dart'
+              - 'app/lib/database/local_store_directory.dart'
+              - 'app/lib/database/domain_store_io.dart'
+              - 'app/lib/database/store_schema_io.dart'
+              - 'app/lib/sync/sync_store_io.dart'
+              - 'app/lib/sync/device_key_store.dart'
+              - 'app/lib/sync/workspace_key_store.dart'
+              - 'app/lib/sync/pending_rotation_store.dart'
+              - 'app/lib/screens/import_screen.dart'
+              - 'app/lib/screens/settings/settings_screen.dart'
+              - 'app/lib/services/export_service.dart'
+              - 'app/windows/**'
+              - 'app/lib/services/platform_helper_io.dart'
+              - 'app/lib/auth/sws/wallet_signer.dart'
+              - 'infra/ci/windows-app-check.ps1'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -621,3 +663,60 @@ jobs:
         run: >-
           ./infra/ci/macos-dev-app-check.sh /Applications/Jeeves.app
           "app/build/macos/Build/Products/Debug/Jeeves dev.app"
+
+  # The only place the Windows app is built and run: nobody here has a machine
+  # that can. It publishes nothing and needs no secrets.
+  windows-app:
+    name: Windows App
+    needs: android-build-changes
+    if: needs.android-build-changes.outputs.windows == 'true'
+    # Visual Studio 2022, the one the README names.
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version-file: app/.fvmrc
+          channel: stable
+          cache: true
+
+      # The runner image has no GNU Make, which the README asks a developer to
+      # install.
+      - run: choco install make --version=4.4.1 --no-progress -y
+
+      # The same command a developer runs on a PC, from the same shell.
+      - run: make setup
+        shell: bash
+
+      - name: Build the app
+        working-directory: app
+        run: flutter build windows --debug
+
+      # The real app over the real store, in this order, with no network: the
+      # last step finds that what the first one left behind survived the app
+      # closing. The runner is thrown away afterwards, which is what makes its
+      # store safe to write to, and its firewall safe to change.
+      - name: Cut the app off from the network
+        run: |
+          if (-not (Test-NetConnection 1.1.1.1 -Port 443 -InformationLevel Quiet)) {
+            throw 'The runner cannot reach 1.1.1.1:443, so blocking the app would show nothing.'
+          }
+          Set-NetFirewallProfile -All -Enabled True
+          New-NetFirewallRule -DisplayName 'Block Jeeves' -Direction Outbound -Action Block `
+            -Program "$env:GITHUB_WORKSPACE\app\build\windows\x64\runner\Debug\jeeves.exe"
+
+      - name: Use the app for the first time
+        working-directory: app
+        run: flutter test integration_test/windows_first_launch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Open and close the app with make windows
+        run: ./infra/ci/windows-app-check.ps1
+
+      - name: Open the app again
+        working-directory: app
+        run: flutter test integration_test/windows_relaunch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true

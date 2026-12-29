@@ -59,6 +59,14 @@ Tag _personTag(String id, String name) => Tag(
       userId: _userId,
     );
 
+TimeWindow _timeWindow(String id, String name) => TimeWindow(
+      id: id,
+      userId: _userId,
+      name: name,
+      hours: '[{"day":2,"start":"09:00","end":"12:00"}]',
+      createdAt: DateTime.utc(2026, 7, 1),
+    );
+
 /// What the caller observed when the picker returned.
 class _Observed {
   PersonPickerResult? result;
@@ -71,11 +79,15 @@ class _CallerPage extends StatelessWidget {
     required this.observed,
     this.currentPeople = const [],
     this.currentFollowUpDate,
+    this.currentTimeWindows = const {},
+    this.outcomeCount = 1,
   });
 
   final _Observed observed;
   final List<Tag> currentPeople;
   final DateTime? currentFollowUpDate;
+  final Map<String, TimeWindow> currentTimeWindows;
+  final int outcomeCount;
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +99,8 @@ class _CallerPage extends StatelessWidget {
               context,
               currentPeople: currentPeople,
               currentFollowUpDate: currentFollowUpDate,
+              currentTimeWindows: currentTimeWindows,
+              outcomeCount: outcomeCount,
             );
             if (!context.mounted) return;
             observed
@@ -106,6 +120,8 @@ Widget _harness(
   List<Tag> currentPeople = const [],
   DateTime? currentFollowUpDate,
   List<Tag> personTags = const [],
+  Map<String, TimeWindow> currentTimeWindows = const {},
+  int outcomeCount = 1,
 }) {
   return ProviderScope(
     overrides: [
@@ -125,6 +141,8 @@ Widget _harness(
                     observed: observed,
                     currentPeople: currentPeople,
                     currentFollowUpDate: currentFollowUpDate,
+                    currentTimeWindows: currentTimeWindows,
+                    outcomeCount: outcomeCount,
                   ),
                 ),
               ),
@@ -285,6 +303,84 @@ void main() {
       expect(observed.result, isNull);
       await drainRealAsync(tester);
       expect(await db.todoDao.getPersonTagIdsForTodo('t1'), isEmpty);
+    });
+  });
+
+  group('showWaitingForPicker — a named time window (#1579)', () {
+    final line = find.byKey(const Key('follow-up-replaces-time-window'));
+
+    Future<_Observed> open(
+      WidgetTester tester, {
+      Map<String, TimeWindow> windows = const {},
+      int outcomeCount = 1,
+    }) async {
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      final observed = _Observed();
+      await tester.pumpWidget(_harness(
+        db,
+        observed: observed,
+        personTags: [_personTag('alice', 'Alice')],
+        currentTimeWindows: windows,
+        outcomeCount: outcomeCount,
+      ));
+      await _openPicker(tester);
+      return observed;
+    }
+
+    testWidgets('with no window there is no line', (tester) async {
+      await open(tester);
+
+      expect(line, findsNothing);
+    });
+
+    testWidgets('one Outcome: the line names the window', (tester) async {
+      await open(tester,
+          windows: {'t1': _timeWindow('w1', 'Tuesday mornings')});
+
+      expect(
+          find.text('Setting a follow-up date replaces the time window '
+              '\u201cTuesday mornings\u201d.'),
+          findsOneWidget);
+    });
+
+    testWidgets('several Outcomes: the line counts the ones with a window',
+        (tester) async {
+      await open(tester, outcomeCount: 3, windows: {
+        't1': _timeWindow('w1', 'Tuesday mornings'),
+        't2': _timeWindow('w2', 'Evenings'),
+      });
+
+      expect(
+          find.text('Setting a follow-up date replaces the time window on 2 '
+              'of the selected Outcomes.'),
+          findsOneWidget);
+    });
+
+    testWidgets('a picked date says which windows the user was told about',
+        (tester) async {
+      final observed = await open(tester,
+          windows: {'t1': _timeWindow('w1', 'Tuesday mornings')});
+
+      await tester.tap(find.text('Alice'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('follow-up-from')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await _tapDone(tester);
+
+      expect(observed.result!.followUp!.replacesTimeWindowIds, {'t1': 'w1'});
+    });
+
+    testWidgets('a long window name wraps on a 320 px screen', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await open(tester, windows: {'t1': _timeWindow('w1', 'w' * 100)});
+
+      expect(line, findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

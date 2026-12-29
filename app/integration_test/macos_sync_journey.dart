@@ -47,7 +47,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/live_server/mac_journey.dart';
-import 'mac_app.dart';
+import 'desktop_app.dart';
 
 final Map<String, String> _environment = Platform.environment;
 
@@ -413,7 +413,7 @@ void main() {
     );
     return;
   }
-  testMacApp(
+  testDesktopApp(
     'syncs with other devices: $run',
     (tester) => _reported(tester, run, () {
       final body = _runs[run] ?? (throw StateError('No run named "$run"'));

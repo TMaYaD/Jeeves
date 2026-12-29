@@ -15,7 +15,7 @@ import 'package:flutter/material.dart' hide Action;
 
 import '../database/daos/todo_dao.dart'
     show StaleFollowUpActionException, StaleFollowUpDateException;
-import '../database/gtd_database.dart' show Action, Tag;
+import '../database/gtd_database.dart' show Action, Tag, TimeWindow;
 import '../models/time_context.dart';
 import 'person_tag_picker.dart';
 
@@ -28,11 +28,18 @@ import 'person_tag_picker.dart';
 /// already carries; the row starts from it, so an unchanged date is reported
 /// as no change at all.
 ///
+/// [currentTimeWindows] are the named time windows the Outcome(s) carry, by
+/// Outcome id, and [outcomeCount] how many Outcomes are being routed. A
+/// follow-up date replaces a window, so the sheet says so, and a date it hands
+/// back names the windows it told the user about.
+///
 /// Returns null when the user cancels.
 Future<PersonPickerResult?> showWaitingForPicker(
   BuildContext context, {
   List<Tag> currentPeople = const [],
   DateTime? currentFollowUpDate,
+  Map<String, TimeWindow> currentTimeWindows = const {},
+  int outcomeCount = 1,
 }) {
   return showPersonPicker(
     context,
@@ -41,7 +48,19 @@ Future<PersonPickerResult?> showWaitingForPicker(
     requireSelection: true,
     offerFollowUp: true,
     initialFollowUpDate: currentFollowUpDate,
+    followUpNotice: _timeWindowNotice(currentTimeWindows, outcomeCount),
+    replacesTimeWindowIds: {
+      for (final entry in currentTimeWindows.entries) entry.key: entry.value.id,
+    },
   );
+}
+
+String? _timeWindowNotice(Map<String, TimeWindow> windows, int outcomeCount) {
+  if (windows.isEmpty) return null;
+  const replaces = 'Setting a follow-up date replaces the time window';
+  return outcomeCount == 1
+      ? '$replaces \u201c${windows.values.single.name}\u201d.'
+      : '$replaces on ${windows.length} of the selected Outcomes.';
 }
 
 /// The Follow up from date an Outcome's current Action carries, or null.

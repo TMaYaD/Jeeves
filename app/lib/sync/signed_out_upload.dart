@@ -61,12 +61,16 @@ class SignedOutUploadReport {
 /// removal published at its own clock is *equal* to the removal the merge state
 /// holds, so it stays device-stamped and a later pass finds it again. The outbox
 /// is what tells the two apart: it is this device's record of what it authored.
+///
+/// A sign-out, reported by [isCancelled], stops the pass, the op being built
+/// included. What is left is found at the next sign-in.
 Future<SignedOutUploadReport> runSignedOutUpload({
   required Future<List<Change>> Function() readChanges,
   required Hlc Function() mintClock,
   required SyncClient gtdClient,
   required SyncClient preferencesClient,
   required String userId,
+  bool Function()? isCancelled,
 }) async {
   final fieldClock = mintClock();
   var authored = 0;
@@ -113,6 +117,7 @@ Future<SignedOutUploadReport> runSignedOutUpload({
             entityId: change.entityId,
             tombstoneClock: tombstone,
             fields: identityFields,
+            isCancelled: isCancelled,
           );
           authored++;
         }
@@ -123,9 +128,12 @@ Future<SignedOutUploadReport> runSignedOutUpload({
           entityId: change.entityId,
           fields: writtenFields,
           clock: fieldClock,
+          isCancelled: isCancelled,
         );
         authored++;
       }
+    } on AuthoringCancelled {
+      break;
     } on SyncRejection catch (rejection) {
       refused++;
       developer.log(
