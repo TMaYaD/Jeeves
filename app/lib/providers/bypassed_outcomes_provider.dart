@@ -21,6 +21,7 @@ import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'synced_preferences_provider.dart';
 import 'time_context_provider.dart';
+import 'vacation_provider.dart';
 
 /// How many FocusSessions must have passed an Outcome over before it is Bypassed.
 /// Synced under `bypass_threshold`; defaults to
@@ -57,6 +58,7 @@ final bypassedOutcomesProvider = FutureProvider.autoDispose<List<BypassedOutcome
   return db.focusSessionDao.getBypassedOutcomes(
     threshold,
     followUpDay: localDayOf(ref.read(clockProvider)()),
+    excludedSpans: ref.watch(vacationDaySpansProvider) ?? const [],
   );
 });
 
@@ -68,6 +70,7 @@ final bypassedOutcomeCountProvider = StreamProvider<int>((ref) {
       .watchBypassedOutcomes(
         threshold,
         followUpDay: ref.watch(followUpDayProvider),
+        excludedSpans: ref.watch(vacationDaySpansProvider) ?? const [],
       )
       .map((bypassed) => bypassed.length);
 });

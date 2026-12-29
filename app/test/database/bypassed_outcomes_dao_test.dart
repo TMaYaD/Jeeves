@@ -341,6 +341,119 @@ void main() {
     });
   });
 
+  group('excluded spans', () {
+    final spanStart = _ts.add(const Duration(days: 1));
+    final spanEnd = _ts.add(const Duration(days: 3));
+    final span = (start: spanStart, end: spanEnd);
+    final inside = _ts.add(const Duration(days: 2));
+
+    Future<String> skipAt(DateTime at, {DateTime? closedAt}) async {
+      final id = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: [],
+        skippedTaskIds: {'o'},
+        now: at,
+      );
+      await db.focusSessionDao.closeSession(
+          sessionId: id, now: closedAt ?? at.add(const Duration(minutes: 1)));
+      return id;
+    }
+
+    Future<int> passCount(
+        List<({DateTime start, DateTime end})> spans) async {
+      final rows = await db.focusSessionDao.getBypassedOutcomes(1,
+          followUpDay: _followUpDay, excludedSpans: spans);
+      return rows.isEmpty ? 0 : rows.single.passedOverSessionCount;
+    }
+
+    test('a skip inside a span is not counted', () async {
+      await outcome('o');
+      await skipAt(inside);
+      expect(await passCount([span]), 0);
+      expect(await passCount(const []), 1);
+    });
+
+    test('an untouched Plan inside a span is not counted', () async {
+      await outcome('o');
+      final id = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: ['o'], now: inside);
+      await db.focusSessionDao.closeSession(
+          sessionId: id, now: inside.add(const Duration(hours: 1)));
+      expect(await passCount([span]), 0);
+      expect(await passCount(const []), 1);
+    });
+
+    test('a later due date recorded inside a span is not counted', () async {
+      await outcome('o');
+      final id = await db.focusSessionDao
+          .openSession(userId: _userId, taskIds: [], now: _ts);
+      await db.focusSessionDao.closeSession(sessionId: id, now: _ts);
+      await db.into(db.focusSessionReschedules).insert(
+            FocusSessionReschedulesCompanion.insert(
+              id: focusSessionRescheduleIdFor(id, 'o'),
+              focusSessionId: id,
+              taskId: 'o',
+              recordedAt: inside,
+              userId: _userId,
+            ),
+          );
+      expect(await passCount([span]), 0);
+      expect(await passCount(const []), 1);
+    });
+
+    test('the start of a span is excluded from the count, its end is not',
+        () async {
+      await outcome('o');
+      await skipAt(spanStart);
+      await skipAt(spanEnd);
+      expect(await passCount([span]), 1);
+    });
+
+    test('two spans work together with the threshold', () async {
+      await outcome('o');
+      final second = (
+        start: _ts.add(const Duration(days: 5)),
+        end: _ts.add(const Duration(days: 6)),
+      );
+      await skipAt(_ts);
+      await skipAt(inside);
+      await skipAt(_ts.add(const Duration(days: 4)));
+      await skipAt(second.start.add(const Duration(hours: 1)));
+      final spans = [span, second];
+      expect(
+          await db.focusSessionDao.getBypassedOutcomes(2,
+              followUpDay: _followUpDay, excludedSpans: spans),
+          hasLength(1));
+      expect(
+          await db.focusSessionDao.getBypassedOutcomes(3,
+              followUpDay: _followUpDay, excludedSpans: spans),
+          isEmpty);
+      final watched = await db.focusSessionDao
+          .watchBypassedOutcomes(1,
+              followUpDay: _followUpDay, excludedSpans: spans)
+          .first;
+      expect(watched.single.passedOverSessionCount, 2);
+    });
+
+    test('a session started before a span and closed after it counts',
+        () async {
+      await outcome('o');
+      await skipAt(_ts, closedAt: spanEnd.add(const Duration(hours: 1)));
+      expect(await passCount([span]), 1);
+    });
+
+    test('a TimeLog inside a span still resets the count', () async {
+      await outcome('o');
+      await skipAt(_ts);
+      await db.capturing(() => db.timeLogDao.applyManualTimeLog(
+            outcomeId: 'o',
+            minutes: 10,
+            ts: inside,
+          ));
+      expect(await passCount([span]), 0);
+    });
+  });
+
   test('deleteOutcome removes and tombstones the Bypassed rows', () async {
     await outcome('o', dueDate: DateTime.utc(2030, 2, 1));
     final sessionId = await db.focusSessionDao.openSession(
