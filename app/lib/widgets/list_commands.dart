@@ -153,6 +153,15 @@ class _ListCommandsHostState extends ConsumerState<ListCommandsHost> {
   /// can be ahead of this flag.
   bool _inFront = false;
 
+  /// Whether Search has been asked for since the tree last rebuilt.
+  ///
+  /// Search is pushed through the router, which hands the page to the
+  /// navigator in the next frame. Until that frame the route still says this
+  /// screen is in front, so a second Search chosen before it would open a
+  /// second page. The Capture sheet goes onto the navigator at once, so the
+  /// route answers for it without this.
+  bool _searchAskedFor = false;
+
   @override
   void initState() {
     super.initState();
@@ -163,7 +172,13 @@ class _ListCommandsHostState extends ConsumerState<ListCommandsHost> {
     // is sent the next set of menus, and the route says so before that.
     _commands = ListCommands(
       openSearch: () {
-        if (mounted && _routeIsInFront()) widget.openSearch();
+        if (!mounted || !_routeIsInFront() || _searchAskedFor) return;
+        _searchAskedFor = true;
+        // The frame that brings the route up to date ends the wait.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _searchAskedFor = false;
+        });
+        widget.openSearch();
       },
       openCapture: () {
         if (mounted && _routeIsInFront()) widget.openCapture();

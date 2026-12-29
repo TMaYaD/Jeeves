@@ -1538,5 +1538,22 @@ void main() {
       expect(captureSheet, findsOneWidget);
       expect(searchPage, findsNothing);
     }, variant: mac);
+
+    testWidgets('a second Search chosen before the next frame opens no second '
+        'Search page', (tester) async {
+      await open(tester, '/next');
+      final search = itemLabelled('Search')['id'];
+
+      // No frame between the choices, so the list screen is still the route
+      // in front as far as the tree knows: Search reaches the navigator in
+      // the next frame, which is when its route takes the front.
+      await chooseWithoutPumping(tester, search);
+      await chooseWithoutPumping(tester, search);
+      await tester.pumpAndSettle();
+
+      // A page under the one in front is offstage, so the finder has to look
+      // under it to count the pages that the two choices opened.
+      expect(find.text('Search body', skipOffstage: false), findsOneWidget);
+    }, variant: mac);
   });
 }
