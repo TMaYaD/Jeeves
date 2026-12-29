@@ -107,6 +107,9 @@ differently):
 sudo apt-get install git make clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
 ```
 
+To sign in you also need a keyring that serves the Secret Service, such as GNOME
+Keyring or KWallet.
+
 You also need Flutter, in the version `app/.fvmrc` names. From the repository
 root:
 
@@ -115,8 +118,18 @@ make linux
 ```
 
 The first build needs the internet. Jeeves then works offline, without an
-account, and keeps its data in `~/.local/share/loonyb.in.jeeves`. Sign-in,
-reminders, and import and export are not supported on Linux yet.
+account, and keeps its data in `~/.local/share/loonyb.in.jeeves`. To sync, create
+an account or sign in with email and password; an account made with a Solana
+wallet cannot sign in on Linux. Reminders, and import and export, are not
+supported on Linux yet.
+
+Tokens and keys are kept in your keyring. Once it is unlocked, any program you run
+can read them. A keyring with a blank password, common with automatic login, is
+stored unencrypted, and Jeeves cannot detect that.
+
+`make linux` talks to a server on this machine and shares its data and keyring
+with `make linux-release`, which talks to the live one. Do not run `make linux` on
+a machine signed in to a real account.
 
 Only one copy runs at a time: close Jeeves before `make linux`, or the open
 window comes forward and the command ends.
