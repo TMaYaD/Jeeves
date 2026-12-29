@@ -1,0 +1,2 @@
+# Git on Windows would check these out with CRLF, which Git Bash cannot run.
+infra/ci/*.sh text eol=lf

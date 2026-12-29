@@ -1,9 +1,13 @@
 /// The platform's device name, on a platform that has one to ask.
 ///
-/// Android and macOS keep a name for the hardware. The read goes through a
+/// Android, macOS and Windows keep a name for the hardware. On Windows it is the
+/// computer name, which Dart reads itself. On the others the read goes through a
 /// method channel, because the setting lives in the platform and not in Dart.
 library;
 
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Handled by `MainActivity.kt` and `MainFlutterWindow.swift`. Named here so a
@@ -19,8 +23,9 @@ const MethodChannel deviceNameChannel = MethodChannel('jeeves/device_name');
 /// missing name itself.
 Future<String?> readPlatformDeviceName() async {
   try {
-    final String? name =
-        await deviceNameChannel.invokeMethod<String>('getDeviceName');
+    final String? name = defaultTargetPlatform == TargetPlatform.windows
+        ? Platform.localHostname
+        : await deviceNameChannel.invokeMethod<String>('getDeviceName');
     final String? trimmed = name?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       return null;
@@ -29,6 +34,9 @@ Future<String?> readPlatformDeviceName() async {
   } on MissingPluginException {
     return null;
   } on PlatformException {
+    return null;
+  } on SocketException {
+    // What `Platform.localHostname` throws when Windows cannot say.
     return null;
   }
 }
