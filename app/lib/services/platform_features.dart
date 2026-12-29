@@ -11,13 +11,14 @@ import 'package:flutter/foundation.dart'
 // A feature is on only on the platforms named for it, so a platform added later
 // starts with everything off.
 
-/// Whether Jeeves shows notifications here: Android, iOS and macOS.
+/// Whether Jeeves shows notifications here: Android, iOS, macOS and Windows.
 bool get localNotificationsSupported =>
     !kIsWeb &&
     const {
       TargetPlatform.android,
       TargetPlatform.iOS,
       TargetPlatform.macOS,
+      TargetPlatform.windows,
     }.contains(defaultTargetPlatform);
 
 /// Whether Jeeves keeps a notification up for as long as a Focus Session runs:

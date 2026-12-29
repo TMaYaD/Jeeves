@@ -266,16 +266,100 @@ class NotificationService {
             onDidReceiveNotificationResponse: receive,
           ) ??
           false;
-      if (!_toastsAvailable) debugPrint('Windows notifications did not start');
+      if (_toastsAvailable) {
+        await _discardUnrecognisedToasts();
+      } else {
+        debugPrint('Windows notifications did not start');
+      }
     } catch (error) {
       // Jeeves works without its reminders; it must not fail to start.
-      debugPrint('Windows notifications did not start: $error');
+      debugPrint('Windows notifications failed to start: $error');
     } finally {
       starting = false;
       for (final response in held) {
         onNotificationResponse?.call(response);
       }
     }
+  }
+
+  /// Cancels every toast Jeeves no longer knows the purpose of, so none is left
+  /// that it could never take back, and forgets those Windows no longer holds.
+  /// The app sets the reminders it wants again.
+  ///
+  /// Only at start-up: later, a toast being scheduled at that moment would lose
+  /// its record.
+  Future<void> _discardUnrecognisedToasts() async {
+    final ids = <int>{
+      for (final request in await _plugin.pendingNotificationRequests())
+        request.id,
+      for (final shown in await _plugin.getActiveNotifications()) ?shown.id,
+    };
+    for (final id in ids) {
+      if (_toastPayloads.payloadOf(id) == null) await _plugin.cancel(id: id);
+    }
+    await _toastPayloads.keepOnly(ids);
+  }
+
+  // ---------------------------------------------------------------------------
+  // The plugin's calls. On Windows they go through the record of payloads,
+  // which the plugin does not report back there.
+  // ---------------------------------------------------------------------------
+
+  Future<void> _schedule({
+    required int id,
+    required String title,
+    required String body,
+    required String? payload,
+    required tz.TZDateTime scheduledDate,
+    required NotificationDetails details,
+    required AndroidScheduleMode androidScheduleMode,
+  }) async {
+    Future<void> schedule() => _plugin.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          payload: payload,
+          scheduledDate: scheduledDate,
+          notificationDetails: details,
+          androidScheduleMode: androidScheduleMode,
+        );
+    if (!windowsToastNotifications) return schedule();
+    final previous = _toastPayloads.payloadOf(id);
+    // Recorded first: a toast is never held without its record.
+    await _toastPayloads.put(id, payload);
+    try {
+      await schedule();
+    } catch (_) {
+      await _toastPayloads.put(id, previous);
+      rethrow;
+    }
+  }
+
+  Future<void> _cancel(int id) async {
+    if (!windowsToastNotifications) return _plugin.cancel(id: id);
+    if (!_toastsAvailable) return;
+    await _plugin.cancel(id: id);
+    await _toastPayloads.remove(id);
+  }
+
+  Future<List<PendingNotificationRequest>> _pendingRequests() async {
+    if (!windowsToastNotifications) return _plugin.pendingNotificationRequests();
+    if (!_toastsAvailable) return const [];
+    return [
+      for (final request in await _plugin.pendingNotificationRequests())
+        PendingNotificationRequest(
+            request.id, null, null, _toastPayloads.payloadOf(request.id)),
+    ];
+  }
+
+  Future<List<ActiveNotification>> _activeNotifications() async {
+    if (!windowsToastNotifications) return _plugin.getActiveNotifications();
+    if (!_toastsAvailable) return const [];
+    return [
+      for (final shown in await _plugin.getActiveNotifications())
+        if (shown.id case final id?)
+          ActiveNotification(id: id, payload: _toastPayloads.payloadOf(id)),
+    ];
   }
 
   /// Whether the OS currently lets Jeeves show notifications. Unlike
@@ -392,13 +476,13 @@ class NotificationService {
     required String channelDescription,
   }) async {
     final scheduled = tz.TZDateTime.from(scheduledAt, tz.local);
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: id,
       title: title,
       body: body,
       payload: payload,
       scheduledDate: scheduled,
-      notificationDetails: NotificationDetails(
+      details: NotificationDetails(
         android: AndroidNotificationDetails(
           channelId,
           channelName,
@@ -442,7 +526,7 @@ class NotificationService {
   }) async {
     final pending = <int>{};
     final pendingFireAtMillis = <int, int>{};
-    for (final request in await _plugin.pendingNotificationRequests()) {
+    for (final request in await _pendingRequests()) {
       if (outcomeIdOf(request.payload) != null) {
         pending.add(request.id);
         final millis = fireAtMillisOf(request.payload);
@@ -450,7 +534,7 @@ class NotificationService {
       }
     }
     final delivered = <int>{};
-    for (final shown in await _plugin.getActiveNotifications()) {
+    for (final shown in await _activeNotifications()) {
       final id = shown.id;
       // Android reports no payload for active notifications (iOS/macOS only),
       // so recognise ours by channel, or by payload where one is present.
@@ -496,13 +580,13 @@ class NotificationService {
     final darwin = DarwinNotificationDetails(
       categoryIdentifier: button?.actionId,
     );
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: id,
       title: title,
       body: body,
       payload: payload,
       scheduledDate: ritualAlarmScheduledDate(fireAt),
-      notificationDetails: NotificationDetails(
+      details: NotificationDetails(
         android: AndroidNotificationDetails(
           _kHabitChannelId,
           'Habits',
@@ -524,6 +608,11 @@ class NotificationService {
         ),
         iOS: darwin,
         macOS: darwin,
+        windows: button == null
+            ? null
+            : WindowsNotificationDetails(actions: [
+                _windowsButton(button.actionId, button.label, payload),
+              ]),
       ),
       // Exact when the OS already permits it, so a notification lands at the
       // Habit's clock time; otherwise Android may deliver it late.
@@ -539,7 +628,7 @@ class NotificationService {
   Future<HabitNotificationsOnDevice> habitNotificationsOnDevice() async {
     final pending = <int>{};
     final pendingPayloads = <int, String>{};
-    for (final request in await _plugin.pendingNotificationRequests()) {
+    for (final request in await _pendingRequests()) {
       final payload = request.payload;
       if (payload == null ||
           !payload.startsWith(kHabitNotificationPayloadPrefix)) {
@@ -549,7 +638,7 @@ class NotificationService {
       pendingPayloads[request.id] = payload;
     }
     final delivered = <int>{};
-    for (final shown in await _plugin.getActiveNotifications()) {
+    for (final shown in await _activeNotifications()) {
       final id = shown.id;
       if (id == null) continue;
       // Android reports no payload for active notifications (iOS/macOS only),
@@ -593,13 +682,13 @@ class NotificationService {
   }) async {
     final cfg = _ritualConfigs[ritual]!;
     final canExact = await canScheduleExactRitualNotifications();
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: id,
       title: cfg.title,
       body: cfg.body,
       payload: payload,
       scheduledDate: ritualAlarmScheduledDate(fireAt),
-      notificationDetails: _ritualNotificationDetails(cfg),
+      details: _ritualNotificationDetails(cfg, payload),
       // Exact when the OS already permits it, so a reminder lands at its
       // configured minute; otherwise Android may deliver it late.
       androidScheduleMode: ritualAndroidScheduleMode(canExact: canExact),
@@ -611,7 +700,7 @@ class NotificationService {
   /// the same payload prefix, or none when scheduled before payloads existed).
   Future<List<({int id, String? payload})>> pendingRitualNotifications() async {
     return [
-      for (final request in await _plugin.pendingNotificationRequests())
+      for (final request in await _pendingRequests())
         if (_isRitualNotification(request.id, request.payload))
           (id: request.id, payload: request.payload),
     ];
@@ -621,7 +710,7 @@ class NotificationService {
   /// reports none, so the Ritual is then recognised by its channel.
   Future<List<({int id, RitualId ritual})>> deliveredRitualNotifications() async {
     final delivered = <({int id, RitualId ritual})>[];
-    for (final shown in await _plugin.getActiveNotifications()) {
+    for (final shown in await _activeNotifications()) {
       final id = shown.id;
       if (id == null) continue;
       RitualId? ritual = ritualIdFromNotificationPayload(shown.payload);
@@ -637,12 +726,13 @@ class NotificationService {
     return delivered;
   }
 
-  Future<void> cancelReminder(int id) async {
-    await _plugin.cancel(id: id);
-  }
+  Future<void> cancelReminder(int id) => _cancel(id);
 
   Future<void> cancelAll() async {
+    if (!windowsToastNotifications) return _plugin.cancelAll();
+    if (!_toastsAvailable) return;
     await _plugin.cancelAll();
+    await _toastPayloads.clear();
   }
 
   // ---------------------------------------------------------------------------
@@ -655,18 +745,18 @@ class NotificationService {
     required String taskTitle,
   }) async {
     if (!localNotificationsSupported) return;
-    await _plugin.cancel(id: _kSprintEndNotificationId);
+    await _cancel(_kSprintEndNotificationId);
     final scheduled = tz.TZDateTime.from(endTime, tz.local);
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     final canExact = await android?.canScheduleExactNotifications() ?? false;
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: _kSprintEndNotificationId,
       title: 'Sprint complete!',
       body: 'Time\'s up on "$taskTitle". Mark it done or keep going.',
       payload: 'focus',
       scheduledDate: scheduled,
-      notificationDetails: const NotificationDetails(
+      details: const NotificationDetails(
         android: AndroidNotificationDetails(
           'sprint_timer',
           'Sprint Timer',
@@ -696,18 +786,18 @@ class NotificationService {
     required int durationMinutes,
   }) async {
     if (!localNotificationsSupported) return;
-    await _plugin.cancel(id: _kBreakEndNotificationId);
+    await _cancel(_kBreakEndNotificationId);
     final scheduled = tz.TZDateTime.from(endTime, tz.local);
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     final canExact = await android?.canScheduleExactNotifications() ?? false;
-    await _plugin.zonedSchedule(
+    await _schedule(
       id: _kBreakEndNotificationId,
       title: 'Break over — back to it!',
       body: 'Your $durationMinutes-minute break has ended. Start the next sprint.',
       payload: 'focus',
       scheduledDate: scheduled,
-      notificationDetails: const NotificationDetails(
+      details: const NotificationDetails(
         android: AndroidNotificationDetails(
           'sprint_timer',
           'Sprint Timer',
@@ -731,15 +821,15 @@ class NotificationService {
   /// Cancels both sprint-related notifications.
   Future<void> cancelSprintNotifications() async {
     if (!localNotificationsSupported) return;
-    await _plugin.cancel(id: _kSprintEndNotificationId);
-    await _plugin.cancel(id: _kBreakEndNotificationId);
+    await _cancel(_kSprintEndNotificationId);
+    await _cancel(_kBreakEndNotificationId);
   }
 
   /// Cancels only the Break-end reminder, leaving a Sprint-end reminder that
   /// was scheduled for the next Sprint in place.
   Future<void> cancelBreakEndNotification() async {
     if (!localNotificationsSupported) return;
-    await _plugin.cancel(id: _kBreakEndNotificationId);
+    await _cancel(_kBreakEndNotificationId);
   }
 
   // ---------------------------------------------------------------------------
@@ -778,7 +868,7 @@ class NotificationService {
   /// Cancels the active focus session notification.
   Future<void> cancelFocusNotification() async {
     if (!ongoingFocusNotificationSupported) return;
-    await _plugin.cancel(id: _kFocusId);
+    await _cancel(_kFocusId);
   }
 
   // ---------------------------------------------------------------------------
@@ -797,8 +887,20 @@ class NotificationService {
   // Helpers
   // ---------------------------------------------------------------------------
 
+  /// A button of a Windows toast. Windows reports nothing but the button's own
+  /// text, so it carries what the toast is for.
+  static WindowsAction _windowsButton(
+    String actionId,
+    String label,
+    String payload,
+  ) =>
+      WindowsAction(
+        content: label,
+        arguments: windowsToastButtonArguments(actionId, payload),
+      );
+
   NotificationDetails _ritualNotificationDetails(
-      _RitualNotificationConfig cfg) {
+      _RitualNotificationConfig cfg, String payload) {
     final darwin =
         DarwinNotificationDetails(categoryIdentifier: cfg.iOSCategoryId);
     return NotificationDetails(
@@ -817,6 +919,13 @@ class NotificationService {
       ),
       iOS: darwin,
       macOS: darwin,
+      // Windows may drop a toast over about 5 KB without a word, so only the
+      // buttons whose handler reads the payload carry it.
+      windows: WindowsNotificationDetails(actions: [
+        _windowsButton(cfg.openAction, cfg.openLabel, ''),
+        _windowsButton(cfg.snoozeAction, 'Snooze', payload),
+        _windowsButton(cfg.skipAction, cfg.skipLabel, payload),
+      ]),
     );
   }
 }

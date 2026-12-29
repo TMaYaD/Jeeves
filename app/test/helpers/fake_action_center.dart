@@ -35,6 +35,12 @@ class FakeActionCenter extends FlutterLocalNotificationsWindows {
   /// Toasts that have been shown and are still there, by id.
   final shown = <int, FakeToast>{};
 
+  /// Listing the scheduled toasts fails once.
+  bool failNextListing = false;
+
+  /// How often a toast was asked to be shown at once.
+  int showCount = 0;
+
   /// What each start was given.
   final starts = <WindowsInitializationSettings>[];
 
@@ -136,6 +142,18 @@ class FakeActionCenter extends FlutterLocalNotificationsWindows {
   }
 
   @override
+  Future<void> show({
+    required int id,
+    String? title,
+    String? body,
+    String? payload,
+    WindowsNotificationDetails? notificationDetails,
+  }) async {
+    _requireReady();
+    showCount++;
+  }
+
+  @override
   Future<void> cancel({required int id}) async {
     _requireReady();
     scheduled.remove(id);
@@ -153,6 +171,10 @@ class FakeActionCenter extends FlutterLocalNotificationsWindows {
   @override
   Future<List<PendingNotificationRequest>> pendingNotificationRequests() async {
     _requireReady();
+    if (failNextListing) {
+      failNextListing = false;
+      throw StateError('the toasts could not be listed');
+    }
     return [
       for (final id in scheduled.keys)
         PendingNotificationRequest(id, null, null, null),
