@@ -75,6 +75,10 @@ set_target_properties(${BINARY_NAME}
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+#
+# jni is an Android-only dependency: without this, a build machine that has a
+# JDK bundles a library linked to libjvm.so, which Linux users do not have.
+set(CMAKE_DISABLE_FIND_PACKAGE_JNI TRUE)
 include(flutter/generated_plugins.cmake)
 
 

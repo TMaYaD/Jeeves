@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Jeeves
+Comment=A productivity-focused GTD app
+Exec=jeeves
+Icon=loonyb.in.jeeves
+Terminal=false
+Categories=Office;
+StartupWMClass=loonyb.in.jeeves
