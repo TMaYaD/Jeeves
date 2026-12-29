@@ -45,6 +45,11 @@ Future<void> _settle(WidgetTester tester, [int frames = 6]) async {
   }
 }
 
+/// The app's clock unless a test passes its own, and what every day in this
+/// file counts from. One instant, so a midnight during the file's run cannot
+/// put a seed and the app on different days.
+final _now = DateTime(2026, 11, 23, 12);
+
 void main() {
   setUpAll(configureSqliteForTests);
 
@@ -52,7 +57,7 @@ void main() {
   late ProviderContainer container;
   late GoRouter router;
   late FakeLocationSource location;
-  final today = habitDayKey(DateTime.now());
+  final today = habitDayKey(_now);
 
   var seedCount = 0;
   Future<String> seed(
@@ -63,7 +68,7 @@ void main() {
       userId: _userId,
       title: title,
       today: today,
-      now: DateTime.now().add(Duration(milliseconds: seedCount++)),
+      now: _now.add(Duration(milliseconds: seedCount++)),
       firstCommitment: commitment,
     );
   }
@@ -93,7 +98,7 @@ void main() {
       overrides: [
         outboxRefusalsProvider.overrideWith((_) => Stream.value(const [])),
         databaseProvider.overrideWithValue(db),
-        if (clock != null) clockProvider.overrideWithValue(clock),
+        clockProvider.overrideWithValue(clock ?? () => _now),
         locationSourceProvider.overrideWithValue(location),
         // The phone knows the user is elsewhere. A Place never hides a Habit.
         currentLocationProvider.overrideWith(
@@ -173,7 +178,7 @@ void main() {
       habitId: second,
       userId: _userId,
       today: today,
-      now: DateTime.now(),
+      now: _now,
       kind: HabitAnchorKind.afterHabit,
       anchorHabitId: first,
     );
@@ -181,13 +186,13 @@ void main() {
       habitId: paused,
       userId: _userId,
       today: today,
-      now: DateTime.now(),
+      now: _now,
     );
     await db.habitDao.archive(
       habitId: archived,
       userId: _userId,
       today: today,
-      now: DateTime.now(),
+      now: _now,
     );
     await openApp(tester);
     try {
@@ -215,7 +220,7 @@ void main() {
     await db.habitDao.setNamedPlace(
       atHome,
       placeId!,
-      now: DateTime.now(),
+      now: _now,
     );
     final noPlace = await seed('Journal');
     await openApp(tester);
@@ -246,7 +251,7 @@ void main() {
       habitId: id,
       userId: _userId,
       today: today,
-      now: DateTime.now(),
+      now: _now,
     );
     await openApp(tester);
     try {
@@ -456,7 +461,7 @@ void main() {
         habitId: b,
         userId: _userId,
         today: today,
-        now: DateTime.now(),
+        now: _now,
         kind: HabitAnchorKind.afterHabit,
         anchorHabitId: a,
       );
@@ -483,7 +488,7 @@ void main() {
         habitId: id,
         userId: _userId,
         countsForDay: today,
-        now: DateTime.now(),
+        now: _now,
       );
       await openApp(tester, size: const Size(420, 1500));
       try {
@@ -574,7 +579,7 @@ void main() {
   });
 
   String dayKeyAgo(int days) {
-    final now = DateTime.now();
+    final now = _now;
     return habitDayKey(DateTime(now.year, now.month, now.day - days));
   }
 
@@ -582,7 +587,7 @@ void main() {
     habitId: id,
     userId: _userId,
     countsForDay: dayKeyAgo(daysAgo),
-    now: DateTime.now(),
+    now: _now,
   );
 
   testWidgets('a new Habit shows the "new" banner once, after its first save', (
@@ -630,7 +635,7 @@ void main() {
   testWidgets(
     'a pause with a "resumes on" date ends on that date',
     (tester) async {
-      var now = DateTime.now();
+      var now = _now;
       final id = await seed('Read');
       await openApp(tester, size: const Size(420, 1500), clock: () => now);
       try {
@@ -667,7 +672,7 @@ void main() {
         habitId: b,
         userId: _userId,
         today: today,
-        now: DateTime.now(),
+        now: _now,
         kind: HabitAnchorKind.afterHabit,
         anchorHabitId: a,
       );
@@ -675,7 +680,7 @@ void main() {
         habitId: a,
         userId: _userId,
         today: today,
-        now: DateTime.now(),
+        now: _now,
       );
       await openApp(tester);
       try {
@@ -771,7 +776,7 @@ void main() {
       userId: _userId,
       title: 'Read',
       today: dayKeyAgo(90),
-      now: DateTime.now().subtract(const Duration(days: 90)),
+      now: _now.subtract(const Duration(days: 90)),
       firstCommitment: defaultNewHabitCommitment,
     );
     await openApp(tester);
@@ -909,7 +914,7 @@ void main() {
   testWidgets('"nothing due" shows when no active Habit is for today', (
     tester,
   ) async {
-    final tomorrowIso = DateTime.now().add(const Duration(days: 1)).weekday;
+    final tomorrowIso = _now.add(const Duration(days: 1)).weekday;
     final id = await seed(
       'Read',
       commitment: HabitCommitmentDraft(
@@ -933,7 +938,7 @@ void main() {
       userId: _userId,
       title: 'Read',
       today: dayKeyAgo(6),
-      now: DateTime.now().subtract(const Duration(days: 6)),
+      now: _now.subtract(const Duration(days: 6)),
       firstCommitment: defaultNewHabitCommitment,
     );
     for (final ago in [4, 3, 2]) {
@@ -1057,7 +1062,7 @@ void main() {
           notes: 'From elsewhere',
           energyLevel: null,
           timeEstimateMinutes: null,
-          now: DateTime.now().toUtc(),
+          now: _now.toUtc(),
         ),
       );
       await tester.pageBack();
