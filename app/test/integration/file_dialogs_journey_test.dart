@@ -7,6 +7,7 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -25,6 +26,7 @@ import 'package:jeeves/providers/nudge_clock_provider.dart';
 import 'package:jeeves/providers/onboarding_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/router.dart';
+import 'package:jeeves/services/export_service.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../test_helpers.dart';
@@ -94,6 +96,19 @@ class _FakeFileDialogs extends FilePickerPlatform {
   }
 }
 
+/// The real export, held until [gate] completes: a large export still building.
+class _HeldExportService extends ExportService {
+  _HeldExportService(super.ref, this.gate);
+
+  final Future<void> Function() gate;
+
+  @override
+  Future<String> buildJson() async {
+    await gate();
+    return super.buildJson();
+  }
+}
+
 Future<void> _settle(WidgetTester tester, [int frames = 8]) async {
   for (var i = 0; i < frames; i++) {
     await tester.runAsync(() => pumpEventQueue());
@@ -108,17 +123,22 @@ void main() {
   late ProviderContainer container;
   late FilePickerPlatform systemDialogs;
   late _FakeFileDialogs dialogs;
+  Completer<void>? exportGate;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     onboardingSeenNotifier.value = false;
     systemDialogs = FilePickerPlatform.instance;
     dialogs = _FakeFileDialogs();
+    exportGate = null;
     FilePickerPlatform.instance = dialogs;
     db = GtdDatabase(NativeDatabase.memory());
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        exportServiceProvider.overrideWith(
+          (ref) => _HeldExportService(ref, () async => exportGate?.future),
+        ),
         nudgeBoundaryTickProvider.overrideWithValue(0),
         notificationServiceProvider.overrideWithValue(
           StubNotificationService(),
@@ -328,6 +348,29 @@ void main() {
       expect(request.fileName, matches(r'^jeeves-export-\d{8}\.json$'));
       expect(isJeevesExport(utf8.decode(request.bytes)), isTrue);
       expect(find.text('Data exported'), findsOneWidget);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('leaving Settings while the export builds still offers to save it', (
+    tester,
+  ) async {
+    exportGate = Completer<void>();
+    await openApp(tester, '/settings');
+    try {
+      await exportData(tester);
+      expect(dialogs.saveRequests, isEmpty);
+
+      appRouter.go('/inbox');
+      await _settle(tester);
+      exportGate!.complete();
+      await _settle(tester);
+
+      expect(
+        dialogs.saveRequests.single.fileName,
+        matches(r'^jeeves-export-\d{8}\.json$'),
+      );
     } finally {
       await closeApp(tester);
     }
