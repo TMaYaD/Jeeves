@@ -14,6 +14,8 @@
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true
 library;
 
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -334,4 +336,95 @@ Future<void> expectImportedOnce(
     expect(find.text(title), findsOneWidget);
   }
   await openFromDrawer(tester, 'Settings');
+}
+
+/// Fails unless the app really cannot reach the network.
+Future<void> expectOffline() => expectLater(
+      Socket.connect('1.1.1.1', 443, timeout: const Duration(seconds: 5))
+          .then((socket) => socket.destroy()),
+      throwsA(isA<SocketException>()),
+      reason: 'the app can reach the network, so this run proves nothing about '
+          'using it offline',
+    );
+
+/// Scrolls Settings from top to bottom: none of [absent] ever appears, and
+/// every one of [present] does, which shows the whole list was looked at.
+Future<void> _scrollThroughSettings(
+  WidgetTester tester, {
+  required List<String> absent,
+  required List<String> present,
+}) async {
+  final list = find
+      .descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  await waitFor(tester, list);
+  final position = tester.state<ScrollableState>(list).position;
+  position.jumpTo(0);
+  final seen = <String>{};
+  while (true) {
+    await letRun(tester);
+    for (final key in absent) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
+    }
+    seen.addAll(
+        present.where((key) => find.byKey(Key(key)).evaluate().isNotEmpty));
+    if (position.pixels >= position.maxScrollExtent) break;
+    final next = position.pixels + position.viewportDimension / 2;
+    position.jumpTo(next.clamp(0, position.maxScrollExtent));
+  }
+  expect(seen, present.toSet());
+  expect(tester.takeException(), isNull);
+}
+
+/// From Settings, opens Places and starts a new Place: the point can only be
+/// typed. Leaves without saving, back on Settings.
+Future<void> _startAPlace(WidgetTester tester) async {
+  await scrollSettingsTo(
+      tester, find.byKey(const Key('manage_places_tile')));
+  await tapKey(tester, 'manage_places_tile');
+  await waitFor(tester, titleBar('Places'));
+  await tapKey(tester, 'place_management_add');
+  final coordinates = find.byKey(const Key('place_point_coordinates'));
+  await waitFor(tester, coordinates);
+  await letRun(tester, const Duration(seconds: 1));
+  for (final key in [
+    'place_point_use_here',
+    'place_point_address',
+    'place_arrival_switch',
+  ]) {
+    expect(find.byKey(Key(key)), findsNothing, reason: key);
+  }
+  Navigator.of(tester.element(coordinates)).pop();
+  await letRun(tester);
+  await goBack(tester);
+}
+
+/// Starting on Settings, fails if a control only Android has is offered there,
+/// on a new Place or on the sign-in screen.
+Future<void> expectNoAndroidOnlyControls(WidgetTester tester) async {
+  await _scrollThroughSettings(
+    tester,
+    absent: [
+      'vault_folder_tile',
+      'folder_sync_tile',
+      'calendar_timeline_toggle',
+    ],
+    present: [
+      'device_name_tile',
+      'sign_in_to_sync_tile',
+      'manage_places_tile',
+    ],
+  );
+
+  await _startAPlace(tester);
+
+  await scrollSettingsTo(
+      tester, find.byKey(const Key('sign_in_to_sync_tile')));
+  await tapKey(tester, 'sign_in_to_sync_tile');
+  await waitFor(tester, find.text("Don't have an account? Create one"));
+  expect(find.byKey(const Key('connect_wallet_button')), findsNothing);
+  expect(tester.takeException(), isNull);
 }

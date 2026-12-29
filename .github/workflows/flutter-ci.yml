@@ -12,6 +12,7 @@ on:
       - "app/**"
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
+      - "infra/ci/linux-app-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -38,6 +39,7 @@ on:
       - "app/**"
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
+      - "infra/ci/linux-app-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -209,6 +211,7 @@ jobs:
             # What can break the Linux app: as for the Windows app.
             linux:
               - 'app/linux/**'
+              - 'infra/ci/linux-app-check.sh'
               - 'app/integration_test/**'
               - 'app/pubspec.yaml'
               - 'app/pubspec.lock'
@@ -754,8 +757,8 @@ jobs:
         working-directory: app
         run: flutter test integration_test/windows_relaunch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
 
-  # The only place the Linux app is built: nobody here has a Linux machine to
-  # build it on. It takes no secrets and publishes nothing.
+  # The only place the Linux app is built and run: nobody here has a Linux
+  # machine to do it on. It takes no secrets and publishes nothing.
   linux-app:
     name: Linux App
     needs: android-build-changes
@@ -786,3 +789,33 @@ jobs:
       - name: Build the app
         working-directory: app
         run: flutter build linux --debug
+
+      - name: Install a display, a window manager and a session bus
+        run: sudo apt-get install -y xvfb openbox wmctrl dbus
+
+      # For the on-device tests: processes of this group reach only loopback.
+      # Never block the runner's own user, which would cut the job off from
+      # GitHub.
+      - name: Block the network for one group
+        run: |
+          timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' ||
+            { echo "::error::The runner itself cannot reach 1.1.1.1:443, so blocking it would prove nothing."; exit 1; }
+          sudo groupadd jeeves-offline
+          sudo usermod -aG jeeves-offline "$(id -un)"
+          for tables in iptables ip6tables; do
+            sudo "$tables" -I OUTPUT ! -o lo -m owner --gid-owner jeeves-offline -j REJECT
+          done
+
+      # The app over its own real store, in this order. The runner is thrown
+      # away afterwards, which is what makes its store safe to write to.
+      - name: Use the app for the first time, offline
+        working-directory: app
+        run: sg jeeves-offline -c 'dbus-run-session -- xvfb-run -a flutter test --no-pub integration_test/linux_first_launch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'
+
+      # Online: `make linux` fetches packages.
+      - name: Run make linux, then close it
+        run: dbus-run-session -- xvfb-run -a ./infra/ci/linux-app-check.sh
+
+      - name: Open the app again, offline
+        working-directory: app
+        run: sg jeeves-offline -c 'dbus-run-session -- xvfb-run -a flutter test --no-pub integration_test/linux_relaunch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'
