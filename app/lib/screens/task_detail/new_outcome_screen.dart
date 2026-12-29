@@ -12,16 +12,18 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/new_outcome_draft.dart';
 import '../../models/outcome_priority.dart';
+import '../../providers/clock_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/outcome_attribute_editors.dart';
 import '../../widgets/outcome_attribute_strip.dart';
 
 /// The Outcome detail page in its create state.
-class NewOutcomeScreen extends StatefulWidget {
+class NewOutcomeScreen extends ConsumerStatefulWidget {
   const NewOutcomeScreen({
     super.key,
     this.initialTitle = '',
@@ -64,10 +66,10 @@ class NewOutcomeScreen extends StatefulWidget {
   final NewOutcomeDraft? initialDraft;
 
   @override
-  State<NewOutcomeScreen> createState() => _NewOutcomeScreenState();
+  ConsumerState<NewOutcomeScreen> createState() => _NewOutcomeScreenState();
 }
 
-class _NewOutcomeScreenState extends State<NewOutcomeScreen> {
+class _NewOutcomeScreenState extends ConsumerState<NewOutcomeScreen> {
   late final TextEditingController _titleController;
   late final TextEditingController _notesController;
   OutcomePriority? _priority;
@@ -136,7 +138,11 @@ class _NewOutcomeScreenState extends State<NewOutcomeScreen> {
   }
 
   Future<void> _pickDue() async {
-    final picked = await pickOutcomeDueDate(context, _dueDate);
+    final picked = await pickOutcomeDueDate(
+      context,
+      _dueDate,
+      now: ref.read(clockProvider)(),
+    );
     // A dismissed picker means "no change", not "clear the date".
     if (picked != null && mounted) setState(() => _dueDate = picked);
   }

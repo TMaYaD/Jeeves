@@ -10,16 +10,13 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
 
 import 'desktop_app.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-
-  testWidgets('a session is saved, replaced, read and cleared', (tester) async {
+  testOnDesktop('a session is saved, replaced, read and cleared', (tester) async {
     requireDisposableStore();
     // Never sends a request: only its token storage is used.
     final auth = AuthService(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/time_window_hours.dart';
+import '../../providers/clock_provider.dart';
 import '../../providers/time_window_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
@@ -50,7 +51,8 @@ class TimeWindowManagementScreen extends ConsumerWidget {
             return Center(
               child: Text(
                 timeWindowEmptyStatePool[
-                    DateTime.now().millisecondsSinceEpoch % timeWindowEmptyStatePool.length],
+                    ref.watch(clockProvider)().millisecondsSinceEpoch %
+                        timeWindowEmptyStatePool.length],
                 key: const Key('time_window_management_empty'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Color(0xFF9CA3AF)),

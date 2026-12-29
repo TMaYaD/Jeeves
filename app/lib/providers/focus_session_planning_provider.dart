@@ -53,9 +53,9 @@ export '../database/daos/focus_session_dao.dart' show SessionSettlement;
 // Date helpers
 // ---------------------------------------------------------------------------
 
-/// Returns today's date as an ISO-8601 date string (yyyy-MM-dd).
-String planningToday() {
-  final now = DateTime.now();
+/// The day of [now] as an ISO-8601 date string (yyyy-MM-dd). [now] is the
+/// caller's reading of the app clock.
+String planningToday(DateTime now) {
   return '${now.year.toString().padLeft(4, '0')}-'
       '${now.month.toString().padLeft(2, '0')}-'
       '${now.day.toString().padLeft(2, '0')}';

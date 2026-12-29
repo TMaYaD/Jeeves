@@ -56,6 +56,7 @@ import '../database/daos/capture_dao.dart' show CarvedOutcome;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
 import '../models/outcome_priority.dart';
+import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import '../services/clarification_service.dart';
@@ -535,6 +536,7 @@ class _CaptureOutcomesSectionState
               final picked = await pickOutcomeDueDate(
                 context,
                 _dueDate,
+                now: ref.read(clockProvider)(),
                 clarifyBounds: true,
               );
               if (picked != null && mounted) {

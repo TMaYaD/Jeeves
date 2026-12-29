@@ -24,6 +24,5 @@ void main() {
       return body(tester);
     }),
     beforeStart: syncRunsOnANewDevice.contains(run) ? emptyTheApp : null,
-    timeout: const Duration(minutes: 30),
   );
 }
