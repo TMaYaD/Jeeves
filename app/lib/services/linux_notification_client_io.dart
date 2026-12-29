@@ -41,14 +41,21 @@ class LinuxNotificationClient {
   StreamSubscription<DBusSignal>? _signals;
 
   /// The notifications on the desktop, by Jeeves' id.
-  final _showing = <int, ({int desktopId, String? payload})>{};
+  final _showing = <int, ({int desktopId, HeldNotification notification})>{};
+
+  /// The last one asked to be shown for an id, and not withdrawn since.
+  final _wanted = <int, HeldNotification>{};
 
   /// The token last received for a desktop id.
   final _activationTokens = <int, String>{};
 
-  /// Connects and starts to hear clicks. Where there is no session bus it
-  /// returns normally, and [show] fails.
-  Future<void> start(LinuxNotificationClick onClick) async {
+  /// Connects and starts to hear clicks, and which notifications the desktop
+  /// closes by itself or for the user. Where there is no session bus it returns
+  /// normally, and [show] fails.
+  Future<void> start(
+    LinuxNotificationClick onClick, {
+    void Function(HeldNotification)? onClosed,
+  }) async {
     DBusClient? client;
     try {
       final address = _address;
@@ -71,7 +78,7 @@ class LinuxNotificationClient {
       sender: _serviceName,
       interface: _serviceName,
       path: _servicePath,
-    ).listen((signal) => _receive(signal, onClick));
+    ).listen((signal) => _receive(signal, onClick, onClosed));
   }
 
   /// Shows [notification], in place of the one with its id if that is still on
@@ -79,6 +86,9 @@ class LinuxNotificationClient {
   Future<void> show(HeldNotification notification) async {
     final client = _client;
     if (client == null) throw StateError('There is no session bus');
+    _wanted[notification.id] = notification;
+    // A slow desktop answers after the caller gave up and withdrew it.
+    bool wanted() => identical(_wanted[notification.id], notification);
 
     var body = notification.body;
     // A desktop that reads markup would take "<b>" in a title for a tag.
@@ -89,6 +99,8 @@ class LinuxNotificationClient {
           .replaceAll('<', '&lt;')
           .replaceAll('>', '&gt;');
     }
+
+    if (!wanted()) return;
 
     final sound = notification.soundName;
     final reply = await _call(
@@ -118,16 +130,22 @@ class LinuxNotificationClient {
       ],
       'u',
     );
-    _showing[notification.id] =
-        (desktopId: reply.first.asUint32(), payload: notification.payload);
+    final desktopId = reply.first.asUint32();
+    if (wanted()) {
+      _showing[notification.id] =
+          (desktopId: desktopId, notification: notification);
+    } else if (_showing[notification.id]?.desktopId != desktopId) {
+      await _close(client, desktopId);
+    }
   }
 
   /// Takes the notification [id] off the desktop, if it is still there.
   Future<void> withdraw(int id) async {
+    _wanted.remove(id);
     final client = _client;
     final shown = _showing.remove(id);
     if (client == null || shown == null) return;
-    await _call(client, 'CloseNotification', [DBusUint32(shown.desktopId)], '');
+    await _close(client, shown.desktopId);
   }
 
   Future<void> close() async {
@@ -135,6 +153,9 @@ class LinuxNotificationClient {
     await _client?.close();
     _client = null;
   }
+
+  Future<void> _close(DBusClient client, int desktopId) =>
+      _call(client, 'CloseNotification', [DBusUint32(desktopId)], '');
 
   Future<List<DBusValue>> _call(
     DBusClient client,
@@ -153,7 +174,11 @@ class LinuxNotificationClient {
     return response.returnValues;
   }
 
-  void _receive(DBusSignal signal, LinuxNotificationClick onClick) {
+  void _receive(
+    DBusSignal signal,
+    LinuxNotificationClick onClick,
+    void Function(HeldNotification)? onClosed,
+  ) {
     if (signal.values.length != 2 || signal.values.first is! DBusUint32) return;
     final desktopId = signal.values.first.asUint32();
     final second = signal.values[1];
@@ -165,13 +190,17 @@ class LinuxNotificationClient {
         for (final MapEntry(key: id, value: shown) in _showing.entries) {
           if (shown.desktopId != desktopId) continue;
           final key = second.value;
-          onClick(id, key == _defaultActionKey ? null : key, shown.payload,
-              token);
+          onClick(id, key == _defaultActionKey ? null : key,
+              shown.notification.payload, token);
           return;
         }
       case 'NotificationClosed':
         _activationTokens.remove(desktopId);
-        _showing.removeWhere((_, shown) => shown.desktopId == desktopId);
+        _showing.removeWhere((_, shown) {
+          if (shown.desktopId != desktopId) return false;
+          onClosed?.call(shown.notification);
+          return true;
+        });
     }
   }
 

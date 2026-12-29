@@ -129,6 +129,25 @@ void main() {
     expect(shown.buttons, isEmpty);
   });
 
+  test('one the user sends away is no longer delivered', () async {
+    final at = DateTime.now().add(_soon);
+    await service.scheduleReminder(
+      id: 14,
+      title: 'File the return',
+      body: kDueDateNotificationBody,
+      scheduledAt: at,
+      payload: dueDateNotificationPayload('a', fireAt: at),
+    );
+    await until(() => server.open.isNotEmpty);
+    expect(
+        (await service.dueDateNotificationsOnDevice()).delivered, {14});
+
+    await server.dismiss(server.open.single);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    expect((await service.dueDateNotificationsOnDevice()).delivered, isEmpty);
+  });
+
   test('a follow-up reminder', () async {
     final shown = await follow(
       id: 12,

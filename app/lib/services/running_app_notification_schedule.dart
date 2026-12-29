@@ -70,7 +70,8 @@ class RunningAppNotificationSchedule {
   /// The notifications still to fire.
   List<HeldNotification> get pending => List.unmodifiable(_pending.values);
 
-  /// The notifications that fired and were not cancelled.
+  /// The notifications that fired, and were neither cancelled nor closed on the
+  /// desktop.
   List<HeldNotification> get shown => List.unmodifiable(_shown.values);
 
   /// Holds [notification] until its time, replacing a pending one with the same
@@ -93,6 +94,13 @@ class RunningAppNotificationSchedule {
     if (_shown.remove(id) != null) _ask(() => _withdraw(id));
     _setTimer();
     return _saveIfNeeded([pending]);
+  }
+
+  /// The desktop closed [notification]. One that has since taken its id stays.
+  void closed(HeldNotification notification) {
+    if (identical(_shown[notification.id], notification)) {
+      _shown.remove(notification.id);
+    }
   }
 
   Future<void> cancelAll() => Future.wait([

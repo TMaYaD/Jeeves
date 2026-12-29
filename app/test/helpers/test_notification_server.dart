@@ -71,6 +71,11 @@ class TestNotificationServer {
   /// What `GetCapabilities` answers.
   set capabilities(List<String> value) => _object.capabilities = value;
 
+  /// Holds back the answer to `GetCapabilities`, or to `Notify`, until this
+  /// completes: a desktop that stalls.
+  set holdCapabilities(Future<void>? value) => _object.holdCapabilities = value;
+  set holdNotify(Future<void>? value) => _object.holdNotify = value;
+
   /// A bus, and on it a notification server unless [withService] is false.
   static Future<TestNotificationServer> start({bool withService = true}) async {
     final directory = Directory.systemTemp.createTempSync('jeeves_bus_');
@@ -139,11 +144,14 @@ class _Notifications extends DBusObject {
   final open = <int, TestNotification>{};
   List<String> capabilities = ['actions', 'body', 'body-markup'];
   var _lastId = 0;
+  Future<void>? holdCapabilities;
+  Future<void>? holdNotify;
 
   @override
   Future<DBusMethodResponse> handleMethodCall(DBusMethodCall call) async {
     switch (call.name) {
       case 'GetCapabilities':
+        await holdCapabilities;
         return DBusMethodSuccessResponse([DBusArray.string(capabilities)]);
       case 'Notify':
         final values = call.values;
@@ -163,6 +171,7 @@ class _Notifications extends DBusObject {
         );
         notifications.add(notification);
         open[id] = notification;
+        await holdNotify;
         return DBusMethodSuccessResponse([DBusUint32(id)]);
       case 'CloseNotification':
         final id = call.values.first.asUint32();

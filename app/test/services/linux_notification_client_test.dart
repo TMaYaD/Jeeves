@@ -2,6 +2,8 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
+
 import 'package:dbus/dbus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/services/linux_notification_client.dart';
@@ -35,16 +37,19 @@ void main() {
   late TestNotificationServer server;
   late LinuxNotificationClient client;
   late List<_Click> clicks;
+  late List<HeldNotification> closed;
 
   Future<void> start() => client.start(
         (id, actionId, payload, token) => clicks.add(
             (id: id, actionId: actionId, payload: payload, token: token)),
+        onClosed: closed.add,
       );
 
   setUp(() async {
     server = await TestNotificationServer.start();
     client = LinuxNotificationClient(address: server.address);
     clicks = [];
+    closed = [];
     await start();
   });
 
@@ -139,6 +144,46 @@ void main() {
 
     expect(server.notifications.map((sent) => sent.body),
         ['a &lt;b&gt; &amp; c', 'a <b> & c']);
+  });
+
+  test('one the desktop closes is reported', () async {
+    final notification = _notification();
+    await client.show(notification);
+
+    await server.dismiss(server.open.single);
+    await _delivered();
+
+    expect(closed, [same(notification)]);
+  });
+
+  // A desktop that stalls is given up on, and the reminder cancelled, while
+  // the request to show it is still on its way.
+  test('one withdrawn before the desktop is asked to show it never is',
+      () async {
+    final answer = Completer<void>();
+    server.holdCapabilities = answer.future;
+    final showing = client.show(_notification());
+    await _delivered();
+
+    await client.withdraw(7);
+    answer.complete();
+    await showing;
+
+    expect(server.notifications, isEmpty);
+  });
+
+  test('one withdrawn while the desktop takes it is closed afterwards',
+      () async {
+    final answer = Completer<void>();
+    server.holdNotify = answer.future;
+    final showing = client.show(_notification());
+    await _delivered();
+
+    await client.withdraw(7);
+    answer.complete();
+    await showing;
+
+    expect(server.open, isEmpty);
   });
 
   test('with no notification server, only showing fails', () async {

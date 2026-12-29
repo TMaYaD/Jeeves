@@ -274,7 +274,7 @@ class NotificationService {
       withdraw: client.withdraw,
       now: _linuxNow,
     );
-    await client.start(_receiveLinuxClick);
+    await client.start(_receiveLinuxClick, onClosed: schedule.closed);
     await schedule.restore();
     _linux = (client: client, schedule: schedule);
   }

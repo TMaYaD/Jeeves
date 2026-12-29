@@ -290,4 +290,21 @@ void main() {
 
     expect(schedule.pending, isEmpty);
   });
+
+  test('one the desktop closed is no longer shown', () {
+    fakeAsync((async) {
+      final desktop = _Harness(async);
+      final first = desktop.after(const Duration(seconds: 1));
+      desktop.schedule.schedule(first);
+      async.elapse(const Duration(seconds: 1));
+      desktop.schedule.closed(first);
+      expect(desktop.shown, isEmpty);
+
+      // A late word about the first does not take the one that has its id now.
+      desktop.schedule.schedule(desktop.after(const Duration(seconds: 1)));
+      async.elapse(const Duration(seconds: 1));
+      desktop.schedule.closed(first);
+      expect(desktop.shown, [1]);
+    });
+  });
 }

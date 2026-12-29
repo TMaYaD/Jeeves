@@ -87,7 +87,7 @@ cat "$output"
 # Without this line the output does not show that notifications were started.
 grep -q "Desktop notifications are unavailable" "$output" ||
   fail "The app did not say that notifications are unavailable."
-if grep -E "Unhandled exception|EXCEPTION CAUGHT BY|MissingPluginException" "$output"; then
+if grep -E "Unhandled [Ee]xception|EXCEPTION CAUGHT BY|MissingPluginException" "$output"; then
   fail "The app raised an exception."
 fi
 

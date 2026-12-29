@@ -13,7 +13,10 @@ typedef LinuxNotificationClick = void Function(
 class LinuxNotificationClient {
   LinuxNotificationClient({String? address});
 
-  Future<void> start(LinuxNotificationClick onClick) async {}
+  Future<void> start(
+    LinuxNotificationClick onClick, {
+    void Function(HeldNotification)? onClosed,
+  }) async {}
 
   Future<void> show(HeldNotification notification) async =>
       throw UnsupportedError('There is no D-Bus here');
