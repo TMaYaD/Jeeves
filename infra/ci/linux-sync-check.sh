@@ -211,7 +211,10 @@ print("The keyring item holds: " + ", ".join(sorted(item)))
 
 expect_signed_out() {
   local item
-  item="$(secret-tool lookup account "$keyring_account")" || return 0
+  # Signing out keeps the item, for the Device keys: a failed lookup says nothing
+  # about the tokens.
+  item="$(secret-tool lookup account "$keyring_account")" ||
+    fail "Could not read the keyring item after signing out."
   if grep -q -E '"(jwt_token|refresh_token)"' <<<"$item"; then
     fail "A session token stayed in the keyring after signing out."
   fi

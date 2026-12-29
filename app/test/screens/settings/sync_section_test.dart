@@ -40,6 +40,7 @@ import 'package:jeeves/services/notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/locked_keyring.dart';
+import '../../support/not_enrolled_stack.dart';
 import '../../test_helpers.dart';
 
 class _StubNotificationService extends NotificationService {
@@ -83,8 +84,9 @@ Future<void> _pumpSettings(
             .overrideWithValue(AuthService(apiService: api, storage: keyring)),
         authImplProvider.overrideWith(PasswordAuthProvider.new),
         syncStackProvider.overrideWith((ref) async {
-          await assembleStack?.call();
-          throw StateError('no stack here');
+          if (assembleStack == null) throw StateError('no stack here');
+          await assembleStack();
+          return NotEnrolledStack();
         }),
       ],
       nudgeBoundaryTickProvider.overrideWithValue(0),
@@ -226,6 +228,7 @@ void main() {
 
       expect(assembled, 2);
       expect(find.byKey(const Key('keyring_unavailable_tile')), findsNothing);
+      expect(find.byKey(const Key('enrolment_ceremony_tile')), findsOneWidget);
       expect(find.byKey(const Key('sign_out_tile')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 

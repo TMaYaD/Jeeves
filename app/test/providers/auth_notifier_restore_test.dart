@@ -41,10 +41,10 @@ import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/user_constants.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
-import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/sync_stack.dart';
 
 import '../support/locked_keyring.dart';
+import '../support/not_enrolled_stack.dart';
 
 const String _userId = 'restore-user';
 
@@ -132,17 +132,6 @@ ResponseBody? Function() _refreshedSuccessWith(String accessToken) =>
           200,
           headers: _jsonHeaders,
         );
-
-/// A stack whose only answer is that this device is not enrolled.
-class _NotEnrolledStack extends Fake implements SyncStack {
-  @override
-  Future<EnrolmentCeremonyStatus> readEnrolmentStatus() async =>
-      const EnrolmentCeremonyStatus(
-        state: EnrolmentState.notEnrolled,
-        workspaceIds: [],
-        registeredWorkspaceIds: [],
-      );
-}
 
 // ---------------------------------------------------------------------------
 // JWTs
@@ -423,7 +412,7 @@ void main() {
       var assembled = 0;
       final container = await signedIn(() async {
         assembled++;
-        return _NotEnrolledStack();
+        return NotEnrolledStack();
       });
 
       await container.read(authTokenProvider.notifier).retrySyncStack();
@@ -433,7 +422,7 @@ void main() {
     });
 
     test('leaves a sign-out that finished while it waited alone', () async {
-      var next = Future<SyncStack>.value(_NotEnrolledStack());
+      var next = Future<SyncStack>.value(NotEnrolledStack());
       final container = await signedIn(() => next);
       final notifier = container.read(authTokenProvider.notifier);
       final reassembly = Completer<SyncStack>();
@@ -441,7 +430,7 @@ void main() {
 
       final retry = notifier.retrySyncStack();
       await notifier.logout();
-      reassembly.complete(_NotEnrolledStack());
+      reassembly.complete(NotEnrolledStack());
       await retry;
 
       expect(container.read(currentUserIdProvider), kLocalUserId);
