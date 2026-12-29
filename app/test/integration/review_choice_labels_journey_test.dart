@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
@@ -36,6 +37,9 @@ const _completedOffset = Duration(hours: 1);
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
 
+/// The clock both ceremonies run on, and the one the seeds count from.
+final _now = DateTime(2026, 11, 23, 12);
+
 /// Inserts one reviewable Outcome: a current Action, and an Action that
 /// finished after the last clarification.
 ///
@@ -49,7 +53,7 @@ Future<String> _insertOutcome(
   required String actionText,
   DateTime? followUpFrom,
 }) async {
-  final now = DateTime.now();
+  final now = _now;
   await db.into(db.todos).insert(TodosCompanion(
         id: Value(id),
         title: Value(title),
@@ -112,7 +116,10 @@ Future<void> _attachPerson(
 /// Clarify Inbox (1) → Review Tasks (2).
 Future<void> _showInDailyPlanning(WidgetTester tester, GtdDatabase db) async {
   await tester.pumpWidget(ProviderScope(
-    overrides: [databaseProvider.overrideWithValue(db)],
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      clockProvider.overrideWithValue(() => _now),
+    ],
     child: const MaterialApp(home: Scaffold(body: TaskReviewStep())),
   ));
   final container = ProviderScope.containerOf(
@@ -133,7 +140,10 @@ Future<void> _showInWeeklyReview(
   required Future<void> Function(PeriodicReviewNotifier notifier) load,
 }) async {
   final container = ProviderContainer(
-    overrides: [databaseProvider.overrideWithValue(db)],
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      clockProvider.overrideWithValue(() => _now),
+    ],
   );
   addTearDown(container.dispose);
   // Preference migration and its Drift subscription need the real event loop.
@@ -185,13 +195,12 @@ void main() {
 
     testWidgets('carries the same keep and next labels in both ceremonies',
         (tester) async {
-      final today = DateTime.now();
       final id = await _insertOutcome(
         db,
         id: 'waiting',
         title: 'Waiting on Trixy',
         actionText: 'Email Trixy',
-        followUpFrom: DateTime(today.year, today.month, today.day),
+        followUpFrom: DateTime(_now.year, _now.month, _now.day),
       );
       await _attachPerson(db, todoId: id, name: 'Trixy', tagId: 'p-trixy');
 

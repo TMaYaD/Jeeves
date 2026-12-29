@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart';
@@ -126,9 +127,13 @@ Widget _harness(
   List<Tag> personTags = const [],
   Map<String, TimeWindow> currentTimeWindows = const {},
   int outcomeCount = 1,
+  // The app's clock. Passed by the tests that assert on a day counted from
+  // today, so the app and the expectation share one reading.
+  DateTime Function()? clock,
 }) {
   return ProviderScope(
     overrides: [
+      if (clock != null) clockProvider.overrideWithValue(clock),
       databaseProvider.overrideWithValue(db),
       // Single-value stream: drift's StreamQueryStore leaves a pending timer
       // behind on dispose, which fails the test.
@@ -266,11 +271,13 @@ void main() {
         (tester) async {
       await _insertPersonTag(db, id: 'alice', name: 'Alice');
       final observed = _Observed();
+      final now = DateTime(2026, 11, 23, 12);
 
       await tester.pumpWidget(_harness(
         db,
         observed: observed,
         personTags: [_personTag('alice', 'Alice')],
+        clock: () => now,
       ));
       await _openPicker(tester);
       await tester.tap(find.text('Alice'));
@@ -286,8 +293,7 @@ void main() {
       final followUp = observed.result!.followUp!;
       expect(followUp, isA<FollowUpChange>());
       expect(followUp.isRemoval, isFalse);
-      final today = DateTime.now();
-      expect(followUp.date, DateTime(today.year, today.month, today.day));
+      expect(followUp.date, DateTime(now.year, now.month, now.day));
     });
 
     testWidgets('cancelling writes nothing', (tester) async {

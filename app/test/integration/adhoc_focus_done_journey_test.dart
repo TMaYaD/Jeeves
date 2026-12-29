@@ -34,6 +34,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/focus_settings.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/day_timeline_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
@@ -147,6 +148,9 @@ Future<void> _withApp(
   required String initialLocation,
   required Future<void> Function(ProviderContainer container, GoRouter router)
       body,
+  // The app's clock. Passed by the tests that assert on a day counted from
+  // today, so the app and the expectation share one reading.
+  DateTime Function()? clock,
 }) async {
   final router = GoRouter(
     initialLocation: initialLocation,
@@ -172,6 +176,7 @@ Future<void> _withApp(
     ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        if (clock != null) clockProvider.overrideWithValue(clock),
         focusSettingsProvider.overrideWith(_FixedFocusSettings.new),
         sprintTimerProvider.overrideWith(_GatedSprintTimer.new),
         // The session's plan and state. Stubbed as single-subscription
@@ -387,7 +392,7 @@ void main() {
     testWidgets(
         'Done on a due Follow-up, then "Waiting on someone…" with no new '
         'date, leaves the wait on Waiting For only', (tester) async {
-      final now = DateTime.now();
+      final now = DateTime(2026, 11, 23, 12);
       final day = DateTime(now.year, now.month, now.day);
       await _seedOutcome(db, id: _outcomeA, title: 'Contract from Alice');
       await db.tagDao.upsertTag(TagsCompanion(
@@ -421,6 +426,7 @@ void main() {
         tester,
         db,
         initialLocation: '/task/$_outcomeA',
+        clock: () => now,
         body: (container, router) async {
           await _startFocus(tester);
           await _tapDone(tester);
