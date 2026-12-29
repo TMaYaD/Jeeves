@@ -81,6 +81,7 @@ class _CallerPage extends StatelessWidget {
     this.currentFollowUpDate,
     this.currentTimeWindows = const {},
     this.outcomeCount = 1,
+    this.followUpDatesDiffer = false,
   });
 
   final _Observed observed;
@@ -88,6 +89,7 @@ class _CallerPage extends StatelessWidget {
   final DateTime? currentFollowUpDate;
   final Map<String, TimeWindow> currentTimeWindows;
   final int outcomeCount;
+  final bool followUpDatesDiffer;
 
   @override
   Widget build(BuildContext context) {
@@ -101,6 +103,7 @@ class _CallerPage extends StatelessWidget {
               currentFollowUpDate: currentFollowUpDate,
               currentTimeWindows: currentTimeWindows,
               outcomeCount: outcomeCount,
+              followUpDatesDiffer: followUpDatesDiffer,
             );
             if (!context.mounted) return;
             observed
@@ -119,6 +122,7 @@ Widget _harness(
   required _Observed observed,
   List<Tag> currentPeople = const [],
   DateTime? currentFollowUpDate,
+  bool followUpDatesDiffer = false,
   List<Tag> personTags = const [],
   Map<String, TimeWindow> currentTimeWindows = const {},
   int outcomeCount = 1,
@@ -143,6 +147,7 @@ Widget _harness(
                     currentFollowUpDate: currentFollowUpDate,
                     currentTimeWindows: currentTimeWindows,
                     outcomeCount: outcomeCount,
+                    followUpDatesDiffer: followUpDatesDiffer,
                   ),
                 ),
               ),
@@ -381,6 +386,88 @@ void main() {
 
       expect(line, findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('showWaitingForPicker over dates that differ', () {
+    Future<_Observed> open(WidgetTester tester) async {
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      final observed = _Observed();
+      await tester.pumpWidget(_harness(
+        db,
+        observed: observed,
+        followUpDatesDiffer: true,
+        personTags: [_personTag('alice', 'Alice')],
+      ));
+      await _openPicker(tester);
+      await tester.tap(find.text('Alice'));
+      await tester.pumpAndSettle();
+      return observed;
+    }
+
+    Future<void> pickToday(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('follow-up-from')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the row says so, and left alone changes nothing',
+        (tester) async {
+      final observed = await open(tester);
+
+      expect(find.text('Follow-up dates differ'), findsOneWidget);
+      expect(find.byKey(const Key('follow-up-clear')), findsOneWidget);
+      await _tapDone(tester);
+      expect(observed.result!.followUp, isNull);
+    });
+
+    testWidgets('cancelling the date picker changes nothing', (tester) async {
+      final observed = await open(tester);
+
+      await tester.tap(find.byKey(const Key('follow-up-from')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byType(DatePickerDialog), matching: find.text('Cancel')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Follow-up dates differ'), findsOneWidget);
+      await _tapDone(tester);
+      expect(observed.result!.followUp, isNull);
+    });
+
+    testWidgets('clearing comes back as a removal', (tester) async {
+      final observed = await open(tester);
+
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Follow-up dates differ'), findsNothing);
+      await _tapDone(tester);
+      expect(observed.result!.followUp!.isRemoval, isTrue);
+    });
+
+    testWidgets('a picked date comes back as that date', (tester) async {
+      final observed = await open(tester);
+
+      await pickToday(tester);
+      await _tapDone(tester);
+
+      final today = DateTime.now();
+      expect(observed.result!.followUp!.date,
+          DateTime(today.year, today.month, today.day));
+    });
+
+    testWidgets('a picked date then cleared comes back as a removal',
+        (tester) async {
+      final observed = await open(tester);
+
+      await pickToday(tester);
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await tester.pumpAndSettle();
+      await _tapDone(tester);
+
+      expect(observed.result!.followUp!.isRemoval, isTrue);
     });
   });
 

@@ -28,6 +28,8 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-single-copy-check.sh"
+      - "infra/ci/windows-sync-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -55,6 +57,8 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-single-copy-check.sh"
+      - "infra/ci/windows-sync-check.sh"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -140,6 +144,9 @@ jobs:
               - 'app/lib/services/calendar/calendar_source_io.dart'
               - 'app/lib/services/auth_service.dart'
               - 'app/lib/services/mac_keychain.dart'
+              - 'app/lib/sync/mac_folder_access.dart'
+              - 'app/lib/sync/vault/**'
+              - 'app/lib/providers/vault_sync_provider.dart'
               - 'app/lib/database/local_store_directory.dart'
               - 'app/lib/database/domain_store_io.dart'
               - 'app/lib/database/store_schema_io.dart'
@@ -199,6 +206,7 @@ jobs:
               - 'app/lib/sync/device_key_store.dart'
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
+              - 'app/lib/services/platform_device_name_io.dart'
               - 'app/lib/screens/import_screen.dart'
               - 'app/lib/screens/settings/settings_screen.dart'
               - 'app/lib/services/export_service.dart'
@@ -206,6 +214,10 @@ jobs:
               - 'app/lib/services/platform_helper_io.dart'
               - 'app/lib/auth/sws/wallet_signer.dart'
               - 'infra/ci/windows-app-check.ps1'
+              - 'infra/ci/windows-single-copy-check.sh'
+              - 'infra/ci/windows-sync-check.sh'
+              - 'app/test/live_server/**'
+              - 'infra/ci/sync-server.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
             # What can break the Linux app: as for the Windows app.
@@ -664,7 +676,8 @@ jobs:
         run: flutter test --tags live-server --run-skipped test/live_server/
 
       # The real app against that server: it founds an account, works offline,
-      # joins again, signs out, is notified and imports. A release build, signed
+      # joins again, signs out, is notified, imports, and keeps a vault folder
+      # across a quit and a move. A release build, signed
       # as the app we ship is, and the server has to be named or it would use the
       # live one. Built once and never rebuilt between runs, so macOS does not ask
       # for the login password to open its Keychain items. The first opening of
@@ -678,7 +691,7 @@ jobs:
           --dart-define=JEEVES_DISPOSABLE_STORE=true
           --dart-define=JEEVES_API_URL=http://localhost:8000
 
-      - name: Sync, notify and import in the release build
+      - name: Sync, notify, import and use a vault folder in the release build
         run: ./infra/ci/macos-sync-check.sh app/build/macos/Build/Products/Release/Jeeves.app
 
       # The script drives the installed release app's menus and quits it with a
@@ -708,7 +721,7 @@ jobs:
     if: needs.android-build-changes.outputs.windows == 'true'
     # Visual Studio 2022, the one the README names.
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -753,9 +766,45 @@ jobs:
       - name: Open and close the app with make windows
         run: ./infra/ci/windows-app-check.ps1
 
+      # Here, while the built app is still the one `make windows` built.
+      - name: Start the app twice
+        run: ./infra/ci/windows-single-copy-check.sh
+        shell: bash
+
       - name: Open the app again
         working-directory: app
         run: flutter test integration_test/windows_relaunch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # Only Windows shows where the session and keys go, and that they are not
+      # readable there.
+      - name: Store and read back the credentials
+        working-directory: app
+        run: flutter test integration_test/windows_credentials_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # The real backend, over Postgres on the runner, and two devices without a
+      # screen that sync through it.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: backend
+          enable-cache: true
+      - name: Start the server
+        run: ./infra/ci/sync-server.sh start
+        shell: bash
+
+      - name: Sync between two devices
+        working-directory: app
+        run: flutter test --tags live-server --run-skipped test/live_server/
+
+      # The real app against that server: it founds an account, works offline,
+      # joins again and signs out. A release build, and the server has to be
+      # named or it would use the live one.
+      - name: Build the app that syncs
+        working-directory: app
+        run: flutter build windows --release -t integration_test/windows_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true --dart-define=JEEVES_API_URL=http://localhost:8000
+
+      - name: Sync from the app
+        run: ./infra/ci/windows-sync-check.sh app/build/windows/x64/runner/Release/jeeves.exe
+        shell: bash
 
   # The only place the Linux app is built and run: nobody here has a Linux
   # machine to do it on. It takes no secrets and publishes nothing.

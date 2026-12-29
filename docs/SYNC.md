@@ -20,7 +20,7 @@ Deletion in `user_preferences` is modelled as a **tombstone** — a present row 
 
 > A genuinely **absent** value can only mean "no device has ever written this key." A real cross-device **delete** arrives as a present tombstone, not an absence.
 
-Entities likewise: the reducer tombstones rather than forgets, so a rebuild from the log deletes rows instead of resurrecting them (`sync/domain_rebuild.dart`).
+Entities likewise are tombstoned, never forgotten, so rebuilds delete rows (`sync/domain_rebuild.dart`). With a codec, deletion holds until later writes fill every required column (`collection_codecs.dart`).
 
 ## The strategy registry (executable contract)
 
@@ -132,8 +132,7 @@ field-grain write) under the strategy registry; the op-log reducer checks the
 op-level guards and converts an op into one. A device with no enrolment still
 clocks and merges its own writes under a random device node id; once enrolled, its
 member id takes over as the tie-break so the wire is unchanged. Clocks stamped under
-the device node id are never ops: the enrolment upload does not skip them,
-rebuilds keep them, and later sign-ins author those made since the upload
+the device node id are never ops: the enrolment upload does not skip them, and later sign-ins author those made since the upload
 completed (creates, edits, deletes, carried settings). Sign-out stops an upload;
 a stopped first upload, or one with a refused deletion, resumes at the next sign-in, with deletions made since
 enrolment. A removal stamped under the device node id is published at its own
@@ -141,8 +140,9 @@ clock, whole, as a class-4 op, so later writes still win the merge. A change
 stamped under a member id that is then never authored (a write made before session
 restore answered "signed out") has its clock handed back to the device node id, so
 the three paths cover it, except a removal re-asserted at a member's link clock,
-whose clock is kept whole: the upload will not find it, so the rebuild carries it
-across when no op carries it; otherwise replay decides. A change merged under a
+whose clock is kept whole: the upload will not find it. A rebuild from the log
+keeps whatever no op names, whichever device stamped it; where an op does, the
+replay decides. A change merged under a
 member id is kept in the sync store until the op-log bridge has authored it,
 refused it for good, or handed it back, so a killed process authors it next launch.
 Refused or unreadable local changes are recorded before leaving the outbox.
@@ -183,9 +183,9 @@ The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plu
 
 **What the vault does not carry:** places, time windows and device-local settings. They stay on the device.
 
-**Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is kept — never removed, never written over — and the next pass takes it again. A page the folder will not write is owed a write-back the next pass makes, and it is counted in the health. A delivery the folder could not read is not acknowledged, so the host sends it again. All of it shows in `VaultHealth` and the log, not yet in the drawer indicator (#916).
+**Where it fails.** A page that cannot be read or parsed is left alone and counted; a folder that cannot be listed is reported, and the other folders are still read. A page the host will not take is left alone and counted too: its content is in the folder and nowhere else, so it is never removed or written over, and the next pass takes it again. A page the folder will not write is counted, and the next pass writes it. A delivery the folder could not read is unacknowledged, so the host resends it. A folder that cannot be listed turns the indicator red, and Settings offers to pick again; the rest shows in `VaultHealth` and the log (#916).
 
-**How the folder is reached.** One port (`VaultFolder`, `app/lib/sync/vault/vault_folder.dart`): a plain directory over `dart:io`, Android over the shared `jeeves/folder` document-tree channel, which carries the three operations the vault needs (`readAll`, `writeAtomically`, `remove`). The document tree has no atomic replace, so a page is written through a temporary document and a rename, the old page moved aside until the new one lands. Over a plain directory a page that would leave the folder through a symbolic link is refused.
+**How the folder is reached.** One port (`VaultFolder`, `app/lib/sync/vault/vault_folder.dart`): a plain directory over `dart:io`, the Mac that directory under a security-scoped bookmark (a moved folder is not followed), Android over the shared `jeeves/folder` channel, which carries the vault's `readAll`, `writeAtomically` and `remove`. The document tree has no atomic replace, so a page is written through a temporary document and a rename, the old page moved aside meanwhile. Over a plain directory a page that would leave the folder through a symbolic link is refused.
 
 **Session sheets are read only.** A hand edit to a sheet is not applied, and the next write restores it: what editing a Plan, a TimeLog or a Disposition by hand should mean is unsettled.
 

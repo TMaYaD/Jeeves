@@ -78,15 +78,23 @@ You need:
 - Git for Windows and GNU Make;
 - Developer Mode switched on, which Flutter needs to build plugins.
 
-From Git Bash, at the repository root:
+From Git Bash, at the repository root, run **one** of:
 
 ```sh
+make windows-release
 make windows
 ```
 
+`make windows-release` uses the live server, so it signs in to your real account.
+`make windows` is the debug build and expects a server on `localhost` (`make
+backend`). Both share one data folder and one saved sign-in, so do not switch
+between them. Only one copy of Jeeves runs at a time.
+
 The first build needs the internet. Jeeves then works offline, without an
-account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. Sign-in, reminders,
-and import and export are not supported on Windows yet.
+account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. To sync, create an
+account or sign in with email and password; an account made with a Solana wallet
+cannot sign in on Windows. Reminders, and import and export, are not supported on
+Windows yet.
 
 ## Running on Linux
 

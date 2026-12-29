@@ -1,6 +1,6 @@
 /// What the sync indicator and the sync-health screen show for a device that syncs
 /// through a folder: the folder's alarms and refusals, read from the same tables
-/// the op-log client uses, keyed by the folder id.
+/// the op-log client uses, under the folder's [folderAlarmScopeId].
 library;
 
 import 'package:drift/drift.dart';
@@ -9,6 +9,7 @@ import '../refused_item_summary.dart';
 import '../sync_condition_class.dart';
 import '../sync_database.dart';
 import '../sync_health.dart';
+import 'folder_alarms.dart';
 
 class FolderSyncRows {
   const FolderSyncRows({
@@ -30,11 +31,12 @@ class FolderSyncRows {
 }
 
 Future<FolderSyncRows> readFolderSyncRows(SyncDatabase database, String folderId) async {
+  final scopeId = folderAlarmScopeId(folderId);
   final alarms = await (database.select(database.integrityAlarms)
-        ..where((row) => row.workspaceId.equals(folderId))
+        ..where((row) => row.workspaceId.equals(scopeId))
         ..orderBy([(row) => OrderingTerm(expression: row.id)]))
       .get();
-  final refusals = await refusedItemSummaries(database, folderId).get();
+  final refusals = await refusedItemSummaries(database, scopeId).get();
   final pendingCount = database.folderPendingAppends.id.count();
   final pending = await (database.selectOnly(database.folderPendingAppends)
         ..addColumns([pendingCount])

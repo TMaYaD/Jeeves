@@ -17,6 +17,7 @@ import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/providers/sync_status_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
+import 'package:jeeves/sync/folder/folder_alarms.dart';
 import 'package:jeeves/sync/folder/folder_health.dart';
 import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
@@ -105,7 +106,7 @@ void main() {
 
   Future<int> raise(IntegrityAlarmKind kind) => database.into(database.integrityAlarms).insert(
         IntegrityAlarmsCompanion.insert(
-          workspaceId: _folderId,
+          workspaceId: folderAlarmScopeId(_folderId),
           kind: kind.code,
           authorMemberId: const Value(_member),
           detail: 'detail',
@@ -296,7 +297,7 @@ void main() {
     ]) {
       await database.into(database.quarantinedOps).insert(
             QuarantinedOpsCompanion.insert(
-              workspaceId: _folderId,
+              workspaceId: folderAlarmScopeId(_folderId),
               reason: SyncRejectionReason.hlcInTheFuture.code,
               detail: detail,
               envelope: Uint8List(64 * 1024),
@@ -437,7 +438,7 @@ void main() {
       await raise(IntegrityAlarmKind.authorChainRewrite);
       await database.into(database.quarantinedOps).insert(
             QuarantinedOpsCompanion.insert(
-              workspaceId: _folderId,
+              workspaceId: folderAlarmScopeId(_folderId),
               reason: SyncRejectionReason.hlcInTheFuture.code,
               detail: 'too far ahead',
               envelope: Uint8List.fromList(List<int>.filled(4, 2)),

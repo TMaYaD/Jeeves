@@ -98,7 +98,7 @@ void main() {
       expect(await notifier.routeTo(RoutingKind.maybe), isFalse);
       expect(await notifier.routeTo(RoutingKind.done), isFalse);
       expect(await notifier.routeTo(RoutingKind.nextAction), isFalse);
-      expect(await notifier.clearAllPersonTags(), isFalse);
+      expect(await notifier.routeToNextAction(), isFalse);
       expect(await notifier.assignContextTag(contextTagId), isFalse);
       expect(await notifier.removeContextTag(contextTagId), isFalse);
       expect(await notifier.setEnergyLevel('high'), isFalse);

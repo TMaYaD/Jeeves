@@ -259,6 +259,29 @@ void main() {
     expect(await a.outcomePage(), contains('deleted:'));
   });
 
+  test('an Outcome deleted on one device and edited on the other is deleted on '
+      'both pages', () async {
+    final a = await _open('a', root);
+    final b = await _open('b', root);
+    await a.device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Doomed', userId: _userId);
+    await _settle(a, b);
+
+    a.device.wall.advance(5000);
+    await a.device.domain.todoDao.deleteOutcome(_outcomeId);
+    b.device.wall.advance(10000);
+    await b.device.domain.todoDao
+        .updateFields(_outcomeId, notes: 'remember this');
+    await _settle(a, b);
+
+    expect(await a.todoRow(), isNull);
+    expect(await b.todoRow(), isNull);
+    final page = await a.outcomePage();
+    expect(await b.outcomePage(), page);
+    expect(page, contains('deleted:'));
+    expect(page, contains('remember this'));
+  });
+
   test('two FocusSessions on the same day produce two sheets', () async {
     final a = await _open('a', root);
     await a.device.domain.todoDao

@@ -26,7 +26,8 @@ import 'person_tag_picker.dart';
 ///
 /// [currentFollowUpDate] is the follow-up date the Outcome's current Action
 /// already carries; the row starts from it, so an unchanged date is reported
-/// as no change at all.
+/// as no change at all. [followUpDatesDiffer] says instead that several
+/// Outcomes carry different dates; left alone, the row changes none of them.
 ///
 /// [currentTimeWindows] are the named time windows the Outcome(s) carry, by
 /// Outcome id, and [outcomeCount] how many Outcomes are being routed. A
@@ -40,6 +41,7 @@ Future<PersonPickerResult?> showWaitingForPicker(
   DateTime? currentFollowUpDate,
   Map<String, TimeWindow> currentTimeWindows = const {},
   int outcomeCount = 1,
+  bool followUpDatesDiffer = false,
 }) {
   return showPersonPicker(
     context,
@@ -52,6 +54,7 @@ Future<PersonPickerResult?> showWaitingForPicker(
     replacesTimeWindowIds: {
       for (final entry in currentTimeWindows.entries) entry.key: entry.value.id,
     },
+    followUpDatesDiffer: followUpDatesDiffer,
   );
 }
 

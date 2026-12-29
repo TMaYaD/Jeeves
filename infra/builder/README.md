@@ -80,6 +80,13 @@ git -C "$(git rev-parse --show-toplevel)" archive --format=tar HEAD \
   | ssh <builder> "jeeves-build --timeout-minutes 45 -- 'flutter pub get && dart run build_runner build && JEEVES_TEST_CONCURRENCY=2 make -C .. test-all'"
 ```
 
+On a 2-CPU, 8 GB machine the test run takes about 15 minutes, against about 6
+on CI's 4 CPUs, and leaves more than 4 GB of memory free. That is the smallest
+machine it has been timed on, so treat it as the minimum. Plain `flutter test`
+takes about twice as long, because it compiles and starts every test file
+separately ([#1426](https://github.com/TMaYaD/Jeeves/pull/1426) has the
+measurements).
+
 The command's `TMPDIR` is a directory in RAM, removed when the call ends, so
 write anything you want to keep somewhere else.
 
