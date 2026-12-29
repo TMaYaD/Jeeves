@@ -76,8 +76,8 @@ const outcome = firstOutcome;
 
 /// The time budget of every on-device desktop test, Mac and Windows. These
 /// drive the real app at the pace of the operating system and a server, so the
-/// suite's 60 seconds (`dart_test.yaml`) does not fit them. It is one number for all of them: a test that outgrows it
-/// should do less work.
+/// suite's 60 seconds (`dart_test.yaml`) does not fit them. It is one number
+/// for all of them: a test that outgrows it should do less work.
 const Duration desktopTestBudget = Duration(minutes: 10);
 
 /// The one way to declare an on-device desktop test.
