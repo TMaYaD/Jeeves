@@ -4,7 +4,9 @@
 /// ops — from **both** of the device's Workspace clients, because a device is two
 /// Workspaces of one User and a wedged preferences queue is a wedged device. To
 /// that it adds what the device itself refused to sync, and, signed out, the
-/// sync folder's health in place of the Workspaces'.
+/// sync folder's health in place of the Workspaces'. A vault folder that
+/// cannot be opened is an error too: the vault runs only on a device with no
+/// enrolment, so that cannot hide the server's sync state.
 ///
 /// It reads nothing else, and that is the point. The storage engine it used to
 /// read a status stream from is gone (#591, #595); while that engine sat
@@ -31,6 +33,7 @@ import 'sync_health_detail_provider.dart' show outboxRefusalsProvider;
 import 'sync_lifecycle_provider.dart';
 import 'sync_stack_provider.dart';
 import 'user_constants.dart';
+import 'vault_sync_provider.dart';
 
 enum SyncStatus {
   localOnly,
@@ -167,6 +170,16 @@ SyncIndication folderSyncIndicationFor({
 /// while a signed-in device has not finished enrolling. Nothing is yielded until
 /// it is known whether folder sync is on.
 final syncStatusProvider = StreamProvider<SyncIndication>((ref) async* {
+  if (ref.watch(vaultNeedsAttentionProvider).value ?? false) {
+    final refusals = outboxRefusalHealthOf(
+        ref.watch(outboxRefusalsProvider).value ?? const []);
+    yield (
+      status: SyncStatus.error,
+      hasSomethingToReport: refusals.hasSomethingToReport,
+    );
+    return;
+  }
+
   final userId = ref.watch(currentUserIdProvider);
   if (userId == kLocalUserId) {
     // A signed-out device syncing through a folder reports on whether folder

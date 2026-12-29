@@ -643,7 +643,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ];
     }
     if (vaultOn) {
+      final needsAttention =
+          ref.watch(vaultNeedsAttentionProvider).value ?? false;
       return [
+        if (needsAttention && ref.watch(vaultFolderPickerAvailableProvider))
+          ListTile(
+            key: const Key('vault_folder_attention_tile'),
+            leading: const Icon(Icons.warning_amber_outlined,
+                color: Color(0xFFDC2626)),
+            title: const Text(
+              'Choose the folder again',
+              style: TextStyle(
+                fontWeight: FontWeight.w500,
+                color: Color(0xFFDC2626),
+              ),
+            ),
+            subtitle: const Text(
+              'Jeeves cannot open the folder. It may have been moved or '
+              'deleted, or its disk may not be connected.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+            ),
+            onTap: _vaultPickerPending
+                ? null
+                : () => _toggleVault(context, ref, vaultOn: false),
+          ),
         ListTile(
           key: const Key('vault_folder_tile'),
           leading: const Icon(Icons.folder_outlined, color: Color(0xFF2563EB)),
@@ -698,9 +721,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   /// Turn the vault on, or off.
   ///
-  /// Turning it on asks the person for a folder (the system picker on Android);
-  /// turning it off only stops this device syncing through it — the folder and
-  /// everything in it are left exactly where they are.
+  /// Turning it on asks the person for a folder; turning it off only stops
+  /// this device syncing through it — the folder and everything in it are left
+  /// exactly where they are.
   Future<void> _toggleVault(
     BuildContext context,
     WidgetRef ref, {
@@ -731,7 +754,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       VaultTurnOutcome.changed => null,
       VaultTurnOutcome.cancelled => null,
       VaultTurnOutcome.pickerFailed =>
-        'The folder picker could not be opened. Try again.',
+        'The folder could not be chosen. Try again.',
       VaultTurnOutcome.notPersisted =>
         'The folder setting could not be saved. Try again.',
     };

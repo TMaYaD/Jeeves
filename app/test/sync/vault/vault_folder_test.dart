@@ -66,6 +66,18 @@ void main() {
     expect(await folder.read('Outcomes/a.md'), 'b');
   });
 
+  test('with the root gone, listing and writing throw and do not create it',
+      () async {
+    await root.delete(recursive: true);
+    addTearDown(() => root.create());
+
+    await expectLater(folder.listMarkdownFiles('Outcomes'),
+        throwsA(isA<FileSystemException>()));
+    await expectLater(folder.writeAtomically('Outcomes/a.md', 'a'),
+        throwsA(isA<FileSystemException>()));
+    expect(await root.exists(), isFalse);
+  });
+
   test('a folder that is a link out of the vault is refused', () async {
     // A file syncer, or anything else with access to the folder, can leave a
     // link behind. Dart's file operations follow one, so a link out of the
