@@ -13,6 +13,7 @@ on:
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/linux-app-check.sh"
+      - "infra/ci/linux-notifications-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -44,6 +45,7 @@ on:
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/linux-app-check.sh"
+      - "infra/ci/linux-notifications-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -232,6 +234,7 @@ jobs:
             linux:
               - 'app/linux/**'
               - 'infra/ci/linux-app-check.sh'
+              - 'infra/ci/linux-notifications-check.sh'
               - 'app/integration_test/**'
               - 'app/pubspec.yaml'
               - 'app/pubspec.lock'
@@ -247,6 +250,10 @@ jobs:
               - 'app/lib/services/habit_notification_response.dart'
               - 'app/lib/services/ritual_notification_response_handler.dart'
               - 'app/lib/providers/notification_permission_provider.dart'
+              - 'app/lib/providers/mac_notification_permission_host.dart'
+              - 'app/lib/services/running_app_notification_schedule.dart'
+              - 'app/lib/services/linux_notification_client*.dart'
+              - 'app/lib/services/linux_shell.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
               - 'app/lib/services/calendar/calendar_source_io.dart'
@@ -882,3 +889,11 @@ jobs:
       - name: Open the app again, offline
         working-directory: app
         run: sg jeeves-offline -c 'dbus-run-session -- xvfb-run -a flutter test --no-pub integration_test/linux_relaunch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'
+
+      # Only now: installed earlier, dunst would answer in the checks above,
+      # which show the app with a session bus and no notification server.
+      - name: Install a notification server
+        run: sudo apt-get install -y dunst
+
+      - name: Start without a session bus, then show, click and withdraw notifications
+        run: ./infra/ci/linux-notifications-check.sh

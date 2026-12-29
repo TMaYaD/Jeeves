@@ -1,11 +1,10 @@
 // bundle: alone — sets the process's time zone, which nothing puts back.
 /// The app's startup on Linux, and every feature it must leave alone there
-/// (issue #1465).
+/// (issues #1465 and #1467).
 ///
 /// The notification plugin's platform channel is mocked underneath the real
-/// startup path: a call that reaches it is a feature that was not turned off.
-/// The plugin's own refusal to start without Linux settings is what stops the
-/// app before its first frame.
+/// startup path: a call that reaches it is one Jeeves makes itself on Linux,
+/// over D-Bus, here to a test server on a real bus.
 @TestOn('!browser')
 library;
 
@@ -13,6 +12,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/main.dart';
@@ -22,6 +22,7 @@ import 'package:jeeves/services/geofence_registrar.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/test_notification_server.dart';
 import '../test_helpers.dart';
 
 const MethodChannel _notificationsChannel =
@@ -35,16 +36,20 @@ void main() {
 
   late Directory directory;
   late List<MethodCall> pluginCalls;
+  late TestNotificationServer server;
 
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  setUp(() {
+  setUp(() async {
     configureSqliteForTests();
     directory = Directory.systemTemp.createTempSync('jeeves_linux_startup_');
     pluginCalls = [];
 
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    // What the plugin registers on a real Linux: shared code looks it up.
+    FlutterLocalNotificationsPlatform.instance =
+        LinuxFlutterLocalNotificationsPlugin();
 
     messenger.setMockMethodCallHandler(_notificationsChannel, (call) async {
       pluginCalls.add(call);
@@ -56,9 +61,15 @@ void main() {
         _pathProviderChannel, (call) async => directory.path);
 
     SharedPreferences.setMockInitialValues({});
+    // A bus of the test's own: never the session's.
+    server = await TestNotificationServer.start();
+    await NotificationService.instance
+        .configureLinux(busAddress: server.address);
   });
 
-  tearDown(() {
+  tearDown(() async {
+    await NotificationService.instance.configureLinux();
+    await server.close();
     debugDefaultTargetPlatformOverride = null;
     messenger.setMockMethodCallHandler(_notificationsChannel, null);
     messenger.setMockMethodCallHandler(_timezoneChannel, null);
@@ -77,23 +88,17 @@ void main() {
     expect(pluginCalls, isEmpty);
   });
 
-  test('Sprint, Break and Focus notifications are never sent', () async {
+  test('the ongoing Focus notification is never sent', () async {
+    await prepareStartup();
     final service = NotificationService.instance;
-    final endTime = DateTime.now().add(const Duration(minutes: 25));
 
     await service.showFocusNotification(
         title: 'Focus', body: 'Write the report');
     await service.cancelFocusNotification();
-    await service.scheduleSprintEndNotification(
-        endTime: endTime, taskTitle: 'Write the report');
-    await service.scheduleBreakEndNotification(
-        endTime: endTime, durationMinutes: 5);
-    await service.cancelBreakEndNotification();
-    await service.cancelSprintNotifications();
 
+    expect(server.notifications, isEmpty);
     expect(pluginCalls, isEmpty);
-    expect(await service.areNotificationsAllowed(), isFalse);
-    expect(await service.requestPermissions(), isFalse);
+    expect(await service.areNotificationsAllowed(), isTrue);
   });
 
   test('there is no location, address lookup, calendar or arrival', () {

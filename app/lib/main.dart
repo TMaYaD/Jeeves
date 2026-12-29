@@ -145,7 +145,12 @@ void _handleNotificationResponse(
   unawaited(handleNotificationResponse(
     response,
     service: NotificationService.instance,
-    navigate: appRouter.go,
+    // Only a press that opens a screen navigates, so Snooze, Skip and Check in
+    // leave the window where it is.
+    navigate: (route) {
+      appRouter.go(route);
+      unawaited(NotificationService.instance.bringAppToFront());
+    },
   ));
 }
 
