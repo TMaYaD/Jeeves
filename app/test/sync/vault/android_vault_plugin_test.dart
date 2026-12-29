@@ -249,6 +249,26 @@ void main() {
     expect(channel.pathsOf('restoreBackup'), isEmpty);
   });
 
+  test('a backup of a page the app took under another path is not restored',
+      () async {
+    final first = await device('a', outcomes: {_outcomeId: 'Call Sam'});
+    await attachAndroid(first);
+    final current = channel.file(_page).readAsStringSync();
+    // A syncer leaves only an older backup of it, somewhere else.
+    channel.file(_page).deleteSync();
+    channel.file('Outcomes/archive/call-sam.md.jeeves-bak')
+      ..parent.createSync()
+      ..writeAsStringSync(edited(current));
+    await first.close();
+
+    final again = await device('a');
+    await attachAndroid(again);
+
+    expect(await _title(again, _outcomeId), 'Call Sam');
+    expect(channel.file(_page).readAsStringSync(), contains('title: Call Sam'));
+    expect(channel.pathsOf('restoreBackup'), isEmpty);
+  });
+
   test('a backup that could not be restored is not written over', () async {
     await writePages({_outcomeId: 'Call Sam'});
     setAside();

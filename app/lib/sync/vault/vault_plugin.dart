@@ -374,7 +374,7 @@ class VaultPlugin implements SyncPlugin {
         await readPage(path);
       }
       for (final path in onlyBackedUp) {
-        if (await _restoreBackup(path, byId.containsKey)) {
+        if (await _restoreBackup(kind, path, byId.containsKey)) {
           paths.add(path);
           await readPage(path);
         }
@@ -506,10 +506,11 @@ class VaultPlugin implements SyncPlugin {
   ///
   /// A backup is the page as it was before a write, and reading it again would
   /// take an old hand edit for a new one. So it is left alone when this device
-  /// has already taken the page at [path] (the app has it, and writes it), and
-  /// when [isListed] says a page of the same id was read under another name.
-  Future<bool> _restoreBackup(
-      String path, bool Function(String id) isListed) async {
+  /// has already taken the page, at [path] or under another path (the app has
+  /// it, and writes it), and when [isListed] says a page of the same id was
+  /// read under another name.
+  Future<bool> _restoreBackup(VaultPageKind kind, String path,
+      bool Function(String id) isListed) async {
     if (await _baseOf(path) != null) return false;
     try {
       final folder = _folder as VaultPageBackups;
@@ -520,7 +521,7 @@ class VaultPlugin implements SyncPlugin {
         _unrestoredPaths.add(path);
         return false;
       }
-      if (isListed(id)) return false;
+      if (isListed(id) || await _hasBaseOfPage(kind, id)) return false;
       return await folder.restoreBackup(path);
     } on Object catch (error) {
       // The backup stays, and the rest of the folder is still read.
@@ -1465,6 +1466,21 @@ class VaultPlugin implements SyncPlugin {
       variables: [Variable<String>(path)],
     ).getSingleOrNull();
     return row?.read<String>('page_text');
+  }
+
+  /// Whether a base copy at any path of [kind] is of the page [id].
+  Future<bool> _hasBaseOfPage(VaultPageKind kind, String id) async {
+    final rows = await _sync.customSelect(
+      'SELECT page_text FROM vault_page_bases WHERE page_path LIKE ?',
+      variables: [Variable<String>('${kind.folder}/%')],
+    ).get();
+    return rows.any((row) {
+      try {
+        return parsePage(row.read<String>('page_text')).frontmatter['id'] == id;
+      } on PageParseException {
+        return false;
+      }
+    });
   }
 
   Future<void> _saveBase(String path, String text) => _sync.customStatement(
