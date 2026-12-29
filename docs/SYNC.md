@@ -16,13 +16,11 @@ What remains is one question per field: **two writes to the same field of the sa
 
 ## The tombstone invariant
 
-Deletion in `user_preferences` is modelled as a **tombstone** — a present row with `value = NULL` — never a physical row removal (`UserPreferencesDao.set(userId, key, null)`). The invariant is what makes the merge rules unambiguous:
+Deletion in `user_preferences` is modelled as a **tombstone** — a present row with `value = NULL` — never a physical row removal (`UserPreferencesDao.set(userId, key, null)`). Clearing a snooze key is authored as a tombstone op; any other key is cleared by writing NULL. The invariant is what makes the merge rules unambiguous:
 
 > A genuinely **absent** value can only mean "no device has ever written this key." A real cross-device **delete** arrives as a present tombstone, not an absence.
 
-So "absent → keep whatever is local" can never swallow a legitimate delete.
-
-The same shape holds at the entity level: the reducer tombstones an entity rather than forgetting it, so a rebuild of the domain read model from the log deletes a row it has to rather than silently resurrecting it (`sync/domain_rebuild.dart`).
+Entities likewise: the reducer tombstones rather than forgets, so a rebuild from the log deletes rows instead of resurrecting them (`sync/domain_rebuild.dart`).
 
 ## The strategy registry (executable contract)
 
@@ -150,9 +148,10 @@ refused it for good, or handed it back, so a killed process authors it next laun
 Refused or unreadable local changes are recorded before leaving the outbox.
 
 Rows that predate the host are seeded into merge state once per device, before any
-plugin attaches. Seeding inserts only fields merge state holds no value or clock
-for, each at the floor clock `Hlc(0, 0, <device node id>)`, so any real write beats
-a seeded value; it writes no domain row, tombstone or change.
+plugin attaches. Seeding inserts only fields merge state lacks, at the floor clock
+`Hlc(0, 0, <device node id>)`, which any real write beats; it writes no domain row
+or tombstone. Each launch seeds Captures without a `created_at` clock, queued for
+attached plugins.
 
 Each activation after the upload also sends this device's never-sent Captures: only
 fields without a real clock, stamped with creation time, so later edits and deletions

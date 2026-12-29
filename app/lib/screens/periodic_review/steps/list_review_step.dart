@@ -132,7 +132,8 @@ class ListReviewStep<T extends Todo> extends ConsumerWidget {
   /// parent, which keeps the count in the sitting's own state.
   ///
   /// Called only for a Keep — a destination is a move, and the routing
-  /// record already says so.
+  /// record already says so. A Keep after a move undoes it, so the parent
+  /// also drops that record (Waiting For chosen on the Next step excepted).
   final void Function(T todo) onKept;
 
   /// Advances the per-step cursor. Always called after a successful

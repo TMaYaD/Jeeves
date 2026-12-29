@@ -150,6 +150,33 @@ void main() {
     });
   });
 
+  group('NextStep — going back and choosing again (#1568)', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    testWidgets('Done, back, Someday reopens the Outcome', (tester) async {
+      await _insertNextActionTodo(db, id: 'na1');
+      final container = await _enterStep(tester, db);
+
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+      expect((await db.todoDao.getTodo('na1'))?.doneAt, isNotNull);
+
+      container.read(periodicReviewProvider.notifier).previousNext();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Someday'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      final row = await db.todoDao.getTodo('na1');
+      expect(row?.doneAt, isNull);
+      expect(row?.intent, 'maybe');
+    });
+  });
+
   group('NextStep — Re-clarify… sub-flow (#294)', () {
     late GtdDatabase db;
 

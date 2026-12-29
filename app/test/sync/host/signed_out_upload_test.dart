@@ -287,34 +287,142 @@ void main() {
         '"2026-01-01T18:00:00.000Z"');
   });
 
-  test('a carry over a cleared snooze leaves the account snooze alone and '
-      'authors nothing', () async {
+  group('a snooze cleared signed out and carried across the user switch', () {
     const key = 'planning_notification_snoozed_until';
+    const at18 = '"2027-06-01T18:00:00.000Z"';
+    const at20 = '"2027-06-01T20:00:00.000Z"';
+
+    Future<void> write(StackPhone phone, String userId, String? value) async {
+      clock.advance(1000);
+      await phone.domain.userPreferencesDao.set(userId, key, value,
+          updatedAt: clock.asDateTime.toIso8601String());
+    }
+
+    Future<void> carry(StackPhone phone, String userId) async {
+      clock.advance(1000);
+      await phone.domain.userPreferencesDao.carryNewestPreferencesInto(userId);
+    }
+
+    Future<String?> read(StackPhone phone, [String userId = _userId]) =>
+        phone.domain.userPreferencesDao.get(userId, key);
+
+    Future<void> push(StackPhone phone) async =>
+        (await phone.preferencesClient).flushOutbox();
+
+    Future<StackPhone> secondDevice() async {
+      final witness = await phoneNamed('B');
+      await witness.enrolWithPassphrase(_passphrase);
+      expect(await witness.activate(), SyncActivation.active);
+      return witness;
+    }
+
+    /// Account A holds a synced snooze to 18:00, signs out, and the signed-out
+    /// copy is cleared.
+    Future<StackPhone> clearedCopy() async {
+      final phone = await phoneNamed('A');
+      await phone.enrolAsFirstDevice(passphrase: _passphrase);
+      expect(await phone.activate(), SyncActivation.active);
+      await write(phone, _userId, at18);
+      await push(phone);
+      await phone.lifecycle!.deactivate();
+      phone.lifecycle = null;
+      await write(phone, 'local', null);
+      return phone;
+    }
+
+    test('reaches the account and a second device, and stays cleared',
+        () async {
+      final phone = await clearedCopy();
+      await carry(phone, 'local');
+      await carry(phone, _userId);
+      expect(await phone.activate(), SyncActivation.active);
+      await push(phone);
+
+      final witness = await secondDevice();
+      expect(await read(phone), isNull);
+      expect(await read(witness), isNull);
+
+      final opsAfterFirst = server.storedOps.length;
+      for (var round = 0; round < 2; round++) {
+        await carry(phone, 'local');
+        await carry(phone, _userId);
+      }
+      await push(phone);
+      await (await witness.preferencesClient).pull();
+
+      expect(await read(phone), isNull);
+      expect(await read(phone, 'local'), isNull);
+      expect(await read(witness), isNull);
+      expect(server.storedOps.length, opsAfterFirst);
+    });
+
+    test('leaves a snooze a second device set after the clear', () async {
+      final phone = await clearedCopy();
+      final witness = await secondDevice();
+      await write(witness, _userId, at20);
+      await push(witness);
+
+      await carry(phone, 'local');
+      await carry(phone, _userId);
+      expect(await phone.activate(), SyncActivation.active);
+      await push(phone);
+      await (await witness.preferencesClient).pull();
+      await (await phone.preferencesClient).pull();
+
+      expect(await read(phone), at20);
+      expect(await read(witness), at20);
+    });
+  });
+
+  /// A signed-out phone whose account snooze was set while enrolled and then
+  /// cleared, on the account's own row, after signing out.
+  Future<StackPhone> clearedSignedOutPhone(String key) async {
     final phone = await phoneNamed('A');
     await phone.enrolAsFirstDevice(passphrase: _passphrase);
     expect(await phone.activate(), SyncActivation.active);
     clock.advance(1000);
-    await phone.domain.userPreferencesDao.set(_userId, key,
-        '"2026-01-01T18:00:00.000Z"', updatedAt: '2026-01-01T09:00:00.000Z');
-    final preferences = await phone.preferencesClient;
-    await preferences.flushOutbox();
+    await phone.domain.userPreferencesDao
+        .set(_userId, key, '"2027-06-01T18:00:00.000Z"');
+    await (await phone.preferencesClient).flushOutbox();
     await phone.lifecycle!.deactivate();
     phone.lifecycle = null;
     clock.advance(1000);
-    await phone.domain.userPreferencesDao.set('local', key, null,
-        updatedAt: '2026-01-01T10:00:00.000Z');
-    final storedBefore = server.storedOps.length;
+    await phone.domain.userPreferencesDao.set(_userId, key, null);
+    return phone;
+  }
 
-    await phone.domain.userPreferencesDao.carryNewestPreferencesInto(_userId);
-    expect(await phone.domain.userPreferencesDao.get(_userId, key),
-        '"2026-01-01T18:00:00.000Z"');
+  test('a snooze cleared while signed out reaches another device', () async {
+    const key = 'planning_notification_snoozed_until';
+    final phone = await clearedSignedOutPhone(key);
+    final preferences = await phone.preferencesClient;
+
     expect(await phone.activate(), SyncActivation.active);
-    await flush(phone);
     await preferences.flushOutbox();
+    expect(await phone.domain.userPreferencesDao.get(_userId, key), isNull);
 
-    expect(await phone.domain.userPreferencesDao.get(_userId, key),
-        '"2026-01-01T18:00:00.000Z"');
-    expect(server.storedOps.length, storedBefore);
+    final witness = await phoneNamed('B');
+    await witness.enrolWithPassphrase(_passphrase);
+    expect(await witness.activate(), SyncActivation.active);
+    expect(await witness.domain.userPreferencesDao.get(_userId, key), isNull);
+
+    final opsAfterFirst = server.storedOps.length;
+    await phone.lifecycle!.deactivate();
+    phone.lifecycle = null;
+    expect(await phone.activate(), SyncActivation.active);
+    await preferences.flushOutbox();
+    expect(server.storedOps.length, opsAfterFirst);
+  });
+
+  test('a snooze cleared while signed out survives a rebuild from the op log',
+      () async {
+    const key = 'planning_notification_snoozed_until';
+    final phone = await clearedSignedOutPhone(key);
+    final preferences = await phone.preferencesClient;
+
+    final affected = await preferences.rebuildFromOpLog();
+    await phone.host!.projector.project(affected);
+
+    expect(await phone.domain.userPreferencesDao.get(_userId, key), isNull);
   });
 
   test('a second activation authors nothing further', () async {

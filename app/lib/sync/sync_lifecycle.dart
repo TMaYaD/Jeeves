@@ -78,6 +78,7 @@ import '../database/gtd_database.dart';
 import 'collection_codecs.dart' show vaultOnlyCollections;
 import 'domain_op_capture.dart';
 import 'host/change.dart';
+import 'host/hosted_capture.dart' show readClockIdentity;
 import 'host/sync_host_service.dart';
 import 'enrolment_state.dart';
 import 'ids.dart';
@@ -555,6 +556,11 @@ class SyncLifecycle {
       preferencesClient: preferencesClient,
       readReducedCollection: readReduced,
       readDeviceStampedEntityIds: _host?.entityIdsStampedByDevice,
+      readEffectiveTombstone: _host == null
+          ? null
+          : (collection, entityId) async =>
+              (await _host.mergedEntity(collection, entityId)).tombstone,
+      deviceNodeId: (await readClockIdentity(_domain)).deviceNodeId,
       isCancelled: deactivated,
     );
     final everyRemovalTaken = await _uploadRemovalsSinceEnrolment(
@@ -599,7 +605,7 @@ class SyncLifecycle {
   }
 
   /// What the device wrote while nobody was signed in, after [afterUtcMs]. With
-  /// [removalsOnly], only what it deleted.
+  /// [removalsOnly], only what it deleted, with the fields that identify the row.
   ///
   /// A preference is uploaded only when it is the account's own: its key derives
   /// to the entity id the account's preferences Workspace holds. A setting
@@ -628,6 +634,12 @@ class SyncLifecycle {
             Change(
               collection: change.collection,
               entityId: change.entityId,
+              // The fields at the removal's own clock travel inside it.
+              fields: {
+                for (final field in change.fields.entries)
+                  if (field.value.hlc == change.tombstone)
+                    field.key: field.value,
+              },
               tombstone: change.tombstone,
             ),
       ];

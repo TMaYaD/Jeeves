@@ -18,6 +18,7 @@ import 'package:jeeves/models/follow_up_change.dart';
 import 'package:jeeves/models/action_draft.dart';
 import 'package:jeeves/models/outcome_priority.dart';
 import 'package:jeeves/models/time_choice.dart';
+import 'package:jeeves/models/shown_follow_up.dart';
 import 'package:jeeves/models/sublist_choice.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -90,8 +91,10 @@ class _FailingClarificationService extends DaoClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
+    bool refuseIfDone = false,
   }) =>
       Future<bool>.error(StateError('write failed'));
 
@@ -691,6 +694,63 @@ void main() {
       expect(row?.intent, 'next');
       expect(row?.doneAt, isNull);
     });
+
+    /// Taps Keep on a card reviewing [list] after [earlier] was chosen and the
+    /// Outcome left as [now], and returns the stored row.
+    Future<Todo> keepAfter(
+      WidgetTester tester, {
+      required String list,
+      required ProcessAction earlier,
+      required RoutingKind now,
+    }) async {
+      final db = _openInMemory();
+      addTearDown(db.close);
+      final snapshot = await _insertTodo(db, id: 'k2', intent: list);
+      await db.todoDao.applyRouting('k2', to: now);
+
+      await tester.pumpWidget(_harness(
+        db,
+        todo: snapshot,
+        include: const {ProcessAction.keep},
+        lastAction: earlier,
+      ));
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      return (await db.todoDao.getTodo('k2'))!;
+    }
+
+    testWidgets('returns a trashed Outcome to Someday/Maybe', (tester) async {
+      final row = await keepAfter(tester,
+          list: 'maybe',
+          earlier: ProcessAction.trash,
+          now: RoutingKind.trash);
+
+      expect(row.intent, 'maybe');
+    });
+
+    testWidgets('returns an Outcome moved to Next to Someday/Maybe',
+        (tester) async {
+      final row = await keepAfter(tester,
+          list: 'maybe',
+          earlier: ProcessAction.next,
+          now: RoutingKind.nextAction);
+
+      expect(row.intent, 'maybe');
+    });
+
+    testWidgets('only stamps a Next Outcome after Waiting For',
+        (tester) async {
+      // Waiting For leaves the Outcome on Next, so there is nothing to undo:
+      // a Trash made elsewhere since then stands.
+      final row = await keepAfter(tester,
+          list: 'next',
+          earlier: ProcessAction.waitingFor,
+          now: RoutingKind.trash);
+
+      expect(row.intent, 'trash');
+    });
   });
 
   group('ProcessToHandlers — cleanup behavior (doneAt)', () {
@@ -1022,6 +1082,119 @@ void main() {
 
       await drainRealAsync(tester);
       expect((await db.actionDao.getCurrentAction('f5'))!.timeContext, isNull);
+    });
+
+    const outcomeChanged = 'This Outcome changed while you were choosing, '
+        'so nothing was saved. Please choose again.';
+
+    DateTime dayFromNow(int days) {
+      final now = DateTime.now();
+      return DateTime(now.year, now.month, now.day + days);
+    }
+
+    Future<DateTime?> currentFollowUp(String outcomeId) async =>
+        TimeContext.tryParse(
+          (await db.actionDao.getCurrentAction(outcomeId))!.timeContext,
+        )?.fromDate;
+
+    /// Opens the sheet on an Outcome whose current Action is dated 10 days
+    /// ahead, with Alice ticked. Returns how often `onAfterRoute` has fired.
+    Future<int Function()> openSheetOnDatedAction(
+        WidgetTester tester, String id) async {
+      final todo = await _insertTodo(db, id: id);
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await seedCurrentAction(db,
+          outcomeId: id, text: 'Chase', userId: _userId);
+      await db.actionDao.setTimeContext(
+          'action-$id', TimeContext.create(fromDate: dayFromNow(10)));
+      var afterCount = 0;
+      await tester.pumpWidget(_harness(db,
+          todo: todo,
+          personTags: [_personTag('alice', 'Alice')],
+          onAfterRoute: (_) async => afterCount++));
+      await openPickerAndSelectAlice(tester);
+      expect(find.byKey(const Key('follow-up-clear')), findsOneWidget);
+      return () => afterCount;
+    }
+
+    /// What sync can do under an open sheet: another Action becomes current,
+    /// carrying a date the user never saw.
+    Future<void> replaceCurrentAction(String id) async {
+      await db.actionDao.supersedeCurrentAction(id,
+          newActionText: 'Chase again');
+      await db.actionDao.setTimeContext(
+          (await db.actionDao.getCurrentAction(id))!.id,
+          TimeContext.create(fromDate: dayFromNow(20)));
+    }
+
+    Future<void> clearDate(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('follow-up-clear')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+    }
+
+    /// The removal was refused: the user is told why, and nothing moved.
+    Future<void> expectRefused(String id, Todo before) async {
+      expect(find.text(outcomeChanged), findsOneWidget);
+      expect(find.text('Operation failed. Please try again.'), findsNothing);
+      final after = (await db.todoDao.getTodo(id))!;
+      expect(after.intent, before.intent);
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo(id), isEmpty);
+      expect(await currentFollowUp(id), dayFromNow(20));
+    }
+
+    testWidgets('clearing a date whose Action was replaced writes nothing and '
+        'says the Outcome changed', (tester) async {
+      final afterCount = await openSheetOnDatedAction(tester, 'f6');
+      await replaceCurrentAction('f6');
+      final before = (await db.todoDao.getTodo('f6'))!;
+
+      await clearDate(tester);
+      await confirm(tester);
+
+      await expectRefused('f6', before);
+      expect(afterCount(), 0);
+    });
+
+    testWidgets('clearing a date that moved while the sheet was open writes '
+        'nothing and says the Outcome changed', (tester) async {
+      final afterCount = await openSheetOnDatedAction(tester, 'f7');
+      await db.actionDao.setTimeContext(
+          'action-f7', TimeContext.create(fromDate: dayFromNow(20)));
+      final before = (await db.todoDao.getTodo('f7'))!;
+
+      await clearDate(tester);
+      await confirm(tester);
+
+      await expectRefused('f7', before);
+      expect(afterCount(), 0);
+    });
+
+    testWidgets('setting a date lands on the Action that replaced the one the '
+        'sheet showed', (tester) async {
+      final afterCount = await openSheetOnDatedAction(tester, 'f8');
+      await replaceCurrentAction('f8');
+
+      await clearDate(tester);
+      await tester.tap(find.byKey(const Key('follow-up-from')));
+      await tester.pumpAndSettle();
+      // The row is empty, so the date picker opens on today; OK keeps it.
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await confirm(tester);
+
+      expect(find.text(outcomeChanged), findsNothing);
+      expect(afterCount(), 1);
+      expect(await db.todoDao.getPersonTagIdsForTodo('f8'), {'alice'});
+      expect((await db.actionDao.getCurrentAction('f8'))!.actionText,
+          'Chase again');
+      expect(await currentFollowUp('f8'), dayFromNow(0));
     });
   });
 
@@ -2693,6 +2866,201 @@ void main() {
 
       await openDialog(tester);
       expect(find.byKey(const Key('next_action_promote_p1')), findsNothing);
+    });
+  });
+
+  group('ProcessToHandlers — a completion the bar never showed (#1568)', () {
+    const alreadyDone = 'This Outcome is already done, so it was not moved. '
+        'To reopen it, use Restore.';
+
+    late GtdDatabase db;
+    late List<ProcessAction> fired;
+
+    setUp(() {
+      db = _openInMemory();
+      fired = [];
+    });
+    tearDown(() async => db.close());
+
+    Widget bar(
+      Todo todo, {
+      Set<ProcessAction> include = const {},
+      Set<ProcessAction> except = const {},
+      ProcessAction? lastAction,
+    }) =>
+        _harness(
+          db,
+          todo: todo,
+          include: include,
+          except: except,
+          lastAction: lastAction,
+          personTags: [_personTag('alice', 'Alice')],
+          onAfterRoute: (action) async => fired.add(action),
+        );
+
+    /// The completion, as a sync pull would land it under the open bar.
+    Future<String> complete(WidgetTester tester, String id) async {
+      final doneAt = await tester.runAsync(() async {
+        await db.todoDao.markDone(id);
+        return (await db.todoDao.getTodo(id))!.doneAt!;
+      });
+      return doneAt!;
+    }
+
+    Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> expectKept(
+      String id, {
+      required String doneAt,
+      String intent = 'maybe',
+    }) async {
+      final row = (await db.todoDao.getTodo(id))!;
+      expect(row.doneAt, doneAt);
+      expect(row.intent, intent);
+      expect(find.text(alreadyDone), findsOneWidget);
+      expect(fired, isEmpty);
+    }
+
+    testWidgets('Someday is refused', (tester) async {
+      final todo = await _insertTodo(db, id: 'k1');
+      await tester.pumpWidget(bar(todo));
+      final doneAt = await complete(tester, 'k1');
+
+      await tapAndSettle(tester, find.text('Someday'));
+
+      await expectKept('k1', doneAt: doneAt, intent: 'next');
+    });
+
+    testWidgets('Next is refused when it lands while the dialog is open',
+        (tester) async {
+      final todo = await _insertTodo(db, id: 'k2', intent: 'maybe');
+      await tester.pumpWidget(bar(todo));
+      await tapAndSettle(tester, find.text('Next Action'));
+      final doneAt = await complete(tester, 'k2');
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(NextActionDialog),
+          matching: find.byType(TextField),
+        ),
+        'Draft the outline',
+      );
+      await tester.pump();
+      await tapAndSettle(tester, find.widgetWithText(FilledButton, 'Save'));
+
+      expect(await db.actionDao.getCurrentAction('k2'), isNull);
+      await expectKept('k2', doneAt: doneAt);
+    });
+
+    testWidgets('Waiting For is refused', (tester) async {
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      final todo = await _insertTodo(db, id: 'k3', intent: 'maybe');
+      await tester.pumpWidget(bar(todo));
+      await tapAndSettle(tester, find.text('Waiting For'));
+      final doneAt = await complete(tester, 'k3');
+
+      await tapAndSettle(tester, find.text('Alice'));
+      await tapAndSettle(tester, find.widgetWithText(FilledButton, 'Done'));
+
+      expect(await db.todoDao.getPersonTagIdsForTodo('k3'), isEmpty);
+      await expectKept('k3', doneAt: doneAt);
+    });
+
+    testWidgets('promoting a planned Action is refused', (tester) async {
+      final todo = await _insertTodo(db, id: 'k4', intent: 'maybe');
+      await seedPlannedAction(db,
+          outcomeId: 'k4',
+          text: 'Step one',
+          userId: _userId,
+          id: 'p1',
+          position: 0);
+      await tester.pumpWidget(bar(todo));
+      await tapAndSettle(tester, find.text('Next Action'));
+      final doneAt = await complete(tester, 'k4');
+
+      await tapAndSettle(tester, find.text('Step one'));
+
+      expect(await db.actionDao.getCurrentAction('k4'), isNull);
+      expect((await db.actionDao.getPlannedActions('k4')).map((a) => a.id),
+          ['p1']);
+      await expectKept('k4', doneAt: doneAt);
+    });
+
+    testWidgets('a timed Defer is refused', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      addTearDown(() async => tester.binding.setSurfaceSize(null));
+      final todo = await _insertTodo(db, id: 'k5', intent: 'maybe');
+      await tester.pumpWidget(_harness(
+        db,
+        todo: todo,
+        include: const {ProcessAction.deferUntilTime},
+        labels: const {ProcessAction.someday: 'Defer'},
+        onAfterRoute: (action) async => fired.add(action),
+      ));
+      await tapAndSettle(tester, find.text('Defer'));
+      await tapAndSettle(
+          tester, find.byKey(const Key('defer_chooser_time_context')));
+      final doneAt = await complete(tester, 'k5');
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(NextActionDialog),
+          matching: find.byType(TextField),
+        ),
+        'Draft the outline',
+      );
+      await tester.pump();
+      await tapAndSettle(tester, find.widgetWithText(FilledButton, 'Save'));
+      await tapAndSettle(
+          tester, find.byKey(const Key('time_context_day_4')));
+      await tapAndSettle(tester, find.byKey(const Key('time_context_save')));
+
+      expect(await db.actionDao.getCurrentAction('k5'), isNull);
+      await expectKept('k5', doneAt: doneAt);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => pumpEventQueue());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
+
+    testWidgets('a live update to the bar does not count as having seen it',
+        (tester) async {
+      final todo = await _insertTodo(db, id: 'k6');
+      await tester.pumpWidget(bar(todo));
+      final doneAt = await complete(tester, 'k6');
+      final fresh =
+          await tester.runAsync(() => db.todoDao.getTodo('k6')) as Todo;
+      await tester.pumpWidget(bar(fresh));
+      await tester.pumpAndSettle();
+
+      await tapAndSettle(tester, find.text('Someday'));
+
+      await expectKept('k6', doneAt: doneAt, intent: 'next');
+    });
+
+    testWidgets('the user who marked it Done from this card can reopen it',
+        (tester) async {
+      // A review walks a snapshot, so after Done and Back the copy of the
+      // Outcome still says it is not done.
+      final todo = await _insertTodo(db, id: 'k7', intent: 'maybe');
+      await complete(tester, 'k7');
+      await tester.pumpWidget(bar(
+        todo,
+        lastAction: ProcessAction.done,
+        except: const {ProcessAction.nextActionDialog},
+      ));
+
+      await tapAndSettle(tester, find.text('Next Action'));
+
+      final row = (await db.todoDao.getTodo('k7'))!;
+      expect(row.doneAt, isNull);
+      expect(row.intent, 'next');
+      expect(find.text(alreadyDone), findsNothing);
     });
   });
 }

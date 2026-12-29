@@ -214,6 +214,30 @@ void main() {
     expect(find.text('Outcome o3'), findsOneWidget);
   });
 
+  testWidgets('an Outcome completed while the Status sheet is open stays Done '
+      '(#1568)', (tester) async {
+    await pumpApp(tester);
+    // Two selected: with one, the bar closes when it completes and nothing
+    // would be written either way.
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+
+    await _real(tester, () => db.todoDao.markDone('o1'));
+    await _settle(tester);
+    final completed = await row(tester, 'o1');
+    await tester.tap(find.text('Someday'));
+    await _settle(tester);
+
+    final o1 = await row(tester, 'o1');
+    expect(o1.doneAt, completed.doneAt);
+    expect(o1.intent, completed.intent);
+    expect((await row(tester, 'o2')).intent, 'maybe');
+  });
+
   testWidgets('bulk Waiting For asks who the Outcome waits on, and offers '
       'a follow-up date', (tester) async {
     await pumpApp(tester);
@@ -453,6 +477,34 @@ void main() {
     await _settle(tester);
     expect(await tagIdsOf(tester, 'o1'), isEmpty);
     expect(await tagIdsOf(tester, 'o2'), isEmpty);
+    expect(homeChipSelected(), isFalse);
+  });
+
+  testWidgets(
+      'a Label stays applied when a selected Outcome is deleted under the open '
+      'sheet', (tester) async {
+    await db.tagDao.assignTag('o1', 'home', 'local');
+    await db.tagDao.assignTag('o2', 'home', 'local');
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    await tester.tap(find.text('Labels'));
+    await _settle(tester);
+
+    bool homeChipSelected() => tester.widget<TagText>(_homeChipInCloud).selected;
+    expect(homeChipSelected(), isTrue);
+
+    // Sync removes one of the selected Outcomes underneath the open sheet.
+    await _real(tester, () => db.todoDao.deleteOutcome('o2'));
+    await _settle(tester);
+    expect(homeChipSelected(), isTrue);
+
+    // The tap reaches the remove path for the surviving Outcome.
+    await tester.tap(_homeChipInCloud);
+    await _settle(tester);
+    expect(await tagIdsOf(tester, 'o1'), isEmpty);
     expect(homeChipSelected(), isFalse);
   });
 

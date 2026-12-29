@@ -18,6 +18,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
+import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/periodic_review/periodic_review_screen.dart';
 import 'package:jeeves/screens/periodic_review/steps/summary_step.dart';
 
@@ -26,6 +27,9 @@ import '../../test_helpers.dart';
 import '../../helpers/clarify_card.dart' show pinAllOnOneScreen;
 
 const _userId = 'local';
+
+/// The Person the Waiting For picker offers.
+const _personId = 'p-trixy';
 
 void main() {
   setUpAll(configureSqliteForTests);
@@ -47,6 +51,15 @@ void main() {
         ...pinAllOnOneScreen,
         databaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
+        // A single-value stream: the picker would otherwise subscribe to a
+        // live Drift watch, which hangs a widget test (docs/TESTING.md).
+        personTagsProvider.overrideWith((ref) => Stream.value(const [
+              Tag(
+                  id: _personId,
+                  name: 'Trixy',
+                  type: 'person',
+                  userId: _userId),
+            ])),
       ],
     );
     await container.read(syncedPreferencesProvider.future);
@@ -228,14 +241,14 @@ void main() {
     expect(rowValue(tester, 'review_summary_next'), '3 kept · 2 moved · 1 skipped');
   });
 
-  testWidgets('an Outcome moved and then kept counts once, as moved',
+  testWidgets('an Outcome moved and then kept is back on Next and counts as kept',
       (tester) async {
     await seedOutcomes(1);
     await mount(tester);
     await startReview(tester);
     await reachNextStep(tester);
 
-    // Move it, go back, and keep it: the move stands.
+    // Move it, go back, and keep it: the move is undone.
     await tapText(tester, 'Someday');
     await tapKey(tester, const Key('periodic_review_back'));
     await tapText(tester, 'Still relevant');
@@ -243,7 +256,79 @@ void main() {
     await tapKey(tester, const Key('periodic_review_next_step'));
     await tapKey(tester, const Key('periodic_review_next_step'));
 
+    expect(rowValue(tester, 'review_summary_next'), '1 kept');
+    expect((await db.todoDao.getTodo('outcome-0'))?.intent, 'next');
+  });
+
+  testWidgets('an Outcome kept and then moved counts as moved',
+      (tester) async {
+    await seedOutcomes(1);
+    await mount(tester);
+    await startReview(tester);
+    await reachNextStep(tester);
+
+    await tapText(tester, 'Still relevant');
+    await tapKey(tester, const Key('periodic_review_back'));
+    await tapText(tester, 'Someday');
+
+    await tapKey(tester, const Key('periodic_review_next_step'));
+    await tapKey(tester, const Key('periodic_review_next_step'));
+
     expect(rowValue(tester, 'review_summary_next'), '1 moved');
+  });
+
+  testWidgets('an Outcome kept, moved and kept again counts as kept',
+      (tester) async {
+    await seedOutcomes(1);
+    await mount(tester);
+    await startReview(tester);
+    await reachNextStep(tester);
+
+    await tapText(tester, 'Still relevant');
+    await tapKey(tester, const Key('periodic_review_back'));
+    await tapText(tester, 'Someday');
+    await tapKey(tester, const Key('periodic_review_back'));
+    await tapText(tester, 'Still relevant');
+
+    await tapKey(tester, const Key('periodic_review_next_step'));
+    await tapKey(tester, const Key('periodic_review_next_step'));
+
+    expect(rowValue(tester, 'review_summary_next'), '1 kept');
+  });
+
+  testWidgets('Waiting For on Next, then kept, stays counted as moved',
+      (tester) async {
+    // Waiting For adds a Person, which Keep does not take off again: the
+    // Outcome is on Waiting For, not Next.
+    await db.into(db.tags).insert(const TagsCompanion(
+          id: Value(_personId),
+          name: Value('Trixy'),
+          type: Value('person'),
+          userId: Value(_userId),
+        ));
+    await seedOutcomes(1);
+    await mount(tester);
+    await startReview(tester);
+    await reachNextStep(tester);
+
+    await tapText(tester, 'Waiting For');
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Trixy'));
+    await tester.pumpAndSettle();
+    // The card's Done button has the same label; the picker's confirm is the
+    // FilledButton.
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await pumpEventQueue();
+    });
+    await settleWithRealAsync(tester);
+    await tapKey(tester, const Key('periodic_review_back'));
+    await tapText(tester, 'Still relevant');
+
+    await tapKey(tester, const Key('periodic_review_next_step'));
+    await tapKey(tester, const Key('periodic_review_next_step'));
+
+    expect(rowValue(tester, 'review_summary_next'), '1 moved');
+    expect(await db.todoDao.getPersonTagIdsForTodo('outcome-0'), {_personId});
   });
 
   testWidgets('a session holding Bypassed Outcomes has a row for them',

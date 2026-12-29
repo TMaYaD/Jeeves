@@ -1,5 +1,6 @@
-/// Turning folder sync off while the plugin is still starting: nothing is written
-/// to the folder, nothing is read from it, and the cut-short start reports no error.
+/// Turning folder sync off before its plugin exists or while it is still
+/// starting: nothing is written to the folder, nothing is read from it, and the
+/// cut-short start reports no error.
 ///
 /// Two real devices — both stores, real DAOs, real host — sharing one real
 /// temporary directory. Device B's start is held at an eligibility answer, or at
@@ -11,6 +12,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/folder/folder_metadata.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
@@ -207,6 +209,108 @@ void main() {
 
       expect(await controller.activeBinding(), isNull);
       expect(await b.host.cursorOf(opLogFolderPluginId), isNull);
+      rig.expectNothingWrittenOrRead();
+      await rig.expectAOutcomeNotTakenIn();
+    });
+
+    test(
+        'turning off while the launch resume is still checking eligibility starts no plugin, '
+        'and a later Turn On works', () async {
+      final rig = await _setUp();
+      final b = rig.b;
+      final gate = _gate();
+      var eligibilityCalls = 0;
+      // Call 0 is resume()'s own check, asked before any plugin exists: hold it.
+      Future<bool> gatedEligible() async {
+        if (eligibilityCalls++ == 0) {
+          gate.reached.complete();
+          await gate.release.future;
+        }
+        return true;
+      }
+
+      final controller = FolderSyncController(
+        host: b.host,
+        database: b.device.sync,
+        keyStore: b.keyStore,
+        openFolder: (_) => b.files,
+        isEligible: gatedEligible,
+        nowMs: () => b.device.wall.nowMs,
+      );
+
+      final resuming = controller.resume();
+      await gate.reached.future;
+      final turningOff = controller.turnOff();
+      gate.release.complete();
+      await expectLater(resuming, completes);
+      await turningOff;
+
+      expect(await controller.activeBinding(), isNull);
+      expect(await b.host.cursorOf(opLogFolderPluginId), isNull);
+      expect(controller.runState, FolderSyncRunState.notRunning);
+      rig.expectNothingWrittenOrRead();
+      await rig.expectAOutcomeNotTakenIn();
+
+      addTearDown(() => b.host.detach(opLogFolderPluginId));
+      await controller.turnOn(
+        location: 'test',
+        deviceLabel: 'b',
+        acknowledgedUnencrypted: true,
+      );
+
+      expect(controller.runState, FolderSyncRunState.running);
+      expect(snapshotOps(rig.directory, member: b.memberId).keys.toSet(),
+          isNot(rig.before.keys.toSet()));
+      expect(await _todoIds(b.device), contains(_outcomeA));
+    });
+
+    test(
+        'turning off while a retry is still checking eligibility starts no plugin '
+        'and reports no error', () async {
+      final rig = await _setUp();
+      final b = rig.b;
+      final gate = _gate();
+      var eligibilityCalls = 0;
+      // Call 0 belongs to the resume that fails; call 1 is the retry's: hold it.
+      Future<bool> gatedEligible() async {
+        if (eligibilityCalls++ == 1) {
+          gate.reached.complete();
+          await gate.release.future;
+        }
+        return true;
+      }
+
+      var folderUsable = false;
+      final controller = FolderSyncController(
+        host: b.host,
+        database: b.device.sync,
+        keyStore: b.keyStore,
+        openFolder: (_) =>
+            folderUsable ? b.files : throw const FileSystemException('not mounted'),
+        isEligible: gatedEligible,
+        nowMs: () => b.device.wall.nowMs,
+      );
+      // The failed attach is what makes a retry owed.
+      await expectLater(controller.resume(), throwsA(isA<FileSystemException>()));
+      folderUsable = true;
+
+      // The retry swallows errors, so its log is the only sign of one.
+      final log = <String>[];
+      final originalDebugPrint = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) => log.add(message ?? '');
+      addTearDown(() => debugPrint = originalDebugPrint);
+
+      final retrying = controller.retryAttachIfNeeded();
+      await gate.reached.future;
+      final turningOff = controller.turnOff();
+      gate.release.complete();
+      await retrying;
+      await turningOff;
+
+      expect(log, isNot(contains(contains('attaching again failed'))));
+      expect(await controller.activeBinding(), isNull);
+      expect(await b.host.cursorOf(opLogFolderPluginId), isNull);
+      expect(controller.runState, FolderSyncRunState.notRunning);
       rig.expectNothingWrittenOrRead();
       await rig.expectAOutcomeNotTakenIn();
     });

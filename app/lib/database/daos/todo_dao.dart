@@ -1836,6 +1836,12 @@ AND ${nextPersonArmSql('todos')}''';
   /// Action no longer carries the date the row offered
   /// ([StaleFollowUpDateException]). Clearing a date therefore never takes off
   /// a date the user never saw. It is ignored for a date being set.
+  ///
+  /// [refuseIfDone] suspends the "Cleanup rule" above: a route to `nextAction`,
+  /// `waitingFor` or `maybe` on a stored Outcome that is done throws
+  /// [OutcomeAlreadyDoneException] and writes nothing. A caller sets it for a
+  /// move chosen from a picker that never showed the completion, and leaves it
+  /// unset for a Restore.
   Future<bool> applyRouting(
     String todoId, {
     required RoutingKind to,
@@ -1849,9 +1855,17 @@ AND ${nextPersonArmSql('todos')}''';
     FollowUpChange? followUp,
     ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
+    bool reopenActionClosedByDone = false,
     String? userId,
     DateTime? now,
+    bool refuseIfDone = false,
   }) async {
+    if (reopenActionClosedByDone &&
+        to != RoutingKind.nextAction &&
+        to != RoutingKind.maybe) {
+      throw ArgumentError.value(to, 'to',
+          'reopenActionClosedByDone is only valid for nextAction / maybe');
+    }
     if (followUp != null && to != RoutingKind.waitingFor) {
       throw ArgumentError.value(
           to, 'to', 'followUp is only valid for waitingFor');
@@ -1924,6 +1938,13 @@ AND ${nextPersonArmSql('todos')}''';
       // else the route carried: there is no write left to refuse. So its
       // presence is settled before anything the route carries is judged.
       if (!await _todoRowExists(todoId)) return false;
+      // Read inside the route's transaction, so a completion cannot land
+      // between this answer and the write.
+      if (refuseIfDone &&
+          _reopensDoneOutcome(to) &&
+          await _isStoredDone(todoId)) {
+        throw OutcomeAlreadyDoneException(todoId);
+      }
       // A Person picked in a modal may have been sync-deleted since. Routing
       // would then drop the old PersonBlockers and add none, so refuse the
       // route before any write.
@@ -1942,6 +1963,7 @@ AND ${nextPersonArmSql('todos')}''';
         personTagIds: personTagIds,
         followUp: followUp,
         shownFollowUp: shownFollowUp,
+        reopenActionClosedByDone: reopenActionClosedByDone,
         userId: userId,
       );
       if (!landed) return false;
@@ -1986,6 +2008,10 @@ AND ${nextPersonArmSql('todos')}''';
   /// membership alone. A choice needs [userId].
   ///
   /// Returns the ids the routing landed on.
+  ///
+  /// A bulk move never reopens a done Outcome, because no list that allows
+  /// selection shows one: for `nextAction`, `waitingFor` and `maybe`, an
+  /// Outcome that is done in storage was completed unseen and is skipped.
   ///
   /// [followUp] puts a date to come back on the current Action of every
   /// Outcome that lands, minting the Action from the title when there is
@@ -2043,6 +2069,7 @@ AND ${nextPersonArmSql('todos')}''';
       // whole batch before any write.
       await _refuseStalePersonSelection(to, personTagIds);
       for (final id in outcomeIds) {
+        if (_reopensDoneOutcome(to) && await _isStoredDone(id)) continue;
         final landed = await _routeWithinTransaction(
           id,
           to: to,
@@ -2097,6 +2124,19 @@ AND ${nextPersonArmSql('todos')}''';
     }
   }
 
+  /// Whether a route to [to] clears the completion of a done Outcome.
+  static bool _reopensDoneOutcome(RoutingKind to) =>
+      to == RoutingKind.nextAction ||
+      to == RoutingKind.waitingFor ||
+      to == RoutingKind.maybe;
+
+  /// Whether the Outcome is done in local storage.
+  Future<bool> _isStoredDone(String todoId) async =>
+      await (select(todos)..where((t) => t.id.equals(todoId)))
+          .map((t) => t.doneAt)
+          .getSingleOrNull() !=
+      null;
+
   /// The transaction body of [applyRouting], shared with
   /// [applyRoutingToOutcomes]. Must run inside a `capturing` scope. Returns
   /// `false` having written nothing when the Outcome is absent.
@@ -2114,6 +2154,7 @@ AND ${nextPersonArmSql('todos')}''';
     Set<String>? personTagIds,
     FollowUpChange? followUp,
     ShownFollowUp? shownFollowUp,
+    bool reopenActionClosedByDone = false,
     String? userId,
   }) async {
     final tsIso = ts.toIso8601String();
@@ -2250,6 +2291,13 @@ AND ${nextPersonArmSql('todos')}''';
     };
     await (update(todos)..where((t) => t.id.equals(todoId))).write(companion);
     _captureTodo(todoId, captured);
+
+    if (reopenActionClosedByDone && storedDoneAt != null) {
+      final reopened = await attachedDatabase.actionDao
+          .applyReopenActionClosedByDone(todoId,
+              outcomeDoneAt: DateTime.parse(storedDoneAt), ts: ts);
+      effects.actionReopened = effects.actionReopened || reopened;
+    }
 
     if (effects.touchesAction && actionText != null) {
       final normalised = _normaliseText(actionText);
@@ -2425,7 +2473,8 @@ AND ${nextPersonArmSql('todos')}''';
         effects.wroteFallbackAction ||
         effects.timeContextChanged ||
         effects.promotedPlannedAction ||
-        effects.stoppedAtLimit) {
+        effects.stoppedAtLimit ||
+        effects.actionReopened) {
       attachedDatabase.notifyActionsViewWrite();
     }
     // A supersede or completion in the cascade closes the current Action's open
@@ -2837,6 +2886,9 @@ class _RoutingEffects {
   bool promotedPlannedAction = false;
   bool timeContextChanged = false;
 
+  /// The Action that Done closed is current again.
+  bool actionReopened = false;
+
   /// An Action was closed at its Timeboxed limit (issue #49). The `actions`
   /// row changed, so the actions view must be notified.
   bool stoppedAtLimit = false;
@@ -2929,4 +2981,17 @@ class StaleFollowUpDateException implements Exception {
   @override
   String toString() => 'The Action $actionId no longer carries the follow-up '
       'date offered on Outcome $outcomeId';
+}
+
+/// Thrown by [TodoDao.applyRouting] when the caller passed `refuseIfDone` and
+/// the route would reopen an Outcome that is done in local storage: the user
+/// chose the move without having seen the completion. Nothing was written.
+class OutcomeAlreadyDoneException implements Exception {
+  const OutcomeAlreadyDoneException(this.outcomeId);
+
+  /// The Outcome that is already done.
+  final String outcomeId;
+
+  @override
+  String toString() => 'Outcome $outcomeId is already done, so it was not moved';
 }

@@ -8,6 +8,7 @@ import 'package:jeeves/database/daos/place_dao.dart' show pinPlaceKind;
 import 'package:jeeves/database/daos/todo_dao.dart'
     show
         FollowUpDateNotApplicableException,
+        OutcomeAlreadyDoneException,
         StaleFollowUpActionException,
         StaleFollowUpDateException,
         StalePersonSelectionException;
@@ -1829,6 +1830,92 @@ void main() {
       expect(row?.intent, 'next');
       expect(row?.doneAt, isNull);
     });
+
+    /// An Outcome whose current Action carries an estimate and a one-time Time
+    /// context. Returns that Action's id.
+    Future<String> seedWithAction(String id) async {
+      await _insertTodo(db, id: id, title: 'Task');
+      await db.todoDao.setCurrentActionText(id, 'Do the thing');
+      final action = (await db.actionDao.getCurrentAction(id))!;
+      await (db.update(db.actions)..where((a) => a.id.equals(action.id)))
+          .write(const ActionsCompanion(
+        timeEstimate: Value(25),
+        timeContext: Value('{"from":"2026-07-30"}'),
+      ));
+      return action.id;
+    }
+
+    Future<Action> actionRow(String actionId) =>
+        (db.select(db.actions)..where((a) => a.id.equals(actionId)))
+            .getSingle();
+
+    for (final (to, intent) in [
+      (RoutingKind.nextAction, 'next'),
+      (RoutingKind.maybe, 'maybe'),
+    ]) {
+      test('done → applyRouting(${to.name}, reopenActionClosedByDone) makes '
+          'the Action Done closed current again', () async {
+        final actionId = await seedWithAction('res2');
+        await db.todoDao.applyRouting('res2', to: RoutingKind.done);
+
+        await db.todoDao
+            .applyRouting('res2', to: to, reopenActionClosedByDone: true);
+
+        final row = await db.todoDao.getTodo('res2');
+        expect(row?.intent, intent);
+        expect(row?.doneAt, isNull);
+        final current = await db.actionDao.getCurrentAction('res2');
+        expect(current?.id, actionId);
+        expect(current?.doneAt, isNull);
+        expect(current?.timeEstimate, 25);
+        expect(current?.timeContext, '{"from":"2026-07-30"}');
+      });
+    }
+
+    test('markDone is undone the same way', () async {
+      final actionId = await seedWithAction('res3');
+      await db.todoDao.markDone('res3');
+
+      await db.todoDao.applyRouting('res3',
+          to: RoutingKind.nextAction, reopenActionClosedByDone: true);
+
+      expect((await db.actionDao.getCurrentAction('res3'))?.id, actionId);
+    });
+
+    test('an Action finished before the Outcome was done stays done', () async {
+      final actionId = await seedWithAction('res4');
+      await db.actionDao.completeCurrentAction('res4');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await db.todoDao.markDone('res4');
+
+      await db.todoDao.applyRouting('res4',
+          to: RoutingKind.nextAction, reopenActionClosedByDone: true);
+
+      expect(await db.actionDao.getCurrentAction('res4'), isNull);
+      expect((await actionRow(actionId)).role, 'done');
+    });
+
+    test('without reopenActionClosedByDone the Action stays done', () async {
+      final actionId = await seedWithAction('res5');
+      await db.todoDao.applyRouting('res5', to: RoutingKind.done);
+
+      await db.todoDao.applyRouting('res5', to: RoutingKind.nextAction);
+
+      expect(await db.actionDao.getCurrentAction('res5'), isNull);
+      expect((await actionRow(actionId)).role, 'done');
+    });
+
+    test('reopenActionClosedByDone is refused outside Next and Someday',
+        () async {
+      await seedWithAction('res6');
+
+      await expectLater(
+        db.todoDao.applyRouting('res6',
+            to: RoutingKind.trash, reopenActionClosedByDone: true),
+        throwsArgumentError,
+      );
+      expect((await db.todoDao.getTodo('res6'))?.intent, 'next');
+    });
   });
 
   group('TodoDao — stampLastClarifiedAt', () {
@@ -2511,6 +2598,86 @@ void main() {
       expect(after.intent, before.intent);
       expect(after.lastClarifiedAt, before.lastClarifiedAt);
       expect(await db.todoDao.getPersonTagIdsForTodo('w7'), isEmpty);
+    });
+  });
+
+  group('TodoDao — applyRouting refuseIfDone', () {
+    late GtdDatabase db;
+
+    setUp(() => db = _openInMemory());
+    tearDown(() async => db.close());
+
+    Future<Todo> rowOf(String id) =>
+        (db.select(db.todos)..where((t) => t.id.equals(id))).getSingle();
+
+    /// A done Outcome that waits on a Person and has a current Action.
+    Future<void> seedDone(String id) async {
+      await _insertTodo(db, id: id, title: 'Chase the invoice');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await _insertPersonTag(db, id: 'kim', name: 'Kim');
+      await db.tagDao.assignTag(id, 'kim', _userId);
+      await db.todoDao.markDone(id);
+      await seedCurrentAction(db,
+          outcomeId: id, text: 'Call them', userId: _userId);
+    }
+
+    for (final to in [
+      RoutingKind.nextAction,
+      RoutingKind.waitingFor,
+      RoutingKind.maybe,
+    ]) {
+      test('${to.name} on a done Outcome throws and writes nothing', () async {
+        await seedDone('g1');
+        final before = await rowOf('g1');
+        final actionBefore = await db.actionDao.getCurrentAction('g1');
+
+        await expectLater(
+          db.todoDao.applyRouting('g1',
+              to: to,
+              actionText: to == RoutingKind.maybe ? null : 'Something else',
+              personTagIds: to == RoutingKind.waitingFor ? {'alice'} : null,
+              userId: _userId,
+              refuseIfDone: true),
+          throwsA(isA<OutcomeAlreadyDoneException>()),
+        );
+
+        final after = await rowOf('g1');
+        expect(after.intent, before.intent);
+        expect(after.doneAt, before.doneAt);
+        expect(after.lastClarifiedAt, before.lastClarifiedAt);
+        expect(await db.actionDao.getCurrentAction('g1'), actionBefore);
+        expect(await db.todoDao.getPersonTagIdsForTodo('g1'), {'kim'});
+      });
+
+      test('${to.name} on an Outcome that is not done lands as without the flag',
+          () async {
+        final now = DateTime.utc(2026, 7, 30, 12);
+        Future<(String, String?, DateTime?)> route(String id, bool flag) async {
+          await _insertTodo(db, id: id, title: 'Task');
+          final landed = await db.todoDao.applyRouting(id,
+              to: to, refuseIfDone: flag, now: now);
+          expect(landed, isTrue);
+          final row = await rowOf(id);
+          return (row.intent, row.doneAt, row.lastClarifiedAt);
+        }
+
+        expect(await route('n1', true), await route('n2', false));
+      });
+    }
+
+    test('Done and Trash ignore the flag', () async {
+      await seedDone('g2');
+      expect(
+          await db.todoDao.applyRouting('g2',
+              to: RoutingKind.done, refuseIfDone: true),
+          isTrue);
+      expect(
+          await db.todoDao.applyRouting('g2',
+              to: RoutingKind.trash, refuseIfDone: true),
+          isTrue);
+      final row = await rowOf('g2');
+      expect(row.intent, 'trash');
+      expect(row.doneAt, isNotNull);
     });
   });
 }

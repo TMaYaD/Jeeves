@@ -46,10 +46,15 @@ class _AvailablePlatform implements FolderPlatform {
 class _RecordedSelects extends QueryInterceptor {
   final statements = <String>[];
 
+  /// While set, a read of the alarms waits for it: the folder's health stays
+  /// unloaded and the binding can still be read.
+  Completer<void>? alarmsGate;
+
   @override
   Future<List<Map<String, Object?>>> runSelect(
-      QueryExecutor executor, String statement, List<Object?> args) {
+      QueryExecutor executor, String statement, List<Object?> args) async {
     statements.add(statement);
+    if (statement.contains('integrity_alarms')) await alarmsGate?.future;
     return super.runSelect(executor, statement, args);
   }
 }
@@ -62,10 +67,11 @@ void main() {
   late _RecordedSelects selects;
 
   /// The app's providers over [database], with folder sync in the run state
-  /// [runState] reports.
-  ProviderContainer containerWith(Stream<FolderSyncRunState> Function() runState) =>
+  /// [runState] reports. [opening] delays the opening of the store.
+  ProviderContainer containerWith(Stream<FolderSyncRunState> Function() runState,
+          {Future<SyncDatabase>? opening}) =>
       ProviderContainer(overrides: [
-        syncDatabaseProvider.overrideWith((ref) async => database),
+        syncDatabaseProvider.overrideWith((ref) => opening ?? Future.value(database)),
         folderPlatformProvider.overrideWithValue(_AvailablePlatform()),
         folderSyncRunStateProvider.overrideWith((ref) => runState()),
       ]);
@@ -334,6 +340,92 @@ void main() {
       refusalReads,
       everyElement(isNot(anyOf(contains('envelope'), contains('*')))),
     );
+  });
+
+  group('before the folder\'s state has been read', () {
+    /// Every status the indicator emits, from the first one.
+    List<SyncStatus> record() {
+      final shown = <SyncStatus>[];
+      final subscription = container.listen<AsyncValue<SyncIndication>>(
+        syncStatusProvider,
+        (_, next) {
+          final value = next.value;
+          if (value != null) shown.add(value.status);
+        },
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+      return shown;
+    }
+
+    Completer<void> holdAlarms() {
+      final gate = selects.alarmsGate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      return gate;
+    }
+
+    Completer<SyncDatabase> holdStore(
+        [FolderSyncRunState runState = FolderSyncRunState.running]) {
+      final opening = Completer<SyncDatabase>();
+      container.dispose();
+      container = containerWith(() => Stream.value(runState), opening: opening.future);
+      addTearDown(() {
+        if (!opening.isCompleted) opening.complete(database);
+      });
+      return opening;
+    }
+
+    test('a folder that is on says connecting until its alarms are read', () async {
+      await bindFolder();
+      final alarms = holdAlarms();
+      final shown = record();
+
+      await indication(SyncStatus.connecting);
+      await pumpEventQueue();
+      expect(shown, everyElement(SyncStatus.connecting));
+
+      alarms.complete();
+      await indication(SyncStatus.syncingThroughFolder);
+      expect(shown, isNot(contains(SyncStatus.localOnly)));
+    });
+
+    test('a failing folder says error before its alarms are read', () async {
+      container.dispose();
+      container = containerWith(() => Stream.value(FolderSyncRunState.failing));
+      await bindFolder();
+      holdAlarms();
+      final shown = record();
+
+      await indication(SyncStatus.error);
+      expect(shown, isNot(contains(SyncStatus.localOnly)));
+    });
+
+    test('nothing is said while the store is opening, folder on', () async {
+      await bindFolder();
+      final opening = holdStore();
+      final shown = record();
+
+      await pumpEventQueue();
+      expect(shown, isEmpty);
+
+      opening.complete(database);
+      await indication(SyncStatus.syncingThroughFolder);
+      expect(shown, isNot(contains(SyncStatus.localOnly)));
+    });
+
+    test('nothing is said while the store is opening, folder off', () async {
+      final opening = holdStore();
+      final shown = record();
+
+      await pumpEventQueue();
+      expect(shown, isEmpty);
+
+      opening.complete(database);
+      await indication(SyncStatus.localOnly);
+      expect(shown.first, SyncStatus.localOnly);
+    });
   });
 
   group('the fold over a folder\'s rows', () {

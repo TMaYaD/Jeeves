@@ -92,8 +92,20 @@ Future<SignedOutUploadReport> runSignedOutUpload({
       continue;
     }
     final client = isPreference ? preferencesClient : gtdClient;
+    // Rows created signed out carry the placeholder owner; the account owns
+    // them on the log, as the enrolment upload stamps them.
+    Object? owned(MapEntry<String, ClockedValue> field) =>
+        field.key == 'user_id' ? userId : field.value.value;
     try {
       final tombstone = change.tombstone;
+      // Fields at the removal's own clock say which row it is about. They travel
+      // inside the removal: written after it, they would revive the row.
+      final identityFields = <String, Object?>{};
+      final writtenFields = <String, Object?>{};
+      for (final field in change.fields.entries) {
+        (field.value.hlc == tombstone ? identityFields : writtenFields)[
+            field.key] = owned(field);
+      }
       if (tombstone != null) {
         // A removal this device already published stays where it is. The outbox
         // holds the op, and the merge state holds the removal at the very same
@@ -104,22 +116,17 @@ Future<SignedOutUploadReport> runSignedOutUpload({
             collection: change.collection,
             entityId: change.entityId,
             tombstoneClock: tombstone,
+            fields: identityFields,
             isCancelled: isCancelled,
           );
           authored++;
         }
       }
-      if (change.fields.isNotEmpty) {
+      if (writtenFields.isNotEmpty) {
         await client.capture(
           collection: change.collection,
           entityId: change.entityId,
-          fields: {
-            for (final field in change.fields.entries)
-              // Rows created signed out carry the placeholder owner; the account
-              // owns them on the log, as the enrolment upload stamps them.
-              field.key:
-                  field.key == 'user_id' ? userId : field.value.value,
-          },
+          fields: writtenFields,
           clock: fieldClock,
           isCancelled: isCancelled,
         );

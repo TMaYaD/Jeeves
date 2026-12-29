@@ -188,7 +188,7 @@ class _NewOutcomeScreenState extends State<NewOutcomeScreen> {
                     isDense: true,
                     contentPadding: EdgeInsets.zero,
                     border: InputBorder.none,
-                    hintText: 'Task Title',
+                    hintText: 'Title',
                     hintStyle: TextStyle(color: Color(0xFFD1D5DB)),
                   ),
                   maxLines: null,

@@ -13,6 +13,8 @@ library;
 
 import 'package:flutter/material.dart' hide Action;
 
+import '../database/daos/todo_dao.dart'
+    show StaleFollowUpActionException, StaleFollowUpDateException;
 import '../database/gtd_database.dart' show Action, Tag;
 import '../models/time_context.dart';
 import 'person_tag_picker.dart';
@@ -48,3 +50,14 @@ Future<PersonPickerResult?> showWaitingForPicker(
 /// one whose Action carries no time context — has none.
 DateTime? followUpDateOf(Action? currentAction) =>
     TimeContext.tryParse(currentAction?.timeContext)?.fromDate;
+
+/// What the user reads when a follow-up removal is refused because the date the
+/// sheet showed is no longer there to remove.
+const kOutcomeChangedMessage =
+    'This Outcome changed while you were choosing, so nothing was saved. '
+    'Please choose again.';
+
+/// Whether [error] is that refusal.
+bool isStaleFollowUp(Object error) =>
+    error is StaleFollowUpActionException ||
+    error is StaleFollowUpDateException;

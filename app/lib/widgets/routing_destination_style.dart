@@ -69,3 +69,9 @@ extension RoutingKindDestinationStyle on RoutingKind {
           ),
       };
 }
+
+/// Said by a single-item picker whose move was refused because the Outcome was
+/// completed without the picker showing it.
+const kOutcomeAlreadyDoneMessage = 'This Outcome is already done, so it was '
+    'not moved. To reopen it, use Restore.';
+

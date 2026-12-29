@@ -163,34 +163,43 @@ SyncIndication folderSyncIndicationFor({
 /// Stream of the current sync indication — the status, and whether there is
 /// anything behind the tile to open.
 ///
-/// [SyncStatus.localOnly] while nobody is signed in, and while a signed-in device
-/// has not finished enrolling.
+/// [SyncStatus.localOnly] while nobody is signed in and folder sync is off, and
+/// while a signed-in device has not finished enrolling. Nothing is yielded until
+/// it is known whether folder sync is on.
 final syncStatusProvider = StreamProvider<SyncIndication>((ref) async* {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == kLocalUserId) {
     // A signed-out device syncing through a folder reports on whether folder
     // sync is working, and on the folder's own alarms and refusals; one that is
     // not says local only. Either way a local change the device refused is
-    // something to open.
-    final folderHealth = ref.watch(folderPlatformProvider).isAvailable
-        ? ref.watch(folderSyncHealthProvider).value
-        : null;
+    // something to open. The binding says whether folder sync is on: health
+    // that has not loaded does not mean it is off.
+    final folderAvailable = ref.watch(folderPlatformProvider).isAvailable;
+    final folderHealth =
+        folderAvailable ? ref.watch(folderSyncHealthProvider).value : null;
     final localHealth = outboxRefusalHealthOf(
         ref.watch(outboxRefusalsProvider).value ?? const []);
-    if (folderHealth == null) {
+    final folderOn =
+        folderAvailable && await ref.watch(folderBindingActiveProvider.future);
+    if (!ref.mounted) return;
+    if (!folderOn) {
       yield (
         status: SyncStatus.localOnly,
         hasSomethingToReport: localHealth.hasSomethingToReport,
       );
       return;
     }
-    final runState = ref.watch(folderSyncRunStateProvider);
+    final runStateRead = ref.watch(folderSyncRunStateProvider);
+    // A controller that could not be built is folder sync not working.
+    final runState = runStateRead.hasError
+        ? FolderSyncRunState.failing
+        : runStateRead.value ?? FolderSyncRunState.starting;
     yield folderSyncIndicationFor(
-      // A controller that could not be built is folder sync not working.
-      runState: runState.hasError
-          ? FolderSyncRunState.failing
-          : runState.value ?? FolderSyncRunState.starting,
-      health: [folderHealth, localHealth],
+      // Alarms not read yet: only a failure is certain.
+      runState: folderHealth == null && runState != FolderSyncRunState.failing
+          ? FolderSyncRunState.starting
+          : runState,
+      health: [?folderHealth, localHealth],
     );
     return;
   }
@@ -263,7 +272,7 @@ final syncStatusProvider = StreamProvider<SyncIndication>((ref) async* {
 
   // Seeded, because the watch streams emit on *change*: a subscriber attaching to
   // a settled device would otherwise stay in `AsyncLoading` for ever and the UI
-  // would sit on its "local only" fallback.
+  // would sit on "Checking sync".
   await emit();
   yield* controller.stream;
 });

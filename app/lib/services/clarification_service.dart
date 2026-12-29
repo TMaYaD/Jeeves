@@ -34,6 +34,7 @@ import '../models/place_choice.dart';
 import '../models/time_choice.dart';
 import '../models/time_context.dart';
 import '../models/routing_kind.dart';
+import '../models/shown_follow_up.dart';
 import '../models/sublist_choice.dart';
 import '../providers/database_provider.dart';
 
@@ -377,6 +378,9 @@ abstract class ClarificationService {
   /// Books Sublist stays in the Books Sublist. [SublistChoice.defaultList] is
   /// the choice: it clears the link and leaves the Outcome in the default
   /// Someday/Maybe list.
+  ///
+  /// [refuseIfDone] throws [OutcomeAlreadyDoneException], writing nothing,
+  /// where the route would reopen a done Outcome. See [TodoDao.applyRouting].
   Future<bool> clarifyToOutcome(
     String id, {
     required RoutingKind to,
@@ -388,8 +392,10 @@ abstract class ClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
+    bool refuseIfDone = false,
   });
 
   /// Marks the Outcome achieved — stamps Completion (`done_at`) and
@@ -418,10 +424,18 @@ abstract class ClarificationService {
   /// the user typed and says why they were not written.
   Future<void> completeCurrentAction(String id, {int? loggedMinutes});
 
-  /// The "Keep" / "still relevant" verdict: stamps `last_clarified_at`
-  /// only, leaving every other column untouched. Returns whether the stamp
-  /// landed (`false` when the Outcome is no longer in local storage).
+  /// The "Keep" / "still relevant" verdict on an Outcome still on the list
+  /// under review: stamps `last_clarified_at` only, leaving every other column
+  /// untouched. Returns whether the stamp landed (`false` when the Outcome is
+  /// no longer in local storage). After a choice that took the Outcome off
+  /// that list, the verdict is [restoreToReviewedList] instead.
   Future<bool> stampClarified(String id);
+
+  /// Returns an Outcome to the list a review card is reviewing ([to], Next or
+  /// Someday/Maybe) after an earlier choice took it off: out of Trash, not
+  /// done, with the Action that Done closed current again. Returns `false`
+  /// when the Outcome is no longer in local storage.
+  Future<bool> restoreToReviewedList(String id, {required RoutingKind to});
 
   /// Persists attribute edits made on a clarify card (title / notes /
   /// energy / time estimate / due date). Passing `null` for a typed
@@ -915,8 +929,10 @@ class DaoClarificationService implements ClarificationService {
     ActionTimeDraft? time,
     Set<String>? personTagIds,
     FollowUpChange? followUp,
+    ShownFollowUp? shownFollowUp,
     SublistChoice? sublist,
     String? userId,
+    bool refuseIfDone = false,
   }) =>
       _db.todoDao.applyRouting(
         id,
@@ -929,8 +945,10 @@ class DaoClarificationService implements ClarificationService {
         time: time,
         personTagIds: personTagIds,
         followUp: followUp,
+        shownFollowUp: shownFollowUp,
         sublist: sublist,
         userId: userId,
+        refuseIfDone: refuseIfDone,
       );
 
   @override
@@ -943,6 +961,10 @@ class DaoClarificationService implements ClarificationService {
   @override
   Future<bool> stampClarified(String id) =>
       _db.todoDao.stampLastClarifiedAt(id);
+
+  @override
+  Future<bool> restoreToReviewedList(String id, {required RoutingKind to}) =>
+      _db.todoDao.applyRouting(id, to: to, reopenActionClosedByDone: true);
 
   @override
   Future<void> updateFields(

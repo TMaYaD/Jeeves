@@ -625,8 +625,8 @@ void main() {
     });
 
     testWidgets(
-        'clearing a date whose Action was replaced says the save failed and '
-        'changes nothing', (tester) async {
+        'clearing a date whose Action was replaced says the Outcome changed '
+        'and changes nothing', (tester) async {
       await _insertAt(db,
           id: 'wf10', title: 'Chase the invoice', intent: 'maybe');
       await seedCurrentAction(db,
@@ -666,7 +666,11 @@ void main() {
       await tester.pumpAndSettle();
       await drainRealAsync(tester);
 
-      expect(find.text('Operation failed. Please try again.'), findsOneWidget);
+      expect(
+        find.text('This Outcome changed while you were choosing, so nothing '
+            'was saved. Please choose again.'),
+        findsOneWidget,
+      );
 
       // Nothing was written: the Outcome is still on Someday, waiting on
       // nobody, and the replacement Action keeps the date its own editor set.
@@ -678,6 +682,41 @@ void main() {
         TimeContext.tryParse(action!.timeContext)?.fromDate,
         DateTime(2026, 12, 31),
       );
+    });
+
+    testWidgets(
+        'a completion that lands while the Person picker is open is kept (#1568)',
+        (tester) async {
+      final todo = await _insertAt(db,
+          id: 'wf9', title: 'Chase the invoice', intent: 'maybe');
+      final alice = await seedAlice();
+
+      final (widget, router) = _buildScreen(db, 'wf9',
+          initialTodo: todo, personTags: [alice]);
+      await _showTaskDetail(tester, widget, router, 'wf9');
+
+      await tester.tap(find.byKey(const Key('status_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiting For ›'));
+      await tester.pumpAndSettle();
+      final doneAt = await _real(tester, () async {
+        await db.todoDao.markDone('wf9');
+        return (await db.todoDao.getTodo('wf9'))!.doneAt;
+      });
+      await tester.tap(aliceInPicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+
+      expect(
+          find.text('This Outcome is already done, so it was not moved. '
+              'To reopen it, use Restore.'),
+          findsOneWidget);
+      final after = (await db.todoDao.getTodo('wf9'))!;
+      expect(after.doneAt, doneAt);
+      expect(after.intent, 'maybe');
+      expect(await db.todoDao.getPersonTagIdsForTodo('wf9'), isEmpty);
     });
 
     testWidgets('a Waiting For save that fails says so and changes nothing',

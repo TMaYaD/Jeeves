@@ -128,6 +128,27 @@ void main() {
     );
   });
 
+  test('a removal\'s fields each carry the removal\'s clock', () async {
+    final outcome = await outcomeOn(a, 'reassert-fields');
+    final folder = await folderOn(a, 'reassert-fields-folder');
+    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await workspace.syncAll();
+    final clock = (await linkClock(a, outcome, folder))!;
+
+    await b.client.captureReassertedTombstone(
+      collection: todoTagsCollection,
+      entityId: todoTagIdFor(outcome, folder),
+      tombstoneClock: clock,
+      fields: {'todo_id': outcome},
+    );
+
+    final authored = await b.client.authoredEnvelopes();
+    final payload =
+        OpPayload.decode(parseBody(splitEnvelope(authored.last).body));
+    expect(payload.fields.keys, ['todo_id']);
+    expect(payload.clockFor('todo_id'), clock);
+  });
+
   test('a removal re-asserted at a clock ahead of this device\'s own clock is '
       'stamped after it', () async {
     final outcome = await outcomeOn(a, 'reassert-outcome');
