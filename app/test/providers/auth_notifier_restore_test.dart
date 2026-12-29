@@ -26,9 +26,9 @@
 library;
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -39,6 +39,8 @@ import 'package:jeeves/providers/auth_provider.dart';
 import 'package:jeeves/providers/user_constants.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
+
+import '../support/locked_keyring.dart';
 
 const String _userId = 'restore-user';
 
@@ -326,6 +328,57 @@ void main() {
       expect(storage.entries['refresh_token'], 'rotated-refresh-token');
       expect(container.read(currentUserIdProvider), _userId);
       expect(sessionGateNotifier.value, SessionGate.ready);
+    });
+  });
+
+  group('a locked keyring on Linux', () {
+    ({LockableSecureStorage storage, ApiService api, ProviderContainer container})
+        lockedFixture(HttpClientAdapter adapter) {
+      final storage = LockableSecureStorage()
+        ..entries['jwt_token'] = _jwt(_userId, secondsFromNow: 3600)
+        ..entries['refresh_token'] = 'stored-refresh-token'
+        ..locked = true;
+      final api = ApiService(baseUrl: 'http://jeeves.invalid', adapter: adapter);
+      final container = ProviderContainer(overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        authServiceProvider
+            .overrideWithValue(AuthService(apiService: api, storage: storage)),
+        authImplProvider.overrideWith(PasswordAuthProvider.new),
+      ]);
+      return (storage: storage, api: api, container: container);
+    }
+
+    testWidgets('is asked once at launch, and costs nothing', (tester) async {
+      final (:storage, api: _, :container) =
+          lockedFixture(_ScriptedAdapter(_deadSocket));
+      container.listen(authTokenProvider, (_, _) {});
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 1));
+
+      expect(storage.readCount, 1, reason: 'each read can prompt again');
+      expect(container.read(authTokenProvider).hasError, isTrue);
+      expect(storage.entries.keys, ['jwt_token', 'refresh_token']);
+      expect(container.read(currentUserIdProvider), kLocalUserId);
+      expect(sessionGateNotifier.value, SessionGate.checking);
+      container.dispose();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    test('a 401 is still the answer, with no unhandled error', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final (storage: _, :api, :container) =
+          lockedFixture(_ScriptedAdapter(_corroboratedRejection));
+      addTearDown(container.dispose);
+      // Constructing the service is what wires the 401 refresh.
+      container.read(authServiceProvider);
+
+      await expectLater(
+        api.get('/anything'),
+        throwsA(isA<DioException>().having(
+            (error) => error.response?.statusCode, 'status', 401)),
+      );
+      // An error leaked by the un-awaited refresh bookkeeping lands here.
+      await pumpEventQueue();
     });
   });
 

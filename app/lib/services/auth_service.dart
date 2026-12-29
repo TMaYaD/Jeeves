@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_service.dart';
+import 'linux_keyring.dart';
 import 'mac_keychain.dart';
 
 const _kAccessTokenKey = 'jwt_token';
@@ -133,10 +134,18 @@ class AuthService {
     // interceptor only needs "a token to retry with, or nothing", and a null
     // means "propagate the original error" (`api_service.dart`). Which *kind* of
     // failure it was matters only to session restore.
-    _api.setOnUnauthorized(() async => switch (await refreshSession()) {
+    _api.setOnUnauthorized(() async {
+      try {
+        return switch (await refreshSession()) {
           SessionRefreshed(:final accessToken) => accessToken,
           _ => null,
-        });
+        };
+      } catch (error) {
+        // A keyring locked while the app runs: the caller sees the 401.
+        if (isKeyringUnavailable(error)) return null;
+        rethrow;
+      }
+    });
   }
 
   final ApiService _api;

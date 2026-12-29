@@ -5,6 +5,7 @@ import '../auth/jwt_utils.dart';
 import '../auth/session_gate.dart';
 import '../auth/session_restore.dart';
 import '../services/auth_service.dart';
+import '../services/linux_keyring.dart';
 import '../sync/enrolment_state.dart';
 import 'sync_stack_provider.dart';
 
@@ -36,6 +37,7 @@ class CurrentUserIdNotifier extends Notifier<String> {
 
 final authTokenProvider = AsyncNotifierProvider<AuthNotifier, String?>(
   AuthNotifier.new,
+  retry: retryUnlessKeyringUnavailable,
 );
 
 class AuthNotifier extends AsyncNotifier<String?> {
