@@ -14,6 +14,22 @@ enum SharedItemsFolder {
     private static let name = "loonyb.in.jeeves.shared"
   #endif
 
+  /// The largest queued file either program takes. Images are files of their
+  /// own and are not counted.
+  static let largestQueuedFileBytes = 4 * 1024 * 1024
+
+  /// Opens the folder at `path` itself: a link there is not followed. A
+  /// relative path is looked up in the open folder `parent`. The caller closes
+  /// the descriptor.
+  static func openFolder(_ path: String, in parent: Int32 = AT_FDCWD) throws -> Int32 {
+    var path = path
+    // A trailing slash would have a link followed after all.
+    while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+    let folder = openat(parent, path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard folder >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    return folder
+  }
+
   /// The folder, under the user's real home folder. Inside the sandbox
   /// `NSHomeDirectory()` is the program's own container instead.
   static func url() throws -> URL {
