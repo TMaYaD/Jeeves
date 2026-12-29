@@ -16,6 +16,7 @@ import 'package:jeeves/database/store_schema.dart';
 import 'package:jeeves/main.dart';
 import 'package:jeeves/providers/build_version_provider.dart';
 import 'package:jeeves/widgets/mac_menu_bar.dart';
+import 'package:jeeves/widgets/list_commands.dart';
 
 void main() {
   late List<MethodCall> menuCalls;
@@ -193,6 +194,94 @@ void main() {
 
     await choose(tester, 'Redo');
     expect(controller.text, 'Buy milk and eggs');
+  }, variant: mac);
+
+  /// The menu bar over a bare app, offering [commands] — null when no list
+  /// screen is in front.
+  Future<void> pumpWithCommands(
+    WidgetTester tester,
+    ListCommands? commands,
+  ) async {
+    await tester.pumpWidget(
+      MacMenuBar(
+        commands: commands,
+        child: const MaterialApp(home: Scaffold(body: Text('body'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('File → New Capture and Edit → Search carry ⌘N and ⌘K',
+      (tester) async {
+    await pumpWithCommands(
+      tester,
+      ListCommands(openSearch: () {}, openCapture: () {}),
+    );
+
+    expect(
+      mapsWith(sentMenus(), 'children').map((menu) => menu['label']),
+      ['Jeeves', 'File', 'Edit', 'View', 'Window'],
+    );
+    for (final (label, shortcut) in [
+      ('New Capture', macCaptureShortcut),
+      ('Search', macSearchShortcut),
+    ]) {
+      final expected =
+          shortcut.serializeForMenu().toChannelRepresentation();
+      final item = itemLabelled(label);
+      expect(
+        {
+          for (final entry in expected.entries) entry.key: item[entry.key],
+        },
+        expected,
+        reason: label,
+      );
+    }
+
+    // Mac apps keep Find at the end of Edit.
+    final edit = mapsWith(sentMenus(), 'children')
+        .singleWhere((menu) => menu['label'] == 'Edit');
+    final editItems = (edit['children']! as List)
+        .whereType<Map>()
+        .where((item) => item['isDivider'] != true)
+        .map((item) => item['label']);
+    expect(editItems.last, 'Search');
+  }, variant: mac);
+
+  testWidgets('picking New Capture runs it once, and so does Search',
+      (tester) async {
+    var searches = 0;
+    var captures = 0;
+    await pumpWithCommands(
+      tester,
+      ListCommands(
+        openSearch: () => searches++,
+        openCapture: () => captures++,
+      ),
+    );
+
+    await choose(tester, 'New Capture');
+    expect(captures, 1);
+    expect(searches, 0);
+
+    await choose(tester, 'Search');
+    expect(captures, 1);
+    expect(searches, 1);
+  }, variant: mac);
+
+  testWidgets('without commands both items are greyed out', (tester) async {
+    await pumpWithCommands(tester, null);
+
+    expect(itemLabelled('New Capture')['enabled'], isFalse);
+    expect(itemLabelled('Search')['enabled'], isFalse);
+
+    await pumpWithCommands(
+      tester,
+      ListCommands(openSearch: () {}, openCapture: () {}),
+    );
+
+    expect(itemLabelled('New Capture')['enabled'], isTrue);
+    expect(itemLabelled('Search')['enabled'], isTrue);
   }, variant: mac);
 
   testWidgets('the app carries the menu bar', (tester) async {

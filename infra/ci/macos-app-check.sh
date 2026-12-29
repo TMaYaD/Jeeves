@@ -122,8 +122,6 @@ bring_to_front
 echo "OK: the app hid and came back"
 
 echo "CHECK: the Edit menu in the Search field"
-# Tab gives the list something focused, which is what '/' needs to open Search.
-press 'key code 48'
 press 'keystroke "/"'
 printf 'jeeves menu paste' | pbcopy
 click_menu "Edit" "Paste"
@@ -156,6 +154,31 @@ echo "CHECK: ⌘Q quits, and the app opens again"
 press 'keystroke "q" using command down'
 wait_up_to 10 app_has_quit || fail "⌘Q did not end the app within 10 seconds."
 open_app
+
+echo "CHECK: the Capture and Search shortcuts"
+# ⌘N opens Capture; Return saves what was pasted into it, Escape closes it.
+press 'keystroke "n" using command down'
+printf 'Captured with the shortcut' | pbcopy
+press 'keystroke "v" using command down'
+press 'key code 36' # Return
+press 'key code 53' # Escape
+# So does File → New Capture.
+click_menu "File" "New Capture"
+printf 'Captured from the menu' | pbcopy
+press 'keystroke "v" using command down'
+press 'key code 36' # Return
+press 'key code 53' # Escape
+# ⌘K opens Search, and its field takes the paste. With no field focused, ⌘A
+# and ⌘C would copy nothing and the clipboard would still hold the other text.
+press 'keystroke "k" using command down'
+printf 'jeeves search shortcut' | pbcopy
+press 'keystroke "v" using command down'
+printf 'something else' | pbcopy
+press 'keystroke "a" using command down'
+press 'keystroke "c" using command down'
+expect_clipboard "jeeves search shortcut" "⌘K opens Search, ⌘A and ⌘C"
+echo "OK: ⌘N and File → New Capture captured, and ⌘K opened Search"
+
 click_menu "Jeeves" "Quit Jeeves"
 wait_up_to 10 app_has_quit || fail "Quit Jeeves did not end the app within 10 seconds."
 echo "OK: ⌘Q and Quit Jeeves end the app, and it opens again"
@@ -174,5 +197,19 @@ for store in jeeves_domain.sqlite jeeves_sync.sqlite; do
   fi
 done
 echo "OK: both stores are in Application Support"
+
+echo "CHECK: ⌘N and File → New Capture each left one Capture"
+# The shortcuts above opened the sheet and took the paste. What they saved is
+# in the store, once each; the app has quit, so nothing is still on its way.
+domain_store="$(find "$support_dir" -name jeeves_domain.sqlite)" ||
+  fail "Could not read ${support_dir}."
+[ -n "$domain_store" ] || fail "No Jeeves store in ${support_dir}."
+for title in 'Captured with the shortcut' 'Captured from the menu'; do
+  count="$(sqlite3 "$domain_store" "SELECT count(*) FROM captures WHERE title = '${title}';")" ||
+    fail "Could not read the Captures in ${domain_store}."
+  [ "$count" = "1" ] ||
+    fail "The store holds ${count} Captures titled '${title}', not one."
+done
+echo "OK: one Capture from ⌘N and one from File → New Capture"
 
 check_system_log
