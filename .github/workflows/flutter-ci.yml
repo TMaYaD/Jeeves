@@ -210,6 +210,8 @@ jobs:
               - 'app/lib/auth/sws/wallet_signer.dart'
               - 'infra/ci/windows-app-check.ps1'
               - 'infra/ci/windows-single-copy-check.sh'
+              - 'app/test/live_server/**'
+              - 'infra/ci/sync-server.sh'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -735,3 +737,17 @@ jobs:
       - name: Store and read back the credentials
         working-directory: app
         run: flutter test integration_test/windows_credentials_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # The real backend, over Postgres on the runner, and two devices without a
+      # screen that sync through it.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: backend
+          enable-cache: true
+      - name: Start the server
+        run: ./infra/ci/sync-server.sh start
+        shell: bash
+
+      - name: Sync between two devices
+        working-directory: app
+        run: flutter test --tags live-server --run-skipped test/live_server/
