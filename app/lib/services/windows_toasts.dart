@@ -3,10 +3,13 @@
 library;
 
 import 'dart:convert';
-import 'dart:io' show File, Platform;
 
+import 'package:flutter/foundation.dart' show debugPrint, mapEquals;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'platform_helper.dart'
+    if (dart.library.io) 'platform_helper_io.dart';
 
 /// Jeeves' identity to Windows. **None of it may change once shipped:** toasts
 /// already scheduled or shown belong to it, and the installer (#1476) declares
@@ -20,13 +23,12 @@ const kWindowsToastActivationGuid = '2630b2a3-8c95-4417-bb03-ae57f6d1e3c6';
 const kWindowsToastGroup = 'jeeves';
 
 WindowsInitializationSettings windowsToastSettings() {
-  final directory = File(Platform.resolvedExecutable).parent.path;
   return WindowsInitializationSettings(
     appName: kWindowsToastAppName,
     appUserModelId: kWindowsToastAppUserModelId,
     guid: kWindowsToastActivationGuid,
     groupName: kWindowsToastGroup,
-    iconPath: '$directory\\data\\flutter_assets\\assets\\brand\\'
+    iconPath: '$executableDirectory\\data\\flutter_assets\\assets\\brand\\'
         'icon-source-1024.png',
   );
 }
@@ -86,35 +88,46 @@ class WindowsToastPayloadRecord {
 
   String? payloadOf(int id) => _payloads[id];
 
-  /// Remembers [payload] for [id]; null forgets it.
-  Future<void> put(int id, String? payload) {
+  /// Remembers [payload] for [id]; null forgets it. A payload that cannot be
+  /// saved throws, so that no toast is set on a record that will be lost.
+  Future<void> put(int id, String? payload) async {
     if (payload == null) return remove(id);
-    _payloads[id] = payload;
-    return _save();
+    if (!await _change(() => _payloads[id] = payload)) {
+      throw StateError('The Windows toast record was not saved');
+    }
   }
 
-  Future<void> remove(int id) async {
-    if (_payloads.remove(id) != null) await _save();
-  }
-
-  Future<void> clear() {
-    _payloads.clear();
-    return _save();
-  }
+  Future<void> remove(int id) => _forget(() => _payloads.remove(id));
 
   /// Forgets every toast not in [ids].
-  Future<void> keepOnly(Set<int> ids) {
-    _payloads.removeWhere((id, _) => !ids.contains(id));
-    return _save();
+  Future<void> keepOnly(Set<int> ids) => _forget(
+      () => _payloads.removeWhere((id, _) => !ids.contains(id)));
+
+  /// A record kept too long does no harm, so a refused save here is not an
+  /// error: cancelling a toast must not fail over it.
+  Future<void> _forget(void Function() change) async {
+    if (!await _change(change)) {
+      debugPrint('The Windows toast record was not saved');
+    }
   }
 
-  Future<void> _save() async {
+  /// Makes [change] and saves it. A refused save leaves the record as it was
+  /// and answers false.
+  Future<bool> _change(void Function() change) async {
+    final previous = Map.of(_payloads);
+    change();
+    if (mapEquals(previous, _payloads)) return true;
     final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(
+    final saved = await preferences.setString(
       _preferencesKey,
       jsonEncode({
         for (final entry in _payloads.entries) '${entry.key}': entry.value,
       }),
     );
+    if (saved) return true;
+    _payloads
+      ..clear()
+      ..addAll(previous);
+    return false;
   }
 }

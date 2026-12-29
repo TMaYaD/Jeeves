@@ -364,6 +364,35 @@ void main() {
     }
   });
 
+  journey('Snooze and Skip today, as main() wires them, leave the window be',
+      (tester) async {
+    await launch(tester);
+    await run(
+      tester,
+      () => registerNotificationCallbacks(
+          storeVersions: const LocalStoreVersions.absent()),
+    );
+    final planning = payloadOf(RitualId.dailyPlanning);
+    appRouter.go('/inbox');
+    await settle(tester);
+    broughtForward = 0;
+
+    await press(tester,
+        windowsToastButtonArguments(kNotificationActionSnooze, planning));
+    await press(tester,
+        windowsToastButtonArguments(kNotificationActionSkip, planning));
+
+    expect(route(), '/inbox');
+    expect(broughtForward, 0);
+
+    // The same wiring does come forward for a press that opens a screen.
+    await press(tester,
+        windowsToastButtonArguments(kNotificationActionOpen, ''));
+
+    expect(route(), ritualNotificationRoute(RitualId.dailyPlanning));
+    expect(broughtForward, 1);
+  });
+
   journey('Snooze sets a toast at now plus the snooze time, and Skip today '
       'takes it back, both without coming forward', (tester) async {
     // Daily Planning is idle from the Evening Shutdown time, and a Snooze

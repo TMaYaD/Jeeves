@@ -201,6 +201,7 @@ void main() {
       expect(center.scheduled[700]!.payload, payload);
       await start();
       expect(center.scheduled.keys, [700], reason: 'discarded at restart');
+      await (await SharedPreferences.getInstance()).reload();
       final record = WindowsToastPayloadRecord();
       await record.load();
       expect(record.payloadOf(700), payload);
@@ -348,6 +349,22 @@ void main() {
           throwsArgumentError);
 
       expect((await service.dueDateNotificationsOnDevice()).pending, {700});
+    });
+
+    test('a toast Windows failed to remove is still recognised', () async {
+      await start();
+      await scheduleEveryKind();
+      center.removalFails = true;
+
+      await service.cancelReminder(700);
+      expect((await service.dueDateNotificationsOnDevice()).pending, {700});
+      await service.cancelAll();
+      expect((await service.dueDateNotificationsOnDevice()).pending, {700});
+      expect((await service.followUpNotificationsOnDevice()).pending, {701});
+
+      center.removalFails = false;
+      await service.cancelReminder(700);
+      expect(center.scheduled.keys, isNot(contains(700)));
     });
 
     test('a toast nothing is known about is removed at start', () async {

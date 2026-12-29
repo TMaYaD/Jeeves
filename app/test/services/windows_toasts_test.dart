@@ -7,6 +7,9 @@ import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/services/windows_toasts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+
+import '../helpers/fake_preferences_store.dart';
 
 /// What the plugin reports on Windows: the text of whatever was pressed, as
 /// both the payload and the action id.
@@ -76,6 +79,8 @@ void main() {
     await record.put(3, 'four');
     await record.remove(2);
 
+    // A restarted app reads what was stored, not this process's cache.
+    await (await SharedPreferences.getInstance()).reload();
     final reopened = WindowsToastPayloadRecord();
     await reopened.load();
 
@@ -87,10 +92,31 @@ void main() {
     expect(reopened.payloadOf(1), isNull);
     expect(reopened.payloadOf(3), 'four');
 
-    await reopened.clear();
+    await reopened.keepOnly({});
+    await (await SharedPreferences.getInstance()).reload();
     final emptied = WindowsToastPayloadRecord();
     await emptied.load();
     expect(emptied.payloadOf(3), isNull);
+  });
+
+  test('a refused write changes nothing, and fails a new record', () async {
+    final store = RefusingPreferencesStore(
+        refusedKeySuffix: 'windows_toast_payloads')
+      ..refusing = false;
+    SharedPreferencesStorePlatform.instance = store;
+    final record = WindowsToastPayloadRecord();
+    await record.load();
+    await record.put(1, 'kept');
+    store.refusing = true;
+
+    await expectLater(record.put(1, 'replaced'), throwsStateError);
+    await expectLater(record.put(2, 'new'), throwsStateError);
+    // Forgetting is not worth an error; the record just stays.
+    await expectLater(record.remove(1), completes);
+    await expectLater(record.keepOnly({}), completes);
+
+    expect(record.payloadOf(1), 'kept');
+    expect(record.payloadOf(2), isNull);
   });
 
   test('a record that cannot be read is empty', () async {

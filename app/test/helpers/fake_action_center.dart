@@ -38,6 +38,10 @@ class FakeActionCenter extends FlutterLocalNotificationsWindows {
   /// Listing the scheduled toasts fails once.
   bool failNextListing = false;
 
+  /// Removing a toast does nothing and reports nothing, as when Windows fails
+  /// the removal the plugin queued.
+  bool removalFails = false;
+
   /// How often a toast was asked to be shown at once.
   int showCount = 0;
 
@@ -156,6 +160,7 @@ class FakeActionCenter extends FlutterLocalNotificationsWindows {
   @override
   Future<void> cancel({required int id}) async {
     _requireReady();
+    if (removalFails) return;
     scheduled.remove(id);
     // Without package identity, a shown toast is removed by its group.
     if (starts.last.groupName != null) shown.remove(id);
@@ -164,6 +169,7 @@ class FakeActionCenter extends FlutterLocalNotificationsWindows {
   @override
   Future<void> cancelAll() async {
     _requireReady();
+    if (removalFails) return;
     scheduled.clear();
     shown.clear();
   }

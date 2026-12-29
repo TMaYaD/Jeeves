@@ -333,16 +333,23 @@ class NotificationService {
   /// Only at start-up: later, a toast being scheduled at that moment would lose
   /// its record.
   Future<void> _discardUnrecognisedToasts() async {
-    final ids = <int>{
-      for (final request in await _plugin.pendingNotificationRequests())
-        request.id,
-      for (final shown in await _plugin.getActiveNotifications()) ?shown.id,
-    };
+    final ids = await _heldToastIds();
     for (final id in ids) {
       if (_toastPayloads.payloadOf(id) == null) await _plugin.cancel(id: id);
     }
     await _toastPayloads.keepOnly(ids);
   }
+
+  /// The ids of the toasts Windows holds, scheduled or shown.
+  ///
+  /// The plugin queues a removal, reports nothing and swallows its failure.
+  /// This list is answered after it, so a record is forgotten only once its
+  /// toast is no longer here.
+  Future<Set<int>> _heldToastIds() async => {
+        for (final request in await _plugin.pendingNotificationRequests())
+          request.id,
+        for (final shown in await _plugin.getActiveNotifications()) ?shown.id,
+      };
 
   /// Starts Jeeves' own notifications on Linux, without the plugin: it has no
   /// background callback there, so every click arrives at
@@ -462,7 +469,9 @@ class NotificationService {
     if (!_toastsAvailable) return;
     await _changeToasts(() async {
       await _plugin.cancel(id: id);
-      await _toastPayloads.remove(id);
+      if (!(await _heldToastIds()).contains(id)) {
+        await _toastPayloads.remove(id);
+      }
     });
   }
 
@@ -896,7 +905,7 @@ class NotificationService {
     if (!_toastsAvailable) return;
     await _changeToasts(() async {
       await _plugin.cancelAll();
-      await _toastPayloads.clear();
+      await _toastPayloads.keepOnly(await _heldToastIds());
     });
   }
 
