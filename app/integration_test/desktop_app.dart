@@ -89,11 +89,6 @@ void testOnDesktop(
   testWidgets(description, body, timeout: const Timeout(desktopTestBudget));
 }
 
-/// What the menu-bar check in `infra/ci/macos-app-check.sh` captures in its
-/// second launch: one with ⌘N, one from File → New Capture (#1443).
-const shortcutCapture = 'Captured with the shortcut';
-const menuCapture = 'Captured from the menu';
-
 /// A test over the real app. It starts the app before [body] runs, and runs
 /// [beforeStart] before that.
 void testDesktopApp(

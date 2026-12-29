@@ -198,4 +198,18 @@ for store in jeeves_domain.sqlite jeeves_sync.sqlite; do
 done
 echo "OK: both stores are in Application Support"
 
+echo "CHECK: ⌘N and File → New Capture each left one Capture"
+# The shortcuts above opened the sheet and took the paste. What they saved is
+# in the store, once each; the app has quit, so nothing is still on its way.
+domain_store="$(find "$support_dir" -name jeeves_domain.sqlite)" ||
+  fail "Could not read ${support_dir}."
+[ -n "$domain_store" ] || fail "No Jeeves store in ${support_dir}."
+for title in 'Captured with the shortcut' 'Captured from the menu'; do
+  count="$(sqlite3 "$domain_store" "SELECT count(*) FROM captures WHERE title = '${title}';")" ||
+    fail "Could not read the Captures in ${domain_store}."
+  [ "$count" = "1" ] ||
+    fail "The store holds ${count} Captures titled '${title}', not one."
+done
+echo "OK: one Capture from ⌘N and one from File → New Capture"
+
 check_system_log
