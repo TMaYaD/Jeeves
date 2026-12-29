@@ -1,6 +1,7 @@
 package loonyb.`in`.jeeves
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -586,6 +587,122 @@ class FolderDocumentsTest {
             reported.message,
         )
         assertSame(failure, reported.cause)
+        assertClean(tree, "A")
+    }
+
+    // ---- Restoring a page from its backup ----------------------------------
+
+    private fun FakeDocumentTree.restorePage() = FolderDocuments(this).restoreBackup(PAGE)
+
+    private fun treeWithBackupOnly(rule: RenameRule = FakeDocumentTree.collides) =
+        FakeDocumentTree().apply {
+            put(BACKUP, "A")
+            renameRule = rule
+        }
+
+    /** The folder holds only the backup, with its content. */
+    private fun assertBackupKept(tree: FakeDocumentTree) {
+        assertEquals(listOf("page.md.jeeves-bak"), tree.names(FOLDER))
+        assertEquals("A", tree.read(BACKUP))
+    }
+
+    @Test
+    fun `a backup with no page is put back on request`() {
+        for ((ruleName, rule) in READY_MADE_RULES) {
+            val tree = treeWithBackupOnly(rule)
+
+            assertTrue(ruleName, tree.restorePage())
+
+            assertClean(tree, "A", ruleName)
+            assertEquals(ruleName, 1, tree.mutationCount)
+        }
+    }
+
+    @Test
+    fun `a backup beside its page is not put back and nothing changes`() {
+        val tree = treeWithPage(FakeDocumentTree.replaces).apply { put(BACKUP, "old") }
+
+        assertFalse(tree.restorePage())
+
+        assertEquals("A", tree.read(PAGE))
+        assertEquals("old", tree.read(BACKUP))
+        assertEquals(0, tree.mutationCount)
+    }
+
+    @Test
+    fun `there is nothing to put back without a backup`() {
+        val tree = FakeDocumentTree().apply { put("$FOLDER/other.md", "x") }
+
+        assertFalse(tree.restorePage())
+
+        assertEquals(0, tree.mutationCount)
+    }
+
+    @Test
+    fun `a restore in a folder that is not there creates none`() {
+        val tree = FakeDocumentTree()
+
+        assertFalse(tree.restorePage())
+
+        assertEquals(emptyList<String>(), tree.names(""))
+        assertEquals(0, tree.mutationCount)
+    }
+
+    @Test
+    fun `a folder with the backup's name is left alone`() {
+        val tree = FakeDocumentTree().apply { put("$BACKUP/inside.md", "x") }
+
+        assertFalse(tree.restorePage())
+
+        assertEquals("x", tree.read("$BACKUP/inside.md"))
+        assertEquals(0, tree.mutationCount)
+    }
+
+    @Test
+    fun `a refused restore throws and keeps the backup`() {
+        val tree = treeWithBackupOnly(refusesEveryRename)
+
+        val failure = assertThrows(IOException::class.java) { tree.restorePage() }
+
+        assertEquals(
+            "the previous page.md could not be put back and is at page.md.jeeves-bak",
+            failure.message,
+        )
+        assertBackupKept(tree)
+    }
+
+    @Test
+    fun `a security exception from a restore reaches the caller and keeps the backup`() {
+        val refused = SecurityException("no permission")
+        val tree = treeWithBackupOnly { _, _, _ -> RenameOutcome.Throws(refused) }
+
+        assertSame(refused, assertThrows(SecurityException::class.java) { tree.restorePage() })
+
+        assertBackupKept(tree)
+    }
+
+    @Test
+    fun `a restore that lands on another name throws and names it`() {
+        val tree = treeWithBackupOnly { _, _, _ -> RenameOutcome.LandsAs("page (1).md") }
+
+        val failure = assertThrows(IOException::class.java) { tree.restorePage() }
+
+        assertEquals(
+            "the previous page.md could not be put back and is at page (1).md",
+            failure.message,
+        )
+        assertEquals("A", tree.read(USERS))
+    }
+
+    @Test
+    fun `a restore can be tried again after it failed`() {
+        val tree = treeWithBackupOnly(refusesEveryRename)
+        val documents = FolderDocuments(tree)
+        assertThrows(IOException::class.java) { documents.restoreBackup(PAGE) }
+
+        tree.renameRule = FakeDocumentTree.collides
+
+        assertTrue(documents.restoreBackup(PAGE))
         assertClean(tree, "A")
     }
 }

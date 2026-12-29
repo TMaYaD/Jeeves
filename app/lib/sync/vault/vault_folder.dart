@@ -31,6 +31,27 @@ abstract class VaultFolder {
   Future<void> remove(String relativePath);
 }
 
+/// The pages of a folder without an atomic replace that are left only as a
+/// backup.
+///
+/// Such a folder sets the old page aside while it writes the new one, so an
+/// interrupted write can leave the backup and no page. A folder that replaces
+/// a page atomically never has one, and does not implement this.
+abstract interface class VaultPageBackups {
+  /// The pages under [subfolder], and the pages that exist only as a backup,
+  /// each sorted. Both name the page's path.
+  Future<({List<String> pages, List<String> onlyBackedUp})> listPagesAndBackups(
+      String subfolder);
+
+  /// The text of the backup of the page at [pagePath], or null when there is
+  /// none.
+  Future<String?> readBackup(String pagePath);
+
+  /// Put the page at [pagePath] back from its backup. False, with nothing
+  /// changed, when there is nothing to put back or the page's name is taken.
+  Future<bool> restoreBackup(String pagePath);
+}
+
 /// A relative path made only of safe components, or an [ArgumentError].
 ///
 /// Everything read back through a [VaultFolder] is untrusted input — another app
