@@ -68,6 +68,26 @@ To share text, links and images into Jeeves from other apps, switch it on in the
 open Jeeves once, then choose Share → Edit Extensions, or System Settings → General → Login
 Items & Extensions → Sharing (on macOS 12, System Preferences → Extensions → Share Menu).
 
+## Running on Windows
+
+You need:
+
+- 64-bit Windows 10, version 1903 or later;
+- Visual Studio 2022 with the "Desktop development with C++" workload **and** its
+  "C++ ATL" component;
+- Git for Windows and GNU Make;
+- Developer Mode switched on, which Flutter needs to build plugins.
+
+From Git Bash, at the repository root:
+
+```sh
+make windows
+```
+
+The first build needs the internet. Jeeves then works offline, without an
+account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. Sign-in, reminders,
+and import and export are not supported on Windows yet.
+
 ## Testing Builds on Android
 
 Every PR against `master` that touches `app/` automatically produces a profile APK of the dev flavor, uploaded to Firebase App Distribution. The GitHub check **PR APK Build** on the PR reflects build success or failure.

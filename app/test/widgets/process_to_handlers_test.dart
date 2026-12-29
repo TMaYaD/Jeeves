@@ -176,6 +176,7 @@ Widget _harness(
   List<Tag> personTags = const [],
   ClarificationService? clarificationService,
   String? currentActionText,
+  String? stopsActionAtLimitId,
 }) {
   return ProviderScope(
     overrides: [
@@ -206,6 +207,7 @@ Widget _harness(
               subject: OutcomeSubject(
                 todo,
                 currentActionText: currentActionText,
+                stopsActionAtLimitId: stopsActionAtLimitId,
               ),
               include: include,
               except: except,
@@ -233,6 +235,7 @@ Widget _captureHarness(
   // A host-owned button drawn just after Someday's place in the order — the
   // slot "Make it a Habit" occupies on the clarify card (#1066).
   Widget? afterSomeday,
+  ActionDraft? actionDraft,
 }) {
   return ProviderScope(
     overrides: [
@@ -249,7 +252,8 @@ Widget _captureHarness(
             ProcessToHandlers(
               subject: CaptureSubject(
                 capture: capture,
-                draft: () => ClarifyDraft(title: capture.title),
+                draft: () =>
+                    ClarifyDraft(title: capture.title, action: actionDraft),
               ),
               include: include,
               except: const {ProcessAction.nextActionDialog},
@@ -1195,6 +1199,80 @@ void main() {
       expect((await db.actionDao.getCurrentAction('f8'))!.actionText,
           'Chase again');
       expect(await currentFollowUp('f8'), dayFromNow(0));
+    });
+  });
+
+  group('ProcessToHandlers — Waiting For and a named time window (#1579)', () {
+    late GtdDatabase db;
+    final line = find.byKey(const Key('follow-up-replaces-time-window'));
+    final named = find.text('Setting a follow-up date replaces the time window '
+        '\u201cTuesday mornings\u201d.');
+
+    setUp(() async {
+      db = _openInMemory();
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await db.into(db.timeWindows).insert(TimeWindowsCompanion(
+            id: const Value('mornings'),
+            userId: const Value(_userId),
+            name: const Value('Tuesday mornings'),
+            hours: const Value('[{"day":2,"start":"09:00","end":"12:00"}]'),
+            createdAt: Value(DateTime.utc(2026, 7, 1)),
+          ));
+    });
+    tearDown(() async => db.close());
+
+    Future<Todo> outcomeWithWindow(String id) async {
+      final todo = await _insertTodo(db, id: id);
+      await seedCurrentAction(db, outcomeId: id, text: 'Do', userId: _userId);
+      await (db.update(db.actions)..where((a) => a.outcomeId.equals(id)))
+          .write(const ActionsCompanion(timeWindowId: Value('mornings')));
+      return todo;
+    }
+
+    Future<void> openSheet(WidgetTester tester) async {
+      await tester.tap(find.text('Waiting For'));
+      await tester.pumpAndSettle();
+      await drainRealAsync(tester);
+    }
+
+    testWidgets('the sheet names the window an Outcome carries',
+        (tester) async {
+      final todo = await outcomeWithWindow('w1');
+      await tester.pumpWidget(_harness(db,
+          todo: todo, personTags: [_personTag('alice', 'Alice')]));
+
+      await openSheet(tester);
+
+      expect(named, findsOneWidget);
+    });
+
+    testWidgets('an Outcome stopped at its limit shows no line',
+        (tester) async {
+      final todo = await outcomeWithWindow('w2');
+      final action = (await db.actionDao.getCurrentAction('w2'))!;
+      await tester.pumpWidget(_harness(db,
+          todo: todo,
+          personTags: [_personTag('alice', 'Alice')],
+          stopsActionAtLimitId: action.id));
+
+      await openSheet(tester);
+
+      expect(find.byKey(const Key('follow-up-from')), findsOneWidget);
+      expect(line, findsNothing);
+    });
+
+    testWidgets('a Capture whose draft holds a time window shows the line',
+        (tester) async {
+      final item = await _insertCapture(db, id: 'c1');
+      await tester.pumpWidget(_captureHarness(db,
+          capture: item,
+          personTags: [_personTag('alice', 'Alice')],
+          actionDraft: const ActionDraft(
+              text: 'Chase', time: TimeWindowDraft('mornings'))));
+
+      await openSheet(tester);
+
+      expect(named, findsOneWidget);
     });
   });
 

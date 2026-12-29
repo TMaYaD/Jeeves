@@ -1012,11 +1012,8 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   ///   Disposition would make `reviewAndCloseSession` re-stamp
   ///   `last_clarified_at` at close time, dragging it off the moment the user
   ///   actually decided.
-  /// * `done` → **none**, and this exclusion is load-bearing rather than tidy:
-  ///   `reviewAndCloseSession` does not filter completed Outcomes itself — its
-  ///   doc comment puts that on the caller — so including them here would write
-  ///   Disposition rows for achieved work and contradict CONTEXT.md's
-  ///   "Completed Outcomes need no Disposition".
+  /// * `done` → **none**: CONTEXT.md's "Completed Outcomes need no
+  ///   Disposition".
   static Map<String, String> _impliedDispositions(
     Map<String, SessionSettlement> settlements, {
     required Set<String> notOpenOutcomeIds,
@@ -1045,6 +1042,10 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
   /// non-completed Outcome on the surface leaves the session with a
   /// Disposition (CONTEXT.md § Disposition). A Settled Outcome is passed its
   /// implied Disposition instead (below).
+  ///
+  /// The implied values are derived inside the close transaction, from the
+  /// state the close-time sweep reads, and never replace a Disposition already
+  /// on the row.
   ///
   /// [sessionId] names the session to close. Without it the session is the one
   /// this performance is for: the session that was open when the performance
@@ -1142,81 +1143,6 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
     final unsavedNewOutcomeEntries = <String, HeldNewOutcomeTime>{};
     var sessionMissing = false;
     if (session != null && !sessionChanged && session.endedAt == null) {
-      // Derived fresh from the live store at commit time and never stored, so
-      // re-entering an abandoned ritual accumulates nothing and an item that
-      // settled while ES was backgrounded is still caught.
-      //
-      // Scoped to the session this call already selected, not to "whatever is
-      // active now": two open sessions is a reachable sync state (ADR-0020) and
-      // the winner can change between these two awaits. Re-resolving here would
-      // let the map be derived from one session and committed against another —
-      // dropping a `next`-Settled Outcome's `rollover` and offering the closing
-      // session Dispositions belonging to its rival.
-      final settlements =
-          await _db.focusSessionDao.getSettlementsForSession(session.id);
-      // One read of the current Actions, never a live Drift `watch().first`:
-      // awaiting one from a widget-driven path never returns (docs/TESTING.md
-      // § Frontend). One read, too, so the named windows, the Time contexts
-      // and the Places' hours describe the same Actions: the current Action of
-      // an Outcome can change between two reads — a sync write, or "Replace
-      // current action" — and the rule would then judge an Outcome by a time
-      // its current Action no longer carries. One transaction, so the two
-      // reads cannot straddle such a write. Both reads author nothing, so the
-      // transaction is the op-free one.
-      final (times, placeHours) = await _db.uncapturedTransaction(() async {
-        final times = await _db.actionDao.getCurrentTimes();
-        final placeHours = await _db.actionDao.getCurrentPlaceHours();
-        return (times, placeHours);
-      });
-      final notOpen = launchedByPlanning
-          ? plannedDayTimesFor(
-              contexts: times.contexts,
-              windows: times.windows,
-              placeHours: placeHours,
-              now: instant,
-              dayEnd: plannedDayEnd(now: instant, shutdownTime: shutdownTime),
-            ).notOpenOutcomeIds
-          : outcomeIdsNotOpenOnAnyOf(
-              windows: times.windows,
-              contexts: times.contexts,
-              placeHours: placeHours,
-              days: ordinaryNextPlanDays(
-                closingDay: shutdownClosingDayOf(session, instant),
-                now: instant,
-              ),
-            );
-      final implied = _impliedDispositions(
-        settlements,
-        notOpenOutcomeIds: notOpen,
-      );
-      // A Disposition the user actually tapped always wins over a derived
-      // one, and a held "more work later" verdict is not an explicit choice:
-      // the rule decides for it. The summary applies the same precedence, so
-      // the two cannot disagree.
-      final dispositions = {
-        for (final id in {...implied.keys, ...state.dispositions.keys})
-          id: effectiveDisposition(
-            id,
-            dispositions: state.dispositions,
-            moreWorkVerdictOutcomeIds: state.moreWorkVerdictOutcomeIds,
-            notOpenOutcomeIds: notOpen,
-            implied: implied[id] ?? _kDispLeave,
-          ),
-      };
-      // A duration is written only with a choice the user made in this
-      // review. An implied Disposition is not such a choice: the Outcome
-      // settled in this session, so it was never offered a card, and the
-      // choice the user made for it belonged to the session that has been
-      // replaced. Such a duration is named as not saved, not written into a
-      // session the user never chose for.
-      final chosenLoggedMinutes = <String, int>{};
-      for (final entry in state.heldLoggedMinutesByOutcomeId.entries) {
-        if (state.dispositions.containsKey(entry.key)) {
-          chosenLoggedMinutes[entry.key] = entry.value;
-        } else {
-          unsavedDurationOutcomeIds.add(entry.key);
-        }
-      }
       // A refusal from the close is not caught here: it is raised, so the
       // screen can say what went wrong and offer the way on. The close
       // rolled back with it, so nothing was written, the session is still
@@ -1241,14 +1167,90 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       // user is not left with an Outcome they asked for and then took back,
       // and the held entry stays held for a close that can finish.
       final (newOutcomeMinutes, result) = await _db.capturing(() async {
+        // The Dispositions that Settlements imply are derived here, inside the
+        // close transaction, so they come from the same state the close-time
+        // sweep reads: no sync write can land between the two. They are derived
+        // fresh from the store and never stored, so re-entering an abandoned
+        // ritual accumulates nothing and an item that settled while ES was
+        // backgrounded is still caught.
+        //
+        // Scoped to the session this call already selected, not to "whatever
+        // is active now": two open sessions is a reachable sync state
+        // (ADR-0020) and the winner can change while Close Day runs.
+        // Re-resolving here would let the values be derived from one session
+        // and committed against another — dropping a `next`-Settled Outcome's
+        // `rollover` and offering the closing session Dispositions belonging to
+        // its rival.
+        final settlements =
+            await _db.focusSessionDao.getSettlementsForSession(session.id);
+        // One read of the current Actions, never a live Drift `watch().first`:
+        // awaiting one from a widget-driven path never returns
+        // (docs/TESTING.md § Frontend). One read, too, so the named windows,
+        // the Time contexts and the Places' hours describe the same Actions.
+        final times = await _db.actionDao.getCurrentTimes();
+        final placeHours = await _db.actionDao.getCurrentPlaceHours();
+        final notOpen = launchedByPlanning
+            ? plannedDayTimesFor(
+                contexts: times.contexts,
+                windows: times.windows,
+                placeHours: placeHours,
+                now: instant,
+                dayEnd:
+                    plannedDayEnd(now: instant, shutdownTime: shutdownTime),
+              ).notOpenOutcomeIds
+            : outcomeIdsNotOpenOnAnyOf(
+                windows: times.windows,
+                contexts: times.contexts,
+                placeHours: placeHours,
+                days: ordinaryNextPlanDays(
+                  closingDay: shutdownClosingDayOf(session, instant),
+                  now: instant,
+                ),
+              );
+        // The user's own choices, and nothing derived from a Settlement: those
+        // go to the close separately, and it never writes one over a
+        // Disposition already on the row. A held "more work later" verdict is
+        // not an explicit choice: the rule decides for it by the Outcome's
+        // time. The summary applies the same precedence, so the two cannot
+        // disagree.
+        final dispositions = {
+          for (final id in state.dispositions.keys)
+            id: effectiveDisposition(
+              id,
+              dispositions: state.dispositions,
+              moreWorkVerdictOutcomeIds: state.moreWorkVerdictOutcomeIds,
+              notOpenOutcomeIds: notOpen,
+              implied:
+                  notOpen.contains(id) ? _kDispLeave : _kDispRollover,
+            ),
+        };
+        // A duration is written only with a choice the user made in this
+        // review. An implied Disposition is not such a choice: the Outcome
+        // settled in this session, so it was never offered a card, and the
+        // choice the user made for it belonged to the session that has been
+        // replaced. Such a duration is named as not saved, not written into a
+        // session the user never chose for.
+        final chosenLoggedMinutes = <String, int>{};
+        for (final entry in state.heldLoggedMinutesByOutcomeId.entries) {
+          if (state.dispositions.containsKey(entry.key)) {
+            chosenLoggedMinutes[entry.key] = entry.value;
+          } else {
+            unsavedDurationOutcomeIds.add(entry.key);
+          }
+        }
+
         final newOutcomeMinutes =
             await _createHeldNewOutcomes(session.id, now: now);
 
         final result = await _db.focusSessionDao.reviewAndCloseSession(
           sessionId: session.id,
-          // Explicit last: a Disposition the user actually tapped always
-          // wins over a derived one, never the reverse.
           dispositions: dispositions,
+          // What the Settlements imply, used only where the user chose nothing
+          // and the row holds no Disposition.
+          impliedDispositions: _impliedDispositions(
+            settlements,
+            notOpenOutcomeIds: notOpen,
+          ),
           // The times chosen with those Dispositions, written in the same
           // transaction as the Dispositions themselves.
           deferredTimes: state.deferredTimes,

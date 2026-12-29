@@ -12,8 +12,12 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,9 +25,12 @@ import 'package:jeeves/auth/session_gate.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
+import 'package:jeeves/providers/sync_status_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
+import 'package:jeeves/sync/mac_folder_access.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/vault/vault_folder.dart';
+import 'package:jeeves/sync/vault/vault_folder_factory.dart';
 
 import '../test_helpers.dart';
 
@@ -43,11 +50,15 @@ void main() {
   late _FakeSetting setting;
   late _FakeFolder folder;
 
+  /// What the person picks next.
+  String? picked;
+
   setUp(() {
     // A signed-out device: the steady state the vault is offered in.
     sessionGateNotifier.value = SessionGate.signedOut;
     setting = _FakeSetting('folder-a');
     folder = _FakeFolder();
+    picked = null;
     syncDb = SyncDatabase(NativeDatabase.memory());
     containerDisposed = false;
     container = ProviderContainer(overrides: [
@@ -56,7 +67,13 @@ void main() {
       databaseProvider.overrideWith((ref) => db),
       syncDatabaseProvider.overrideWith((ref) async => syncDb),
       vaultFolderSettingProvider.overrideWithValue(setting),
-      vaultFolderFactoryProvider.overrideWithValue((reference) => folder),
+      vaultFolderPickerProvider
+          .overrideWithValue(() async => picked ?? await pickVaultFolder()),
+      // A folder picked on the Mac, or named by its path, is a real one.
+      vaultFolderFactoryProvider.overrideWithValue((reference) =>
+          reference.startsWith(macFolderScheme) || reference.startsWith('/')
+              ? openVaultFolder(reference)
+              : folder),
     ]);
     db = GtdDatabase(
       NativeDatabase.memory(),
@@ -91,6 +108,147 @@ void main() {
     });
     await tester.pump();
   }
+
+  group('the folder picker', () {
+    test('there is one on Android and macOS, and not on Linux or Windows', () {
+      try {
+        for (final (platform, available) in [
+          (TargetPlatform.android, true),
+          (TargetPlatform.macOS, true),
+          (TargetPlatform.linux, false),
+          (TargetPlatform.windows, false),
+        ]) {
+          debugDefaultTargetPlatformOverride = platform;
+          expect(vaultFolderPickerAvailable(), available, reason: '$platform');
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    test('a folder picked on the Mac gets the pages', () async {
+      final root = await Directory.systemTemp.createTemp('vault_on_the_mac');
+      addTearDown(() => root.delete(recursive: true));
+      final systemPicker = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = _FakeFolderDialog(root);
+      addTearDown(() => FilePickerPlatform.instance = systemPicker);
+      const channel = MethodChannel('jeeves/mac_folder');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method == 'createBookmark'
+              ? {'path': root.path, 'bookmark': Uint8List.fromList([1])}
+              : null);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      setting.reference = null;
+      await db.todoDao.insertOutcome(
+        id: 'outcome-1',
+        title: 'Ship the vault',
+        userId: _userId,
+      );
+      await settle();
+
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        expect(await container.read(vaultControllerProvider).turnOn(),
+            VaultTurnOutcome.changed);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+      expect(setting.reference, startsWith(macFolderScheme));
+      expect(await container.read(vaultPluginProvider.future), isNotNull);
+
+      final pages = Directory('${root.path}/Outcomes')
+          .listSync()
+          .whereType<File>()
+          .map((file) => file.readAsStringSync());
+      expect(pages, [contains('Ship the vault')]);
+    });
+  });
+
+  group('a folder that cannot be opened', () {
+    late Directory parent;
+    late Directory notes;
+
+    setUp(() async {
+      parent = await Directory.systemTemp.createTemp('vault_moved');
+      notes = await Directory('${parent.path}/notes').create();
+      setting.reference = notes.path;
+    });
+    tearDown(() => parent.delete(recursive: true));
+
+    List<File> outcomePages(String root) =>
+        Directory('$root/Outcomes').listSync().whereType<File>().toList();
+
+    /// The vault started on [notes] with one Outcome in it, and listened to
+    /// the way the app listens.
+    Future<void> startTheVault() async {
+      await db.todoDao.insertOutcome(
+        id: 'outcome-1',
+        title: 'Ship the vault',
+        userId: _userId,
+      );
+      await settle();
+      container.listen(vaultPluginProvider, (_, _) {});
+      container.listen(vaultNeedsAttentionProvider, (_, _) {});
+      container.listen(syncStatusProvider, (_, _) {});
+      await container.read(vaultPluginProvider.future);
+      await settle();
+    }
+
+    Future<void> rescan() async {
+      await (await container.read(vaultPluginProvider.future))!.rescan();
+      await settle();
+    }
+
+    bool? needsAttention() =>
+        container.read(vaultNeedsAttentionProvider).value;
+
+    test('needs attention until it is picked at its new place', () async {
+      await startTheVault();
+      expect(needsAttention(), isFalse);
+      expect(outcomePages(notes.path), hasLength(1));
+
+      final moved = await notes.rename('${parent.path}/moved');
+      await rescan();
+
+      expect(needsAttention(), isTrue);
+      expect(container.read(syncStatusProvider).value?.status,
+          SyncStatus.error);
+      expect(await Directory('${parent.path}/notes').exists(), isFalse,
+          reason: 'nothing is written where the folder was');
+
+      final page = outcomePages(moved.path).single;
+      await page.writeAsString((await page.readAsString())
+          .replaceFirst('title: Ship the vault', 'title: Moved and edited'));
+      picked = moved.path;
+      await container.read(vaultControllerProvider).turnOn();
+      await settle();
+      await container.read(vaultPluginProvider.future);
+      await settle();
+
+      expect(needsAttention(), isFalse);
+      expect(container.read(syncStatusProvider).value?.status,
+          SyncStatus.localOnly);
+      expect((await db.todoDao.getTodo('outcome-1'))?.title,
+          'Moved and edited');
+      expect(outcomePages(moved.path), hasLength(1));
+    });
+
+    test('needs none once the folder is back, without picking', () async {
+      await startTheVault();
+
+      final away = await notes.rename('${parent.path}/away');
+      await rescan();
+      expect(needsAttention(), isTrue);
+
+      await away.rename('${parent.path}/notes');
+      await rescan();
+      expect(needsAttention(), isFalse);
+    });
+  });
 
   group('the vault runs where the op log does not', () {
     test('a device that has not enrolled runs the vault', () async {
@@ -274,6 +432,23 @@ Future<void> _settleUntil(WidgetTester tester, bool Function() done) async {
   fail('the vault did not settle in time');
 }
 
+
+/// The system's folder dialog, answering with [chosen].
+class _FakeFolderDialog extends FilePickerPlatform {
+  _FakeFolderDialog(this.chosen);
+
+  final Directory chosen;
+
+  @override
+  Future<Uri?> pickDirectory({
+    String? dialogTitle,
+    String? initialDirectory,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async => chosen.uri;
+}
 
 /// The vault's folder setting, in a test's hands.
 class _FakeSetting implements VaultFolderSetting {

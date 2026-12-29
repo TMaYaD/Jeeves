@@ -5,10 +5,10 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'mac_app.dart';
+import 'desktop_app.dart';
 
 void main() {
-  testMacApp('keeps the Capture, the Outcome and the day\'s plan',
+  testDesktopApp('keeps the Capture, the Outcome and the day\'s plan',
       (tester) async {
     await waitFor(tester, titleBar('Inbox'));
     await waitFor(tester, find.text(capture));

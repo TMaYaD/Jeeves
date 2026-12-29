@@ -11,6 +11,7 @@ import '../database/daos/todo_dao.dart' show OutcomeAlreadyDoneException;
 import '../database/gtd_database.dart';
 import '../models/bypassed_outcome.dart';
 import '../models/routing_kind.dart' show RoutingKind;
+import '../models/sublist_choice.dart';
 import '../services/clarification_service.dart';
 import '../sync/collection_codecs.dart'
     show encodeInstant, outcomeBypassDecisionsCollection;
@@ -93,8 +94,12 @@ class BypassActions {
   /// Both decisions return whether the routing landed. `false` means the
   /// Outcome no longer exists, or is done where the move would reopen it, so
   /// nothing was routed or logged and the caller must not credit a decision.
-  Future<bool> moveToSomedayMaybe(String outcomeId) =>
-      _decide(outcomeId, BypassDecision.maybe, RoutingKind.maybe);
+  ///
+  /// A null [sublist] means the user was not asked, and leaves the Sublist
+  /// alone.
+  Future<bool> moveToSomedayMaybe(String outcomeId, {SublistChoice? sublist}) =>
+      _decide(outcomeId, BypassDecision.maybe, RoutingKind.maybe,
+          sublist: sublist);
 
   Future<bool> trash(String outcomeId) =>
       _decide(outcomeId, BypassDecision.trash, RoutingKind.trash);
@@ -102,8 +107,9 @@ class BypassActions {
   Future<bool> _decide(
     String outcomeId,
     BypassDecision decision,
-    RoutingKind routing,
-  ) async {
+    RoutingKind routing, {
+    SublistChoice? sublist,
+  }) async {
     final db = _ref.read(databaseProvider);
     final userId = _ref.read(currentUserIdProvider);
     final decidedAt = DateTime.now().toUtc();
@@ -115,7 +121,10 @@ class BypassActions {
         final routed = await _ref
             .read(clarificationServiceProvider)
             .clarifyToOutcome(outcomeId,
-                to: routing, userId: userId, refuseIfDone: true);
+                to: routing,
+                sublist: sublist,
+                userId: userId,
+                refuseIfDone: true);
         // A vanished Outcome has nothing to log.
         if (!routed) return;
         final decisionId = uuid.v4();

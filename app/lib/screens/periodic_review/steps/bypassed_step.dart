@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/bypassed_outcomes_provider.dart';
 import '../../../providers/periodic_review_provider.dart';
 import '../../../widgets/outcome_review_card.dart';
+import '../../../widgets/sublist_chooser_sheet.dart';
 import '_review_card.dart';
 
 class BypassedStep extends ConsumerWidget {
@@ -87,6 +88,24 @@ class BypassedStep extends ConsumerWidget {
             ? null
             : () => unawaited(run(ScaffoldMessenger.of(context), decision));
 
+    // Asked before the decision starts: a dismissed chooser decides nothing.
+    // The answer travels with the decision, so Retry repeats it without asking
+    // again.
+    Future<void> moveToSomeday() async {
+      final messenger = ScaffoldMessenger.of(context);
+      final answer = await askSublistForSomedayWithRef(
+        context,
+        ref,
+        messenger: messenger,
+        outcomeId: todoId,
+      );
+      if (answer == null) return;
+      await run(
+        messenger,
+        (id) => actions.moveToSomedayMaybe(id, sublist: answer.sublist),
+      );
+    }
+
     return OutcomeReviewCard(
       key: ValueKey(todo.id),
       todo: todo,
@@ -101,7 +120,8 @@ class BypassedStep extends ConsumerWidget {
         children: [
           FilledButton.icon(
             key: const Key('bypassed_someday_maybe'),
-            onPressed: decide(actions.moveToSomedayMaybe),
+            onPressed:
+                decisionPending ? null : () => unawaited(moveToSomeday()),
             icon: const Icon(Icons.inbox_outlined, size: 18),
             label: const Text('Someday/Maybe'),
           ),

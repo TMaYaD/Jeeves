@@ -1163,6 +1163,31 @@ EXISTS (
     return false;
   }
 
+  /// The follow-up date each of [outcomeIds] carries, with the Action it was
+  /// read from — what a sheet over several Outcomes shows when it opens, and
+  /// what a removal from that sheet travels with.
+  ///
+  /// There is one key for each Outcome that still has a `todos` row. The value
+  /// is null when it has no current Action or that Action has no from-date. A
+  /// deleted Outcome gets no key.
+  Future<Map<String, ShownFollowUp?>> followUpsShownFor(
+      Set<String> outcomeIds) async {
+    final shown = <String, ShownFollowUp?>{};
+    for (final chunk in idChunks(outcomeIds)) {
+      final present = await (select(todos)..where((t) => t.id.isIn(chunk)))
+          .map((t) => t.id)
+          .get();
+      for (final id in present) {
+        final action = await attachedDatabase.actionDao.getCurrentAction(id);
+        final date = TimeContext.tryParse(action?.timeContext)?.fromDate;
+        shown[id] = action == null || date == null
+            ? null
+            : ShownFollowUp(actionId: action.id, date: date);
+      }
+    }
+    return shown;
+  }
+
   // ---------------------------------------------------------------------------
   // Intent mutations (orthogonal to GTD state)
   // ---------------------------------------------------------------------------
@@ -1822,8 +1847,10 @@ AND ${nextPersonArmSql('todos')}''';
   /// A route that cannot write what the user chose is refused instead of
   /// landed: [personTagIds] naming a Person who no longer exists throws
   /// [StalePersonSelectionException], and a [followUp] date with no Action to
-  /// carry it throws [FollowUpDateNotApplicableException]. Both throw inside
-  /// the transaction, so the Outcome is left as it was.
+  /// carry it throws [FollowUpDateNotApplicableException]. A date that would
+  /// replace a named time window [FollowUpChange.replacesTimeWindowIds] does
+  /// not mention throws [UnmentionedTimeWindowException]. All of these throw
+  /// inside the transaction, so the Outcome is left as it was.
   ///
   /// A route whose Outcome is gone is refused for nothing it carries: there is
   /// no write left to refuse, so it writes nothing and returns `false`.
@@ -2016,17 +2043,22 @@ AND ${nextPersonArmSql('todos')}''';
   /// [followUp] puts a date to come back on the current Action of every
   /// Outcome that lands, minting the Action from the title when there is
   /// none — the same fallback the routing bar gets. Like [applyRouting], it
-  /// is only valid with [RoutingKind.waitingFor]. A removal is not valid here
-  /// and throws [ArgumentError]: the bulk sheet opens with no date, so no one
-  /// has been shown a date for any of these Outcomes, and the batch route has
-  /// no per-Outcome sheet to bind a removal to. Clearing a follow-up date is a
-  /// Task detail action.
+  /// is only valid with [RoutingKind.waitingFor].
+  ///
+  /// A removal needs [shownFollowUps], what [followUpsShownFor] returned when
+  /// the sheet opened; without it the call throws [ArgumentError]. Each shown
+  /// date is checked as [applyRouting] checks one. An Outcome shown with no
+  /// date (or with no entry) is routed without touching its Action, and throws
+  /// [StaleFollowUpDateException] if it carries a date by now. A removal
+  /// therefore never takes off a date the sheet did not read.
   ///
   /// Like [applyRouting], a route that cannot write what the user chose is
   /// refused rather than landed: [personTagIds] naming a Person who no longer
   /// exists throws [StalePersonSelectionException], and a [followUp] date with
-  /// no Action to carry it throws [FollowUpDateNotApplicableException]. Either
-  /// throw rolls the whole batch back, so nothing is written.
+  /// no Action to carry it throws [FollowUpDateNotApplicableException], and one
+  /// that would replace a time window the user was not told about throws
+  /// [UnmentionedTimeWindowException]. Any of these throws rolls the whole batch
+  /// back, so nothing is written.
   ///
   /// A batch whose Outcomes are all gone is refused for nothing it carries:
   /// there is no route left to refuse, so it writes nothing and returns the
@@ -2037,6 +2069,7 @@ AND ${nextPersonArmSql('todos')}''';
     Set<String>? personTagIds,
     SublistChoice? sublist,
     FollowUpChange? followUp,
+    Map<String, ShownFollowUp?>? shownFollowUps,
     String? userId,
     DateTime? now,
   }) async {
@@ -2047,13 +2080,9 @@ AND ${nextPersonArmSql('todos')}''';
       throw ArgumentError.value(
           to, 'to', 'followUp is only valid for waitingFor');
     }
-    if (followUp != null && followUp.isRemoval) {
-      // Clearing a date takes off the date a sheet showed on a particular
-      // Action. A batch is not bound to any of those: it would clear whatever
-      // each Outcome's current Action carries at commit, dates nobody was
-      // shown. Nothing can ask for that, so it is refused before any write.
-      throw ArgumentError.value(
-          followUp, 'followUp', 'a batch cannot remove a follow-up date');
+    final removesFollowUp = followUp != null && followUp.isRemoval;
+    if (removesFollowUp && shownFollowUps == null) {
+      throw ArgumentError.notNull('shownFollowUps');
     }
     if (outcomeIds.isEmpty) return <String>{};
     final ts = (now ?? DateTime.now()).toUtc();
@@ -2070,13 +2099,26 @@ AND ${nextPersonArmSql('todos')}''';
       await _refuseStalePersonSelection(to, personTagIds);
       for (final id in outcomeIds) {
         if (_reopensDoneOutcome(to) && await _isStoredDone(id)) continue;
+        var change = followUp;
+        ShownFollowUp? shown;
+        if (removesFollowUp) {
+          shown = shownFollowUps![id];
+          if (shown == null) {
+            // A deleted Outcome is skipped before its date is looked at: its
+            // Action rows may remain.
+            if (!await _todoRowExists(id)) continue;
+            await _refuseUnshownFollowUpDate(id);
+            change = null;
+          }
+        }
         final landed = await _routeWithinTransaction(
           id,
           to: to,
           ts: ts,
           effects: effects,
           personTagIds: personTagIds,
-          followUp: followUp,
+          followUp: change,
+          shownFollowUp: shown,
           userId: userId,
         );
         if (landed) landedIds.add(id);
@@ -2136,6 +2178,17 @@ AND ${nextPersonArmSql('todos')}''';
           .map((t) => t.doneAt)
           .getSingleOrNull() !=
       null;
+
+  /// Refuses a batch removal for an Outcome the sheet showed no date for, when
+  /// its current Action carries one by now. Must run inside the route's
+  /// `capturing` scope.
+  Future<void> _refuseUnshownFollowUpDate(String outcomeId) async {
+    final current =
+        await attachedDatabase.actionDao.getCurrentAction(outcomeId);
+    if (current == null) return;
+    if (TimeContext.tryParse(current.timeContext)?.fromDate == null) return;
+    throw StaleFollowUpDateException(outcomeId, current.id, null);
+  }
 
   /// The transaction body of [applyRouting], shared with
   /// [applyRoutingToOutcomes]. Must run inside a `capturing` scope. Returns
@@ -2370,6 +2423,11 @@ AND ${nextPersonArmSql('todos')}''';
   /// [FollowUpDateNotApplicableException], rolling the whole route back rather
   /// than landing a route that dropped the date the user chose. Removing a
   /// date on an Actionless Outcome stays a no-op: there is no date to remove.
+  ///
+  /// An Action has at most one time, so a date replaces the named time window
+  /// it carries. That is refused with [UnmentionedTimeWindowException] unless
+  /// [FollowUpChange.replacesTimeWindowIds] names that window for [todoId].
+  /// Removing a date never drops a window.
   Future<void> _applyFollowUp(
     String todoId,
     FollowUpChange followUp, {
@@ -2394,9 +2452,19 @@ AND ${nextPersonArmSql('todos')}''';
         throw FollowUpDateNotApplicableException(todoId);
       }
     }
+    final window =
+        (await actionDao.currentTimeWindowsOf({todoId}))[todoId];
+    if (!followUp.isRemoval &&
+        window != null &&
+        followUp.replacesTimeWindowIds[todoId] != window.id) {
+      throw UnmentionedTimeWindowException(todoId);
+    }
     final existing = TimeContext.tryParse(current.timeContext);
     final TimeContext? next;
-    if (followUp.isRemoval) {
+    if (followUp.isRemoval && window != null) {
+      // The window governs, and writing any TimeContext would clear it.
+      next = null;
+    } else if (followUp.isRemoval) {
       next = TimeContext.create(
         days: existing?.days,
         startMinute: existing?.startMinute,
@@ -2942,10 +3010,26 @@ class FollowUpDateNotApplicableException implements Exception {
       'No Action to carry the follow-up date on Outcome $outcomeId';
 }
 
-/// Thrown by [TodoDao.applyRouting] when a follow-up removal is bound to an
-/// Action that is no longer the Outcome's current one: the sheet showed that
-/// Action's date, and another Action has become current since. The whole write
-/// is rolled back; nothing was written, and the Action now current keeps the
+/// Thrown by [TodoDao.applyRouting] and [TodoDao.applyRoutingToOutcomes] when
+/// a follow-up date would replace a named time window the user was not told
+/// about. The whole write is rolled back; nothing was written.
+class UnmentionedTimeWindowException implements Exception {
+  const UnmentionedTimeWindowException(this.outcomeId);
+
+  /// The Outcome whose current Action carries the window.
+  final String outcomeId;
+
+  @override
+  String toString() =>
+      'A follow-up date would replace an unmentioned time window on Outcome '
+      '$outcomeId';
+}
+
+/// Thrown by [TodoDao.applyRouting] and [TodoDao.applyRoutingToOutcomes] when
+/// a follow-up removal is bound to an Action that is no longer the Outcome's
+/// current one: the sheet showed that Action's date, and another Action has
+/// become current since. The whole write is rolled back; nothing was written,
+/// and the Action now current keeps the
 /// date it carries.
 class StaleFollowUpActionException implements Exception {
   const StaleFollowUpActionException(this.outcomeId, this.actionId);
@@ -2961,22 +3045,23 @@ class StaleFollowUpActionException implements Exception {
       'is no longer current on Outcome $outcomeId';
 }
 
-/// Thrown by [TodoDao.applyRouting] when a follow-up removal is bound to a
-/// date the Outcome's current Action no longer carries: the sheet showed that
-/// date on that Action, and the Action has carried another one since. The
-/// whole write is rolled back; nothing was written, and the Action keeps the
-/// date it carries now.
+/// Thrown by [TodoDao.applyRouting] and [TodoDao.applyRoutingToOutcomes] when
+/// a follow-up removal does not match what the Outcome's current Action carries:
+/// the sheet showed a date the Action has moved on from, or (in a batch) showed
+/// no date where there is one now. The whole write is rolled back; nothing was
+/// written, and the Action keeps the date it carries now.
 class StaleFollowUpDateException implements Exception {
   const StaleFollowUpDateException(this.outcomeId, this.actionId, this.shownDate);
 
   /// The Outcome whose follow-up date was to be removed.
   final String outcomeId;
 
-  /// The Action whose date the sheet showed.
+  /// The Action whose date was checked: the one the sheet read, or the current
+  /// one when the sheet showed no date.
   final String actionId;
 
-  /// The date the sheet showed.
-  final DateTime shownDate;
+  /// The date the sheet showed, or null when it showed none.
+  final DateTime? shownDate;
 
   @override
   String toString() => 'The Action $actionId no longer carries the follow-up '
